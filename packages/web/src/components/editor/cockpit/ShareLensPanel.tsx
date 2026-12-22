@@ -65,9 +65,12 @@ export function ShareLensPanel(): ReactElement {
   const venueId = useAuthStore((state) => state.user?.venueId ?? null);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const isPublicPreview = useEditorStore((state) => state.isPublicPreview);
+  const configId = useEditorStore((state) => state.configId);
   // No venue account, and the plan is a guest plan (or not saved yet).
   const isVisitor = venueId === null && (isPublicPreview || !isAuthenticated);
-  return isVisitor ? <VisitorShareLens /> : <StaffShareLens />;
+  // One lens per layout: a request under way, or its error, never shows on
+  // the next layout opened in this tab (audit editor-cockpit-2-1).
+  return isVisitor ? <VisitorShareLens /> : <StaffShareLens key={configId ?? ""} />;
 }
 
 function VisitorShareLens(): ReactElement {
@@ -227,6 +230,9 @@ function StaffShareLens(): ReactElement {
       const url = token.shareUrl.startsWith("http")
         ? token.shareUrl
         : `${window.location.origin}${token.shareUrl}`;
+      // Another layout opened while the link was being made: it is this
+      // layout's proposal, kept in Proposals, and never offered on the other.
+      if (useEditorStore.getState().configId !== configId) return;
       setLastShareUrl(url, proposal.id);
       setPhase("idle");
     };

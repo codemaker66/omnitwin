@@ -48,7 +48,7 @@ function rounds(count: number, spacing = 4.5): PlacedItem[] {
 }
 
 function facts(items: readonly PlacedItem[], guests: number | null, kind: "wedding" | "corporate" | null = null): ReturnType<typeof roomFacts> {
-  return roomFacts({ items, guests, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, kind, room: GRAND_HALL_RENDER_DIMENSIONS });
+  return roomFacts({ items, guests, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", kind, room: GRAND_HALL_RENDER_DIMENSIONS });
 }
 
 function said(facts: ReturnType<typeof roomFacts>, id: RoomStatusId): RoomStatus {
@@ -174,7 +174,7 @@ describe("the status line", () => {
   });
 
   it("says nothing about doors in a room with none recorded", () => {
-    const status = roomStatus(roomFacts({ items: rounds(2), guests: 20, roomSlug: "saloon", doorSpaces: null, kind: null, room: null }));
+    const status = roomStatus(roomFacts({ items: rounds(2), guests: 20, roomSlug: "saloon", doorSpaces: null, recordedRoom: null, kind: null, room: null }));
     expect(status.some((entry) => entry.id === "doors")).toBe(false);
   });
 
@@ -388,7 +388,7 @@ describe("the journey", () => {
     expect(said(route, "aisles")).toMatchObject({ attention: true });
 
     // Where the room's size is not known the review cannot be asked, and nothing is excused.
-    const unsized = roomFacts({ items: pair(LAID_CLEARANCE_M), guests: 20, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, kind: null, room: null });
+    const unsized = roomFacts({ items: pair(LAID_CLEARANCE_M), guests: 20, roomSlug: "grand-hall", doorSpaces: GRAND_HALL_DOOR_CLEAR_SPACES, recordedRoom: "grand-hall", kind: null, room: null });
     expect(unsized.aisles.asLaid).toBe(false);
     expect(gapToOpenUp(unsized.aisles)).toBe(true);
 

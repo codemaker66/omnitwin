@@ -10,9 +10,11 @@
 //   2. Orphaned uploads (loadout context, >24h old, no reference_photos link):
 //      each object is deleted from its bucket, then its row. With no bucket
 //      settings in the job's environment the orphans are kept and counted.
-//   3. Guests' allergy notes past their retention (removeLapsedDietaryNotes):
-//      from a layout and its event sheets DIETARY_NOTE_RETENTION.daysAfterEvent
-//      days after the event, as the privacy policy and the planner say.
+//   3. Guests' allergy notes past their retention
+//      (DIETARY_NOTE_RETENTION.daysAfterEvent days after the event, as the
+//      privacy policy and the planner say), from layouts, event sheets and
+//      logged changes; then the planners' notes on single pieces, one layout
+//      at a time (removeLapsedDietaryNotes).
 //   4. Remembered allergy notes unused for the period the client agreed to
 //      (DIETARY_MEMORY_RETENTION). The words beside the "remember" box promise
 //      this removal.
@@ -20,14 +22,18 @@
 //      (eraseLapsedPeople, services/people-retention.ts), as the privacy page
 //      promises, from the first day PEOPLE_RETENTION_STARTS_ON names; off
 //      until then.
-//   6. Engagement events older than ENGAGEMENT_RETENTION_MONTHS (migration
+//   6. Suppliers' contacts and notes on the Day Board, cleared
+//      SUPPLIER_ARRIVAL_RETENTION.daysAfterBooking days after their booking
+//      ends (clearLapsedSupplierContacts), as the privacy policy says. The
+//      supplier's name, times and door marks stay (Blake, 12 November 2026).
+//   7. Engagement events older than ENGAGEMENT_RETENTION_MONTHS (migration
 //      0100): the enquiry funnel keeps them no longer than the privacy page
 //      keeps an enquiry, whether or not their enquiry or proposal remains.
-//   7. Field web vitals older than WEB_VITAL_RETENTION_DAYS (goal 07).
+//   8. Field web vitals older than WEB_VITAL_RETENTION_DAYS (goal 07).
 //
-// The note passes and the people pass run on the schedule, not only when
-// someone calls POST /admin/cleanup, because the product promises them. Their
-// errors carry a SQLSTATE only, never the note or the person: this job's log
+// The note, people and supplier contact passes run on the schedule, not only
+// when someone calls POST /admin/cleanup, because the product promises them.
+// Their errors carry a SQLSTATE only, never the note, the person or the contact: this job's log
 // is public with the repository. Only the orphaned upload pass touches object
 // storage (PR #130 stopped storing sheet PDFs). The job needs DATABASE_URL, the
 // PRIVATE_UPLOADS_R2_* settings to delete orphaned uploads' objects (pass 2),
@@ -45,9 +51,11 @@ import { createDb, type Database } from "../db/client.js";
 import { cleanupPreviewConfigurations, cleanupOrphanedFiles, type UploadObjectStore } from "../services/cleanup.js";
 import { uploadObjectStore, type UploadStorageEnv } from "../routes/uploads.js";
 import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
-import { removeLapsedDietaryNotes } from "../services/dietary-retention.js";
+import { allergyFailureSentences, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import { removeExpiredEngagementEvents } from "../services/enquiry-funnel.js";
-import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE } from "../services/people-retention.js";
+import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
+import { describePeopleRetentionStart, eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE, peopleFailureSentence } from "../services/people-retention.js";
+import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
 import { removeExpiredWebVitalSamples } from "../services/web-vitals.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 
@@ -72,6 +80,8 @@ export interface ScheduledCleanupResult {
   readonly peopleDeferred: number;
   /** Person or enquiry steps that failed, to be tried again next night. */
   readonly peopleStepsFailed: number;
+  /** Supplier arrivals whose contact and note passed their retention. */
+  readonly supplierContactsCleared: number;
   readonly engagementEventsRemoved: number;
   readonly webVitalSamplesRemoved: number;
 }
@@ -137,6 +147,18 @@ export async function runScheduledCleanup(
     const result = await removeLapsedDietaryNotes(db);
     log(`[cleanup] Removed the allergy note from ${String(result.layouts)} layout(s) and ${String(result.sheets)} event sheet(s) past their retention, and from ${String(result.actionLog)} logged change(s)`);
     log(`[cleanup] Removed the notes on single pieces from ${String(result.pieceNotes.layouts)} layout(s) past their retention`);
+    // Counts, the kind of copy and SQLSTATEs only; the audit log names each
+    // layout whose copy kept its note.
+    const keptCopies = allergyFailureSentences(result);
+    for (const kept of keptCopies) log(`[cleanup] ${kept}`);
+    if (keptCopies.length > 0) failures.push(new Error(`${String(keptCopies.length)} allergy note cop(ies) kept their note`));
+    const failedLayouts = pieceNoteFailureSentence(result.pieceNotes);
+    if (failedLayouts !== null) {
+      // Counts and SQLSTATEs only; each layout was rolled back alone, and the
+      // audit log names it for staff.
+      log(`[cleanup] ${failedLayouts}`);
+      failures.push(new Error(`${String(result.pieceNotes.failed)} piece-note layout(s) failed`));
+    }
     return result;
   });
 
@@ -154,11 +176,20 @@ export async function runScheduledCleanup(
     }
     const deferred = result.deferred.people + result.deferred.enquiries;
     log(`[cleanup] Erased ${String(result.people)} person(s) and ${String(result.enquiries)} enquiry(ies) 24 months after the last contact; kept ${String(result.keptForBooking)} person(s) for a booking; left ${String(deferred)} for the next night${result.outOfTime ? " (its time ran out)" : ""}`);
-    if (result.failed > 0) {
+    const failedSteps = peopleFailureSentence(result);
+    if (failedSteps !== null) {
       // Counts and SQLSTATEs only; the people pass already rolled each one back.
-      log(`[cleanup] ${String(result.failed)} person or enquiry step(s) failed (SQLSTATE ${[...new Set(result.failedStates)].join(", ")}); the next night tries them again`);
+      log(`[cleanup] ${failedSteps}`);
       failures.push(new Error(`${String(result.failed)} people step(s) failed`));
     }
+    return result;
+  });
+
+  // A supplier's contact and note go a year after their booking ends (Blake,
+  // 12 November 2026); the supplier's name and door times stay as the record.
+  const supplierContacts = await pass("supplier contact retention", async () => {
+    const result = await clearLapsedSupplierContacts(db);
+    log(`[cleanup] Cleared the contact and note from ${String(result.arrivals)} supplier arrival(s) past their retention`);
     return result;
   });
 
@@ -192,6 +223,7 @@ export async function runScheduledCleanup(
     enquiriesErased: lapsedPeople?.enquiries ?? 0,
     peopleDeferred: (lapsedPeople?.deferred.people ?? 0) + (lapsedPeople?.deferred.enquiries ?? 0),
     peopleStepsFailed: lapsedPeople?.failed ?? 0,
+    supplierContactsCleared: supplierContacts?.arrivals ?? 0,
     engagementEventsRemoved: engagementEventsRemoved ?? 0,
     webVitalSamplesRemoved: webVitalSamplesRemoved ?? 0,
   };
@@ -206,6 +238,12 @@ async function main(): Promise<void> {
 
   const db = createDb(databaseUrl);
 
+  // Red until the last pass has run: only the exit below says otherwise. A
+  // pass can wait for a connection that never comes (a database that refuses
+  // BEGIN costs the driver one of its ten connections each time). Node then
+  // has nothing left to wait for and ends with this code, where it would
+  // have ended with 0, having removed nothing and said nothing.
+  process.exitCode = 1;
   console.log("[cleanup] Starting scheduled cleanup...");
   await runScheduledCleanup(db, uploadObjectStore(storageEnvFrom(process.env)));
   console.log("[cleanup] Done");

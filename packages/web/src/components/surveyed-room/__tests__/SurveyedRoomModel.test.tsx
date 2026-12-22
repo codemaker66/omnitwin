@@ -19,28 +19,24 @@ import type { ThingMesh } from "../thing-mesh.js";
 import type { SurveyedRoom } from "../use-surveyed-room.js";
 import { loadedThing, recordWithThings, SALOON_PIANO, SALOON_THINGS, type FixtureThing } from "./fixtures/thing-file.js";
 
-// The photographs decode through createImageBitmap, off the main thread; a
-// fake loader stands in for it here and records what it was asked to do.
+// The photographs are fetched, held to their record and decoded by the
+// photograph loader (photo-loader.ts, which has its own tests); a fake one
+// stands in for it here and records what it was asked to do.
 const recorded = vi.hoisted(() => ({
   loads: [] as { url: string; onLoad: (bitmap: ImageBitmap) => void; onError: () => void }[],
   aborts: 0,
 }));
 
-vi.mock("three", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("three")>();
-  class FakeImageBitmapLoader {
-    setOptions(): this {
-      return this;
+vi.mock("../photo-loader.js", () => {
+  class FakePhotographLoader {
+    load(request: { readonly url: string }, onLoad: (bitmap: ImageBitmap) => void, onError: () => void): void {
+      recorded.loads.push({ url: request.url, onLoad, onError });
     }
-    load(url: string, onLoad: (bitmap: ImageBitmap) => void, _onProgress: unknown, onError: () => void): void {
-      recorded.loads.push({ url, onLoad, onError });
-    }
-    abort(): this {
+    abort(): void {
       recorded.aborts += 1;
-      return this;
     }
   }
-  return { ...actual, ImageBitmapLoader: FakeImageBitmapLoader };
+  return { PhotographLoader: FakePhotographLoader };
 });
 
 // The planner's native renderer and its precompile queue, stood in for: off unless a test turns

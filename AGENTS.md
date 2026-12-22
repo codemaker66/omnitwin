@@ -26,7 +26,8 @@ instructions take precedence over this repository. New founder direction superse
 older plans; source and measurements establish what is implemented.
 
 Read the latest amendment and operational constraints in [GOAL.md](GOAL.md), then
-the relevant rows/dependencies and [task protocol](docs/state/tasks.md#shepherd-protocol).
+the task's record (its own file under `docs/state/tasks/`, or its row in the older
+list), its dependencies and the [task protocol](docs/state/tasks.md#shepherd-protocol).
 Inspect git status, affected source, package scripts and tests before editing.
 Use [the engineering map](docs/engineering/README.md) to find the relevant subsystem,
 checks and technical notes. Read only context that helps the task; historical plans,
@@ -102,6 +103,17 @@ data, device and workload. Keep failed evidence; fix causes rather than weakenin
 checks. Documentation-only edits need consistency/link/diff checks, not an app build.
 Once appropriate checks pass, finish rather than repeat them without a reason.
 
+`bash scripts/check.sh` runs the fast checks a change must pass before its pull
+request (lint, types and the tests related to what changed); CI runs the rest. It
+installs packages only in a cloud session. To try a change as someone would use it,
+follow `.claude/skills/verify/SKILL.md`.
+Deny rules in `.claude/settings.json` refuse the usual forms of what cannot be
+undone, and another way to do the same thing is just as closed: secret files,
+commands that discard uncommitted work, migrations, seeds and data deletion run
+from a laptop (`packages/api/.env` names production), deploys from a laptop, and
+the files that decide what passes (`.claude/settings*.json`, `.claude/hooks/`,
+`scripts/check.sh`). If one is in the way, stop and say so.
+
 All visible loading/working states use
 `packages/web/src/components/shared/Activity.tsx`; read
 [the activity convention](.claude/conventions/loading-and-working-motion.md).
@@ -121,6 +133,9 @@ deployed and accepted. No invented credentials, metrics, venue facts, approvals 
 completion claims. Name a blocked required check and its impact explicitly.
 
 Keep updates useful and concise. Finish with the outcome, meaningful verification
-and material limits. Update the relevant task and record durable decisions or
-blockers in `docs/sessions/YYYY-MM-DD.md`. Maintain technical notes near their
-subject; replace stale guidance rather than appending universal prohibitions.
+and material limits. Keep the task's record in a file of its own,
+`docs/state/tasks/T-NNN-short-name.md` (its row first, then dated decisions and
+blockers), and add nothing new to `docs/state/tasks.md` or to a `docs/sessions/`
+day file, which every other task would be editing at the same moment. Maintain
+technical notes near their subject; replace stale guidance rather than appending
+universal prohibitions.

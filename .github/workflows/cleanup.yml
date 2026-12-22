@@ -1,20 +1,27 @@
 # =============================================================================
 # OMNITWIN — Scheduled Cleanup
 # =============================================================================
-# Runs daily at 02:00 UTC to remove:
+# Scheduled daily for 02:00 UTC. That is the schedule, not when it runs:
+# GitHub started the 20 runs to 14 December 2026 between 02:52 and 23:53 UTC,
+# most of them in the working day, so check the workflow's runs, not the
+# clock. It removes:
 #   1. Stale preview configurations (unclaimed, >72h old, no enquiry)
 #   2. Orphaned uploads (loadout context, >24h old, no photo link): the
 #      object in the private uploads bucket, then its row
-#   3. Guests' allergy notes past their retention (30 days after the event),
-#      from layouts and their event sheets, as the privacy policy promises
+#   3. Guests' allergy notes past their retention (30 days after the event,
+#      as the privacy policy promises), from layouts, event sheets and logged
+#      changes; then the planners' notes on single pieces, one layout at a
+#      time
 #   4. Remembered allergy notes unused for the period the client agreed to
 #   5. People and lone enquiries 24 months after our last contact, as the
 #      privacy page promises (services/people-retention.ts): erased, at most
 #      100 people and 200 enquiries a night, no new step after 150 s; off
 #      until the first day the PEOPLE_RETENTION_STARTS_ON variable names has
 #      come (from 00:00 UTC)
-#   6. Engagement events older than the privacy page keeps an enquiry
-#   7. Field web vitals older than 90 days (goal 07, migration 0109)
+#   6. Suppliers' contacts and notes on the Day Board, a year after their
+#      booking ends, as the privacy policy says
+#   7. Engagement events older than the privacy page keeps an enquiry
+#   8. Field web vitals older than 90 days (goal 07, migration 0109)
 #
 # Every pass runs even when one before it fails; the job then fails. The log
 # is public with the repository: every line carries counts and SQLSTATEs only,
@@ -41,18 +48,18 @@ jobs:
   cleanup:
     name: Run cleanup
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4.4.0
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
         with:
           version: 9.15.4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: pnpm

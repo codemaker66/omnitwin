@@ -145,7 +145,7 @@ export class LayoutLiveHub {
   }
 
   /** Take a connection out of its room and tell it so. The socket stays open:
-   *  its autosave writes are authorised per flush on their own. */
+   *  it can save nothing, and hears nothing more from the room. */
   revoke(connection: LayoutLiveConnection): void {
     if (!this.isMember(connection)) return;
     this.#sendTo([connection], { type: "live.revoked" });

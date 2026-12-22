@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, type FocusEvent, type PointerEvent } from "react";
+import { currentDeviceContext, deviceFormFactor, type DeviceContext } from "./device-tier.js";
 
 // ---------------------------------------------------------------------------
 // Fetches the planner's code for the next page when someone reaches for a Plan
 // link (T-685): the intent preloading X Engineering added to x.com. A pointer
 // that comes to rest on the link for 100 ms counts, as do keyboard focus and a
-// press; a link that merely scrolls under a still pointer does not, because
-// only a moving pointer starts the wait. The Plan links are whole-page loads,
-// so the files go to the browser's cache for the planner page to find.
+// mouse or pen press; a link that merely scrolls under a still pointer does
+// not, because only a moving pointer starts the wait. A finger landing on the
+// link does not either: it may be the start of a scroll, and a real tap
+// navigates at once, to a page whose own HTML starts the same files. The Plan
+// links are whole-page loads, so the files go to the browser's cache for the
+// planner page to find.
 //
 // index.html defines the fetch (home-route-preload-plugin.ts). In development
 // it does not exist, and this does nothing.
@@ -21,7 +25,7 @@ export function prefetchPlanner(): void {
 export interface PlannerIntentHandlers {
   readonly onPointerMove: (event: PointerEvent<HTMLAnchorElement>) => void;
   readonly onPointerLeave: () => void;
-  readonly onPointerDown: () => void;
+  readonly onPointerDown: (event: PointerEvent<HTMLAnchorElement>) => void;
   readonly onFocus: (event: FocusEvent<HTMLAnchorElement>) => void;
 }
 
@@ -38,7 +42,7 @@ export function usePlannerIntent(): PlannerIntentHandlers {
     };
     return {
       // Each move restarts the wait, so only a pointer at rest counts. A touch
-      // has no hover; its press is the intent.
+      // has no hover, and its landing may be a scroll (onPointerDown).
       onPointerMove: (event) => {
         if (event.pointerType === "touch") return;
         cancel();
@@ -48,11 +52,138 @@ export function usePlannerIntent(): PlannerIntentHandlers {
         }, PLANNER_INTENT_REST_MS);
       },
       onPointerLeave: cancel,
-      onPointerDown: () => {
+      onPointerDown: (event) => {
         cancel();
-        prefetchPlanner();
+        if (event.pointerType !== "touch") prefetchPlanner();
       },
       onFocus: () => { prefetchPlanner(); },
     };
   }, []);
+}
+
+// ---------------------------------------------------------------------------
+// On a phone, the front door also fetches the planner's code by itself once
+// its own page has finished (the owner's choice, 6 Nov 2026). A phone has no
+// hover to show intent, and a press comes too late to hide 1.3 MB on 4G.
+// "Finished" means all of these:
+// - the hero has settled (the front door passes it in);
+// - the page's load event has fired;
+// - no file has finished for PLANNER_IDLE_QUIET_MS;
+// - nothing the page started is still arriving: an image begun but not complete
+//   (the room posters wait for the hero), or a font still loading. A file in
+//   flight shows up only when it ends, so quiet alone cannot tell.
+// At the latest it fetches PLANNER_IDLE_CAP_MS after load. It never fetches
+// from a hidden tab, and never on a phone whose Data Saver is on (Safari has
+// no such setting to read).
+// ---------------------------------------------------------------------------
+
+export const PLANNER_IDLE_QUIET_MS = 1_500;
+export const PLANNER_IDLE_CAP_MS = 15_000;
+
+/** Whether this visit may spend data on the planner unasked: a phone, with Data Saver off. */
+export function plannerIdlePrefetchAllowed(context: DeviceContext, saveData: boolean): boolean {
+  return deviceFormFactor(context) === "phone" && !saveData;
+}
+
+/** Whether the browser says Data Saver is on (Chrome's navigator.connection); false where it cannot say. */
+function dataSaverOn(): boolean {
+  const connection: unknown = (navigator as { readonly connection?: unknown }).connection;
+  return typeof connection === "object" && connection !== null && "saveData" in connection && connection.saveData === true;
+}
+
+/**
+ * How far below the screen a lazy picture counts as already asked for: the
+ * smaller of these two, so every engine has asked for it. Measured on
+ * 12 Dec 2026 at three screen heights, counting requests at the server:
+ * - WebKit 26.4 asks for lazy pictures as far below as the screen is tall.
+ *   At 343 px it asked up to 300 px (not 350); at 659, up to 600 (not 700);
+ *   at 1,200, up to 1,200 (not 1,600).
+ * - Chromium 147 asked to at least 1,600 px at all three.
+ * Sideways, as in the room rail, nothing counts this way.
+ */
+const LAZY_ASKED_MARGIN_MAX_PX = 300;
+const LAZY_ASKED_MARGIN_SHARE = 0.5;
+
+/**
+ * Whether a picture on the page is still arriving. Neither engine reports this
+ * directly. Chromium leaves currentSrc empty until the first byte; WebKit sets
+ * it on lazy pictures it has never asked for. So a picture counts when it is
+ * not complete and any of these holds:
+ * - part of it has come (both engines then know its width);
+ * - it is eager, so it was asked for when it joined the page;
+ * - it is lazy and on the screen, or close enough below it that every engine
+ *   has asked for it. A picture with no box (display: none) reports a box of
+ *   all zeros, so it never counts this way.
+ */
+function pictureStillArriving(image: HTMLImageElement): boolean {
+  if (image.complete) return false;
+  if (image.naturalWidth > 0) return true;
+  if (image.getAttribute("loading")?.toLowerCase() !== "lazy") return true;
+  const box = image.getBoundingClientRect();
+  const below = Math.min(LAZY_ASKED_MARGIN_MAX_PX, LAZY_ASKED_MARGIN_SHARE * window.innerHeight);
+  return box.bottom > 0 && box.top < window.innerHeight + below && box.right > 0 && box.left < window.innerWidth;
+}
+
+/** Whether the front door is still bringing in something it started: a picture (above) or a font. */
+function frontDoorStillLoading(): boolean {
+  const fonts = (document as { readonly fonts?: FontFaceSet }).fonts;
+  if (fonts !== undefined && fonts.status === "loading") return true;
+  return Array.from(document.querySelectorAll("img")).some(pictureStillArriving);
+}
+
+/** On a phone, fetches the planner's code once the front door has finished (above); `ready`: the hero has settled. */
+export function usePlannerIdlePrefetch(ready: boolean): void {
+  useEffect(() => {
+    if (!ready || !plannerIdlePrefetchAllowed(currentDeviceContext(), dataSaverOn())) return;
+    let quiet: number | null = null;
+    let cap: number | null = null;
+    let observer: PerformanceObserver | null = null;
+    let done = false;
+
+    function stop(): void {
+      done = true;
+      if (quiet !== null) window.clearTimeout(quiet);
+      if (cap !== null) window.clearTimeout(cap);
+      observer?.disconnect();
+      window.removeEventListener("load", watch);
+      document.removeEventListener("visibilitychange", fetchOnceShown);
+    }
+    function fetchNow(): void {
+      if (done) return;
+      // A tab nobody is looking at waits until it is shown.
+      if (document.visibilityState === "hidden") {
+        document.addEventListener("visibilitychange", fetchOnceShown);
+        return;
+      }
+      stop();
+      prefetchPlanner();
+    }
+    function fetchOnceShown(): void {
+      if (document.visibilityState !== "hidden") fetchNow();
+    }
+    function onQuiet(): void {
+      quiet = null;
+      if (frontDoorStillLoading()) waitForQuiet();
+      else fetchNow();
+    }
+    function waitForQuiet(): void {
+      if (quiet !== null) window.clearTimeout(quiet);
+      quiet = window.setTimeout(onQuiet, PLANNER_IDLE_QUIET_MS);
+    }
+    function watch(): void {
+      cap = window.setTimeout(fetchNow, PLANNER_IDLE_CAP_MS);
+      // Each file that finishes starts the quiet wait again.
+      try {
+        observer = new PerformanceObserver(waitForQuiet);
+        observer.observe({ type: "resource" });
+      } catch {
+        observer = null;
+      }
+      waitForQuiet();
+    }
+
+    if (document.readyState === "complete") watch();
+    else window.addEventListener("load", watch, { once: true });
+    return stop;
+  }, [ready]);
 }

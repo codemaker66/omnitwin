@@ -103,7 +103,7 @@ export async function optimizeMesh(
 - [ ] Run (absolute paths, from repo root):
 
 ```powershell
-pnpm --filter @omnitwin/twin-forge forge -- --cubemaps "F:\downloads (some very important)\E57\cubemaps" --poses "F:\downloads (some very important)\E57\poses.json" --out "C:\Users\blake\omnitwin2\packages\web\public\twin\trades-hall" --venue trades-hall --name "Trades Hall Glasgow" --overrides "C:\Users\blake\omnitwin2\tools\twin-forge\nav-overrides\trades-hall.json" --mesh "F:\downloads (some very important)\mp_matterpak_TH_T9pXgB4ygNf\trades-hall-web.glb"
+pnpm --filter @omnitwin/twin-forge forge -- --cubemaps "<E57 capture folder>/cubemaps" --poses "<E57 capture folder>/poses.json" --out "packages/web/public/twin/trades-hall" --venue trades-hall --name "Trades Hall Glasgow" --overrides "tools/twin-forge/nav-overrides/trades-hall.json" --mesh "<matterpak capture folder>/trades-hall-web.glb"
 ```
 
   Tiles all skip (idempotent). Expect `mesh/dollhouse.glb` ≤ 8 MB (if over: enable simplify per Task 2, delete the output, re-run). Manifest re-validates with `mesh`. Record actual bytes in the session log. Nothing to commit unless Task 2 changed.

@@ -1,5 +1,5 @@
 import { memo, useMemo } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import {
   Armchair,
   Camera,
@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import { getCatalogueItem } from "../../lib/catalogue.js";
 import { useAutoFillRequestStore } from "../../stores/auto-fill-request-store.js";
-import { pressPlannerPresent, presentName, usePlannerPresent } from "./planner-present.js";
+import { ignoreHeldEnter, pressPlannerPresent, presentName, usePlannerPresent } from "./planner-present.js";
 import { canRedo, canUndo, redoLabel, undoLabel } from "../../lib/editor-history.js";
 import { dispatchPlannerToolbarCommand } from "../../lib/planner-toolbar-events.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
@@ -27,6 +27,7 @@ import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useMarkupStore } from "../../stores/markup-store.js";
+import { drawingKeptWords } from "../../lib/drawing-kept-words.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import {
@@ -47,6 +48,7 @@ interface CommandAction {
   readonly tone?: "primary" | "danger";
   readonly icon: ReactNode;
   readonly onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  readonly onKeyDown?: (event: KeyboardEvent<HTMLButtonElement>) => void;
   readonly disabled?: boolean;
 }
 
@@ -95,6 +97,7 @@ function makeButton(action: CommandAction): React.ReactElement {
       data-testid={`planner-command-action-${action.id}`}
       className={`planner-command-deck__button planner-command-deck__button--${action.tone ?? "default"}`}
       onClick={action.onClick}
+      onKeyDown={action.onKeyDown}
       disabled={action.disabled === true}
       title={action.disabled === true ? action.ariaLabel : undefined}
     >
@@ -144,6 +147,7 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
   const markupActive = useMarkupStore((s) => s.active);
   const markupStrokeCount = useMarkupStore((s) => s.strokes.length);
   const hasClearedDrawing = useMarkupStore((s) => s.clearedStrokes !== null);
+  const drawingKeptOnDevice = useMarkupStore((s) => s.keptOnDevice);
   const activeReferenceId = useBookmarkStore((s) => s.activeReferenceId);
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const allPlacedItems = usePlacementStore((s) => s.placedItems);
@@ -213,7 +217,9 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
       return {
         copy: {
           title: "Draw planning notes on the floor",
-          detail: "Drawings stay in this layout.",
+          // Only what the device does (the Draw tools panel says the same, where the
+          // planner page shows it: there this compact deck hides its copy).
+          detail: drawingKeptWords(drawingKeptOnDevice),
           metric: `${markupStrokeCount.toLocaleString("en-GB")} stroke${markupStrokeCount === 1 ? "" : "s"}`,
         },
         actions: [
@@ -394,7 +400,8 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
         icon: <Clapperboard size={16} aria-hidden="true" />,
         disabled: present.kind === "unavailable",
         // A click from the keys (Enter or Space) has no pointer behind it: detail 0.
-        onClick: (event) => { pressPlannerPresent(event.detail === 0); },
+        onClick: (event) => { pressPlannerPresent(event.detail === 0, event.timeStamp); },
+        onKeyDown: ignoreHeldEnter,
       },
     ];
 
@@ -454,6 +461,7 @@ export const PlannerCommandDeck = memo(function PlannerCommandDeck({ compact = f
     chairCount,
     drawerOpen,
     diningTableCount,
+    drawingKeptOnDevice,
     history,
     hasClearedDrawing,
     markupActive,

@@ -85,7 +85,7 @@ vi.mock("@clerk/react", () => ({
 }));
 
 const mockAuthState = {
-  user: { id: "u1", email: "elaine@tradeshall.co.uk", role: "hallkeeper", platformRole: "none", venueId: "v1", name: "Elaine" },
+  user: { id: "u1", email: "elaine@example.test", role: "hallkeeper", platformRole: "none", venueId: "v1", name: "Elaine" },
   isAuthenticated: true,
   isLoading: false,
   error: null,
@@ -385,6 +385,7 @@ describe("DashboardPage", () => {
     const { dashboardViewFromSearchValue } = await import("../pages/DashboardPage.js");
     expect(dashboardViewFromSearchValue("settings")).toBe("settings");
     expect(dashboardViewFromSearchValue("onboarding")).toBe("onboarding");
+    expect(dashboardViewFromSearchValue("stuckWork")).toBe("stuckWork");
     expect(dashboardViewFromSearchValue("made-up-view")).toBeNull();
     expect(dashboardViewFromSearchValue(null)).toBeNull();
   });
@@ -395,6 +396,15 @@ describe("DashboardPage", () => {
     expect(canOpenDashboardView("onboarding", "admin", "none")).toBe(false);
     expect(canOpenDashboardView("onboarding", "staff")).toBe(false);
     expect(canOpenDashboardView("admin", "hallkeeper")).toBe(false);
+    // Stuck work is the platform's own, like Admin and Clients & access: no
+    // venue role opens it, whatever the role, and an operator does not either.
+    expect(canOpenDashboardView("stuckWork", "admin", "admin")).toBe(true);
+    expect(canOpenDashboardView("stuckWork", "staff", "admin")).toBe(true);
+    for (const role of ["admin", "manager", "staff", "sales", "hallkeeper", "planner", "caterer"]) {
+      expect(canOpenDashboardView("stuckWork", role, "none"), `stuckWork for ${role}`).toBe(false);
+    }
+    expect(canOpenDashboardView("stuckWork", "admin", "operator")).toBe(false);
+    expect(canOpenDashboardView("stuckWork", null, "admin")).toBe(false);
     expect(canOpenDashboardView("pipeline", "staff")).toBe(true);
     expect(canOpenDashboardView("pipeline", "planner", "admin")).toBe(true);
     expect(canOpenDashboardView("pipeline", "hallkeeper")).toBe(false);
@@ -540,7 +550,9 @@ describe("uploads API", () => {
 
 describe("toast store", () => {
   it("adds and auto-removes toasts", async () => {
-    const { useToastStore } = await import("../stores/toast-store.js");
+    const { noticesBelongTo, useToastStore } = await import("../stores/toast-store.js");
+    // Somebody is signed in: a notice that names no person is kept for nobody otherwise.
+    noticesBelongTo("u1");
     expect(useToastStore.getState().toasts).toHaveLength(0);
     useToastStore.getState().addToast("Test", "success");
     expect(useToastStore.getState().toasts).toHaveLength(1);
@@ -548,7 +560,8 @@ describe("toast store", () => {
   });
 
   it("removes toast by id", async () => {
-    const { useToastStore } = await import("../stores/toast-store.js");
+    const { noticesBelongTo, useToastStore } = await import("../stores/toast-store.js");
+    noticesBelongTo("u1");
     useToastStore.getState().addToast("Remove me", "info");
     const id = useToastStore.getState().toasts[useToastStore.getState().toasts.length - 1]?.id ?? "";
     useToastStore.getState().removeToast(id);

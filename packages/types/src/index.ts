@@ -118,6 +118,17 @@ export {
   UpdateEventSchema,
   CreateEventPhaseSchema,
   UpdateEventPhaseSchema,
+  EVENT_PHASE_MOVE_MAX_CHANGES,
+  EVENT_PHASE_MOVE_MAX_NUMBER,
+  EventPhasePlacementSchema,
+  EventPhaseMoveBookingSchema,
+  bookingHoldsPhase,
+  EventPhaseMoveChangeSchema,
+  EventPhaseMoveCreateSchema,
+  EventPhaseMoveSchema,
+  EventPhaseMoveResultSchema,
+  EVENT_PHASE_MOVE_REFUSAL_CODES,
+  EventPhaseMoveRefusalSchema,
   CreateEventScenarioSchema,
   CreateLayoutVariantSchema,
   CreateEventConfigurationLinkSchema,
@@ -147,6 +158,15 @@ export {
   type UpdateEvent,
   type CreateEventPhase,
   type UpdateEventPhase,
+  type EventPhasePlacement,
+  type EventPhaseMoveBooking,
+  type BookingSpan,
+  type PhaseSpan,
+  type EventPhaseMoveChange,
+  type EventPhaseMoveCreate,
+  type EventPhaseMove,
+  type EventPhaseMoveResult,
+  type EventPhaseMoveRefusal,
   type CreateEventScenario,
   type CreateLayoutVariant,
   type CreateEventConfigurationLink,
@@ -273,6 +293,7 @@ export {
   TaskGroupKindSchema,
   SequenceKindSchema,
   SafeOpsTextSchema,
+  PUBLIC_CLAIM_PHRASES,
   HandoffPackSchema,
   TaskGroupSchema,
   OpsTaskSchema,
@@ -407,6 +428,9 @@ export {
   TaskAssignmentStatusSchema,
   OpsStatusUpdateKindSchema,
   EventDaySafeTextSchema,
+  EventDayStaffTextSchema,
+  STAFF_WORDS_HEADER,
+  STAFF_WORDS_AS_WRITTEN,
   EventDayIssueSchema,
   TaskAssignmentSchema,
   TaskCompletionEventSchema,
@@ -467,6 +491,12 @@ export {
   CreateHallkeeperAcknowledgementInputSchema,
   HallkeeperAcknowledgementSchema,
   RecordEventPlanChangeInputSchema,
+  AwaitingAcknowledgementQuerySchema,
+  AWAITING_CHANGES_PER_EVENT,
+  EventAwaitingAcknowledgementSchema,
+  BOOKING_MOVE_TITLES,
+  BookingMovePlaceSchema,
+  FloorChangeSchema,
   type EventPlanChangeId,
   type EventPlanNotificationId,
   type HallkeeperAcknowledgementId,
@@ -486,6 +516,11 @@ export {
   type CreateHallkeeperAcknowledgementInput,
   type HallkeeperAcknowledgement,
   type RecordEventPlanChangeInput,
+  type AwaitingAcknowledgementQuery,
+  type EventAwaitingAcknowledgement,
+  type BookingMoveTitle,
+  type BookingMovePlace,
+  type FloorChange,
 } from "./event-plan-lifecycle.js";
 
 // --- ASPIRATIONAL: Canonical Layout Snapshot v0 evidence subject ---
@@ -1278,6 +1313,12 @@ export {
   PackageSelectionSchema,
   CreateOpportunitySchema,
   UpdateOpportunitySchema,
+  OPPORTUNITY_SEEN_FIELDS,
+  OpportunitySeenFieldSchema,
+  OpportunitySeenSchema,
+  OPPORTUNITY_CHANGED_SINCE_SEEN,
+  OpportunityChangedSinceSeenSchema,
+  opportunityFieldsChangedSinceSeen,
   CreateActivitySchema,
   CreateFollowUpTaskSchema,
   UpdateFollowUpTaskSchema,
@@ -1312,6 +1353,10 @@ export {
   type PackageSelection,
   type CreateOpportunity,
   type UpdateOpportunity,
+  type OpportunitySeenField,
+  type OpportunitySeen,
+  type OpportunitySeenValue,
+  type OpportunityChangedSinceSeen,
   type CreateActivity,
   type CreateFollowUpTask,
   type UpdateFollowUpTask,
@@ -1488,6 +1533,13 @@ export {
 // One Living Record, first slice: a printed sheet states its version in words
 // and its QR answers only "current" or "superseded" (no sign-in, no content).
 export * from "./sheet-paper-check.js";
+
+// What moves at a changeover: from one booking's layout to the next one's in a room.
+export * from "./changeover.js";
+// Supplier arrivals: who comes to the building for a booking, when, and at which door (T-692).
+export * from "./supplier-arrivals.js";
+// Opening and lock-up: the building's own checks, ticked each day (T-693).
+export * from "./building-checks.js";
 
 // The hallkeeper's brief derived from a sheet (day in order, store list,
 // setup steps, plan markers, keep-in-view facts), shared by paper and screen.
@@ -2673,3 +2725,13 @@ export * from "./deposits.js";
 export * from "./contracts.js";
 export * from "./reference-loadouts.js";
 export * from "./decision.js";
+// The job list (T-702): Stuck work for platform administrators.
+export * from "./jobs.js";
+// The plan document and the one read that opens a plan (T-925): the typed
+// document, its digests and limits, the document a plan's rows give, what a
+// table is laid with, the rooms Studio furnishes, and the load's answer.
+export * from "./plan-table-service.js";
+export * from "./plan-document.js";
+export * from "./plan-rows.js";
+export * from "./plan-rooms.js";
+export * from "./plan-envelope.js";

@@ -65,8 +65,8 @@ const EnvSchema = z.object({
   RUNTIME_PROFILE_R2_ACCESS_KEY_ID: z.string().min(1).optional(),
   RUNTIME_PROFILE_R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
   RUNTIME_PROFILE_R2_PRIVATE_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/u).optional(),
-  // Private uploads (venue files, spaces, loadouts, enquiry attachments, the
-  // asset catalogue). The R2_* bucket above is served to anyone through its
+  // Private uploads (venue files, spaces, loadouts, enquiry attachments,
+  // competitor-watch captures, the asset catalogue). The R2_* bucket above is served to anyone through its
   // r2.dev URL, so private keys must never land in it. This bucket has no
   // public URL and no custom domain: its objects are readable only through a
   // signed URL, and its credentials must be scoped to this one bucket.
@@ -175,6 +175,14 @@ const EnvSchema = z.object({
   STRIPE_WEBHOOK_SECRET: z.string().trim().min(1).optional(),
   STRIPE_DEPOSIT_VENUE_SLUG: z.string().trim().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u, "must be a venue slug").optional(),
   STRIPE_LIVE_PAYMENTS_ALLOWED: z.enum(["true", "false"]).optional(),
+  // The job list's worker (T-702, services/jobs/runtime.ts). Unset or "off":
+  // the API builds the list of kinds and runs nothing. "on": each API process
+  // runs one worker, which wakes when work is due, when poked, and at least
+  // every JOBS_MAX_SLEEP_MINUTES (on whole multiples of it since the epoch, so
+  // every server wakes the database together); unset, the worker's own
+  // default of 60. GET /health/worker says which.
+  JOBS_WORKER: z.enum(["on", "off"]).optional(),
+  JOBS_MAX_SLEEP_MINUTES: z.coerce.number().int().min(1).max(360).optional(),
 }).superRefine((env, ctx) => {
   // Punch list #5: in production, CLERK_WEBHOOK_SECRET MUST be set so
   // the webhook route can verify signatures. The route itself also fails

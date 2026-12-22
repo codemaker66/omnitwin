@@ -1,8 +1,8 @@
 # The planner's kit: what an event planner can do alone, and free, at any venue
 
 **Approved by Blake on 13 November 2026**; his four answers are in section 7. Ledger row T-719, lane L4 of the
-2027 build ([the plan](2026-11-13-platform-plan-design.md), section 10 item 5: to "Are event planners a 2027
-goal?" Blake answered "Asap"). **Nothing here is built yet.** The build plan comes next, then the build with
+2027 build ([the plan](2026-11-13-platform-plan-design.md), section 10 item 5: to the question whether event
+planners are a 2027 goal, Blake answered as soon as possible). **Nothing here is built yet.** The build plan comes next, then the build with
 tests first. A mock-up of four screens goes with this design as a private page, kept outside the repository;
 he judged its look the same day. Nobody has yet watched a planner use any of this.
 
@@ -53,7 +53,7 @@ Read from origin/master `85a17749` on 13 November 2026.
 | Signing in takes sharing away | Once a plan is claimed, its link and its one-page PDF stop, and a signed-in planner with no venue is told "Sign in as venue staff to create a client share link." | `plan-view-links.ts:76, 111`; `packages/web/src/components/editor/cockpit/ShareLensPanel.tsx:291` |
 | Paper | One A4 page: the room, a scale bar, counts of what is placed and the line "Drawn by a visitor; not reviewed by the venue." No prices, no capacity verdict | `packages/api/src/services/visitor-plan-pdf.ts:9-27`; `public-configs.ts:533` |
 | Sending a plan to the venue | An unsaved plan can be sent to Trades Hall's events team. It arrives as an enquiry in the venue's own list | `packages/api/src/routes/public-enquiries.ts:196-203` |
-| Guests | Nothing. No table holds a guest, a seat, a household or a reply. A plan holds a guest count. A placed piece can carry a label of up to 80 characters; numbering the tables is built but switched off; a table's seats come from the furniture catalogue | `schema.ts` (table names searched: guest, seat, rsvp, household, attendee); `schema.ts:388, 551, 743-768`; `packages/types/src/hallkeeper-instructions.ts:170`; `packages/web/src/stores/placement-store.ts:325-330` |
+| Guests | Nothing. No table holds an event's guest, a seat, a household or a reply (`guest_leads` holds people who sent an enquiry, and the two `guest_flow_*` tables hold crowd-flow scenarios, not guests). A plan holds a guest count. A placed piece can carry a label of up to 80 characters; numbering the tables is built but switched off; a table's seats come from the furniture catalogue | `schema.ts` (table names searched: guest, seat, rsvp, household, attendee); `schema.ts:388, 551, 743-768`; `packages/types/src/hallkeeper-instructions.ts:170`; `packages/web/src/stores/placement-store.ts:325-330` |
 | Diets and access on a plan | A plan's own details can already hold a count for each diet, a free-text allergy line and access needs, which print on the hallkeeper's sheet. They describe the event, not a named guest | `packages/types/src/hallkeeper-instructions.ts:103-109`; `packages/types/src/event-requirements.ts:110-116` |
 | Rooms | Every room is a venue's record with a size and an outline. The Grand Hall is measured by laser scan, 21.14 m by 10.59 m; the other Trades Hall rooms are the venue's published sizes drawn as plain shapes. A save is refused if a piece lies outside the room's stored outline | `schema.ts:181-202`; `packages/api/src/db/grand-hall-e57.ts:36`; `db/seed.ts:73-90`; `routes/placed-objects.ts:181-188, 250-256, 355-359`; `routes/public-configs.ts:308-309` |
 | The list of venues | A constant holding Trades Hall alone | `packages/api/src/services/public-discovery.ts:65` |
@@ -153,8 +153,9 @@ A planner meets three kinds of room, and each says what it is.
 2. **The room is the planner's own drawing.** Every size carries "entered by [the planner] on [date]", on screen
    and on every sheet and link.
 3. **Venviewer adds nothing:** no address looked up, no photograph, no capacity, no "it fits". The planner's
-   capacity and safety checks stay off for an own room, because the plan's rule is no verdict on an assumed
-   figure. Distances between tables are shown, since they follow from the planner's own sizes.
+   capacity and safety checks stay off for an own room, because the October design's rule is "No verdict on an
+   assumed input" ([the replacement map](2026-10-18-replacement-map-design.md), under "Truth"). Distances
+   between tables are shown, since they follow from the planner's own sizes.
 4. **Nothing accumulates.** Two planners' drawings of one hall are never merged or counted, and no list of the
    venues planners have typed exists. What planners type about venues is not used to approach those venues.
 5. **A drawing never becomes a venue's fact.** If that venue later joins, its rooms are its own records. A
@@ -260,20 +261,10 @@ needs today (section 2). The kit adds nothing to them and never shows them on it
 a planner's own room they are not offered and the server refuses them, because no venue is there to answer for
 them. For a plan in a Venviewer venue's room they stay as they are, under that venue's own rules.
 
-**Who is responsible for the names when no venue is involved.** This is for the solicitor, not decided here.
-The position put to them: the planner decides who is on the list and why, so the planner is responsible for it
-(the controller), and Venviewer keeps it on the planner's instructions (the processor), under terms accepted at
-sign-up. The clearest rival says exactly this. Questions for the solicitor:
-
-1. Is that right when the planner is a private person, such as a couple? The law's household exemption covers
-   them, not the company that provides the tool.
-2. Do processor terms accepted on a screen suffice, and what must they say?
-3. How are guests told, when only their name is held and the planner never gives their address?
-4. Are 30 days after the event, and 14 days in backups, defensible?
-5. When a venue takes an event in, the venue becomes responsible for what it receives: what must happen at that
-   moment?
-6. Does a short written screening suffice for a names-only list, or is a full impact assessment needed?
-7. Children's names on a table plan, with no ages held.
+**Who is responsible for the names when no venue is involved.** This waits for a solicitor's reading and is not
+decided here. The 30 days after the event and the 14 days in backups, whether a names-only list needs a full impact
+assessment, what must happen when a venue takes an event in, and children's names on a table plan wait for that
+reading too.
 
 ### 5.8 Stages, and what each needs
 
@@ -342,18 +333,20 @@ twice from two devices).
 **The migration.** New tables only in stage 1, so nothing is backfilled and the rollback drops them. Stage 2
 adds one optional column to plans and two seeded rows; its rollback removes them once no own room exists. Each
 is its own pull request in its own merge slot, numbered at merge. The deletion job joins the nightly clean-up
-that exists, and moves to the plumbing's queue when that lands.
+that exists, as one more pass beside its five, and moves onto the plumbing's list as its own kind when that
+lands ([the plumbing design](2026-11-13-the-plumbing-design.md), section 6, whose table of who uses what
+already carries this pass).
 
 ## 7. What Blake decided, and what still waits on him
 
-Decided by Blake on 13 November 2026, by button. His answers are verbatim.
+Decided by Blake on 13 November 2026, by button.
 
 | Question | His answer |
 |---|---|
-| Do you approve the design: a planner owns their own event at any venue (approach B)? | "Approve it (Recommended)" |
-| Is the look of the mock-up's four screens right to build on? | "Yes, build on it (Recommended)" |
-| Is the test in section 8 the right test for the kit being done? | "Yes, that test (Recommended)" |
-| Who gets the kit first, and when may guests' names be kept on Venviewer's servers? | "Five invited planners (Recommended)". They work on their own devices, where no guest's name reaches us. Accounts that keep names, and sign-up for everyone, open after a solicitor has read the terms |
+| Do you approve the design: a planner owns their own event at any venue (approach B)? | Approve it, as recommended |
+| Is the look of the mock-up's four screens right to build on? | Yes, build on it, as recommended |
+| Is the test in section 8 the right test for the kit being done? | Yes, that test, as recommended |
+| Who gets the kit first, and when may guests' names be kept on Venviewer's servers? | Five invited planners, as recommended. They work on their own devices, where no guest's name reaches us. Accounts that keep names, and sign-up for everyone, open after a solicitor has read the terms |
 
 Still his, when they are built: the first version of the planner's terms and of the page for guests, before
 anyone outside sees them; and the words on the venue's page about Venviewer for venues.
@@ -387,8 +380,8 @@ name ever leaving a planner's own device.
 - On the deletion day only the names and seats go; a forgotten account goes after 24 months.
 - A venue's correction is a suggestion the planner accepts; the product stores no messages.
 - The diet and access fields a plan already has are refused for a plan in a planner's own room.
-- The planner is responsible for the names and Venviewer keeps them on instruction, as the position put to the
-  solicitor.
+- Who is responsible for the names when no venue is involved is not decided here: it waits for a solicitor's
+  reading (5.7).
 
 **Left to the builder:** the names of tables and columns; whether paper is the browser's own print or a PDF;
 how the browser keeps an unsaved list; which existing role a self-made account takes, provided the rule in

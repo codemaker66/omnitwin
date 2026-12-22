@@ -2,7 +2,9 @@ import { and, eq, sql } from "drizzle-orm";
 import { Resend } from "resend";
 import { emailSends } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { keptUntilClosed, unattended } from "../db/connection-wait.js";
 import { scrubErrorMessage } from "../observability/redact.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 
 // ---------------------------------------------------------------------------
 // Email service
@@ -511,13 +513,32 @@ async function recordFailure(
 // shipping business (customer emails, hallkeeper notifications) this is
 // acceptable: the API's 200 means "the transition is recorded", not "the
 // email has landed in the inbox".
+//
+// Nobody waits for it, so its waits for a database connection take the
+// pool's own limit, not the request's (db/connection-wait.ts): a busy minute
+// delays the email instead of dropping it, and a closing pool waits for it.
 // ---------------------------------------------------------------------------
 
 export function sendEmailAsync(payload: EmailPayload, options: SendOptions): void {
-  setImmediate(() => {
-    void sendEmail(payload, options).catch(() => {
-      /* errors are already logged by sendEmail; the .catch here only
-       * prevents an unhandled-rejection warning from bubbling. */
-    });
-  });
+  // Kept at once, before its next tick: a pool that closes in between still
+  // waits for it, where one registered in the next tick could be cut off.
+  void keptUntilClosed(unattended(() => new Promise<void>((resolve) => { setImmediate(resolve); })
+    .then(() => sendEmail(payload, options)).catch((err: unknown) => {
+      // sendEmail answers false for every failure it logs, so one that
+      // rejects is one it did not (the dev-mode record, a throwing logger).
+      // It is reported to error monitoring and logged here, never left as a
+      // rejection nobody catches. The report goes first, as the logger may be
+      // what failed; it never throws, and a logger that throws again is
+      // caught, as there is nowhere left to say so.
+      captureBackgroundError(err, { "email.event": "email.send_threw", "email.key": options.idempotencyKey });
+      try {
+        (options.logger ?? NOOP_LOGGER).error({
+          event: "email.send_threw",
+          idempotencyKey: options.idempotencyKey,
+          error: errorMessage(err),
+        }, "email.send_threw");
+      } catch {
+        // Nothing left to log with.
+      }
+    })));
 }

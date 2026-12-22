@@ -1,0 +1,89 @@
+{
+ "about": "GitHub's own answers for two pull requests' CI runs on 21 December 2026, while runners were short, cut to the fields the gate reads and to three jobs each: the GPU job, one that had finished and one that waited (T-972).",
+ "running": {
+  "what": "The run reads queued and its GPU job is in progress.",
+  "run": {
+   "id": 50813467022,
+   "run_attempt": 1,
+   "status": "queued",
+   "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
+   "repository": {
+    "id": 1192554485
+   }
+  },
+  "jobs": {
+   "jobs": [
+    {
+     "id": 156817302735,
+     "name": "Change scope",
+     "run_id": 50813467022,
+     "run_attempt": 1,
+     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 156830271742,
+     "name": "GPU performance (required)",
+     "run_id": 50813467022,
+     "run_attempt": 1,
+     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
+     "status": "in_progress",
+     "conclusion": null
+    },
+    {
+     "id": 156827380964,
+     "name": "E2E CPU (8/8)",
+     "run_id": 50813467022,
+     "run_attempt": 1,
+     "head_sha": "0823aaa08ef2830d52c9bbae3439ea6f4baad8ab",
+     "status": "queued",
+     "conclusion": null
+    }
+   ]
+  }
+ },
+ "ended": {
+  "what": "The run reads queued and its GPU job has just given up on that reading.",
+  "run": {
+   "id": 50809652355,
+   "run_attempt": 1,
+   "status": "queued",
+   "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
+   "repository": {
+    "id": 1192554485
+   }
+  },
+  "jobs": {
+   "jobs": [
+    {
+     "id": 156804209276,
+     "name": "Change scope",
+     "run_id": 50809652355,
+     "run_attempt": 1,
+     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
+     "status": "completed",
+     "conclusion": "success"
+    },
+    {
+     "id": 156815353393,
+     "name": "GPU performance (required)",
+     "run_id": 50809652355,
+     "run_attempt": 1,
+     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
+     "status": "completed",
+     "conclusion": "failure"
+    },
+    {
+     "id": 156807117827,
+     "name": "E2E CPU (5/8)",
+     "run_id": 50809652355,
+     "run_attempt": 1,
+     "head_sha": "de4f05c0d0dd2a77688014bae39b45e4fc8131a8",
+     "status": "queued",
+     "conclusion": null
+    }
+   ]
+  }
+ }
+}

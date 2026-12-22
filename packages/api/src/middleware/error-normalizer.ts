@@ -1,9 +1,11 @@
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { ZodError } from "zod";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import {
   type ApiErrorBody,
   type ApiErrorCode,
   apiError,
+  NO_CONNECTION_REFUSAL,
   notFound,
 } from "../lib/errors.js";
 
@@ -40,6 +42,7 @@ const KNOWN_CODES: ReadonlySet<string> = new Set<ApiErrorCode>([
   "ALREADY_CLAIMED",
   "RATE_LIMITED",
   "DB_UNREACHABLE",
+  "DB_POOL_FULL",
   "INTERNAL_ERROR",
 ]);
 
@@ -130,6 +133,16 @@ export function registerErrorNormalizer(
   const { onServerError } = options;
 
   server.setErrorHandler((err: FastifyError, request, reply) => {
+    // No database connection within the limit (db/connection-wait.ts), the
+    // pool's own answer or the cause of drizzle's: 503, and the statement that
+    // waited never ran. Not logged or reported one request at a time: the pool
+    // says once when refusals begin and once when they end.
+    const refusal = connectionWaitRefusalIn(err);
+    if (refusal !== null) {
+      void reply.status(503).send(apiError(refusal.code, NO_CONNECTION_REFUSAL));
+      return;
+    }
+
     // Effective status — accounts for shape-implied statuses (Zod
     // errors and built-in validation are ALWAYS 400, regardless of
     // what `statusCode` the thrown object carries) so the

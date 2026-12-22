@@ -46,6 +46,34 @@ export function yieldToMain(): Promise<void> {
   });
 }
 
+/**
+ * Hands the main thread back until the next paint opportunity so CSS/SVG/video
+ * choreography stays at 60+ fps while heavy procedural geometry or shader
+ * codegen runs behind it. Falls back to a short timeout in hidden tabs where
+ * requestAnimationFrame pauses, and to yieldToMain in non-DOM test runtimes.
+ */
+export function yieldToFrame(signal?: AbortSignal | null): Promise<void> {
+  if (signal?.aborted === true) return Promise.resolve();
+  if (typeof requestAnimationFrame !== "function" || typeof cancelAnimationFrame !== "function") {
+    return yieldToMain();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    let rafId = 0;
+    const finish = (): void => {
+      if (settled) return;
+      settled = true;
+      cancelAnimationFrame(rafId);
+      clearTimeout(timerId);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timerId = setTimeout(finish, 32);
+    signal?.addEventListener("abort", finish, { once: true });
+    rafId = requestAnimationFrame(finish);
+  });
+}
+
 /** Why a sliced build stopped early (its owner went away). */
 export class SlicedBuildCancelled extends Error {
   constructor() {

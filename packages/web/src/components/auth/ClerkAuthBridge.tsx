@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useUser, useAuth, useClerk } from "@clerk/react";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { setTokenGetter } from "../../api/auth-bridge.js";
@@ -15,7 +15,13 @@ export function ClerkAuthBridge(): null {
   // could not load, so that reads as signed out: a protected page sends the
   // person to the sign-in page, which says sign-in is unavailable, instead of
   // every page standing at "Checking access…" for ever.
-  const signInUnavailable = useClerk().status === "error";
+  const clerk = useClerk();
+  const signInUnavailable = clerk.status === "error";
+  // Asked whenever a request needs to know whose token it would carry: Clerk's
+  // own `user` is whoever its session is for at that moment, before any
+  // render has told this page of them. Like the getter, it outlives the bridge.
+  const liveClerk = useRef(clerk);
+  useEffect(() => { liveClerk.current = clerk; });
   const retry = useAuthStore((state) => state.accessRetry);
   const identityId = user?.id;
   const email = user?.primaryEmailAddress?.emailAddress ?? "";
@@ -25,7 +31,7 @@ export function ClerkAuthBridge(): null {
     if (!isLoaded && !signInUnavailable) {
       useAuthStore.getState().setLoading(true);
     } else if (isLoaded && isSignedIn) {
-      setTokenGetter(getToken);
+      setTokenGetter(getToken, () => liveClerk.current.user?.id ?? null);
       // Each route group mounts its own bridge. A person already confirmed for
       // this same identity stays on the page while /auth/me is asked again
       // behind it; its answer applies a changed role, or a refusal, as a first

@@ -36,10 +36,10 @@ function fixture() {
   const cpu = baseline.cases.filter((row) => row.file !== BROWSER_POLICY.gpuFile);
   const gpu = baseline.cases.filter((row) => row.file === BROWSER_POLICY.gpuFile);
   return { inventory: report(baseline.cases, null), baseline: structuredClone(baseline), expected: structuredClone(expected),
-    gpuReport: report(gpu, null, true), cpuShards: [1, 2, 3, 4].map((shard) => {
-      const rows = cpu.filter((_, index) => index % 4 === shard - 1);
-      return { inventory: report(rows, { current: shard, total: 4 }),
-        results: report(rows, { current: shard, total: 4 }, true), inventorySha256: 'c'.repeat(64), resultsSha256: 'd'.repeat(64),
+    gpuReport: report(gpu, null, true), cpuShards: Array.from({ length: BROWSER_POLICY.cpuShards }, (_, index) => index + 1).map((shard) => {
+      const rows = cpu.filter((_, index) => index % BROWSER_POLICY.cpuShards === shard - 1);
+      return { inventory: report(rows, { current: shard, total: BROWSER_POLICY.cpuShards }),
+        results: report(rows, { current: shard, total: BROWSER_POLICY.cpuShards }, true), inventorySha256: 'c'.repeat(64), resultsSha256: 'd'.repeat(64),
         identity: { schemaVersion: 1, ...expected, shard, inventorySha256: 'c'.repeat(64), resultsSha256: 'd'.repeat(64) } };
     }) };
 }
@@ -60,11 +60,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('full432 union requires427 CPU and all5 GPU with original54 skips and4 executed expected failures', () => {
+test('full448 union requires443 CPU and all5 GPU with original54 skips and4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 432, cpu: 427, gpu: 5, ordinaryPasses: 374,
+  assert.deepEqual(result.totals, { inventory: 469, cpu: 464, gpu: 5, ordinaryPasses: 411,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -74,9 +74,9 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 427);
+  assert.equal(result.totals.cpu, 464);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 369);
+  assert.equal(result.totals.ordinaryPasses, 406);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -97,13 +97,39 @@ test('the GPU scope decision must be well formed, for this commit and consistent
   assert.throws(() => readGpuScope({ ...scope, required: true }, expected), /inconsistent/);
 });
 
+// The README opens by saying how many cases the inventory holds and how they are divided. An
+// admission changes the policy's numbers, and that sentence has been left behind before, so it
+// is read here: the four numbers it states, the two in figures and the two in words, or nothing
+// when the sentence is not there to be read.
+const COUNT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
+const countOf = (word) => (/^\d+$/u.test(word) ? Number(word) : COUNT_WORDS.indexOf(word.toLowerCase()));
+function statedCounts(readme) {
+  const stated = /The reviewed browser inventory has (\d+) cases\. (\w+) hosted CPU shards execute (\d+) cases; the (\w+) Twin performance cases execute/u
+    .exec(readme.replace(/\s+/gu, ' '));
+  return stated === null ? null
+    : { total: Number(stated[1]), cpuShards: countOf(stated[2]), cpu: Number(stated[3]), gpu: countOf(stated[4]) };
+}
+test('the README opens with the counts the policy holds', () => {
+  const held = { total: BROWSER_POLICY.total, cpuShards: BROWSER_POLICY.cpuShards, cpu: BROWSER_POLICY.cpu, gpu: BROWSER_POLICY.gpu };
+  assert.deepEqual(statedCounts(readFileSync(new URL('./README.md', import.meta.url), 'utf8')), held,
+    'the opening sentence of .github/gpu/README.md and BROWSER_POLICY disagree: an admission changes both, and a reworded sentence changes this test with it');
+  // The reading itself: other counts read as other counts, across a line break and in figures or
+  // words, and a sentence that says it another way reads as nothing, which is never what the policy holds.
+  assert.deepEqual(statedCounts('# Title\n\nThe reviewed browser inventory has 450 cases. Eight hosted CPU shards execute\n445 cases; the five Twin performance cases execute on the card.'),
+    { total: 450, cpuShards: 8, cpu: 445, gpu: 5 });
+  assert.deepEqual(statedCounts('The reviewed browser inventory has 12 cases. 3 hosted CPU shards execute 10 cases; the Two Twin performance cases execute on the card.'),
+    { total: 12, cpuShards: 3, cpu: 10, gpu: 2 });
+  assert.equal(statedCounts('The inventory holds 450 cases, 445 of them on eight CPU shards.'), null);
+  assert.equal(statedCounts('The reviewed browser inventory has many cases. Eight hosted CPU shards execute 445 cases; the five Twin performance cases execute on the card.'), null);
+});
+
 const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-b7dfb525a73709529c30',
   'd04ac5b0eb52f15c1dda-78f7a968c6554c1a7848',
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 58);
+  assert.equal(baseline.inventoryAdmissions.length, 72);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -934,7 +960,8 @@ test("the living-timetable admission restates the Day Board's two cases one for 
     assert.equal(row?.expectedStatus, 'passed');
   }
   for (const id of livingTimetableRetirements) assert.equal(baseline.cases.find((entry) => entry.id === id), undefined);
-  assert.equal(baseline.cases.filter((row) => row.file === 'day-board.spec.ts').length, 4);
+  // Five since the what-changed admission (7 December 2026) added one more.
+  assert.equal(baseline.cases.filter((row) => row.file === 'day-board.spec.ts').length, 5);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 const threeIdentityCases = [
@@ -1029,7 +1056,7 @@ for (const id of livingTimetableAdditions.filter((candidate) => candidate !== ro
     spec.tests[0].status = 'skipped';
   }, /policy changed/);
 }
-rejected('missing CPU shard cannot pass', (input) => input.cpuShards.pop(), /four CPU/);
+rejected('missing CPU shard cannot pass', (input) => input.cpuShards.pop(), new RegExp(`: ${BROWSER_POLICY.cpuShards} CPU shard artifacts required$`, 'u'));
 rejected('full inventory cannot silently omit a case', (input) => input.inventory.suites.shift(), /missing or extra/);
 rejected('new test identity requires reviewed baseline update', (input) => specs(input.inventory)[0].id = 'new-case', /missing or extra/);
 rejected('same ID cannot hide changed test title', (input) => specs(input.inventory)[0].title = 'different assertion', /identity changed/);
@@ -1255,7 +1282,7 @@ test('the Grand Assembly admission adds three ordinary cases', () => {
     assert.deepEqual(row?.suitePath, ['grand-assembly.spec.ts', 'Grand Assembly behind ?assembly=accio']);
     assert.equal(row?.expectedStatus, 'passed');
   }
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'grand-assembly.spec.ts').length, 3);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'grand-assembly.spec.ts').length, 4);
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
@@ -1432,7 +1459,8 @@ test("the rooms admission restates the Day Board phone case one for one", () => 
   assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
   assert.equal(row?.expectedStatus, 'passed');
   assert.equal(baseline.cases.some((entry) => entry.id === roomsPhoneRetired), false);
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 4);
+  // Five since the what-changed admission (7 December 2026) added one more.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 5);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 rejected('the retired Day Board phone identity cannot come back', (input) => {
@@ -1542,3 +1570,378 @@ for (const id of heldNoteCases) {
     spec.tests[0].status = 'skipped';
   }, /policy changed/);
 }
+
+// The planner's kit, stage 1a (PR #472, T-719): a guest list kept on the
+// planner's own device. Seven journey cases in their own spec, and nine cases
+// the route accessibility audit gains for the kit's pages, in two admissions
+// placed after the held-notes admission, #388 having merged first.
+const guestListJourneyCases = [
+  'bbd1071729c1c81f8dd4-07dc197fcfa6b3fff895',
+  'bbd1071729c1c81f8dd4-091679297164c175b894',
+  'bbd1071729c1c81f8dd4-6334e3e858922fd41578',
+  'bbd1071729c1c81f8dd4-63b4ca9d5d706979190e',
+  'bbd1071729c1c81f8dd4-6ebe2b97d878547b4c26',
+  'bbd1071729c1c81f8dd4-953780f01564727da078',
+  'bbd1071729c1c81f8dd4-b8cf704dec6652a982cf',
+];
+test('the guest list journey admission adds seven ordinary cases', () => {
+  const admission = baseline.inventoryAdmissions[58];
+  assert.equal(admission.date, '2026-11-25');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/guest-list-journey.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, guestListJourneyCases);
+  for (const id of guestListJourneyCases) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'guest-list-journey.spec.ts');
+    assert.deepEqual(row?.suitePath, ['guest-list-journey.spec.ts', 'the guest list journey']);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'guest-list-journey.spec.ts').length, 7);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+rejected('a guest list journey case cannot quietly become a skip', (input) => {
+  const spec = input.cpuShards.flatMap((shard) => specs(shard.results)).find((row) => row.id === guestListJourneyCases[5]);
+  spec.tests[0].expectedStatus = 'skipped';
+  spec.tests[0].results[0].status = 'skipped';
+  spec.tests[0].status = 'skipped';
+}, /policy changed/);
+
+const guestListAuditCases = [
+  'c44af26be19d92edde78-005a21cf4c5bb6031439',
+  'c44af26be19d92edde78-00d942d4ff8252df6ab7',
+  'c44af26be19d92edde78-23e204cf091af128b973',
+  'c44af26be19d92edde78-41b6c07a2e70d0e615dd',
+  'c44af26be19d92edde78-4bc9c7a4b31db2516008',
+  'c44af26be19d92edde78-5aa6a258dd47c0e03659',
+  'c44af26be19d92edde78-6e1b0329abf09cd3bfb0',
+  'c44af26be19d92edde78-79f2259a52bcb0e73c98',
+  'c44af26be19d92edde78-95363ac17aa5254189df',
+];
+const GUEST_LIST_AUDIT_TITLE = /^the planner's (?:guest list|guest list, seated|paper, a seated list's table plan) has named controls, landmarks, reduced motion, contrast, and focus-visible at (?:desktop|tablet|mobile)$/u;
+test('the guest list route audit admission adds nine ordinary cases to the audit, three routes at three widths', () => {
+  const admission = baseline.inventoryAdmissions[59];
+  assert.equal(admission.date, '2026-11-25');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/accessibility-route-audit.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, guestListAuditCases);
+  const titles = new Set();
+  for (const id of guestListAuditCases) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'accessibility-route-audit.spec.ts');
+    assert.deepEqual(row?.suitePath, ['accessibility-route-audit.spec.ts']);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+    assert.match(row?.title, GUEST_LIST_AUDIT_TITLE);
+    titles.add(row?.title);
+  }
+  assert.equal(titles.size, 9);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'accessibility-route-audit.spec.ts').length, 42);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+rejected('a guest list audit case cannot go missing from the listed suite', (input) => {
+  specs(input.inventory).find((row) => row.id === guestListAuditCases[0]).id = `${'0'.repeat(20)}-${'0'.repeat(20)}`;
+}, /missing or extra/);
+
+const whatChangedCase = '1b07f1b6eeb3a7bdbe8c-261a9a2c3db7fdea89db';
+test('the Day Board what-changed admission adds one ordinary case to its spec', () => {
+  const admission = baseline.inventoryAdmissions[60];
+  assert.equal(admission.date, '2026-12-07');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/day-board.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [whatChangedCase]);
+  const row = baseline.cases.find((entry) => entry.id === whatChangedCase);
+  assert.equal(row?.file, 'day-board.spec.ts');
+  assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const askedAssemblyCase = 'f1c17e56d03862f173b0-905d80a7c6ed8583f235';
+test('the asked-for Grand Assembly admission adds one ordinary case to its spec', () => {
+  const admission = baseline.inventoryAdmissions[61];
+  assert.equal(admission.date, '2026-12-09');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/grand-assembly.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [askedAssemblyCase]);
+  const row = baseline.cases.find((entry) => entry.id === askedAssemblyCase);
+  assert.equal(row?.file, 'grand-assembly.spec.ts');
+  assert.deepEqual(row?.suitePath, ['grand-assembly.spec.ts', 'Grand Assembly behind ?assembly=accio']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const mobileShellSplitCases = [
+  '0566ce7e918d6e1cf20c-34792d5ff43a43e69a64',
+  '0566ce7e918d6e1cf20c-6821c8f3b9e216d3cc7f',
+  '0566ce7e918d6e1cf20c-68a9671622f0d300fd60',
+  '0566ce7e918d6e1cf20c-69eb8da2190c2f9d34da',
+  '0566ce7e918d6e1cf20c-839c8bef037127665620',
+  '0566ce7e918d6e1cf20c-da06f8ca065e5740ab5b',
+];
+test('the mobile-shell split admission adds six ordinary cases to its spec and keeps the two split names', () => {
+  const admission = baseline.inventoryAdmissions[62];
+  assert.equal(admission.date, '2026-12-14');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/editor-mobile-shell.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [...mobileShellSplitCases].sort());
+  for (const id of mobileShellSplitCases) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'editor-mobile-shell.spec.ts');
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // The two cases that were split keep their names, so their ids stand and neither is admitted again.
+  for (const title of ['desktop keeps keyboard shortcut hints', 'a signed-out visitor places and saves a table through touch']) {
+    const kept = baseline.cases.filter((entry) => entry.file === 'editor-mobile-shell.spec.ts' && entry.title === title);
+    assert.equal(kept.length, 1);
+    assert.equal(mobileShellSplitCases.includes(kept[0].id), false);
+  }
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const curtainHoldsForRoomCase = '8d390f5dc479fa7de503-17a50ef44f09efb24c02';
+test('the arrival curtain admission adds one ordinary case in its own spec', () => {
+  const admission = baseline.inventoryAdmissions[63];
+  assert.equal(admission.date, '2026-12-14');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/planner-arrival-curtain.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [curtainHoldsForRoomCase]);
+  const row = baseline.cases.find((entry) => entry.id === curtainHoldsForRoomCase);
+  assert.equal(row?.file, 'planner-arrival-curtain.spec.ts');
+  assert.deepEqual(row?.suitePath, ['planner-arrival-curtain.spec.ts']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const shardWarmUpCases = [
+  'ec20a0f1dafbbe94e724-20ac2ee2ae9426520ec7',
+  'ec20a0f1dafbbe94e724-260c571505a46d50d933',
+  'ec20a0f1dafbbe94e724-665b135f1421712b6d4a',
+];
+test('the shard warm-up admission adds three ordinary cases in a spec of their own', () => {
+  const admission = baseline.inventoryAdmissions[64];
+  assert.equal(admission.date, '2026-12-14');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/warm-the-server.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [...shardWarmUpCases].sort());
+  for (const id of shardWarmUpCases) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'warm-the-server.spec.ts');
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // The spec is new with this admission: nothing in it was in the baseline before.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'warm-the-server.spec.ts').length, shardWarmUpCases.length);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const unknownRoomRefusalCase = '0f4d6526277b5a781f19-83c473162ec66a06abdf';
+test('the unknown-room admission adds one ordinary case to the submit spec', () => {
+  const admission = baseline.inventoryAdmissions[65];
+  assert.equal(admission.date, '2026-12-16');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/planner-submit.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [unknownRoomRefusalCase]);
+  const row = baseline.cases.find((entry) => entry.id === unknownRoomRefusalCase);
+  assert.equal(row?.file, 'planner-submit.spec.ts');
+  assert.equal(row?.title, 'a layout whose room could not be loaded is not sent, and the panel says to reload');
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  // One case more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'planner-submit.spec.ts').length, 4);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const guestPortraitsCase = 'd93e3c383c6d89c7f27e-7e89bd1713825fe84d61';
+test('the guest seating and portraits admission adds one ordinary case in its own new spec', () => {
+  const admission = baseline.inventoryAdmissions[66];
+  assert.equal(admission.date, '2026-12-17');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/guest-list-portraits.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [guestPortraitsCase]);
+  const row = baseline.cases.find((entry) => entry.id === guestPortraitsCase);
+  assert.equal(row?.file, 'guest-list-portraits.spec.ts');
+  assert.deepEqual(row?.suitePath, ['guest-list-portraits.spec.ts', 'named guest seating rings and local portraits']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'guest-list-portraits.spec.ts').length, 1);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const phoneNoticeCases = {
+  '0566ce7e918d6e1cf20c-b7466a1ce42d592aaec8': 'a tap that can set nothing down says why above the bar and its card, where it can be read',
+  '0566ce7e918d6e1cf20c-6a77b51bb020126cb71f': 'the notice of a table before a door stands whole above that table\'s card, and its button moves the table clear',
+  '0566ce7e918d6e1cf20c-3f59a7f3cba851fcbd93': 'the furniture list scrolls under a finger that lands on a row, and the finger picks nothing up',
+};
+test('the phone notices admission adds three ordinary cases to the mobile shell spec', () => {
+  const admission = baseline.inventoryAdmissions[67];
+  assert.equal(admission.date, '2026-12-19');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/editor-mobile-shell.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, Object.keys(phoneNoticeCases).sort());
+  for (const [id, title] of Object.entries(phoneNoticeCases)) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'editor-mobile-shell.spec.ts');
+    assert.equal(row?.title, title);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // Three cases more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'editor-mobile-shell.spec.ts').length, 18);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const refusedStorageCase = 'd2f56d7d370f0ba02e91-fb2aedfcfa8e83bc9c9d';
+test('the refused-storage admission adds one ordinary case to the editor spec', () => {
+  const admission = baseline.inventoryAdmissions[68];
+  assert.equal(admission.date, '2026-12-19');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/editor.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [refusedStorageCase]);
+  const row = baseline.cases.find((entry) => entry.id === refusedStorageCase);
+  assert.equal(row?.file, 'editor.spec.ts');
+  assert.equal(row?.title, 'a browser that refuses the site its storage opens the layout, and a drawing stays through the 2D plan and back');
+  assert.deepEqual(row?.suitePath, ['editor.spec.ts', 'A browser that refuses the site its storage']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  // One case more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'editor.spec.ts').length, 16);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const sendSaysWhyCases = {
+  '098b539f18aead5c39f5-de75abf3efbe0ae356b2': 'a layout that could not be sent says why over the Send button, clear of the view switch, the save notice and the schedule card',
+};
+test('the Send says why admission adds one ordinary case to the public config flow spec', () => {
+  const admission = baseline.inventoryAdmissions[69];
+  assert.equal(admission.date, '2026-12-19');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/public-config-flow.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, Object.keys(sendSaysWhyCases).sort());
+  for (const [id, title] of Object.entries(sendSaysWhyCases)) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'public-config-flow.spec.ts');
+    assert.equal(row?.title, title);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // One case more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'public-config-flow.spec.ts').length, 16);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const removalSaysWhatWentDeskCases = {
+  '098b539f18aead5c39f5-c6f12b6766987c588618': 'a table removed on a desk is told of clear of the planner\'s bars and columns, in a narrow window too, and the Undo beside it puts the table back',
+};
+test('the removal says what went admission adds one ordinary case to the public config flow spec', () => {
+  const admission = baseline.inventoryAdmissions[70];
+  assert.equal(admission.date, '2026-12-19');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/public-config-flow.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, Object.keys(removalSaysWhatWentDeskCases).sort());
+  for (const [id, title] of Object.entries(removalSaysWhatWentDeskCases)) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'public-config-flow.spec.ts');
+    assert.equal(row?.title, title);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // One case more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'public-config-flow.spec.ts').length, 16);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const removalSaysWhatWentPhoneCases = {
+  '0566ce7e918d6e1cf20c-4d7b2d3f3387d4da8dd1': 'a table removed on a phone is told of above the bar, and the Undo beside it takes a press and puts the table back',
+};
+test('the removal says what went admission adds one ordinary case to the mobile shell spec', () => {
+  const admission = baseline.inventoryAdmissions[71];
+  assert.equal(admission.date, '2026-12-19');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/editor-mobile-shell.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, Object.keys(removalSaysWhatWentPhoneCases).sort());
+  for (const [id, title] of Object.entries(removalSaysWhatWentPhoneCases)) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'editor-mobile-shell.spec.ts');
+    assert.equal(row?.title, title);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // One case more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'editor-mobile-shell.spec.ts').length, 18);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
