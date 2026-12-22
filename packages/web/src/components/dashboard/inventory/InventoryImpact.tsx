@@ -46,7 +46,7 @@ export function InventoryRemedyShortcut({ demand, item }: { readonly demand: Inv
     {item === undefined || demand.assessment?.coverage === "historical_unsupported" ?
       <p>Assess a current period to prepare a request.</p> : <button className="inventory-button" type="button"
         disabled={!demand.canAct} onClick={() => { demand.onRemedy(item); }}>
-        {shortage !== undefined && shortage > 0 ? `Prepare request · ${shortage.toLocaleString("en-GB")} needed` : "Prepare hire or inspection request"}<ArrowUpRight size={18} /></button>}
+        {shortage !== undefined && shortage > 0 ? `Prepare request · ${shortage.toLocaleString("en-GB")} needed` : "Prepare inspection request"}<ArrowUpRight size={18} /></button>}
     <p>No supply is confirmed by a request. {!demand.assessmentCurrent ? "Refresh the assessment for current shortages." : shortage !== undefined && shortage > 0 ? `Shortfall remains ${shortage.toLocaleString("en-GB")}.` : "Stock changes are recorded separately."}</p>
   </section>;
 }

@@ -814,6 +814,36 @@ describe("DashboardLayout orientation", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("Find a client"));
   });
 
+  it("takes the keyboard itself when Find is put away and what had it is gone", async () => {
+    // As the Enquiries desk: the button pressed before Find opened gives way
+    // to the enquiry it asked for, while Find is open over it.
+    let land = (): void => undefined;
+    function Desk(): React.ReactElement {
+      const [landed, setLanded] = useState(false);
+      land = () => { setLanded(true); };
+      return landed ? <h2>Client 9</h2> : <button type="button">Open the longest unanswered</button>;
+    }
+    render(<MemoryRouter initialEntries={["/dashboard?view=enquiries"]}>
+      <DashboardLayout activeView="enquiries"><Desk /></DashboardLayout>
+    </MemoryRouter>);
+    await screen.findByText("Trades Hall");
+    const button = screen.getByRole("button", { name: "Open the longest unanswered" });
+    const find = async (): Promise<HTMLElement> => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "k", ctrlKey: true });
+      return within(await screen.findByRole("dialog", { name: "Find" })).getByRole("combobox");
+    };
+
+    button.focus();
+    fireEvent.keyDown(await find(), { key: "Escape" });
+    expect(document.activeElement).toBe(button);
+
+    const field = await find();
+    act(() => { land(); });
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("main", { name: "Enquiries" }));
+  });
+
   it("forgets the venue names read once someone signs out", async () => {
     mocks.bypass.mockReturnValue(true);
     const first = renderView("proposals");

@@ -3,6 +3,9 @@ import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffRecord } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
+import { useAuthStore } from "../../../../stores/auth-store.js";
+import { forgetAllDeskWords } from "../../desk-words.js";
+import type { PanelMessage } from "../ShiftEditor.js";
 import { StaffDrawer } from "../StaffDrawer.js";
 import { CALLUM, RECORDS, VENUE, record, rotaWeek } from "./rota-fixtures.js";
 
@@ -26,13 +29,14 @@ vi.mock("../../../../api/rota.js", async (importOriginal) => ({
 }));
 
 const changed = vi.fn<(saved: StaffRecord | null) => void>();
+const onAside = vi.fn<(message: PanelMessage) => void>();
 const onClose = vi.fn<() => void>();
 
 /** The drawer as the Rota view holds it: a saved record goes into the week at once. */
 function Drawer({ openPersonId }: { readonly openPersonId: string | null }): ReactElement {
   const [week, setWeek] = useState(() => rotaWeek());
   return (
-    <StaffDrawer venueId={VENUE} week={week} today="2026-10-05" openPersonId={openPersonId} onClose={onClose}
+    <StaffDrawer venueId={VENUE} week={week} today="2026-10-05" openPersonId={openPersonId} onAside={onAside} onClose={onClose}
       onChanged={(saved) => {
         changed(saved);
         if (saved !== null) {
@@ -49,8 +53,18 @@ function Drawer({ openPersonId }: { readonly openPersonId: string | null }): Rea
 
 const callum = RECORDS.find((one) => one.id === CALLUM) ?? record({ id: CALLUM, displayName: "Callum Reid" });
 
-beforeEach(() => { vi.clearAllMocks(); });
-afterEach(() => { cleanup(); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  useAuthStore.getState().setUser({
+    id: "00000000-0000-4000-8000-0000000000d1", name: "Elaine MacGregor", email: "elaine@tradeshall.example",
+    role: "admin", platformRole: "none", venueId: VENUE,
+  });
+});
+afterEach(() => {
+  cleanup();
+  forgetAllDeskWords();
+  useAuthStore.getState().setUser(null);
+});
 
 describe("StaffDrawer", () => {
   it("lists the people rostered with what needs doing, and opens a record in its place", () => {
@@ -102,16 +116,113 @@ describe("StaffDrawer", () => {
     expect(within(drawer).getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(true);
   });
 
-  it("shows a colleague's newer record instead of overwriting it", async () => {
+  it("shows a colleague's newer record beside what was typed, and overwrites neither", async () => {
     const newer = { ...callum, phone: "0141 552 2004", revision: 4 };
     mocks.update.mockRejectedValue(new ApiError(409, "This record changed a moment ago.", "PERSON_CHANGED", newer));
     render(<Drawer openPersonId={CALLUM} />);
     const drawer = screen.getByRole("region", { name: "Staff" });
     fireEvent.change(within(drawer).getByLabelText("Email"), { target: { value: "callum@example.test" } });
     fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
-    expect((await within(drawer).findByRole("alert")).textContent).toBe("Someone changed this record a moment ago. Here is how it stands now.");
+    expect((await within(drawer).findByRole("alert")).textContent).toBe("Someone changed this record a moment ago, so yours was not saved. Your changes are still here: look at how it stands now, then save again.");
     expect(within(drawer).getByLabelText<HTMLInputElement>("Phone").value).toBe("0141 552 2004");
-    expect(within(drawer).getByLabelText<HTMLInputElement>("Email").value).toBe("");
+    expect(within(drawer).getByLabelText<HTMLInputElement>("Email").value).toBe("callum@example.test");
+    mocks.update.mockResolvedValue({ ...newer, email: "callum@example.test", revision: 5 });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    await within(drawer).findByText("Saved.");
+    expect(mocks.update).toHaveBeenLastCalledWith(VENUE, CALLUM, expect.objectContaining({ email: "callum@example.test", phone: "0141 552 2004", expectedRevision: 4 }));
+  });
+
+  it("shows both numbers when a colleague changed the same one, whole, before either is replaced", async () => {
+    const newer = { ...callum, phone: "0141 552 2004", revision: 4 };
+    mocks.update.mockRejectedValue(new ApiError(409, "This record changed a moment ago.", "PERSON_CHANGED", newer));
+    render(<Drawer openPersonId={CALLUM} />);
+    const drawer = screen.getByRole("region", { name: "Staff" });
+    fireEvent.change(within(drawer).getByLabelText("Phone"), { target: { value: "07700 900123" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    const both = await within(drawer).findByRole("region", { name: "Someone changed this too" });
+    expect(both.textContent).toContain("Recorded now: 0141 552 2004");
+    expect(both.textContent).toContain("Yours: 07700 900123");
+    // Told of it, one press puts theirs in place of it.
+    mocks.update.mockResolvedValue({ ...newer, phone: "07700 900123", revision: 5 });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    await within(drawer).findByText("Saved.");
+    expect(mocks.update).toHaveBeenLastCalledWith(VENUE, CALLUM, expect.objectContaining({ phone: "07700 900123", expectedRevision: 4 }));
+  });
+
+  it("keeps what was typed when the list, or another person, is opened in its place, and undoes it only by a press", () => {
+    render(<Drawer openPersonId={CALLUM} />);
+    const drawer = screen.getByRole("region", { name: "Staff" });
+    fireEvent.change(within(drawer).getByLabelText("Phone"), { target: { value: "07700 900123" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "All staff" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: /^Morag Sinclair/u }));
+    expect(within(drawer).getByLabelText<HTMLInputElement>("Phone").value).toBe("");
+    fireEvent.click(within(drawer).getByRole("button", { name: "All staff" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: /^Callum Reid/u }));
+    expect(within(drawer).getByLabelText<HTMLInputElement>("Phone").value).toBe("07700 900123");
+
+    fireEvent.click(within(drawer).getByRole("button", { name: "Undo my changes" }));
+    expect(within(drawer).getByLabelText<HTMLInputElement>("Phone").value).toBe("");
+    const back = within(drawer).getByRole("button", { name: "Bring them back" });
+    expect(document.activeElement).toBe(back);
+    fireEvent.click(back);
+    expect(within(drawer).getByLabelText<HTMLInputElement>("Phone").value).toBe("07700 900123");
+    expect(document.activeElement).toBe(within(drawer).getByRole("button", { name: "Undo my changes" }));
+  });
+
+  it("says on the page, by name, what became of a record left before its answer came, and moves nothing", async () => {
+    let answer: (saved: StaffRecord) => void = () => undefined;
+    mocks.update.mockImplementation(() => new Promise<StaffRecord>((resolve) => { answer = resolve; }));
+    render(<Drawer openPersonId={CALLUM} />);
+    const drawer = screen.getByRole("region", { name: "Staff" });
+    fireEvent.change(within(drawer).getByLabelText("Phone"), { target: { value: "07700 900123" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "All staff" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: /^Morag Sinclair/u }));
+    answer({ ...callum, phone: "07700 900123", revision: 2 });
+    await waitFor(() => { expect(onAside).toHaveBeenCalledWith({ tone: "settled", text: "Callum Reid: Saved." }); });
+    expect(within(drawer).getByRole("heading", { name: "Morag Sinclair" })).toBeDefined();
+    expect(within(drawer).queryByText("Saved.")).toBeNull();
+  });
+
+  it("claims nothing of a save that nobody answered, and keeps the words", async () => {
+    mocks.update.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    render(<Drawer openPersonId={CALLUM} />);
+    const drawer = screen.getByRole("region", { name: "Staff" });
+    fireEvent.change(within(drawer).getByLabelText("Phone"), { target: { value: "07700 900123" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    expect((await within(drawer).findByRole("alert")).textContent).toBe("No answer came, so nobody can tell whether this was saved. Your changes are still here, and saving them again is safe.");
+    expect(within(drawer).getByLabelText<HTMLInputElement>("Phone").value).toBe("07700 900123");
+    expect(within(drawer).getByRole("button", { name: "Save" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("keeps other changes when someone is taken off the rota, and says they are not saved", async () => {
+    mocks.update.mockResolvedValue({ ...callum, isActive: false, revision: 2 });
+    render(<Drawer openPersonId={CALLUM} />);
+    const drawer = screen.getByRole("region", { name: "Staff" });
+    fireEvent.change(within(drawer).getByLabelText("Phone"), { target: { value: "07700 900123" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Take off the rota…" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Take off the rota" }));
+    expect(await within(drawer).findByText("Callum Reid is off the rota. Their shifts stay as they were. Your other changes are still here, and not saved yet.")).toBeDefined();
+    expect(within(drawer).getByLabelText<HTMLInputElement>("Phone").value).toBe("07700 900123");
+  });
+
+  it("keeps leave being recorded until it is saved or cleared, and says so when nobody answers", async () => {
+    mocks.addLeave.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    render(<Drawer openPersonId={CALLUM} />);
+    const drawer = screen.getByRole("region", { name: "Staff" });
+    const leave = (): HTMLElement => within(drawer).getByRole("region", { name: "Leave and unavailability" });
+    fireEvent.change(within(leave()).getByLabelText("Note"), { target: { value: "Hospital, back on Friday" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "All staff" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: /^Callum Reid/u }));
+    expect(within(leave()).getByLabelText<HTMLInputElement>("Note").value).toBe("Hospital, back on Friday");
+    fireEvent.click(within(leave()).getByRole("button", { name: "Record" }));
+    const alert = await within(leave()).findByRole("alert");
+    expect(alert.textContent).toBe("No answer came, so nobody can tell whether it was recorded. Look at those days on the rota before you record it again.");
+    expect(document.activeElement).toBe(alert);
+    expect(within(leave()).getByLabelText<HTMLInputElement>("Note").value).toBe("Hospital, back on Friday");
+    fireEvent.click(within(leave()).getByRole("button", { name: "Clear" }));
+    expect(within(leave()).getByLabelText<HTMLInputElement>("Note").value).toBe("");
+    expect(document.activeElement).toBe(within(leave()).getByLabelText("From"));
   });
 
   it("records leave as whole days on the venue's clock", async () => {
@@ -173,7 +284,7 @@ describe("StaffDrawer", () => {
 describe("StaffDrawer waits honestly", () => {
   it("shows Activity while a record it was opened at is still on its way", async () => {
     render(<StaffDrawer venueId={VENUE} week={rotaWeek()} today="2026-10-05" openPersonId="00000000-0000-4000-8000-0000000000aa"
-      onChanged={changed} onClose={onClose} />);
+      onChanged={changed} onAside={onAside} onClose={onClose} />);
     await waitFor(() => { expect(screen.getByRole("status").textContent).toContain("Loading the record…"); });
   });
 });

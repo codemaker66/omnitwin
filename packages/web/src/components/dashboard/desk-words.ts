@@ -1,7 +1,11 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import type { PromotionDraft } from "@omnitwin/types";
 import { holdPage } from "../../lib/page-leave.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import type { DecisionNote } from "./enquiries/decision-note.js";
+import type { RequestWords, ReservationWords } from "./inventory/stock-unsaved.js";
+import type { CaptureWords, CompetitorWords, RateWords } from "./pricing/pricing-unsaved.js";
+import { isShiftUnsaved, type LeaveWords, type ShiftWords, type StaffWords } from "./rota/rota-unsaved.js";
 
 // ---------------------------------------------------------------------------
 // Words a person has typed in a desk's form stay theirs until they are saved
@@ -29,6 +33,24 @@ export interface DeskWords {
     /** These very words were handed to the person's own email, or copied. */
     readonly taken: boolean;
   };
+  /** Changes to a shift on the rota, or a new one, by the shift's id or newShiftRecord(). */
+  readonly shift: ShiftWords;
+  /** Changes to somebody's staff record, by its id, or "new". */
+  readonly staff: StaffWords;
+  /** Leave being recorded for somebody, by their record's id. */
+  readonly leave: LeaveWords;
+  /** The note for a decision on an enquiry, by noteRecord(). */
+  readonly decision: DecisionNote;
+  /** A rate being added or changed, by rateRecord(). */
+  readonly rate: RateWords;
+  /** A venue being added to the competitor set or changed, by competitorRecord(). */
+  readonly competitor: CompetitorWords;
+  /** A figure being recorded for a competitor, by captureRecord(). */
+  readonly figure: CaptureWords;
+  /** The reason for a decision on a stock reservation, by reservationRecord(). */
+  readonly reservation: ReservationWords;
+  /** An internal request about stock being made, by requestRecord(). */
+  readonly request: RequestWords;
 }
 export type DeskForm = keyof DeskWords;
 
@@ -52,10 +74,23 @@ function kept<Words>(unsaved: (words: Words) => boolean, named: (count: number) 
   };
 }
 
+function counted(one: string, many: string): (count: number) => string {
+  return (count) => count === 1 ? one : `${String(count)} ${many}`;
+}
+
 const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
-  email: kept((email) => !email.taken, (count) => count === 1 ? "an email to a client" : `${String(count)} emails to clients`),
+  email: kept((email) => !email.taken, counted("an email to a client", "emails to clients")),
+  shift: kept(isShiftUnsaved, counted("a shift on the rota", "shifts on the rota")),
+  staff: kept(({ changes }) => changes.length > 0, counted("a staff record", "staff records")),
+  leave: kept(() => true, counted("leave for someone on the rota", "people's leave")),
+  decision: kept((note) => !note.setAside, counted("a note on an enquiry", "notes on enquiries")),
+  rate: kept(() => true, counted("a rate on the price list", "rates on the price list")),
+  competitor: kept(() => true, counted("a venue in the competitor set", "venues in the competitor set")),
+  figure: kept(() => true, counted("a competitor's figure", "competitors' figures")),
+  reservation: kept(({ reason }) => reason.trim() !== "", counted("a reason for a stock decision", "reasons for stock decisions")),
+  request: kept(() => true, counted("an internal stock request", "internal stock requests")),
 };
-const EVERY_FORM: readonly DeskForm[] = ["email"];
+const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request"];
 
 const listeners = new Set<() => void>();
 
@@ -71,10 +106,13 @@ function unsavedIn(form: DeskForm, person?: string): number {
 }
 
 let guarding = false;
+/** Counts every change, so that a list of kept words is made again only then. */
+let version = 0;
 function protect(event: BeforeUnloadEvent): void {
   holdPage(event);
 }
 function changed(): void {
+  version += 1;
   const unsaved = EVERY_FORM.some((form) => unsavedIn(form) > 0);
   if (unsaved !== guarding) {
     guarding = unsaved;
@@ -100,6 +138,12 @@ export function keepWords<Form extends DeskForm>(person: string, form: Form, rec
     if (!held.delete(key(person, record))) return;
   } else held.set(key(person, record), words);
   changed();
+}
+
+/** Changes words that are still kept; words let go meanwhile stay gone. */
+export function amendWords<Form extends DeskForm>(person: string, form: Form, record: string, amend: (words: DeskWords[Form]) => DeskWords[Form]): void {
+  const words = recallWords(person, form, record);
+  if (words !== null) keepWords(person, form, record, amend(words));
 }
 
 /** Whether this record holds words of the person's that would be lost with the page. */
@@ -140,4 +184,23 @@ export function useDeskWords<Form extends DeskForm>(form: Form, record: string):
   const words = useSyncExternalStore(subscribe, () => recallWords(person, form, record));
   const keep = useCallback((next: DeskWords[Form] | null): void => { keepWords(person, form, record, next); }, [person, form, record]);
   return [words, keep];
+}
+
+export interface KeptRecord<Form extends DeskForm> {
+  readonly record: string;
+  readonly words: DeskWords[Form];
+}
+
+/** The records of a form that hold words of the person's which would be lost with the page. */
+export function unsavedRecords<Form extends DeskForm>(person: string, form: Form): readonly KeptRecord<Form>[] {
+  const prefix = key(person, "");
+  return [...FORMS[form].words].filter(([at]) => at.startsWith(prefix) && FORMS[form].isUnsaved(at))
+    .map(([at, words]) => ({ record: at.slice(prefix.length), words }));
+}
+
+/** The same, for the person signed in, kept up to date. */
+export function useUnsavedRecords<Form extends DeskForm>(form: Form): readonly KeptRecord<Form>[] {
+  const person = useAuthStore((store) => store.user?.id ?? "");
+  const at = useSyncExternalStore(subscribe, () => version);
+  return useMemo(() => unsavedRecords(person, form), [person, form, at]);
 }
