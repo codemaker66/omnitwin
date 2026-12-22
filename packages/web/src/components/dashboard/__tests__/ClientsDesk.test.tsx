@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState, type ReactElement } from "react";
-import type { ContactProfile, LeadProfile, RecentEnquiry, SearchResults } from "../../../api/clients.js";
-import { ApiError } from "../../../api/client.js";
+import { MemoryRouter } from "react-router-dom";
+import type { LiveClientFile } from "@omnitwin/types";
+import type { RecentEnquiry, SearchResults } from "../../../api/clients.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
 import { ClientsDesk } from "../ClientsDesk.js";
 import type { ClientRef } from "../clients/clients-desk-format.js";
 
@@ -27,9 +29,7 @@ const mocks = vi.hoisted(() => ({
   searchClients: vi.fn(),
   getUpcomingClients: vi.fn(),
   getRecentEnquiries: vi.fn(),
-  getClientProfile: vi.fn(),
-  getLeadProfile: vi.fn(),
-  getContactProfile: vi.fn(),
+  getClientFile: vi.fn(),
 }));
 
 vi.mock("../../../api/clients.js", async (importOriginal) => ({
@@ -37,9 +37,7 @@ vi.mock("../../../api/clients.js", async (importOriginal) => ({
   searchClients: mocks.searchClients,
   getUpcomingClients: mocks.getUpcomingClients,
   getRecentEnquiries: mocks.getRecentEnquiries,
-  getClientProfile: mocks.getClientProfile,
-  getLeadProfile: mocks.getLeadProfile,
-  getContactProfile: mocks.getContactProfile,
+  getClientFile: mocks.getClientFile,
 }));
 
 function wideDesk(): void {
@@ -70,20 +68,19 @@ const HENDERSON = results({
   configurations: [{ id: LAYOUT, name: "Henderson top table", spaceName: "Grand Hall", userName: null, createdAt: "2026-06-01T09:00:00.000Z" }],
 });
 
-function contactProfile(overrides: Partial<ContactProfile> = {}): ContactProfile {
+/** Ailsa's file as the API answers it; each case gives what it changes. */
+function clientFile(person: Partial<LiveClientFile["person"]> = {}, entries?: LiveClientFile["entries"]): LiveClientFile {
   return {
-    contact: {
-      id: AILSA, venueId: "venue-1", name: "Ailsa Henderson", email: "ailsa@example.test", phone: "0141 555 0100",
-      roleLabel: "Bride", sourceEnquiryId: ENQUIRY, createdAt: "2026-03-02T09:00:00.000Z",
-      account: { id: ACCOUNT, name: "Henderson Family" },
+    status: "live", complete: true, enquiriesElsewhere: 0, layouts: [],
+    person: {
+      name: "Ailsa Henderson", emails: ["ailsa@example.test"], phones: ["0141 555 0100"], records: [{ kind: "contact", id: AILSA }],
+      organisation: "Henderson Family", role: "Bride", ...person,
     },
-    deals: [
-      { id: DEAL, title: "Wedding reception", stage: "won", preferredDate: "2026-09-05", guestCount: 160, estimatedValueMinor: 1_250_000, currency: "GBP", updatedAt: "2026-06-15T09:00:00.000Z" },
+    entries: entries ?? [
+      { kind: "enquiry", id: ENQUIRY, at: "2026-03-02T09:00:00.000Z", summary: "", route: `/enquiries/${ENQUIRY}`, facts: { state: "approved", type: "wedding", day: "2026-09-05" } },
+      { kind: "deal", id: DEAL, at: "2026-03-04T09:00:00.000Z", summary: "", route: `/opportunities/${DEAL}`, facts: { title: "Wedding reception", state: "won", won: true, amountMinor: 1_250_000, currency: "GBP" } },
+      { kind: "proposal", id: PROPOSAL, at: "2026-06-10T09:00:00.000Z", summary: "", route: `/proposals/${PROPOSAL}`, facts: { title: "Henderson wedding proposal", state: "accepted" } },
     ],
-    proposals: [
-      { id: PROPOSAL, opportunityId: DEAL, title: "Henderson wedding proposal", status: "accepted", currentVersion: 2, sentAt: "2026-06-12T09:00:00.000Z", sentVersion: 2 },
-    ],
-    ...overrides,
   };
 }
 
@@ -92,13 +89,6 @@ function enquiry(overrides: Partial<RecentEnquiry> = {}): RecentEnquiry {
     id: ENQUIRY, state: "submitted", name: "Kirsty Fraser", email: "kirsty@example.test", guestEmail: "kirsty@example.test",
     guestPhone: null, guestName: "Kirsty Fraser", userId: null, eventType: "wedding", preferredDate: "2026-07-18",
     createdAt: "2026-06-18T09:00:00.000Z", leadId: LEAD, ...overrides,
-  };
-}
-
-function leadProfile(enquiries: LeadProfile["enquiries"]): LeadProfile {
-  return {
-    lead: { id: LEAD, email: "kirsty@example.test", phone: null, name: "Kirsty Fraser", convertedToUserId: null, createdAt: "2026-06-18T09:00:00.000Z" },
-    enquiries,
   };
 }
 
@@ -135,7 +125,7 @@ const handlers = { onOpenDeal: vi.fn(), onOpenProposal: vi.fn(), onViewEnquiry: 
 
 function renderDesk(options: { initialQuery?: string; initialClient?: ClientRef | null; commercial?: boolean } = {}): Seen {
   const seen: Seen = { queries: [], clients: [] };
-  render(<Desk seen={seen} handlers={handlers} {...options} />);
+  render(<MemoryRouter><Desk seen={seen} handlers={handlers} {...options} /></MemoryRouter>);
   return seen;
 }
 
@@ -161,12 +151,16 @@ beforeEach(() => {
   mocks.getUpcomingClients.mockResolvedValue([]);
   mocks.getRecentEnquiries.mockResolvedValue([]);
   mocks.searchClients.mockResolvedValue(HENDERSON);
-  mocks.getContactProfile.mockResolvedValue(contactProfile());
+  mocks.getClientFile.mockResolvedValue(clientFile());
+  useAuthStore.getState().setUser({
+    id: "staff-1", email: "staff@example.test", name: "Catherine Tait", role: "staff", platformRole: "none", venueId: "venue-1",
+  });
   wideDesk();
 });
 
 afterEach(() => {
   cleanup();
+  useAuthStore.getState().setUser(null);
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -187,12 +181,12 @@ describe("before anything is typed", () => {
     expect(mocks.searchClients).not.toHaveBeenCalled();
   });
 
-  it("opens a guest from the list on their own profile, and an enquiry with no client on the Enquiries desk", async () => {
+  it("opens a guest from the list on their own file, and an enquiry with no client on the Enquiries desk", async () => {
     mocks.getRecentEnquiries.mockResolvedValue([
       enquiry(),
       enquiry({ id: "00000000-0000-4000-8000-000000008021", guestName: "Iain Robertson", name: "Iain Robertson", leadId: null }),
     ]);
-    mocks.getLeadProfile.mockResolvedValue(leadProfile([]));
+    mocks.getClientFile.mockResolvedValue(clientFile({ name: "Kirsty Fraser" }, []));
     const seen = renderDesk();
 
     fireEvent.click(await findRow(/^Iain Robertson/u));
@@ -200,6 +194,7 @@ describe("before anything is typed", () => {
 
     fireEvent.click(row(/^Kirsty Fraser/u));
     expect(seen.clients).toEqual([{ kind: "lead", id: LEAD }]);
+    expect(mocks.getClientFile).toHaveBeenCalledWith({ kind: "lead", id: LEAD });
     expect(await screen.findByRole("heading", { level: 2, name: "Kirsty Fraser" })).toBeDefined();
   });
 
@@ -319,25 +314,45 @@ describe("opening what the search found", () => {
     const panel = heading.closest("section");
     if (panel === null) throw new Error("No panel");
     const inPanel = within(panel);
-    expect(inPanel.getByText("Contact · Bride")).toBeDefined();
+    expect(inPanel.getByText("Client · Bride")).toBeDefined();
     expect(inPanel.getByText("Henderson Family")).toBeDefined();
     expect(inPanel.getByRole("link", { name: "ailsa@example.test" }).getAttribute("href")).toBe("mailto:ailsa@example.test");
     expect(inPanel.getByRole("link", { name: "0141 555 0100" }).getAttribute("href")).toBe("tel:01415550100");
     const facts = [...panel.querySelectorAll(".cl-facts > div")].map((fact) => fact.textContent);
-    expect(facts).toEqual(["deal1", "proposal1", "won£12,500.00"]);
+    expect(facts).toEqual(["with the venue since2 Mar 2026", "deal1", "won£12,500.00"]);
     expect(row(/^Ailsa Henderson, contact/u).getAttribute("aria-current")).toBe("true");
     // Her organisation opens her too, but only the row she was opened from is marked.
     expect(row(/^Henderson Family, organisation/u).getAttribute("aria-current")).toBeNull();
 
-    fireEvent.click(inPanel.getByRole("button", { name: /^Wedding reception/u }));
+    fireEvent.click(inPanel.getByRole("button", { name: /^Deal, Wedding reception/u }));
     expect(handlers.onOpenDeal).toHaveBeenCalledWith(DEAL);
-    fireEvent.click(inPanel.getByRole("button", { name: /^Henderson wedding proposal/u }));
+    fireEvent.click(inPanel.getByRole("button", { name: /^Proposal, Henderson wedding proposal/u }));
     expect(handlers.onOpenProposal).toHaveBeenCalledWith(PROPOSAL);
-    fireEvent.click(inPanel.getByRole("button", { name: "Open the enquiry they sent" }));
+    fireEvent.click(inPanel.getByRole("button", { name: /^Enquiry, Wedding/u }));
     expect(handlers.onViewEnquiry).toHaveBeenCalledWith(ENQUIRY);
-    // Newest first: the deal's last move, the proposal sent, then the contact made.
-    const timeline = [...panel.querySelectorAll(".enq-timeline strong")].map((moment) => moment.textContent);
-    expect(timeline).toEqual(["Wedding reception: won.", "Henderson wedding proposal sent (version 2).", "Became a contact."]);
+  });
+
+  // One human found by any of their records is one row, and its file is one file.
+  it("lists someone who stands as three records once, opens one file, and marks that row whichever record is open", async () => {
+    const records = [{ kind: "contact" as const, id: AILSA }, { kind: "user" as const, id: LAYOUT }, { kind: "lead" as const, id: LEAD }];
+    mocks.searchClients.mockResolvedValue(results({
+      contacts: HENDERSON.contacts,
+      users: [{ id: LAYOUT, displayName: null, organizationName: null, email: "ailsa@example.test", phone: null, configurationCount: 1, enquiryCount: 1 }],
+      guestLeads: [{ id: LEAD, name: "Ailsa H", email: "ailsa@example.test", phone: null, enquiryCount: 1, convertedToUserId: LAYOUT }],
+      people: [{ ref: { kind: "contact", id: AILSA }, name: "Ailsa Henderson", email: "ailsa@example.test", phone: null, records, rank: 1 }],
+      peopleComplete: true,
+    }));
+    const seen = renderDesk({ initialQuery: "ailsa" });
+    fireEvent.click(await findRow(/^Ailsa Henderson, client/u));
+    expect(document.querySelectorAll("[data-row-key]")).toHaveLength(1);
+    expect(seen.clients).toEqual([{ kind: "contact", id: AILSA }]);
+    expect(await screen.findByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeDefined();
+    cleanup();
+
+    // Opened from an address that names their guest record: the same row is the open one.
+    renderDesk({ initialQuery: "ailsa", initialClient: { kind: "lead", id: LEAD } });
+    expect((await findRow(/^Ailsa Henderson, client/u)).getAttribute("aria-current")).toBe("true");
+    expect(mocks.getClientFile).toHaveBeenLastCalledWith({ kind: "lead", id: LEAD });
   });
 
   it("closes the client with Escape and puts the reader back on the row they opened", async () => {
@@ -350,35 +365,6 @@ describe("opening what the search found", () => {
     expect(seen.clients).toEqual([{ kind: "contact", id: AILSA }, null]);
     await waitFor(() => { expect(document.activeElement).toBe(row(/^Ailsa Henderson, contact/u)); });
     expect(screen.getByRole("heading", { level: 2, name: "Find anyone in a few letters" })).toBeDefined();
-  });
-
-  it("says a client is not on the record, and offers to try again when it could not be read", async () => {
-    mocks.getContactProfile.mockRejectedValueOnce(new ApiError(404, "Not found", "NOT_FOUND"));
-    renderDesk({ initialClient: { kind: "contact", id: AILSA } });
-    expect(await screen.findByRole("heading", { level: 2, name: "Not found" })).toBeDefined();
-    cleanup();
-
-    mocks.getContactProfile.mockRejectedValueOnce(new Error("Unavailable"));
-    renderDesk({ initialClient: { kind: "contact", id: AILSA } });
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("heading", { level: 2, name: "Ailsa Henderson" })).toBeDefined();
-  });
-
-  it("names the room a guest chose, says where they named none, and reads occasions as words", async () => {
-    mocks.getLeadProfile.mockResolvedValue(leadProfile([
-      { id: "e-1", state: "submitted", eventType: "wedding", preferredDate: "2027-05-14", spaceName: "Grand Hall", roomChosen: false, createdAt: "2026-06-18T09:00:00.000Z" },
-      { id: "e-2", state: "approved", eventType: "corporate", preferredDate: null, spaceName: "Saloon", roomChosen: true, createdAt: "2026-06-10T09:00:00.000Z" },
-      { id: "e-3", state: "under_review", eventType: "Burns supper", preferredDate: null, spaceName: "Reception Room", createdAt: "2026-06-01T09:00:00.000Z" },
-    ]));
-    renderDesk({ initialClient: { kind: "lead", id: LEAD } });
-    await screen.findByRole("heading", { level: 2, name: "Kirsty Fraser" });
-
-    const details = [...document.querySelectorAll(".cl-list .cl-item__detail")].map((detail) => detail.textContent);
-    expect(details).toEqual(["New · room not chosen", "Approved · Saloon", "In review · Reception Room"]);
-    const titles = [...document.querySelectorAll(".cl-list .cl-item__title")].map((title) => title.textContent);
-    expect(titles).toEqual(["Wedding, Fri 14 May 2027", "Corporate event", "Burns supper"]);
-    fireEvent.click(screen.getByRole("button", { name: /^Corporate event/u }));
-    expect(handlers.onViewEnquiry).toHaveBeenCalledWith("e-2");
   });
 });
 

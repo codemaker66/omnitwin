@@ -1,0 +1,65 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "journeys-against-a-real-api",
+     "dir": ".",
+     "run": "export VENVIEWER_JOURNEYS_DATABASE_URL=\"${VENVIEWER_ROUTE_TEST_DATABASE_URL%/*}/venviewer_journeys_test\" JOURNEYS_COMMIT=$(git rev-parse HEAD) JOURNEYS_EVIDENCE=lab && pnpm --filter @omnitwin/types build && timeout --kill-after=10 180 pnpm --filter @omnitwin/web exec playwright install --with-deps chromium && pnpm --filter @omnitwin/api journeys:stack --check && { setsid pnpm --filter @omnitwin/api journeys:stack > \"$LAB_OUT/journeys-stack.log\" 2>&1 & } && for i in $(seq 1 150); do curl -sf -m 2 http://127.0.0.1:3184/journeys/ready > /dev/null && break; sleep 1; done && { pnpm --filter @omnitwin/web exec playwright test -c playwright.journeys.config.ts; s=$?; (cd packages/web && node --experimental-strip-types scripts/journeys-report.mjs) || s=1; cp -r packages/web/journeys-report \"$LAB_OUT/\" 2>/dev/null; exit $s; }"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  }
+ }
+}

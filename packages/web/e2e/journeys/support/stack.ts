@@ -1,5 +1,8 @@
 import { expect, request, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
-import { BookingSchema, CalendarResponseSchema, SlotObservationSchema, type Booking, type CalendarResponse, type SlotObservation } from "@omnitwin/types";
+import {
+  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, LiveClientFileSchema, SlotObservationSchema,
+  type Booking, type CalendarResponse, type LiveClientFile, type SlotObservation,
+} from "@omnitwin/types";
 import { z } from "zod";
 import { API_ORIGIN, CONTROL_ORIGIN } from "./addresses.js";
 
@@ -43,6 +46,9 @@ const SeededRecord = z.object({
 });
 export type JourneyRecord = z.infer<typeof SeededRecord>;
 
+/** One record of the client's history, by the kind their file gives it. */
+const Filed = z.object({ kind: z.enum(CLIENT_FILE_ENTRY_KINDS), id: z.uuid() });
+
 const Manifest = z.object({
   venue: z.object({ id: z.uuid(), name: z.string().min(1), slug: z.string().min(1), timeZone: z.string().min(1) }),
   rooms: z.array(Room).min(1),
@@ -50,6 +56,18 @@ const Manifest = z.object({
   checkADate: z.object({ clock: Instant, date: z.iso.date(), confirmed: SeededRecord, hold: SeededRecord, freeRoom: Room }),
   moveAHold: z.object({ clock: Instant, hold: SeededRecord, moveMinutes: z.number().int().positive() }),
   today: z.object({ anchoredAt: Instant, confirmed: SeededRecord, hold: SeededRecord, emptyRoom: Room }),
+  findAClient: z.object({
+    clock: Instant,
+    name: z.string().min(1),
+    email: z.string().regex(/@example\.test$/u),
+    phone: z.string().min(1),
+    standsAs: z.object({ contactId: z.uuid(), userId: z.uuid(), leadId: z.uuid() }),
+    history: z.object({
+      dinnerEnquiry: Filed, weddingEnquiry: Filed, deal: Filed, call: Filed, followUp: Filed, proposal: Filed, proposalVersion: Filed,
+      agreement: Filed, signature: Filed, dinnerBooking: Filed, weddingBooking: Filed, dinnerEvent: Filed, weddingEvent: Filed,
+    }),
+    namesake: z.object({ contactId: z.uuid(), name: z.string().min(1) }),
+  }),
 });
 export type JourneyStack = z.infer<typeof Manifest>;
 
@@ -143,6 +161,11 @@ export async function readDiary(api: APIRequestContext, venueId: string, from: s
 /** One booking, as stored. */
 export async function readBooking(api: APIRequestContext, bookingId: string): Promise<Booking> {
   return read(api, `/bookings/${bookingId}`, BookingSchema);
+}
+
+/** One client's file, as stored, opened from their People Book person. */
+export async function readClientFile(api: APIRequestContext, contactId: string): Promise<LiveClientFile> {
+  return read(api, `/clients/file/contact/${contactId}`, LiveClientFileSchema);
 }
 
 /** What the venue's rooms were seen doing between two instants, as stored. */
