@@ -550,9 +550,14 @@ async function rowHolds(opsTaskId: string, idempotencyKey: string): Promise<bool
  *  and then waits on the network for each change in it: by an issue's turn, a
  *  row that a device slow to answer kept late may have been cleared, since the
  *  server had taken the issue or the person was told it was not saved
- *  (submitIssue). */
+ *  (submitIssue). A device that does not answer, or cannot say, is no yes: the
+ *  issue is left where it is for the next sync, and this one goes on to the
+ *  changes behind it. It is given the longer wait (device-answer.ts): passed
+ *  over, an issue can wait long for that next sync. */
 async function issueStillQueued(queueKey: string): Promise<boolean> {
-  return (await listPendingEventDayOps()).some((op) => op.queueKey === queueKey);
+  const asked = listPendingEventDayOps().then((ops) => ops.some((op) => op.queueKey === queueKey), () => false);
+  const device = await answeredWithin(asked, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
+  return device.answered && device.value;
 }
 
 /** The person signed in now, as a queued row names them: their id, and
@@ -1082,8 +1087,9 @@ export function EventDayOpsPage(): ReactElement {
         // are the Day Board's to replay; they stay queued here, untouched,
         // for that screen.
         if (op.kind !== "task_status" && op.kind !== "issue_create") continue;
-        // A report this page is sending now is its send's to settle, and one
-        // whose row has gone since the queue was read is nobody's to send.
+        // A report this page is sending now is its send's to settle, one
+        // whose row has gone since the queue was read is nobody's to send, and
+        // one the device does not answer for is the next sync's.
         if (op.kind === "issue_create"
           && (issuesSending.current.has(op.queueKey) || !(await issueStillQueued(op.queueKey)))) continue;
         // Text no API will store is never sent: refused for good before it

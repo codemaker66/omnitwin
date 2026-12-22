@@ -592,6 +592,74 @@ describe("an issue is sent though the device never answers for it", () => {
     expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
   });
 
+  // By an issue's turn in a sync the device may have gone silent, or its store
+  // may fail. The issue is then left where it is, and the sync goes on.
+  describe("a sync goes on past an issue the device does not answer for", () => {
+    const sync = (): HTMLElement => screen.getByRole("button", { name: "Sync pending event-day changes" });
+    const sentTitles = (): readonly string[] =>
+      api.createEventDayIssue.mock.calls.map((call) => (call[1] as CreateEventDayIssueInput).title);
+
+    /** Three issues wait on the device and a sync is sending them. The first
+     *  could not be sent, and the device was asked for the second while it
+     *  was silent; it answers what it is asked from here on. */
+    async function secondIssueUnanswered(): Promise<void> {
+      for (const title of ["First", "Second", "Third"]) {
+        await enqueueEventDayIssueCreate(EVENT_ID, { title, detail: "Left by an earlier visit.", severity: "attention" }, null);
+      }
+      api.createEventDayIssue.mockRejectedValue(noConnection());
+      await openBoard();
+      expect(sync().getAttribute("aria-busy")).toBe("false");
+      expect(screen.getByText("3 pending sync")).toBeTruthy();
+
+      api.createEventDayIssue.mockReset();
+      api.createEventDayIssue.mockImplementation((_eventId: string, sent: CreateEventDayIssueInput) => (sent.title === "First"
+        ? new Promise<EventDayIssue>((_resolve, reject) => { setTimeout(() => { reject(noConnection()); }, 200); })
+        : Promise.resolve(issueFixture(sent.title, sent.detail))));
+      await comeOnline();
+      silenceDevice("everything");
+      await pass(200);
+      silenceDevice("nothing");
+      expect(sentTitles()).toEqual(["First"]);
+    }
+
+    /** What the sync left is counted, still on the device, and sent by the next one. */
+    async function leftForTheNextSync(): Promise<void> {
+      expect(sentTitles()).toEqual(["First", "Third"]);
+      expect(sync().getAttribute("aria-busy")).toBe("false");
+      expect(screen.getByText("2 pending sync")).toBeTruthy();
+      api.createEventDayIssue.mockReset();
+      api.createEventDayIssue.mockImplementation((_eventId: string, sent: CreateEventDayIssueInput) => Promise.resolve(issueFixture(sent.title, sent.detail)));
+      fireEvent.click(sync());
+      await pass(0);
+      expect(sentTitles()).toEqual(["First", "Second"]);
+      expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+      expect(screen.getByText("Synced")).toBeTruthy();
+    }
+
+    it("leaves an issue whose look-up is never answered for the next sync, and sends the ones behind it", async () => {
+      await secondIssueUnanswered();
+      await pass(10_500);
+      await leftForTheNextSync();
+    });
+
+    it("leaves an issue whose look-up fails for the next sync, and sends the ones behind it", async () => {
+      await secondIssueUnanswered();
+      failUnansweredDevice();
+      await pass(0);
+      await leftForTheNextSync();
+    });
+
+    it("sends an issue whose look-up is slow to be answered, in its turn", async () => {
+      await secondIssueUnanswered();
+      await pass(4_000);
+      expect(sentTitles()).toEqual(["First"]);
+      await answerFromDevice();
+      await pass(0);
+      expect(sentTitles()).toEqual(["First", "Second", "Third"]);
+      expect(screen.getByText("1 pending sync")).toBeTruthy();
+    });
+  });
+
   it("says an issue is saved on this device when the device keeps it after the send failed but before the words are given back", async () => {
     api.createEventDayIssue.mockRejectedValue(noConnection());
     await openBoard();
