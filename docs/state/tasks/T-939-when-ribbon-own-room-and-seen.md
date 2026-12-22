@@ -23,8 +23,8 @@
   a booking that has left the Diary since (released or called off) is refused too, before what was seen is judged.
   Either way the ribbon says what became of the booking (moved, moved to another room, confirmed, moved and
   confirmed, left the Diary, moved to another event, or changed) and what the person can do, sends nothing more,
-  holds the bar and reads the Diary again until a read lands. Undo says it saw the booking where the move put it, so
-  a colleague's later move is never put back over.
+  holds the bar and reads the Diary again until a read lands. Undo says it saw the booking where the move put it, so it
+  is refused when a colleague has moved the booking since (but see the Diary's rule under Open).
 - After such a refusal, or a confirmation that got no answer, a bar that has gone to another booking of the same event
   in this room says so, with its day and hours. Two options can have the same title and hours, and the same question
   would otherwise be asked of the wrong one, word for word. With nothing of the event left in this room, the sentence
@@ -69,7 +69,8 @@
   returns every sentence not tied to a booking goes, one answered while the bar was away included, so none comes back
   with it. The line about a typed time is said again of the bar as it then stands.
 - A ribbon button that cannot be pressed for now ("Confirm this time" while the Diary is read again, Undo while a write
-  is out) is drawn faint, so it does not look ready beside a sentence that says it was not confirmed.
+  is out) is drawn faint, so it does not look ready beside a sentence that says it was not confirmed. In the ordinary
+  state that is "Set", which waits for a time to be typed: the one change of look on a ribbon nobody has touched.
 
 ## Where this meets the ribbon of #699
 
@@ -145,8 +146,8 @@ change does not touch.
 
 ## Checked
 
-Every figure is what the named run showed. The code checked is commit `5e7dac80a`, on master `fc687fd11`; the commit
-after it changes this record only. The hosted checks are run 51031854969, the pictures run 51033577594.
+Every figure is what the named run showed. The code checked is commit `5e7dac80a`, on master `fc687fd11`; the commits
+after it change this record only. The hosted checks are run 51031854969, the pictures run 51033577594.
 
 - The faults first, on master's code. Of the cases new with this change every one fails there but one, a control: a plan
   with no booking in any room still says "isn't in the Diary yet". In `WhenRibbon.room-and-seen.test.tsx` 88 of 89 fail;
@@ -182,6 +183,15 @@ after it changes this record only. The hosted checks are run 51031854969, the pi
 
 ## Open
 
+- The Diary's rule judges a booking's start and end apart (`bookingFieldsChangedSinceSeen`, from #631): an hour that
+  already is what the write sets passes, whoever set it. Seen 18:00 – 22:00, made 19:00 – 22:00 by a colleague, then
+  moved an hour later by the person: 19:00 – 23:00 is accepted, and the colleague's shorter evening is gone with
+  nothing said. An Undo can do the same after a colleague has pulled one end back. The Diary's own drag shares the
+  rule. Found by an independent read, and shown by asking the rule with these hours: it names
+  nothing. It needs a change of its own. The smallest: forgive "already
+  as set" only when both hours are stored as the write sets them, which is a write sent twice.
+- The notes that stand in the bar's place read only the 90 days either side of the event's date as first read. A booking
+  put off further than that while the plan is open is told as "no booking in the Diary now", which is not so.
 - Bookings that run past midnight (T-945) are a separate task at the same ribbon.
 - A client's proposed time still does not say what the client saw (T-895).
 - Seen in a browser when this change was first made, and not changed: the bar's end time can sit under the clear-down
