@@ -188,6 +188,8 @@ describe("PATCH /configurations/:id", () => {
             accessNotes: "Service entrance at south door.",
           },
         },
+        // As the sheet sends it: what it opened with goes beside what it saves (T-935).
+        instructionsBase: { specialInstructions: "Fire exits must remain clear." },
       },
     });
     // Validation must pass — 403/404 are acceptable (fake UUID), 400 is not.

@@ -1,0 +1,24 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "web-guards-1",
+     "tests": "guards-1.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "web-guards-2",
+     "tests": "guards-2.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ]
+  }
+ }
+}
