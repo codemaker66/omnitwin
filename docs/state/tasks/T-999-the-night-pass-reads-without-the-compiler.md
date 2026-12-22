@@ -28,6 +28,17 @@ read loses nothing: what one night does not reach waits for the next.
   that turns PostgreSQL's compiler off first": it records what each connection is sent, in order, over a rehearsal and a
   real night. It needs no compiler in the database it runs on.
 
+## Checked
+
+- 22 December, on GitHub's runners (run 51070820809), the same order four times over with this change: the same statement took at
+  most 45 ms (the slowest of all the file's statements, 301 ms), nothing was compiled, and the erasure file passed whole each time. Three quarters of the API's suite, typecheck and
+  lint passed. The last quarter failed the guard on waits for a connection after a write (`pool-work-after-a-commit.test.ts`),
+  because the cutoff had been given a transaction of its own.
+- Run 51075666860, with the cutoff asked plainly again: that quarter and the API's typecheck passed; the pass's two files, 52
+  cases, passed, and four times over beside three busy processes; the new case failed on the code before; six planted faults,
+  all caught.
+
 ## Open
 
-- The same order four times over with this change, beside the figures above: not run yet.
+- Production's own database has not been measured: its version, its settings and the number of enquiries there decide whether
+  the compiler was ever used on this statement.
