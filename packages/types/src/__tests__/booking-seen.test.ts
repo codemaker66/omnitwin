@@ -85,6 +85,55 @@ describe("bookingFieldsChangedSinceSeen", () => {
   });
 });
 
+describe("a booking's two hours are judged as one thing (T-1000)", () => {
+  type Hours = readonly [start: number, end: number];
+  const at = (hour: number): string => `2027-03-12T${String(hour)}:00:00.000Z`;
+  const standing = ([start, end]: Hours): Booking => ({ ...BOOKING, startsAt: at(start), endsAt: at(end) });
+  const shown = ([start, end]: Hours): { startsAt: string; endsAt: string } => ({ startsAt: at(start), endsAt: at(end) });
+
+  const TABLE: readonly { what: string; stored: Hours; seen: Hours; set: { startsAt?: string; endsAt?: string }; named: string[] }[] = [
+    { what: "a move an hour later, over an evening a colleague made start later",
+      stored: [19, 22], seen: [18, 22], set: shown([19, 23]), named: ["startsAt"] },
+    { what: "an Undo, over a start a colleague has pulled back to where it was",
+      stored: [17, 23], seen: [18, 23], set: shown([17, 22]), named: ["startsAt"] },
+    { what: "a move an hour earlier, over an evening a colleague made end earlier",
+      stored: [18, 21], seen: [18, 22], set: shown([17, 21]), named: ["endsAt"] },
+    { what: "the same write sent twice, its first answer lost",
+      stored: [19, 23], seen: [18, 22], set: shown([19, 23]), named: [] },
+    { what: "the very move a colleague has already made",
+      stored: [20, 23], seen: [18, 21], set: shown([20, 23]), named: [] },
+    { what: "an end set alone, to the end a colleague has already set",
+      stored: [18, 23], seen: [18, 22], set: { endsAt: at(23) }, named: [] },
+    { what: "an end set alone, over a start a colleague has moved",
+      stored: [19, 22], seen: [18, 22], set: { endsAt: at(23) }, named: ["startsAt"] },
+    { what: "an end set alone, to the end a colleague has already set, over a start they moved as well",
+      stored: [19, 23], seen: [18, 22], set: { endsAt: at(23) }, named: ["startsAt"] },
+    { what: "a move with nothing changed since",
+      stored: [18, 22], seen: [18, 22], set: shown([19, 23]), named: [] },
+  ];
+  it.each(TABLE.map((row) => [row.what, row.named.length === 0 ? "goes ahead" : `is refused over ${row.named.join(" and ")}`, row] as const))("%s %s", (_what, _outcome, { stored, seen, set, named }) => {
+    expect(bookingFieldsChangedSinceSeen(standing(stored), shown(seen), set)).toEqual(named);
+  });
+
+  it("takes the same write sent twice whatever way its instants are spelt", () => {
+    expect(bookingFieldsChangedSinceSeen(standing([19, 23]), shown([18, 22]),
+      { startsAt: "2027-03-12T19:00:00+00:00", endsAt: "2027-03-13T00:00:00+01:00" })).toEqual([]);
+  });
+
+  it("judges every other field as before, beside hours that are refused", () => {
+    const stored = { ...standing([19, 22]), notes: "Piper at 18:45", title: "Chamber supper" };
+    expect(bookingFieldsChangedSinceSeen(stored,
+      { ...shown([18, 22]), notes: "Doors at 18:30", title: "Chamber dinner" },
+      { ...shown([19, 23]), notes: "Piper at 18:45", title: "Chamber lunch" })).toEqual(["title", "startsAt"]);
+  });
+
+  it("lets a move to the room a colleague has already moved it to go ahead at the hours seen", () => {
+    const saloon = "00000000-0000-4000-8000-0000000000a2";
+    expect(bookingFieldsChangedSinceSeen({ ...standing([18, 22]), spaceId: saloon },
+      { spaceId: BOOKING.spaceId, ...shown([18, 22]) }, { spaceId: saloon, ...shown([19, 23]) })).toEqual([]);
+  });
+});
+
 describe("UpdateBookingSchema with what was seen", () => {
   it("takes what was seen of exactly the fields it changes", () => {
     expect(UpdateBookingSchema.safeParse({ notes: "Doors at 19:00", seen: { notes: "Doors at 18:30" } }).success).toBe(true);

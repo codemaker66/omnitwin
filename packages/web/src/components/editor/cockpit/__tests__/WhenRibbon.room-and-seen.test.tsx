@@ -1,8 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { TransitionBookingSchema, UpdateBookingSchema, type CalendarResponse, type EventPhase } from "@omnitwin/types";
+import {
+  BookingSchema,
+  TransitionBookingSchema,
+  UpdateBookingSchema,
+  bookingFieldsChangedSinceSeen,
+  type CalendarResponse,
+  type EventPhase,
+} from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
+import type { EditBookingPatch } from "../../../../api/diary.js";
 import { WhenRibbon } from "../WhenRibbon.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
@@ -471,6 +479,33 @@ describe("every write the When ribbon makes to the booking says what the person 
       expect(screen.queryByRole("note")?.textContent ?? "").toContain(IN_THE_SALOON);
     });
     expect(screen.queryByTestId("when-ribbon-ingot")).toBeNull();
+    expect(bookingWriteMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("a move an hour later over an evening someone has shortened since is refused although the start already is what it sets, and the bar goes to their shorter evening (T-1000)", async () => {
+    entries = [hallAt(0, 300)];
+    // A colleague has made it start at 19:30 since this planner read it: an hour shorter, with the same end. The Diary
+    // of this case judges the move by its own rule.
+    const theirs = bookingRow(HALL, 60, 300);
+    const accepted: unknown[] = [];
+    bookingWriteMock.mockImplementation((_id: string, { seen, ...patch }: EditBookingPatch) => {
+      entries = [hallAt(60, 300)];
+      const fields = bookingFieldsChangedSinceSeen(BookingSchema.parse(theirs), seen ?? {}, patch);
+      if (fields.length > 0) return Promise.reject(changedSince(fields, theirs));
+      accepted.push(patch);
+      return Promise.resolve({});
+    });
+    renderRibbon();
+    const ingot = await screen.findByTestId("when-ribbon-ingot");
+    for (let quarter = 0; quarter < 4; quarter += 1) fireEvent.keyDown(ingot, { key: "ArrowRight" });
+    fireEvent.keyDown(ingot, { key: "Enter" });
+    await waitFor(() => { expect(bookingWriteMock).toHaveBeenCalledTimes(1); });
+    expect(bookingWriteMock.mock.calls[0]?.[1]).toEqual({ startsAt: atEvening(60), endsAt: atEvening(360), seen: seenAt(0, 300) });
+    await waitFor(() => { expect(alertText()).toBe(MOVED_SINCE); });
+    await untilQuiet();
+    expect(accepted).toEqual([]);
+    expect(bar()).toMatch(/^Hall dinner, 19:30 – 23:30/u);
+    expect(screen.queryByText("Undo")).toBeNull();
     expect(bookingWriteMock).toHaveBeenCalledTimes(1);
   });
 

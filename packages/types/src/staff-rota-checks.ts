@@ -299,16 +299,47 @@ function overlaps(startA: number, endA: number, startB: number, endB: number): b
   return startA < endB && startB < endA;
 }
 
-/** Each of the venue's windows [from, to) on the days a shift touches. */
-function touchesWindow(item: Timed, fromMinute: number, toMinute: number, timeZone: string): boolean {
+/** Each of the venue's windows [from, to) on the days a shift touches, those
+ *  from the date `until` on left out. */
+function touchesWindow(item: Timed, fromMinute: number, toMinute: number, timeZone: string, until: string | null = null): boolean {
   const firstDay = addRotaDays(rotaLocalDate(item.start, timeZone), -1);
   const lastDay = rotaLocalDate(item.end, timeZone);
-  for (let day = firstDay; day <= lastDay; day = addRotaDays(day, 1)) {
+  for (let day = firstDay; day <= lastDay && (until === null || day < until); day = addRotaDays(day, 1)) {
     const windowStart = rotaInstant(day, fromMinute, timeZone);
     const windowEnd = rotaInstant(day, toMinute, timeZone);
     if (overlaps(item.start, item.end, windowStart, windowEnd)) return true;
   }
   return false;
+}
+
+/** Shifts with no gap between them long enough to be a rest break: one stretch
+ *  of work, whatever each is called. */
+interface Stretch {
+  readonly date: string;
+  readonly start: number;
+  readonly end: number;
+  /** Working minutes: hours covered twice count once, breaks not at all. */
+  readonly work: number;
+  /** The longest break in it, within a shift or between two. */
+  readonly longestBreak: number;
+  /** A shift in it already asks for the break. */
+  readonly said: boolean;
+}
+
+/** The stretch `item` belongs to: the one before it carried on, or its own. */
+function stretchWith(before: Stretch | null, item: Timed, breakNeeded: number): Stretch {
+  const { breakMinutes } = item.shift;
+  const gap = before === null ? Infinity : (item.start - before.end) / MINUTE_MS;
+  if (before === null || gap >= breakNeeded) {
+    return { date: item.date, start: item.start, end: item.end, work: item.work, longestBreak: breakMinutes, said: false };
+  }
+  const added = Math.max(0, item.end - Math.max(item.start, before.end)) / MINUTE_MS;
+  return {
+    ...before,
+    end: Math.max(before.end, item.end),
+    work: before.work + Math.max(0, added - breakMinutes),
+    longestBreak: Math.max(before.longestBreak, breakMinutes, gap),
+  };
 }
 
 function absenceWords(absence: RotaCheckAbsence, timeZone: string): string {
@@ -390,6 +421,7 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
     }
   }
 
+  let stretch: Stretch | null = null;
   for (const [index, current] of timed.entries()) {
     const { shift } = current;
 
@@ -403,24 +435,41 @@ export function checkRotaWorkingTime(input: RotaCheckInput): ReadonlyMap<string,
       });
     }
 
-    // The rest break within the shift.
+    // The rest break, within the shift or over shifts that run on from each
+    // other: a set-up to 13:00 and a bar shift from 13:00 are one stretch of
+    // work. It is said once for a stretch, on the shift that takes it over the
+    // limit; a shift too long on its own still says so itself. One that
+    // overlaps another waits until the double booking is settled.
     const breakAfter = current.young ? YOUNG_BREAK_AFTER : ADULT_BREAK_AFTER;
     const breakNeeded = current.young ? YOUNG_BREAK : ADULT_BREAK;
+    const rule = current.young
+      ? `as ${name} is under 18, ${String(breakNeeded)} minutes are needed over ${rotaDurationWords(breakAfter)}`
+      : `${String(breakNeeded)} minutes are needed over ${rotaDurationWords(breakAfter)}`;
+    stretch = stretchWith(stretch, current, breakNeeded);
     if (current.work > breakAfter && shift.breakMinutes < breakNeeded) {
+      stretch = { ...stretch, said: true };
       const has = shift.breakMinutes === 0 ? "no break" : `a ${String(shift.breakMinutes)}-minute break`;
-      const rule = current.young
-        ? `as ${name} is under 18, ${String(breakNeeded)} minutes are needed over ${rotaDurationWords(breakAfter)}`
-        : `${String(breakNeeded)} minutes are needed over ${rotaDurationWords(breakAfter)}`;
       add(shift.id, {
         code: "no_break", severity: "warning",
         message: `${name}'s ${ROTA_ROLE_NOUNS[shift.role]} on ${rotaWeekdayName(current.date)} runs ${rotaDurationWords((current.end - current.start) / MINUTE_MS)} with ${has}; ${rule}.`,
         short: shift.breakMinutes === 0 ? `No break; ${String(breakNeeded)} min needed` : `Break ${String(shift.breakMinutes)} min; ${String(breakNeeded)} needed`,
       });
+    } else if (stretch.work > breakAfter && stretch.longestBreak < breakNeeded && !stretch.said && clash === undefined) {
+      const { date, start, end, longestBreak } = stretch;
+      stretch = { ...stretch, said: true };
+      const has = longestBreak === 0 ? "no break" : `no break longer than ${rotaDurationWords(longestBreak)}`;
+      add(shift.id, {
+        code: "no_break", severity: "warning",
+        message: `${name}'s shifts on ${rotaWeekdayName(date)} run on from each other, ${rotaClock(start, timeZone)} to ${rotaClock(end, timeZone)}, with ${has}; ${rule}.`,
+        short: longestBreak === 0 ? `No break; ${String(breakNeeded)} min needed` : `Break ${String(longestBreak)} min; ${String(breakNeeded)} needed`,
+      });
     }
 
     // Under 18: never midnight to 04:00, and 22:00 to 06:00 only with care.
+    // They are 18 from the first midnight of the birthday itself, so a shift
+    // that runs into that day has an adult's small hours.
     if (current.young) {
-      if (touchesWindow(current, 0, 4 * 60, timeZone)) {
+      if (touchesWindow(current, 0, 4 * 60, timeZone, person.turns18On)) {
         add(shift.id, {
           code: "young_small_hours", severity: "block",
           message: `${name} is under 18, so cannot work between midnight and 04:00. This shift runs ${span(current)}.`,
