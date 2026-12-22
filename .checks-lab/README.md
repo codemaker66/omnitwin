@@ -1,0 +1,2 @@
+Checks lab for one branch: words taken out of a plan for privacy leave its stored document too, and what an erasure rewords can still be opened. Measuring only, never merged.
+The database gate in its two halves; the branch's five PostgreSQL files, none skipped; its two new ones with the release's own services put back, which they must fail on, and the last fix's two cases with the services from before it; 54 planted faults, each against the file that should catch it; types and lint of the API.

@@ -351,15 +351,15 @@ describe.skipIf(target === undefined)("a guest plan's notes through the signed-i
 
   // -------------------------------------------------------------------------
   // The retention pass (services/piece-note-retention.ts) takes the layout FOR
-  // KEY SHARE, then takes the note off the layout's pieces in one UPDATE (it
-  // counts them; this one returns their ids, so a case can say which). These
-  // mirror its statements on a connection of their own, beside a staff
-  // save from a copy read without the notes (R8X2), which sends the noted chair
-  // without its note: the save keeps the stored note, so the note it reads is
-  // the one it writes.
+  // NO KEY UPDATE, as an update of its row does, then takes the note off the
+  // layout's pieces in one UPDATE (it counts them; this one returns their
+  // ids, so a case can say which). These mirror that lock and that write on a
+  // connection of their own, beside a staff save from a copy read without the
+  // notes (R8X2), which sends the noted chair without its note: the save keeps
+  // the stored note, so the note it reads is the one it writes.
   // -------------------------------------------------------------------------
 
-  const RETENTION_LAYOUT = "SELECT id FROM configurations WHERE id = $1 FOR KEY SHARE";
+  const RETENTION_LAYOUT = "SELECT id FROM configurations WHERE id = $1 FOR NO KEY UPDATE";
   const RETENTION_REMOVE = "UPDATE placed_objects SET metadata = metadata - 'notes' WHERE configuration_id = $1 AND coalesce(metadata ->> 'notes', '') <> '' RETURNING id";
 
   async function backendPid(client: PoolClient): Promise<number> {

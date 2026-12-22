@@ -1,0 +1,1 @@
+writes no stored document for a plan kept as rows
