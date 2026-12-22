@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayBoardRoomPhoto } from "../day-board-photo.js";
+import { dayBoardRoomPhoto, dayBoardRoomView } from "../day-board-photo.js";
 import { roomPhoto } from "../../../../components/dashboard/enquiries/enquiry-room-photo.js";
 import { diaryRoomPhoto } from "../../../../lib/diary-room-photos.js";
 
@@ -36,6 +36,21 @@ describe("the Day Board's room photographs", () => {
 
   it("never pictures another venue's room as Trades Hall's", () => {
     for (const room of [...PANORAMA_ROOMS, "north-gallery"]) expect(dayBoardRoomPhoto("harbour-hall", room)).toBeNull();
+  });
+
+  it("pictures a room tall only from a view large enough, on the part of it worth seeing", () => {
+    for (const room of PANORAMA_ROOMS) {
+      const card = dayBoardRoomPhoto("trades-hall-glasgow", room);
+      const view = dayBoardRoomView("trades-hall-glasgow", room);
+      expect(view).toEqual({ ...card, objectPosition: view?.objectPosition });
+      expect(view?.objectPosition).toMatch(/^\d{1,3}% 50%$/u);
+    }
+    // Thumbnails: a gallery on its card, never the height of the panel.
+    for (const room of ["north-gallery", "south-gallery", "lady-convenors-room"]) {
+      expect(dayBoardRoomPhoto("trades-hall-glasgow", room)).not.toBeNull();
+      expect(dayBoardRoomView("trades-hall-glasgow", room)).toBeNull();
+    }
+    expect(dayBoardRoomView("harbour-hall", "grand-hall")).toBeNull();
   });
 
   it("leaves the Enquiries desk's photographs exactly as they were", () => {

@@ -38,7 +38,7 @@ import { arrivalNotices, arrivalParts } from "./lib/supplier-notices.js";
 import { boardSignals } from "./lib/day-board-signals.js";
 import { useCuePulses } from "./lib/use-cue-pulses.js";
 import { useSupplierArrivals } from "./lib/use-supplier-arrivals.js";
-import { SUPPLIER_ARRIVAL_STAY_MS, buildingTickDays, type CalendarPhaseEntry } from "@omnitwin/types";
+import { SUPPLIER_ARRIVAL_STAY_MS, buildingTickDays, type CalendarPhaseEntry, type CalendarRoom } from "@omnitwin/types";
 import { buildingDay } from "./lib/building-day.js";
 import { useBuildingChecks } from "./lib/use-building-checks.js";
 import { BuildingSection } from "./DayBoardBuilding.js";
@@ -71,6 +71,9 @@ import { boardDayAnchorMs, boardDayRange, useDayBoundary } from "./lib/board-day
 import { useWakeLock } from "./lib/use-wake-lock.js";
 import { driftOffset } from "./lib/burn-in-drift.js";
 import { RoomCard, StateIcon, roomAnchor } from "./DayBoardRooms.js";
+import { dayBoardRoomView } from "./lib/day-board-photo.js";
+import { picturedRoom } from "./lib/pictured-room.js";
+import type { RoomPhoto } from "../../components/dashboard/enquiries/enquiry-room-photo.js";
 import { SlotDetail } from "./DayBoardSlotDetail.js";
 import { FormLeftTheDay, formsOffTheDay, useSupplierForms, useSupplierTaps, type FormOffTheDay } from "./DayBoardSuppliers.js";
 import {
@@ -151,6 +154,11 @@ const PHONE_QUERY = "(max-width: 760px)";
 const DESK_QUERY = "(min-width: 1180px)";
 /** How many requests the panel lists before "Show all". */
 const RAIL_PREVIEW = 4;
+/** How many free rooms are pictured side by side. */
+const RESTING_ROOMS = 4;
+/** A tall crop of a three-by-two photograph is as wide as its height asks: the
+ *  screen's, less the header and the words above it. */
+const VIEW_SIZES = "calc(150vh - 300px)";
 
 /** A calendar day on either side of `date` (YYYY-MM-DD), as the same form. */
 function stepDay(date: string, days: number): string {
@@ -300,6 +308,25 @@ function Rail({ unowned, excludeId, today, onOpen }: {
         </button>
       )}
     </aside>
+  );
+}
+
+/** A room pictured empty, with its name and, on the panel, when it is wanted. */
+function RoomPicture({ name, words = null, photo, className }: {
+  readonly name: string;
+  readonly words?: string | null;
+  readonly photo: RoomPhoto;
+  readonly className: string;
+}): ReactElement {
+  return (
+    <figure className={className}>
+      {/* Lazy, so a panel with no space for the photograph never loads it. */}
+      <img src={photo.src} srcSet={photo.srcSet} sizes={VIEW_SIZES} alt="" loading="lazy" decoding="async" style={{ objectPosition: photo.objectPosition }} />
+      <figcaption>
+        <span className="dayboard-picture-room">{name}</span>
+        {words !== null && <span className="dayboard-picture-words">{words}</span>}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -885,7 +912,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     ? day.slots.length > 0 && roomInFocus(day, shownFocus)
     : day.room.id === shownRoomId));
   const shownDays = days.filter((day) => focusDays.includes(day) || day.room.id === selected?.room.id);
-  const freeRooms = shownRoomId === "" && shownFocus === "all" && busyLanes > 0 ? lanes.filter((lane) => lane.slots.length === 0).map((lane) => lane.room.name) : [];
+  const freeRooms = shownRoomId === "" && shownFocus === "all" ? lanes.filter((lane) => lane.slots.length === 0).map((lane) => lane.room) : [];
   const readAt = readAtCorrectedMs === null ? null : formatWallTime(readAtCorrectedMs, timeZone);
   const others = live.presence.filter((person) => person.userId !== user?.id).map((person) => person.name);
   const stages = useMemo(() => dayCounts(lanes), [lanes]);
@@ -927,6 +954,9 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     () => (board === null ? null : boardSummary({ lanes: board.lanes, unowned: board.unowned, today: browsingToday, nowMs, changed: changedRooms, unstaffed, arrivals })),
     [board, browsingToday, nowMs, changedRooms, unstaffed, arrivals],
   );
+  // A day with nothing booked says so in the sentence's own place.
+  const headline: readonly SummaryPart[] | null = summary
+    ?? (status !== "error" && board !== null && busyLanes === 0 ? [selectedDate === null ? "Nothing scheduled today." : "Nothing scheduled on this day."] : null);
 
   // A venue's own account not connected to one yet is told so, as on every
   // dashboard view, rather than shown a day that can never fill.
@@ -1054,6 +1084,29 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       />
     </div>
   );
+  // The rooms with a photograph large enough to stand on its own.
+  const viewOf = (room: CalendarRoom): RoomPhoto | null => (venue.slug === null ? null : dayBoardRoomView(venue.slug, room.slug));
+  // What the requests leave of the panel holds the room the next action is
+  // about. Where no room has a view the panel is only as tall as its words.
+  const nextRoomId = nextRequest?.roomId
+    ?? lanes.find((lane) => lane.slots.some((slot) => slot.bookingId === nextAction?.bookingId))?.room.id
+    ?? null;
+  const pictured = !beside || board === null
+    ? null
+    : picturedRoom(lanes, nextRoomId, (room) => viewOf(room) !== null, { today: browsingToday, fromMs: range.fromMs }, timeZone);
+  const picturedPhoto = pictured === null ? null : viewOf(pictured.room);
+  // Free rooms are pictured where the day leaves space for them: on a wall with
+  // nothing booked, and at the foot of the sheet, less the one on the panel.
+  const pictures = (wall ? busyLanes === 0 : beside) ? freeRooms : [];
+  const restingRooms = pictures.flatMap((room) => {
+    const photo = room.id === pictured?.room.id ? null : viewOf(room);
+    return photo === null ? [] : [{ room, photo }];
+  }).slice(0, RESTING_ROOMS);
+  const resting = restingRooms.length === 0 ? null : (
+    <div className="dayboard-rest">
+      {restingRooms.map((entry) => <RoomPicture key={entry.room.id} className="dayboard-rest-room" name={entry.room.name} photo={entry.photo} />)}
+    </div>
+  );
   const rail = board === null ? null : (
     <Rail unowned={board.unowned} excludeId={nextAction?.requestId ?? null} today={browsingToday} onOpen={openRequest} />
   );
@@ -1114,9 +1167,6 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
         </div>
       ) : null}
       {crewNotice}
-      {status !== "error" && board !== null && busyLanes === 0 && shownRoomId === "" ? (
-        <p className="dayboard-notice">{selectedDate === null ? "Nothing scheduled today." : "Nothing scheduled on this day."}</p>
-      ) : null}
       {/* What changed could not be read: the marks stand as last read, and say so. */}
       {floor.failedSinceMs !== null ? (
         <div className="dayboard-notice" role="status">
@@ -1174,6 +1224,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           selectedId={wall ? null : selectedId}
           onOpen={openSlot}
           wall={wall}
+          tall={wall && shownDays.length <= 2}
           frozen={frozen}
           changed={changedBySlot}
           signals={signals?.byBooking}
@@ -1187,9 +1238,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     </ol>
   );
 
-  const freeLine = freeRooms.length > 0 ? (
+  // With nothing booked every room is free, and none of them "also". A wall
+  // that pictures them has no need of the list.
+  const freeWhen = selectedDate === null ? "free today:" : "free this day:";
+  const freeLine = freeRooms.length > 0 && !(wall && resting !== null) ? (
     <p className="dayboard-free">
-      <span>{selectedDate === null ? "Also free today:" : "Also free this day:"}</span> {freeRooms.join(", ")}.
+      <span>{busyLanes > 0 ? `Also ${freeWhen}` : `F${freeWhen.slice(1)}`}</span> {freeRooms.map((room) => room.name).join(", ")}.
     </p>
   ) : null;
 
@@ -1227,7 +1281,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
               <div className="dayboard-wall-lead">
                 {overline}
                 <h1 className="dayboard-title dayboard-sr">The Day Board</h1>
-                {summary !== null && <Summary parts={summary} />}
+                {headline !== null && <Summary parts={headline} />}
               </div>
               <div className="dayboard-wall-clock">
                 <b>{formatWallTime(nowMs, timeZone)}</b>
@@ -1247,8 +1301,10 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
             )}
             {notices}
             {rooms}
+            {resting}
             {freeLine}
-            <Legend wall />
+            {/* The key explains marks, and a day with nothing booked draws none. */}
+            {(board === null || busyLanes > 0) && <Legend wall />}
           </div>
         </div>
       </DashboardLayout>
@@ -1287,7 +1343,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
               </div>
             </div>
             <h1 className="dayboard-title dayboard-sr" id="dayboard-title" ref={titleRef} tabIndex={-1}>The Day Board</h1>
-            {summary !== null && <Summary parts={summary} onRoom={phone ? reachRoom : null} focusRef={sentenceRef} />}
+            {headline !== null && <Summary parts={headline} onRoom={phone ? reachRoom : null} focusRef={sentenceRef} />}
           </header>
 
           {nextLine}
@@ -1329,6 +1385,7 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           )}
           {rooms}
           {freeLine}
+          {resting !== null && <div className="dayboard-rest-space">{resting}</div>}
 
           {/* What the board does besides showing the day: the Diary, the
               room plans, the wall, paper, sound, the shift and alerts. */}
@@ -1345,9 +1402,21 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           <Legend wall={false} />
         </section>
 
-        {beside && (
-          <div className="dayboard-panel" data-register="forest">
-            <div className="dayboard-panel-body" ref={panelRef}>{detail ?? rail}</div>
+        {/* A day that could not be read has nothing for the panel to hold. */}
+        {beside && (board !== null || status !== "error") && (
+          <div
+            className="dayboard-panel"
+            data-register="forest"
+            data-holds={detail !== null ? "slot" : picturedPhoto !== null ? "picture" : board === null || !venue.settled ? "loading" : "words"}
+          >
+            <div className="dayboard-panel-body" ref={panelRef}>
+              {detail ?? rail}
+              {detail === null && pictured !== null && picturedPhoto !== null && (
+                <div className="dayboard-panel-space">
+                  <RoomPicture key={pictured.room.id} className="dayboard-panel-picture" name={pictured.room.name} words={pictured.words} photo={picturedPhoto} />
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
