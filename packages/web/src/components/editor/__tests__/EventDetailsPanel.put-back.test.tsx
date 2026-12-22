@@ -136,6 +136,33 @@ describe("a field put back by somebody else after a save with no answer (T-1016)
     expect(layout.details().specialInstructions).toBe("Old text");
   });
 
+  it("is asked about where this sheet has saved since it opened", async () => {
+    await openSheet();
+    type(access(), "Side door only.");
+    press("Save");
+    await saved();
+    await mineLost("neverArrives");
+    changedAndPutBack();
+
+    await saveAgain();
+
+    await waitFor(() => { expect(notice()?.textContent).toContain(PUT_BACK); });
+    expect(layout.details()).toMatchObject({ specialInstructions: "Old text", accessNotes: "Side door only." });
+  });
+
+  it("leaves nothing to save once the person, having been asked, types the opening words themselves", async () => {
+    await openSheet();
+    await mineLost("neverArrives");
+    changedAndPutBack();
+    await saveAgain();
+    await waitFor(() => { expect(notice()).not.toBeNull(); });
+
+    type(instructions(), "Old text");
+
+    expect(notice()).toBeNull();
+    expect(within(footer()).getByText("No unsaved changes")).toBeTruthy();
+  });
+
   it("is asked about alone, where the rest of that save is on the layout", async () => {
     await openSheet();
     type(access(), "Side door only.");
@@ -190,6 +217,18 @@ describe("a field put back by somebody else after a save with no answer (T-1016)
     expect(saves()).toBe(1);
   });
 
+  it("holds up nothing else the person typed, once they have put it back themselves", async () => {
+    await openSheet();
+    await mineLost("neverArrives");
+    changedAndPutBack();
+    type(instructions(), "Old text");
+    type(access(), "Side door only.");
+    await saveAgain();
+    await saved();
+    expect(notice()).toBeNull();
+    expect(layout.details()).toMatchObject({ specialInstructions: "Old text", accessNotes: "Side door only." });
+  });
+
   it("waits for that save to land first, and asks nothing when it does", async () => {
     await openSheet();
     let land: () => Promise<unknown> = () => Promise.resolve();
@@ -241,6 +280,17 @@ describe("a save after one with no answer that asks nobody (T-1016)", () => {
     await mineLost("neverArrives");
     press("Save");
     await waitFor(() => { expect(layout.details()).toMatchObject({ specialInstructions: "Mine", accessNotes: "Side door only." }); });
+    expect(notice()).toBeNull();
+  });
+
+  it("when this sheet itself had saved other words in that field before", async () => {
+    await openSheet();
+    type(instructions(), "First words");
+    press("Save");
+    await saved();
+    await mineLost("neverArrives");
+    press("Save");
+    await waitFor(() => { expect(layout.details().specialInstructions).toBe("Mine"); });
     expect(notice()).toBeNull();
   });
 

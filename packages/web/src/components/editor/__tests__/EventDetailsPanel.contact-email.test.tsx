@@ -53,7 +53,7 @@ describe("the day-of contact's email (T-1016)", () => {
     expect(save()).toHaveProperty("disabled", true);
     expect(within(footer()).getByRole("status").textContent).toBe("The day-of contact's email needs finishing before this can be saved.");
     // The line is not part of the field's name: it is still called Email.
-    expect(screen.getByLabelText("Email")).toBe(email());
+    expect(screen.getByRole("textbox", { name: "Email" })).toBe(email());
   });
 
   it("is not told at the first letter that it is unfinished: by the field once that is left, and by Save meanwhile", async () => {
