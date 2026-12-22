@@ -318,6 +318,12 @@ pressed after it, with the address changed.
   and every painted word read 4.5:1 or more. Earlier runs drew the merged #698's form and the follow-up's first
   commit: with #698's the keyboard fell to the page and Tab did nothing, and it offered to send again at 15 seconds;
   with the follow-up's first commit, what was typed after Send was kept once the answer came late.
+- The reworded sentence, as drawn (frames run 50934775131: a production build of this follow-up's code as it now is,
+  the same journey at the same two sizes). After an arrival, another Send with no answer was said once, in the new
+  words, with the venue's number as a link, at 1366 by 641 and at 390 by 844. Opened again, the form said the arrival
+  and the new sentence together, in the window at both sizes, heard as the form opens and at Send. 172 expectations
+  were met. The run ended in failure on the same one expectation as the run before and on no other: at 1366 by 641, a
+  form opened after a refusal while it was away did not have its notice in the window (Open, the first point).
 
 ## Open
 
@@ -332,9 +338,6 @@ pressed after it, with the address changed.
   part that scrolls, so no notice above the fields can be in view once the email field takes the focus. That is
   inferred, not drawn, and the layout is part one's, live already. One remedy serves both: the notices before the
   layout's summary, or the email field focused without scrolling them away. It needs its own frames.
-- **The reworded "Another unanswered" sentence has not been drawn in a browser.** The frames are of the build before
-  it. It is about a line longer than the sentence they drew, with the venue's number at its end, which matters to the
-  point above.
 - **"Nothing you typed is lost." and "Check it and send again." above empty fields.** Two Sends were on their way, the
   first arrived, so the draft was removed, and the second was then refused: the next opening says the refusal with
   those words over an empty form. That is untrue of the form as it then stands; the empty field is in plain sight
