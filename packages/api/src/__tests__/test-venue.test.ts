@@ -12,6 +12,8 @@ import { proposalRoutes } from "../routes/proposals.js";
 import { quoteRoutes } from "../routes/quotes.js";
 import { venueRoutes } from "../routes/venues.js";
 import { runPageChecks } from "../services/competitor-watch-data.js";
+import { depositAvailability } from "../services/deposits.js";
+import type { DepositPayments } from "../services/payments/deposit-gateway.js";
 import { drizzlePublicDiscoveryStore } from "../services/public-discovery.js";
 import { TEST_MAIL_ADDRESS } from "../services/test-venue.js";
 import { recordingDb, rowOf, type RecordingDb, type Row, type Statement } from "./helpers/recording-db.js";
@@ -225,6 +227,27 @@ describe("the figures and lists over every venue", () => {
     expect(recording.statements.length).toBeGreaterThan(0);
     for (const statement of recording.statements) expect(statement.text).not.toContain("test_mail_to");
     await server.close();
+  });
+});
+
+describe("money", () => {
+  const never = (): Promise<never> => Promise.reject(new Error("the payment provider is never called here"));
+  const ready = (mode: "test" | "live"): DepositPayments => ({
+    status: "ready", venueSlug: "checks", frontendUrl: "https://planner.example.test",
+    gateway: { mode, createCheckoutSession: never, closeCheckoutSession: never, paymentIntentMetadata: never, verifyWebhook: () => ({}) },
+  });
+  const venueNamed = (slug: string, testMailTo: string | null): Database => recordingDb(() => [[slug, testMailTo]]).db;
+
+  it("is never taken at a test venue, with a test key or a live one, though the payment account is set to its slug", async () => {
+    for (const mode of ["test", "live"] as const) {
+      expect(await depositAvailability(venueNamed("checks", CHECKS_MAIL), ready(mode), VENUE)).toBe("off");
+      expect(await depositAvailability(venueNamed("checks", null), ready(mode), VENUE)).toBe(mode);
+    }
+  });
+
+  it("is still taken only at the venue the payment account is set to", async () => {
+    expect(await depositAvailability(venueNamed("another", null), ready("test"), VENUE)).toBe("off");
+    expect(await depositAvailability(recordingDb().db, ready("test"), VENUE)).toBe("off");
   });
 });
 
