@@ -129,6 +129,13 @@
   run reported one there, a helper's parameter typed too narrowly for the new case, corrected before the commit).
   Neither case has been run, because the disposable database was not running, and no fault was planted against
   them. The pull request's CI runs them.
+- On 22 December seven more decisions between venues were given a case each, as tests only; the rules were already
+  in this change. In `client-file-postgres.test.ts`: another venue's enquiry under an address this venue's lead
+  stands for, and another venue's deal, proposal, event and Diary booking that name this venue's person, enquiry or
+  deal, are none of them in the person's file. In `guest-lead-tenancy-postgres.test.ts`: a lead written over with a
+  phone, or with a name, that only an erased guest of another venue gave is not read by the venue that remains. Run
+  while building: eslint on both files reported nothing, and the API typecheck reported the same 81 errors as before,
+  none in either file. None of the seven has been run: the database cases wait for the hosted run on PostgreSQL.
 
 ## Open
 
