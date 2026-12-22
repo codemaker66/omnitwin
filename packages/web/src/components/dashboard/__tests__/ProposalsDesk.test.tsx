@@ -3109,9 +3109,10 @@ describe("the conversation and the history", () => {
   it("reads the conversation again when a reply's answer is lost, and keeps the words, said as unconfirmed, only when the reply is not there", async () => {
     mocks.postProposalComment.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
     let reread: (rows: unknown[]) => void = () => undefined;
+    const reading = new Promise<unknown[]>((resolve) => { reread = resolve; });
     mocks.getProposalComments
       .mockResolvedValueOnce([clientComment()])
-      .mockReturnValueOnce(new Promise<unknown[]>((resolve) => { reread = resolve; }));
+      .mockReturnValueOnce(reading);
     render(<ProposalsDesk />);
     const panel = within(await openProposal());
     await panel.findByTestId("comment-client");
@@ -3122,7 +3123,7 @@ describe("the conversation and the history", () => {
     expect(panel.getByTestId<HTMLButtonElement>("reply-submit").disabled).toBe(true);
     expect(panel.queryByTestId("reply-error")).toBeNull();
 
-    await act(async () => { reread([clientComment()]); });
+    await act(async () => { reread([clientComment()]); await reading; });
     expect((await panel.findByTestId("reply-error")).textContent).toBe(
       "We could not confirm whether the reply was posted. The conversation, read again just now, does not show it, so your words are still here to post again.",
     );

@@ -613,9 +613,10 @@ describe("AdminPanel pricing rule windows", () => {
     it("holds Create Rule while the venue's rules are read again, and says in the form that it may have been created", async () => {
       mocks.createPricingRule.mockRejectedValueOnce(LOST);
       let reread: (rules: PricingRule[]) => void = () => undefined;
+      const reading = new Promise<PricingRule[]>((resolve) => { reread = resolve; });
       mocks.listPricingRules
         .mockResolvedValueOnce([pricingRuleFixture()])
-        .mockReturnValueOnce(new Promise<PricingRule[]>((resolve) => { reread = resolve; }));
+        .mockReturnValueOnce(reading);
       const dialog = await pressCreate();
 
       await within(dialog).findByText("We could not confirm whether the pricing rule was created.");
@@ -626,7 +627,7 @@ describe("AdminPanel pricing rule windows", () => {
       fireEvent.click(create);
       expect(mocks.createPricingRule).toHaveBeenCalledTimes(1);
 
-      await act(async () => { reread([pricingRuleFixture()]); });
+      await act(async () => { reread([pricingRuleFixture()]); await reading; });
       await within(dialog).findByText(/The venue's rules, read again just now, do not hold it/u);
       // The doubt stays said while the form is open; the rule can now be made.
       expect(within(dialog).getByText("We could not confirm whether the pricing rule was created.")).toBeTruthy();
@@ -742,7 +743,8 @@ describe("AdminPanel pricing rule windows", () => {
 
   it("holds every field of the rule form while a change saves, and closes once it has", async () => {
     let answer: (rule: PricingRule) => void = () => undefined;
-    mocks.updatePricingRule.mockReturnValueOnce(new Promise<PricingRule>((resolve) => { answer = resolve; }));
+    const saving = new Promise<PricingRule>((resolve) => { answer = resolve; });
+    mocks.updatePricingRule.mockReturnValueOnce(saving);
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
     const dialog = screen.getByRole("dialog", { name: "Edit Pricing Rule" });
@@ -753,13 +755,14 @@ describe("AdminPanel pricing rule windows", () => {
     for (const label of ["Rule Name", "Space (optional)", "Type", "Amount (GBP)", "Applies from", "Applies until"]) {
       expect(within(dialog).getByLabelText<HTMLInputElement>(label).disabled).toBe(true);
     }
-    await act(async () => { answer(pricingRuleFixture({ name: "Grand Hall Morning" })); });
+    await act(async () => { answer(pricingRuleFixture({ name: "Grand Hall Morning" })); await saving; });
     await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Edit Pricing Rule" })).toBeNull(); });
   });
 
   it("gives every field of the rule form back, as typed, when a change is refused", async () => {
     let refuse: (error: unknown) => void = () => undefined;
-    mocks.updatePricingRule.mockReturnValueOnce(new Promise<PricingRule>((_resolve, reject) => { refuse = reject; }));
+    const saving = new Promise<PricingRule>((_resolve, reject) => { refuse = reject; });
+    mocks.updatePricingRule.mockReturnValueOnce(saving);
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "Edit pricing rule Grand Hall Half Day" }));
     const dialog = screen.getByRole("dialog", { name: "Edit Pricing Rule" });
@@ -767,7 +770,7 @@ describe("AdminPanel pricing rule windows", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
     expect(within(dialog).getByLabelText<HTMLInputElement>("Amount (GBP)").disabled).toBe(true);
 
-    await act(async () => { refuse(Object.assign(new Error("Validation failed"), { status: 400, code: "VALIDATION_ERROR" })); });
+    await act(async () => { refuse(Object.assign(new Error("Validation failed"), { status: 400, code: "VALIDATION_ERROR" })); await saving.catch(() => undefined); });
     await waitFor(() => { expect(within(dialog).getByLabelText<HTMLInputElement>("Rule Name").disabled).toBe(false); });
     for (const label of ["Space (optional)", "Type", "Amount (GBP)", "Applies from", "Applies until"]) {
       expect(within(dialog).getByLabelText<HTMLInputElement>(label).disabled).toBe(false);
