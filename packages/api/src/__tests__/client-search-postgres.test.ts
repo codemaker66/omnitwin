@@ -337,10 +337,10 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
       .map(({ id, objectCount }) => ({ id, objectCount }));
     expect(layouts).toEqual(expect.arrayContaining([{ id: kirstyFirst, objectCount: 3 }, { id: kirstySecond, objectCount: 0 }]));
   });
-  async function seedRoom(): Promise<string> {
+  async function seedRoom(venue: string = venueId): Promise<string> {
     const db = drizzle(pool, { schema });
     const [room] = await db.insert(schema.spaces).values({
-      venueId, name: "Phone room", slug: `phone-${randomUUID()}`, widthM: "10", lengthM: "10", heightM: "3", floorPlanOutline: [],
+      venueId: venue, name: "Phone room", slug: `phone-${randomUUID()}`, widthM: "10", lengthM: "10", heightM: "3", floorPlanOutline: [],
     }).returning({ id: schema.spaces.id });
     if (room === undefined) throw new Error("No room");
     return room.id;
@@ -380,6 +380,36 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     // A hallkeeper finds the user by phone, never the People Book.
     expect((await search("07700 900456", "hallkeeper")).contacts).toEqual([]);
     expect(((await search("07700 900457", "hallkeeper")).users as readonly { id: string }[]).map((row) => row.id)).toEqual([gregor]);
+  });
+
+  it("finds an account by its phone at its own venue only, though another venue's account has the same number", async () => {
+    const db = drizzle(pool, { schema });
+    // One number, as each of them typed it, on an account at each venue. An
+    // account is a venue's by its enquiry there.
+    const account = async (venue: string, name: string, phone: string): Promise<{ id: string; email: string }> => {
+      const id = randomUUID();
+      const email = `ringwell-${randomUUID()}@search.invalid`;
+      await db.insert(schema.users).values({ id, email, name, phone, role: "client" });
+      await pool.query(
+        "INSERT INTO enquiries (venue_id, space_id, user_id, name, email, state) VALUES ($1, $2, $3, $4, $5, 'submitted')",
+        [venue, await seedRoom(venue), id, name, email],
+      );
+      return { id, email };
+    };
+    const ours = await account(venueId, "Hamish Ringwell", "07700 900461");
+    const theirs = await account(otherVenueId, "Rory Ringwell", "+44 7700 900461");
+
+    const found = async (venue: string): Promise<{ ids: string[]; body: string }> => {
+      const answer = await search("07700 900461", "staff", venue);
+      return { ids: (answer.users as readonly { id: string }[]).map((row) => row.id), body: JSON.stringify(answer) };
+    };
+    const here = await found(venueId);
+    const there = await found(otherVenueId);
+    expect(here.ids).toEqual([ours.id]);
+    expect(there.ids).toEqual([theirs.id]);
+    // Nothing of the other venue's account anywhere in either answer.
+    for (const text of [theirs.id, theirs.email]) expect(here.body).not.toContain(text);
+    for (const text of [ours.id, ours.email]) expect(there.body).not.toContain(text);
   });
 
   it("lists one row for each human: the person, the account and the lead one enquiry joins", async () => {
