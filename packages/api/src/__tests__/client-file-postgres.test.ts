@@ -996,12 +996,33 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     // Neither of the two who share it is given it, and each is told of what is not theirs.
     expect(await seen(`contact/${moira}`)).toEqual({ entries: [moiras], elsewhere: 3, records: [{ kind: "contact", id: moira }] });
     expect(await seen(`contact/${neil}`)).toEqual({ entries: [], elsewhere: 4, records: [{ kind: "contact", id: neil }] });
-    expect(await seen(`contact/${orla}`)).toEqual({ entries: [orlas], elsewhere: 0, records: [{ kind: "contact", id: orla }] });
+    // Orla's page gives the inbox as an address of hers, since her enquiry came from it: so do three that are not hers.
+    expect(await seen(`contact/${orla}`)).toEqual({ entries: [orlas], elsewhere: 3, records: [{ kind: "contact", id: orla }] });
     // The search still lists the guest, and each person, as a row of their own.
     const response = await server.inject({ method: "GET", url: "/clients/search?q=kinloch", headers: bearer("staff") });
     const people = response.json<{ data: { people: { records: Ref[] }[] } }>().data.people;
     expect(people.map((row) => row.records)).toEqual(expect.arrayContaining([records, ...[moira, neil, orla].map((one) => [{ kind: "contact", id: one }])]));
     expect(people).toHaveLength(4);
+  });
+
+  it("tells of an enquiry sent signed in from an address that is a person's too, while the account is not known to be theirs", async () => {
+    const db = drizzle(pool, { schema });
+    // Wren is in the book. Somebody signed in with Wren's address and enquired; nobody has filed it, and nothing says the
+    // account is Wren's. Such an enquiry keeps its address in `email` alone, typed here as an address often is.
+    const address = `wren-${venueId}@file.invalid`;
+    const wren = only(await db.insert(schema.contacts).values({ venueId, name: "Wren Abernethy", email: address }).returning({ id: schema.contacts.id }), "Wren").id;
+    const account = randomUUID();
+    await db.insert(schema.users).values({ id: account, email: address, name: "W. Abernethy", role: "client" });
+    const sent = only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), userId: account, name: "W. Abernethy", email: ` ${address.toUpperCase()} `, state: "submitted",
+    }).returning({ id: schema.enquiries.id }), "the enquiry").id;
+    const wrens = await file(`contact/${wren}`, "admin");
+    expect(wrens.entries).toEqual([]);
+    expect(wrens.enquiriesElsewhere).toBe(1);
+    // It is in the account's own file, which has nothing else to tell of.
+    const accounts = await file(`user/${account}`, "admin");
+    expect(accounts.entries.map((entry) => entry.id)).toEqual([sent]);
+    expect(accounts.enquiriesElsewhere).toBe(0);
   });
 
   it("keeps two people in two files though the mark that they are two is held on a record merged into one of them since", async () => {

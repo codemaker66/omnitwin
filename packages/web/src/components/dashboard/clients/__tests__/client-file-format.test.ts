@@ -363,9 +363,9 @@ describe("enquiries from their account or address that are not in the file", () 
 
   it("says how many there are and where each reader finds them, and nothing where there are none", () => {
     expect(elsewhereWords(elsewhere([], 2), EVERYTHING)).toBe(
-      "2 enquiries from the same account or email address are not on this page. They are on the Enquiries desk, and in the file of whoever they are filed under.");
+      "2 enquiries from the same account or email address are not on this page. They are on the Enquiries desk, and in the file of anyone they are filed under.");
     expect(elsewhereWords(elsewhere([asked], 1), SALES)).toBe(
-      "1 enquiry from the same account or email address is not on this page. It is on the Enquiries desk, and in the file of whoever it is filed under.");
+      "1 enquiry from the same account or email address is not on this page. It is on the Enquiries desk, and in the file of anyone it is filed under.");
     // The People Book, where most of them are filed, is not a hallkeeper's to open.
     expect(elsewhereWords(elsewhere([], 2), HALLKEEPER)).toBe(
       "2 enquiries from the same account or email address are not on this page. They are on the Enquiries desk.");

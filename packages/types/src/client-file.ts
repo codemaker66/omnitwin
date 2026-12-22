@@ -153,7 +153,8 @@ export const LiveClientFileSchema = z.object({
   }),
   entries: z.array(ClientFileEntrySchema),
   /** How many of the venue's enquiries came from an account or an email
-   *  address of theirs and are not in this file, since two people use it.
+   *  address of theirs and are not in this file: another person uses it too,
+   *  or nobody has filed the enquiry yet.
    *  Absent from an API from before it said. */
   enquiriesElsewhere: z.number().optional(),
   layouts: z.array(ClientFileLayoutSchema).optional(),

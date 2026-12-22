@@ -109,7 +109,7 @@ describe("a client's file", () => {
     mocks.getClientFile.mockResolvedValue(live("Ailsa Henderson", { enquiriesElsewhere: 2, person: guest }));
     render(panel(AILSA));
     await heading("Ailsa Henderson");
-    const says = "2 enquiries from the same account or email address are not on this page. They are on the Enquiries desk, and in the file of whoever they are filed under.";
+    const says = "2 enquiries from the same account or email address are not on this page. They are on the Enquiries desk, and in the file of anyone they are filed under.";
     expect(screen.getAllByText(says)).toHaveLength(1);
     expect(screen.getByText(says).closest("section")?.querySelector("h3")?.textContent).toBe("History");
     for (const untrue of [/Nothing is recorded/u, /no enquiry/u, /Not recorded/u, /None yet/u, /^0$/u]) expect(screen.queryByText(untrue), String(untrue)).toBeNull();

@@ -615,7 +615,7 @@ export function elsewhereWords(file: LiveClientFile, reader: FileReader): string
   const elsewhere = file.enquiriesElsewhere ?? 0;
   if (elsewhere === 0) return null;
   const one = elsewhere === 1;
-  const filed = reader.commercial ? `, and in the file of whoever ${one ? "it is" : "they are"} filed under` : "";
+  const filed = reader.commercial ? `, and in the file of anyone ${one ? "it is" : "they are"} filed under` : "";
   return `${elsewhere.toLocaleString("en-GB")} ${one ? "enquiry" : "enquiries"} from the same account or email address ${one ? "is" : "are"} not on this page. ${
     one ? "It is" : "They are"} on the Enquiries desk${filed}.`;
 }

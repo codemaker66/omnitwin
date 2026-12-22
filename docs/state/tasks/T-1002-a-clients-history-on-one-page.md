@@ -28,8 +28,9 @@
 - **It claims no more than it knows.** Its own words for: a history that is not whole; a file that could not be read, with
   Try again; one the role may not open, with who can; one that is gone; an expired sign-in; a person joined to someone
   else, whose file opens and says so; and what a role is not shown ("with the venue since at least"). Where other
-  enquiries came from the same account or address and are filed under other people, it says how many and where they are
-  (`enquiriesElsewhere` in the file), never that there are none, and leaves out every figure that would say none. An
+  enquiries came from the same account, or from any address the page gives as theirs, and are filed under other people or
+  under nobody, it says how many and where they are (`enquiriesElsewhere` in the file), never that there are none, and
+  leaves out every figure that would say none. An
   answer for one client never lands on another's page. A role is offered only the desks it opens, and a saved layout only
   where the planner opens it.
 - **Days are the venue's clock.** An entry now also sends what it is made of (`facts`), instants among them, so the page

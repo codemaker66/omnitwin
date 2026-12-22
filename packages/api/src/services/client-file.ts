@@ -613,8 +613,8 @@ export interface PersonFile {
   };
   readonly entries: readonly FileEntry[];
   /** The venue's enquiries sent from an account or an address of theirs that
-   *  are not in this file: two people use it, and each enquiry is in the file
-   *  of whoever it is filed under. Never read as "no enquiry". */
+   *  are not in this file: another person uses it too, or nobody has filed
+   *  the enquiry yet. Never read as "no enquiry". */
   readonly enquiriesElsewhere: number;
   /** The layouts their account owns at the venue, newest first, as the
    *  account's own profile lists them (routes/clients.ts). */
@@ -1127,6 +1127,8 @@ async function gatherFile(
   const given = givenOnEnquiries(floor || commercial ? enquiryRows.map((row) => ({
     email: row.email, phone: row.guestPhone, othersAddress: row.userId === null || links.users.has(row.userId) ? null : row.sentFrom,
   })) : []);
+  // The addresses the page shows as theirs, and so the ones it says other enquiries came from.
+  const emails = distinctBy([...addresses, ...given.emails], normaliseEmail);
   const name = people[0]?.name ?? userRows.find((row) => row.name !== null)?.name
     ?? leadRowsFound.find((row) => row.name !== null)?.name ?? enquiryRows[0]?.name ?? null;
   return {
@@ -1134,7 +1136,7 @@ async function gatherFile(
     complete: links.complete,
     person: {
       name,
-      emails: distinctBy([...addresses, ...given.emails], normaliseEmail),
+      emails,
       phones: distinctBy([
         ...inTheBook("phone"), ...people.map((row) => row.phone), ...userRows.map((row) => row.phone), ...leadRowsFound.map((row) => row.phone),
         ...given.phones,
@@ -1145,13 +1147,15 @@ async function gatherFile(
       role: people.find((row) => row.role !== null && row.role.trim() !== "")?.role ?? null,
     },
     entries,
-    enquiriesElsewhere: await countEnquiriesElsewhere(db, venueId, userIds, addresses, enquiryIds),
+    enquiriesElsewhere: await countEnquiriesElsewhere(db, venueId, userIds, emails, enquiryIds),
     layouts: ownedLayouts,
   };
 }
 
 /** How many of the venue's enquiries came from these accounts, or from these
- *  addresses however they were typed, and are not among those shown. */
+ *  addresses however they were typed, and are not among those shown. An
+ *  enquiry sent signed in keeps its address in `email` alone; a visitor's has
+ *  it in `guest_email` too. */
 async function countEnquiriesElsewhere(
   db: PeopleConn,
   venueId: string,
@@ -1162,7 +1166,7 @@ async function countEnquiriesElsewhere(
   const keys = addresses.flatMap((address) => normaliseEmail(address) ?? []);
   const from: SQL[] = [];
   if (accounts.length > 0) from.push(inArray(enquiries.userId, [...accounts]));
-  if (keys.length > 0) from.push(inArray(sql`lower(btrim(${enquiries.guestEmail}))`, keys));
+  if (keys.length > 0) from.push(...[enquiries.guestEmail, enquiries.email].map((address) => inArray(sql`lower(btrim(${address}))`, keys)));
   if (from.length === 0) return 0;
   const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(enquiries)
     .where(and(eq(enquiries.venueId, venueId), or(...from), shown.length === 0 ? undefined : notInArray(enquiries.id, [...shown])));
