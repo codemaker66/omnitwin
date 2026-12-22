@@ -1,0 +1,34 @@
+# T-1005: the public tour goes where it is told, and keeps an enquiry
+
+- Status: In review. The web package only: nothing the API stores or answers changed, and no database change.
+- Impact: 4. Effort: a day. Dependencies: none. Part of T-924 (goal 23).
+- Source: the December 2026 review's findings on the public tour, each read again in the code as it stands now. The change was written
+  in December and never went out; joined to the code of today, one thing had to be added (the 35 seconds below).
+
+## What changed
+
+- **Walking.** D and the right arrow walk to the visitor's right, A and the left arrow to the left. They went the other way.
+- **Keys.** The tour leaves alone a press that is not meant for it: one held with Ctrl, Cmd or Alt (page zoom, back, bookmark), one a
+  field, a list or a dialog takes, and one another control has just used.
+- **Rooms.** A room picked while the walk is still gliding is reached. The route began at the viewpoint being left, so the walk could stop
+  short. Shift+Tab from the panel's heading stays in the panel, and in every dialog that shares the same keyboard rule.
+- **Measuring.** Escape in the enquiry form closes the form and leaves the measurement behind it.
+- **The enquiry form.** What was typed is kept until it has been sent, however the form was closed, in the page's memory and nowhere else.
+  The dark margin closes it only for a press that began and ended there. "1e2" guests is sent as 100. After a send, focus and the spoken
+  line go to the outcome, Escape closes it, and the address named is the one the enquiry was sent with.
+- **While an enquiry is on its way** the form stays open, for 35 seconds at most, as the planner's does. Then it is given back and says
+  that nobody can tell whether it arrived. An answer that comes later is still shown, or said when the form is next opened.
+- **Reduced motion.** The gold dot in the dollhouse keeps still, and the view comes to rest.
+
+## Held by
+
+- `packages/web/src/twin/__tests__/`: `TravelControls`, `WalkControls`, `tour-keys`, `travel-route`, `DollhouseStage`,
+  `TwinEnquiryModal` and `TwinViewerControls`; `twin/measure/__tests__/MeasureLayer`; `twin/shell/__tests__/RoomSelector`; and
+  `lib/__tests__/use-focus-trap`.
+- No browser case is new. The tour's browser specs were read against each name, key and focus the change moves, and none needed a change.
+
+## Open
+
+- For visitors who have not asked for reduced motion the dot still glows and fades, which redraws the dollhouse without pause. What that
+  costs a phone has not been measured.
+- A failed send shows the API's or the browser's own sentence, as before.
