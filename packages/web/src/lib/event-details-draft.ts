@@ -45,14 +45,14 @@ export function withoutWhatIsBlank(draft: EventInstructions, opened: EventInstru
       .filter((door, i) => !isBlankDoor(door, i, opened))
       .map((door): DoorScheduleEntry => ({ ...door, events: door.events.filter((one) => !isBlankEvent(one)) })),
   };
-  const added = <K extends "accessibility" | "dietary" | "doorSchedule">(key: K, held: EventInstructions[K]): EventInstructions[K] | null =>
-    (opened?.[key] ?? null) === null && readsTheSame(held, AS_FIRST_ADDED[key]) ? null : held;
+  const onlyAdded = (key: "accessibility" | "dietary" | "doorSchedule", held: unknown): boolean =>
+    (opened?.[key] ?? null) === null && readsTheSame(held, AS_FIRST_ADDED[key]);
   return {
     ...draft,
     phaseDeadlines: draft.phaseDeadlines.filter((one) => !isBlankDeadline(one)),
-    accessibility: added("accessibility", draft.accessibility),
-    dietary: added("dietary", draft.dietary),
-    doorSchedule: added("doorSchedule", doors),
+    accessibility: onlyAdded("accessibility", draft.accessibility) ? null : draft.accessibility,
+    dietary: onlyAdded("dietary", draft.dietary) ? null : draft.dietary,
+    doorSchedule: onlyAdded("doorSchedule", doors) ? null : doors,
   };
 }
 
