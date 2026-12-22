@@ -1,4 +1,4 @@
-import { occasionLabel } from "@omnitwin/types";
+import { occasionLabel, type ProposalStatus } from "@omnitwin/types";
 import type {
   AccountSearchResult, ClientUser, ConfigSearchResult, ContactSearchResult, DealSearchResult,
   GuestLead, PersonSearchResult, ProposalSearchResult, RecentEnquiry, SearchResults,
@@ -61,7 +61,7 @@ const PROPOSAL_STATUS_WORDS: Readonly<Record<string, string>> = {
   expired: "Expired",
   withdrawn: "Withdrawn",
   archived: "Archived",
-};
+} satisfies Record<ProposalStatus, string>;
 
 export function proposalStatusWords(status: string): string {
   return PROPOSAL_STATUS_WORDS[status] ?? "Proposal";

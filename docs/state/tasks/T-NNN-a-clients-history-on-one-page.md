@@ -19,8 +19,9 @@
   stand for them in plain words, what is still to come with the soonest first, then the history by year, newest first.
   Each line is in the desks' own words and opens the desk that keeps the record.
 - **No stored code is shown.** Every kind, state and type the read can send is listed in `packages/types/src/client-file.ts`
-  (the API's types hold it to the list), and `client-file-format.test.ts` checks that the page has words for each. One it
-  does not know yet is "Another record".
+  (the API's types hold it to the list), and `client-file-format.test.ts` checks that the page has words for each. An
+  enquiry's state and a proposal's status take theirs from the tables of the Enquiries and Clients desks, where the
+  typecheck fails if one has none. A kind the page does not know yet is "Another record".
 - **It claims no more than it knows.** Its own words for: a history that is not whole; a file that could not be read, with
   Try again; one the role may not open, with who can; one that is gone; an expired sign-in; a person joined to someone
   else, whose file opens and says so; and what a role is not shown ("with the venue since at least"). Where other
