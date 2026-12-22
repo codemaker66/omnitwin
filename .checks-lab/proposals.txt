@@ -1,0 +1,6 @@
+src/components/dashboard/__tests__/ProposalsDesk.test.tsx
+src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts
+src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx
+src/components/dashboard/proposals/__tests__/proposal-memory.test.ts
+src/components/dashboard/__tests__/DashboardLayout.test.tsx
+src/components/auth/__tests__/WorkspaceAccess.test.tsx

@@ -1,0 +1,8 @@
+src/__tests__/ProposalPage.test.tsx
+src/components/dashboard/__tests__/AdminPanel.test.tsx
+src/components/dashboard/__tests__/ProposalsDesk.test.tsx
+src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts
+src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx
+src/components/dashboard/proposals/__tests__/price-list-format.test.ts
+src/components/dashboard/proposals/__tests__/proposal-memory.test.ts
+src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactElement, type RefObject } from "react";
 import { LAYOUT_STYLES, MAX_CLIENT_MESSAGE_LENGTH, occasionLabel, type AcceptedDue, type DepositDue, type LayoutStyle, type ProposalNextVersion } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, Sparkles, X } from "lucide-react";
 import type { DeskProposal, ProposalCommentRow, ProposalHistoryEntry, StaffProposalVersion } from "../../../api/proposals.js";
@@ -12,7 +12,7 @@ import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { commentAuthor } from "../../proposal/proposal-document-format.js";
 import { eventDateParts, eventLead, eventWeekday, venueMoment } from "../enquiries/enquiry-desk-format.js";
 import {
-  EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences,
+  CAPACITY_NOTE_LIMIT, EMPTY_LINE, aiWordsWatch, checkIsFor, lineHasWords, noteWithGuidance, composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, droppedChanges, dueSentences,
   dueStillStanding, historyMoments, latestVersionWords, layoutChoice, layoutFact, linkOpenedSentence, linkVersionWords, notCarriedWords, putAsideWords, recordsShown, savedLayoutWords,
   type ComposerDraft, type KeptVersion, type LayoutChoice, type QuoteLineDraft, type SectionDue, type TakenCheck,
 } from "./proposals-desk-format.js";
@@ -88,6 +88,20 @@ export interface DraftMemory {
   readonly remember: (written: WrittenDraft | null) => void;
 }
 
+/** Where the open proposal's reply to the client is kept while it is being
+ *  written (proposal-memory.ts), so opening another proposal loses none of it. */
+export interface ReplyMemory {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly recall: () => string;
+  readonly remember: (words: string) => void;
+  /** The reply posted: forgets its words, unless others were written since. */
+  readonly posted: (words: string) => void;
+  /** Whether a reply on this proposal is on its way, from this desk or one
+   *  that was left while it travelled. */
+  readonly sending: () => boolean;
+  readonly markSending: (sending: boolean) => void;
+}
+
 export interface ProposalPanelProps {
   readonly proposal: DeskProposal;
   /** The proposal itself is being read again, quietly. */
@@ -108,6 +122,7 @@ export interface ProposalPanelProps {
   readonly checkRetrying: boolean;
   readonly onRetryCheck: () => void;
   readonly memory: DraftMemory | null;
+  readonly replyMemory: ReplyMemory | null;
   /** Said when words are kept to copy, apart from what a step says. */
   readonly keptNote: Said | null;
   readonly history: PartRead<readonly ProposalHistoryEntry[]>;
@@ -1095,10 +1110,11 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
         <AIMessageDraft proposalId={proposal.id} canUse={!held} onUse={takeAIDraft} onShown={seeAI} />
         <label className="pr-field">
           <span>Capacity note</span>
-          <input data-testid="composer-capacity" maxLength={500} value={draft.capacityNote} disabled={saving}
+          <input data-testid="composer-capacity" maxLength={CAPACITY_NOTE_LIMIT} value={draft.capacityNote} disabled={saving}
             onChange={(event) => { setDraft((current) => ({ ...current, capacityNote: event.target.value })); }} />
         </label>
-        <CapacityGuidance spaces={spaces} disabled={saving} onInsert={(note) => { setDraft((current) => ({ ...current, capacityNote: note })); }} />
+        <CapacityGuidance spaces={spaces} disabled={saving} note={draft.capacityNote}
+          onInsert={(note) => { setDraft((current) => ({ ...current, capacityNote: note })); }} />
 
         <div className="pr-quote">
           <p className="pr-quote__title">Quote</p>
@@ -1177,15 +1193,19 @@ function ComposerForm(props: ComposerFormProps): ReactElement {
  *  docs/engineering/planner-honest-numbers.md). Floor area ÷ generic spacing
  *  (339 standing in a Grand Hall published at 250) stays on this staff
  *  screen as an estimate and is never put in the note. */
-function CapacityGuidance({ spaces, disabled, onInsert }: {
+function CapacityGuidance({ spaces, disabled, note, onInsert }: {
   readonly spaces: PartRead<readonly Space[]>;
   readonly disabled: boolean;
+  /** The note as the booker has it: the guidance goes after their words, never over them. */
+  readonly note: string;
   readonly onInsert: (note: string) => void;
 }): ReactElement | null {
   const rooms = spaces.value ?? [];
   const [spaceId, setSpaceId] = useState("");
   const [guests, setGuests] = useState("");
   const [style, setStyle] = useState<LayoutStyle>("dinner-rounds");
+  // Said for the note and the guidance as they stood at the press; once either changes, it no longer stands.
+  const [insertProblem, setInsertProblem] = useState<{ readonly note: string; readonly guidance: string; readonly problem: string } | null>(null);
   const space = rooms.find((room) => room.id === spaceId) ?? rooms[0] ?? null;
   // Only Trades Hall's own rooms carry its figures, read by venue, not by room name.
   const venueStatus = useTradesHallVenueStatus(space?.venueId ?? null);
@@ -1230,10 +1250,18 @@ function CapacityGuidance({ spaces, disabled, onInsert }: {
       {clientNote === null && <ActivityStatus>Reading the venue's published figures…</ActivityStatus>}
       <div className="enq-actions">
         <button type="button" className="enq-quiet" data-testid="capacity-insert" disabled={disabled || clientNote === null}
-          onClick={() => { if (clientNote !== null) onInsert(clientNote); }}>
+          onClick={() => {
+            if (clientNote === null) return;
+            const inserted = noteWithGuidance(note, clientNote);
+            setInsertProblem(inserted.ok ? null : { note, guidance: clientNote, problem: inserted.problem });
+            if (inserted.ok) onInsert(inserted.note);
+          }}>
           Insert into the capacity note
         </button>
       </div>
+      {insertProblem !== null && insertProblem.note === note && insertProblem.guidance === clientNote && (
+        <p className="enq-confirm__error" role="alert" data-testid="capacity-insert-problem">{insertProblem.problem}</p>
+      )}
     </div>
   );
 }
@@ -1279,13 +1307,34 @@ function LatestQuote({ proposal, latest, onRetryLatest }: ProposalPanelProps): R
   );
 }
 
-function Conversation({ comments, working, failure, onReply, onRetryComments }: ProposalPanelProps): ReactElement {
+const NO_SUBSCRIPTION = (): (() => void) => () => undefined;
+
+function Conversation({ comments, working, failure, onReply, onRetryComments, replyMemory }: ProposalPanelProps): ReactElement {
   const headingId = useId();
-  const [reply, setReply] = useState("");
+  // The reply lives with the proposal it is written for, not with this panel,
+  // which another proposal replaces.
+  const [unkept, setUnkept] = useState("");
+  const kept = useSyncExternalStore(replyMemory?.subscribe ?? NO_SUBSCRIPTION, () => replyMemory?.recall() ?? "");
+  const reply = replyMemory === null ? unkept : kept;
+  const setReply = (words: string): void => {
+    if (replyMemory === null) setUnkept(words);
+    else replyMemory.remember(words);
+  };
   const rows = comments.value ?? [];
-  const posting = working === "reply";
+  const sendingKept = useSyncExternalStore(replyMemory?.subscribe ?? NO_SUBSCRIPTION, () => replyMemory?.sending() ?? false);
+  // This proposal's own reply on its way, not one posting from another proposal.
+  const posting = replyMemory === null ? working === "reply" : sendingKept;
   const post = (): void => {
-    void onReply(reply).then((posted) => { if (posted) setReply(""); });
+    const sent = reply;
+    // Bound to this proposal: a reply that posts after another was opened, or
+    // after the desk was left, is forgotten here, and never offered again.
+    const memory = replyMemory;
+    memory?.markSending(true);
+    void onReply(sent).then((posted) => {
+      if (!posted) return;
+      if (memory === null) setUnkept((current) => current === sent ? "" : current);
+      else memory.posted(sent);
+    }).finally(() => { memory?.markSending(false); });
   };
   return (
     <section className="enq-section" aria-labelledby={headingId} data-testid="proposal-conversation">
@@ -1321,7 +1370,7 @@ function Conversation({ comments, working, failure, onReply, onRetryComments }: 
       </label>
       {failure?.where === "reply" && <p className="enq-confirm__error" role="alert" data-testid="reply-error">{failure.message}</p>}
       <div className="enq-actions">
-        <button type="button" className="enq-quiet" data-testid="reply-submit" disabled={working !== null || reply.trim() === ""} aria-busy={posting} onClick={post}>
+        <button type="button" className="enq-quiet" data-testid="reply-submit" disabled={working !== null || posting || reply.trim() === ""} aria-busy={posting} onClick={post}>
           {posting && <ActivityIndicator size={18} />}
           {posting ? "Posting…" : "Post the reply"}
         </button>

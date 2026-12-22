@@ -1,0 +1,5 @@
+src/components/dashboard/__tests__/AdminPanel.test.tsx
+src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts
+src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx
+src/components/dashboard/proposals/__tests__/price-list-format.test.ts
+src/components/dashboard/proposals/__tests__/price-list-parity.test.ts
