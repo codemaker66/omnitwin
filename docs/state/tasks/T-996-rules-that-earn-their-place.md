@@ -1,7 +1,7 @@
 # T-996: the agents' instructions, cut to the lines that earn their place
 
-- Status: in review, as a pull request from `claude/rules-that-earn-their-place`, opened on 22 December 2026. Not
-  merged. Instructions only: no code, no migration, nothing a venue sees.
+- Status: merged on 22 December 2026 (#720). T-1013 changed the money line and the paragraph on effort the same day, and the
+  table below has them as they stand now. Instructions only: no code, no migration, nothing a venue sees.
 - Impact: 3. Effort: a night. Dependencies: none.
 - Source: Blake asked on 22 December 2026 whether the instruction files should be deleted for the newest Claude
   model, as people online advise, and for whatever gives the best results.
@@ -80,7 +80,7 @@ it, or a decision of Blake's.
 | Nothing in the product invents a fact; a mock-up may | A made-up date on a live page sends someone to the wrong evening. The second half came from the test, above. |
 | One venue never sees another's data | The boundary every other promise rests on. |
 | `packages/api/.env` names the live database | The API and its scripts take from it whatever isn't set. A try-out by hand can write to the live desk, and with a live mail key in the file it can write to a real person, even with another database address. The lead's review showed that. |
-| Ask before money, and before reading or changing the live database by hand | The founder's decision of 22 October on paid training, and of 3 September on the production database, which holds people's names and contact details. |
+| Ask before money, and before reading or changing the live database by hand | The founder's decision of 22 October on paid training, and of 3 September on the production database, which holds people's names and contact details. A Neon branch is named because Neon's own guide tells an agent to start one for each task, and because on 18 October the live site had no database for almost four hours when it reached its compute limit (T-1013). |
 | Read the splat note first | The renderer is a pinned and patched add-on, 18 September. |
 | Never change an original scan | The hall can't be scanned again as it was. |
 | Nothing that pretends to work | 7 September. Lint refuses `any`; only a reader refuses a screen that merely looks finished. |
@@ -98,7 +98,7 @@ it, or a decision of Blake's.
 | CMS credentials | Unchanged, 30 September. |
 
 `CLAUDE.md` keeps what the other agents don't need: Blake answers by clicking, the roadmap's open questions have a
-default, and which effort to work at.
+default, and which model and effort to work at.
 
 ## What else reads AGENTS.md
 
@@ -156,6 +156,8 @@ Dropped, because its reason has gone:
   line asks for the same thing in plain words.
 
 ## The three small corrections
+
+T-1013 took the Neon skill out, so only the first still applies.
 
 - `.claude/agents/deep-reviewer.md`: a reviewer may not run the git commands that change a working tree, because the
   tree is shared. Review helpers have reverted someone's work that way.

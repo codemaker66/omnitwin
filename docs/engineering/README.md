@@ -247,10 +247,13 @@ on future experiments.
 | Raw SQL subqueries inside a Drizzle select | [Bare columns belong to the subquery](../../.claude/gotchas/drizzle-single-table-subquery-columns.md) |
 | Writing URL search params from hooks or loops | [setSearchParams builds on its render](../../.claude/gotchas/react-router-search-param-writes.md) |
 | Zod defaults and patches, refined objects, request arrays, test UUIDs, issue codes | [zod 4 semantics](../../.claude/gotchas/zod4-semantics.md) |
+| What the public pages load first: static imports, fonts, the splat manifest | [Front-door weight](../../.claude/gotchas/front-door-weight.md) |
 | Docker build arguments | [ARG scope](../../.claude/gotchas/dockerfile-arg-scope.md) |
 | Deploying the API or adding a migration | [Deploy ordering](deploy-ordering.md) |
+| A Neon branch, compute, connection string, restore or bill, or a query that runs on a timer | [Neon](neon.md) |
 | Adding a kind of work that runs later, or reading Stuck work | [The job list](the-job-list.md) |
 | Supplier passes, the supplier's page or their acknowledgements | [Supplier passes](supplier-passes.md) |
+| What a client or planner may see of their event | [Client event access](event-client-access.md) |
 | Deposits, Stripe, the webhook or the contract's signature | [Deposits and contract signatures](deposits-and-signatures.md) |
 | Windows pycolmap/database work | [pycolmap traps](../../.claude/gotchas/pycolmap-windows-traps.md) |
 

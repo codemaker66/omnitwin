@@ -6,8 +6,7 @@ codes or messages.
 # zod 4 changed meanings that compile cleanly
 
 The repo moved from zod 3.24.2 to 4.6.7 on 25-26 Oct 2026 (PR #179, for
-GHSA-mrhx-c7xc-m3w5). Each item below was measured against both versions; the
-probes are in `D:/claude/zod4-upgrade/scripts/`.
+GHSA-mrhx-c7xc-m3w5). Each item below was measured against both versions.
 
 ## A default under `.optional()` is applied
 
