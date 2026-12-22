@@ -386,7 +386,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const collisions = conflict === null || draftAsSent === null || opened === null
     ? []
     : conflict.refusal.collisions.filter((one) => stillCollides(one, opened, draftAsSent));
-  const collided = conflict === null || state === null || opened === null ? [] : savedFields(collisions, opened, conflict.sent, state, timeZone);
+  const collided = conflict === null || state === null || opened === null ? [] : savedFields(collisions, opened, conflict.sent, withoutWhatIsBlank(state, serverStateRef.current), timeZone);
   // While a save of the person's answer has had no answer itself, what the layout holds there is not known: the notice gives
   // way to that failure, and to Save, which reads the layout first.
   const choosing = open && collided.length > 0 && unanswered === null;

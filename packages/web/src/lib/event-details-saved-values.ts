@@ -80,7 +80,7 @@ const deadlineWords = ({ phase, deadline, reason }: PhaseDeadline, timeZone: str
 
 function doorWords({ label, events }: DoorScheduleEntry, timeZone: string): string {
   const times = events.map(({ kind, at, note }) => `${kind === "open" ? "opens" : "locks"} ${time(at, timeZone)}${inBrackets(note)}`);
-  return `${label}: ${times.length === 0 ? "no times" : times.join("; ")}`;
+  return `${filled(label) ? label : "No label yet"}: ${times.length === 0 ? "no times" : times.join("; ")}`;
 }
 
 const ACCESSIBILITY: readonly { readonly key: keyof AccessibilityRequirements; readonly label: string; readonly words: (held: AccessibilityRequirements | null) => string }[] = [

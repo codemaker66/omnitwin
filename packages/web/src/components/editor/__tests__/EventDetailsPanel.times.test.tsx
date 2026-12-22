@@ -154,6 +154,17 @@ describe("a time nobody has given (T-1016)", () => {
     expect(saidOf(lastTime(name))).toBe("Left out until it has a date and a time.");
   });
 
+  it("is no part of what the person is shown as theirs, where a colleague changed the list", async () => {
+    await openSheet();
+    layout.colleague({ phaseDeadlines: [] });
+    add("+ Add deadline");
+    give(screen.getAllByPlaceholderText("Reason (optional)")[0] ?? document.body, "Caterers at six");
+    press("Save");
+    const notice = await within(footer()).findByRole("group");
+    expect(notice.textContent).toContain("Caterers at six");
+    expect(notice.textContent).not.toContain("no time yet");
+  });
+
   it("closes the sheet without a question where that is all there is", async () => {
     const onClose = vi.fn();
     render(<EventDetailsPanel open onClose={onClose} />);

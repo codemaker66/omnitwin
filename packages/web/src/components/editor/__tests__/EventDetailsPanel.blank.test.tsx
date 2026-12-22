@@ -143,6 +143,8 @@ describe("a door with no label (T-1016)", () => {
     type(labels()[1], "  ");
     expect(saidOf(labels()[1])).toBe("Needs a label.");
     expect(save()).toHaveProperty("disabled", true);
+    press("Close");
+    fireEvent.click(within(footer()).getByRole("button", { name: "Keep editing" }));
     // One added below it is still only left out.
     type(labels()[1], "Side door");
     add("+ Add door");
