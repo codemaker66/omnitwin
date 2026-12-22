@@ -1,0 +1,38 @@
+lists each human once, whichever of their records the words matched, and leaves the other groups as they were
+names a person with no name by how to reach them, said once
+knows the row that stands for a client, whichever of their records is open
+puts a client whose own name begins as typed before a page whose name does
+puts the whole name typed first, then a name that begins so, then one that only holds the letters
+opens a client by an address or a number, which no name holds
+knows a client by the name of any of their records
+leads with the kind that holds the best match, and keeps the desk's order after it
+is nothing when only the row that searches is left
+keeps the order a person has moved within, with what arrives after it
+waits for them, says so, and then opens the best match, not the page listed meanwhile
+stays and says so when the clients cannot be searched, and opens the best match once a second try answers
+stays and says nobody was found when nothing matches
+forgets the Enter when the words change or the person moves to a row
+forgets the Enter when the pointer moves to another row
+says when some rows may be one person, since not every link was followed
+opens a guest from the list on their own file, and an enquiry with no client on the Enquiries desk
+opens a contact beside the list with how to reach them, their lifetime and their record
+lists someone who stands as three records once, opens one file, and marks that row whichever record is open
+stays as read when a search settles, and is read when another client opens
+a booking found closes Find and is focused on the board
+says who they are and every way to reach them, what is still to come, then their history by year
+says plainly that nothing is recorded yet, and that there is no way to reach them
+never says that somebody who enquired has not, and says where their enquiries are
+reads each day on the venue's clock whatever the reader's own
+moves a booking into the history once it is over, on a page left open
+offers a line only where the reader's role opens it, and says what the role is not shown
+says a history is not whole, and what may be missing
+says the history could not be read, shows none of it, and reads it when asked again
+says who can open a person this role may not, and offers nothing that would be refused again
+says a client is gone, and offers no second try that could not find them either
+says the sign-in has expired, and that the person is on record at more than one venue
+opens the file a merged person went to, and says so
+never puts one client's late answer, or late failure, on another's page
+says over the list when some of its people may be one person, and only then
+stays on the open file, unread again, when the row it stands on is pressed from another of their records
+opens a client as the reader's own role, so the page says what that role is not shown
+are listed best first, so Enter opens the same one before the clients have answered and after

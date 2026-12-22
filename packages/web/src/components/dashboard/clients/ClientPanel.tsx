@@ -1,51 +1,95 @@
-import { useEffect, useId, useState, type ReactElement, type RefObject } from "react";
-import { occasionLabel } from "@omnitwin/types";
-import { ArrowLeft, ArrowUpRight, X } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { VENUE_TEAM_ROLE_LABELS, type ClientFileLayout, type LiveClientFile, type MergedClientFile } from "@omnitwin/types";
+import { ArrowLeft, ArrowUpRight, ChevronRight, X } from "lucide-react";
+import { Link } from "react-router-dom";
 import { ApiError } from "../../../api/client.js";
 import * as clientsApi from "../../../api/clients.js";
-import type { ClientProfile, ContactProfile, LeadProfile } from "../../../api/clients.js";
+import { canReadInternalEventData } from "../../../lib/event-access.js";
+import { COMMERCIAL_ROLES, opensDiary } from "../../../lib/role-capabilities.js";
+import { useAuthStore } from "../../../stores/auth-store.js";
 import { ActivityStatus } from "../../shared/Activity.js";
-import { eventDateParts, venueDate, venueMoment } from "../enquiries/enquiry-desk-format.js";
+import { venueDate } from "../enquiries/enquiry-desk-format.js";
 import {
-  contactFacts, contactTimeline, dealStageWords, enquiryStateWords, proposalStatusWords,
-  type ClientRef, type LifetimeFact,
-} from "./clients-desk-format.js";
+  detailWords, elsewhereWords, fileView, lineLabel, nothingWords, notShownWords, recordsWords, type FileLine, type FileReader,
+} from "./client-file-format.js";
+import type { ClientRef } from "./clients-desk-format.js";
 
 // ---------------------------------------------------------------------------
-// One client, in the forest panel beside the search: who they are, how to
-// reach them, their lifetime in a few facts, and everything of theirs the
-// venue holds, each a step away. Reading only; every change is made where
-// the record lives (the Enquiries desk, the pipeline, the proposal).
+// One client's file, in the forest panel beside the search: who they are and
+// how to reach them, what is still to come, and everything the venue has done
+// with them, newest first, each line a step to the desk that keeps it.
+//
+// One read (GET /clients/file) from whichever of their records was opened, and
+// it says no more than that read knows: a file that is not whole says so, one
+// that could not be read says that and nothing of the client, and a role that
+// may not open it is told who can. Reading only; every change is made where
+// the record lives.
 // ---------------------------------------------------------------------------
-
-type Loaded =
-  | { readonly kind: "user"; readonly data: ClientProfile }
-  | { readonly kind: "lead"; readonly data: LeadProfile }
-  | { readonly kind: "contact"; readonly data: ContactProfile };
 
 type PanelState =
   | { readonly status: "loading" }
-  | { readonly status: "ready"; readonly loaded: Loaded }
+  | { readonly status: "ready"; readonly file: LiveClientFile; readonly merged: MergedClientFile | null }
   | { readonly status: "missing" }
+  | { readonly status: "refused" }
+  | { readonly status: "no-venue" }
+  | { readonly status: "signed-out" }
   | { readonly status: "error" };
 
 export interface ClientPanelProps {
   readonly client: ClientRef;
   readonly layout: "wide" | "single";
   readonly headingRef: RefObject<HTMLHeadingElement>;
+  /** Whether this reader works the commercial record (the pipeline's gate). */
+  readonly canSeeCommercial: boolean;
+  /** Now, redrawn each minute, so what was to come passes into the history. */
+  readonly nowMs: number;
   readonly onClose: () => void;
   readonly onViewEnquiry: (enquiryId: string) => void;
   readonly onOpenDeal: (dealId: string) => void;
   readonly onOpenProposal: (proposalId: string) => void;
 }
 
-async function load(client: ClientRef): Promise<Loaded> {
-  switch (client.kind) {
-    case "user": return { kind: "user", data: await clientsApi.getClientProfile(client.id) };
-    case "lead": return { kind: "lead", data: await clientsApi.getLeadProfile(client.id) };
-    case "contact": return { kind: "contact", data: await clientsApi.getContactProfile(client.id) };
+/** A name longer than this is set smaller, so that how to reach them and what
+ *  is still to come stay on the first screen. */
+const LONG_NAME = 36;
+
+/** A person can be merged more than once; a loop in what is stored must not
+ *  keep the page reading for ever. */
+const MOST_MERGES = 5;
+
+/** The file itself, following a merged person to the one they were joined to. */
+async function load(client: ClientRef): Promise<PanelState> {
+  let ref = client;
+  let merged: MergedClientFile | null = null;
+  for (let step = 0; step <= MOST_MERGES; step += 1) {
+    const file = await clientsApi.getClientFile(ref);
+    if (file.status === "live") return { status: "ready", file, merged };
+    merged = file;
+    ref = { kind: "contact", id: file.mergedInto.id };
   }
+  return { status: "error" };
 }
+
+function failureOf(error: unknown): PanelState {
+  if (!(error instanceof ApiError)) return { status: "error" };
+  if (error.status === 404) return { status: "missing" };
+  if (error.status === 403) return { status: "refused" };
+  if (error.status === 401) return { status: "signed-out" };
+  return error.code === "VENUE_REQUIRED" ? { status: "no-venue" } : { status: "error" };
+}
+
+const HEADINGS: Readonly<Record<Exclude<PanelState["status"], "ready">, string>> = {
+  loading: "Opening client",
+  missing: "Not found",
+  refused: "Not open to your role",
+  "no-venue": "On record at more than one venue",
+  "signed-out": "Your sign-in has expired",
+  error: "Could not open",
+};
+
+/** Who opens the People Book, by the names the Team page gives the roles. */
+const WHO_CAN_OPEN = COMMERCIAL_ROLES.map((role) => VENUE_TEAM_ROLE_LABELS[role].toLowerCase());
+const WHO_CAN_OPEN_WORDS = `${WHO_CAN_OPEN.slice(0, -1).join(", ")} or ${WHO_CAN_OPEN.at(-1) ?? ""}`;
 
 export function ClientPanel(props: ClientPanelProps): ReactElement {
   const { client, layout, onClose } = props;
@@ -56,25 +100,25 @@ export function ClientPanel(props: ClientPanelProps): ReactElement {
   // Read by who the client is, not by the reference's identity: the page
   // reads the reference back from the address whenever the address changes
   // (a search settling), and the same client is not read, or shown as
-  // opening, again.
+  // opening, again. An answer that comes once another client is open is let go.
   const { kind, id } = client;
   useEffect(() => {
     let current = true;
     setState({ status: "loading" });
     load({ kind, id })
-      .then((loaded) => { if (current) setState({ status: "ready", loaded }); })
-      .catch((error: unknown) => {
-        if (!current) return;
-        setState(error instanceof ApiError && error.status === 404 ? { status: "missing" } : { status: "error" });
-      });
+      .then((loaded) => { if (current) setState(loaded); })
+      .catch((error: unknown) => { if (current) setState(failureOf(error)); });
     return () => { current = false; };
   }, [kind, id, attempt]);
 
   // One heading throughout, so the focus a reader was given as the client
   // opened stays on it while it loads, and reads its name once it has.
-  const who = state.status === "ready" ? whoOf(state.loaded) : null;
-  const heading = who !== null ? who.name
-    : state.status === "missing" ? "Not found" : state.status === "error" ? "Could not open" : "Opening client";
+  const heading = state.status === "ready" ? nameOf(state.file) : HEADINGS[state.status];
+  const tryAgain = (
+    <div className="enq-actions">
+      <button type="button" className="enq-quiet" onClick={() => { setAttempt((count) => count + 1); }}>Try again</button>
+    </div>
+  );
 
   return (
     <section className="enq-panel cl-panel" data-register="forest" aria-labelledby={headingId} aria-busy={state.status === "loading"}>
@@ -91,108 +135,123 @@ export function ClientPanel(props: ClientPanelProps): ReactElement {
             </button>
           )}
         </div>
-        {who !== null && <p className="enq-eyebrow">{who.eyebrow}</p>}
-        <h2 className={state.status === "loading" ? "vv-sr-only" : "enq-panel__name"} id={headingId} ref={props.headingRef} tabIndex={-1}>
+        {state.status === "ready" && (
+          <p className="enq-eyebrow">{["Client", state.file.person.role ?? null].filter((part): part is string => part !== null).join(" · ")}</p>
+        )}
+        <h2 className={state.status === "loading" ? "vv-sr-only" : `enq-panel__name${heading.length > LONG_NAME ? " cl-name--long" : ""}`} id={headingId} ref={props.headingRef} tabIndex={-1}>
           {heading}
         </h2>
         {state.status === "loading" && <ActivityStatus variant="panel">Opening client…</ActivityStatus>}
         {state.status === "missing" && (
-          <p className="enq-next__hint">This client is not on this venue's record, or has been removed.</p>
+          <p className="enq-next__hint">This client is not on this venue’s record, or has been removed.</p>
+        )}
+        {state.status === "refused" && (
+          <p className="enq-next__hint">
+            This person is in the People Book, which your role does not open. Someone in one of these roles can open it: {WHO_CAN_OPEN_WORDS}.
+          </p>
+        )}
+        {state.status === "no-venue" && (
+          <p className="enq-next__hint">
+            Your account is not connected to one venue, and each venue keeps its own record of them. Open them from an account at the venue.
+          </p>
+        )}
+        {state.status === "signed-out" && (
+          <>
+            <p className="enq-next__hint" role="alert">Sign in again, then open this client. Nothing here has changed.</p>
+            {tryAgain}
+          </>
         )}
         {state.status === "error" && (
           <>
-            <p className="enq-next__hint" role="alert">This client could not be read.</p>
-            <div className="enq-actions">
-              <button type="button" className="enq-quiet" onClick={() => { setAttempt((count) => count + 1); }}>Try again</button>
-            </div>
+            <p className="enq-next__hint" role="alert">This client’s history could not be read, so nothing of it is shown.</p>
+            {tryAgain}
           </>
         )}
-        {state.status === "ready" && who !== null && <Profile {...props} loaded={state.loaded} who={who} />}
+        {state.status === "ready" && <ClientFileBody {...props} file={state.file} merged={state.merged} />}
       </div>
     </section>
   );
 }
 
-interface Who {
-  readonly eyebrow: string;
-  readonly name: string;
-  readonly organisation: string | null;
-  readonly email: string | null;
-  readonly phone: string | null;
-  readonly since: string;
+function nameOf(file: LiveClientFile): string {
+  return file.person.name ?? file.person.emails[0] ?? file.person.phones[0] ?? "No name recorded";
 }
 
-function whoOf(loaded: Loaded): Who {
-  switch (loaded.kind) {
-    case "user": return {
-      eyebrow: "Client", name: loaded.data.user.displayName ?? loaded.data.user.name,
-      organisation: loaded.data.user.organizationName, email: loaded.data.user.email, phone: loaded.data.user.phone,
-      since: loaded.data.user.createdAt,
-    };
-    case "lead": return {
-      eyebrow: "Guest", name: loaded.data.lead.name ?? loaded.data.lead.email,
-      organisation: null, email: loaded.data.lead.email, phone: loaded.data.lead.phone, since: loaded.data.lead.createdAt,
-    };
-    case "contact": return {
-      eyebrow: loaded.data.contact.roleLabel === null ? "Contact" : `Contact · ${loaded.data.contact.roleLabel}`,
-      name: loaded.data.contact.name, organisation: loaded.data.contact.account?.name ?? null,
-      email: loaded.data.contact.email, phone: loaded.data.contact.phone, since: loaded.data.contact.createdAt,
-    };
-  }
-}
-
-function Profile(props: ClientPanelProps & { readonly loaded: Loaded; readonly who: Who }): ReactElement {
-  const { loaded, who } = props;
-  const since = venueDate(who.since);
-  const facts: LifetimeFact[] = loaded.kind === "contact" ? contactFacts(loaded.data)
-    : loaded.kind === "user" ? [
-      { value: loaded.data.enquiries.length.toLocaleString("en-GB"), label: loaded.data.enquiries.length === 1 ? "enquiry" : "enquiries" },
-      { value: loaded.data.configurations.length.toLocaleString("en-GB"), label: loaded.data.configurations.length === 1 ? "layout" : "layouts" },
-      { value: since ?? "Not recorded", label: "with the venue since", tone: since === null ? "muted" : "words" },
-    ] : [
-      { value: loaded.data.enquiries.length.toLocaleString("en-GB"), label: loaded.data.enquiries.length === 1 ? "enquiry" : "enquiries" },
-      { value: since ?? "Not recorded", label: "first in touch", tone: since === null ? "muted" : "words" },
-    ];
+function ClientFileBody(props: ClientPanelProps & { readonly file: LiveClientFile; readonly merged: MergedClientFile | null }): ReactElement {
+  const { file, merged, canSeeCommercial, nowMs } = props;
+  const auth = useAuthStore();
+  const diary = opensDiary(auth.user);
+  const events = canReadInternalEventData(auth);
+  const reader = useMemo<FileReader>(() => ({ commercial: canSeeCommercial, diary, events }), [canSeeCommercial, diary, events]);
+  const view = useMemo(() => fileView(file, reader, nowMs), [file, reader, nowMs]);
+  const { person } = file;
+  const mergedOn = merged === null ? null : venueDate(merged.mergedAt);
+  const records = recordsWords(person.records);
+  const notShown = notShownWords(reader);
+  const empty = view.toCome.length === 0 && view.history.length === 0;
+  const elsewhere = empty ? null : elsewhereWords(file, reader);
+  const line = (entry: FileLine, dated: string): ReactElement => <Line key={entry.key} line={entry} dated={dated} {...props} />;
 
   return (
     <>
-      {who.organisation !== null && <p className="cl-organisation">{who.organisation}</p>}
-      <div className="enq-contact cl-reach">
-        {who.email !== null && <a href={`mailto:${who.email}`}>{who.email}</a>}
-        {who.phone !== null && who.phone.trim() !== "" && <a href={`tel:${who.phone.replace(/[^\d+]/gu, "")}`}>{who.phone}</a>}
-        {loaded.kind === "lead" && loaded.data.lead.convertedToUserId !== null
-          && <span className="enq-contact__note">Now has a Venviewer account</span>}
-      </div>
-
-      <dl className="enq-facts cl-facts">
-        {facts.map((fact) => (
-          <div key={fact.label}>
-            <dt>{fact.label}</dt>
-            <dd className={fact.tone === "muted" ? "enq-facts__muted" : fact.tone === "words" ? "enq-facts__room" : undefined}>{fact.value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      {loaded.kind === "contact" && <ContactRecord {...props} data={loaded.data} />}
-      {loaded.kind !== "contact" && (
-        <EnquiryList enquiries={loaded.data.enquiries} onViewEnquiry={props.onViewEnquiry} />
+      {person.organisation !== null && person.organisation !== undefined && <p className="cl-organisation">{person.organisation}</p>}
+      {merged !== null && (
+        <p className="cl-said" role="status">
+          The person you opened was joined to {merged.mergedInto.name}{mergedOn === null ? "" : ` on ${mergedOn}`}. This is their file.
+        </p>
       )}
-      {loaded.kind === "user" && loaded.data.configurations.length > 0 && (
+      {!file.complete && (
+        <p className="cl-said" role="note">
+          This is not the whole history. They have more linked records than one page follows, so other enquiries, and what came of them, may be missing.
+        </p>
+      )}
+      {elsewhere !== null && <p className="cl-said" role="note">{elsewhere}</p>}
+      {(person.emails.length > 0 || person.phones.length > 0) ? (
+        <div className="enq-contact cl-reach">
+          {person.emails.map((email) => <a key={email} href={`mailto:${email}`}>{email}</a>)}
+          {person.phones.map((phone) => <a key={phone} href={`tel:${phone.replace(/[^\d+]/gu, "")}`}>{phone}</a>)}
+        </div>
+      ) : <p className="enq-next__hint">No email address or phone number is recorded.</p>}
+      {records !== "" && <p className="cl-records">{records}</p>}
+
+      {view.facts.length > 0 && (
+        <dl className="enq-facts cl-facts">
+          {view.facts.map((fact) => (
+            <div key={fact.label}>
+              <dt>{fact.label}</dt>
+              <dd className={fact.tone === "muted" ? "enq-facts__muted" : fact.tone === "words" ? "enq-facts__room" : undefined}>{fact.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {view.toCome.length > 0 && (
+        <section className="enq-section">
+          <h3>Still to come</h3>
+          <ol className="cl-lines">{view.toCome.map((entry) => line(entry, entry.when))}</ol>
+        </section>
+      )}
+      <section className="enq-section">
+        <h3>History</h3>
+        {view.history.length === 0 && (
+          <p className="enq-next__hint">
+            {empty ? nothingWords(file, reader) : "Nothing before what is still to come."}
+          </p>
+        )}
+        {view.history.map((year) => (
+          <section key={year.year} aria-label={year.year} className="cl-year">
+            <h4>{year.year}</h4>
+            <ol className="cl-lines">{year.lines.map((entry) => line(entry, entry.whenInYear))}</ol>
+          </section>
+        ))}
+        {notShown !== null && <p className="cl-not-shown">{notShown}</p>}
+      </section>
+
+      {file.layouts !== undefined && file.layouts.length > 0 && (
         <section className="enq-section">
           <h3>Layouts</h3>
           <ul className="cl-list">
-            {loaded.data.configurations.map((layout) => (
-              <li key={layout.id}>
-                <a className="cl-item" href={`/plan/${layout.id}`} target="_blank" rel="noreferrer">
-                  <span className="cl-item__title">{layout.name}</span>
-                  <span className="cl-item__detail">
-                    {layout.spaceName} · {layout.objectCount.toLocaleString("en-GB")} {layout.objectCount === 1 ? "piece" : "pieces"}
-                  </span>
-                  <ArrowUpRight size={16} aria-hidden="true" className="cl-item__go" />
-                  <span className="vv-sr-only"> (opens in a new tab)</span>
-                </a>
-              </li>
-            ))}
+            {file.layouts.map((layout) => <LayoutItem key={layout.id} layout={layout} opens={reader.events} />)}
           </ul>
         </section>
       )}
@@ -200,98 +259,55 @@ function Profile(props: ClientPanelProps & { readonly loaded: Loaded; readonly w
   );
 }
 
-function EnquiryList({ enquiries, onViewEnquiry }: {
-  readonly enquiries: readonly { id: string; state: string; eventType: string | null; preferredDate: string | null; spaceName: string; roomChosen?: boolean | undefined }[];
-  readonly onViewEnquiry: (enquiryId: string) => void;
-}): ReactElement {
-  return (
-    <section className="enq-section">
-      <h3>Enquiries</h3>
-      {enquiries.length === 0 ? <p className="enq-next__hint">No enquiries at this venue.</p> : (
-        <ul className="cl-list">
-          {enquiries.map((enquiry) => {
-            const date = eventDateParts(enquiry.preferredDate);
-            // The room a roomless enquiry is filed under is not the guest's choice.
-            const room = enquiry.roomChosen === false ? "room not chosen" : enquiry.spaceName;
-            return (
-              <li key={enquiry.id}>
-                <button type="button" className="cl-item" onClick={() => { onViewEnquiry(enquiry.id); }}>
-                  <span className="cl-item__title">{occasionLabel(enquiry.eventType) ?? "Enquiry"}{date === null ? "" : `, ${date.full}`}</span>
-                  <span className="cl-item__detail">{enquiryStateWords(enquiry.state)} · {room}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function ContactRecord({ data, onOpenDeal, onOpenProposal, onViewEnquiry }: ClientPanelProps & { readonly data: ContactProfile }): ReactElement {
-  const timeline = contactTimeline(data);
-  return (
+/** A layout they saved: a step to it in the planner for a role that opens it. */
+function LayoutItem({ layout, opens }: { readonly layout: ClientFileLayout; readonly opens: boolean }): ReactElement {
+  const words = (
     <>
-      <section className="enq-section">
-        <h3>Deals</h3>
-        {data.deals.length === 0 ? <p className="enq-next__hint">No deals yet.</p> : (
-          <ul className="cl-list">
-            {data.deals.map((deal) => {
-              const date = eventDateParts(deal.preferredDate);
-              return (
-                <li key={deal.id}>
-                  <button type="button" className="cl-item" onClick={() => { onOpenDeal(deal.id); }}>
-                    <span className="cl-item__title">{deal.title}</span>
-                    <span className="cl-item__detail">
-                      {[dealStageWords(deal.stage), date?.full ?? null, deal.guestCount === null ? null : `${deal.guestCount.toLocaleString("en-GB")} guests`]
-                        .filter((part): part is string => part !== null).join(" · ")}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-      {data.proposals.length > 0 && (
-        <section className="enq-section">
-          <h3>Proposals</h3>
-          <ul className="cl-list">
-            {data.proposals.map((proposal) => (
-              <li key={proposal.id}>
-                <button type="button" className="cl-item" onClick={() => { onOpenProposal(proposal.id); }}>
-                  <span className="cl-item__title">{proposal.title}</span>
-                  <span className="cl-item__detail">
-                    {proposalStatusWords(proposal.status)} · version {proposal.currentVersion.toLocaleString("en-GB")}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {data.contact.sourceEnquiryId !== null && (
-        <section className="enq-section">
-          <h3>Where they came from</h3>
-          <div className="enq-actions">
-            <button type="button" className="enq-quiet" onClick={() => { if (data.contact.sourceEnquiryId !== null) onViewEnquiry(data.contact.sourceEnquiryId); }}>
-              Open the enquiry they sent
-            </button>
-          </div>
-        </section>
-      )}
-      <section className="enq-section">
-        <h3>Timeline</h3>
-        <ol className="enq-timeline">
-          {timeline.map((moment) => (
-            <li key={moment.key}>
-              <span className="enq-dot" aria-hidden="true" />
-              <strong>{moment.sentence}</strong>
-              <time dateTime={moment.at}>{venueMoment(moment.at) ?? moment.at}</time>
-            </li>
-          ))}
-        </ol>
-      </section>
+      <span className="cl-item__title">{layout.name}</span>
+      <span className="cl-item__detail">
+        {[layout.room, `${layout.pieces.toLocaleString("en-GB")} ${layout.pieces === 1 ? "piece" : "pieces"}`]
+          .filter((part): part is string => part !== null).join(" · ")}
+      </span>
     </>
+  );
+  if (!opens) return <li><div className="cl-item cl-item--still">{words}</div></li>;
+  return (
+    <li>
+      <a className="cl-item" href={`/plan/${layout.id}`} target="_blank" rel="noreferrer">
+        {words}
+        <ArrowUpRight size={16} aria-hidden="true" className="cl-item__go" />
+        <span className="vv-sr-only"> (opens in a new tab)</span>
+      </a>
+    </li>
+  );
+}
+
+/** One record: what it is, what it says and when, and a step to the desk that
+ *  keeps it where this reader opens that desk. */
+function Line({ line, dated, onViewEnquiry, onOpenDeal, onOpenProposal }: Pick<ClientPanelProps, "onViewEnquiry" | "onOpenDeal" | "onOpenProposal"> & {
+  readonly line: FileLine;
+  readonly dated: string;
+}): ReactElement {
+  const { opening } = line;
+  const body: ReactNode = (
+    <>
+      <span className="cl-line__head">
+        <span className="cl-line__what">{line.what}</span>
+        <span className={`cl-line__when${line.pressing ? " cl-line__when--pressing" : ""}`}>{dated}</span>
+      </span>
+      {line.title !== null && <span className="cl-line__title">{line.title}</span>}
+      {line.details.length > 0 && <span className="cl-line__detail">{detailWords(line)}</span>}
+      {opening !== null && <ChevronRight size={16} aria-hidden="true" className="cl-line__go" />}
+    </>
+  );
+  if (opening === null) return <li><div className="cl-line">{body}</div></li>;
+  if (opening.kind === "page") {
+    return <li><Link className="cl-line cl-line--opens" to={opening.href} aria-label={lineLabel(line)}>{body}</Link></li>;
+  }
+  const open = opening.kind === "enquiry" ? onViewEnquiry : opening.kind === "deal" ? onOpenDeal : onOpenProposal;
+  return (
+    <li>
+      <button type="button" className="cl-line cl-line--opens" aria-label={lineLabel(line)} onClick={() => { open(opening.id); }}>{body}</button>
+    </li>
   );
 }

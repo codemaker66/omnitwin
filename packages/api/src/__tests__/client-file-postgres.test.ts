@@ -4,13 +4,18 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
+  CLIENT_FILE_STATES,
+  CLIENT_FILE_TYPES,
+  ClientFileSchema,
   PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION,
   contractDocumentDigest,
   proposalVersionPayloadDigest,
+  type LiveClientFile,
   type ProposalVersionPayload,
 } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { clientRoutes } from "../routes/clients.js";
+import { FILE_ENTRY_KINDS } from "../services/client-file.js";
 import { contractDocument } from "../services/contracts.js";
 
 // ---------------------------------------------------------------------------
@@ -43,8 +48,10 @@ interface Entry { readonly kind: string; readonly id: string; readonly at: strin
 interface Ref { readonly kind: string; readonly id: string }
 interface LiveFile {
   readonly status: "live";
+  readonly complete: boolean;
   readonly person: { readonly name: string | null; readonly emails: string[]; readonly phones: string[]; readonly records: Ref[] };
   readonly entries: Entry[];
+  readonly enquiriesElsewhere: number;
 }
 
 function only<T>(rows: readonly T[], what: string): T {
@@ -143,7 +150,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     // The deal, its note and follow-up; the proposal and its version.
     ids["deal"] = only(await db.insert(schema.opportunities).values({
       venueId, title: "Lindsay wedding", primaryContactId: id("contact"), sourceEnquiryId: id("firstEnquiry"), stage: "proposal_sent",
-      createdAt: new Date("2026-11-02T09:00:00.000Z"),
+      preferredDate: "2027-06-05", guestCount: 110, createdAt: new Date("2026-11-02T09:00:00.000Z"),
     }).returning({ id: schema.opportunities.id }), "deal").id;
     ids["note"] = only(await db.insert(schema.activities).values({
       opportunityId: id("deal"), type: "call", body: "Rang about the menu\nSecond line kept out", createdAt: new Date("2026-11-03T09:00:00.000Z"),
@@ -338,6 +345,141 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(byId.has(id("brokenAgreement"))).toBe(false);
   });
 
+  /** A file read against the shape both the API and the desk keep to. */
+  async function read(ref: string, role = "staff"): Promise<LiveClientFile> {
+    const response = await open(ref, role);
+    expect(response.statusCode, `${role} ${ref}`).toBe(200);
+    const parsed = ClientFileSchema.parse(response.json<{ data: unknown }>().data);
+    if (parsed.status !== "live") throw new Error("Expected a live file");
+    // Nothing is sent that the shape does not name.
+    expect(parsed).toEqual(response.json<{ data: unknown }>().data);
+    return parsed;
+  }
+
+  it("sends beside each line what its record stores: its instants, its state and its type, each one the shared lists name", async () => {
+    const opened = await read(`contact/${id("contact")}`);
+    // Her history has a line of every kind there is.
+    expect([...new Set(opened.entries.map((entry) => entry.kind))].sort()).toEqual([...FILE_ENTRY_KINDS].sort());
+    for (const kind of FILE_ENTRY_KINDS) {
+      for (const entry of opened.entries.filter((candidate) => candidate.kind === kind)) {
+        const states = CLIENT_FILE_STATES[kind];
+        const types = CLIENT_FILE_TYPES[kind];
+        if (states.length === 0) expect(entry.facts?.state, kind).toBeUndefined();
+        else expect(states, kind).toContain(entry.facts?.state);
+        if (types.length > 0) expect(types, kind).toContain(entry.facts?.type);
+      }
+    }
+    const factsOf = (name: string) => opened.entries.find((entry) => entry.id === id(name))?.facts;
+    expect(factsOf("firstEnquiry")).toEqual({ state: "submitted", type: "wedding", day: "2027-06-05", guests: 120, room: "TEST ONLY room" });
+    expect(factsOf("deal")).toEqual({ title: "Lindsay wedding", state: "proposal_sent", won: false, day: "2027-06-05", guests: 110 });
+    expect(factsOf("note")).toEqual({ type: "call", text: "Rang about the menu" });
+    expect(factsOf("followUp")).toEqual({ title: "Send the tasting dates", state: "open" });
+    expect(factsOf("proposal")).toEqual({ title: "Lindsay wedding", state: "accepted", sentAt: "2026-11-06T09:00:00.000Z", version: 1 });
+    expect(factsOf("signature")).toEqual({ title: "Lindsay wedding", signer: "Morag Lindsay", version: 1 });
+    // One of its two attempts is a mismatch, so the deposit read calls the request one, and so does this.
+    expect(factsOf("deposit")).toEqual({ title: "Lindsay wedding", amountMinor: 25_000, currency: "GBP", state: "mismatch" });
+    expect(factsOf("payment")).toMatchObject({ amountMinor: 25_000, currency: "GBP", state: "paid" });
+    expect(factsOf("event")).toEqual({ title: "Lindsay wedding", state: "draft", startsAt: "2027-06-05T14:00:00.000Z", eventId: id("event") });
+    expect(factsOf("booking")).toEqual({
+      title: "Lindsay wedding", state: "ink", type: "ink", startsAt: "2027-06-05T14:00:00.000Z", endsAt: "2027-06-05T23:00:00.000Z",
+      room: "TEST ONLY room", joint: false, bookingId: id("booking"),
+    });
+    expect(factsOf("floorRequest")).toEqual({
+      type: "other", state: "sent", text: "A later start", eventId: id("event"), bookingId: id("booking"),
+    });
+    expect(factsOf("clientThread")).toEqual({ title: "Menu", type: "client-facing", messages: 0, eventId: id("event") });
+  });
+
+  it("sends the instant a booking begins, so one at half past midnight in summer is not read as the day before", async () => {
+    const db = drizzle(pool, { schema });
+    const ours = await clientHere("Ishbel", "Midsummer");
+    // 00:30 on Saturday 12 June 2027 in Glasgow, an hour ahead of UTC, and
+    // 00:30 on Tuesday 7 December 2027, level with it.
+    const booking = async (startsAt: string, endsAt: string, title: string): Promise<string> => only(await db.insert(schema.bookings).values({
+      venueId, spaceId: id("space"), kind: "viewing", title, enquiryId: ours.enquiry, startsAt: new Date(startsAt), endsAt: new Date(endsAt),
+    }).returning({ id: schema.bookings.id }), title).id;
+    const summer = await booking("2027-06-11T23:30:00.000Z", "2027-06-12T01:00:00.000Z", "Midsummer get-out");
+    const winter = await booking("2027-12-07T00:30:00.000Z", "2027-12-07T02:00:00.000Z", "Midwinter get-out");
+    const { entries } = await read(`contact/${ours.person}`);
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    expect(byId.get(summer)?.facts).toMatchObject({ startsAt: "2027-06-11T23:30:00.000Z", endsAt: "2027-06-12T01:00:00.000Z" });
+    expect(byId.get(winter)?.facts).toMatchObject({ startsAt: "2027-12-07T00:30:00.000Z", endsAt: "2027-12-07T02:00:00.000Z" });
+    // The line an older page shows is as it was.
+    expect(byId.get(summer)?.summary).toBe("Diary · Midsummer get-out · viewing · active · 2027-06-11");
+  });
+
+  it("names every address and number once, though each is written several ways, with their organisation and layouts, and the book's own to the commercial team alone", async () => {
+    const db = drizzle(pool, { schema });
+    const account = randomUUID();
+    const address = `catriona-${venueId}@file.invalid`;
+    await db.insert(schema.users).values({
+      id: account, email: address.toUpperCase(), name: "Catriona Dunsmuir", phone: "+44 7700 900456", organizationName: "Dunsmuir Events", role: "client",
+    });
+    const company = only(await db.insert(schema.clientAccounts).values({ venueId, name: "Dunsmuir and Daughters" })
+      .returning({ id: schema.clientAccounts.id }), "organisation").id;
+    const person = only(await db.insert(schema.contacts).values({
+      venueId, name: "Catriona Dunsmuir", email: address, phone: "07700900456", clientAccountId: company, roleLabel: "Mother of the bride",
+    }).returning({ id: schema.contacts.id }), "Catriona").id;
+    await db.insert(schema.contactPoints).values([
+      { venueId, contactId: person, kind: "email", value: address, displayValue: address, isPrimary: true, createdAt: new Date("2026-11-01T09:00:00.000Z") },
+      { venueId, contactId: person, kind: "email", value: `work-${address}`, displayValue: `work-${address}`, createdAt: new Date("2026-11-02T09:00:00.000Z") },
+      { venueId, contactId: person, kind: "phone", value: "07700900456", displayValue: "07700 900456", isPrimary: true },
+      { venueId, contactId: person, kind: "phone", value: "01415550101", displayValue: "0141 555 0101" },
+    ]);
+    await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), userId: account, contactId: person, name: "Catriona Dunsmuir", email: address, state: "submitted",
+    });
+    const layout = async (venue: string, room: string, name: string, deletedAt: Date | null = null): Promise<string> =>
+      only(await db.insert(schema.configurations).values({ venueId: venue, spaceId: room, userId: account, name, layoutStyle: "custom", deletedAt })
+        .returning({ id: schema.configurations.id }), name).id;
+    const theirs = await layout(venueId, id("space"), "Ceremony, theatre style");
+    await layout(venueId, id("space"), "Put away", new Date());
+    await layout(otherVenueId, id("otherSpace"), "Another venue's");
+
+    const opened = await read(`contact/${person}`);
+    expect(opened.person.emails).toEqual([address, `work-${address}`]);
+    expect(opened.person.phones).toEqual(["07700 900456", "0141 555 0101"]);
+    expect(opened.person.organisation).toBe("Dunsmuir and Daughters");
+    expect(opened.person.role).toBe("Mother of the bride");
+    expect(opened.layouts).toEqual([{ id: theirs, name: "Ceremony, theatre style", room: "TEST ONLY room", pieces: 0 }]);
+    // From her account a hallkeeper is given the account's own words, and nothing the People Book holds.
+    const response = await open(`user/${account}`, "hallkeeper");
+    expect(response.statusCode).toBe(200);
+    const floor = ClientFileSchema.parse(response.json<{ data: unknown }>().data);
+    expect(floor).toMatchObject({
+      person: { emails: [address.toUpperCase()], phones: ["+44 7700 900456"], organisation: "Dunsmuir Events", role: null },
+      layouts: [{ id: theirs }],
+    });
+    for (const text of ["Daughters", "Mother", "work-", "555 0101", person]) expect(response.body, text).not.toContain(text);
+  });
+
+  it("names the number and the address a returning guest gave on an enquiry alone, after what the book holds, the newest first", async () => {
+    const db = drizzle(pool, { schema });
+    // Filing an enquiry under someone already in the book writes them no new
+    // number, and the guest's record keeps the first they gave.
+    const address = `rhona-${venueId}@file.invalid`;
+    const enquiry = async (phone: string, createdAt: string, values: Partial<typeof schema.enquiries.$inferInsert> = {}): Promise<string> =>
+      only(await db.insert(schema.enquiries).values({
+        venueId, spaceId: id("space"), name: "Rhona Struan", email: address, guestEmail: address, guestName: "Rhona Struan", guestPhone: phone,
+        state: "submitted", createdAt: new Date(createdAt), ...values,
+      }).returning({ id: schema.enquiries.id }), "Rhona's enquiry").id;
+    const first = await enquiry("07700 900441", "2026-03-01T09:00:00.000Z");
+    const person = only(await db.insert(schema.contacts).values({
+      venueId, name: "Rhona Struan", email: address, phone: "07700900441", sourceEnquiryId: first,
+    }).returning({ id: schema.contacts.id }), "Rhona").id;
+    const lead = only(await db.insert(schema.guestLeads).values({ email: address, phone: "07700 900441", name: "Rhona Struan", firstEnquiryId: first })
+      .returning({ id: schema.guestLeads.id }), "Rhona's lead").id;
+    await enquiry("07700 900442", "2026-05-01T09:00:00.000Z", { contactId: person });
+    await enquiry("+44 7700 900443", "2026-10-01T09:00:00.000Z", { contactId: person, email: `work-${address}`, guestEmail: `work-${address}` });
+
+    for (const [ref, role] of [[`contact/${person}`, "staff"], [`lead/${lead}`, "staff"], [`lead/${lead}`, "hallkeeper"]] as const) {
+      const opened = await file(ref, role);
+      expect(opened.person.emails, `${ref} ${role}`).toEqual([address, `work-${address}`]);
+      expect(opened.person.phones.map((phone) => phone.replace(/\s/gu, "")), `${ref} ${role}`)
+        .toEqual(["07700900441", "+447700900443", "07700900442"]);
+    }
+  });
+
   it("shows each role exactly what it reads on each record's own route", async () => {
     const commercialRecords = ["deal", "note", "followUp", "proposal", "proposalVersion", "agreement", "signature", "deposit", "payment", "unconfirmedPayment"];
     const seen = async (ref: string, role: string): Promise<string[]> => (await file(ref, role)).entries.map((entry) => entry.id).sort();
@@ -358,11 +500,10 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       idsOf(["firstEnquiry", "secondEnquiry", "thirdEnquiry", "event", "booking", "floorRequest", "staffThread"]),
     );
     expect(floor.person.records.map((record) => record.kind).sort()).toEqual(["lead", "user"]);
-    // A platform admin names the venue.
+    // A platform admin may name the venue.
     const platform = await open(`user/${id("user")}`, "admin", null, "admin", `?venueId=${venueId}`);
     expect(platform.statusCode).toBe(200);
     expect(platform.json<{ data: LiveFile }>().data.entries.map((entry) => entry.id).sort()).toEqual(idsOf([...EVERYTHING, "adminRequest"]));
-    expect((await open(`user/${id("user")}`, "admin", null, "admin")).statusCode).toBe(400);
     // Nobody outside the venue's team opens a file.
     for (const role of ["client", "planner", "caterer"]) {
       for (const ref of [`contact/${id("contact")}`, `user/${id("user")}`, `lead/${id("lead")}`]) {
@@ -371,10 +512,37 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     }
   });
 
+  it("opens a person at the one venue that holds them for a platform admin with no venue, and asks which where two do", async () => {
+    const platform = (ref: string) => open(ref, "admin", null, "admin");
+    for (const ref of [`contact/${id("contact")}`, `user/${id("user")}`, `lead/${id("lead")}`]) {
+      const response = await platform(ref);
+      expect(response.statusCode, ref).toBe(200);
+      expect(response.json<{ data: LiveFile }>().data.person.name, ref).toBe("Morag Lindsay");
+    }
+    // An account with an enquiry at each of two venues is two venues' client.
+    const db = drizzle(pool, { schema });
+    const account = randomUUID();
+    const address = `sorley-${venueId}@file.invalid`;
+    await db.insert(schema.users).values({ id: account, email: address, name: "Sorley Bothwell", role: "client" });
+    await db.insert(schema.enquiries).values([
+      { venueId, spaceId: id("space"), userId: account, name: "Sorley Bothwell", email: address, state: "submitted" },
+      { venueId: otherVenueId, spaceId: id("otherSpace"), userId: account, name: "Sorley Bothwell", email: address, state: "submitted" },
+    ]);
+    const asked = await platform(`user/${account}`);
+    expect(asked.statusCode).toBe(400);
+    expect(asked.json<{ code: string }>().code).toBe("VENUE_REQUIRED");
+    // A record no venue holds is nobody's client.
+    expect((await platform(`user/${randomUUID()}`)).statusCode).toBe(404);
+    // Only a platform admin is given this: the venue's own admin with no venue is refused.
+    expect((await open(`user/${id("user")}`, "admin", null)).statusCode).toBe(403);
+  });
+
   it("keeps another venue's records out of her file, and her out of another venue's", async () => {
     const opened = await file(`contact/${id("contact")}`);
     const shown = new Set([...opened.entries.map((entry) => entry.id), ...opened.person.records.map((record) => record.id)]);
     for (const name of ["otherEnquiry", "otherContact", "otherDeal"]) expect(shown.has(id(name)), name).toBe(false);
+    // Nor is the enquiry the other venue holds from her own address counted as one of this venue's.
+    expect(opened.enquiriesElsewhere).toBe(0);
     // From the other venue she is not found: the same answer as no such record.
     for (const ref of [`contact/${id("contact")}`, `user/${id("user")}`, `lead/${id("lead")}`, `contact/${randomUUID()}`]) {
       const response = await open(ref, "staff", otherVenueId);
@@ -451,6 +619,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     const { opened, body } = await answered(`lead/${lead}`);
     expect(opened.person).toEqual({
       name: "Eilidh Gatewell", emails: [address], phones: ["07700 900311"], records: [{ kind: "lead", id: lead }],
+      organisation: null, role: null,
     });
     expect(opened.entries.map((entry) => entry.id)).toEqual([asked]);
     // Nothing in it names the account, its address or its phone, nor the other venue's enquiry.
@@ -613,9 +782,14 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(benFile.person.records).toEqual([{ kind: "contact", id: ben }]);
     expect(benFile.entries.map((entry) => entry.id).sort()).toEqual([benEnquiry, benDeal].sort());
     // The lead stands for the inbox, which is two people's: it joins neither.
+    // Both enquiries from it are in their files, so its own holds neither, and
+    // says that there are two: a guest is on record because they enquired.
     const leadFile = await file(`lead/${lead}`, "admin");
     expect(leadFile.person.records).toEqual([{ kind: "lead", id: lead }]);
     expect(leadFile.entries).toEqual([]);
+    expect(leadFile.enquiriesElsewhere).toBe(2);
+    // Each of them is told of the other's, from the inbox they share.
+    expect([annaFile.enquiriesElsewhere, benFile.enquiriesElsewhere]).toEqual([1, 1]);
     // The search lists each of them, and the inbox's lead, as a row of its own.
     const response = await server.inject({ method: "GET", url: "/clients/search?q=gilmour", headers: bearer("staff") });
     expect(response.statusCode).toBe(200);
@@ -676,9 +850,11 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(islaFile.person.emails).toEqual([`isla-rennie-${venueId}@file.invalid`]);
     expect(tomFile.person.name).toBe("Tom Rennie");
     expect(tomFile.person.emails).toEqual([`tom-rennie-${venueId}@file.invalid`]);
-    // Opened on the account, neither of them is in it.
+    // Opened on the account, neither of them is in it: it holds the enquiry
+    // that names nobody, which no other file does, and its own event.
     const accountFile = await file(`user/${account}`, "admin");
     expect(accountFile.person.records).toEqual([{ kind: "user", id: account }]);
+    expect(accountFile.entries.map((entry) => entry.id).sort()).toEqual([...theAccounts].sort());
     for (const theirs of [islaEnquiry, islaDeal, tomEnquiry, tomDeal]) {
       expect(accountFile.entries.map((entry) => entry.id)).not.toContain(theirs);
     }
@@ -693,6 +869,174 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       { ref: { kind: "user", id: account }, name: "Rennie household", records: [{ kind: "user", id: account }] },
     ]));
     expect(people).toHaveLength(3);
+  });
+
+  it("shows an enquiry that a shared account sent and that names nobody in the account's own file, to the roles that read it, and nobody else's records with it", async () => {
+    const db = drizzle(pool, { schema });
+    // An agency's one sign-in: an enquiry for Nora, one for Percy, two that
+    // name nobody, one more sent as a guest from an address of its own, which
+    // a lead stands for, and one at another venue.
+    const account = randomUUID();
+    const inbox = `corbie-guest-${venueId}@file.invalid`;
+    await db.insert(schema.users).values({ id: account, email: `${account}@file.invalid`, name: "Corbie Agency", role: "client" });
+    const person = async (name: string): Promise<string> => only(await db.insert(schema.contacts).values({
+      venueId, name, email: `${name.split(" ")[0]?.toLowerCase() ?? "person"}-corbie-${venueId}@file.invalid`,
+    }).returning({ id: schema.contacts.id }), name).id;
+    const nora = await person("Nora Corbie");
+    const percy = await person("Percy Corbie");
+    const enquiry = async (name: string, contactId: string | null, guestEmail: string | null = null, venue = venueId, room = id("space")): Promise<string> =>
+      only(await db.insert(schema.enquiries).values({
+        venueId: venue, spaceId: room, userId: account, contactId, name, email: `${account}@file.invalid`, guestEmail, state: "submitted",
+      }).returning({ id: schema.enquiries.id }), `${name}'s enquiry`).id;
+    const noras = await enquiry("Nora Corbie", nora);
+    const percys = await enquiry("Percy Corbie", percy);
+    const unnamed = await enquiry("Corbie Agency", null);
+    const unnamedToo = await enquiry("Corbie Agency", null);
+    const guests = await enquiry("Corbie guest", null, inbox);
+    const lead = only(await db.insert(schema.guestLeads).values({ email: inbox, name: "Corbie guest", firstEnquiryId: guests })
+      .returning({ id: schema.guestLeads.id }), "the guest's lead").id;
+    const elsewhere = await enquiry("Corbie Agency", null, null, otherVenueId, id("otherSpace"));
+    // A deal made from one of the two that name nobody is the account's; one
+    // made from the other, and led by Nora, is Nora's.
+    const deal = async (title: string, sourceEnquiryId: string, contactId: string | null): Promise<string> =>
+      only(await db.insert(schema.opportunities).values({ venueId, title, sourceEnquiryId, primaryContactId: contactId })
+        .returning({ id: schema.opportunities.id }), title).id;
+    const accountsDeal = await deal("Corbie launch", unnamed, null);
+    const norasDeal = await deal("Corbie supper", unnamedToo, nora);
+
+    const seen = async (ref: string, role: string): Promise<string[]> => (await file(ref, role)).entries.map((entry) => entry.id).sort();
+    for (const role of ["admin", "manager", "staff", "sales"]) {
+      expect(await seen(`user/${account}`, role), role).toEqual([unnamed, unnamedToo, accountsDeal].sort());
+      expect(await seen(`contact/${nora}`, role), role).toEqual([noras, norasDeal].sort());
+      expect(await seen(`contact/${percy}`, role), role).toEqual([percys]);
+      expect(await seen(`lead/${lead}`, role), role).toEqual([guests]);
+    }
+    // The floor's hallkeeper reads the enquiries, and none of the commercial record.
+    expect(await seen(`user/${account}`, "hallkeeper")).toEqual([unnamed, unnamedToo].sort());
+    // Every enquiry this venue holds is in one file, and in one alone; the
+    // account's names neither person, and says it is whole.
+    const opened = await answered(`user/${account}`, "admin");
+    expect(opened.opened.person.records).toEqual([{ kind: "user", id: account }]);
+    expect(opened.opened.complete).toBe(true);
+    for (const text of [nora, percy, noras, percys, guests, norasDeal, elsewhere, "Nora", "Percy"]) expect(opened.body, text).not.toContain(text);
+    // The other venue reads its own enquiry from the account, and none of these.
+    const other = await open(`user/${account}`, "admin", otherVenueId);
+    expect(other.statusCode).toBe(200);
+    expect(other.json<{ data: LiveFile }>().data.entries.map((entry) => entry.id)).toEqual([elsewhere]);
+  });
+
+  it("says how many enquiries an account sent when every one of them is filed under two other people, to every role that opens it", async () => {
+    const db = drizzle(pool, { schema });
+    // A planner's sign-in: two enquiries for Una and one for Vic, none that
+    // names nobody, and one at another venue.
+    const account = randomUUID();
+    await db.insert(schema.users).values({ id: account, email: `${account}@file.invalid`, name: "Tarbet Planning", role: "client" });
+    const person = async (name: string): Promise<string> => only(await db.insert(schema.contacts).values({
+      venueId, name, email: `${name.split(" ")[0]?.toLowerCase() ?? "person"}-tarbet-${venueId}@file.invalid`,
+    }).returning({ id: schema.contacts.id }), name).id;
+    const una = await person("Una Tarbet");
+    const vic = await person("Vic Tarbet");
+    const enquiry = async (contactId: string | null, venue = venueId, room = id("space")): Promise<string> =>
+      only(await db.insert(schema.enquiries).values({
+        venueId: venue, spaceId: room, userId: account, contactId, name: "Tarbet Planning", email: `${account}@file.invalid`, state: "submitted",
+      }).returning({ id: schema.enquiries.id }), "an enquiry").id;
+    const unas = [await enquiry(una), await enquiry(una)];
+    const vics = await enquiry(vic);
+    await enquiry(null, otherVenueId, id("otherSpace"));
+
+    for (const role of ["admin", "sales", "hallkeeper"]) {
+      const opened = await file(`user/${account}`, role);
+      expect(opened.entries, role).toEqual([]);
+      expect(opened.enquiriesElsewhere, role).toBe(3);
+    }
+    // Each person's file holds theirs, and nothing of theirs is anywhere else.
+    const unasFile = await file(`contact/${una}`, "admin");
+    expect(unasFile.entries.map((entry) => entry.id).sort()).toEqual([...unas].sort());
+    expect(unasFile.enquiriesElsewhere).toBe(0);
+    expect((await file(`contact/${vic}`, "admin")).entries.map((entry) => entry.id)).toEqual([vics]);
+  });
+
+  it("keeps an enquiry from an inbox two people hold, filed under neither of them, in the guest's own file and in no one else's", async () => {
+    const db = drizzle(pool, { schema });
+    // Moira and Neil share an inbox, so an enquiry sent from it on the website
+    // is filed under neither (services/people-link.ts).
+    const inbox = `kinloch-${venueId}@file.invalid`;
+    const person = async (name: string, values: Partial<typeof schema.contacts.$inferInsert> = {}, holdsInbox = true): Promise<string> => {
+      const made = only(await db.insert(schema.contacts).values({ venueId, name, ...values }).returning({ id: schema.contacts.id }), name).id;
+      if (holdsInbox) await db.insert(schema.contactPoints).values({ venueId, contactId: made, kind: "email", value: inbox, displayValue: inbox, isPrimary: true });
+      return made;
+    };
+    const moira = await person("Moira Kinloch", { email: inbox });
+    const neil = await person("Neil Kinloch", { email: inbox });
+    const removed = await person("Removed Kinloch", { deletedAt: new Date() }, false);
+    const enquiry = async (contactId: string | null): Promise<string> => only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), contactId, name: "Kinloch", email: inbox, guestEmail: inbox, guestName: "Kinloch", state: "submitted",
+    }).returning({ id: schema.enquiries.id }), "an enquiry").id;
+    const unfiled = await enquiry(null);
+    // One filed under a person the venue has removed since is nobody's either.
+    const orphaned = await enquiry(removed);
+    const moiras = await enquiry(moira);
+    // One the office made Orla's record from is hers, though it is not filed under her.
+    const orlas = await enquiry(null);
+    const orla = await person("Orla Kinloch", { email: `orla-${inbox}`, sourceEnquiryId: orlas }, false);
+    const lead = only(await db.insert(schema.guestLeads).values({ email: inbox, name: "Kinloch", firstEnquiryId: unfiled })
+      .returning({ id: schema.guestLeads.id }), "the inbox's lead").id;
+    const deal = only(await db.insert(schema.opportunities).values({ venueId, title: "Kinloch ceilidh", sourceEnquiryId: unfiled })
+      .returning({ id: schema.opportunities.id }), "the deal made from it").id;
+
+    const seen = async (ref: string, role = "admin"): Promise<{ entries: string[]; elsewhere: number; records: Ref[] }> => {
+      const opened = await file(ref, role);
+      return { entries: opened.entries.map((entry) => entry.id).sort(), elsewhere: opened.enquiriesElsewhere, records: opened.person.records };
+    };
+    const records = [{ kind: "lead", id: lead }];
+    for (const role of ["admin", "manager", "staff", "sales"]) {
+      expect(await seen(`lead/${lead}`, role), role).toEqual({ entries: [unfiled, orphaned, deal].sort(), elsewhere: 2, records });
+    }
+    expect(await seen(`lead/${lead}`, "hallkeeper")).toEqual({ entries: [unfiled, orphaned].sort(), elsewhere: 2, records });
+    // Neither of the two who share it is given it, and each is told of what is not theirs.
+    expect(await seen(`contact/${moira}`)).toEqual({ entries: [moiras], elsewhere: 3, records: [{ kind: "contact", id: moira }] });
+    expect(await seen(`contact/${neil}`)).toEqual({ entries: [], elsewhere: 4, records: [{ kind: "contact", id: neil }] });
+    // Orla's page gives the inbox as an address of hers, since her enquiry came from it: so do three that are not hers.
+    expect(await seen(`contact/${orla}`)).toEqual({ entries: [orlas], elsewhere: 3, records: [{ kind: "contact", id: orla }] });
+    // The search still lists the guest, and each person, as a row of their own.
+    const response = await server.inject({ method: "GET", url: "/clients/search?q=kinloch", headers: bearer("staff") });
+    const people = response.json<{ data: { people: { records: Ref[] }[] } }>().data.people;
+    expect(people.map((row) => row.records)).toEqual(expect.arrayContaining([records, ...[moira, neil, orla].map((one) => [{ kind: "contact", id: one }])]));
+    expect(people).toHaveLength(4);
+  });
+
+  it("tells of an enquiry sent signed in from an address that is a person's too, while the account is not known to be theirs", async () => {
+    const db = drizzle(pool, { schema });
+    // Wren is in the book. Somebody signed in with Wren's address and enquired; nobody has filed it, and nothing says the
+    // account is Wren's. Such an enquiry keeps its address in `email` alone, typed here as an address often is.
+    const address = `wren-${venueId}@file.invalid`;
+    const wren = only(await db.insert(schema.contacts).values({ venueId, name: "Wren Abernethy", email: address }).returning({ id: schema.contacts.id }), "Wren").id;
+    const account = randomUUID();
+    await db.insert(schema.users).values({ id: account, email: address, name: "W. Abernethy", role: "client" });
+    const sent = only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), userId: account, name: "W. Abernethy", email: ` ${address.toUpperCase()} `, state: "submitted",
+    }).returning({ id: schema.enquiries.id }), "the enquiry").id;
+    const wrens = await file(`contact/${wren}`, "admin");
+    expect(wrens.entries).toEqual([]);
+    expect(wrens.enquiriesElsewhere).toBe(1);
+    // It is in the account's own file, which has nothing else to tell of.
+    const accounts = await file(`user/${account}`, "admin");
+    expect(accounts.entries.map((entry) => entry.id)).toEqual([sent]);
+    expect(accounts.enquiriesElsewhere).toBe(0);
+  });
+
+  it("names no room for an enquiry whose guest chose none, though the enquiry is filed under one", async () => {
+    const db = drizzle(pool, { schema });
+    const iona = only(await db.insert(schema.contacts).values({ venueId, name: "Iona Fairlie", email: `iona-${venueId}@file.invalid` }).returning({ id: schema.contacts.id }), "Iona").id;
+    const enquiry = async (roomChosen: boolean): Promise<string> => only(await db.insert(schema.enquiries).values({
+      venueId, spaceId: id("space"), roomChosen, contactId: iona, name: "Iona Fairlie", email: `iona-${venueId}@file.invalid`, state: "submitted",
+    }).returning({ id: schema.enquiries.id }), "an enquiry").id;
+    const chose = await enquiry(true);
+    const choseNone = await enquiry(false);
+    const opened = await file(`contact/${iona}`, "admin");
+    const factsOf = (one: string) => opened.entries.find((entry) => entry.id === one)?.facts;
+    expect(factsOf(chose)).toEqual({ state: "submitted", room: "TEST ONLY room" });
+    expect(factsOf(choseNone)).toEqual({ state: "submitted" });
   });
 
   it("keeps two people in two files though the mark that they are two is held on a record merged into one of them since", async () => {

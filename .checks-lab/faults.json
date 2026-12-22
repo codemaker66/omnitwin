@@ -1,0 +1,472 @@
+{
+ "filed-enquiry-also-in-the-shared-accounts-file": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": " && account === at && nobodys.has(enquiry)) group.add",
+  "to": " && account === at) group.add"
+ },
+ "shared-accounts-own-enquiry-in-no-file": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "if (by === \"enquiry-user\" && account === at && nobodys.has(enquiry)) group.add(enquiry);",
+  "to": "if (by === \"enquiry-lead\" && account === at && nobodys.has(enquiry)) group.add(enquiry);"
+ },
+ "shared-accounts-address-given-as-ones-own": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "(row.othersAddress !== null && normaliseEmail",
+  "to": "(row.othersAddress === \"\" && normaliseEmail"
+ },
+ "shared-inbox-enquiry-in-no-file": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      if (nobodys !== undefined) reach.push(nobodys);\n",
+  "to": ""
+ },
+ "shared-inbox-joins-two-people": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      if (!followed.has(row.guestEmail) && !nobodys) continue;",
+  "to": "      if (false) continue;"
+ },
+ "other-venues-enquiries-counted": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": ".where(and(eq(enquiries.venueId, venueId), or(...from), shown",
+  "to": ".where(and(or(...from), shown"
+ },
+ "one-of-two-venues-chosen-in-silence": {
+  "file": "packages/api/src/routes/clients.ts",
+  "from": "        if (another !== undefined) {",
+  "to": "        if (false) {"
+ },
+ "second-venue-not-looked-for": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "AND e.venue_id = ${here})`,\n  )).limit(2));",
+  "to": "AND e.venue_id = ${here})`,\n  )).limit(1));"
+ },
+ "people-books-addresses-sent-to-everyone": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  const contactIds = commercial ? linkedContactIds : [];",
+  "to": "  const contactIds = linkedContactIds;"
+ },
+ "archived-person-still-holds-an-enquiry": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "eq(contacts.sourceEnquiryId, enquiries.id)), eq(contacts.venueId, venueId), liveContact(),",
+  "to": "eq(contacts.sourceEnquiryId, enquiries.id)), eq(contacts.venueId, venueId),"
+ },
+ "another-persons-sign-in-address-shown": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "othersAddress: row.userId === null || links.users.has(row.userId) ? null : row.sentFrom,",
+  "to": "othersAddress: null,"
+ },
+ "deposit-state-without-its-payments": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id)).state,",
+  "to": "state: requestView(deposit, []).state,"
+ },
+ "unvalued-deal-said-to-be-worth-nothing": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "...(deal.valueMinor > 0 ? {",
+  "to": "...(deal.valueMinor >= 0 ? {"
+ },
+ "other-venues-layouts-listed": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "inArray(configurations.userId, userIds), eq(configurations.venueId, venueId), isNull(configurations.deletedAt)",
+  "to": "inArray(configurations.userId, userIds), isNull(configurations.deletedAt)"
+ },
+ "deleted-layouts-listed": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "inArray(configurations.userId, userIds), eq(configurations.venueId, venueId), isNull(configurations.deletedAt)",
+  "to": "inArray(configurations.userId, userIds), eq(configurations.venueId, venueId)"
+ },
+ "booking-state-as-its-row-has-it": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "state: deriveBookingState(booking.kind, booking.status), type: booking.kind,",
+  "to": "state: booking.status, type: booking.kind,"
+ },
+ "whole-note-sent": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "facts: { type: note.type, text: firstLine(note.body) },",
+  "to": "facts: { type: note.type, text: note.body },"
+ },
+ "booking-start-sent-as-a-day": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "startsAt: instant(booking.startsAt), endsAt: instant(booking.endsAt), room:",
+  "to": "startsAt: dateOf(booking.startsAt) ?? undefined, endsAt: instant(booking.endsAt), room:"
+ },
+ "last-written-number-wins": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    if (!written.has(key)) written.set(key, text);",
+  "to": "    written.set(key, text);"
+ },
+ "main-address-not-first": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": ".orderBy(desc(contactPoints.isPrimary), ",
+  "to": ".orderBy(contactPoints.isPrimary, "
+ },
+ "oldest-given-number-first": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    .orderBy(desc(enquiries.createdAt), enquiries.id);",
+  "to": "    .orderBy(enquiries.createdAt, enquiries.id);"
+ },
+ "number-given-on-an-enquiry-left-out": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "        ...given.phones,\n",
+  "to": ""
+ },
+ "address-given-on-an-enquiry-left-out": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      emails,\n",
+  "to": "      emails: addresses,\n"
+ },
+ "enquiries-in-the-file-counted-as-elsewhere": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "shown.length === 0 ? undefined : notInArray(enquiries.id, [...shown])",
+  "to": "undefined"
+ },
+ "accounts-enquiries-not-counted": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  if (accounts.length > 0) from.push(inArray(enquiries.userId, [...accounts]));\n",
+  "to": ""
+ },
+ "addresses-enquiries-not-counted": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  if (keys.length > 0) from.push(...[enquiries.guestEmail, enquiries.email].map((address) => inArray(sql`lower(btrim(${address}))`, keys)));\n",
+  "to": ""
+ },
+ "person-at-no-venue-asked-which": {
+  "file": "packages/api/src/routes/clients.ts",
+  "from": "if (only === undefined) return reply.status(404).send({ error: \"Client not found\", code: \"NOT_FOUND\" });",
+  "to": "if (only === undefined) return reply.status(400).send({ error: \"Name the venue whose record to read\", code: \"VENUE_REQUIRED\" });"
+ },
+ "address-counted-only-as-it-was-typed": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "inArray(sql`lower(btrim(${address}))`, keys)",
+  "to": "inArray(address, keys)"
+ },
+ "room-said-though-nobody-chose-it": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "room: row.roomChosen ? row.room ?? undefined : undefined,",
+  "to": "room: row.room ?? undefined,"
+ },
+ "deal-offered-to-every-role": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "reader.commercial ? routeId(entry.route, \"opportunities\") : null",
+  "to": "routeId(entry.route, \"opportunities\")"
+ },
+ "proposal-offered-to-every-role": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "reader.commercial ? routeId(entry.route, \"proposals\") : null",
+  "to": "routeId(entry.route, \"proposals\")"
+ },
+ "event-offered-to-every-role": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "id === undefined || !reader.events ? null",
+  "to": "id === undefined ? null"
+ },
+ "diary-day-offered-to-every-role": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "const href = reader.diary ? diaryDay(startsAt) : null;",
+  "to": "const href = diaryDay(startsAt);"
+ },
+ "role-not-told-deals-are-held-back": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "...(reader.commercial ? [] : [\"deals\", \"proposals\", \"agreements\", \"deposits\"]),",
+  "to": ""
+ },
+ "two-currencies-added-together": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "wonByCurrency.set(facts.currency, (wonByCurrency.get(facts.currency) ?? 0) + facts.amountMinor);",
+  "to": "wonByCurrency.set(\"GBP\", (wonByCurrency.get(\"GBP\") ?? 0) + facts.amountMinor);"
+ },
+ "days-read-on-greenwichs-clock": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "const at = msToWallInput(ms);",
+  "to": "const at = new Date(ms).toISOString();"
+ },
+ "unknown-kind-shown-by-its-code": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "known === null ? \"Another record\" : KIND_WORDS[known]",
+  "to": "known === null ? kind : KIND_WORDS[known]"
+ },
+ "to-come-mixed-into-the-history": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "if (place.where === \"to-come\") toCome.push(line);\n    else past.push({ line, at: place.at });",
+  "to": "past.push({ line, at: place.at ?? entry.at });"
+ },
+ "since-a-later-record": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "Date.parse(entry.at) < Date.parse(earliest) ? entry.at : earliest",
+  "to": "Date.parse(entry.at) > Date.parse(earliest) ? entry.at : earliest"
+ },
+ "none-said-though-some-are-elsewhere": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "const allHere = file.enquiriesElsewhere === 0;",
+  "to": "const allHere = file.status === \"live\";"
+ },
+ "none-won-said-of-deals-without-their-facts": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "if (deals.some((deal) => deal.facts === undefined)) return",
+  "to": "if (deals.length === 0) return"
+ },
+ "booking-over-only-a-moment-late": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "return Date.parse(facts.endsAt) <= nowMs;",
+  "to": "return Date.parse(facts.endsAt) < nowMs;"
+ },
+ "todays-booking-already-in-the-history": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "start.day < msToWallInput(nowMs).slice(0, 10)",
+  "to": "start.day <= msToWallInput(nowMs).slice(0, 10)"
+ },
+ "cancelled-booking-still-to-come": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "  if (!stands) return { where: \"history\", at: entry.at };\n",
+  "to": ""
+ },
+ "undated-record-first-of-what-is-to-come": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "toCome.sort((a, b) => (a.at === null ? Number.POSITIVE_INFINITY : Date.parse(a.at)) - (b.at === null ? Number.POSITIVE_INFINITY : Date.parse(b.at)) || 0);",
+  "to": "toCome.sort((a, b) => (a.at === null ? Number.NEGATIVE_INFINITY : Date.parse(a.at)) - (b.at === null ? Number.NEGATIVE_INFINITY : Date.parse(b.at)) || 0);"
+ },
+ "won-deal-said-only-to-be-archived": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "facts.won === true && facts.state === \"archived\" ? \"Won, now archived\" : state, worth",
+  "to": "state, worth"
+ },
+ "since-claimed-of-a-file-that-is-not-whole": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "label: file.complete && allHere && notShownWords(reader) === null ?",
+  "to": "label: allHere && notShownWords(reader) === null ?"
+ },
+ "since-claimed-to-a-role-not-shown-everything": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "label: file.complete && allHere && notShownWords(reader) === null ?",
+  "to": "label: file.complete && allHere ?"
+ },
+ "hallkeeper-sent-to-files-it-cannot-open": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "const filed = reader.commercial ?",
+  "to": "const filed = true ?"
+ },
+ "unknown-record-shows-its-title-and-state": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "    case null:\n      return { what, title: null, details: [] };",
+  "to": "    case null:\n      return { what, title, details: [state] };"
+ },
+ "layout-offered-to-every-role": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "layout={layout} opens={reader.events} />",
+  "to": "layout={layout} opens />"
+ },
+ "refusal-said-as-a-failed-read": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "  if (error.status === 403) return { status: \"refused\" };\n",
+  "to": ""
+ },
+ "late-answer-on-another-clients-page": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": ".then((loaded) => { if (current) setState(loaded); })",
+  "to": ".then((loaded) => { setState(loaded); })"
+ },
+ "late-failure-on-another-clients-page": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": ".catch((error: unknown) => { if (current) setState(failureOf(error)); });",
+  "to": ".catch((error: unknown) => { setState(failureOf(error)); });"
+ },
+ "loop-of-merges-followed-on-and-on": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "const MOST_MERGES = 5;",
+  "to": "const MOST_MERGES = 50;"
+ },
+ "merged-person-opened-without-saying-so": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "    merged = file;\n",
+  "to": ""
+ },
+ "history-not-whole-not-said": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "{!file.complete && (",
+  "to": "{file.status !== \"live\" && ("
+ },
+ "no-enquiry-said-though-some-are-elsewhere": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "if (file.enquiriesElsewhere === 0) return \"Nothing is recorded",
+  "to": "if (file.entries.length === 0) return \"Nothing is recorded"
+ },
+ "client-gone-said-as-a-failed-read": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "  if (error.status === 404) return { status: \"missing\" };\n",
+  "to": ""
+ },
+ "expired-sign-in-said-as-a-failed-read": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "  if (error.status === 401) return { status: \"signed-out\" };\n",
+  "to": ""
+ },
+ "two-venues-said-as-a-failed-read": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "return error.code === \"VENUE_REQUIRED\" ? { status: \"no-venue\" } : { status: \"error\" };",
+  "to": "return { status: \"error\" };"
+ },
+ "second-try-reads-nothing": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "  }, [kind, id, attempt]);",
+  "to": "  }, [kind, id]);"
+ },
+ "page-left-open-keeps-its-first-hour": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "useMemo(() => fileView(file, reader, nowMs), [file, reader, nowMs]);",
+  "to": "useMemo(() => fileView(file, reader, nowMs), [file, reader]);"
+ },
+ "enquiries-elsewhere-not-said": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "const elsewhere = empty ? null : elsewhereWords(file, reader);",
+  "to": "const elsewhere = null;"
+ },
+ "empty-file-said-as-an-empty-history": {
+  "file": "packages/web/src/components/dashboard/clients/ClientPanel.tsx",
+  "from": "{empty ? nothingWords(file, reader) : \"Nothing before what is still to come.\"}",
+  "to": "{\"Nothing before what is still to come.\"}"
+ },
+ "one-human-three-rows": {
+  "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+  "from": "const people = results.people?.map((person) => personRow(person, results))",
+  "to": "const people = (undefined as SearchResults[\"people\"])?.map((person) => personRow(person, results))"
+ },
+ "only-a-persons-first-record-is-their-row": {
+  "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+  "from": "return sameClient(row.ref, client) || row.records.some((record) => sameClient(record, client));",
+  "to": "return sameClient(row.ref, client);"
+ },
+ "other-names-left-out-of-the-row": {
+  "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+  "from": "others.length === 0 ? null : `also recorded as ${others.join(\" and \")}`];",
+  "to": "null];"
+ },
+ "open-row-marked-only-by-its-first-record": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": ".filter((row) => standsFor(row, client));",
+  "to": ".filter((row) => \"ref\" in row && sameClient(row.ref, client));"
+ },
+ "open-file-read-again-from-the-row": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "openClient(client !== null && standsFor(row, client) ? client : row.ref, row.key);",
+  "to": "openClient(row.ref, row.key);"
+ },
+ "rows-that-may-repeat-not-said-on-the-desk": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "peopleMayRepeat(search.results) && (",
+  "to": "false && ("
+ },
+ "desk-hands-every-role-the-commercial-page": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "canSeeCommercial={canSeeCommercial}",
+  "to": "canSeeCommercial={true}"
+ },
+ "best-match-does-not-lead": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "const found = searched ? leadByBest(clientGroups(clients, query)) : [];",
+  "to": "const found = searched ? clientGroups(clients, query) : [];"
+ },
+ "page-before-a-client-called-so": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "  client: 40,",
+  "to": "  client: 29,"
+ },
+ "any-close-client-leads": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "if (row.rank >= 1 && reachesSomeone(query)) return SCORE.client;",
+  "to": "if (row.rank >= 1) return SCORE.client;"
+ },
+ "held-order-let-go": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "const kept = input.held === null || input.held === undefined ? ordered : inHeldOrder(ordered, input.held);",
+  "to": "const kept = ordered;"
+ },
+ "rows-in-the-order-they-came": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "return [...rows].sort((a, b) => b.score - a.score);",
+  "to": "return [...rows];"
+ },
+ "accent-must-be-typed": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "text.normalize(\"NFD\").replace(/\\p{M}/gu, \"\").toLowerCase()",
+  "to": "text.normalize(\"NFD\").toLowerCase()"
+ },
+ "known-only-by-the-name-shown": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "Math.max(...row.names.map((name) => nameScore(name, query, SCORE.client)), row.rank",
+  "to": "Math.max(nameScore(row.title, query, SCORE.client), row.rank"
+ },
+ "search-row-taken-for-a-match": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "row.score > (best?.score ?? SCORE.none)",
+  "to": "row.score >= (best?.score ?? SCORE.none)"
+ },
+ "address-or-number-not-a-match": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "      if (row.rank >= 1 && reachesSomeone(query)) return SCORE.client;\n",
+  "to": ""
+ },
+ "enter-opens-before-the-clients-answer": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "if (unanswered && !cursor.moved) {",
+  "to": "if (unanswered && cursor.moved) {"
+ },
+ "failed-search-does-not-say-nothing-opened": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "{waitingFor === query ? \" Nothing was opened.\" : \"\"}",
+  "to": ""
+ },
+ "waiting-enter-kept-when-the-pointer-moves": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "    setWaitingFor(null);\n    setCursor((current)",
+  "to": "    setCursor((current)"
+ },
+ "waiting-enter-kept-when-the-words-change": {
+  "file": "packages/web/src/components/dashboard/find/FindPalette.tsx",
+  "from": "              setCursor(AT_THE_BEST);\n              setWaitingFor(null);\n",
+  "to": "              setCursor(AT_THE_BEST);\n"
+ },
+ "rows-that-may-repeat-not-said-in-find": {
+  "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+  "from": "return results.peopleComplete === false && (results.people?.length ?? 0) > 0;",
+  "to": "return false;"
+ },
+ "older-answer-refused": {
+  "file": "packages/types/src/client-file.ts",
+  "from": "  enquiriesElsewhere: z.number().optional(),",
+  "to": "  enquiriesElsewhere: z.number(),"
+ },
+ "count-dropped-from-the-answer": {
+  "file": "packages/types/src/client-file.ts",
+  "from": "  enquiriesElsewhere: z.number().optional(),\n",
+  "to": ""
+ },
+ "newer-kind-of-line-refused": {
+  "file": "packages/types/src/client-file.ts",
+  "from": "export const ClientFileEntrySchema = z.object({\n  kind: z.string(),",
+  "to": "export const ClientFileEntrySchema = z.object({\n  kind: z.enum(CLIENT_FILE_ENTRY_KINDS),"
+ },
+ "booking-states-not-listed": {
+  "file": "packages/types/src/client-file.ts",
+  "from": "  booking: BOOKING_STATES,",
+  "to": "  booking: [],"
+ },
+ "address-of-an-enquiry-sent-signed-in-not-counted": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "[enquiries.guestEmail, enquiries.email].map(",
+  "to": "[enquiries.guestEmail].map("
+ },
+ "address-shown-but-not-counted": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "countEnquiriesElsewhere(db, venueId, userIds, emails, enquiryIds)",
+  "to": "countEnquiriesElsewhere(db, venueId, userIds, addresses, enquiryIds)"
+ },
+ "sum-does-not-say-what-it-leaves-out": {
+  "file": "packages/web/src/components/dashboard/clients/client-file-format.ts",
+  "from": "label: withWorth === won ? \"won\" : ",
+  "to": "label: withWorth > 0 ? \"won\" : "
+ },
+ "boards-findings-in-the-boards-own-order": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "rows: bestFirst(board.rows.map((row) => ({",
+  "to": "rows: ((list: FindRow[]) => list)(board.rows.map((row) => ({"
+ }
+}
