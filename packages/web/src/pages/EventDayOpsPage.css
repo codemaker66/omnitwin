@@ -38,7 +38,7 @@
 .event-day-issue-list li > div:first-child { min-width: 0; }
 .event-day-issue-list h3, .event-day-issue-list p { overflow-wrap: anywhere; }
 .event-day-issue-list span {
-  color: var(--hk-copper);
+  color: var(--hk-copper-ink);
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.1em;

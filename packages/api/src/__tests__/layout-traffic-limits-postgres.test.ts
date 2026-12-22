@@ -8,7 +8,7 @@ import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 
 // ---------------------------------------------------------------------------
-// A layout's own traffic has allowances of its own. Everything a signed-in
+// A layout's own traffic has allowances of its own. Most of what a signed-in
 // person does draws on one allowance of 100 requests a minute; a layout's
 // save (POST /configurations/:configId/objects/batch) and its whole read
 // (GET /configurations/:id) each have their own, so two people working in one
