@@ -35,5 +35,10 @@ describe("the allergy note", () => {
     const hint = document.getElementById(hintId ?? "");
     expect(hint?.textContent).toContain("Allergens and numbers, not guests' names.");
     expect(hint?.textContent).toContain(`removed ${String(DIETARY_NOTE_RETENTION.daysAfterEvent)} days after the event`);
+    // T-1016: and what happens where no event is dated, as the nightly pass has it (dietary-retention.ts), to the letter.
+    expect(DIETARY_NOTE_RETENTION).toEqual({ daysAfterEvent: 30, daysWithoutEvent: 730 });
+    expect(hint?.textContent).toBe("Allergens and numbers, not guests' names. The note is printed on the event sheet and removed 30 days after the event. "
+      + "With no dated event, it is removed 24 months after the layout last changed. "
+      + "If an enquiry sent with this layout asks for a later date, the note stays until 30 days after that date.");
   });
 });

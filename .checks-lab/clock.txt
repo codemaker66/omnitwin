@@ -1,0 +1,6 @@
+src/lib/__tests__/event-details-times.test.ts
+src/components/editor/__tests__/EventDetailsPanel.times.test.tsx
+src/lib/__tests__/event-details-saved-values.test.ts
+src/components/editor/__tests__/EventDetailsPanel.conflict-notice.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.protected-premises.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.test.ts

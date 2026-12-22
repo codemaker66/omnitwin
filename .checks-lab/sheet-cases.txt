@@ -1,0 +1,12 @@
+src/components/editor/__tests__/EventDetailsPanel.action-log.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.blank.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.conflict-notice.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.contact-email.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.dietary.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.limits.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.protected-premises.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.put-back.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.times.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.unread.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.whole-characters.test.tsx
