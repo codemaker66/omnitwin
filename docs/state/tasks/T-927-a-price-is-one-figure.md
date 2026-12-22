@@ -103,6 +103,13 @@ They are left to the pull request's own runs: typecheck and lint of every packag
 the PostgreSQL suites (pricing desk, quote permissions on the migrated database, opportunities, pipeline), and the
 scope rule's own tests. The planted faults not yet run are listed in the pull request.
 
+The enquiry desk has its own quote route (`GET /enquiries/:id/quote`), and no test gave that route a rate held in
+another currency: handing every rate to the estimate as pounds in that route alone would have passed every test. A
+case on PostgreSQL now gives it one: `packages/api/src/__tests__/enquiries-acknowledgement-postgres.test.ts`, "gives
+an enquiry's quote in pounds on a price list that holds a rate in another currency: that rate is never added, and is
+named". It has not run on this computer, with that fault planted or without it: no test PostgreSQL was running here.
+Lint passed on the file. It is left to the pull request's own runs.
+
 ## Open
 
 - A dated rate replaces every everyday rate for its room, time and way of charging. Replacing only its own charge
@@ -114,6 +121,8 @@ scope rule's own tests. The planted faults not yet run are listed in the pull re
   same exact decimal step in both, and the price list belongs to the web app.
 - When the guest count or the date is missing, the enquiry desk's estimate prices the first tier and today's
   uplifts, while the price list leaves a tier out and applies no uplift. The two agree only when both are given.
+- The estimate and the price list agree to the penny for whole hours only: the estimate scales a part hour, the price
+  list holds no times, and a quote line takes a whole quantity.
 - The estimate leaves out a price the price list cannot read without naming it.
 - The pipeline's figures leave a deal in another currency out but do not name how many were left out.
 - A repeat withdrawal of a deposit request does not retry closing a payment page the provider left open, and client
