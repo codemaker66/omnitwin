@@ -47,10 +47,34 @@ measurement at the next drill.
 - **Recover:** the database keeps a 7-day point-in-time history and a daily snapshot at 04:00 UTC, kept 14 days.
   The production branch is protected, so it cannot be deleted or reset by accident. Follow
   [the restore drill](backup-restore-drill.md):
-  1. Restore to a new branch just before the damage, **never finalized**.
+  1. Restore to a new branch just before the damage, **never finalized**, and **without the drill's expiry date**:
+     step 3 may put this branch in production's place, and Neon deletes a branch for good on its expiry date.
   2. Compare it with production.
-  3. Copy back the rows that were lost; or, when the damage is wide, finalize the restore so the restored branch
-     takes production's place (same endpoint, so the API's `DATABASE_URL` does not change).
+  3. Put the damage right, by the first of these that can do it:
+     - **Some rows:** copy them back from the new branch.
+     - **Wide damage, no more than 7 days ago:** Blake restores production **in place** on Neon's site: the production
+       branch, **Backup & Restore**, **Restore from history**, to just before the damage. Connections drop for a few
+       seconds. The branch, its address and its passwords stay, so the API can connect again without a change. Neon
+       keeps the state from before as a copy, which is protected too; its name ends in `_old_` and the time.
+     - **Older damage, or data that only a snapshot has:** finalize the restore, so the restored branch takes
+       production's place. **The hostname stays, but every database password changes**, because production is
+       protected: the API cannot reach the database until Blake puts the new `DATABASE_URL` in Railway and in the
+       repository's Actions secrets. Have him ready before you finalize. Neon can't restore a branch in place that was
+       made from a snapshot, so from then on production has only its daily snapshots.
+
+     Nobody has done either of the last two here. They are from Neon's pages, read in December 2026:
+     [in place](https://neon.com/docs/postgres/backup-restore/branch-restore),
+     [a protected branch](https://neon.com/docs/guides/protected-branches),
+     [a snapshot](https://neon.com/docs/guides/backup-restore).
+  4. After either of the last two, what was saved after the restore point is only in the branch that is left over. Once
+     the data is back and checked, copy over what is still needed. **Production is the branch with production's
+     endpoint.** Neither the name nor the protection shows it: a finalized restore swaps the names, and after a restore
+     in place the copy is protected as well.
+  5. Then ask Blake, and give every branch that is left over, and any snapshot taken for the rescue, an expiry date
+     ([how far away](../engineering/neon.md)). If Neon refuses, look again where production's endpoint is, and **stop if
+     it is on that branch**. If it isn't, tell Blake the same day, because he clears it on Neon's site: he takes the
+     protection off the copy (each one counts toward the plan's limit), makes production's branch the default, or
+     decides about the branches that were made from the left-over one. Then it gets its date, or he deletes it.
 - **Before the service reopens:** run the retention pass (`POST /admin/cleanup`), which also redoes the nightly
   24-month erasures. One run erases at most 100 people and 200 enquiries and starts no new one after two and a
   half minutes, so **repeat it until `data.people.deferred` is 0 for both**, and write each run's counts and

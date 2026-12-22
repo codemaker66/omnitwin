@@ -1,7 +1,6 @@
 # T-1013: the guides and skills, brought up to date
 
-- Status: in review, as a pull request from `claude/guides-and-skills-current`, opened on 22 December 2026. Instructions
-  only: no code, no migration, nothing a venue sees.
+- Status: merged on 22 December 2026 (#734). Instructions only: no code, no migration, nothing a venue sees.
 - Impact: 2. Effort: a day. Dependencies: T-996, which wrote `AGENTS.md` as it stands.
 - Source: on 22 December 2026 Blake asked for the guide files and the skills to match the best practice of the day, and
   said yes to one named change: Opus 5.6 at `xhigh` or `max` only.
@@ -11,9 +10,9 @@
 - **Model and effort** (`CLAUDE.md`, the shipping contract, the deep reviewer): Opus 5.6 at `xhigh` or `max`, for chats,
   helpers and reviewers alike. They said `high` for most work.
 - **The four design skills are the maker's version of 17 December.** Ours were from July. The old main skill told an agent
-  to answer with a greeting and nothing else; the new one starts on the request. Two changes are ours, listed in
-  [the skills' README](../../../.claude/skills/README.md): the two easings have our token names, and pointers to two skills
-  that we don't keep are out. It also says which libraries and names in the examples don't exist here.
+  to answer with a greeting and nothing else; the new one starts on the request. Two changes are ours: the two
+  easings have our token names, and pointers to two skills that we don't keep are out. The skills' README also said which
+  libraries and names in the examples don't exist here. T-1014 took all four out the same day.
 - **The two borrowed Neon skills are gone.** They were two months behind their maker, who serves the current text at a
   public address, and their advice was wrong here: work with whichever database address turns up, and start a branch for
   each task. [Our own note](../../engineering/neon.md) links to the maker's documentation and says what comes first here.
@@ -76,7 +75,8 @@ Claude Code: how we use skills" (3 June) and "Getting the most out of Opus 5.6" 
 
 - Nothing here measures whether the new wording gives better work. T-996 did that for the guide files; this change keeps
   them and corrects what was behind.
-- Whether the design skills should give way to a short text of our own is the founder's choice, and a change of its own.
+- Whether the design skills should give way to a short text of our own was the founder's choice. He chose the text the
+  same day: T-1014.
 - `tools/credit-runner` fixes its agent to Opus 5.5 at `high` in its code. Under the new paragraph it waits until the
   founder says whether to change it or to allow it.
 - Nine links in five old goals lead to reports that were never put in the repository. They are history and stay.
