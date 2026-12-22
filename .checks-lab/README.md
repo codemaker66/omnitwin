@@ -1,2 +1,2 @@
-Checks lab for one branch: the Proposals desk, the client's proposal page and the admin panel keep what was typed in the forms the branch names, say only what is known after a lost answer, and say by the contract form when a newer version was prepared after the terms being written were begun (web).
-Measuring only, never merged: the new cases on the code before the change (`old-code-cases.mjs` says for each whether it failed there) and after it, the tests that read each changed module, the typecheck, lint, and planted faults.
+Checks lab for one branch: what the Proposals desk, the client's proposal page and the admin panel say when an answer is lost, and what they keep of what was typed.
+Measuring only, never merged: the API's whole suite in the four shards CI runs it in, with every disposable database CI gives it, and the web app's whole suite in its two halves.

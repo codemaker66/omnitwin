@@ -3,176 +3,58 @@
   "1": {
    "steps": [
     {
-     "name": "new-cases-on-old-code",
-     "tests": "new-on-old.txt",
-     "pkg": "web",
-     "old": {
-      "commit": "12dfdb538fba01135c48fd7f3403f1f607aefa6c",
-      "paths": [
-       "packages/web/src/components/dashboard/AdminPanel.tsx",
-       "packages/web/src/components/dashboard/ProposalsDesk.tsx",
-       "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
-       "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
-       "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
-       "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
-       "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
-       "packages/web/src/pages/ProposalPage.tsx"
-      ]
-     },
-     "expect": "fail"
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
     },
     {
-     "name": "each-new-case-failed-on-old-code",
-     "dir": ".",
-     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/new-cases-on-old-code.json\" \"$LAB_OUT/results-1.txt\""
-    },
-    {
-     "name": "new-cases",
-     "tests": "new.txt",
-     "pkg": "web"
-    },
-    {
-     "name": "lint",
-     "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/ProposalPage.test.tsx src/components/dashboard/AdminPanel.tsx src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/dashboard/pricing/pricing-desk-format.ts src/components/dashboard/proposals/ContractPanel.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx src/components/dashboard/proposals/__tests__/price-list-format.test.ts src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/pages/ProposalPage.tsx"
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
     }
-   ],
-   "faults": {
-    "against": "rates.txt",
-    "pkg": "web",
-    "names": [
-     "rule-name-open-while-it-saves",
-     "rule-room-open-while-it-saves",
-     "rule-type-open-while-it-saves",
-     "rule-amount-open-while-it-saves",
-     "rule-start-open-while-it-saves",
-     "rule-end-open-while-it-saves",
-     "create-pressable-after-a-lost-answer",
-     "create-held-only-while-the-rules-are-read",
-     "lost-create-said-as-a-refusal",
-     "server-failure-on-create-said-as-a-refusal",
-     "sent-rule-never-found",
-     "failed-reread-said-as-not-there",
-     "overtaken-reread-said-as-not-there",
-     "other-currency-written-as-pounds",
-     "other-currency-amount-open",
-     "tiered-amount-open",
-     "tiered-type-open",
-     "tiered-rate-listed-by-its-amount",
-     "end-of-hours-sends-the-start-too",
-     "start-of-hours-sends-the-end-too",
-     "shared-change-end-sends-the-start-too",
-     "shared-change-start-sends-the-end-too",
-     "start-compared-with-its-spaces",
-     "end-compared-with-its-spaces",
-     "no-rules-said-after-a-failed-read",
-     "bands-highest-first",
-     "adjusted-price-rounded-down",
-     "tier-fraction-rounded-down",
-     "other-currency-amount-labelled-pounds",
-     "rule-form-closed-when-a-room-is-brought-back"
-    ]
-   }
+   ]
   },
   "2": {
    "steps": [
     {
-     "name": "importers",
-     "tests": "importers.txt",
-     "pkg": "web",
-     "workers": 4
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
     }
-   ],
-   "faults": {
-    "against": "proposals.txt",
-    "pkg": "web",
-    "names": [
-     "rooms-of-the-signed-in-venue",
-     "rooms-shown-for-another-venue",
-     "reply-kept-in-the-panel-alone",
-     "lost-reply-said-as-a-refusal",
-     "server-failure-on-reply-said-as-a-refusal",
-     "no-answer-on-reply-said-as-a-refusal",
-     "reply-found-still-offered-again",
-     "older-same-reply-taken-as-this-one",
-     "unread-conversation-said-as-read",
-     "reply-on-its-way-not-marked",
-     "post-pressable-while-the-reply-travels",
-     "guidance-put-over-the-note",
-     "another-proposals-box-held",
-     "refusal-said-for-other-guidance",
-     "guidance-alone-in-the-note",
-     "note-filled-past-its-limit",
-     "posted-reply-not-forgotten",
-     "reload-not-asked-for-a-reply"
-    ]
-   }
+   ]
   },
   "3": {
    "steps": [
     {
-     "name": "tests-that-reach-a-changed-module",
-     "tests": "reach.txt",
-     "pkg": "web",
-     "workers": 4
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
     },
     {
-     "name": "new-cases-under-load",
-     "tests": "new.txt",
-     "pkg": "web",
-     "times": 5,
-     "busy": 3
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
     }
-   ],
-   "faults": {
-    "against": "page.txt",
-    "pkg": "web",
-    "names": [
-     "box-emptied-when-a-message-lands",
-     "sent-letters-cut-from-a-new-word",
-     "retyped-start-cut-off",
-     "sent-message-left-in-the-box",
-     "delivered-message-left-until-the-read",
-     "words-not-given-back-when-the-link-closes",
-     "words-not-shown-once-the-proposal-closes",
-     "name-open-while-the-acceptance-sends",
-     "request-open-while-it-sends"
-    ]
-   }
+   ]
   },
   "4": {
    "steps": [
     {
-     "name": "typecheck",
+     "name": "whole-web-suite-second-half",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit && node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
     }
-   ],
-   "faults": {
-    "against": "proposals.txt",
-    "pkg": "web",
-    "names": [
-     "terms-open-while-a-version-is-prepared",
-     "prepared-version-waits-for-the-read",
-     "kept-terms-not-opened-again",
-     "kept-terms-not-in-the-box",
-     "terms-not-kept-as-typed",
-     "keep-version-keeps-the-terms",
-     "saved-terms-still-kept",
-     "terms-kept-for-no-one-in-particular",
-     "reload-not-asked-for-terms",
-     "sign-out-does-not-count-replies",
-     "sign-out-does-not-count-terms",
-     "replies-kept-after-sign-out",
-     "terms-kept-after-sign-out",
-     "newer-version-never-said",
-     "start-version-not-kept-with-the-words",
-     "terms-of-no-known-start-taken-as-not-overtaken",
-     "newer-version-said-of-its-own-terms",
-     "terms-written-on-kept-as-begun-earlier",
-     "terms-written-on-taken-as-begun-on-the-newest"
-    ]
-   }
+   ]
   }
  }
 }

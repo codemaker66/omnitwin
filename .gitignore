@@ -12,6 +12,8 @@ __pycache__/
 test-results/
 playwright-report/
 blob-report/
+# A journeys run's report (packages/web/e2e/journeys/README.md)
+packages/web/journeys-report/
 packages/api/.test-results/platform-db/
 output/
 packages/*/output/
