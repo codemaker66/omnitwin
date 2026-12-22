@@ -33,7 +33,9 @@ import {
 // test: a value counts as seen once a field showed it (when the drawer opened
 // or was brought up to date, beside a draft as "Saved elsewhere", or as
 // Theirs). No value anyone saved may be replaced unless the person replacing
-// it had seen it; no save may send a field its person never changed, nor one
+// it had seen it; a save of both hours may not replace a pair of hours its
+// person had not seen together, which each hour seen on its own does not show
+// (T-1000); no save may send a field its person never changed, nor one
 // its form does not show, nor write a hold's detail on a booking that is no
 // longer a hold.
 // ---------------------------------------------------------------------------
@@ -98,6 +100,8 @@ function session(random: () => number, index: number): Outcome {
     saw.set(key, made);
     return made;
   };
+  const sawHours = new Set<string>();
+  const hoursOf = (entry: CalendarBookingEntry): string => `${shown(entry, "startsAt")} to ${shown(entry, "endsAt")}`;
   let refusals = 0;
   let promotions = 0;
   const pick = <T,>(items: readonly T[]): T => {
@@ -117,6 +121,10 @@ function session(random: () => number, index: number): Outcome {
       const value = form[field];
       sawBy(person.who, field).add(typeof value === "string" ? value.trim() : String(value));
       if (contested.includes(field)) sawBy(person.who, field).add(shown(entry, field));
+    }
+    // The two hours as saved, seen together: each in its field or beside the draft.
+    if ((["startsAt", "endsAt"] as const).every((field) => form[field] === shown(entry, field) || contested.includes(field))) {
+      sawHours.add(`${person.who}:${hoursOf(entry)}`);
     }
   }
   function open(person: Person): void {
@@ -143,6 +151,9 @@ function session(random: () => number, index: number): Outcome {
   }
   /** Before a write lands: each value it replaces was seen by its writer. */
   function judgeLoss(person: Person, before: CalendarBookingEntry, after: CalendarBookingEntry, fields: readonly DrawerField[]): void {
+    if (fields.includes("startsAt") && fields.includes("endsAt") && hoursOf(before) !== hoursOf(after) && !sawHours.has(`${person.who}:${hoursOf(before)}`)) {
+      problems.push(`session ${String(index)}: ${person.who} replaced the hours ${hoursOf(before)} without having seen them together`);
+    }
     for (const field of fields) {
       const was = shown(before, field);
       if (was === "" || was === shown(after, field)) continue;
@@ -207,13 +218,16 @@ function session(random: () => number, index: number): Outcome {
     }
     if (roll < 0.45) {
       // An edit to a field the form shows.
-      const fields = TEXT_FIELDS.filter((field) => fieldShown(field, person.form.kind) && field !== "endsAt");
+      const fields = TEXT_FIELDS.filter((field) => fieldShown(field, person.form.kind));
       const field = pick(fields);
       const form = person.form;
       if (field === "startsAt") {
         const shift = (value: string): string => msToWallInput((wallInputToMs(value) ?? 0) + 1_800_000);
         person.form = { ...form, startsAt: shift(form.startsAt), endsAt: shift(form.endsAt) };
         person.touched.add("startsAt");
+        person.touched.add("endsAt");
+      } else if (field === "endsAt") {
+        person.form = { ...form, endsAt: msToWallInput((wallInputToMs(form.endsAt) ?? 0) + 1_800_000) };
         person.touched.add("endsAt");
       } else if (field === "rank") {
         person.form = { ...form, rank: String(Number(form.rank === "" ? "1" : form.rank) + 1) };

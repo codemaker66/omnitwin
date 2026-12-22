@@ -197,6 +197,8 @@ afterEach(async () => {
   cleanup();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  // What a device remembers of the scopes its sheets showed does not carry into the next case.
+  window.localStorage.clear();
   vi.mocked(getAuthToken).mockResolvedValue(null);
   for (const queued of await listPendingProgress()) await ackProgress(queued.configId, queued.rowKey, queued.eventId ?? null);
 });
