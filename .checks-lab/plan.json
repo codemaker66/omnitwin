@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "build-the-site",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && cd packages/web && VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck VITE_API_URL=http://127.0.0.1:3611 VITE_ENABLE_E2E_AUTH_BYPASS=true pnpm run build && tar -czf \"$LAB_OUT/web-dist.tgz\" -C dist ."
+    }
+   ]
+  }
+ }
+}
