@@ -195,6 +195,14 @@ describe.each(OTHER_ROWS)("$what: a room like any other", (row) => {
     expect(sceneComponent("PlannerInteractionFloor")?.props.geometry).toBe(sceneComponent("RoomMesh")?.props.geometry);
   });
 
+  it("draws that shell plain: the hall's parquet and ornaments are the recorded hall's alone (T-815)", () => {
+    openHall(row);
+    render(<PlannerScene />);
+    const shell = sceneComponent("RoomMesh");
+    expect(shell).toBeDefined();
+    expect(shell?.props.variant ?? "generic").toBe("generic");
+  });
+
   it("offers no hall views or walk among its controls, and says nothing of the hall's surfaces", () => {
     openHall(row);
     useHallViewStore.getState().startSurfaces(12);
