@@ -207,7 +207,7 @@ function PrepareContract({ proposal, person, acceptedVersion, latest, onDone, on
   // the proposal or read while the form is open: its terms are not in them,
   // and saving would put them aside unseen. Saving is still the person's to choose.
   const overtaken = latest !== null && latest.version !== written.start && !asOnRecord
-    ? `Version ${String(latest.version)} was prepared after you began these terms, and its terms are not in them. Save yours as version ${String(next)}, or keep version ${String(latest.version)}.`
+    ? `Version ${String(latest.version)} is on record now, and these terms were not begun from it, so what it says may be missing from them. Save yours as version ${String(next)}, or keep version ${String(latest.version)}.`
     : null;
 
   const save = (event: FormEvent): void => {

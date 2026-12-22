@@ -148,7 +148,7 @@ describe("terms begun before a newer version was prepared", () => {
     ...VERSION, id: "1f3e2d4c-5b6a-4c7d-8e9f-0a1b2c3d4e5f", version: 2,
     document: { ...VERSION.document, contractVersion: 2, terms: "1. Deposit 20%." },
   };
-  const SAID = "Version 2 was prepared after you began these terms, and its terms are not in them. Save yours as version 3, or keep version 2.";
+  const SAID = "Version 2 is on record now, and these terms were not begun from it, so what it says may be missing from them. Save yours as version 3, or keep version 2.";
 
   /** Terms written over version 1, and the proposal left. */
   async function writeOverVersionOneAndLeave(): Promise<void> {
@@ -220,7 +220,7 @@ describe("terms begun before a newer version was prepared", () => {
     const terms = await screen.findByTestId("contract-terms");
     expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
     expect(screen.queryByRole("alert")?.textContent).toBe(
-      "Version 1 was prepared after you began these terms, and its terms are not in them. Save yours as version 2, or keep version 1.",
+      "Version 1 is on record now, and these terms were not begun from it, so what it says may be missing from them. Save yours as version 2, or keep version 1.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Keep version 1" }));
     cleanup();
@@ -255,7 +255,7 @@ describe("a save over a version this page has not read", () => {
     document: { ...VERSION.document, contractVersion: 2, terms: "1. Deposit 20%." },
   };
   const refusal = (version: number): ApiError => new ApiError(409,
-    `Nothing was saved. Version ${String(version)} was prepared after you began these terms, and its terms are not in them.`, "NEWER_CONTRACT_VERSION");
+    `Nothing was saved. Version ${String(version)} is on record now, and these terms were not begun from it, so what it says may be missing from them.`, "NEWER_CONTRACT_VERSION");
   const alerts = (): (string | null)[] => screen.queryAllByRole("alert").map((alert) => alert.textContent);
   const words = (): string | null => { const box = screen.getByTestId("contract-terms"); return box instanceof HTMLTextAreaElement ? box.value : null; };
 
@@ -271,7 +271,7 @@ describe("a save over a version this page has not read", () => {
     expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 1, basedOn: 1 });
     // The contract is read again: version 2 is named once, with its own terms to read, and the words stay.
     await act(async () => { answer(view([NEWER, VERSION])); await Promise.resolve(); });
-    expect(alerts()).toEqual(["Version 2 was prepared after you began these terms, and its terms are not in them. Save yours as version 3, or keep version 2."]);
+    expect(alerts()).toEqual(["Version 2 is on record now, and these terms were not begun from it, so what it says may be missing from them. Save yours as version 3, or keep version 2."]);
     expect(screen.getByTestId("contract-newer-terms").textContent).toBe("Terms of version 21. Deposit 20%.");
     expect(words()).toBe("1. Deposit 30%.");
     mockPrepare.mockReturnValueOnce(new Promise(() => undefined));
@@ -288,7 +288,7 @@ describe("a save over a version this page has not read", () => {
     expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 1, basedOn: 0 });
     await waitFor(() => { expect(screen.getByTestId("contract-version").textContent).toContain("Version 1, prepared"); });
     expect(words()).toBe("1. Deposit 30%.");
-    expect(alerts()).toEqual(["Version 1 was prepared after you began these terms, and its terms are not in them. Save yours as version 2, or keep version 1."]);
+    expect(alerts()).toEqual(["Version 1 is on record now, and these terms were not begun from it, so what it says may be missing from them. Save yours as version 2, or keep version 1."]);
   });
 
   it("goes on saying nothing was saved when the contract cannot be read again", async () => {
