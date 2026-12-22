@@ -13,7 +13,7 @@ vi.mock("../../../../api/diary.js", () => ({ getCalendar }));
 const signOut = (): void => { useAuthStore.setState({ user: null, isAuthenticated: false, isLoading: false, error: null }); };
 const signIn = (): void => {
   useAuthStore.setState({
-    user: { id: "user-a", email: "staff@test.com", role: "staff", platformRole: "none", venueId: "venue-a", name: "Test Staff" },
+    user: { id: "user-a", email: "staff@venue.example.test", role: "staff", platformRole: "none", venueId: "venue-a", name: "Test Staff" },
     isAuthenticated: true, isLoading: false, error: null,
   });
 };
