@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CONTRACT_CONSENT_STATEMENT, type StaffContractVersion, type StaffContractView } from "@omnitwin/types";
+import { ApiError } from "../../../../api/client.js";
 import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
 import { ContractPanel } from "../ContractPanel.js";
 import { forgetProposalMemory, proposalsWithWords } from "../proposal-memory.js";
@@ -51,7 +52,7 @@ describe("the contract on the desk", () => {
     render(<ContractPanel proposal={PROPOSAL} />);
     fireEvent.change(await screen.findByTestId("contract-terms"), { target: { value: "  1. Deposit 25%. " } });
     fireEvent.click(screen.getByTestId("contract-save"));
-    await waitFor(() => { expect(mockPrepare).toHaveBeenCalledWith(PROPOSAL.id, { terms: "1. Deposit 25%.", version: 1 }); });
+    await waitFor(() => { expect(mockPrepare).toHaveBeenCalledWith(PROPOSAL.id, { terms: "1. Deposit 25%.", version: 1, basedOn: 0 }); });
     expect((await screen.findByTestId("contract-version")).textContent).toContain("Version 1, prepared");
     expect(screen.getByTestId("contract-signature").textContent).toBe("Not signed yet. The client signs it on their link.");
   });
@@ -82,7 +83,7 @@ describe("the contract on the desk", () => {
     if (!(terms instanceof HTMLTextAreaElement)) throw new Error("the terms are a text area");
     fireEvent.change(terms, { target: { value: "1. Deposit 30%." } });
     fireEvent.click(screen.getByTestId("contract-save"));
-    await waitFor(() => { expect(mockPrepare).toHaveBeenCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 1 }); });
+    await waitFor(() => { expect(mockPrepare).toHaveBeenCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 1, basedOn: 1 }); });
     // What is on its way is what the field shows: nothing can be added that the version would not carry.
     expect(terms.disabled).toBe(true);
     refuse(new Error("offline"));
@@ -267,7 +268,7 @@ describe("a save over a version this page has not read", () => {
     fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
     fireEvent.click(screen.getByTestId("contract-save"));
     await waitFor(() => { expect(alerts()).toEqual([refusal(2).message]); });
-    expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 3, basedOn: 1 });
+    expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 1, basedOn: 1 });
     // The contract is read again: version 2 is named once, with its own terms to read, and the words stay.
     await act(async () => { answer(view([NEWER, VERSION])); await Promise.resolve(); });
     expect(alerts()).toEqual(["Version 2 was prepared after you began these terms, and its terms are not in them. Save yours as version 3, or keep version 2."]);
@@ -275,7 +276,7 @@ describe("a save over a version this page has not read", () => {
     expect(words()).toBe("1. Deposit 30%.");
     mockPrepare.mockReturnValueOnce(new Promise(() => undefined));
     fireEvent.click(screen.getByTestId("contract-save"));
-    expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 3, basedOn: 2 });
+    expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 1, basedOn: 2 });
   });
 
   it("keeps a first version's form open over the one a colleague prepared first", async () => {
@@ -284,7 +285,7 @@ describe("a save over a version this page has not read", () => {
     render(<ContractPanel proposal={PROPOSAL} />);
     fireEvent.change(await screen.findByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
     fireEvent.click(screen.getByTestId("contract-save"));
-    expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 3, basedOn: 0 });
+    expect(mockPrepare).toHaveBeenLastCalledWith(PROPOSAL.id, { terms: "1. Deposit 30%.", version: 1, basedOn: 0 });
     await waitFor(() => { expect(screen.getByTestId("contract-version").textContent).toContain("Version 1, prepared"); });
     expect(words()).toBe("1. Deposit 30%.");
     expect(alerts()).toEqual(["Version 1 was prepared after you began these terms, and its terms are not in them. Save yours as version 2, or keep version 1."]);
