@@ -901,8 +901,11 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // corridor with nothing on screen to say so. (In the app the switch also
   // remounts the board under the staff shell, which drops the filter; the
   // wall does not rely on that.)
-  const shownRoomId = wall ? "" : roomId;
-  const shownFocus: BoardFocus = wall ? "all" : focus;
+  // A day with nothing booked has no menu to widen the rooms again either, so
+  // a choice made on another day waits until there is something to narrow.
+  const narrowed = !wall && busyLanes > 0;
+  const shownRoomId = narrowed ? roomId : "";
+  const shownFocus: BoardFocus = narrowed ? focus : "all";
   // A room with nothing on is one name in a line, not a card to scroll past;
   // a room chosen from the list keeps its card either way, and a count shows
   // only the rooms it names. The room of an open slot stays whatever the

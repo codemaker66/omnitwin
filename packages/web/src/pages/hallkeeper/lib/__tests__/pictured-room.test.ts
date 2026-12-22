@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CalendarResponse } from "@omnitwin/types";
 import { boardRange } from "../../../diary/lib/board-time.js";
-import { deriveDayBoard } from "../day-board-state.js";
+import { deriveDayBoard, type DayBoardSlotObservation } from "../day-board-state.js";
 import { picturedRoom } from "../pictured-room.js";
 
 // Which room the forest panel pictures under the requests, and the few words
@@ -17,15 +17,15 @@ const HOUR = 3_600_000;
 const DAY = boardRange(NOW, "day", TZ);
 const TODAY = { today: true, fromMs: DAY.fromMs };
 
-function booking(id: string, spaceId: string, startHours: number, endHours: number): CalendarResponse["entries"][number] {
+function booking(id: string, spaceId: string, startHours: number, endHours: number, kind = "ink"): CalendarResponse["entries"][number] {
   return {
-    entryType: "booking", id, spaceId, kind: "ink", status: "active", state: "ink", title: "Lindqvist wedding",
+    entryType: "booking", id, spaceId, kind, status: "active", state: kind, title: "Lindqvist wedding",
     eventType: "wedding", startsAt: new Date(NOW + startHours * HOUR).toISOString(), endsAt: new Date(NOW + endHours * HOUR).toISOString(),
-    rank: null, jointFlag: false, decisionAt: null, ownerUserId: null, nextAction: null, nextActionDueAt: null, eventId: null, seriesId: null,
+    rank: kind === "hold" ? 1 : null, jointFlag: false, decisionAt: null, ownerUserId: null, nextAction: null, nextActionDueAt: null, eventId: null, seriesId: null,
   } as CalendarResponse["entries"][number];
 }
 
-function lanesOf(...entries: CalendarResponse["entries"]): ReturnType<typeof deriveDayBoard>["lanes"] {
+function lanesOf(entries: CalendarResponse["entries"], observations: readonly DayBoardSlotObservation[] = []): ReturnType<typeof deriveDayBoard>["lanes"] {
   return deriveDayBoard({
     venueId: "00000000-0000-4000-8000-000000000001",
     range: { from: new Date(DAY.fromMs).toISOString(), to: new Date(DAY.toMs).toISOString() },
@@ -36,11 +36,11 @@ function lanesOf(...entries: CalendarResponse["entries"]): ReturnType<typeof der
     entries,
     conflicts: { conflicts: [], checks: { inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" }, turnaround: { status: "checked", uncoveredPairCount: 0, detail: "" } } },
     turnaroundRules: [{ spaceId: null, eventType: null, name: "House", minutes: 60, isActive: true }],
-  }, NOW, TZ).lanes;
+  }, NOW, TZ, [], observations).lanes;
 }
 
 function pictured(day: typeof TODAY, entries: CalendarResponse["entries"], wanted: string | null = null, views: readonly string[] = ["grand-hall", "saloon"]): string | null {
-  const found = picturedRoom(lanesOf(...entries), wanted, (room) => views.includes(room.slug), day, TZ);
+  const found = picturedRoom(lanesOf(entries), wanted, (room) => views.includes(room.slug), day, TZ);
   return found === null ? null : `${found.room.name}: ${found.words}`;
 }
 
@@ -66,6 +66,29 @@ describe("the room the panel pictures", () => {
     expect(pictured(TODAY, [booking("a", GRAND_HALL, -1, 2), booking("b", GRAND_HALL, 6, 8)])).toBe("Grand Hall: In use now");
     // Ended ten minutes ago, inside the house's hour of turn-round.
     expect(pictured(TODAY, [booking("a", GRAND_HALL, -3, -1 / 6)])).toBe("Grand Hall: Clearing down");
+  });
+
+  it("calls only a confirmed booking booked or in use, and gives the rest their card's own words", () => {
+    const said = (kind: string, from: number, to: number, day = TODAY): string | null => pictured(day, [booking("a", GRAND_HALL, from, to, kind)]);
+    expect(said("hold", 5.5, 9)).toBe("Grand Hall: Provisional · 1st option · from 18:30");
+    expect(said("hold", -1, 2)).toBe("Grand Hall: Provisional · 1st option · now");
+    expect(said("viewing", 1, 1.5)).toBe("Grand Hall: Viewing · from 14:00");
+    expect(said("viewing", -0.25, 0.25)).toBe("Grand Hall: Viewing · now");
+    expect(said("internal_block", 1, 3)).toBe("Grand Hall: House block · from 14:00");
+    expect(said("internal_block", -1, 3)).toBe("Grand Hall: House block · now");
+    expect(said("hold", -3, 48, { today: false, fromMs: DAY.toMs })).toBe("Grand Hall: Provisional · 1st option · this day");
+    // Nobody was there to clear up after.
+    expect(said("hold", -3, -1 / 6)).toBe("Grand Hall: Done for the day");
+    // Two at one minute: the confirmed one is said, whichever is listed first.
+    expect(pictured(TODAY, [booking("a", GRAND_HALL, 5.5, 9, "hold"), booking("b", GRAND_HALL, 5.5, 9)])).toBe("Grand Hall: Booked from 18:30");
+    // An option by the clock with a confirmed booking running beside it.
+    expect(pictured(TODAY, [booking("a", GRAND_HALL, -2, 2, "hold"), booking("b", GRAND_HALL, -1, 1)])).toBe("Grand Hall: In use now");
+  });
+
+  it("takes a hallkeeper's word that a room is in use over how it was booked", () => {
+    const seen = { bookingId: "a", spaceId: GRAND_HALL, kind: "doors-open", observedAt: new Date(NOW - HOUR / 2).toISOString() } as const;
+    const lanes = lanesOf([booking("a", GRAND_HALL, -1, 2, "hold")], [seen]);
+    expect(picturedRoom(lanes, null, () => true, TODAY, TZ)?.words).toBe("In use now");
   });
 
   it("stands another room in for one without a view, and never as the one that matters", () => {

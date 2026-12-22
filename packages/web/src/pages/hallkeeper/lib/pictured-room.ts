@@ -1,6 +1,6 @@
-import type { CalendarRoom } from "@omnitwin/types";
+import { observationMeansInUse, type CalendarRoom } from "@omnitwin/types";
 import { formatWallTime } from "../../diary/lib/board-time.js";
-import type { DayBoardLane } from "./day-board-state.js";
+import type { DayBoardLane, DayBoardSlot } from "./day-board-state.js";
 
 // ---------------------------------------------------------------------------
 // The room the forest panel pictures under the requests (T-1019). Few
@@ -16,7 +16,8 @@ import type { DayBoardLane } from "./day-board-state.js";
 export interface PicturedRoom {
   readonly room: CalendarRoom;
   /** "Booked from 18:30", "In use now", "Clearing down", "Done for the day",
-   *  "Free all day"; "Also booked from 18:30" for a room that stands in. */
+   *  "Free all day", or "Provisional · 1st option · from 18:30" for what is
+   *  not confirmed; "Also booked from 18:30" for a room that stands in. */
   readonly words: string;
 }
 
@@ -40,14 +41,34 @@ function foremost(lanes: readonly DayBoardLane[]): DayBoardLane | undefined {
   return last ?? lanes[0];
 }
 
-/** "Booked from", not "doors at": a house block or an option has no doors. */
+/** A confirmed booking, or a room a hallkeeper has seen in use: these alone are
+ *  said to be booked or in use. An option may never be taken up, so it, a
+ *  viewing and the house's own block keep the words their card gives them. */
+function certain(slot: DayBoardSlot): boolean {
+  return slot.kind === "ink" || (slot.observed !== null && observationMeansInUse(slot.observed.kind));
+}
+
+/** The earliest, and of those that start together a confirmed one. */
+function earliest(slots: readonly DayBoardSlot[]): DayBoardSlot | undefined {
+  return [...slots].sort((a, b) => a.startsAtMs - b.startsAtMs || Number(certain(b)) - Number(certain(a)))[0];
+}
+
 function wordsFor(lane: DayBoardLane, day: ShownDay, timeZone: string): string {
-  const underWay = lane.slots.filter((slot) => slot.underWay);
-  if (day.today && underWay.length > 0) {
-    return underWay.every((slot) => slot.state === "clear-down") ? "Clearing down" : "In use now";
+  const open = lane.slots.filter((slot) => slot.state !== "done");
+  if (day.today) {
+    const running = open.filter((slot) => slot.underWay && slot.state !== "clear-down");
+    if (running.some(certain)) return "In use now";
+    const other = earliest(running);
+    if (other !== undefined) return `${other.bookingLabel} · now`;
+    if (open.some((slot) => slot.state === "clear-down" && certain(slot))) return "Clearing down";
   }
-  const from = firstOpen(lane);
-  if (Number.isFinite(from)) return from < day.fromMs ? "In use this day" : `Booked from ${formatWallTime(from, timeZone)}`;
+  const next = earliest(day.today ? open.filter((slot) => !slot.underWay) : open);
+  if (next !== undefined) {
+    const from = next.startsAtMs < day.fromMs ? null : formatWallTime(next.startsAtMs, timeZone);
+    // "Booked from", not "doors at": what is booked may have no doors.
+    if (certain(next)) return from === null ? "In use this day" : `Booked from ${from}`;
+    return `${next.bookingLabel} · ${from === null ? "this day" : `from ${from}`}`;
+  }
   return lane.slots.length > 0 ? "Done for the day" : "Free all day";
 }
 

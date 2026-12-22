@@ -1,10 +1,9 @@
 # T-1019: the Day Board when it is quiet
 
-- Status: built on 22 December 2026. Blake saw the pictures the same day and said to put it live; in review.
+- Status: built on 22 December 2026; in review as #749.
 - Impact: 3. Effort: half a day. Dependencies: T-753 (#501), whose board this is.
-- Source: Blake, 22 December 2026, of the live board's forest panel saying "Unclaimed requests / Nobody is waiting."
-  over a bare slab the height of the screen: "this looks cheaply made." Nobody waiting is what that panel says most of
-  the time.
+- Source: the live board, looked at on 22 December 2026. With nobody waiting, which is most of the time, its forest
+  panel was a few words over a bare slab the height of the screen, and looked unfinished.
 
 ## What changed
 
@@ -12,8 +11,10 @@
   name and when it is wanted: "Booked from 18:30", "In use now", "Clearing down", "Done for the day" or "Free all day"
   (`lib/pictured-room.ts`). It is the room the next action is about, so the largest name on the panel never sends
   anyone to another. With no next action it is the next room wanted, or else the last to finish, or else the venue's
-  first. The words are about that room alone and never name an event, as T-753 asks of a photograph on this board. The
-  picture gives its space back as the list grows: under 300 px it is a low strip, and under 160 px it goes.
+  first. The words are about that room alone and never name an event, as T-753 asks of a photograph on this board.
+  Only a confirmed booking, or a room a hallkeeper has seen in use, is "booked" or "in use": an option, a viewing and a
+  house block keep their card's own words, "Provisional · 1st option · from 18:30". The picture gives its space back as
+  the list grows: under 300 px it is a low strip, and under 160 px it goes.
 - **Free rooms in the space the day leaves.** The office's sheet is now as tall as the panel beside it, with its tools
   at the foot. Where 200 px or more are left between them, up to four free rooms are pictured there, never the one
   already on the panel, and not while the list of rooms is narrowed.
@@ -21,7 +22,8 @@
   be read draws no panel.
 - **The crooked frame line** no longer crosses the panel of requests. An opened slot keeps it.
 - **An empty day speaks in the sentence's place** on every screen: "Nothing scheduled today." was a grey notice under
-  it. A request that waits on such a day is said first, and "Free today:" lists the rooms.
+  it. A request that waits on such a day is said first, and "Free today:" lists the rooms. The rooms chosen
+  from the list on another day do not narrow it, because it has no menu to undo the choice.
 - **A wall with nothing booked** hangs up to four of its rooms, side by side, where it was almost blank, and draws no
   key to marks that aren't there. A request is still said in the band above them. A wall with one or two rooms in use
   loads photographs large enough for the height it gives them.
@@ -41,7 +43,7 @@
 
 All with made-up data on a development build; nothing on the live service.
 
-- Unit tests: all of `src/pages/hallkeeper` and the colour tokens, 641 passing, with new ones for which room is
+- Unit tests: all of `src/pages/hallkeeper` and the colour tokens, 643 passing, with new ones for which room is
   pictured and its words, the empty day's sentence, the free rooms on the sheet and on the wall, a day still loading or
   not read, a venue with no photographs, and the printed sheet. Types and lint are clean.
 - The board's five browser cases in `e2e/day-board.spec.ts` pass.

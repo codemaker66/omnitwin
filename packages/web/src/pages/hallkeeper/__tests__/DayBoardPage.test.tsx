@@ -2375,6 +2375,13 @@ describe("DayBoardPage", () => {
         await waitFor(() => { expect(names(busy)).toEqual(["Saloon"]); });
         fireEvent.change(screen.getByRole("combobox", { name: "Room" }), { target: { value: GRAND_HALL } });
         expect(names(busy)).toEqual([]);
+
+        // An empty day has no menu to undo that choice, so it is not held to it.
+        getCalendarMock.mockResolvedValue(calendarFixture([]));
+        fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+        await waitFor(() => { expect(names(busy)).toEqual(["Saloon"]); });
+        expect(busy.querySelector(".dayboard-free")?.textContent).toBe("Free this day: Grand Hall, Saloon.");
+        expect(screen.queryByRole("combobox", { name: "Room" })).toBeNull();
       } finally {
         wide.mockRestore();
       }
