@@ -191,8 +191,9 @@ frozen as it hides). Nothing then guesses which stored piece is whose:
   there), and the table then stands as the person has it, as any table with
   their unsaved work does. It gives way all the same where nothing would be
   lost: the copy's table has that work too, or a save of theirs is known to have
-  stored it (the row stands under the mark that save sent, or the copy proves
-  that one of their unanswered saves landed and each that can have carried it).
+  stored it (the row stands under a mark, and every save sent under it had the
+  work; or the copy proves that one of their unanswered saves landed and each
+  that can have carried it).
   The device copy says only whether a put-back still gives way.
 - A removal by someone who saw a colleague's put-back, but not this person's
   of the same table, can be stored while this one's mark still waits. If the

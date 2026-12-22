@@ -442,9 +442,10 @@ export function ownPiecesIn(
   }
   /**
    * Whether work the table came back with goes for good if the copy's row is taken: it is not on the row, and no save is
-   * known to have stored it. One is where the copy holds the table under the very mark it sent, or proves that one of
-   * these saves landed and each that may have carried the work. One that took the table away did not land while the row
-   * stands by nobody's put-back.
+   * known to have stored it. One is where the copy holds the table under a mark, and every save sent under that mark had
+   * the work: any one of them may be the one that landed. Or where the copy proves that one of these saves landed and
+   * each that may have carried the work. One that took the table away did not land while the row stands by nobody's
+   * put-back.
    */
   const losesWork = (row: EditorObject, { mark, untouched, unsaved }: PutBack): boolean => {
     if (untouched === null) return false;
@@ -453,7 +454,7 @@ export function ownPiecesIn(
       .map((save) => save.sent.find((sent) => sent.id === row.id));
     return unsaved.some((field) => {
       const has = (state: EditorObject | undefined): boolean => state !== undefined && sameSavedField(field, untouched, state);
-      return !has(row) && !underMark.some(has) && !(landedAs.length > 0 && landedAs.every(has));
+      return !has(row) && !(underMark.length > 0 && underMark.every(has)) && !(landedAs.length > 0 && landedAs.every(has));
     });
   };
   // A table put back here and not touched since gives way to the copy's, unless nobody else has touched that one: the

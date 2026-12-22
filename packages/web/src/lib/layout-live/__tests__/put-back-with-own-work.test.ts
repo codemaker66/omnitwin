@@ -74,9 +74,15 @@ function shown(desk: Planner | undefined): { readonly depth: number; readonly no
   return (desk?.piecesAt(2) ?? []).map((piece: EditorObject) => ({ depth: piece.positionZ, note: piece.notes }));
 }
 
+/** The page's next save goes, and its answer or the lack of one is known. */
+async function nextSaveGoes(here: Planner): Promise<void> {
+  await vi.waitUntil(() => here.state.isSaving, { timeout: 60_000, interval: 50 });
+  await vi.waitUntil(() => !here.state.isSaving, { timeout: 60_000, interval: 50 });
+}
+
 /** A minute on, everything has settled: nothing waits to be saved, nobody is asked, and the page holds what is stored. */
-async function settles(server: StandInServer): Promise<void> {
-  await until(startMs, 60_000);
+async function settles(server: StandInServer, fromMs = startMs): Promise<void> {
+  await until(fromMs, 60_000);
   for (const desk of desks) {
     expect(desk.state).toMatchObject({ isDirty: false, isSaving: false, saveConflict: null, configRevision: server.revision });
     expect(shown(desk)).toEqual(stored(server));
@@ -396,5 +402,50 @@ describe("a table put back with Undo that loses nothing of its person's", () => 
     link.isBack();
     await settles(server);
     expect(stored(server)).toEqual([{ depth: 5, note: "" }]);
+  });
+});
+
+describe("a table put back with Undo, then one Undo too many and a Redo", () => {
+  // Two saves go under one mark, one with the note and one without it, and one of them is stored with its answer lost.
+  // Which one, the page cannot tell from the mark.
+  async function oneUndoTooManyThenRedo(landed: "the save with the note" | "the save without it"): Promise<StandInServer> {
+    const server = new StandInServer();
+    const here = await openHere(server);
+    const link = badLink(server);
+    const withNote: SaveFate = landed === "the save with the note" ? "dropped-after-commit" : "dropped-before-commit";
+    const without: SaveFate = landed === "the save with the note" ? "dropped-before-commit" : "dropped-after-commit";
+    writeNote(here);
+    await until(startMs, 1_500);
+    here.takeAway(SECOND);
+    await until(startMs, 6_000);
+    await vi.waitUntil(() => !here.state.isSaving, { timeout: 60_000, interval: 50 });
+    here.state.undo();
+    expect(shown(here)).toEqual([{ depth: 1, note: NOTE }]);
+    link.goes(withNote);
+    await nextSaveGoes(here);
+    here.state.undo();
+    expect(shown(here)).toEqual([{ depth: 1, note: "" }]);
+    link.goes(without);
+    await nextSaveGoes(here);
+    link.goes("dropped-before-commit");
+    expect(server.revision).toBe(START_REVISION + 1);
+    expect(stored(server)).toEqual([{ depth: 1, note: landed === "the save with the note" ? NOTE : "" }]);
+    here.state.redo();
+    expect(shown(here)).toEqual([{ depth: 1, note: NOTE }]);
+    server.colleagueMoves(COLLEAGUE, SECOND, 5);
+    await vi.advanceTimersByTimeAsync(1_000);
+    link.isBack();
+    await settles(server, Date.now());
+    return server;
+  }
+
+  it("keeps the note where the save without it was the one stored", async () => {
+    const server = await oneUndoTooManyThenRedo("the save without it");
+    expect(stored(server).map((table) => table.note)).toEqual([NOTE]);
+  });
+
+  it("stands where the colleague moved it, with the note, where the save with it was the one stored", async () => {
+    const server = await oneUndoTooManyThenRedo("the save with the note");
+    expect(stored(server)).toEqual([{ depth: 5, note: NOTE }]);
   });
 });
