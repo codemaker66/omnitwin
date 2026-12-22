@@ -30,7 +30,8 @@ const limitIn = (when) => "Enquiries from this connection have reached the hourl
 const LIMIT = limitIn("when the limit clears, at most an hour from now");
 const ARRIVED = "The enquiry you sent before has arrived, and Trades Hall of Glasgow will reply to the address you gave.";
 const ANOTHER_UNANSWERED = "We have not heard back about another enquiry from this plan, so it may or may not have arrived. "
-  + "The team already has your enquiry and opens your layout as last saved, so nothing is lost if it did not.";
+  + "The team already has the one that arrived, and opens your layout as last saved. "
+  + `If the other one said anything new, send it again or ring the venue on ${NUMBER}.`;
 const WORDS = {
   limitNow: `Your layout was not sent. ${LIMIT}`,
   date: "Your layout was not sent. The venue's system could not take the event date. Check it and send again.",

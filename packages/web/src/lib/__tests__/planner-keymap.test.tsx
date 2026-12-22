@@ -1,21 +1,29 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import {
   A_TABLE_KEEPS_ITS_CHAIRS,
+  NOT_MOVED_OUTSIDE_ROOM,
   NUDGE_METRES,
   TABLES_KEEP_THEIR_CHAIRS,
   arrowFloorDirection,
+  copySelection,
   nudgeMetres,
   placingKeyBindings,
+  resetEditingMemoryForTesting,
   selectionKeyBindings,
   turnForKey,
   turnedAboutTheirTables,
   usePlannerToolKeys,
 } from "../planner-keymap.js";
 import { registerKeyBindings } from "../planner-keys.js";
+import { setPlannerFeaturesForTesting } from "../planner-features.js";
+import type { PlacedItem } from "../placement.js";
 import { ROTATION_SNAP_RAD } from "../selection.js";
 import { createTableGroup } from "../table-group.js";
 import { getCatalogueItemBySlug } from "../catalogue.js";
+import type { Space } from "../../api/spaces.js";
+import { useEditorStore } from "../../stores/editor-store.js";
 import { useToolStore } from "../../stores/tool-store.js";
 import { useCatalogueStore } from "../../stores/catalogue-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
@@ -23,7 +31,7 @@ import { useSelectionStore } from "../../stores/selection-store.js";
 import { useMeasurementStore } from "../../stores/measurement-store.js";
 import { useMarkupStore } from "../../stores/markup-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
-import { usePlacementNoticeStore } from "../../stores/placement-notice-store.js";
+import { postPlacementNotice, usePlacementNoticeStore } from "../../stores/placement-notice-store.js";
 
 // ---------------------------------------------------------------------------
 // The planner's keymap (T-671 slice 5; spec 11 and 4.5) over the real stores.
@@ -245,6 +253,154 @@ describe("seats", () => {
     const near = (x: number): number => after.filter((item) => item.catalogueItemId !== table.id && Math.abs(item.x - x) < 2).length;
     expect(near(0)).toBe(9);
     expect(near(4)).toBe(9);
+  });
+});
+
+/**
+ * A carry in the hand is closed before a key's edit: the edit is a new undo step, which would make the carry's gesture
+ * stale, and a stale carry is closed by the next move of the pointer without the set-back that a piece stored outside
+ * the room is owed. The planner's close is the `cancelGesture` the scene hands the keymap; here it notes the layout as it
+ * stood when it was called.
+ */
+describe("every key that edits closes a carry in the hand first", () => {
+  const rows: readonly { readonly name: string; readonly press: () => KeyboardEvent }[] = [
+    { name: "Q turns", press: () => press("KeyQ") },
+    { name: "an arrow nudges", press: () => press("ArrowLeft") },
+    { name: "Delete removes", press: () => press("Delete") },
+    { name: "plus adds a seat", press: () => press("Equal", { key: "+", shiftKey: true }) },
+    { name: "minus takes a seat away", press: () => press("Minus", { key: "-" }) },
+    { name: "C clothes or bares the table", press: () => press("KeyC") },
+    { name: "Ctrl G groups", press: () => press("KeyG", { ctrlKey: true }) },
+    { name: "Ctrl Shift G ungroups", press: () => press("KeyG", { ctrlKey: true, shiftKey: true }) },
+    { name: "Ctrl D duplicates", press: () => press("KeyD", { ctrlKey: true }) },
+    { name: "Ctrl V pastes", press: () => press("KeyV", { ctrlKey: true }) },
+  ];
+
+  beforeEach(() => {
+    resetEditingMemoryForTesting();
+    setPlannerFeaturesForTesting({ editingKeys: true });
+  });
+
+  afterEach(() => {
+    setPlannerFeaturesForTesting(null);
+    resetEditingMemoryForTesting();
+  });
+
+  for (const row of rows) {
+    it(`${row.name}: the carry is closed once, before anything is written`, () => {
+      const closedOver: (readonly PlacedItem[])[] = [];
+      cleanups.push(registerKeyBindings(selectionKeyBindings({
+        invalidate: () => undefined,
+        cancelGesture: () => { closedOver.push(usePlacementStore.getState().placedItems); },
+        screenUp: SCREEN_UP_NORTH,
+        pointerFloor: () => ({ x: 6, z: 3 }),
+      })));
+      useSelectionStore.getState().select(tableId);
+      // Something copied, so that Ctrl V has a piece to set down.
+      expect(copySelection()).toBe(true);
+      const before = usePlacementStore.getState().placedItems;
+      row.press();
+      expect(closedOver).toHaveLength(1);
+      expect(closedOver[0]).toBe(before);
+    });
+  }
+});
+
+/**
+ * The carry's own line stays with the key's. The planner says one line at a time: a key that closes a carry which stood
+ * outside the room sets it back and says so, and an edit's refusal posted a moment later would take that line's place,
+ * leaving the person a table that jumped back and no word of why.
+ */
+describe("a key's line beside the line a closed carry said", () => {
+  const SET_BACK = "Set back where it was. A piece cannot be set down outside the room's walls.";
+
+  function bindClosingWithSetBack(): void {
+    cleanups.push(registerKeyBindings(selectionKeyBindings({
+      invalidate: () => undefined,
+      cancelGesture: () => { postPlacementNotice(SET_BACK); },
+      screenUp: SCREEN_UP_NORTH,
+    })));
+  }
+
+  it("keeps the set-back line and says the key's own refusal after it, in the one line", () => {
+    bindClosingWithSetBack();
+    const table = getCatalogueItemBySlug("round-table-6ft");
+    if (table === undefined) throw new Error("Missing canonical table");
+    usePlacementStore.setState({ placedItems: [...usePlacementStore.getState().placedItems, ...createTableGroup(table.id, 4, 0, 0, 8)] });
+    const before = usePlacementStore.getState().placedItems;
+    useSelectionStore.getState().selectMultiple(before.map((item) => item.id));
+    usePlacementNoticeStore.getState().dismiss();
+    press("KeyG", { ctrlKey: true });
+    expect(usePlacementStore.getState().placedItems).toBe(before);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe(`${SET_BACK} ${TABLES_KEEP_THEIR_CHAIRS}`);
+  });
+
+  it("leaves the set-back line as it was when the key's edit says nothing", () => {
+    bindClosingWithSetBack();
+    useSelectionStore.getState().select(tableId);
+    usePlacementNoticeStore.getState().dismiss();
+    press("Equal", { key: "+", shiftKey: true });
+    expect(usePlacementStore.getState().placedItems).toHaveLength(10);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe(SET_BACK);
+  });
+});
+
+/**
+ * A key held down repeats, and the first press is the one that closed the carry. A repeat has no carry left to close,
+ * and what it says of its own must not take the place of the line that press left.
+ */
+describe("a key held down beside the line a closed carry said", () => {
+  const SET_BACK = "Set back where it was. A piece cannot be set down outside the room's walls.";
+  /** The Grand Hall as its row stores it: the outline a save is judged on. */
+  const GRAND_HALL: Space = {
+    id: "s-gh", venueId: "v-th", name: "Grand Hall", slug: "grand-hall",
+    widthM: "21.14", lengthM: "10.59", heightM: "6.70",
+    floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
+  };
+
+  afterEach(() => {
+    useEditorStore.setState({ space: null });
+  });
+
+  function notice(): string | null {
+    return usePlacementNoticeStore.getState().notice?.text ?? null;
+  }
+
+  it("an arrow: the first press says the set-back beside the key's refusal, and each repeat says the same", () => {
+    let carryOpen = true;
+    cleanups.push(registerKeyBindings(selectionKeyBindings({
+      invalidate: () => undefined,
+      // A carry is closed once: a repeat finds none to close.
+      cancelGesture: () => {
+        if (!carryOpen) return;
+        carryOpen = false;
+        postPlacementNotice(SET_BACK);
+      },
+      screenUp: SCREEN_UP_NORTH,
+    })));
+    // A table stored past the hall's west wall, where no nudge west brings it back.
+    useEditorStore.setState({ space: GRAND_HALL });
+    const catalogue = getCatalogueItemBySlug("round-table-6ft");
+    if (catalogue === undefined) throw new Error("Missing canonical table");
+    const group = createTableGroup(catalogue.id, -13, 0, 0, 8);
+    const table = group.find((item) => item.catalogueItemId === catalogue.id);
+    if (table === undefined) throw new Error("Missing the table");
+    usePlacementStore.setState({ placedItems: group, snapEnabled: false });
+    useSelectionStore.getState().select(table.id);
+    usePlacementNoticeStore.getState().dismiss();
+
+    press("ArrowLeft");
+    const line = `${SET_BACK} ${NOT_MOVED_OUTSIDE_ROOM}`;
+    expect(notice()).toBe(line);
+    press("ArrowLeft", { repeat: true });
+    expect(notice()).toBe(line);
+    press("ArrowLeft", { repeat: true });
+    expect(notice()).toBe(line);
+
+    // Another line has since taken the place: a repeat after that says its own line alone.
+    postPlacementNotice("Another line.");
+    press("ArrowLeft", { repeat: true });
+    expect(notice()).toBe(NOT_MOVED_OUTSIDE_ROOM);
   });
 });
 

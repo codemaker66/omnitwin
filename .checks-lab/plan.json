@@ -11,18 +11,6 @@
      "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-send.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
     }
    ]
-  },
-  "2": {
-   "steps": [
-    {
-     "name": "build-previous",
-     "run": "bash .checks-lab/build-frames.sh 078cdaf34503fe7137111480bc4f00b62ce77374 \"$RUNNER_TEMP/builds/previous\""
-    },
-    {
-     "name": "frames-previous",
-     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-send.mjs --build \"$RUNNER_TEMP/builds/previous\" --label previous --out \"$LAB_OUT/frames\""
-    }
-   ]
   }
  }
 }
