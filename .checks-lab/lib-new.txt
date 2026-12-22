@@ -1,0 +1,3 @@
+src/lib/__tests__/idb-cache.commit.test.ts
+src/lib/__tests__/progress-tick-identity.test.ts
+src/lib/__tests__/queues-keep-or-say-so.test.ts

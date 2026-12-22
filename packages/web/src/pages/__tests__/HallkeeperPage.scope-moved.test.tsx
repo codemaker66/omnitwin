@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { ackProgress, listPendingProgress } from "../../lib/progress-sync-queue.js";
+import { emptyDeviceStores } from "../../test/device-store.js";
 
 // ---------------------------------------------------------------------------
 // A setup sheet whose layout's events change while it is open.
@@ -24,10 +25,13 @@ import { ackProgress, listPendingProgress } from "../../lib/progress-sync-queue.
 // The "server" below keeps one set of ticked rows for each event and one for
 // none, and chooses between them as the API does (progressEventFor): from the
 // events going ahead, the event named if it is one of them, else the only
-// one, else none. The real page and the real offline queue run (in memory
-// under happy-dom, which has no IndexedDB).
+// one, else none. The real page and the real offline queue run, on a stand-in
+// device that keeps what it is given (test/device-store; happy-dom has no
+// IndexedDB, and the queue refuses a device that cannot keep a tick).
 // ---------------------------------------------------------------------------
 
+vi.mock("../../lib/idb-cache.js", async (importOriginal) =>
+  (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
 vi.mock("../../api/client.js", () => ({ getAuthToken: vi.fn().mockResolvedValue(null) }));
 vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({ HallkeeperStatusBanner: () => null }));
 vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
@@ -250,6 +254,7 @@ afterEach(async () => {
   cleanup();
   vi.unstubAllGlobals();
   for (const queued of await listPendingProgress()) await ackProgress(queued.configId, queued.rowKey, queued.eventId ?? null);
+  await emptyDeviceStores();
 });
 
 describe("a setup sheet whose layout's events change while it is open", () => {

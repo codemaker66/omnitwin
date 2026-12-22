@@ -1,4 +1,5 @@
 import { openCache, type CacheHandle } from "./idb-cache.js";
+import { newOperationId } from "./operation-id.js";
 
 // ---------------------------------------------------------------------------
 // progress-sync-queue — offline-resilient checkbox state syncer
@@ -51,6 +52,21 @@ export interface QueuedProgressOp {
    */
   readonly desiredChecked: boolean;
   readonly queuedAt: string;
+  /**
+   * The tap's own id, minted when it was made and never changed: what the
+   * tick is known by when it is cleared or compared. Two taps can share a
+   * millisecond and a desired state, and a clock can step back; no two taps
+   * share this. Absent on ticks queued before ticks carried one.
+   */
+  readonly opId?: string;
+  /**
+   * Who tapped it, when someone was signed in. A tick is sent under whoever
+   * is signed in when it replays; one the server refuses for good under
+   * someone else waits for its author, since the refusal may be about the
+   * person (a layout they may not see), and is named to them. Absent on
+   * ticks queued before ticks carried it.
+   */
+  readonly authorUserId?: string;
 }
 
 const DB_NAME = "omnitwin-hallkeeper";
@@ -90,20 +106,36 @@ function queueCache(): CacheHandle<QueuedProgressOp> {
   return cachedHandle;
 }
 
-/** Enqueue a failed progress toggle for later replay. */
+/** What a queue says when the device cannot keep work for later: the
+ *  browser has no IndexedDB, so the queue would live in the page's memory and
+ *  go with the page. The sheet then says the tick could not be saved; it
+ *  never says the tick waits. */
+export const DEVICE_KEEPS_NOTHING = "This device has no storage that outlasts the page, so nothing can wait here to be sent.";
+
+/** Keep a progress toggle on the device for sending, or sending again.
+ *  Settles with the tick as kept once the device has kept it (the store's
+ *  write has committed); rejects when it has not, or when the device cannot
+ *  keep work at all. The sheet writes a tap here BEFORE it sends it, so a
+ *  page closed while the tap is on its way leaves it for the next sync. */
 export async function enqueueProgress(
   configId: string,
   rowKey: string,
   desiredChecked: boolean,
   eventId: string | null = null,
-): Promise<void> {
-  await queueCache().put(keyFor(configId, rowKey, eventId), {
+  authorUserId: string | null = null,
+): Promise<QueuedProgressOp> {
+  if (!queueCache().durable) throw new Error(DEVICE_KEEPS_NOTHING);
+  const op: QueuedProgressOp = {
     configId,
     eventId,
     rowKey,
     desiredChecked,
     queuedAt: new Date().toISOString(),
-  });
+    opId: newOperationId(),
+    ...(authorUserId === null ? {} : { authorUserId }),
+  };
+  await queueCache().put(keyFor(configId, rowKey, eventId), op);
+  return op;
 }
 
 /** List everything currently queued. Primarily for the flush loop + debug UI. */
@@ -112,19 +144,40 @@ export async function listPendingProgress(): Promise<readonly QueuedProgressOp[]
   return rows.map((r) => r.stored.value);
 }
 
-/** Remove a queued entry after a successful replay. */
+/** Remove a row's queued entry, whatever tick it holds. */
 export async function ackProgress(configId: string, rowKey: string, eventId: string | null = null): Promise<void> {
   await queueCache().delete(keyFor(configId, rowKey, eventId));
+}
+
+/** Clear this very tick from the device: only while its row still holds it,
+ *  compared and deleted in one step of the store. A newer tick written over
+ *  it meanwhile (a later tap, another tab of the sheet) stays queued.
+ *  Resolves whether it was cleared; a row already gone is no error. */
+export function ackProgressIf(op: QueuedProgressOp): Promise<boolean> {
+  return queueCache().deleteIf(keyFor(op.configId, op.rowKey, op.eventId), (stored) => isSameQueuedTick(stored.value, op));
+}
+
+/** Puts back the tick a row held before `replaced` was written over it, only
+ *  while the row still holds `replaced`: compared and written in one step of
+ *  the store, so a newer tap (here or in another tab) written over it
+ *  meanwhile stays. For a tap the server refused: the person's word before
+ *  it is theirs again, on screen and on the device. Resolves whether it wrote. */
+export function restoreProgressIf(replaced: QueuedProgressOp, previous: QueuedProgressOp): Promise<boolean> {
+  const key = keyFor(replaced.configId, replaced.rowKey, replaced.eventId);
+  return queueCache().putUnless(key, previous, key, (guard) => guard === null || !isSameQueuedTick(guard.value, replaced));
 }
 
 /**
  * Is `now` the very tick `then` was when it was read from the queue? False
  * once a newer tap on the row has replaced it: the queue holds one tick per
  * row, so a replay asks this of a fresh listing before it sends or clears.
+ * A tick is known by its own id (opId); only two ticks from before ticks
+ * carried one are compared by their time and desired state.
  */
 export function isSameQueuedTick(now: QueuedProgressOp, then: QueuedProgressOp): boolean {
-  return keyFor(now.configId, now.rowKey, now.eventId) === keyFor(then.configId, then.rowKey, then.eventId)
-    && now.queuedAt === then.queuedAt && now.desiredChecked === then.desiredChecked;
+  if (keyFor(now.configId, now.rowKey, now.eventId) !== keyFor(then.configId, then.rowKey, then.eventId)) return false;
+  if (now.opId !== undefined || then.opId !== undefined) return now.opId === then.opId;
+  return now.queuedAt === then.queuedAt && now.desiredChecked === then.desiredChecked;
 }
 
 /** Each row's line of writes: the last turn asked for, settled or not. */
@@ -230,12 +283,14 @@ export function isReplayStatusTerminal(status: number): boolean {
 }
 
 /**
- * Decide whether a replayed op can be acknowledged (removed from the
- * queue) or must be kept for a later flush.
+ * Decide whether a replayed op leaves the queue or must be kept for a later
+ * flush.
  *
  *   - success               → ack
  *   - network error         → keep (we'll retry when back online)
- *   - terminal 4xx          → ack (drop the poison op; it can never land)
+ *   - terminal 4xx          → ack: it can never land, so it leaves the queue;
+ *     the sheet sets it aside on the device first and names it, with Copy
+ *     and Discard, to the person who made it (never dropped without a press)
  *   - 401 (session ended)   → keep (it lands under whoever signs in next)
  *   - 403 (not this person) → keep: a tablet goes round, and someone who may
  *     read the sheet but not tick it (who drew the layout, and is not of the

@@ -1,0 +1,4 @@
+src/pages/__tests__/HallkeeperPage.work-kept.test.tsx
+src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx
+src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx
+src/pages/__tests__/HallkeeperPage.test.tsx
