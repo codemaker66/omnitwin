@@ -1,0 +1,5 @@
+src/__tests__/client-file-links.test.ts
+src/__tests__/client-search.test.ts
+src/__tests__/people-routes.test.ts
+src/__tests__/auth.test.ts
+src/__tests__/required-postgres-suites-check.test.ts

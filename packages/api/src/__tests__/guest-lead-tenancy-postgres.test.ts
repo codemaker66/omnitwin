@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { LightMyRequestResponse } from "fastify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { clientRoutes } from "../routes/clients.js";
+import { peopleRoutes } from "../routes/people.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture, type PeopleFixtureUser } from "./support/people-platform-fixture.js";
 
@@ -85,6 +86,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a guest lead and the venue it wa
     f = await openPeopleFixture(async (server, db) => {
       await server.register(publicEnquiryRoutes, { db, prefix: "/public" });
       await server.register(clientRoutes, { db, prefix: "/clients" });
+      await server.register(peopleRoutes, { db, prefix: "/people" });
     });
     process.env["TWIN_PUBLIC_VENUE_SLUGS"] = `${f.venueId},${f.otherVenueId}`;
     await f.pool.query(
@@ -94,9 +96,17 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a guest lead and the venue it wa
     );
   }, 120_000);
 
+  // An erasure keeps the lead an enquiry elsewhere still uses, and records
+  // itself against its actor: neither goes with the fixture's own clean-up.
+  const erasedPeople: string[] = [];
+  const keptLeadEmails: string[] = [];
   afterAll(async () => {
     if (savedTwinSlugs === undefined) delete process.env["TWIN_PUBLIC_VENUE_SLUGS"];
     else process.env["TWIN_PUBLIC_VENUE_SLUGS"] = savedTwinSlugs;
+    if (f !== undefined) {
+      await f.pool.query("DELETE FROM general_audit_log WHERE target_id = ANY($1::text[])", [erasedPeople]);
+      await f.pool.query("DELETE FROM guest_leads WHERE email = ANY($1::text[])", [keptLeadEmails]);
+    }
     await f?.close();
   });
 
@@ -200,6 +210,89 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a guest lead and the venue it wa
       expect(seen.profile.statusCode, who).toBe(404);
     }
     expect((await get(`/clients/leads/${lead.id}/profile`, "platformAdmin")).statusCode).toBe(200);
+  });
+
+  /** The People Book person a public enquiry was linked to. */
+  async function personOf(enquiryId: string): Promise<string> {
+    const { rows } = await f.pool.query<{ contact_id: string | null }>("SELECT contact_id FROM enquiries WHERE id = $1", [enquiryId]);
+    const contactId = rows[0]?.contact_id;
+    if (contactId === null || contactId === undefined) throw new Error("The public enquiry made no person");
+    return contactId;
+  }
+
+  /** Venue A erases the person its enquiry made: the enquiry goes, and the
+   *  lead stays while venue B's enquiry still uses the address. */
+  async function eraseAtA(enquiryAtA: string, email: string, lead: Lead): Promise<void> {
+    const person = await personOf(enquiryAtA);
+    erasedPeople.push(person);
+    keptLeadEmails.push(email);
+    const erased = await f.server.inject({ method: "POST", url: `/people/${person}/erase`, headers: f.bearer("admin") });
+    expect(erased.statusCode, erased.body).toBe(200);
+    expect((await f.pool.query("SELECT 1 FROM enquiries WHERE id = $1", [enquiryAtA])).rowCount).toBe(0);
+    expect((await leadOf(email)).id).toBe(lead.id);
+  }
+
+  it("gives the venue that remains none of the words another venue's guest gave, once that guest is erased", async () => {
+    const ailsa: Guest = { email: `ailsa.ross-${run}@example.test`, name: "TEST ONLY Ailsa Ross", phone: "07700 900321" };
+    const atA = await enquire(f.venueId, ailsa);
+    const atB = await enquire(f.otherVenueId, { ...ailsa, name: "TEST ONLY A. Ross (Acme)", phone: "0141 496 0321" });
+    const lead = await leadOf(ailsa.email);
+    expect(lead.firstEnquiryId).toBe(atA);
+    const theirsAtB = await personOf(atB);
+
+    // Venue A erases the person its enquiry made. A's enquiry goes; the lead
+    // stays, because venue B's enquiry still uses the address.
+    await eraseAtA(atA, ailsa.email, lead);
+
+    // Venue B reads none of what A was given, through every read: the lists,
+    // the search by A's name, phone and the address, the lead's profile and
+    // file, and the file of B's own person under the same address.
+    const b = await seenBy("otherStaff", lead, atB, "Ailsa Ross");
+    expect(b.recent).toMatchObject({ guestName: "TEST ONLY A. Ross (Acme)", leadId: null });
+    expect(b.upcoming?.leadId).toBeNull();
+    expect(b.search).toEqual([]);
+    expect(b.profile.statusCode).toBe(404);
+    const bodies: string[] = [b.profile.body];
+    for (const query of ["Ailsa Ross", ailsa.phone, "+447700900321", ailsa.email]) {
+      const response = await get(`/clients/search?q=${encodeURIComponent(query)}`, "otherStaff");
+      expect(response.statusCode, query).toBe(200);
+      bodies.push(response.body);
+    }
+    const leadFile = await get(`/clients/file/lead/${lead.id}`, "otherStaff");
+    expect(leadFile.statusCode).toBe(404);
+    bodies.push(leadFile.body);
+    const ownFile = await get(`/clients/file/contact/${theirsAtB}`, "otherStaff");
+    expect(ownFile.statusCode, ownFile.body).toBe(200);
+    expect(ownFile.json<{ data: { entries: { id: string }[] } }>().data.entries.map((entry) => entry.id)).toEqual([atB]);
+    bodies.push(ownFile.body);
+    for (const body of bodies) {
+      expect(body).not.toContain(ailsa.name);
+      expect(body).not.toContain("900321");
+      expect(body).not.toContain(lead.id);
+    }
+  });
+
+  it("gives the venue that remains none of the words an erased guest wrote over its lead before leads were written once", async () => {
+    const una: Guest = { email: `una.reid-${run}@example.test`, name: "TEST ONLY Una Reid", phone: "07700 900654" };
+    const atB = await enquire(f.otherVenueId, { ...una, name: "TEST ONLY U. Reid (Acme)", phone: "0141 496 0654" });
+    const atA = await enquire(f.venueId, una);
+    // B's enquiry wrote the lead; A's later one wrote its own words over it.
+    await overwrittenByALaterEnquiry(una.email, { name: una.name, phone: una.phone });
+    const lead = await leadOf(una.email);
+    expect(lead.firstEnquiryId).toBe(atB);
+    await eraseAtA(atA, una.email, lead);
+
+    // Every enquiry under the address is B's now, but the words are A's guest's.
+    const b = await seenBy("otherStaff", lead, atB, "Una Reid");
+    expect(b.recent?.leadId).toBeNull();
+    expect(b.search).toEqual([]);
+    expect(b.profile.statusCode).toBe(404);
+    const byPhone = await get(`/clients/search?q=${encodeURIComponent(una.phone)}`, "otherStaff");
+    expect(byPhone.statusCode).toBe(200);
+    for (const body of [b.profile.body, byPhone.body, JSON.stringify(b.search)]) {
+      expect(body).not.toContain(una.name);
+      expect(body).not.toContain("900654");
+    }
   });
 
   it("still shows a venue a lead from before leads were written once when every enquiry under it was its own", async () => {

@@ -1,0 +1,242 @@
+{
+ "event-shown-to-sales": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  if (floor) {\n    for (const event of eventRows) {",
+  "to": "  if (floor || commercial) {\n    for (const event of eventRows) {"
+ },
+ "request-audience-not-asked": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    if (!canSeeRequest(actor, request)) continue;",
+  "to": "    if (false) continue;"
+ },
+ "conversation-audience-not-asked": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    if (!threadAudienceAdmits(actor, thread, { holdsEventLink: false })) continue;",
+  "to": "    if (false) continue;"
+ },
+ "people-book-rows-shown-to-everyone": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  const contactIds = commercial ? linkedContactIds : [];",
+  "to": "  const contactIds = linkedContactIds;"
+ },
+ "people-book-person-opened-by-the-floor": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  const commercial = canManageCommercial(actor, venueId);\n  if (seed.kind === \"contact\" && !commercial) return { outcome: \"forbidden\" };",
+  "to": "  const commercial = canManageCommercial(actor, venueId);"
+ },
+ "commercial-record-shown-to-the-floor": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  if (commercial) {\n    for (const deal of deals) {",
+  "to": "  if (commercial || floor) {\n    for (const deal of deals) {"
+ },
+ "lead-opened-from-any-venue": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      .where(and(eq(guestLeads.id, seed.id), leadGivenToVenue(OUTER_GUEST_LEAD, venueId))).limit(1);",
+  "to": "      .where(and(eq(guestLeads.id, seed.id))).limit(1);"
+ },
+ "account-opened-from-any-venue": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      .where(and(eq(users.id, seed.id), userAtVenue(outerColumn(users.id), venueId))).limit(1);",
+  "to": "      .where(and(eq(users.id, seed.id))).limit(1);"
+ },
+ "another-venues-account-brought-in": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      if (lead.convertedToUserId === null) continue;\n      if (!userIds.has(lead.convertedToUserId) && !admitted.has(lead.convertedToUserId)) continue;",
+  "to": "      if (lead.convertedToUserId === null) continue;"
+ },
+ "missing-person-read-on": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      if (profile === null) return { outcome: \"not-found\" };\n      if (profile.status === \"merged\") {",
+  "to": "      if (profile !== null && profile.status === \"merged\") {"
+ },
+ "broken-agreement-listed": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      const sound = agreements.filter((row) => storedDocument(row) !== null);",
+  "to": "      const sound = agreements;"
+ },
+ "payment-with-a-paid-time-reads-paid": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "paymentView(payment).state.replace(/_/gu, \" \")),",
+  "to": "(payment.paidAt === null ? paymentView(payment).state.replace(/_/gu, \" \") : \"paid\")),"
+ },
+ "deposit-amount-ten-times": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  const amount = (amountMinor / 100).toFixed(2);",
+  "to": "  const amount = (amountMinor / 10).toFixed(2);"
+ },
+ "file-kept-by-caches": {
+  "file": "packages/api/src/routes/clients.ts",
+  "from": "    reply.header(\"Cache-Control\", \"private, no-store\");\n    const params = PersonFileParams.safeParse(request.params);",
+  "to": "    const params = PersonFileParams.safeParse(request.params);"
+ },
+ "lead-names-its-account-at-any-venue": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "    convertedToUserId: venueId === null\n      ? guestLeads.convertedToUserId",
+  "to": "    convertedToUserId: true\n      ? guestLeads.convertedToUserId"
+ },
+ "every-link-taken": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    if (personA && personB) {",
+  "to": "    if (false) {"
+ },
+ "account-never-set-aside": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    if (accounts.length === 0) return made.groups;",
+  "to": "    if (accounts.length >= 0) return made.groups;"
+ },
+ "anything-at-a-link-not-taken-set-aside": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": ".filter((node) => node.startsWith(\"user:\") && !shared.has(node));",
+  "to": ".filter((node) => !shared.has(node));"
+ },
+ "every-account-read-as-shared": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  const shared = new Set<LinkNode>();\n  for (;;) {",
+  "to": "  const shared = new Set<LinkNode>(nodes.filter((node) => node.startsWith(\"user:\")));\n  for (;;) {"
+ },
+ "links-in-the-order-read": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    .sort((x, y) => LINK_PRECEDENCE.indexOf(x.edge[2]) - LINK_PRECEDENCE.indexOf(y.edge[2]) || x.index - y.index);",
+  "to": "    .sort((x, y) => x.index - y.index);"
+ },
+ "shared-address-joins-people": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    return new Set(asked.filter((email) => sharedAddress.get(email) === false));",
+  "to": "    return new Set(asked);"
+ },
+ "deal-taken-over-kept": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  const deals = dealsReached.filter((deal) => deal.lead === null || !liveOthers.has(deal.lead));",
+  "to": "  const deals = dealsReached;"
+ },
+ "proposal-of-another-persons-deal-kept": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "or(...proposalReach))))\n    .filter((row) => ownDeal(row.dealId));",
+  "to": "or(...proposalReach))))\n    .filter(() => true);"
+ },
+ "event-of-another-persons-deal-kept": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "or(...eventReach))))\n    .filter((row) => ownDeal(row.dealId));",
+  "to": "or(...eventReach))))\n    .filter(() => true);"
+ },
+ "booking-on-another-persons-event-kept": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    .filter((row) => row.eventId === null || eventIds.includes(row.eventId));",
+  "to": "    .filter(() => true);"
+ },
+ "source-enquiry-people-not-looked-up": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    if (found.length > 0) {\n      const sourced = await db.select({ id: contacts.id }).from(contacts)",
+  "to": "    if (false) {\n      const sourced = await db.select({ id: contacts.id }).from(contacts)"
+ },
+ "no-room-left-read-skipped": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    const found = reach.length === 0 ? [] : await db.select({",
+  "to": "    const found = reach.length === 0 || room <= 0 ? [] : await db.select({"
+ },
+ "lead-kept-after-its-writer-is-erased": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "      AND NOT EXISTS (SELECT 1 FROM enquiries theirs WHERE theirs.guest_email = ${lead.email} AND theirs.venue_id <> ${venueId})\n      AND (${lead.firstEnquiryId} IS NULL OR EXISTS (SELECT 1 FROM enquiries writer WHERE writer.id = ${lead.firstEnquiryId}))",
+  "to": "      AND NOT EXISTS (SELECT 1 FROM enquiries theirs WHERE theirs.guest_email = ${lead.email} AND theirs.venue_id <> ${venueId})"
+ },
+ "words-written-over-a-lead-not-checked": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "      AND (${lead.updatedAt} = ${lead.createdAt} OR (",
+  "to": "      AND (TRUE OR ("
+ },
+ "walk-takes-a-lead-not-given-to-the-venue": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      .where(and(or(...leadReach), leadGivenToVenue(OUTER_GUEST_LEAD, venueId)));",
+  "to": "      .where(and(or(...leadReach)));"
+ },
+ "lead-found-by-phone-at-any-venue": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "    .where(and(or(match.where(guestLeads.name, guestLeads.email), leadPhone), venueLeads))",
+  "to": "    .where(and(or(match.where(guestLeads.name, guestLeads.email), leadPhone), digits === null ? venueLeads : undefined))"
+ },
+ "account-found-by-phone-at-any-venue": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "    .where(and(or(match.where(userName, users.organizationName, users.email), userPhone), venueUsers))",
+  "to": "    .where(and(or(match.where(userName, users.organizationName, users.email), userPhone), digits === null ? venueUsers : undefined))"
+ },
+ "person-found-by-phone-at-any-venue": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "    .where(and(or(match.where(contacts.name, contacts.email), contactPhone), isNull(contacts.deletedAt), inVenue(contacts.venueId)))",
+  "to": "    .where(and(or(match.where(contacts.name, contacts.email), contactPhone), isNull(contacts.deletedAt), digits === null ? inVenue(contacts.venueId) : undefined))"
+ },
+ "organisation-read-at-any-venue": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "    // The organisation at the person's own venue: its key checks the id alone.\n    .leftJoin(clientAccounts, and(\n      eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),",
+  "to": "    // The organisation at the person's own venue: its key checks the id alone.\n    .leftJoin(clientAccounts, and(\n      eq(clientAccounts.id, contacts.clientAccountId), isNull(clientAccounts.deletedAt),"
+ },
+ "deals-client-read-at-any-venue": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "      eq(contacts.id, opportunities.primaryContactId), eq(contacts.venueId, opportunities.venueId), isNull(contacts.deletedAt),",
+  "to": "      eq(contacts.id, opportunities.primaryContactId), isNull(contacts.deletedAt),"
+ },
+ "profile-organisation-read-at-any-venue": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "    .from(contacts)\n    .leftJoin(clientAccounts, and(\n      eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),",
+  "to": "    .from(contacts)\n    .leftJoin(clientAccounts, and(\n      eq(clientAccounts.id, contacts.clientAccountId), isNull(clientAccounts.deletedAt),"
+ },
+ "search-row-names-the-person-to-everyone": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      if (kind === \"contact\" && commercial) return [{ kind: \"contact\", id }];",
+  "to": "      if (kind === \"contact\") return [{ kind: \"contact\", id }];"
+ },
+ "uk-prefix-not-read": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "    WHEN btrim(COALESCE(${column}, '')) LIKE '+%' AND ${digits} LIKE '44%' THEN ${national(3)}\n    WHEN btrim(COALESCE(${column}, '')) LIKE '+%' THEN ${digits}",
+  "to": "    WHEN btrim(COALESCE(${column}, '')) LIKE '+%' THEN ${digits}"
+ },
+ "every-record-its-own-row": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  if (venueId === null || candidates.length === 0) {",
+  "to": "  if (true) {"
+ },
+ "row-opens-on-the-record-matched": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      ref: records[0] ?? lead.ref,",
+  "to": "      ref: lead.ref,"
+ },
+ "file-holds-everyone-the-walk-reached": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "    new Set([...ids].filter((id) => group.has(nodeOf(kind, id))));",
+  "to": "    new Set([...ids]);"
+ },
+ "walk-follows-enquiries-at-any-venue": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "      .where(and(\n        eq(enquiries.venueId, venueId),\n        or(...reach),",
+  "to": "      .where(and(\n        or(...reach),"
+ },
+ "deal-read-at-any-venue": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": ".from(opportunities).where(and(eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), or(...dealReach)));",
+  "to": ".from(opportunities).where(and(isNull(opportunities.deletedAt), or(...dealReach)));"
+ },
+ "proposal-read-at-any-venue": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": ".from(proposals).where(and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt), or(...proposalReach))))",
+  "to": ".from(proposals).where(and(isNull(proposals.deletedAt), or(...proposalReach))))"
+ },
+ "event-read-at-any-venue": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": ".from(events).where(and(eq(events.venueId, venueId), isNull(events.deletedAt), or(...eventReach))))",
+  "to": ".from(events).where(and(isNull(events.deletedAt), or(...eventReach))))"
+ },
+ "booking-read-at-any-venue": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": ".from(bookings).where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), or(...bookingReach))))",
+  "to": ".from(bookings).where(and(isNull(bookings.deletedAt), or(...bookingReach))))"
+ },
+ "lead-name-written-over-not-checked": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "          AND said.venue_id = ${venueId} AND said.guest_name = ${lead.name}))",
+  "to": "          AND said.venue_id = ${venueId}))"
+ },
+ "lead-phone-written-over-not-checked": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "          AND said.venue_id = ${venueId} AND said.guest_phone = ${lead.phone})))))",
+  "to": "          AND said.venue_id = ${venueId})))))"
+ }
+}

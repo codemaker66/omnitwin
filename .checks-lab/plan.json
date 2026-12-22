@@ -1,0 +1,216 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "platform-database-ready",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "parent-code-access-and-money-part-a",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs a"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "platform-database-ready-2",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "load-importers-and-people-part-b",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "importers-api",
+     "tests": "importers.txt",
+     "pkg": "api"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-on-an-empty-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api test:platform-db"
+    },
+    {
+     "name": "platform-gate-held-this-branch-suites",
+     "dir": ".",
+     "run": "node .checks-lab/gate-receipt.mjs"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/client-file-links.test.ts src/__tests__/client-file-postgres.test.ts src/__tests__/client-search-postgres.test.ts src/__tests__/guest-lead-tenancy-postgres.test.ts src/routes/clients.ts src/scripts/run-platform-postgres-tests.ts src/services/client-file.ts src/services/client-search.ts src/services/people-search.ts"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "platform-database-ready-4",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "search-part-c",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "leads-part-d",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "new-cases-on-parent-code",
+     "tests": "new-db.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
+      "paths": [
+       "packages/api/src/routes/clients.ts",
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/client-search.ts",
+       "packages/api/src/services/people-search.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-case-failed-on-parent-code",
+     "dir": ".",
+     "run": "node .checks-lab/parent-code-cases.mjs \"$LAB_OUT/new-cases-on-parent-code.json\" \"$LAB_OUT/results-a.txt\""
+    },
+    {
+     "name": "link-cases-without-the-new-module",
+     "dir": "packages/api",
+     "run": "rm src/services/client-file.ts && node node_modules/vitest/vitest.mjs run src/__tests__/client-file-links.test.ts",
+     "old": {
+      "commit": "053862cb8b1a575585dc659c3665086dba25b893",
+      "paths": [
+       "packages/api/src/routes/clients.ts",
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/client-search.ts",
+       "packages/api/src/services/people-search.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "api"
+    }
+   ],
+   "faults": {
+    "against": "file.txt",
+    "pkg": "api",
+    "names": [
+     "event-shown-to-sales",
+     "request-audience-not-asked",
+     "conversation-audience-not-asked",
+     "people-book-rows-shown-to-everyone",
+     "people-book-person-opened-by-the-floor",
+     "commercial-record-shown-to-the-floor",
+     "lead-opened-from-any-venue",
+     "account-opened-from-any-venue",
+     "another-venues-account-brought-in",
+     "missing-person-read-on",
+     "broken-agreement-listed",
+     "payment-with-a-paid-time-reads-paid",
+     "deposit-amount-ten-times",
+     "file-kept-by-caches",
+     "lead-names-its-account-at-any-venue",
+     "walk-follows-enquiries-at-any-venue",
+     "deal-read-at-any-venue",
+     "proposal-read-at-any-venue",
+     "event-read-at-any-venue",
+     "booking-read-at-any-venue"
+    ]
+   }
+  },
+  "b": {
+   "steps": [
+    {
+     "name": "new-cases-under-load",
+     "tests": "new.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "importers-on-the-platform-database",
+     "tests": "importers-db.txt",
+     "pkg": "api"
+    }
+   ],
+   "faults": {
+    "against": "file.txt",
+    "pkg": "api",
+    "names": [
+     "file-holds-everyone-the-walk-reached",
+     "every-link-taken",
+     "account-never-set-aside",
+     "anything-at-a-link-not-taken-set-aside",
+     "every-account-read-as-shared",
+     "links-in-the-order-read",
+     "shared-address-joins-people",
+     "deal-taken-over-kept",
+     "proposal-of-another-persons-deal-kept",
+     "event-of-another-persons-deal-kept",
+     "booking-on-another-persons-event-kept",
+     "source-enquiry-people-not-looked-up",
+     "no-room-left-read-skipped"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "search.txt",
+    "pkg": "api",
+    "names": [
+     "organisation-read-at-any-venue",
+     "deals-client-read-at-any-venue",
+     "profile-organisation-read-at-any-venue",
+     "search-row-names-the-person-to-everyone",
+     "account-found-by-phone-at-any-venue",
+     "person-found-by-phone-at-any-venue",
+     "uk-prefix-not-read",
+     "every-record-its-own-row",
+     "row-opens-on-the-record-matched"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "lead.txt",
+    "pkg": "api",
+    "names": [
+     "lead-kept-after-its-writer-is-erased",
+     "words-written-over-a-lead-not-checked",
+     "lead-name-written-over-not-checked",
+     "lead-phone-written-over-not-checked",
+     "walk-takes-a-lead-not-given-to-the-venue",
+     "lead-found-by-phone-at-any-venue"
+    ]
+   }
+  }
+ }
+}
