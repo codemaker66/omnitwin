@@ -18,7 +18,6 @@ import type {
   Zone,
 } from "@omnitwin/types";
 import {
-  DIETARY_NOTE_RETENTION,
   DOOR_EVENT_TYPES,
   PHASE_METADATA,
   PROCEDURE_NOTE_MAX,
@@ -82,6 +81,7 @@ import {
   type SectionKey,
 } from "../../lib/event-details-saved-values.js";
 import { layoutReading, putBackSince, type LayoutReading } from "../../lib/event-details-put-back.js";
+import { KEPT_AFTER_THE_EVENT, KEPT_FOR_A_LATER_DATE, KEPT_WITHOUT_AN_EVENT } from "../../lib/allergy-note-kept.js";
 import { NEW_DEADLINE, NEW_DOOR, NEW_DOOR_EVENT, draftNotes, whySaveWaits, withoutWhatIsBlank } from "../../lib/event-details-draft.js";
 import { NO_WHOLE_TIME, isWholeTime, venueClockOf } from "../../lib/event-details-times.js";
 import { hidesWhatWasSent, unreadOutcome, unreadToReplace, unreadWords } from "../../lib/event-details-unread.js";
@@ -1783,7 +1783,7 @@ interface DietaryEditorProps {
   readonly onChange: (patch: Partial<DietarySummary>) => void;
   readonly onClear: () => void;
   /** The "remember these" opt-in, offered on a client's own layout. Its
-   *  words say how long the note is kept either way. */
+   *  words say how long the note is kept after an event either way. */
   readonly memoryControl?: React.ReactNode;
 }
 
@@ -1832,16 +1832,20 @@ function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: Dieta
       </Field>
       {notes.under("dietary.otherAllergies")}
       {/* What happens to the note, said where it is written (fix-first 18).
-          On a client's own layout the opt-in beneath says how long it is
-          kept, ticked or not, so the line stops before the period. */}
+          On a client's own layout the opt-in beneath, whose words are the
+          consent that is recorded, says how long it is kept after an event,
+          so the line gives only what that leaves out. */}
       <p id={allergyHintId} style={{ margin: 0, fontSize: 12, lineHeight: 1.45, color: TEXT_SEC }}>
         {memoryControl === undefined ? (
           <>
             Allergens and numbers, not guests&apos; names. The note is printed on the event sheet and removed{" "}
-            {DIETARY_NOTE_RETENTION.daysAfterEvent} days after the event.
+            {KEPT_AFTER_THE_EVENT}. With no dated event, it is removed {KEPT_WITHOUT_AN_EVENT}. {KEPT_FOR_A_LATER_DATE}
           </>
         ) : (
-          <>Allergens and numbers, not guests&apos; names. The note is printed on the event sheet.</>
+          <>
+            Allergens and numbers, not guests&apos; names. The note is printed on the event sheet. With no dated event, this
+            layout&apos;s note is removed {KEPT_WITHOUT_AN_EVENT}. {KEPT_FOR_A_LATER_DATE}
+          </>
         )}
       </p>
       {memoryControl}

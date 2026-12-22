@@ -115,7 +115,7 @@ describe("a saved value in the sheet's words (T-935)", () => {
     const fields = savedFields([
       { at: "menuNotes", stored: 1 }, { at: "protectedPremises.notes", stored: "x" }, { at: "dietary.otherAllergies", stored: "x" },
       { at: "dietary.vegan", stored: 1 }, { at: "specialInstructions", stored: "x" },
-    ], OPENED, OPENED, OPENED);
+    ], OPENED, OPENED, OPENED, "UTC");
     expect(fields.map((field) => field.at)).toEqual(["specialInstructions", "dietary.vegan", "dietary.otherAllergies", "protectedPremises.notes", "menuNotes"]);
     expect(sectionTitlesOf(fields)).toEqual(["Special instructions", "Dietary", "Martyn's Law readiness", "Another part of this sheet"]);
   });

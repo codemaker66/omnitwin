@@ -533,7 +533,11 @@ describe("taking it back", () => {
     expect(box().checked).toBe(true);
 
     fireEvent.click(box());
-    expect(screen.getByText(/Saving removes the remembered note from your account\./u)).toBeTruthy();
+    expect(screen.getByText("Saving removes the remembered note from your account. This layout keeps its note until 30 days after the event or, "
+      + "with no dated event, until 24 months after the layout last changed.")).toBeTruthy();
+    // The box's own words, recorded as what the client agreed to, give the period after an event alone (T-1016).
+    expect(document.getElementById(screen.getByDisplayValue(NOTE).getAttribute("aria-describedby") ?? "")?.textContent)
+      .toContain("With no dated event, this layout's note is removed 24 months after the layout last changed.");
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(removeMock).toHaveBeenCalledWith(remembered().id); });
