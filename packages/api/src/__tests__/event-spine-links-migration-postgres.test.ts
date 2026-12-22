@@ -1829,12 +1829,22 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     `count ${Object.entries(s.count).map(([name, value]) => `${name} ${String(value)}`).join(", ") || "zero"}`,
   ].join(" | ");
 
-  /** Runs of the join, as the nightly makes them, until one changes nothing; how many it took, that one included. */
+  /** Runs of the join, as the nightly makes them, until one changes nothing; how many it took, that one included.
+   *  A run over every row a case wrote is one statement, so each is given two minutes in place of the pool's thirty
+   *  seconds: on a busy machine one run over every ring row has passed thirty. */
   async function settleRings(when: string): Promise<number> {
-    for (let runs = 1; ; runs += 1) {
-      const ran = await runJoin();
-      if (ran?.["joined"] === 0 && ran["events_made"] === 0 && ran["listed"] === 0 && ran["deals_skipped"] === 0) return runs;
-      if (runs === 14) throw new Error(`Fourteen runs ${when} still changed something`);
+    const client = await legacy.connect();
+    try {
+      await client.query("SET statement_timeout = '120s'");
+      for (let runs = 1; ; runs += 1) {
+        const ran = (await client.query<Row>("SELECT * FROM spine_join_old_records()")).rows[0];
+        if (ran?.["joined"] === 0 && ran["events_made"] === 0 && ran["listed"] === 0 && ran["deals_skipped"] === 0) return runs;
+        if (runs === 14) throw new Error(`Fourteen runs ${when} still changed something`);
+      }
+    } finally {
+      // The pool's own limit again before the connection goes back to it; one that cannot be reset is closed.
+      const reset = await client.query("RESET statement_timeout").then(() => true, () => false);
+      client.release(!reset);
     }
   }
 
