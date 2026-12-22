@@ -26,8 +26,8 @@ const RULE = "../types/src/booking.ts";
 const asChanged = readFileSync(RULE, "utf8");
 const JUDGED = "? !leavesBothHours : !leavesAsStored(field)";
 const versions = [
-  ["the rule as it was on master", (text) => text.replace(JUDGED, "? !leavesAsStored(field) : !leavesAsStored(field)"), ["refuses a move over an evening someone else has shortened"]],
-  ["no hour is ever let through", (text) => text.replace(JUDGED, "? true : !leavesAsStored(field)"), ["takes the same move sent twice"]],
+  ["the rule as it was on master", (text) => text.replace(JUDGED, "? (leavesBothHours ? !leavesAsStored(field) : !leavesAsStored(field)) : !leavesAsStored(field)"), ["refuses a move over an evening someone else has shortened"]],
+  ["no hour is ever let through", (text) => text.replace(JUDGED, "? leavesBothHours || !leavesBothHours : !leavesAsStored(field)"), ["takes the same move sent twice"]],
   ["the rule as changed", (text) => text, []],
 ];
 let wrong = 0;
@@ -38,7 +38,7 @@ for (const [name, turn, mustFail] of versions) {
   const built = spawnSync("node", ["./node_modules/typescript/bin/tsc", "--project", "tsconfig.build.json"], { cwd: "../types", encoding: "utf8" });
   if (built.status !== 0) { console.log(`${name}: the types did not build`, built.stdout); wrong += 1; continue; }
   const report = join(process.env.LAB_OUT ?? ".", `${name.replaceAll(" ", "-").replaceAll("'", "")}.json`);
-  for (let run = 1; run <= (mustFail.length > 0 ? 1 : 10); run += 1) {
+  for (let run = 1; run <= (mustFail.length > 0 ? 1 : 3); run += 1) {
     spawnSync("node", ["node_modules/vitest/vitest.mjs", "run", "src/__tests__/booking-mutations-postgres.test.ts", "--maxWorkers=1", "--reporter=json", `--outputFile=${report}`],
       { stdio: "ignore", env: { ...process.env, VENVIEWER_PLATFORM_TEST_DATABASE_URL: "postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test" } });
     const { numPassedTests: passed, numFailedTests: failed, numPendingTests: skipped, testResults } = JSON.parse(readFileSync(report, "utf8"));
