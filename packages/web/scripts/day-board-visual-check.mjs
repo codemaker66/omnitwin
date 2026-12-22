@@ -40,7 +40,7 @@ const ROOMS = [
   { id: "00000000-0000-4000-8000-0000000000a1", name: "Grand Hall", slug: "grand-hall", sortOrder: 0 },
   { id: "00000000-0000-4000-8000-0000000000a2", name: "Saloon", slug: "saloon", sortOrder: 1 },
   { id: "00000000-0000-4000-8000-0000000000a3", name: "Reception Room", slug: "reception-room", sortOrder: 2 },
-  { id: "00000000-0000-4000-8000-0000000000a4", name: "Robert Adam Room", slug: "robert-adam", sortOrder: 3 },
+  { id: "00000000-0000-4000-8000-0000000000a4", name: "Robert Adam Room", slug: "robert-adam-room", sortOrder: 3 },
 ];
 const MIN = 60_000;
 const B = (n) => `00000000-0000-4000-8000-0000000000b${String(n)}`;
@@ -340,7 +340,7 @@ try {
   check(`one quiet line of counts (${counts})`, counts === "2 at risk·1 live·3 setting up·2 still to come");
   check("a card for every room in use", (await page.locator(".dayboard-room").count()) === ROOMS.length);
   const photos = await page.locator(".dayboard-room img").evaluateAll((images) => images.map((image) => image.getAttribute("src") ?? ""));
-  check(`each room pictured empty, from the venue's own views (${photos.join(", ")})`, photos.length === 3 && photos.every((src) => src.startsWith("/images/rooms/day-board/")));
+  check(`each room pictured empty, from the venue's own views (${photos.join(", ")})`, photos.length === ROOMS.length && photos.every((src) => src.startsWith("/images/rooms/day-board/")));
   check("no bar, no ring and no booking count on a card", (await page.locator(".dayboard-bar, .dayboard-ring, .dayboard-room-count").count()) === 0);
   const saloon = page.getByRole("region", { name: "Saloon" });
   check("a card says what comes then", /^then \d{2}:\d{2} · Turnover pair A$/u.test((await saloon.locator(".dayboard-then").innerText()).trim()));
