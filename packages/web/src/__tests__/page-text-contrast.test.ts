@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { SEVERITY_PALETTE } from "@omnitwin/types";
 import { describe, expect, it } from "vitest";
 
 // ---------------------------------------------------------------------------
@@ -15,6 +16,13 @@ const PLANS = css("src/pages/hallkeeper/hallkeeper-room-plans.css");
 const SHEET = css("src/pages/hallkeeper-sheet.css");
 const EVENT = css("src/components/events/client-event-schedule.css");
 const FRESH = css("src/pages/fresh/fresh.css");
+const BOARD = css("src/pages/EventDayOpsPage.css");
+const CAPTURE = css("src/pages/CaptureIntakePage.css");
+const ARCHITECT = css("src/pages/EventArchitectPage.css");
+const LAB = css("src/pages/TradesHallVisualPage.css");
+const PRICING = css("src/components/dashboard/pricing/PricingDesk.css");
+const TOKENS = css("src/styles/house-tokens.css");
+const DECK = css("src/pages/demo/demo-showcase.css");
 
 /** The value a rule gives a property: the rule whose selector is exactly this one. */
 function declared(sheet: string, selector: string, property: string): string {
@@ -46,11 +54,37 @@ function ratio(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
+/** What an eye meets where a see-through colour, "rgba(238, 235, 225, .97)", lies over a plain one. */
+function over(value: string, ground: string): string {
+  const [red = 0, green = 0, blue = 0, alpha = 0] = (/^rgba\(([^)]+)\)$/u.exec(value)?.[1] ?? "").split(",").map(Number);
+  if (alpha === 0) throw new Error(`${value} is no see-through colour`);
+  return `#${[red, green, blue].map((channel, at) => Math.round(alpha * channel + (1 - alpha) * Number.parseInt(ground.slice(1 + at * 2, 3 + at * 2), 16))
+    .toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** A colour inside a rule written on one line with others, as the showcase deck's are. */
+function packed(sheet: string, selector: string): string {
+  const found = sheet.slice(sheet.indexOf(`${selector}{`)).match(/(?<![\w-])color:(#[0-9a-f]{6})/u)?.[1];
+  if (found === undefined) throw new Error(`No colour for ${selector}`);
+  return found;
+}
+
 const IVORY = colour("var(--hk-ivory)", REGISTER);
 const RAISED = colour("var(--hk-ivory-raised)", REGISTER);
 const tone = (name: string): string => declared(SHEET, `.hk-tone-${name}`, "--hk-phase");
 const TONES = ["structure", "furniture", "dress", "technical", "final"].map(tone);
+/** The Capture Factory's panel over the darkest of its page, and one of its figures' cards on it. */
+const PANEL = over(declared(CAPTURE, ".capture-intake-command", "background"), "#132526");
+const CARD = over(declared(CAPTURE, ".capture-intake-metrics article", "background"), PANEL);
 const ROWS: readonly (readonly [string, string, readonly string[], number])[] = [
+  ["an issue's urgency and state, resolved or open", colour(declared(BOARD, ".event-day-issue-list span", "color"), REGISTER), [IVORY, RAISED], 4.5],
+  ["the Capture Factory's figure labels", declared(CAPTURE, ".capture-intake-metrics span", "color"), [CARD], 4.5],
+  ["the Capture Factory's list labels", declared(CAPTURE, ".capture-intake-ledger dt", "color"), [PANEL], 4.5],
+  ["the Capture Factory's small headings", declared(CAPTURE, ".capture-intake-section-head p", "color"), [PANEL], 4.5],
+  ["the showcase deck's two captions", packed(DECK, ".demo-assistant-heading span:not(.demo-assistant-symbol)"), ["#fffdf7"], 4.5],
+  ["the showcase deck's foot", packed(DECK, ".demo-opportunity-foot"), ["#f5f2e9", "#e4e8dc"], 4.5],
+  // Not words: the edge an empty field is known by, 3:1 against the panel around it and the well inside.
+  ["the edge of a pricing field", colour("var(--house-forest-edge)", TOKENS), [colour("var(--house-forest)", TOKENS), colour("var(--house-forest-deep)", TOKENS)], 3],
   ["the room plans' eyebrow", colour(declared(PLANS, ".hk-room-plans-eyebrow", "color"), REGISTER), [IVORY], 4.5],
   ["the room plans' introduction", colour(declared(PLANS, ".hk-room-plans-intro", "color"), REGISTER), [IVORY], 4.5],
   ["the room plans' list note", colour(declared(PLANS, ".hk-room-plans-rail-heading span", "color"), REGISTER), [declared(PLANS, ".hk-room-plans-rail", "background")], 4.5],
@@ -69,6 +103,35 @@ const ROWS: readonly (readonly [string, string, readonly string[], number])[] = 
 describe("words on pages stand out from what is behind them", () => {
   it.each(ROWS)("%s", (_, ink, grounds, least) => {
     for (const ground of grounds) expect({ ground, enough: ratio(ink, ground) >= least, ratio: ratio(ink, ground).toFixed(2) }).toMatchObject({ enough: true });
+  });
+
+  it("a layout's button under the pointer, whose ground turns light", () => {
+    expect(ratio(declared(ARCHITECT, ".event-architect-select:hover:not(:disabled)", "color"), colour("var(--ea-mint-bright)", ARCHITECT))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("gives a pricing field that edge", () => {
+    const rule = PRICING.slice(PRICING.indexOf(".pdk-field input, .pdk-field select {"));
+    expect(rule.slice(0, rule.indexOf("}"))).toContain("border: 1px solid var(--house-forest-edge);");
+  });
+
+  it("the setup sheet's critical lines: what a guest needs before arriving, and allergies", () => {
+    const page = readFileSync("src/pages/HallkeeperPage.tsx", "utf8");
+    // Words take the palette's red for words; the brighter one is for the bar beside them.
+    expect(page.match(/(?<![\w-])color: SEVERITY_PALETTE\.critical\.\w+/gu)).toEqual(Array.from({ length: 3 }, () => "color: SEVERITY_PALETTE.critical.foreground"));
+    for (const ground of [IVORY, RAISED]) expect(ratio(SEVERITY_PALETTE.critical.foreground, over("rgba(239, 68, 68, 0.12)", ground))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("the words shown while a workspace opens", () => {
+    const [, ink = "", ground = ""] = /color: "(#[0-9a-f]{6})", background: "(#[0-9a-f]{6})"/u.exec(readFileSync("src/components/auth/RoleAwareRedirect.tsx", "utf8")) ?? [];
+    expect(ratio(ink, ground)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("the visual lab's buttons and phase cards keep the app's one focus ring", () => {
+    for (const selector of [".visual-rail-button:focus-visible", ".visual-phase-card:focus-visible"]) {
+      const at = LAB.indexOf(`${selector} {`);
+      expect(at, selector).toBeGreaterThan(-1);
+      expect(LAB.slice(at, LAB.indexOf("}", at)), selector).not.toMatch(/outline/u);
+    }
   });
 
   it("takes the plain ochre for words on dark paper, where it reads", () => {
