@@ -39,8 +39,8 @@ Each item below is one commit holding its test and its fix.
   failure it may recover from. `services/hold-reminders.ts`, `services/email.ts` (an optional check before a retry).
 - A read of the venue's diary that the server refuses (the range on screen, or one read ahead, also one landing just
   after the refusal) drops everything read for the venue: the board, the ranges kept for a quick return and the rooms.
-  The board says why. A refusal is a 403 (the account may no longer read the venue's diary), or a 401 once nobody is
-  signed in any more. A read that fails on its way still keeps the board. `hooks/useCalendar.ts`,
+  A refusal is a 403 (the account may no longer read the venue's diary), and the board says why; or a 401 once nobody
+  is signed in any more, and the person is then at the sign-in page. A read that fails on its way still keeps the board. `hooks/useCalendar.ts`,
   `DiaryBoardPage.tsx`, `board-copy.ts`.
 - A read answered 401 while the person is still signed in is not a refusal. It is a passing one: the request went
   without a token because the sign-in provider could not be reached for a moment, or with one that expired on a slow
