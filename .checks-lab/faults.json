@@ -1,0 +1,672 @@
+{
+ "tw-anyones-words": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "return `${person}\\u0000${record}`;",
+  "to": "return record;"
+ },
+ "tw-sent-email-still-guarded": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "kept((email) => !email.taken,",
+  "to": "kept(() => true,"
+ },
+ "tw-put-aside-note-guarded": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "kept((note) => !note.setAside,",
+  "to": "kept(() => true,"
+ },
+ "tw-never-guarded": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "if (unsaved) window.addEventListener(\"beforeunload\", protect);",
+  "to": "if (unsaved) window.removeEventListener(\"beforeunload\", protect);"
+ },
+ "tw-guarded-for-ever": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "else window.removeEventListener(\"beforeunload\", protect);",
+  "to": ""
+ },
+ "tw-let-go-comes-back": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "if (words !== null) keepWords(person, form, record, amend(words));",
+  "to": "keepWords(person, form, record, amend(words ?? {} as DeskWords[Form]));"
+ },
+ "tw-sign-out-forgets-everyones": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "if (at.startsWith(prefix)) words.delete(at);",
+  "to": "words.delete(at);"
+ },
+ "tw-sign-out-forgets-nothing": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "if (at.startsWith(prefix)) words.delete(at);",
+  "to": ""
+ },
+ "tw-lists-everyones": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": "return [...FORMS[form].words].filter(([at]) => at.startsWith(prefix) && FORMS[form].isUnsaved(at))",
+  "to": "return [...FORMS[form].words].filter(([at]) => FORMS[form].isUnsaved(at))"
+ },
+ "tw-setup-not-named-at-sign-out": {
+  "file": "packages/web/src/components/dashboard/desk-words.ts",
+  "from": ", \"review\", \"billing\"];",
+  "to": "];"
+ },
+ "tw-put-back-is-still-a-change": {
+  "file": "packages/web/src/components/dashboard/record-changes.ts",
+  "from": "return unsavedChanges(record, made);",
+  "to": "return made;"
+ },
+ "tw-first-seen-forgotten": {
+  "file": "packages/web/src/components/dashboard/record-changes.ts",
+  "from": "...changes.map(({ field, was }) => ({ field, was, now: next[field] })),",
+  "to": "...changes.map(({ field }) => ({ field, was: record[field], now: next[field] })),"
+ },
+ "tw-both-changed-not-told": {
+  "file": "packages/web/src/components/dashboard/record-changes.ts",
+  "from": "return unsavedChanges(record, changes).filter(({ field, was }) => !same(was, record[field]));",
+  "to": "return unsavedChanges(record, changes).filter(() => false);"
+ },
+ "tw-every-change-called-both": {
+  "file": "packages/web/src/components/dashboard/record-changes.ts",
+  "from": "return unsavedChanges(record, changes).filter(({ field, was }) => !same(was, record[field]));",
+  "to": "return unsavedChanges(record, changes);"
+ },
+ "tw-asks-after-sign-out": {
+  "file": "packages/web/src/lib/page-leave.ts",
+  "from": "if (user !== null || accessStatus === \"checking\" || accessStatus === \"error\") event.preventDefault();",
+  "to": "event.preventDefault();"
+ },
+ "tw-asks-on-the-way-out": {
+  "file": "packages/web/src/lib/page-leave.ts",
+  "from": "  if (leaving) return;\n",
+  "to": ""
+ },
+ "tw-sign-out-does-not-ask": {
+  "file": "packages/web/src/components/dashboard/proposals/sign-out-words.tsx",
+  "from": "(proposals === 0 && named.length === 0)",
+  "to": "proposals === 0"
+ },
+ "tw-sign-out-keeps-the-words": {
+  "file": "packages/web/src/components/dashboard/proposals/sign-out-words.tsx",
+  "from": " forgetDeskWords(asking.person);",
+  "to": ""
+ },
+ "tw-email-back-to-the-draft": {
+  "file": "packages/web/src/components/dashboard/PromotionDraft.tsx",
+  "from": "const body = words?.body ?? draft.body;",
+  "to": "const body = draft.body;"
+ },
+ "tw-email-lost-without-a-draft": {
+  "file": "packages/web/src/components/dashboard/PromotionDraft.tsx",
+  "from": "const draft = state.kind === \"ready\" ? state.draft : words?.from ?? null;",
+  "to": "const draft = state.kind === \"ready\" ? state.draft : null;"
+ },
+ "tw-email-new-draft-not-said": {
+  "file": "packages/web/src/components/dashboard/PromotionDraft.tsx",
+  "from": "const draftChanged = words !== null && words.from.body !== draft.body && words.body !== draft.body;",
+  "to": "const draftChanged = false;"
+ },
+ "tw-email-copied-is-not-taken": {
+  "file": "packages/web/src/components/dashboard/PromotionDraft.tsx",
+  "from": ".then(() => { setCopied(\"copied\"); taken(); })",
+  "to": ".then(() => { setCopied(\"copied\"); })"
+ },
+ "tw-email-put-away-for-good": {
+  "file": "packages/web/src/components/dashboard/PromotionDraft.tsx",
+  "from": "setPutAway(words); keepWords(words === null ? putAway : null);",
+  "to": "keepWords(words === null ? putAway : null);"
+ },
+ "tw-view-marks-it-read": {
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "from": "if (!holdsUnsentEmail(notification)) markRead(notification);",
+  "to": "markRead(notification);"
+ },
+ "tw-mark-read-does-not-ask": {
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "from": "if (holdsUnsentEmail(notification)) setAskingId(notification.id);\n                          else markRead(notification);",
+  "to": "markRead(notification);"
+ },
+ "tw-late-answer-takes-new-words": {
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "from": "        if (hold !== null && recallWords(person, \"email\", hold) !== letGo) return;\n",
+  "to": ""
+ },
+ "tw-read-elsewhere-takes-it-away": {
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "from": "listed.every((other) => other.id !== item.id) && holdsUnsentEmail(item))",
+  "to": "listed.every((other) => other.id !== item.id) && holdsUnsentEmail(item) && item.id === \"\")"
+ },
+ "tw-find-leaves-the-keyboard-nowhere": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "if (document.activeElement === null || document.activeElement === document.body) mainRef.current?.focus({ preventScroll: true });",
+  "to": ""
+ },
+ "ro-lost-answer-taken-for-not-added": {
+  "file": "packages/web/src/components/dashboard/rota/rota-unsaved.ts",
+  "from": "const added = week.shifts.find((shift) => !asked.known.includes(shift.id) && isShiftAskedFor(shift, asked.body));",
+  "to": "const added = week.shifts.find((shift) => shift.id === \"\");"
+ },
+ "ro-one-there-before-taken-for-it": {
+  "file": "packages/web/src/components/dashboard/rota/rota-unsaved.ts",
+  "from": "!asked.known.includes(shift.id) && isShiftAskedFor(shift, asked.body)",
+  "to": "isShiftAskedFor(shift, asked.body)"
+ },
+ "ro-any-new-shift-taken-for-it": {
+  "file": "packages/web/src/components/dashboard/rota/rota-unsaved.ts",
+  "from": "!asked.known.includes(shift.id) && isShiftAskedFor(shift, asked.body)",
+  "to": "!asked.known.includes(shift.id)"
+ },
+ "ro-judged-from-another-week": {
+  "file": "packages/web/src/components/dashboard/rota/rota-unsaved.ts",
+  "from": "if (asked === null || !startsInWeek(week, asked.body)) return null;",
+  "to": "if (asked === null) return null;"
+ },
+ "ro-settled-while-sending": {
+  "file": "packages/web/src/components/dashboard/rota/rota-unsaved.ts",
+  "from": "  if (words.sending) return null;\n",
+  "to": ""
+ },
+ "ro-lost-save-called-saved": {
+  "file": "packages/web/src/components/dashboard/rota/rota-unsaved.ts",
+  "from": "const landed = changes.length === 0 || isShiftAskedFor(shift, asked.body);",
+  "to": "const landed = true;"
+ },
+ "ro-typed-since-is-dropped": {
+  "file": "packages/web/src/components/dashboard/rota/rota-unsaved.ts",
+  "from": "changes: landed ? changes : words.changes, asked: null",
+  "to": "changes: landed ? [] : words.changes, asked: null"
+ },
+ "ro-a-note-said-to-be-told": {
+  "file": "packages/web/src/components/dashboard/rota/rota-unsaved.ts",
+  "from": "const TOLD_OF: readonly (keyof ShiftDraft)[] = [",
+  "to": "const TOLD_OF: readonly (keyof ShiftDraft)[] = [\"note\", "
+ },
+ "ro-answer-takes-the-open-panel": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "    if (openRecord.current !== record) {\n",
+  "to": "    if (openRecord.current === \"\") {\n"
+ },
+ "ro-shown-with-another-week": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "heldPanel.kind === \"staff\" || heldPanel.week === week?.weekStart ? heldPanel : null",
+  "to": "heldPanel.kind === \"staff\" || heldPanel.week !== \"\" ? heldPanel : null"
+ },
+ "ro-put-in-every-week": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "falls ? upsert(shifts, shift) : shifts.filter((one) => one.id !== shift.id)",
+  "to": "upsert(shifts, shift)"
+ },
+ "ro-focus-lost-on-closing": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "    if (target?.isConnected === true) target.focus();\n    else titleRef.current?.focus();\n  }, [panel]);",
+  "to": "  }, [panel]);"
+ },
+ "ro-week-does-not-settle": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "        weekReadRef.current(week);\n",
+  "to": ""
+ },
+ "ro-kept-words-not-listed": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "...unsavedShifts.filter(({ record }) => record !== openRecord.current)",
+  "to": "...unsavedShifts.filter(({ record }) => record === \"\")"
+ },
+ "ro-opened-in-the-wrong-week": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "if (words.week !== shown.weekStart) goToWeek(words.week);",
+  "to": ""
+ },
+ "ro-removed-shift-stays": {
+  "file": "packages/web/src/components/dashboard/rota/RotaView.tsx",
+  "from": "if (shift !== null) setLoad((previous) => previous.status === \"ready\" ? { ...previous, week: { ...previous.week, shifts: previous.week.shifts.filter((one) => one.id !== shift.id) } } : previous);",
+  "to": ""
+ },
+ "ro-replaces-unseen": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "if (shift !== null && both.length > 0 && words?.toldOf !== shift.revision) {",
+  "to": "if (shift !== null && both.length > 0 && words?.toldOf === -1) {"
+ },
+ "ro-added-twice": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "const unknown = shift === null && words !== null && words.asked !== null && startsInWeek(week, words.asked.body);",
+  "to": "const unknown = false;"
+ },
+ "ro-refusal-drops-the-words": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "settle({ shift: current, toldOf: current.revision, asked: null });",
+  "to": "settle({ changes: [], shift: current, toldOf: current.revision, asked: null });"
+ },
+ "ro-lost-answer-called-refused": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "settle({ asked: { body, known: week.shifts.map(({ id }) => id) } });",
+  "to": "settle({});"
+ },
+ "ro-answer-brings-back-let-go": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "    if (kept === null) return;\n    const made = { ...kept,",
+  "to": "    const made = { ...(kept ?? words as ShiftWords),"
+ },
+ "ro-keeping-a-warning-drops-the-form": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "settle({ reasons: (words?.reasons ?? []).filter((one) => one.code !== code) });",
+  "to": "keepWords(person, \"shift\", record, null);"
+ },
+ "ro-headed-by-what-is-typed": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "const recordedDay = shift === null ? draft.date : shiftDate(shift, tz);",
+  "to": "const recordedDay = draft.date;"
+ },
+ "ro-consequence-of-a-note": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "if (unsaved && !peopleAreToldOf(changes)) {",
+  "to": "if (unsaved && changes.length === -1) {"
+ },
+ "ro-nobody-for-a-named-person": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "id === null ? \"Nobody\" : nameOnRota(week, id) ?? \"Someone no longer on the rota\"",
+  "to": "records.get(id ?? \"\")?.displayName ?? \"Nobody\""
+ },
+ "ro-undo-for-good": {
+  "file": "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+  "from": "    if (words === null) return;\n    setUndone(words);\n",
+  "to": "    if (words === null) return;\n"
+ },
+ "ro-staff-replaces-unseen": {
+  "file": "packages/web/src/components/dashboard/rota/StaffDrawer.tsx",
+  "from": "if (record !== null && both.length > 0 && words?.toldOf !== record.revision) {",
+  "to": "if (record !== null && both.length > 0 && words?.toldOf === -1) {"
+ },
+ "ro-staff-refusal-drops-the-words": {
+  "file": "packages/web/src/components/dashboard/rota/StaffDrawer.tsx",
+  "from": "amendWords(person, \"staff\", kept, (held) => ({ ...held, sending: false, toldOf: current?.revision ?? held.toldOf }));",
+  "to": "keepWords(person, \"staff\", kept, null);"
+ },
+ "ro-staff-answer-on-the-next-person": {
+  "file": "packages/web/src/components/dashboard/rota/StaffDrawer.tsx",
+  "from": "if ((now?.kind === \"person\" ? now.id : now?.kind) !== at) {",
+  "to": "if (now === null) {"
+ },
+ "ro-leave-lost-on-a-refusal": {
+  "file": "packages/web/src/components/dashboard/rota/StaffDrawer.tsx",
+  "from": "amendWords(person, \"leave\", record.id, (held) => ({ ...held, sending: false }));",
+  "to": "keepWords(person, \"leave\", record.id, null);"
+ },
+ "ro-staff-lost-answer-called-refused": {
+  "file": "packages/web/src/components/dashboard/rota/StaffDrawer.tsx",
+  "from": "} else if (answerUnknown(caught)) {\n        onFailed({ tone: \"alert\", text: record === null",
+  "to": "} else if (caught === null) {\n        onFailed({ tone: \"alert\", text: record === null"
+ },
+ "en-deal-taken-over-the-person": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "} else if (selectedIdRef.current === enquiry.id && confirmingRef.current === null && !keyboardInUse(deskRef.current)) {",
+  "to": "} else if (enquiry.id !== \"\") {"
+ },
+ "en-saving-shown-on-the-next": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "const saving = selectedId === null ? null : moves.get(selectedId)?.to ?? null;",
+  "to": "const saving = selectedId === null ? null : [...moves.values()][0]?.to ?? null;"
+ },
+ "en-panel-behind-its-row": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "    setOpenedEnquiry(next);\n    if (next.state === held.state) return landed;",
+  "to": "    if (next.state === held.state) return landed;"
+ },
+ "en-question-left-that-cannot-be-answered": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "      setConfirming(null);\n      setFailure(`This ${requestKind",
+  "to": "      setFailure(`This ${requestKind"
+ },
+ "en-note-lost-with-a-refusal": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (record !== null) amendWords(keeper, \"decision\", record, (words) => ({ ...words, sending: false }));",
+  "to": "if (record !== null) keepWords(keeper, \"decision\", record, null);"
+ },
+ "en-note-kept-after-it-went": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (record !== null) keepWords(keeper, \"decision\", record, null);\n      moveLanded",
+  "to": "moveLanded"
+ },
+ "en-lost-answer-called-refused": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "const unknown = answerUnknown(error);\n      const elsewhere",
+  "to": "const unknown = false;\n      const elsewhere"
+ },
+ "en-landed-move-not-read": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (unknown && current.state === to) {",
+  "to": "if (unknown && current.state === \"\") {"
+ },
+ "en-never-read-again": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (Date.now() - listReadMsRef.current < DESK_FRESH_MS || held.status",
+  "to": "if (listReadMsRef.current !== -1 || held.status"
+ },
+ "en-read-again-at-once": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (Date.now() - listReadMsRef.current < DESK_FRESH_MS || held.status",
+  "to": "if (held.status"
+ },
+ "en-late-open-takes-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "if (!keyboardInUse(deskRef.current)) panelHeadingRef.current.focus();",
+  "to": "panelHeadingRef.current.focus();"
+ },
+ "en-cancel-loses-the-note": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "amendWords(viewerId ?? \"\", \"decision\", noteRecord(selectedId, confirming), (words) => ({ ...words, setAside: true }));",
+  "to": "keepWords(viewerId ?? \"\", \"decision\", noteRecord(selectedId, confirming), null);"
+ },
+ "en-refusal-said-to-anyone": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "} else addToast(`${away}${kept ? \" Your note is kept with it.\" : \"\"}`, \"error\", { person, stay: true });",
+  "to": "} else addToast(`${away}${kept ? \" Your note is kept with it.\" : \"\"}`, \"error\", { stay: true });"
+ },
+ "en-kept-notes-not-listed": {
+  "file": "packages/web/src/components/dashboard/EnquiriesView.tsx",
+  "from": "!words.sending && words.enquiryId !== selectedId);",
+  "to": "!words.sending && words.enquiryId === \"\");"
+ },
+ "en-words-past-use-hidden": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "{!offered && <blockquote className=\"enq-quote\">{words.note}</blockquote>}",
+  "to": ""
+ },
+ "en-one-note-for-every-decision": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "useDeskWords(\"decision\", noteRecord(enquiry.id, to))",
+  "to": "useDeskWords(\"decision\", noteRecord(enquiry.id, \"approved\"))"
+ },
+ "en-stale-row-lands": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-landing.ts",
+  "from": "  if (Date.parse(landing.updatedAt) < Date.parse(held.updatedAt)) return held;\n",
+  "to": ""
+ },
+ "en-first-reply-forgotten": {
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-landing.ts",
+  "from": "return !replied ? landing : {",
+  "to": "return replied || !replied ? landing : {"
+ },
+ "pr-answer-takes-the-open-panel": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "    if (placeNow.current !== from) return;\n",
+  "to": ""
+ },
+ "pr-refusal-said-in-another-form": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "if (from !== \"\" && placeNow.current === from) {",
+  "to": "if (from !== \"\") {"
+ },
+ "pr-kept-after-it-is-saved": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "        keepWords(person, \"rate\", rateRecord(venueId, form), null);\n",
+  "to": ""
+ },
+ "pr-saving-shown-on-another": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "const savingHere = busy === \"save\" && busyAt === place;",
+  "to": "const savingHere = busy === \"save\";"
+ },
+ "pr-saved-rate-not-on-the-list": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "{ ...current, desk: withSavedRate(current.desk, saved, userName ?? \"you\", new Date().toISOString()) }",
+  "to": "current"
+ },
+ "pr-whole-rate-sent-as-opened": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "changeOf(standing ?? form.initial, body, draft)",
+  "to": "changeOf(form.initial, body, draft)"
+ },
+ "pr-lost-answer-called-refused": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "const unsure = error instanceof ApiError && answerUnknown(error);\n        notDone(from, draft",
+  "to": "const unsure = false;\n        notDone(from, draft"
+ },
+ "pr-kept-rates-of-another-venue": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "...unsavedRates.filter(({ words }) => words.venueId === venueId && placeOf",
+  "to": "...unsavedRates.filter(({ words }) => placeOf"
+ },
+ "pr-form-opens-without-its-words": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "openThing({ kind: \"form\", ...(kept?.form ?? form) }, rowKey);",
+  "to": "openThing({ kind: \"form\", ...form }, rowKey);"
+ },
+ "pr-figure-kept-after-it-is-saved": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "      keepWords(person, \"figure\", captureRecord(venueId, competitorId, replaces), null);\n",
+  "to": ""
+ },
+ "pr-away-is-said-to-anyone": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+  "from": "said.kind === \"failed\" ? { person, stay: true } : { person }",
+  "to": "said.kind === \"failed\" ? { stay: true } : {}"
+ },
+ "pr-colleagues-price-hidden": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": "const { standing, opened } = rateStanding(form, rule);",
+  "to": "const { standing, opened } = rateStanding(form, null);"
+ },
+ "pr-both-changed-not-said": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": "const both = original === null ? [] : changedByBoth(standing, changes);",
+  "to": "const both = original === null ? [] : changedByBoth(standing, []);"
+ },
+ "pr-saved-on-a-retired-rate": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": "if (saving || waiting || retired || problem !== null",
+  "to": "if (saving || waiting || problem !== null"
+ },
+ "pr-half-a-date-forgotten": {
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "from": "input.validity.badInput ? [...others, key] : others",
+  "to": "others"
+ },
+ "pr-screenshot-lost": {
+  "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+  "from": "const file = kept?.file ?? null;",
+  "to": "const file: File | null = null;"
+ },
+ "pr-discard-keeps-it": {
+  "file": "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+  "from": "onClick={() => { keep(null); onCancel(); }}>{kept === null ? \"Cancel\" : \"Discard this figure\"}",
+  "to": "onClick={() => { onCancel(); }}>{kept === null ? \"Cancel\" : \"Discard this figure\"}"
+ },
+ "st-reason-lost-on-changed-facts": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryDemand.tsx",
+  "from": "const kept = keepTyped(person, venueId, action) ? \" What you typed is kept.\" : \"\";",
+  "to": "const kept = \"\";"
+ },
+ "st-reason-kept-after-it-is-recorded": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryDemand.tsx",
+  "from": "      forgetTyped(person, venueId, action);\n",
+  "to": ""
+ },
+ "st-listed-for-another-venue": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryDemand.tsx",
+  "from": "kept.filter(({ form, record, words }) => words.venueId === venueId\n    && ",
+  "to": "kept.filter(({ form, record, words }) => words.venueId !== \"\"\n    && "
+ },
+ "st-opened-in-the-wrong-period": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryDemand.tsx",
+  "from": "const draft = decision.form === \"reservation\" ? windowDraft(decision.words.window) : defaultInventoryWindow();",
+  "to": "const draft = defaultInventoryWindow();"
+ },
+ "st-keyboard-left-nowhere": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryDemand.tsx",
+  "from": "if (view === null && wasOpen.current && document.activeElement === document.body) heading.current?.focus();",
+  "to": ""
+ },
+ "st-hire-offered-for-no-shortage": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryRemedyReview.tsx",
+  "from": "const noHire = kind === \"hire_request\" && shortage === 0;",
+  "to": "const noHire = kind === \"hire_request\" && shortage === -1;"
+ },
+ "st-opens-on-a-hire-for-nothing": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryRemedyReview.tsx",
+  "from": "kind: shortage > 0 && again?.kind !== \"stock_inspection\" ? \"hire_request\" : \"stock_inspection\", quantity",
+  "to": "kind: again?.kind !== \"stock_inspection\" ? \"hire_request\" : \"stock_inspection\", quantity"
+ },
+ "st-another-period-not-said": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryRemedyReview.tsx",
+  "from": "{!sameWindow(begunFor, assessment.window) ?",
+  "to": "{assessment.items.length === -1 ?"
+ },
+ "st-reason-hidden-when-undecidable": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryReservationReview.tsx",
+  "from": ": reason !== \"\" ? <div className=\"inventory-notice\">",
+  "to": ": reason === \"\\u0000\" ? <div className=\"inventory-notice\">"
+ },
+ "st-newer-words-written-over": {
+  "file": "packages/web/src/components/dashboard/inventory/stock-unsaved.ts",
+  "from": "if (recallWords(person, \"reservation\", typed.record) === null) keepWords",
+  "to": "keepWords"
+ },
+ "se-whole-review-sent": {
+  "file": "packages/web/src/components/dashboard/setup-unsaved.ts",
+  "from": "const changed = ONBOARDING_REVIEW_FIELDS.filter((field) => typed[field] !== (field === \"evidenceNote\" ? written(shown.evidenceNote ?? \"\") : shown[field]));",
+  "to": "const changed = [...ONBOARDING_REVIEW_FIELDS];"
+ },
+ "se-whole-billing-sent": {
+  "file": "packages/web/src/components/dashboard/setup-unsaved.ts",
+  "from": "const changed = WORKSPACE_BILLING_FIELDS.filter((field) => typed[field] !== entitlement[field] || (field === \"accessEnforced\" && ends));",
+  "to": "const changed = [...WORKSPACE_BILLING_FIELDS];"
+ },
+ "se-access-ended-unseen": {
+  "file": "packages/web/src/components/dashboard/setup-unsaved.ts",
+  "from": " || (field === \"accessEnforced\" && ends)",
+  "to": ""
+ },
+ "se-access-outlives-the-provider": {
+  "file": "packages/web/src/components/dashboard/setup-unsaved.ts",
+  "from": "accessEnforced: draft.accessEnforced && draft.providerVerificationStatus === \"provider_verified\"",
+  "to": "accessEnforced: draft.accessEnforced"
+ },
+ "se-lost-answer-always-landed": {
+  "file": "packages/web/src/components/dashboard/setup-unsaved.ts",
+  "from": ".every(([field, value]) => (stored[field] === \"\" ? null : stored[field]) === value);",
+  "to": ".every(([field]) => field !== \"\");"
+ },
+ "se-refusal-does-not-show-the-record": {
+  "file": "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+  "from": "if (stands !== null) onRecord(\"evidenceNote\" in stands ? { project: stands } : { entitlement: stands });",
+  "to": ""
+ },
+ "se-kept-after-it-is-saved": {
+  "file": "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+  "from": "      await step.send();\n      step.settle();\n",
+  "to": "      await step.send();\n"
+ },
+ "se-lost-answer-called-refused": {
+  "file": "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+  "from": "if (answerUnknown(failure)) {\n        if (now",
+  "to": "if (now?.projects.length === -1) {\n        if (now"
+ },
+ "se-saved-said-once-typed-again": {
+  "file": "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+  "from": "(words) => { setNotice(null); keepReview(words); }",
+  "to": "(words) => { keepReview(words); }"
+ },
+ "se-two-saves-at-once": {
+  "file": "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+  "from": "    if (lock.current) return;\n",
+  "to": ""
+ },
+ "se-access-ended-not-said": {
+  "file": "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+  "from": "const endsAccess = billingStanding?.accessEnforced === true && billed?.accessEnforced === false;",
+  "to": "const endsAccess = false;"
+ },
+ "se-away-is-told-nothing": {
+  "file": "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+  "from": "if (here.current) setError(text);\n    else addToast(",
+  "to": "if (here.current || text !== \"\") setError(text);\n    else addToast("
+ },
+ "se-both-changed-not-said": {
+  "file": "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+  "from": "both: standing === null ? [] : changedByBoth(standing, changes).map(({ field }) => field),",
+  "to": "both: standing === null ? [] : changedByBoth(standing, []).map(({ field }) => field),"
+ },
+ "se-keyboard-left-nowhere": {
+  "file": "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+  "from": "    if (document.activeElement === document.body) pressed.current?.focus();\n",
+  "to": ""
+ },
+ "se-form-closed-over-kept-words": {
+  "file": "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+  "from": "useState(() => keptReview !== null || keptBilling !== null || focusOn !== null)",
+  "to": "useState(() => focusOn !== null)"
+ },
+ "se-other-clients-not-listed": {
+  "file": "packages/web/src/components/dashboard/OnboardingView.tsx",
+  "from": ".filter(({ words }) => showCreate || words.workspaceId !== workspace?.id)",
+  "to": ".filter(({ words }) => words.workspaceId === \"\")"
+ },
+ "se-saved-record-not-shown": {
+  "file": "packages/web/src/components/dashboard/OnboardingView.tsx",
+  "from": "setSummary((current) => current === null ? current : \"project\" in record ? withReview(current, record.project) : withBilling(current, record.entitlement));",
+  "to": "setSummary((current) => current);"
+ },
+ "se-older-server-not-asked-again": {
+  "file": "packages/web/src/api/onboarding.ts",
+  "from": "    if (!refusedSeenAsUnknownField(caught)) throw caught;\n    return send(change);",
+  "to": "    throw caught;"
+ },
+ "se-older-server-gets-half-a-record": {
+  "file": "packages/web/src/api/onboarding.ts",
+  "from": "return api.patch(path, VerifyWorkspaceEntitlementSchema.parse({",
+  "to": "return api.patch(path, change, WorkspaceEntitlementSchema); return api.patch(path, VerifyWorkspaceEntitlementSchema.parse({"
+ },
+ "se-any-refusal-is-an-older-server": {
+  "file": "packages/web/src/api/as-seen.ts",
+  "from": "return Array.isArray(issues) && issues.some(",
+  "to": "return true || Array.isArray(issues) && issues.some("
+ },
+ "ap-review-not-judged": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": "const fields = setupFieldsChangedSinceSeen(ONBOARDING_REVIEW_FIELDS, current, seen, change);\n        if (fields.length > 0) {",
+  "to": "const fields = setupFieldsChangedSinceSeen(ONBOARDING_REVIEW_FIELDS, current, seen, change);\n        if (fields.length > 99) {"
+ },
+ "ap-review-judged-without-a-lock": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": ".where(eq(onboardingProjects.id, params.data.projectId)).limit(1).for(\"no key update\");",
+  "to": ".where(eq(onboardingProjects.id, params.data.projectId)).limit(1);"
+ },
+ "ap-billing-not-judged": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": "const fields = setupFieldsChangedSinceSeen(WORKSPACE_BILLING_FIELDS, current, seen, change);\n  if (fields.length > 0) {",
+  "to": "const fields = setupFieldsChangedSinceSeen(WORKSPACE_BILLING_FIELDS, current, seen, change);\n  if (fields.length > 99) {"
+ },
+ "ap-verified-with-no-reference": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": "  if (made.success) return null;\n",
+  "to": "  if (made.success || made.error !== undefined) return null;\n"
+ },
+ "ap-verified-afresh-by-any-change": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": "const moved = status !== undefined && status !== current.providerVerificationStatus;",
+  "to": "const moved = true;"
+ },
+ "ap-older-page-refused": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": "if (saysWhatWasSeen(request.body)) return changeEntitlement",
+  "to": "if (request.body !== null) return changeEntitlement"
+ },
+ "ap-refusal-without-the-record": {
+  "file": "packages/api/src/routes/onboarding.ts",
+  "from": "details: { fields, changedAt: current.updatedAt, entitlement: current },",
+  "to": "details: { fields, changedAt: current.updatedAt },"
+ },
+ "ty-sent-again-is-a-conflict": {
+  "file": "packages/types/src/onboarding.ts",
+  "from": "return set === undefined || now !== plain(set);",
+  "to": "return true;"
+ },
+ "ty-blank-is-not-empty": {
+  "file": "packages/types/src/onboarding.ts",
+  "from": "const plain = (value: SetupValue): SetupValue => value === \"\" ? null : value;",
+  "to": "const plain = (value: SetupValue): SetupValue => value;"
+ },
+ "ty-seen-of-other-fields": {
+  "file": "packages/types/src/onboarding.ts",
+  "from": "({ seen, ...change }) => seen === undefined || namedFields(ONBOARDING_REVIEW_FIELDS, seen) === namedFields(ONBOARDING_REVIEW_FIELDS, change),",
+  "to": "({ seen, ...change }) => seen === undefined || namedFields(ONBOARDING_REVIEW_FIELDS, change) !== \"\","
+ }
+}

@@ -1,0 +1,4 @@
+src/components/dashboard/__tests__/SetupKeptWords.test.tsx
+src/components/dashboard/__tests__/OnboardingView.test.tsx
+src/api/__tests__/onboarding-as-seen.test.ts
+src/api/__tests__/competitor-change-as-seen.test.ts

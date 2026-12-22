@@ -1,0 +1,8 @@
+src/components/dashboard/__tests__/desk-words.test.ts
+src/components/dashboard/__tests__/record-changes.test.ts
+src/components/dashboard/__tests__/PromotionDraft.test.tsx
+src/components/dashboard/__tests__/NotificationCenter.test.tsx
+src/components/dashboard/__tests__/DashboardLayout.test.tsx
+src/components/dashboard/proposals/__tests__/proposal-memory.test.ts
+src/components/dashboard/__tests__/SetupKeptWords.test.tsx
+src/components/dashboard/__tests__/EnquiriesKeptWork.test.tsx

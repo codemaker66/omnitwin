@@ -1,0 +1,4 @@
+src/components/dashboard/rota/__tests__/RotaView.test.tsx
+src/components/dashboard/rota/__tests__/ShiftEditor.test.tsx
+src/components/dashboard/rota/__tests__/StaffDrawer.test.tsx
+src/components/dashboard/rota/__tests__/rota-unsaved.test.ts

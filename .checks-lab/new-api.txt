@@ -1,0 +1,5 @@
+keeps one's note when the other changes the step, and refuses a second change of the note with what stands
+judges a change against the one that was being saved as it came, never beside it
+changes one reference of a billing record and leaves every other field, its verification and its standing alone
+refuses a reference changed by both, and a verification whose last reference the other took away
+still takes the whole record from a page that does not say what it saw

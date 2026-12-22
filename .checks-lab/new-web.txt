@@ -1,0 +1,116 @@
+is sent with what was seen, and once more without it to an API that does not know the word
+is not sent again when somebody else changed the field, and the refusal shows the record
+is sent as only what was changed, and as the whole record to an API that takes nothing less
+is not sent again after any other refusal
+names every kind of words not finished with in one question at sign-out, and forgets them all on Discard
+takes the keyboard itself when Find is put away and what had it is gone
+is kept when another enquiry is opened, named above the list, and found again under its own question
+is still there when the question is cancelled and asked again, though nobody is told that it waits
+goes with the decision it was written for
+moves the open enquiry, what it offers and its timeline on with its row, and shows the note that was not sent
+does not take back a decision made here while the list was still being read
+never holds the next enquiry, and shows its own question again when come back to
+is told by a notice that stays when it is refused after the person has moved on, and leaves what they type alone
+is told by a notice when the person has left the desk
+is shown as made when the enquiry, read again, has moved
+says where the enquiry still is when it has not moved, with the note and the question as they were
+says that nobody can tell while the enquiry cannot be read, and a second press is decided from the same status
+is still decided from its own status, not from the other enquiry's
+does not take the person out of another enquiry or out of their note: it is said, with the way to it
+is said over the open enquiry on a phone, where the list is hidden
+never brings back a person who has left the desk
+does not claim that nothing was made when no answer came
+stays in Find when an enquiry asked for before it opened lands
+goes to an enquiry that opens while nothing else has it
+reads its list and its counts again when it is come back to, and never says All caught up over a new enquiry
+keeps its rows, the open enquiry and the note being written while it reads, and when the read fails
+are there when the menu has closed and opened again, and nobody else's when another person signs in
+belong to their own hold: another's draft opens as it was prepared
+stay, with whom they are to, when the draft can no longer be prepared
+stand when the draft is prepared afresh in other words, which are said and can be taken instead
+can be put back to the draft, and brought back, from the one button
+are in the person's own hands once opened in their email or copied, until they are changed again
+go only by a press that says so when the notification is marked read, and not when that fails
+are not taken by a Mark read pressed before they were written, whose answer comes late
+keep their notification unread when the person only looks at the hold, and listed when it is read elsewhere
+shows a colleague's note once it is read again, and sends only the step this person changed
+says what a colleague saved in the same field, whole, beside what this person typed
+keeps what was typed when the save is refused for a colleague's change, and shows what they saved
+shows what they saved even when the page cannot be read again
+sends only the reference this person changed, and leaves the one a colleague changed as it stands
+sends the end of an agreed access with the state that ends it, so an agreement made meanwhile is not ended unseen
+shows an access agreed meanwhile when this change would end it, and sends what was then seen
+says so when a colleague took away what a verified provider needs, and shows the record as it stands
+stays when another client is opened, is listed there by name, and is gone back to
+stays when the page is left and opened again, open at once, and the browser asks before a reload
+goes only by the press that discards it, which puts back what is recorded and keeps the keyboard's place
+can be let go of when its client is no longer listed
+is never shown to the next person signed in
+is called saved when the answer was lost and the record, read again, holds it
+is called neither saved nor lost when no answer came and the record does not show it
+gives the server's own words when it answered that something went wrong
+says that the record could not be read again either
+keeps a saved change on the page when the read after it fails
+no longer says saved once something else is typed
+tells the person by name, in a notice that stays, once they have left the page
+takes one save at a time, and gives the keyboard its place back
+is still there after a refusal, over the new facts, with the confirmation asked again
+stays when the review is closed or the desk is left, and goes only when it is discarded
+is put back from the action itself when the page was loaded again before the refusal came
+is not called lost or listed twice while nobody can tell whether it was recorded, and goes once it was
+is forgotten when the decision is recorded after the desk was left
+is reached from another period, which is changed to the event's own
+says when the room is no longer among that period's events, and is let go by a press
+is shown, though not to be sent, where the reservation can no longer be decided
+offers an inspection, and no hire that would be refused, where nothing is short
+starts from the shortage where there is one
+comes back whole after a refusal, its quantity following the new shortage until it is typed
+begun as a hire is not sent once nothing is short, and is not turned into an inspection unasked
+says for which period it was begun when it is opened over another, and is gone when discarded
+made afresh from one whose facts have changed starts with that one's reason
+stays whole when another rate is opened, is listed on the sheet, and comes back with every field
+is there again after a trip to another desk, a new one too, and goes only when it is let go
+is opened again by Add a rate, never lost to a blank form over it
+shows a colleague's price beside the one typed, takes the rest of theirs, and sends only what was typed
+never takes a date only begun for every date when the form is opened again
+says that the rate has been retired meanwhile, and lets the words go by a press
+opens with its heading in focus at once, before the list has been read again
+leaves the rate opened meanwhile where it is, and says that the other was saved
+says by name what was not saved once the person has moved on, and keeps what they typed
+says so in a notice that stays when the person has left the desk
+says that nobody can tell when no answer came, and reads the list again
+keep a change to one venue while another is looked at, with a colleague's change beside it later
+keep a venue begun, and say when the one being changed has left the set
+keep a figure half recorded with its screenshot, and store both when it is saved
+take a kept screenshot out by a press, and put the keyboard on the way to choose another
+through a panel closed and another opened, and names it above the week until it is opened again
+until it is undone by a press, which can itself be taken back
+when the week is read again under it: a colleague's change shows in the fields left alone, and the cursor stays
+beside a colleague's words for the same thing, both whole, and replaces theirs only by a second press
+when a colleague's change came first: it is sent again on theirs, with only what was typed replaced
+and says it is saved, not refused, when the colleague wrote the same
+when a warning is kept first, and says that the rest is not saved yet
+in its own week: another week takes the panel away, and the line above it leads back
+leaves the shift open now alone when the answer for the one before it comes
+cannot be sent twice by opening the shift again while it is on its way
+names the shift and keeps its words when it is refused after its panel closed
+never adds a shift twice when the answer is lost: the week says that it was added
+offers to add it again once the week shows that it was not added
+reads the week again when a change has no answer, and says that it is there
+shows on a phone, over the panel, that the week could not be read again, with a way to try
+puts focus back on the shift on a phone, once the week is in view again
+takes a removed draft off the week at once, before the week is read again
+does not leave a shift saved into another week on this one
+says that a shift somebody removed is gone, and keeps the words typed on it
+when the drawer is closed, and says there what became of a save it was waiting for
+says of a published shift, before it is saved, whether anybody hears of the change
+asks to cancel the shift as it is recorded, whatever has been typed over it
+says that a shift is no longer on the week, and offers nothing that would act on it
+shows what was typed on a shift that has been cancelled, and lets it go by a press
+shows a colleague's newer record beside what was typed, and overwrites neither
+shows both numbers when a colleague changed the same one, whole, before either is replaced
+keeps what was typed when the list, or another person, is opened in its place, and undoes it only by a press
+says on the page, by name, what became of a record left before its answer came, and moves nothing
+claims nothing of a save that nobody answered, and keeps the words
+keeps other changes when someone is taken off the rota, and says they are not saved
+keeps leave being recorded until it is saved or cleared, and says so when nobody answers

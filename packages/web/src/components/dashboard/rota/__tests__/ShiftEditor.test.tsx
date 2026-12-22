@@ -1,7 +1,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RotaShift } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
+import { useAuthStore } from "../../../../stores/auth-store.js";
+import { forgetAllDeskWords } from "../../desk-words.js";
 import { ShiftEditor, type PanelMessage } from "../ShiftEditor.js";
 import type { ShiftDraft } from "../rota-format.js";
 import { CALLUM, MORAG, MORAG_SATURDAY, VENUE, record, rotaWeek, shift } from "./rota-fixtures.js";
@@ -28,29 +31,47 @@ vi.mock("../../../../api/rota.js", async (importOriginal) => ({
 
 const onSaved = vi.fn<(shift: RotaShift, message: PanelMessage) => void>();
 const onRemoved = vi.fn<(words: string) => void>();
+const onFailed = vi.fn<(message: PanelMessage) => void>();
 const onClose = vi.fn<() => void>();
 
-function renderEditor(target: RotaShift, options: { readonly canManage?: boolean; readonly message?: PanelMessage | null; readonly week?: ReturnType<typeof rotaWeek> } = {}): HTMLElement {
+function renderEditor(target: RotaShift, options: { readonly canManage?: boolean; readonly message?: PanelMessage | null; readonly week?: ReturnType<typeof rotaWeek>; readonly gone?: boolean } = {}): HTMLElement {
   render(
-    <ShiftEditor venueId={VENUE} week={options.week ?? rotaWeek()} functions={null} shift={target} newDraft={null}
-      canManage={options.canManage ?? true} message={options.message ?? null} onSaved={onSaved} onRemoved={onRemoved} onClose={onClose} />,
+    <ShiftEditor venueId={VENUE} week={options.week ?? rotaWeek()} functions={null} record={target.id} shift={target} gone={options.gone ?? false} newDraft={null}
+      canManage={options.canManage ?? true} message={options.message ?? null} onSaved={onSaved} onRemoved={onRemoved} onFailed={onFailed} onClose={onClose} />,
   );
   return screen.getByRole("region", { name: /shift/iu });
+}
+
+function Editor({ target }: { readonly target: RotaShift }): ReactElement {
+  return (
+    <ShiftEditor venueId={VENUE} week={rotaWeek()} functions={null} record={target.id} shift={target} gone={false} newDraft={null}
+      canManage message={null} onSaved={onSaved} onRemoved={onRemoved} onFailed={onFailed} onClose={onClose} />
+  );
 }
 
 function published(fields: Partial<RotaShift> = {}): RotaShift {
   return shift({ id: MORAG_SATURDAY.id, staffMemberId: MORAG, status: "published", publishedAt: "2026-10-01T09:00:00.000Z", revision: 2, ...fields });
 }
 
-beforeEach(() => { vi.clearAllMocks(); });
-afterEach(() => { cleanup(); });
+beforeEach(() => {
+  vi.clearAllMocks();
+  useAuthStore.getState().setUser({
+    id: "00000000-0000-4000-8000-0000000000d1", name: "Elaine MacGregor", email: "elaine@tradeshall.example",
+    role: "admin", platformRole: "none", venueId: VENUE,
+  });
+});
+afterEach(() => {
+  cleanup();
+  forgetAllDeskWords();
+  useAuthStore.getState().setUser(null);
+});
 
 /** A new shift's editor on the venue's clock (Europe/London), drafted as given. */
 function renderNew(draft: Partial<ShiftDraft> & Pick<ShiftDraft, "date" | "start" | "end">): HTMLElement {
   const newDraft: ShiftDraft = { staffMemberId: null, role: "setup", breakMinutes: 0, functionId: null, eventId: null, spaceId: null, note: "", ...draft };
   render(
-    <ShiftEditor venueId={VENUE} week={rotaWeek()} functions={null} shift={null} newDraft={newDraft}
-      canManage message={null} onSaved={onSaved} onRemoved={onRemoved} onClose={onClose} />,
+    <ShiftEditor venueId={VENUE} week={rotaWeek()} functions={null} record="new" shift={null} gone={false} newDraft={newDraft}
+      canManage message={null} onSaved={onSaved} onRemoved={onRemoved} onFailed={onFailed} onClose={onClose} />,
   );
   return screen.getByRole("region", { name: /shift/iu });
 }
@@ -128,7 +149,7 @@ describe("ShiftEditor", () => {
     expect(within(panel).getByText("These are for the shift as saved. Save to check your changes.")).toBeDefined();
     fireEvent.click(within(panel).getByRole("button", { name: "Save changes" }));
     await waitFor(() => { expect(onSaved).toHaveBeenCalledTimes(1); });
-    expect(onSaved).toHaveBeenCalledWith(newer, { tone: "alert", text: "Someone changed this shift a moment ago. Here is how it stands now." });
+    expect(onSaved).toHaveBeenCalledWith(newer, { tone: "alert", text: "Someone changed this shift a moment ago, so yours was not saved. Your changes are still here: look at how it stands now, then save again." });
     expect(mocks.update).toHaveBeenCalledWith(VENUE, MORAG_SATURDAY.id, expect.objectContaining({
       staffMemberId: MORAG, endsAt: "2026-10-10T15:30:00.000Z", expectedRevision: 1,
     }));
@@ -155,7 +176,7 @@ describe("ShiftEditor", () => {
     const cancelled = { ...target, status: "cancelled" as const, revision: 3, cancelledAt: new Date().toISOString(), cancellationNoticeHours: 34 };
     mocks.cancel.mockResolvedValue(cancelled);
     const panel = renderEditor(target);
-    expect(within(panel).getByText("Morag Sinclair will be told in the app.")).toBeDefined();
+    expect(within(panel).getByText("Morag Sinclair will be told in the app of a change of person, role, time, break or room.")).toBeDefined();
 
     fireEvent.click(within(panel).getByRole("button", { name: "Cancel this shift…" }));
     const question = within(panel).getByText(/^Cancel .+'s shift\?$/u);
@@ -189,6 +210,43 @@ describe("ShiftEditor", () => {
     expect(document.activeElement).toBe(within(panel).getByText("Saved."));
     fireEvent.keyDown(panel, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("says of a published shift, before it is saved, whether anybody hears of the change", () => {
+    const panel = renderEditor(published());
+    fireEvent.change(within(panel).getByLabelText("Note"), { target: { value: "Keys from the hallkeeper" } });
+    expect(within(panel).getByText("Morag Sinclair is not told of this: only a change of person, role, time, break or room is. Let them know yourself if it matters.")).toBeDefined();
+    fireEvent.change(within(panel).getByLabelText("Starts"), { target: { value: "09:00" } });
+    expect(within(panel).getByText("Morag Sinclair will be told in the app.")).toBeDefined();
+  });
+
+  it("asks to cancel the shift as it is recorded, whatever has been typed over it", () => {
+    const panel = renderEditor(published());
+    fireEvent.change(within(panel).getByLabelText("Day"), { target: { value: "2026-10-09" } });
+    fireEvent.change(within(panel).getByLabelText("Who"), { target: { value: CALLUM } });
+    expect(within(panel).getByText("Morag Sinclair · Saturday 10 October")).toBeDefined();
+    fireEvent.click(within(panel).getByRole("button", { name: "Cancel this shift…" }));
+    expect(within(panel).getByText("Cancel Saturday's shift?")).toBeDefined();
+    expect(within(panel).getByText(/^Morag Sinclair will be told in the app\. .+ Your unsaved changes to it go too\.$/u)).toBeDefined();
+  });
+
+  it("says that a shift is no longer on the week, and offers nothing that would act on it", () => {
+    const panel = renderEditor(MORAG_SATURDAY, { gone: true });
+    expect(within(panel).getByRole("alert").textContent).toBe("This shift is no longer on this week's rota: somebody has removed it, or moved it to another week.");
+    fireEvent.change(within(panel).getByLabelText("Note"), { target: { value: "Keys" } });
+    expect(within(panel).getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
+    expect(within(panel).queryByRole("button", { name: "Remove…" })).toBeNull();
+  });
+
+  it("shows what was typed on a shift that has been cancelled, and lets it go by a press", () => {
+    const { rerender } = render(<Editor target={published()} />);
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Nut allergy at table 4" } });
+    rerender(<Editor target={published({ status: "cancelled", cancelledAt: "2026-10-02T09:00:00.000Z", cancellationNoticeHours: 60 })} />);
+    const typed = screen.getByRole("region", { name: "What you had typed" });
+    expect(typed.textContent).toContain("Nut allergy at table 4");
+    fireEvent.click(within(typed).getByRole("button", { name: "Let it go" }));
+    expect(screen.queryByRole("region", { name: "What you had typed" })).toBeNull();
+    expect(screen.queryByText("Nut allergy at table 4")).toBeNull();
   });
 
   it("shows the published shift's facts, and nothing to change, to someone who reads the rota", () => {
