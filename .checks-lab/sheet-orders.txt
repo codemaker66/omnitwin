@@ -1,0 +1,8 @@
+keeps a clearing tapped while the check before it was on its way, when the sheet is opened again meanwhile and the clearing's send fails
+does not put a refused check back on the device for the check tapped after it, when both were called not saved while the device was silent
+puts a row tapped twice back to what somebody holds, when neither tap was taken: the device cannot keep them and there is no connection
+puts a row tapped twice back to what somebody holds, when neither tap was taken: the session has ended
+shows a row as it stands in a sheet opened again before the device let go of a check called not saved
+leaves a check called not saved off when a read of the shared checks was waiting for the device that then let go of it
+leaves a tick refused after its sheet was left for the next sync, since nobody was told: the session had ended
+leaves a tick refused after its sheet was left for the next sync, since nobody was told: the layout is gone
