@@ -1143,10 +1143,12 @@ export {
   TierSchema,
   PricingRuleSchema,
   CreatePricingRuleSchema,
+  SavedPriceSchema,
   PriceEstimateRequestSchema,
   PriceEstimateResponseSchema,
   LineItemSchema,
   ModifierSchema,
+  OtherCurrencyRateSchema,
   type PricingRuleId,
   type Currency,
   type PricingType,
@@ -1157,6 +1159,7 @@ export {
   type PriceEstimateResponse,
   type LineItem,
   type Modifier,
+  type OtherCurrencyRate,
 } from "./pricing.js";
 
 // --- T-427 phase 1: proposal/quote domain objects (schema layer; API routes
