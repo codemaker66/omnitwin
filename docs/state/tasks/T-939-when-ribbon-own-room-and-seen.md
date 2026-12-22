@@ -104,7 +104,6 @@ change does not touch.
 
 - Where the first making of this change and a rule of #699 could not both hold, #699's rule is kept and the case is
   named above: there is one, the question said again in the spoken line after a refusal.
-
 - The bar's room is the room of the plan open in the planner. The planner shows the ribbon only once that plan has
   loaded, so the room is always the open plan's.
 - The ribbon judges nothing itself: the Diary's API refuses a write over a change made since, as it does for the
@@ -143,6 +142,43 @@ change does not touch.
   before, from where the booking stands.
 - With no bar left, the keyboard goes to the note and not to its link "Open the Diary": an Enter meant for the bar
   would otherwise leave the planner.
+
+## Checked
+
+Every figure is what the named run showed. The code checked is commit `5e7dac80a`, on master `fc687fd11`; the commit
+after it changes this record only. The hosted checks are run 51031854969, the pictures run 51033577594.
+
+- The faults first, on master's code. Of the cases new with this change every one fails there but one, a control: a plan
+  with no booking in any room still says "isn't in the Diary yet". In `WhenRibbon.room-and-seen.test.tsx` 88 of 89 fail;
+  in the five files this change adds, or adds cases to, 108 of 200. In `WhenRibbon.test.tsx` 19 of 214 fail.
+- On this change: those 200 and 214 cases pass, and so do the 329 cases of the twelve ribbon test files on master that
+  are left as they were, the 207 of #699's four files among them. The eleven test files that draw the ribbon or that
+  this change edits, #699's four among them, pass again with the computer on New York's clock: 631 cases.
+- Master's own text of the four test files this change edits, run against it: 265 of 309 cases pass.
+  (`WhenRibbon.test.tsx` was given the open plan's room and the name of the new write, nothing else.) The 44 that do
+  not are the changes above: 22 call the function that now takes the plan's room; the other 22 expect a write that does
+  not say what the person saw, the event's booking in another room on this plan's bar, the old words, or a kept time
+  sent after a colleague's move. In three of the changed cases only the set-up is new: the event's other option now
+  stands in the plan's room. They pass on master's code too.
+- Every test file that loads a changed module, 86 by Vitest's own module graph. The hosted run played 85 of them within
+  102 files (2,916 cases: 2,902 pass, none fail, 14 are left out by their own file for the other screen size). Its step
+  that looks for a file left off the list failed, rightly: a test file that reached master while this change was being
+  made was not on it (`LeavingTheDevice.test.tsx`). That file was then run alone on this code, 18 of 18 cases
+  pass, and with it on the list the same step finds none left off.
+  The repository's own fast check, `scripts/check.sh`, also passes on this code: 87 test files, 2,502 cases.
+- Lint of the changed files, and the web package's types for its source and its browser tests, are clean.
+- Ten times over beside three busy processes: the five new or added-to files, `WhenRibbon.test.tsx`, and #699's four. No
+  run had a failure.
+- 170 planted faults, one changed decision each, all caught by a case: the 83 this change was first proved with, their
+  text found unchanged; four new ones where it meets #699's; and #699's own 83. The four new: the bar left at the hours
+  asked for after a refused move; the same after a refused Undo; the standing taken as it is when a drop is sent, not as
+  the person saw it; and a plan never booked told it has no booking "now".
+- In Chromium at 1366 by 641, a production build against a stand-in Diary in memory that judges each write by the
+  product's own rule: eleven journeys here and on master, and the planner at 390 by 844, where the ribbon is not shown.
+  Here every refusal, the kept time and the notes read as this record says; the bar stands under its question, is held
+  where the person saw the booking until the Diary is read, and then goes where the colleague put it. On master the same
+  journeys replaced the colleague's move with "Moved to 18:00 – 23:00", told a person asked about 17:00 – 22:00
+  "Confirmed 15:00 – 20:00", and showed the Saloon's booking on the Grand Hall's plan.
 
 ## Open
 
