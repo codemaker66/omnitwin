@@ -59,6 +59,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // A long proposal thread reaches the desk with its newest messages (audit contract-n-4).
   "src/__tests__/proposal-conversation-postgres.test.ts",
   "src/__tests__/placed-object-batch-postgres.test.ts",
+  // A layout's saves and its whole read each have an allowance of their own, through the whole app and the real limiter.
+  "src/__tests__/layout-traffic-limits-postgres.test.ts",
   // A piece is judged against its room's floor when new or moved, on every write path; never when re-sent where it stands (T-773).
   "src/__tests__/placement-floor-postgres.test.ts",
   // The review loop: a layout sent back, declined or withdrawn goes to the venue again; a stale move writes nothing.
