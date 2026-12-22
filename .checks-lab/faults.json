@@ -1,0 +1,32 @@
+{
+ "setting-left-out": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    await tx.execute(sql`set local jit = off`);\n",
+  "to": ""
+ },
+ "reads-moved-back-outside-a-transaction": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "return outer === null ? uncompiled(db, read) : read(outer);",
+  "to": "return read(outer ?? (db as unknown as PeopleTx));"
+ },
+ "steps-without-the-setting": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "tally = outer === null ? await uncompiled(db, run) : await outer.transaction(run);",
+  "to": "tally = outer === null ? await db.transaction(run) : await outer.transaction(run);"
+ },
+ "rehearsal-without-the-setting": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    await uncompiled(db, async (outer) => {\n",
+  "to": "    await db.transaction(async (outer) => {\n"
+ },
+ "setting-that-outlasts-the-transaction": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "sql`set local jit = off`",
+  "to": "sql`set jit = off`"
+ },
+ "cutoff-in-a-transaction-of-its-own": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "const cutoff = await cutoffFor(db, now);",
+  "to": "const cutoff = await uncompiled(db, (tx) => cutoffFor(tx as unknown as Database, now));"
+ }
+}

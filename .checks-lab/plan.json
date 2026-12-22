@@ -1,0 +1,67 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "night-file",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs n"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    },
+    {
+     "name": "typecheck-the-api",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/api typecheck"
+    }
+   ]
+  },
+  "n": {
+   "steps": [
+    {
+     "name": "night-file-on-old-code",
+     "tests": "erasure.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "32bc9a6c6694853e52100d2c5a0fa29427a8ab58",
+      "paths": [
+       "packages/api/src/services/people-retention.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "night-file-cases",
+     "tests": "night.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "night-file-under-load",
+     "tests": "night.txt",
+     "pkg": "api",
+     "times": 4,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "night.txt",
+    "pkg": "api",
+    "names": [
+     "setting-left-out",
+     "reads-moved-back-outside-a-transaction",
+     "steps-without-the-setting",
+     "rehearsal-without-the-setting",
+     "setting-that-outlasts-the-transaction",
+     "cutoff-in-a-transaction-of-its-own"
+    ]
+   }
+  }
+ }
+}
