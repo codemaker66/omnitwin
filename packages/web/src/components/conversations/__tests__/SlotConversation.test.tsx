@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message, Thread, VenueRequest } from "@omnitwin/types";
+import { ApiError } from "../../../api/client.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
 import { SlotConversation, receiptLine } from "../SlotConversation.js";
@@ -100,7 +101,7 @@ describe("the floor's notes", () => {
     mocks.openThread.mockResolvedValue(floor);
     mocks.messages.mockResolvedValue(page(floor, []));
     mocks.sendMessage
-      .mockRejectedValueOnce(new Error("The house could not be reached."))
+      .mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
       .mockImplementationOnce((_threadId: string, input: { body: string; idempotencyKey: string }) =>
         Promise.resolve(message({ id: "00000000-0000-4000-8000-00000000e001", threadId: FLOOR_THREAD, cursor: 1, authorUserId: elaine.id, authorName: "Elaine", authorRole: "hallkeeper", body: input.body })));
     renderSlot();
@@ -110,7 +111,7 @@ describe("the floor's notes", () => {
     fireEvent.change(screen.getByLabelText("Note to the floor"), { target: { value: "Doors at six, chairs out by five." } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
-    expect((await screen.findByRole("alert")).textContent).toBe("The house could not be reached.");
+    expect((await screen.findByRole("alert")).textContent).toBe("We could not confirm that this was sent. Send it again: unchanged, it goes once.");
     expect(screen.getByLabelText("Note to the floor")).toHaveProperty("value", "Doors at six, chairs out by five.");
     expect(mocks.openThread).toHaveBeenCalledWith(VENUE, { audience: "staff-private", subject: "booking", bookingId: BOOKING });
 
@@ -130,9 +131,10 @@ describe("each conversation of a slot keeps its own unsent words", () => {
   const asked = thread({ id: REQUEST_THREAD, audience: "client-facing", subject: "request", requestId: REQUEST, title: "Chairs × 10 · Grand Hall", createdAt: "2026-10-10T09:04:00.000Z" });
   const NOTE = "Doors at six.";
   const REPLY = "Ten more are on their way.";
+  const REFUSED = new ApiError(403, "This conversation is closed to you now.", "FORBIDDEN");
 
   /** A send that answers when the test says so. */
-  interface Held { readonly promise: Promise<Message>; readonly land: (threadId: string, body: string) => Promise<void>; readonly fail: (words: string) => Promise<void> }
+  interface Held { readonly promise: Promise<Message>; readonly land: (threadId: string, body: string) => Promise<void>; readonly fail: () => Promise<void> }
   function held(): Held {
     let resolve: (value: Message) => void = () => undefined;
     let reject: (cause: Error) => void = () => undefined;
@@ -140,13 +142,13 @@ describe("each conversation of a slot keeps its own unsent words", () => {
     return {
       promise,
       land: (threadId, body) => act(async () => { resolve(saved(threadId, body)); await Promise.resolve(); }),
-      fail: (words) => act(async () => { reject(new Error(words)); await Promise.resolve(); }),
+      fail: () => act(async () => { reject(REFUSED); await Promise.resolve(); }),
     };
   }
   let savedCount = 0;
   function saved(threadId: string, body: string): Message {
     savedCount += 1;
-    return message({ id: `00000000-0000-4000-8000-0000000fe${String(savedCount).padStart(3, "0")}`, threadId, cursor: savedCount, authorUserId: elaine.id, authorName: "Elaine", authorRole: "hallkeeper", body });
+    return message({ id: `00000000-0000-4000-8000-0000000fe${String(savedCount).padStart(3, "0")}`, threadId, cursor: savedCount, authorUserId: elaine.id, authorName: elaine.name, authorRole: "hallkeeper", body });
   }
   const floorBox = (): HTMLTextAreaElement => screen.getByLabelText<HTMLTextAreaElement>("Note to the floor");
   const clientBox = (): HTMLTextAreaElement => screen.getByLabelText<HTMLTextAreaElement>("Reply to the client");
@@ -202,12 +204,12 @@ describe("each conversation of a slot keeps its own unsent words", () => {
 
   it("resends after a failure under that tab's first key, whatever was sent in another tab meanwhile", async () => {
     mocks.sendMessage
-      .mockRejectedValueOnce(new Error("The house could not be reached."))
+      .mockRejectedValueOnce(REFUSED)
       .mockImplementation((threadId: string, input: { body: string }) => Promise.resolve(saved(threadId, input.body)));
     await openSlot();
     write(floorBox(), NOTE);
     press();
-    await screen.findByText("The house could not be reached.");
+    await screen.findByText(REFUSED.message);
     toClient();
     write(clientBox(), REPLY);
     press();
@@ -217,8 +219,8 @@ describe("each conversation of a slot keeps its own unsent words", () => {
     await waitFor(() => { expect(floorBox().value).toBe(""); });
     expect(sent(2)).toEqual(sent(0));
     expect(sent(1).key).not.toBe(sent(0).key);
-    // The next note is another message.
-    write(floorBox(), "Chairs out by five.");
+    // Once it has landed the same words are another message.
+    write(floorBox(), NOTE);
     press();
     await waitFor(() => { expect(floorBox().value).toBe(""); });
     expect(sent(3).key).not.toBe(sent(0).key);
@@ -267,18 +269,50 @@ describe("each conversation of a slot keeps its own unsent words", () => {
     write(floorBox(), NOTE);
     press();
     toClient();
-    await note.fail("The house could not be reached.");
+    await note.fail();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByRole("tab", { name: "Floor notes Not sent" })).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toBe("Not sent: your message in Floor notes");
+    expect(screen.getByRole("status").textContent).toBe("Not sent: your message in “Floor notes”");
     toFloor();
-    expect(screen.getByRole("alert").textContent).toBe("The house could not be reached.");
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED.message);
     expect(floorBox().value).toBe(NOTE);
     // Beside its own words the tab needs no mark.
     expect(screen.getByRole("tab", { name: "Floor notes" })).toBeTruthy();
     toClient();
     toFloor();
-    expect(screen.getByRole("alert").textContent).toBe("The house could not be reached.");
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED.message);
+    // Emptied, the box holds nothing that failed.
+    write(floorBox(), "");
+    expect(screen.queryByRole("alert")).toBeNull();
+    toClient();
+    expect(screen.getByRole("tab", { name: "Floor notes" })).toBeTruthy();
+  });
+
+  it.each([
+    ["puts the words back when they were taken out while they travelled", "", NOTE],
+    ["leaves a new message begun in their place", "Doors at seven.", "Doors at seven."],
+  ])("when a send fails, %s", async (_name, meanwhile, left) => {
+    const note = held();
+    mocks.sendMessage.mockReturnValueOnce(note.promise);
+    await openSlot();
+    write(floorBox(), NOTE);
+    press();
+    write(floorBox(), meanwhile);
+    await note.fail();
+    expect(floorBox().value).toBe(left);
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED.message);
+  });
+
+  it("says a floor's first note was not sent when its thread could not be opened, whatever stopped it", async () => {
+    mocks.openThread.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    await openSlot([asked]);
+    write(floorBox(), NOTE);
+    press();
+    toClient();
+    expect(await screen.findByRole("tab", { name: "Floor notes Not sent" })).toBeTruthy();
+    toFloor();
+    expect(screen.getByRole("alert").textContent).toBe("Network error — check your connection");
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
 
   it("keeps the floor's first note with the floor's tab while its thread is being opened, and stays on the tab chosen", async () => {
@@ -294,10 +328,10 @@ describe("each conversation of a slot keeps its own unsent words", () => {
     write(clientBox(), REPLY);
     await act(async () => { open(floor); await Promise.resolve(); });
     expect(clientBox().value).toBe(REPLY);
-    await note.fail("The house could not be reached.");
+    await note.fail();
     expect(clientBox().value).toBe(REPLY);
     toFloor();
-    expect(screen.getByRole("alert").textContent).toBe("The house could not be reached.");
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED.message);
     expect(floorBox().value).toBe(NOTE);
     press();
     await waitFor(() => { expect(floorBox().value).toBe(""); });

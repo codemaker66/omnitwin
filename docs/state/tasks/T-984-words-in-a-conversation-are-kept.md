@@ -8,14 +8,18 @@
 
 Each conversation of a slot keeps its own unsent words.
 
-- Every tab has a box of its own: its words, the key they are sent with, whether they are on their way, and what was said
-  when they could not be sent. All of it is there when the person comes back to the tab.
+- Every tab has a box of its own: its words, the key they are sent with, whether they are on their way, and what became of
+  the last send. All of it is there when the person comes back to the tab.
 - The box goes with the tab that is shown. When a conversation leaves the list the floor's tab is shown, with the floor's
   own words, and writing there keeps the person there if the other comes back.
 - When a send lands, only what was sent leaves the box, in the tab it was sent from. Words typed after it stay, and so does
   a new message begun in its place.
-- A send that failed is said beside its words. While another tab is shown, its own tab reads "Not sent", and a screen reader
-  is told which conversation it was.
+- A send that failed is said beside its words. "Not sent" is said only of what the server refused, or of what never went to
+  it. A dropped connection, an answer that cannot be read and a fault of the server's are "Not confirmed", with what to
+  do: sent again unchanged, the message goes once. A refusal that follows such a try is "Not confirmed" too. While another tab is shown, the message's own tab carries those words,
+  and a screen reader is told which conversation it was. An emptied box carries no mark.
+- A key belongs to the words it was first sent with. A message changed after a lost answer is another message, so the server
+  has both.
 - The floor's first note, which opens the floor's thread on its way, no longer brings the person back from a tab they
   have moved to.
 
@@ -23,12 +27,11 @@ Files: `packages/web/src/components/conversations/SlotConversation.tsx` and its 
 
 ## Checked
 
-- `packages/web/src/components/conversations/__tests__/SlotConversation.test.tsx` holds fourteen cases for it.
+- `packages/web/src/components/conversations/__tests__/SlotConversation.test.tsx` holds seventeen cases for it, and
+  `SlotConversation.lost-answer.test.tsx` beside it eight, through the app's real client over a network that loses the answer.
 - The hosted run's figures are added before the push.
 
 ## Open
 
 - The words live as long as the open slot. Closing it or loading the page again lets them go: part 2.
-- A message changed after a failed send still goes under the first one's key, so if the first had arrived the server answers
-  with that one: part 2 says so and keeps the changed words.
 - The client's event page and the request form: part 2.
