@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
+import type { FastifyInstance } from "fastify";
 import { Pool } from "pg";
 import type { JourneyPerson, JourneysManifest } from "./journeys-seed.js";
 import {
@@ -351,7 +352,8 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
     const [{ validateEnv }, { buildServer }] = await Promise.all([import("../env.js"), import("../index.js")]);
     requireStackDatabase(process.env);
     requireMailStandIn(process.env);
-    const api = await buildServer(validateEnv(process.env));
+    // buildServer's own result type is `any` to the linter; its entry file is excused from that rule, this file is not.
+    const api = (await buildServer(validateEnv(process.env))) as FastifyInstance;
     closeApi = () => api.close();
     await api.listen({ host: JOURNEYS_HOST, port: JOURNEYS_API_PORT });
     const notReady = await untilReady();
