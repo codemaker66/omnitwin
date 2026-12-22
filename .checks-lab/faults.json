@@ -1,0 +1,207 @@
+{
+ "uplift-of-the-first-rate-on-every-rate": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "    const uplift = upliftOn(rule, dayOfWeek, month);",
+  "to": "    const uplift = upliftOn(inScope[0] ?? rule, dayOfWeek, month);"
+ },
+ "uplift-on-the-line-total": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "    const chargedMinor = charge.lineOf(unitMinor);",
+  "to": "    const chargedMinor = uplift.applied.length === 0 ? beforeUpliftMinor : scaleMinor(beforeUpliftMinor, uplift.factor);"
+ },
+ "half-penny-rounded-up": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "scaleMinor(charge.unitMinor, uplift.factor);",
+  "to": "scaleMinor(charge.unitMinor, uplift.factor, \"half-up\");"
+ },
+ "day-then-month-rounded-twice": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "    const unitMinor = uplift.applied.length === 0 ? charge.unitMinor : scaleMinor(charge.unitMinor, uplift.factor);",
+  "to": "    const unitMinor = uplift.applied.reduce((minor, each) => scaleMinor(minor, each.multiplier), charge.unitMinor);"
+ },
+ "tier-price-straight-to-pence": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "  return PRICE_LIST_READS.test(pounds) ? poundsToMinor(Number(pounds)) : null;",
+  "to": "  return PRICE_LIST_READS.test(pounds) ? poundsToMinor(amount) : null;"
+ },
+ "other-currency-rate-added": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "    if (rule.currency !== ESTIMATE_CURRENCY) {",
+  "to": "    if (rule.currency !== ESTIMATE_CURRENCY && rule.currency === \"\") {"
+ },
+ "currency-of-the-first-rate": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "    currency: ESTIMATE_CURRENCY,\n    otherCurrencyRates,",
+  "to": "    currency: rules[0]?.currency ?? ESTIMATE_CURRENCY,\n    otherCurrencyRates,"
+ },
+ "other-currency-rates-dropped-before-dated-rates": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "  for (const rule of standingRates(applicableRules(inScope, startTime, endTime))) {",
+  "to": "  for (const rule of standingRates(applicableRules(inScope.filter((each) => each.currency === ESTIMATE_CURRENCY), startTime, endTime))) {"
+ },
+ "unreadable-price-charged": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "const PRICE_LIST_READS = /^\\d{1,7}\\.\\d{2}$/u;",
+  "to": "const PRICE_LIST_READS = /^\\d+\\.\\d{2}$/u;"
+ },
+ "judged-before-its-uplift": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "    if (chargedMinor <= 0) continue;",
+  "to": "    if (beforeUpliftMinor <= 0) continue;"
+ },
+ "reduction-named-surcharge": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "${day > 1 ? \"surcharge\" : \"reduction\"}",
+  "to": "${day > 0 ? \"surcharge\" : \"reduction\"}"
+ },
+ "left-out-rate-not-named": {
+  "file": "packages/api/src/services/price-calculator.ts",
+  "from": "      otherCurrencyRates.push({ ruleName: rule.name, currency: rule.currency });\n      continue;",
+  "to": "      continue;"
+ },
+ "estimate-hands-every-rate-as-pounds": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "      amount: parseFloat(r.amount),\n      currency: r.currency,",
+  "to": "      amount: parseFloat(r.amount),\n      currency: \"GBP\","
+ },
+ "change-without-a-currency-resets-it": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "  currency: CreateRuleBody.shape.currency.unwrap().optional(),\n",
+  "to": ""
+ },
+ "second-acceptance-does-not-wait": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "        await holdSuggestion(tx, params.data.venueId, adviceKey);\n",
+  "to": ""
+ },
+ "second-acceptance-does-not-look": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "        if (standing !== undefined) {",
+  "to": "        if (standing !== undefined && adviceKey === \"\") {"
+ },
+ "a-different-rate-answered-as-saved": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "          return isSameRate(standing, asked) ? { kind: \"already\" as const, rule: standing } : { kind: \"differs\" as const, rule: standing };",
+  "to": "          return { kind: \"already\" as const, rule: standing };"
+ },
+ "repeat-at-another-price-is-the-same-rate": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "    && poundsToMinor(Number(standing.amount)) === poundsToMinor(asked.amount)\n",
+  "to": ""
+ },
+ "undo-does-not-look-for-the-rate-that-stands": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "        if (standing !== undefined) return { kind: \"followed_since\" as const, rule: standing };",
+  "to": "        if (standing !== undefined && adviceKey === \"\") return { kind: \"followed_since\" as const, rule: standing };"
+ },
+ "undo-does-not-wait": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "        await holdSuggestion(tx, existing.venueId, adviceKey);\n",
+  "to": ""
+ },
+ "tier-price-unlimited-in-the-route": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "const TierSchema = z.object({ upTo: z.number().positive(), amount: SavedPriceSchema });",
+  "to": "const TierSchema = z.object({ upTo: z.number().positive(), amount: z.number().nonnegative() });"
+ },
+ "retired-rate-still-counts": {
+  "file": "packages/api/src/services/pricing-rule-audit.ts",
+  "from": "      isNull(pricingRules.deletedAt),\n    ))\n    .orderBy(asc(pricingRules.createdAt), asc(pricingRules.id))",
+  "to": "    ))\n    .orderBy(asc(pricingRules.createdAt), asc(pricingRules.id))"
+ },
+ "ids-as-sent": {
+  "file": "packages/api/src/routes/pricing-rules.ts",
+  "from": "const Id = z.uuid().transform((id) => id.toLowerCase());",
+  "to": "const Id = z.uuid();"
+ },
+ "fraction-of-a-penny-saved": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "export const SavedPriceSchema = z.number().nonnegative().max(MAX_PRICE, PRICE_TOO_HIGH).refine(isWholePence, WHOLE_PENCE);",
+  "to": "export const SavedPriceSchema = z.number().nonnegative().max(MAX_PRICE, PRICE_TOO_HIGH);"
+ },
+ "tier-price-unlimited-in-the-contract": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "  tiers: z.array(TierSchema.extend({ amount: SavedPriceSchema })).nullable().optional(),",
+  "to": "  tiers: z.array(TierSchema).nullable().optional(),"
+ },
+ "rule-in-any-three-letter-currency": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "  currency: z.enum(SUPPORTED_CURRENCIES, { error: POUNDS_ONLY }).default(\"GBP\"),",
+  "to": "  currency: z.string().length(3).default(\"GBP\"),"
+ },
+ "deal-in-any-three-letter-currency": {
+  "file": "packages/types/src/commercial-spine.ts",
+  "from": "  currency: z.enum(SUPPORTED_CURRENCIES, { error: \"Deals are in pounds (GBP). No other currency can be saved.\" }).default(\"GBP\"),",
+  "to": "  currency: z.string().length(3).default(\"GBP\"),"
+ },
+ "price-above-the-limit": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "z.number().nonnegative().max(MAX_PRICE, PRICE_TOO_HIGH).refine(isWholePence, WHOLE_PENCE)",
+  "to": "z.number().nonnegative().refine(isWholePence, WHOLE_PENCE)"
+ },
+ "contract-hash-domain": {
+  "file": "packages/types/src/contracts.ts",
+  "from": "export const CONTRACT_DOCUMENT_DIGEST_DOMAIN_PREFIX = \"venviewer.contract.v1:\";",
+  "to": "export const CONTRACT_DOCUMENT_DIGEST_DOMAIN_PREFIX = \"venviewer.contract.v2:\";"
+ },
+ "pipeline-total-adds-every-currency": {
+  "file": "packages/api/src/services/commercial-pipeline.ts",
+  "from": "    eq(opportunities.currency, PIPELINE_VALUE_CURRENCY),\n  ];",
+  "to": "  ];"
+ },
+ "stage-values-add-every-currency": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "sum(${opportunities.estimatedValueMinor}) FILTER (WHERE ${opportunities.currency} = ${PIPELINE_VALUE_CURRENCY}), 0)",
+  "to": "sum(${opportunities.estimatedValueMinor}), 0)"
+ },
+ "enquiry-quote-hands-every-rate-as-pounds": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "      amount: parseFloat(r.amount),\n      currency: r.currency,",
+  "to": "      amount: parseFloat(r.amount),\n      currency: \"GBP\","
+ },
+ "least-hours-unlimited": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "  minHours: z.number().int().positive().max(MAX_HOURS, LEAST_HOURS_TOO_HIGH).nullable().optional(),",
+  "to": "  minHours: z.number().int().positive().nullable().optional(),"
+ },
+ "least-guests-unlimited": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "  minGuests: z.number().int().positive().max(MAX_GUESTS, LEAST_GUESTS_TOO_HIGH).nullable().optional(),",
+  "to": "  minGuests: z.number().int().positive().nullable().optional(),"
+ },
+ "left-out-rates-dropped-by-the-contract": {
+  "file": "packages/types/src/pricing.ts",
+  "from": "  otherCurrencyRates: z.array(OtherCurrencyRateSchema).optional(),\n",
+  "to": ""
+ },
+ "contract-consent-words": {
+  "file": "packages/types/src/contracts.ts",
+  "from": "that it binds me as my handwritten signature would.\";",
+  "to": "that it binds me as a handwritten signature would.\";"
+ },
+ "contract-signer-name-length": {
+  "file": "packages/types/src/contracts.ts",
+  "from": "export const MAX_SIGNER_NAME_LENGTH = 200;",
+  "to": "export const MAX_SIGNER_NAME_LENGTH = 201;"
+ },
+ "contract-nul-character": {
+  "file": "packages/types/src/contracts.ts",
+  "from": "  .refine((value) => !value.includes(\"\\u0000\"), \"Must not contain a NUL character\");",
+  "to": "  .refine((value) => !value.includes(\"\\u0001\"), \"Must not contain a NUL character\");"
+ },
+ "contract-signing-field-let-through": {
+  "file": "packages/types/src/contracts.ts",
+  "from": "  consentStatement: z.string().min(1).max(1_000),\n}).strict();",
+  "to": "  consentStatement: z.string().min(1).max(1_000),\n});"
+ },
+ "successor-compared-as-sent": {
+  "file": "packages/api/src/routes/quotes.ts",
+  "from": "      if (parsed.data.supersededByQuoteId.toLowerCase() === params.data.id.toLowerCase()) {",
+  "to": "      if (parsed.data.supersededByQuoteId === params.data.id) {"
+ },
+ "replaced-quote-refused-for-the-role": {
+  "file": "packages/api/src/routes/quotes.ts",
+  "from": "        error: quote.status === \"superseded\"\n          ? REPLACED_QUOTE_STAYS\n          : `Cannot transition",
+  "to": "        error: quote.status === \"\"\n          ? REPLACED_QUOTE_STAYS\n          : `Cannot transition"
+ }
+}

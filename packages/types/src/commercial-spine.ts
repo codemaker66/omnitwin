@@ -4,6 +4,7 @@ import { EnquiryIdSchema } from "./enquiry.js";
 import { UserIdSchema } from "./user.js";
 import { ProposalIdSchema, QuoteIdSchema, MinorUnitAmountSchema, findUnsupportedProposalClaim } from "./proposal.js";
 import { OpportunityLostToSchema } from "./competitor-watch.js";
+import { SUPPORTED_CURRENCIES } from "./pricing.js";
 
 export const COMMERCIAL_SPINE_SCHEMA_VERSION = "venviewer.commercial-spine.v1";
 
@@ -259,7 +260,8 @@ export const CreateOpportunitySchema = z.object({
   preferredDate: DateStringSchema.nullable().optional(),
   guestCount: z.number().int().nonnegative().nullable().optional(),
   estimatedValueMinor: MinorUnitAmountSchema.optional(),
-  currency: z.string().length(3).default("GBP"),
+  // Pounds only: every figure the desk adds up is labelled GBP.
+  currency: z.enum(SUPPORTED_CURRENCIES, { error: "Deals are in pounds (GBP). No other currency can be saved." }).default("GBP"),
   nextAction: z.string().trim().max(500).optional(),
   nextActionDueAt: IsoDateTimeSchema.nullable().optional(),
 });

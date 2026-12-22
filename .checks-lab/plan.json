@@ -1,0 +1,232 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built-as-the-parent-has-them",
+     "dir": "packages/types",
+     "run": "pnpm run clean && pnpm run build",
+     "old": {
+      "commit": "3e7d49857ea6464575660298ed6b404d5d0fcf49",
+      "paths": [
+       "packages/types/src/commercial-spine.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/pricing.ts"
+      ]
+     }
+    },
+    {
+     "name": "new-api-cases-on-old-code",
+     "tests": "new-api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "3e7d49857ea6464575660298ed6b404d5d0fcf49",
+      "paths": [
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/pricing-rules.ts",
+       "packages/api/src/routes/quotes.ts",
+       "packages/api/src/services/commercial-pipeline.ts",
+       "packages/api/src/services/price-calculator.ts",
+       "packages/api/src/services/pricing-rule-audit.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-types-cases-on-old-code",
+     "tests": "new-types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "3e7d49857ea6464575660298ed6b404d5d0fcf49",
+      "paths": [
+       "packages/types/src/commercial-spine.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/pricing.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-built-from-the-head",
+     "dir": "packages/types",
+     "run": "pnpm run clean && pnpm run build"
+    },
+    {
+     "name": "new-api-cases",
+     "tests": "new-api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "new-types-cases",
+     "tests": "types-cases.txt",
+     "pkg": "types"
+    }
+   ],
+   "faults": {
+    "against": "engine.txt",
+    "pkg": "api",
+    "names": [
+     "uplift-of-the-first-rate-on-every-rate",
+     "uplift-on-the-line-total",
+     "half-penny-rounded-up",
+     "day-then-month-rounded-twice",
+     "tier-price-straight-to-pence",
+     "other-currency-rate-added",
+     "currency-of-the-first-rate",
+     "other-currency-rates-dropped-before-dated-rates",
+     "unreadable-price-charged",
+     "judged-before-its-uplift",
+     "reduction-named-surcharge",
+     "left-out-rate-not-named"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers-api",
+     "tests": "importers-api.txt",
+     "pkg": "api"
+    }
+   ],
+   "faults": {
+    "against": "desk.txt",
+    "pkg": "api",
+    "names": [
+     "estimate-hands-every-rate-as-pounds",
+     "change-without-a-currency-resets-it",
+     "second-acceptance-does-not-wait",
+     "second-acceptance-does-not-look",
+     "a-different-rate-answered-as-saved",
+     "repeat-at-another-price-is-the-same-rate",
+     "undo-does-not-look-for-the-rate-that-stands",
+     "undo-does-not-wait",
+     "tier-price-unlimited-in-the-route",
+     "retired-rate-still-counts",
+     "ids-as-sent"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-database-up",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-db.sh"
+    },
+    {
+     "name": "migrated-database-tests",
+     "dir": ".",
+     "run": "VENVIEWER_PLATFORM_TEST_DATABASE_URL=\"${LAB_PG/%55476/55477}/venviewer_platform_test\" pnpm --filter @omnitwin/api test:platform-db"
+    },
+    {
+     "name": "quote-cases-on-old-code",
+     "dir": "packages/api",
+     "run": "VENVIEWER_PLATFORM_TEST_DATABASE_URL=\"${LAB_PG/%55476/55477}/venviewer_platform_test\" node node_modules/vitest/vitest.mjs run src/__tests__/quote-permissions-postgres.test.ts",
+     "old": {
+      "commit": "3e7d49857ea6464575660298ed6b404d5d0fcf49",
+      "paths": [
+       "packages/api/src/routes/quotes.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "quote-cases",
+     "dir": "packages/api",
+     "run": "VENVIEWER_PLATFORM_TEST_DATABASE_URL=\"${LAB_PG/%55476/55477}/venviewer_platform_test\" node node_modules/vitest/vitest.mjs run src/__tests__/quote-permissions-postgres.test.ts"
+    },
+    {
+     "name": "scope-rule-tests-on-old-files",
+     "dir": ".",
+     "run": "node --test .github/scripts/package-scope.test.mjs; s=$?; git checkout --quiet HEAD -- .github/scripts/package-scope.mjs .github/scripts/package-scope.known-reads.json; exit $s",
+     "old": {
+      "commit": "3e7d49857ea6464575660298ed6b404d5d0fcf49",
+      "paths": [
+       ".github/scripts/package-scope.mjs",
+       ".github/scripts/package-scope.known-reads.json"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "scope-rule-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/package-scope.test.mjs .github/scripts/record-only-scope.test.mjs"
+    },
+    {
+     "name": "typecheck-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/crm-postgres.test.ts src/__tests__/opportunities-postgres.test.ts src/__tests__/price-calculator.test.ts src/__tests__/price-parity.test.ts src/__tests__/pricing-desk-postgres.test.ts src/__tests__/quote-permissions-postgres.test.ts src/routes/crm.ts src/routes/pricing-rules.ts src/routes/quotes.ts src/services/commercial-pipeline.ts src/services/price-calculator.ts src/services/pricing-rule-audit.ts"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/commercial-spine.test.ts src/__tests__/contracts.test.ts src/__tests__/pricing.test.ts src/commercial-spine.ts src/index.ts src/pricing.ts"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/dashboard/proposals/__tests__/price-list-parity.test.ts"
+    }
+   ],
+   "faults": {
+    "against": "pipeline.txt",
+    "pkg": "api",
+    "names": [
+     "pipeline-total-adds-every-currency",
+     "stage-values-add-every-currency",
+     "enquiry-quote-hands-every-rate-as-pounds"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-suite",
+     "tests": "types-suite.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "new-web-case",
+     "tests": "web-new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "desk-cases-under-load",
+     "tests": "desk.txt",
+     "pkg": "api",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "types-cases.txt",
+    "pkg": "types",
+    "names": [
+     "fraction-of-a-penny-saved",
+     "tier-price-unlimited-in-the-contract",
+     "rule-in-any-three-letter-currency",
+     "deal-in-any-three-letter-currency",
+     "price-above-the-limit",
+     "contract-hash-domain"
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,2 @@
+src/__tests__/pricing.test.ts
+src/__tests__/commercial-spine.test.ts

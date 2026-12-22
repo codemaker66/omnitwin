@@ -1,0 +1,5 @@
+src/__tests__/price-calculator.test.ts
+src/__tests__/price-parity.test.ts
+src/__tests__/pricing-desk-postgres.test.ts
+src/__tests__/crm-postgres.test.ts
+src/__tests__/opportunities-postgres.test.ts

@@ -1,0 +1,2 @@
+src/__tests__/price-calculator.test.ts
+src/__tests__/price-parity.test.ts
