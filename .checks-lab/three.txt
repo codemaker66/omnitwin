@@ -1,0 +1,4 @@
+src/components/editor/__tests__/SubmitForReviewPanel.venue-answer.test.tsx
+src/components/editor/__tests__/submit-what-is-on-screen.test.tsx
+src/components/editor/__tests__/review-move-refusal.test.ts
+src/components/editor/__tests__/VisitorPlanLinkActions.test.tsx
