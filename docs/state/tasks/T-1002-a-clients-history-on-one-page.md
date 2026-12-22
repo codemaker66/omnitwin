@@ -1,4 +1,4 @@
-# T-NNN: a client's whole history on one page
+# T-1002: a client's whole history on one page
 
 - Status: In review
 - In the pull request that adds this file. No database change.
@@ -15,7 +15,8 @@
   typed comes before a page whose name does. Pressed before the clients have answered, Enter waits, says so, and then
   opens the best match. If they cannot be searched it says nothing was opened and stays; a second try that answers
   finishes it. Moving to a row, by key or by pointer, or typing on, lets the Enter go. On the Diary too, a booking
-  already found on the board opens once the clients have answered, since a client may be the better match.
+  already found on the board opens once the clients have answered, since a client may be the better match. What the board
+  found is listed best first too, so Enter opens the same booking before the clients have answered and after.
 - **The client's page is one file**, read once from `GET /clients/file/:kind/:id`: every address and number, which records
   stand for them in plain words, what is still to come with the soonest first, then the history by year, newest first.
   Each line is in the desks' own words and opens the desk that keeps the record.
@@ -35,7 +36,8 @@
   reads the day in the venue's zone: a booking at 00:30 in summer is on its own day. The line and the route an entry had
   before are unchanged, and `facts` is optional, so a page and an API of different ages still work together: where an
   older API does not say whether a deal was won, the page leaves that figure out.
-- "With the venue since" is the first thing on record, never the day an account was made.
+- "With the venue since" is the first thing on record, never the day an account was made. What won deals were worth says
+  beside the sum how many of them have no worth recorded.
 - **An enquiry sent for nobody named, from an account or an inbox that two people share,** is now in that account's or
   that guest's own file, and in no one else's (`personOf` and `linkPeople` in `services/client-file.ts`).
 - The person in a file also carries every email and phone the People Book holds, their organisation and their role, and the
