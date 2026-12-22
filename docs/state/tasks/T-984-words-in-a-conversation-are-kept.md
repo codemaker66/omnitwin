@@ -1,6 +1,6 @@
 # T-984: words written in a conversation or a request are kept until they are sent
 
-- Status: part 1 built on its branch. The other parts follow in their own changes.
+- Status: In review (part 1). The other parts follow in their own changes.
 - Impact: 4. Effort: half a day for part 1. Dependencies: none.
 - Source: a review of the slot's conversation and the client's event page.
 
@@ -29,9 +29,16 @@ Files: `packages/web/src/components/conversations/SlotConversation.tsx` and its 
 
 - `packages/web/src/components/conversations/__tests__/SlotConversation.test.tsx` holds seventeen cases for it, and
   `SlotConversation.lost-answer.test.tsx` beside it eight, through the app's real client over a network that loses the answer.
-- The hosted run's figures are added before the push.
+- 22 December, on GitHub's runners (run 51060166613), joined with the default branch at e82dcf47a and with two other finished
+  changes: 23 of the two files' 32 cases failed on the code before, all 32 passed on this change, and eight times over beside
+  three busy processes; 26 planted faults, all caught; the web app's whole suite, typecheck and lint passed. The last three
+  lines of style (the tab wraps inside itself on a narrow phone) came after that run.
+- Drawn with the real styles at 320, 360, 390 and 1440 pixels: the longest tab, "Not confirmed" beside "Client can read this",
+  stays inside the page.
 
 ## Open
 
 - The words live as long as the open slot. Closing it or loading the page again lets them go: part 2.
+- A message typed over another while that one is on its way, which then fails: the sentence beside the box should name the
+  message it means: part 2.
 - The client's event page and the request form: part 2.
