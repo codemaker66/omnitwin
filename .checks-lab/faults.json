@@ -264,15 +264,15 @@
     "from": "writeSends(configId, { ...sends, arrived: true, unanswered: Math.max(0, sends.unanswered - 1) });",
     "to": "writeSends(configId, { ...sends, ...{ arrivedFor: sent.email }, arrived: true, unanswered: Math.max(0, sends.unanswered - 1) } as PlanSends);"
   },
-  "changed-draft-kept-after-arrival": {
+  "changed-draft-deleted-on-arrival": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "    storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held",
-    "to": "    if (storedText(DRAFT_KEY_PREFIX + configId) === JSON.stringify({ email, phone, name, eventDate, eventType: chosenType, guestCount, message })) storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held"
+    "from": "    if (storedText(DRAFT_KEY_PREFIX + configId) === draftAsSent) storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held",
+    "to": "    storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held"
   },
   "draft-kept-after-a-late-arrival": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
-    "from": "    storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held",
-    "to": "    if (held.now) storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held"
+    "from": "    if (storedText(DRAFT_KEY_PREFIX + configId) === draftAsSent) storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held",
+    "to": "    if (held.now && storedText(DRAFT_KEY_PREFIX + configId) === draftAsSent) storeJson(DRAFT_KEY_PREFIX + configId, null);\n    // The press stays held"
   },
   "refusal-said-over-an-arrival": {
     "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",

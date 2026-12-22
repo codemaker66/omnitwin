@@ -39,6 +39,18 @@
           "expect": "fail"
         },
         {
+          "name": "turned-cases-on-the-form-before-the-rule-was-put-back",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "88068217ea633a73aae0192407cdd4a3d8737829",
+            "paths": [
+              "packages/web/src/components/editor/GuestEnquiryModal.tsx"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
           "name": "new-cases",
           "tests": "new.txt",
           "pkg": "web"
@@ -102,7 +114,7 @@
           "refused-field-unnamed",
           "untrue-advice",
           "thank-you-status-mounted-holding-words",
-          "changed-draft-kept-after-arrival",
+          "changed-draft-deleted-on-arrival",
           "arrival-undone-by-a-later-send",
           "send-it-again-after-an-arrival",
           "sent-screen-goes-back-to-an-earlier-send",
