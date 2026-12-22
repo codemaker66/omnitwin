@@ -72,6 +72,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/guest-save-pace-postgres.test.ts",
   // Who can find and read a guest's plan: code lookups, and notes kept to the browser that made it.
   "src/__tests__/guest-plan-privacy-postgres.test.ts",
+  // ...and opened with one read, GET /plans/:ref: every kind of reader at every kind of plan, against today's routes (T-925).
+  "src/__tests__/plan-load-postgres.test.ts",
   // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
   "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",
@@ -314,7 +316,10 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
       cwd: apiRoot, env, shell: false, windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
     });
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 5 * 60 * 1000);
+    // Eight minutes. On hosted runners this suite took 201 to 299 seconds while the limit here was
+    // 300, so a slow runner failed a change that had no failing test. The CI step round this script
+    // allows ten minutes, so the script still stops first and says why (T-989).
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 8 * 60 * 1000);
     const interrupt = () => { child.kill("SIGINT"); };
     const terminate = () => { child.kill("SIGTERM"); };
     process.once("SIGINT", interrupt);
