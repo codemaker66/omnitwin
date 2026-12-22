@@ -238,6 +238,16 @@ export function crewBySlot(
 }
 
 /**
+ * Whether a turn-round has nobody on setup and is worth saying so now: its
+ * setup is still ahead and it begins by `nowMs + horizonMs`. The day's
+ * sentence and the slot's own cue both ask this, so they never disagree.
+ */
+export function isUnstaffed(slot: DayBoardSlot, crew: TurnRoundCrew, nowMs: number, horizonMs: number): boolean {
+  return slot.kind === "ink" && slot.exception === null && crew.hands.length === 0
+    && nowMs < slot.setupStartsAtMs && crew.startMs <= nowMs + horizonMs;
+}
+
+/**
  * The room of each turn-round with nobody on setup, in the board's order:
  * those whose setup is still ahead and that begin by `nowMs + horizonMs`.
  * Today looks two hours ahead; another day, a planning view, looks at all of
@@ -253,8 +263,7 @@ export function unstaffedTurnRounds(
   return lanes.flatMap((lane) => lane.slots
     .filter((slot) => {
       const found = crew.get(slot.bookingId);
-      return found !== undefined && slot.kind === "ink" && slot.exception === null && found.hands.length === 0
-        && nowMs < slot.setupStartsAtMs && found.startMs <= nowMs + horizonMs;
+      return found !== undefined && isUnstaffed(slot, found, nowMs, horizonMs);
     })
     .map(() => lane.room.name));
 }
