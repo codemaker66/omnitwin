@@ -1,0 +1,136 @@
+{
+ "the-guard-admits-everyone": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "IN ('document', 'retention', 'erasure') THEN",
+  "to": "IN ('', 'document', 'retention', 'erasure') THEN"
+ },
+ "the-guard-misses-deletes": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "IN (SELECT touched.\"configuration_id\" FROM plan_rows_old AS touched);",
+  "to": "IN (SELECT touched.\"configuration_id\" FROM plan_rows_old AS touched WHERE false);"
+ },
+ "the-guard-misses-updates": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "  ELSIF TG_OP = 'UPDATE' THEN\n    SELECT count(*) INTO document_plans",
+  "to": "  ELSIF TG_OP = 'UPDATE' THEN\n    SELECT 0 INTO document_plans"
+ },
+ "a-declaration-lasts-the-session": {
+  "file": "packages/api/src/lib/plan-rows-guard.ts",
+  "from": "${writer}, true)",
+  "to": "${writer}, false)"
+ },
+ "the-guard-refuses-a-plans-own-deletion": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "IN (SELECT touched.\"configuration_id\" FROM plan_rows_old AS touched);",
+  "to": "IN (SELECT touched.\"configuration_id\" FROM plan_rows_old AS touched)\n        OR EXISTS (SELECT 1 FROM plan_rows_old AS orphan WHERE NOT EXISTS (SELECT 1 FROM \"configurations\" AS kept WHERE kept.\"id\" = orphan.\"configuration_id\"));"
+ },
+ "the-format-check-admits-two": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "CHECK (\"plan_format\" IN (1));",
+  "to": "CHECK (\"plan_format\" IN (1, 2));"
+ },
+ "removals-starts-at-zero": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "ADD COLUMN \"removals\" integer NOT NULL DEFAULT 1,",
+  "to": "ADD COLUMN \"removals\" integer NOT NULL DEFAULT 0,"
+ },
+ "a-document-outlives-its-plan": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "\"configuration_id\" uuid PRIMARY KEY REFERENCES \"configurations\"(\"id\") ON DELETE CASCADE,",
+  "to": "\"configuration_id\" uuid PRIMARY KEY REFERENCES \"configurations\"(\"id\"),"
+ },
+ "two-saves-share-a-revision": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "UNIQUE (\"configuration_id\", \"revision\")",
+  "to": "UNIQUE (\"configuration_id\", \"revision\", \"save_id\")"
+ },
+ "the-guard-goes-with-a-down-migration": {
+  "file": "packages/api/drizzle/meta/_journal.json",
+  "from": "      \"tag\": \"0115_plan_documents\",\n      \"breakpoints\": true\n    }\n  ]",
+  "to": "      \"tag\": \"0115_plan_documents\",\n      \"breakpoints\": true\n    },\n    {\n      \"idx\": 113,\n      \"version\": \"7\",\n      \"when\": 1797940800000,\n      \"tag\": \"0116_scratch_guard_down\",\n      \"breakpoints\": true\n    }\n  ]",
+  "create": {
+   "file": "packages/api/drizzle/0116_scratch_guard_down.sql",
+   "text": "-- A scratch migration planted by a check and never merged: it takes one of the row guard's triggers away.\nSET LOCAL lock_timeout = '5s';\n--> statement-breakpoint\nDROP TRIGGER \"placed_objects_plan_rows_guard_delete\" ON \"placed_objects\";\n--> statement-breakpoint\nSET LOCAL lock_timeout TO DEFAULT;\n"
+  }
+ },
+ "an-update-is-judged-by-the-plan-it-left-only": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "\n          UNION\n          SELECT touched.\"configuration_id\" FROM plan_rows_new AS touched",
+  "to": ""
+ },
+ "an-update-is-judged-by-the-plan-it-joined-only": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "          SELECT touched.\"configuration_id\" FROM plan_rows_old AS touched\n          UNION\n",
+  "to": ""
+ },
+ "any-word-is-a-declaration": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "IN ('document', 'retention', 'erasure') THEN",
+  "to": "<> '' THEN"
+ },
+ "the-two-new-keys-have-no-meaning": {
+  "file": "packages/api/src/__tests__/preview-sweep-kept-postgres.test.ts",
+  "from": "  \"plan_documents.configuration_id\": GOES,\n  \"plan_document_saves.configuration_id\": GOES,\n",
+  "to": ""
+ },
+ "the-format-is-judged-before-the-write": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "          rowPlanAtWrite(),\n",
+  "to": ""
+ },
+ "the-no-row-branch-forgets-the-format": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "        if (await planFormatOf(tx, configId) === 2) return { status: \"format-newer\" as const };\n",
+  "to": ""
+ },
+ "the-locked-read-does-not-select-the-format": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "  const [row] = await tx.select({ reviewStatus: configurations.reviewStatus, venueId: configurations.venueId, planFormat: configurations.planFormat })\n    .from(configurations)\n    .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))\n    .limit(1)\n    .for(\"share\");\n  if (row === undefined) return { status: \"not_found\" };\n  if (!isRowPlanFormat(row.planFormat)) return { status: \"format_newer\" };\n",
+  "to": "  const [early] = await tx.select({ planFormat: configurations.planFormat })\n    .from(configurations)\n    .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))\n    .limit(1);\n  const [row] = await tx.select({ reviewStatus: configurations.reviewStatus, venueId: configurations.venueId })\n    .from(configurations)\n    .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))\n    .limit(1)\n    .for(\"share\");\n  if (row === undefined) return { status: \"not_found\" };\n  if (early !== undefined && !isRowPlanFormat(early.planFormat)) return { status: \"format_newer\" };\n"
+ },
+ "the-format-is-named-after-the-lock": {
+  "file": "packages/api/src/middleware/require-editable-config.ts",
+  "from": "  if (!isRowPlanFormat(row.planFormat)) return { status: \"format_newer\" };\n  return lockHolds(user, row.venueId, row.reviewStatus) ? { status: \"locked\", reviewStatus: row.reviewStatus } : { status: \"editable\" };\n",
+  "to": "  if (lockHolds(user, row.venueId, row.reviewStatus)) return { status: \"locked\", reviewStatus: row.reviewStatus };\n  return isRowPlanFormat(row.planFormat) ? { status: \"editable\" } : { status: \"format_newer\" };\n"
+ },
+ "two-allowances": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "  const saveBudget = opts.saveBudget ?? sharedGuestSaveBudget;\n",
+  "to": "  const saveBudget = opts.saveBudget ?? new (Object.getPrototypeOf(sharedGuestSaveBudget).constructor)();\n"
+ },
+ "the-create-ignores-the-shared-limiter": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "  const createLimited: RouteShorthandOptions = opts.createLimit === undefined\n    ? { config: { rateLimit: { max: 60, timeWindow: \"1 hour\" } } }\n    : { onRequest: opts.createLimit };\n",
+  "to": "  const createLimited: RouteShorthandOptions = { config: { rateLimit: { max: 60, timeWindow: \"1 hour\" } } };\n"
+ },
+ "the-early-answer-comes-after-the-lock": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "    if (!isRowPlanFormat(config.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n    const locked = lockedFor(config.reviewStatus);\n    if (locked !== null) return reply.status(409).send(locked);\n",
+  "to": "    const locked = lockedFor(config.reviewStatus);\n    if (locked !== null) return reply.status(409).send(locked);\n    if (!isRowPlanFormat(config.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n"
+ },
+ "the-early-answer-comes-after-the-revision": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "    if (!isRowPlanFormat(config.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n",
+  "to": "    if (!isRowPlanFormat(config.planFormat) && config.revision === parsed.data.expectedRevision) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);\n"
+ },
+ "the-no-row-branch-names-the-lock-first": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "        if (await planFormatOf(tx, configId) === 2) return { status: \"format-newer\" as const };\n",
+  "to": "        const [heldNow] = await tx.select({ reviewStatus: configurations.reviewStatus }).from(configurations).where(eq(configurations.id, configId)).limit(1);\n        if (await planFormatOf(tx, configId) === 2 && (heldNow === undefined || lockedFor(heldNow.reviewStatus) === null)) return { status: \"format-newer\" as const };\n"
+ },
+ "the-no-row-branch-names-the-revision-first": {
+  "file": "packages/api/src/routes/public-configs.ts",
+  "from": "        if (await planFormatOf(tx, configId) === 2) return { status: \"format-newer\" as const };\n",
+  "to": "        const [standsAt] = await tx.select({ revision: configurations.revision }).from(configurations).where(eq(configurations.id, configId)).limit(1);\n        if (await planFormatOf(tx, configId) === 2 && standsAt?.revision === parsed.data.expectedRevision) return { status: \"format-newer\" as const };\n"
+ },
+ "an-unknown-format-is-a-row-plan": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "  return planFormat === ROW_PLAN_FORMAT;\n",
+  "to": "  return planFormat !== 2;\n"
+ },
+ "the-format-of-a-deleted-plan-is-read": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "    .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))\n",
+  "to": "    .where(eq(configurations.id, configId))\n"
+ }
+}

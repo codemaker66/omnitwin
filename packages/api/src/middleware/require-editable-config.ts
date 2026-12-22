@@ -11,6 +11,7 @@ import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 import { configurations } from "../db/schema.js";
+import { isRowPlanFormat } from "../lib/plan-format.js";
 import { canAccessResource } from "../utils/query.js";
 import { isPlatformAdmin, type JwtUser } from "./auth.js";
 
@@ -80,6 +81,35 @@ export async function holdEditable(
     .limit(1)
     .for("share");
   if (row === undefined) return { status: "not_found" };
+  return lockHolds(user, row.venueId, row.reviewStatus) ? { status: "locked", reviewStatus: row.reviewStatus } : { status: "editable" };
+}
+
+/**
+ * holdEditable for a write that only a row plan takes (one placed object):
+ * the same read, holding the layout's row to the end of the caller's
+ * transaction, and it reads the plan's format as well. A plan kept as one
+ * document is refused here, in the read that holds the row, so a plan turned
+ * into one while this read waited is seen, and none is turned into one before
+ * the caller's write commits. The format is named before the lock: a layout
+ * the older routes cannot write is not said to be waiting for a review.
+ */
+export async function holdEditableRowPlan(
+  tx: Transaction,
+  configId: string,
+  user: Pick<JwtUser, "role" | "venueId" | "platformRole">,
+): Promise<
+  | { readonly status: "editable" }
+  | { readonly status: "not_found" }
+  | { readonly status: "format_newer" }
+  | { readonly status: "locked"; readonly reviewStatus: string }
+> {
+  const [row] = await tx.select({ reviewStatus: configurations.reviewStatus, venueId: configurations.venueId, planFormat: configurations.planFormat })
+    .from(configurations)
+    .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
+    .limit(1)
+    .for("share");
+  if (row === undefined) return { status: "not_found" };
+  if (!isRowPlanFormat(row.planFormat)) return { status: "format_newer" };
   return lockHolds(user, row.venueId, row.reviewStatus) ? { status: "locked", reviewStatus: row.reviewStatus } : { status: "editable" };
 }
 
