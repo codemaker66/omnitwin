@@ -1,0 +1,78 @@
+# T-NNN: a client's whole history on one page
+
+- Status: In review
+- In the pull request that adds this file. No database change.
+- Impact: 4. Effort: 2 days. Dependencies: T-942 (the read this page shows), T-940 (the journeys).
+- Source: the venue office's job "find a client and their history", whose target is two presses and the name, with the
+  whole history on one page. T-942 built the read; no screen used it.
+
+## What has changed
+
+- **One row for one human.** The Clients search and Find list each person once, from the search's `people`, opened on
+  the preferred of their records. When the search could not follow every link it says that two rows may be one person.
+- **Enter in Find opens the best match.** The kind that holds the best match leads: a client whose own name begins as
+  typed comes before a page whose name does. Pressed before the clients have answered, Enter waits, says so, and then
+  opens the best match. If they cannot be searched it says nothing was opened and stays; a second try that answers
+  finishes it. Moving to a row, or typing on, lets the Enter go. On the Diary too, a booking already found on the board
+  opens once the clients have answered, since a client may be the better match.
+- **The client's page is one file**, read once from `GET /clients/file/:kind/:id`: every address and number, which records
+  stand for them in plain words, what is still to come with the soonest first, then the history by year, newest first.
+  Each line is in the desks' own words and opens the desk that keeps the record.
+- **No stored code is shown.** Every kind, state and type the read can send is listed in `packages/types/src/client-file.ts`
+  (the API's types hold it to the list), and `client-file-format.test.ts` checks that the page has words for each. One it
+  does not know yet is "Another record".
+- **It claims no more than it knows.** Its own words for: a history that is not whole; a file that could not be read, with
+  Try again; one the role may not open, with who can; one that is gone; an expired sign-in; a person joined to someone
+  else, whose file opens and says so; and what a role is not shown ("with the venue since at least"). An answer for one
+  client never lands on another's page. A role is offered only the desks it opens, and a saved layout only where the
+  planner opens it.
+- **Days are the venue's clock.** An entry now also sends what it is made of (`facts`), instants among them, so the page
+  reads the day in the venue's zone: a booking at 00:30 in summer is on its own day. The line and the route an entry had
+  before are unchanged, and `facts` is optional, so a page and an API of different ages still work together.
+- "With the venue since" is the first thing on record, never the day an account was made.
+- **An enquiry a shared account sent for nobody named** is now in that account's own file, and in no one else's
+  (`personOf` in `services/client-file.ts`).
+- The person in a file also carries every email and phone the People Book holds, their organisation and their role, and the
+  layouts their account saved. A platform administrator with no venue opens a person at the one venue that holds them;
+  where two do, the API asks which and the page says so.
+- The three older profile reads (`/clients/:userId/profile`, `/clients/leads/:leadId/profile` and
+  `/clients/contacts/:contactId/profile`) still answer, for pages already open. This web app no longer calls them.
+
+## Checked
+
+- **The journey, `job-10-find-a-client.journey.ts`: 2 presses and 1 field, against a target of 2 and 1.** Staff open Find,
+  type a name and press Enter. The client stands as three records, with two enquiries, a deal, a call, a follow-up, a
+  proposal, a signed agreement and two bookings with their events. The page must show each of the thirteen once, and what
+  the admin reads back from the API must be those thirteen and no other. While building it was run in a real browser
+  against a stand-in that answers with the seed's own rows: it passed, and it failed when one record was left out of the
+  answer. **It has not been run against the real API and PostgreSQL**: the Journeys workflow does that on this pull request,
+  after the stack's own check of the same file.
+- Failing first: on the code before each change, 1 of 4 cases for the shared account, 17 of the cases for one row and
+  Enter, and all 13 for the page failed. All pass now.
+- 21 faults planted one at a time, nine of them in who may see or open what; each was caught by a named case, and each was
+  taken out again with the file's checksum the same.
+- Every web test file that uses the Clients desk, Find, the dashboard page or the staff header (31 files), and the guards for
+  colour, contrast, motion, size and wording; the API's tests that touch clients and need no database; the typecheck of
+  the API, the web app and the browser specs; lint on every file changed.
+- `clients-desk.spec.ts` and `find-anything.spec.ts` in a real browser: 5 of 5, with their accessibility audits. No new
+  browser case was added.
+- Looked at in a browser at 1440 and 390 px wide, in every state above, with long names and addresses, one line and two
+  hundred. Two hundred lines were laid out in about 30 ms on the build machine.
+
+## Not run
+
+- Every PostgreSQL case, `client-file-postgres.test.ts` among them, which this change adds to: the shared account's enquiry,
+  the facts of every kind, the venue's own midnight, and a platform administrator's venue. They were read against the code
+  line by line. This pull request's CI runs them.
+- The journeys' stack and its `--check`, `scripts/check.sh`, the whole suites and the production build.
+
+## Open
+
+- A call or note about a person with no deal still has nowhere to be kept: it needs a table.
+- Correcting a person's details, and a page for an organisation.
+- The other points of T-942's "Open" list about which records join. Of that list this change answers the first (the page),
+  the third's day and codes, and the fourth (the shared account).
+- The design note `docs/design/find-anything-2026-10-07/README.md` still says that Enter, while clients are being searched,
+  goes to the Clients desk. It now waits for them.
+- The Clients desk's list calls an archived enquiry "Done"; the client's page says "Archived", as the Enquiries desk does.
+- Once a merged person is opened, their row in the list beside the page is not marked as the open one.
