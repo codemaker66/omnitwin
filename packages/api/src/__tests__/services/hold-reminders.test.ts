@@ -8,6 +8,8 @@ import {
   selectOwnerlessDueReminders,
   runHoldReminderPassOnHolds,
   type ReminderHold,
+  type ReminderOwner,
+  type ReminderSend,
 } from "../../services/hold-reminders.js";
 import { decisionWhen, holdDecisionReminder, provisionalStatus } from "../../services/email-templates.js";
 import type { Database } from "../../db/client.js";
@@ -189,6 +191,29 @@ describe("runHoldReminderPassOnHolds", () => {
       { db: DB, now: NOW, send },
     );
     expect(summary).toMatchObject({ scanned: 2, due: 2, sent: 1, failed: 1 });
+  });
+
+  it("does not tell the old owner of a hold given to somebody else between a failed send and its retry", async () => {
+    const kept = dueHold("00000000-0000-4000-8000-000000000012", "keeps@venue.example.test");
+    const handedOver = dueHold("00000000-0000-4000-8000-000000000013", "before@venue.example.test");
+    const owners = new Map<string, ReminderOwner>([
+      [kept.id, { email: "keeps@venue.example.test", name: "Fiona" }],
+      [handedOver.id, { email: "before@venue.example.test", name: "Callum" }],
+    ]);
+    // The mail provider is busy at each first try. During the pause one hold
+    // is given to somebody else; then the mailer asks, as it does before each
+    // retry, whether the reminder is still to go, and the retry gets through.
+    const told: string[] = [];
+    const send: ReminderSend = async (payload, options) => {
+      if (payload.to === "before@venue.example.test") owners.set(handedOver.id, { email: "after@venue.example.test", name: "Elaine" });
+      if (options.stillWanted !== undefined && !(await options.stillWanted())) return false;
+      told.push(payload.to);
+      return true;
+    };
+    const summary = await runHoldReminderPassOnHolds([handedOver, kept], { db: DB, now: NOW, send },
+      (asked) => Promise.resolve(owners.get(asked.id) ?? null));
+    expect(told).toEqual(["keeps@venue.example.test"]);
+    expect(summary).toMatchObject({ due: 2, sent: 1, failed: 1 });
   });
 
   it("stamps the key with the decision's Europe/London day, not the UTC day", async () => {
