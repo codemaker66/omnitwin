@@ -295,6 +295,78 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a guest lead and the venue it wa
     }
   });
 
+  /** Everything venue B's team is answered about a lead that is not theirs,
+   *  once venue A has erased its guest: B's own enquiry in the words B was
+   *  given, no lead in the search, no profile and no file of the lead, and
+   *  the file of B's own person with B's enquiry alone. Answers the bodies of
+   *  every read, for the caller to say which words none of them may hold. */
+  async function answeredAtB(lead: Lead, atB: string, theirsAtB: string, own: Omit<Guest, "email">, queries: readonly string[]): Promise<string[]> {
+    const [query = ""] = queries;
+    const b = await seenBy("otherStaff", lead, atB, query);
+    expect(b.recent).toMatchObject({ guestName: own.name, guestPhone: own.phone, leadId: null });
+    expect(b.search).toEqual([]);
+    expect(b.profile.statusCode).toBe(404);
+    const bodies: string[] = [b.profile.body, JSON.stringify(b.recent)];
+    for (const typed of queries) {
+      const response = await get(`/clients/search?q=${encodeURIComponent(typed)}`, "otherStaff");
+      expect(response.statusCode, typed).toBe(200);
+      expect(response.json<{ data: { guestLeads: LeadRow[] } }>().data.guestLeads.filter((row) => row.id === lead.id), typed).toEqual([]);
+      bodies.push(response.body);
+    }
+    const leadFile = await get(`/clients/file/lead/${lead.id}`, "otherStaff");
+    expect(leadFile.statusCode).toBe(404);
+    bodies.push(leadFile.body);
+    const ownFile = await get(`/clients/file/contact/${theirsAtB}`, "otherStaff");
+    expect(ownFile.statusCode, ownFile.body).toBe(200);
+    expect(ownFile.json<{ data: { entries: { id: string }[] } }>().data.entries.map((entry) => entry.id)).toEqual([atB]);
+    bodies.push(ownFile.body);
+    for (const body of bodies) expect(body).not.toContain(lead.id);
+    return bodies;
+  }
+
+  it("gives the venue that remains none of the phone an erased guest wrote over its lead, though she gave both venues one name", async () => {
+    const greer: Guest = { email: `greer.laidlaw-${run}@example.test`, name: "TEST ONLY Greer Laidlaw", phone: "07700 900258" };
+    const atB = await enquire(f.otherVenueId, { ...greer, phone: "0141 496 0417" });
+    const atA = await enquire(f.venueId, greer);
+    // B's enquiry wrote the lead; A's later one wrote the phone she gave A
+    // over it, under the name she gave both.
+    await overwrittenByALaterEnquiry(greer.email, { name: greer.name, phone: greer.phone });
+    const lead = await leadOf(greer.email);
+    expect(lead.firstEnquiryId).toBe(atB);
+    const theirsAtB = await personOf(atB);
+    await eraseAtA(atA, greer.email, lead);
+
+    // Every enquiry under the address is B's now and the name is one B was
+    // given, but the phone is one only A was: B does not read the lead, by
+    // her name, by that phone however it is typed, or by the address.
+    const bodies = await answeredAtB(lead, atB, theirsAtB, { name: greer.name, phone: "0141 496 0417" },
+      ["Greer Laidlaw", greer.phone, "+447700900258", greer.email]);
+    for (const body of bodies) expect(body).not.toContain("900258");
+  });
+
+  it("gives the venue that remains none of the name an erased guest wrote over its lead, though she gave both venues one phone", async () => {
+    const shona: Guest = { email: `shona.adair-${run}@example.test`, name: "TEST ONLY Shona Adair", phone: "07700 900147" };
+    const atB = await enquire(f.otherVenueId, { ...shona, name: "TEST ONLY S. Adair (Acme)" });
+    const atA = await enquire(f.venueId, shona);
+    // B's enquiry wrote the lead; A's later one wrote the name she gave A
+    // over it, under the phone she gave both.
+    await overwrittenByALaterEnquiry(shona.email, { name: shona.name, phone: shona.phone });
+    const lead = await leadOf(shona.email);
+    expect(lead.firstEnquiryId).toBe(atB);
+    const theirsAtB = await personOf(atB);
+    await eraseAtA(atA, shona.email, lead);
+
+    // Every enquiry under the address is B's now and the phone is one B was
+    // given, but the name is one only A was: B does not read the lead, by
+    // that name, by the phone however it is typed, or by the address.
+    const bodies = await answeredAtB(lead, atB, theirsAtB, { name: "TEST ONLY S. Adair (Acme)", phone: shona.phone },
+      ["Shona Adair", shona.phone, "+447700900147", shona.email]);
+    for (const body of bodies) {
+      expect(body).not.toContain(shona.name);
+      expect(body).not.toContain("Shona Adair");
+    }
+  });
+
   it("still shows a venue a lead from before leads were written once when every enquiry under it was its own", async () => {
     const ewan: Guest = { email: `ewan.blair-${run}@example.test`, name: "TEST ONLY Ewan Blair", phone: "07700 900789" };
     const first = await enquire(f.venueId, ewan);
