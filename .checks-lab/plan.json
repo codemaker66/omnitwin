@@ -1,0 +1,85 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "contrast-cases-on-old-code",
+     "tests": "contrast.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "d1f41d4d359b9f7954af07cce178094dd303d889",
+      "paths": [
+       "packages/web/src/pages/EventDayOpsPage.css",
+       "packages/web/src/pages/HallkeeperPage.tsx",
+       "packages/web/src/pages/CaptureIntakePage.css",
+       "packages/web/src/pages/EventArchitectPage.css",
+       "packages/web/src/components/auth/RoleAwareRedirect.tsx",
+       "packages/web/src/components/dashboard/pricing/PricingDesk.css",
+       "packages/web/src/pages/TradesHallVisualPage.css",
+       "packages/web/src/pages/demo/demo-showcase.css"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "contrast-cases",
+     "tests": "guards.txt",
+     "pkg": "web"
+    }
+   ],
+   "faults": {
+    "against": "contrast.txt",
+    "pkg": "web",
+    "names": [
+     "the-bright-red-on-the-allergy-line",
+     "the-old-copper-on-an-issues-state",
+     "the-old-grey-on-the-figure-labels",
+     "the-old-grey-on-the-list-labels",
+     "the-old-green-on-the-small-headings",
+     "the-layout-button-keeps-its-ivory",
+     "the-old-grey-while-a-workspace-opens",
+     "the-decorative-line-round-a-field",
+     "the-ring-off-on-a-phase-card",
+     "the-old-caption-in-the-deck"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "stored-pictures-of-22-pages",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 180 pnpm exec playwright install --with-deps chromium && xvfb-run --auto-servernum pnpm exec playwright test e2e/dashboard-state-visual-performance.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/public-acquisition-visual-performance.spec.ts --reporter=line"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    }
+   ]
+  }
+ }
+}

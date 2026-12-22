@@ -1,0 +1,5 @@
+src/__tests__/page-text-contrast.test.ts
+src/__tests__/house-tokens.test.ts
+src/__tests__/role-aware-redirect.test.tsx
+src/__tests__/CaptureIntakePage.test.tsx
+src/__tests__/TradesHallVisualPage.test.tsx

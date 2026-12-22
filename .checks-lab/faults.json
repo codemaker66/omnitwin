@@ -1,0 +1,52 @@
+{
+ "the-bright-red-on-the-allergy-line": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "<strong style={{ color: SEVERITY_PALETTE.critical.foreground }}>Allergies:",
+  "to": "<strong style={{ color: SEVERITY_PALETTE.critical.border }}>Allergies:"
+ },
+ "the-old-copper-on-an-issues-state": {
+  "file": "packages/web/src/pages/EventDayOpsPage.css",
+  "from": ".event-day-issue-list span {\n  color: var(--hk-copper-ink);",
+  "to": ".event-day-issue-list span {\n  color: var(--hk-copper);"
+ },
+ "the-old-grey-on-the-figure-labels": {
+  "file": "packages/web/src/pages/CaptureIntakePage.css",
+  "from": ".capture-intake-metrics span { color: #4c6055;",
+  "to": ".capture-intake-metrics span { color: #667775;"
+ },
+ "the-old-grey-on-the-list-labels": {
+  "file": "packages/web/src/pages/CaptureIntakePage.css",
+  "from": " dt { color: #4c6055;",
+  "to": " dt { color: #667775;"
+ },
+ "the-old-green-on-the-small-headings": {
+  "file": "packages/web/src/pages/CaptureIntakePage.css",
+  "from": ".capture-intake-section-head p { color: #3b625e;",
+  "to": ".capture-intake-section-head p { color: #48736f;"
+ },
+ "the-layout-button-keeps-its-ivory": {
+  "file": "packages/web/src/pages/EventArchitectPage.css",
+  "from": "  color: #06100e;\n}\n\n.event-architect-generate,\n.event-architect-select {\n  transition",
+  "to": "  color: var(--ea-ink);\n}\n\n.event-architect-generate,\n.event-architect-select {\n  transition"
+ },
+ "the-old-grey-while-a-workspace-opens": {
+  "file": "packages/web/src/components/auth/RoleAwareRedirect.tsx",
+  "from": "color: \"#575a4e\", background: \"#f5f5f0\"",
+  "to": "color: \"#999999\", background: \"#f5f5f0\""
+ },
+ "the-decorative-line-round-a-field": {
+  "file": "packages/web/src/components/dashboard/pricing/PricingDesk.css",
+  "from": "border: 1px solid var(--house-forest-edge);",
+  "to": "border: 1px solid var(--enq-forest-rule);"
+ },
+ "the-ring-off-on-a-phase-card": {
+  "file": "packages/web/src/pages/TradesHallVisualPage.css",
+  "from": "  border-color: rgba(107, 217, 232, 0.4);\n}",
+  "to": "  border-color: rgba(107, 217, 232, 0.4);\n  outline: none;\n}"
+ },
+ "the-old-caption-in-the-deck": {
+  "file": "packages/web/src/pages/demo/demo-showcase.css",
+  "from": "font-size:9px;color:#5f6a5b;",
+  "to": "font-size:9px;color:#798274;"
+ }
+}
