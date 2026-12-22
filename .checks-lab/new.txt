@@ -1,0 +1,5 @@
+src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx
+src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts
+src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts
+src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts
+src/components/editor/cockpit/__tests__/when-ribbon-drawing.test.ts

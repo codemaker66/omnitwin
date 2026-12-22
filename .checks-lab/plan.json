@@ -1,0 +1,374 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "new-cases-on-master",
+          "tests": "new.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "fc687fd112518440c7733e50482b58317bebef2a",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon.css",
+              "packages/web/src/api/diary.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "changed-cases-on-master",
+          "tests": "changed.txt",
+          "pkg": "web",
+          "old": {
+            "commit": "fc687fd112518440c7733e50482b58317bebef2a",
+            "paths": [
+              "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+              "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon-copy.ts",
+              "packages/web/src/components/editor/cockpit/when-ribbon.css",
+              "packages/web/src/api/diary.ts"
+            ]
+          },
+          "expect": "fail"
+        },
+        {
+          "name": "new-cases",
+          "tests": "new.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "changed-cases",
+          "tests": "changed.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "ribbon-files-of-master-not-changed",
+          "run": "git fetch --quiet --depth=1 origin fc687fd112518440c7733e50482b58317bebef2a && git diff --exit-code --stat FETCH_HEAD HEAD -- packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.question-sweep.test.tsx packages/web/src/components/editor/cockpit/__tests__/WhenRibbon.client.test.tsx packages/web/src/components/editor/cockpit/__tests__/when-ribbon-entry.test.ts packages/web/src/components/editor/cockpit/__tests__/when-ribbon-foot-style.test.ts packages/web/src/components/editor/cockpit/__tests__/when-ribbon-phases.test.ts packages/web/src/components/editor/cockpit/__tests__/when-ribbon-plan.test.ts packages/web/src/components/editor/cockpit/__tests__/when-ribbon-price.test.ts packages/web/src/components/editor/cockpit/__tests__/when-ribbon-sheet-doors.test.ts packages/web/src/components/editor/cockpit/__tests__/when-ribbon-tick.test.ts"
+        },
+        {
+          "name": "ribbon-cases-of-master",
+          "tests": "untouched.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "all-ribbon-cases-in-new-york",
+          "dir": "packages/web",
+          "run": "cp ../../.checks-lab/new-york.config.txt new-york.config.ts && cp ../../.checks-lab/zone-check.txt zone-check.ts && node node_modules/vitest/vitest.mjs run src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.question-sweep.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.client.test.tsx src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/when-ribbon-drawing.test.ts --config new-york.config.ts --reporter=verbose; s=$?; rm -f new-york.config.ts zone-check.ts; exit $s"
+        },
+        {
+          "name": "lint",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/diary.ts src/components/editor/cockpit/WhenRibbon.tsx src/components/editor/cockpit/when-ribbon-copy.ts src/components/editor/cockpit/when-ribbon-model.ts src/components/editor/cockpit/when-ribbon-phases.ts src/components/editor/cockpit/__tests__/WhenRibbon.room-and-seen.test.tsx src/components/editor/cockpit/__tests__/when-ribbon-requests.test.ts src/components/editor/cockpit/__tests__/when-ribbon-model.test.ts src/components/editor/cockpit/__tests__/when-ribbon-copy.test.ts src/components/editor/cockpit/__tests__/when-ribbon-drawing.test.ts src/components/editor/cockpit/__tests__/WhenRibbon.test.tsx"
+        },
+        {
+          "name": "merged-ribbon-faults-clock",
+          "run": "node .checks-lab/run.mjs 5; s=$?; sed 's/^/  merged-ribbon-faults-clock: /' \"$LAB_OUT/results-5.txt\" >> \"$LAB_OUT/results-1.txt\"; if grep -q -E ' SURVIVED | unclear |control FAILED|could not be put back' \"$LAB_OUT/results-5.txt\"; then exit 1; fi; exit $s"
+        }
+      ],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "any-room",
+          "move-unseen",
+          "confirm-unseen",
+          "changed-as-refused",
+          "undo-seen-from-back",
+          "confirmed-state-unsaid",
+          "untold-state-guessed",
+          "room-told-after-hours",
+          "kept-other-room",
+          "phases-kept-when-gone",
+          "move-room-assumed",
+          "not-in-this-room-unsaid",
+          "confirm-changed-untold",
+          "bridge-unbounded",
+          "kept-enter-any-place",
+          "kept-enter-start-alone",
+          "kept-enter-dropped-unsaid",
+          "kept-enter-before-the-move-is-told",
+          "refusal-not-held",
+          "refusal-read-but-bar-free",
+          "undo-state-always-hold",
+          "refusal-sentence-untied"
+        ]
+      }
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "importers",
+          "tests": "importers.txt",
+          "pkg": "web",
+          "workers": 4
+        },
+        {
+          "name": "importers-none-left-out",
+          "dir": "packages/web",
+          "run": "cp ../../.checks-lab/related.txt related.lab.mjs && node related.lab.mjs ../../.checks-lab/importers.txt; s=$?; rm -f related.lab.mjs; exit $s"
+        },
+        {
+          "name": "merged-ribbon-faults-place",
+          "run": "node .checks-lab/run.mjs 6; s=$?; sed 's/^/  merged-ribbon-faults-place: /' \"$LAB_OUT/results-6.txt\" >> \"$LAB_OUT/results-2.txt\"; if grep -q -E ' SURVIVED | unclear |control FAILED|could not be put back' \"$LAB_OUT/results-6.txt\"; then exit 1; fi; exit $s"
+        }
+      ],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "confirm-it-there-stays-once-confirmed",
+          "other-booking-unsaid-after-a-refusal",
+          "other-booking-unsaid-after-an-untold-confirmation",
+          "moved-and-confirmed-told-as-moved",
+          "room-and-confirmed-told-as-room",
+          "confirmed-before-told-as-news",
+          "released-told-as-moved",
+          "another-event-told-as-moved",
+          "refusal-leaves-question-spoken",
+          "note-takes-no-keys",
+          "note-takes-the-pointers-focus",
+          "note-not-waited-for",
+          "note-gives-arrows-away",
+          "note-always-a-stop",
+          "note-stays-a-stop",
+          "left-room-sentence-dropped",
+          "left-room-sentence-kept-on-return",
+          "room-and-confirmed-loses-its-sentence",
+          "kept-enter-outlives-the-bar",
+          "keys-lost-when-the-bar-returns",
+          "not-active-as-refused",
+          "released-sentence-goes-with-the-bar"
+        ]
+      }
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "typecheck-web-src",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+        },
+        {
+          "name": "typecheck-web-e2e",
+          "dir": "packages/web",
+          "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+        },
+        {
+          "name": "under-load-new",
+          "tests": "new.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        },
+        {
+          "name": "merged-ribbon-faults-keys",
+          "run": "node .checks-lab/run.mjs 7; s=$?; sed 's/^/  merged-ribbon-faults-keys: /' \"$LAB_OUT/results-7.txt\" >> \"$LAB_OUT/results-3.txt\"; if grep -q -E ' SURVIVED | unclear |control FAILED|could not be put back' \"$LAB_OUT/results-7.txt\"; then exit 1; fi; exit $s"
+        }
+      ],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "no-booking-now-unsaid",
+          "old-sentence-back-with-the-bar",
+          "other-booking-sentence-untied",
+          "untold-other-booking-sentence-untied",
+          "typed-kept-unsaid",
+          "second-enter-not-waiting",
+          "typed-line-outlives-the-field",
+          "typed-other-booking-unsaid",
+          "typed-back-told-as-moved",
+          "typed-day-unsaid",
+          "typed-gone-unsaid",
+          "two-instructions-in-one-line",
+          "what-to-do-dropped",
+          "typed-aside-takes-the-moved-place",
+          "elsewhere-not-the-soonest",
+          "disabled-button-looks-live",
+          "typed-line-on-the-bars-line",
+          "untied-sentence-back-with-the-bar",
+          "typed-moved-when-back-where-it-stood",
+          "untold-own-move-told-as-moved",
+          "refused-own-move-forgotten-in-the-hold",
+          "own-move-after-set-aside-told-as-moved"
+        ]
+      }
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "under-load-changed",
+          "tests": "changed.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        },
+        {
+          "name": "under-load-merged",
+          "tests": "merged.txt",
+          "pkg": "web",
+          "times": 10,
+          "busy": 3
+        },
+        {
+          "name": "merged-ribbon-faults-sweep",
+          "run": "node .checks-lab/run.mjs 8; s=$?; sed 's/^/  merged-ribbon-faults-sweep: /' \"$LAB_OUT/results-8.txt\" >> \"$LAB_OUT/results-4.txt\"; if grep -q -E ' SURVIVED | unclear |control FAILED|could not be put back' \"$LAB_OUT/results-8.txt\"; then exit 1; fi; exit $s"
+        }
+      ],
+      "faults": {
+        "against": "faults.txt",
+        "pkg": "web",
+        "names": [
+          "own-move-while-kept-told-as-moved",
+          "earlier-untold-move-forgotten",
+          "typed-known-from-the-calendar",
+          "landed-move-keeps-where-it-went-from",
+          "landed-undo-keeps-where-it-went-from",
+          "told-landed-move-keeps-where-it-went-from",
+          "made-move-keeps-its-earlier-places",
+          "made-move-keeps-the-moves-before-it",
+          "made-move-keeps-the-press",
+          "kept-sent-on-the-key-alone",
+          "kept-not-judged-at-the-press",
+          "kept-judged-afresh-on-each-read",
+          "kept-gone-booking-not-counted",
+          "kept-read-under-the-bar-not-judged",
+          "kept-judges-reads-before-its-own-answer",
+          "kept-held-on-every-read",
+          "kept-own-places-not-known",
+          "refused-bar-left-at-the-asked-hours",
+          "refused-undo-left-at-the-asked-hours",
+          "seen-state-read-at-the-send",
+          "not-in-the-diary-yet-unsaid"
+        ]
+      }
+    },
+    "5": {
+      "faults": {
+        "against": "clock.txt",
+        "pkg": "web",
+        "names": [
+          "scale-always-24",
+          "scale-never-shorter",
+          "scale-never-longer",
+          "scale-always-25",
+          "scale-of-the-first-day-shown",
+          "labels-by-count",
+          "labels-on-the-houses-clock",
+          "labels-on-utc",
+          "bar-dragged-on-the-old-scale",
+          "start-dragged-on-the-old-scale",
+          "marker-dragged-on-the-old-scale",
+          "tap-counts-as-a-pull",
+          "bar-follows-the-hand-on-the-old-scale",
+          "stopped-at-a-booking-on-the-old-scale",
+          "gives-past-a-booking-on-the-old-scale",
+          "spring-lands-on-the-old-scale",
+          "slides-home-on-the-old-scale",
+          "bar-placed-on-the-old-scale",
+          "bar-as-long-as-on-the-old-scale",
+          "labels-placed-on-the-old-scale",
+          "now-placed-on-the-old-scale",
+          "turnaround-placed-on-the-old-scale",
+          "other-booking-placed-on-the-old-scale",
+          "landing-place-on-the-old-scale",
+          "markers-placed-on-the-old-scale"
+        ]
+      }
+    },
+    "6": {
+      "faults": {
+        "against": "place.txt",
+        "pkg": "web",
+        "names": [
+          "offset-kept-when-the-question-opens",
+          "offset-cleared-a-frame-before-the-question",
+          "spring-starts-from-home",
+          "no-jumps-home",
+          "slides-home-from-the-other-side",
+          "never-sets-off-for-home",
+          "a-typed-time-slides-home-too",
+          "an-end-pulled-counts-as-carried",
+          "a-colleagues-move-slides",
+          "offset-cleared-a-frame-before-the-move",
+          "offset-kept-when-the-move-goes-out",
+          "move-not-watched",
+          "a-settling-drop-goes-on",
+          "waits-for-a-drop-set-aside",
+          "a-move-press-takes-the-bar-from-home",
+          "the-pull-measured-from-the-press",
+          "a-tap-goes-home",
+          "an-end-taken-at-the-bookings-hours",
+          "a-drop-judged-against-where-it-was-landing",
+          "an-end-from-a-landing-jumps-home",
+          "keys-hold-while-it-settles",
+          "a-cancelled-press-goes-home",
+          "a-held-hour-left-out-of-the-middles-offset",
+          "an-end-taken-at-the-bookings-hours-over-a-hold",
+          "an-end-tapped-from-a-hold-sends-it",
+          "an-end-cancelled-from-a-hold-sends-it",
+          "an-end-from-a-hold-jumps-home",
+          "a-press-as-the-question-is-asked-is-taken",
+          "the-question-counts-as-asked-only-once-drawn",
+          "an-end-tap-drops-the-landings-warning",
+          "a-close-leaves-the-question-counted-as-asked",
+          "a-typed-time-closes-a-question-not-yet-drawn",
+          "a-typed-time-closes-over-a-newer-question",
+          "a-typed-time-never-closes-the-question"
+        ]
+      }
+    },
+    "7": {
+      "faults": {
+        "against": "keys.txt",
+        "pkg": "web",
+        "names": [
+          "undo-from-the-keys-says-nothing",
+          "undo-by-the-mouse-takes-the-keys",
+          "undo-never-told-it-was-the-keys",
+          "a-typed-time-says-nothing",
+          "a-typed-time-takes-the-keys",
+          "set-from-the-keys-gives-none",
+          "set-by-the-mouse-takes-the-keys",
+          "a-kept-enter-takes-the-keys-from-elsewhere",
+          "the-words-stay-after-the-answer",
+          "a-proposal-takes-the-keys-on-the-yes",
+          "a-move-takes-the-keys-on-the-no",
+          "said-without-its-choices",
+          "said-when-the-pointer-opens-it",
+          "the-bars-own-keys-say-nothing",
+          "escape-in-the-field-gives-a-move-question-the-bar",
+          "escape-in-the-field-gives-a-confirmation-the-bar",
+          "escape-in-the-field-gives-doors-lives-marker",
+          "the-field-counts-wherever-the-keys-are",
+          "the-bar-focused-on-the-way-to-the-question",
+          "the-question-said-twice",
+          "a-confirmation-said-twice",
+          "doors-said-twice-from-the-keys",
+          "doors-unsaid-by-the-pointer",
+          "an-ask-for-the-keys-left-to-a-later-render"
+        ]
+      }
+    },
+    "8": {
+      "faults": {
+        "against": "sweep.txt",
+        "pkg": "web",
+        "names": [
+          "offset-kept-when-the-question-opens",
+          "never-sets-off-for-home",
+          "offset-kept-when-the-move-goes-out",
+          "a-press-as-the-question-is-asked-is-taken",
+          "the-question-counts-as-asked-only-once-drawn",
+          "a-close-leaves-the-question-counted-as-asked",
+          "a-typed-time-closes-a-question-not-yet-drawn"
+        ]
+      }
+    }
+  }
+}

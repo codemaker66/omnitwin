@@ -1,0 +1,19 @@
+// Which test files load a module this change edits, by Vitest's own reckoning: the module graph it follows for
+// "vitest related", built from the transformed files (static and import() alike). No test is run. Fails if the list
+// leaves one of them out.   node related.lab.mjs <list file>
+import { readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
+import { createVitest } from "vitest/node";
+
+const [list] = process.argv.slice(2);
+const listed = new Set(readFileSync(list, "utf8").split("\n").map((line) => line.trim()).filter((line) => line !== ""));
+const edited = ["src/components/editor/cockpit/WhenRibbon.tsx", "src/components/editor/cockpit/when-ribbon-model.ts", "src/components/editor/cockpit/when-ribbon-phases.ts", "src/components/editor/cockpit/when-ribbon-copy.ts", "src/api/diary.ts"].map((file) => resolve(file).replaceAll("\\", "/"));
+const vitest = await createVitest("test", { watch: false, run: true, related: edited });
+const all = await vitest.globTestSpecifications([]);
+const found = (await vitest.getRelevantTestSpecifications([])).map((one) => relative(".", one.moduleId).replaceAll("\\", "/")).sort();
+await vitest.close();
+const out = found.filter((file) => !listed.has(file));
+console.log(`${String(all.length)} test files looked at; ${String(found.length)} load an edited module; ${String(out.length)} of them not in the list of ${String(listed.size)}`);
+for (const file of found) console.log(`${listed.has(file) ? "listed " : "LEFT OUT"} ${file}`);
+// A walk that finds nothing has measured nothing.
+process.exit(out.length === 0 && found.length > 0 && listed.size > 0 ? 0 : 1);

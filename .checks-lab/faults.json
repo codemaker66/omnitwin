@@ -1,0 +1,852 @@
+{
+  "any-room": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "const here = live.filter((entry) => entry.spaceId === roomId);",
+    "to": "const here = live;"
+  },
+  "move-unseen": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "updateBookingAsSeen(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt, seen }, { restTimeoutMs })",
+    "to": "updateBookingAsSeen(bookingId, { startsAt: span.startsAt, endsAt: span.endsAt }, { restTimeoutMs })"
+  },
+  "confirm-unseen": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "transitionBooking(asked.bookingId, \"ink\", undefined, undefined, undefined, seen)",
+    "to": "transitionBooking(asked.bookingId, \"ink\")"
+  },
+  "changed-as-refused": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "  if (changed !== null) return ribbonChange(changed.told);\n",
+    "to": "  void changed;\n"
+  },
+  "undo-seen-from-back": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const seen = ribbonSeen(previous, day.spaceId, variant.eventId, shownState);",
+    "to": "const seen = ribbonSeen(asked, day.spaceId, variant.eventId, shownState);"
+  },
+  "confirmed-state-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const shownState: BookingState | null = self === null || confirmUntold ? null : countsConfirmed ? \"ink\" : self.kind;",
+    "to": "const shownState: BookingState | null = self === null || confirmUntold ? null : self.kind;"
+  },
+  "untold-state-guessed": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const shownState: BookingState | null = self === null || confirmUntold ? null : countsConfirmed ? \"ink\" : self.kind;",
+    "to": "const shownState: BookingState | null = self === null ? null : countsConfirmed ? \"ink\" : self.kind;"
+  },
+  "room-told-after-hours": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "if (told.fields.includes(\"spaceId\")) return",
+    "to": "if (told.fields.includes(\"spaceId\") && !told.fields.includes(\"startsAt\") && !told.fields.includes(\"endsAt\")) return"
+  },
+  "kept-other-room": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "shownRef.current.eventId === eventId && shownRef.current.roomId === roomId ? shownRef.current : null",
+    "to": "shownRef.current.eventId === eventId ? shownRef.current : null"
+  },
+  "phases-kept-when-gone": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (office !== null && lastBookingKeyRef.current !== null) lastBookingKeyRef.current = \"\";",
+    "to": "void office;"
+  },
+  "move-room-assumed": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, roomAsRead(dayRef.current, bookingId));",
+    "to": "lastBookingKeyRef.current = bookingKeyOf(bookingId, asked, spaceId);"
+  },
+  "not-in-this-room-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "{bookedElsewhere !== null ? RIBBON_COPY.notInThisRoom(bookedElsewhere) : hadBar ? RIBBON_COPY.noBookingNow : RIBBON_COPY.notInDiary}",
+    "to": "{hadBar ? RIBBON_COPY.noBookingNow : RIBBON_COPY.notInDiary}"
+  },
+  "confirm-changed-untold": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "return change === null ? { kind: \"untold\" } : { kind: \"changed\", change };",
+    "to": "return change === null ? { kind: \"untold\" } : { kind: \"untold\" };"
+  },
+  "bridge-unbounded": {
+    "file": "packages/web/src/api/diary.ts",
+    "from": "return await updateBooking(bookingId, patch, bound);",
+    "to": "return await updateBooking(bookingId, patch);"
+  },
+  "kept-enter-any-place": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (self !== null && queued.bar === barKey && !queued.foundElsewhere) {",
+    "to": "    if (self !== null && (queued.bar === barKey || (day !== null && queued.bar.startsWith(`${self.id}|`) && queued.bar.endsWith(`|${day.spaceId}`))) && !queued.foundElsewhere) {"
+  },
+  "kept-enter-start-alone": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (self !== null && queued.bar === barKey && !queued.foundElsewhere) {",
+    "to": "    if (self !== null && barKey !== null && queued.bar.split(\"|\").slice(0, 2).join() === barKey.split(\"|\").slice(0, 2).join() && !queued.foundElsewhere) {"
+  },
+  "kept-enter-dropped-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setTypedAside({ text: queued.text, ...queued.pressed });\n  }, [barKey",
+    "to": "    void queued.pressed;\n  }, [barKey"
+  },
+  "kept-enter-before-the-move-is-told": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const moveUntold = moveCheck !== null && moveCheck.tell.kind === \"move\";",
+    "to": "const moveUntold = false;"
+  },
+  "refusal-not-held": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "afterFailedMove({ bookingId, tell: { kind: \"booking-moved\", refused: { change, asked } } });",
+    "to": "afterFailedMove(null);"
+  },
+  "refusal-read-but-bar-free": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "afterFailedMove({ bookingId, tell: { kind: \"booking-moved\", refused: { change, asked } } });",
+    "to": "afterFailedMove({ bookingId, tell: { kind: \"answered\" } });"
+  },
+  "undo-state-always-hold": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const seen = ribbonSeen(previous, day.spaceId, variant.eventId, shownState);",
+    "to": "const seen = ribbonSeen(previous, day.spaceId, variant.eventId, \"hold\");"
+  },
+  "refusal-sentence-untied": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      about,\n      gone,\n    });",
+    "to": "      gone,\n    });"
+  },
+  "confirm-it-there-stays-once-confirmed": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const toConfirm = asked === \"confirm\" && (change === \"moved\" || change === \"changed\");",
+    "to": "const toConfirm = false;"
+  },
+  "other-booking-unsaid-after-a-refusal": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (tell.kind === \"booking-moved\" && tell.refused !== undefined) {",
+    "to": "if (tell.kind === \"booking-moved\" && tell.refused !== undefined && tell.refused.change === \"moved\") {"
+  },
+  "other-booking-unsaid-after-an-untold-confirmation": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "} else if (tell.kind === \"confirm\" && !tell.answered) {\n        setNotice({ kind: \"error\", text: RIBBON_COPY.otherBookingShown(where), about: here });",
+    "to": "} else if (tell.kind === \"confirm\" && tell.answered) {\n        setNotice({ kind: \"error\", text: RIBBON_COPY.otherBookingShown(where), about: here });"
+  },
+  "moved-and-confirmed-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "return confirmed ? \"moved-confirmed\" : \"moved\";",
+    "to": "return \"moved\";"
+  },
+  "room-and-confirmed-told-as-room": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "return confirmed ? \"room-confirmed\" : \"room\";",
+    "to": "return \"room\";"
+  },
+  "confirmed-before-told-as-news": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "const confirmed = told.fields.includes(\"state\") && told.booking.state === \"ink\";",
+    "to": "const confirmed = told.booking.state === \"ink\";"
+  },
+  "released-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "  if (told.booking.status !== \"active\") return \"left\";\n",
+    "to": ""
+  },
+  "another-event-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "  if (told.fields.includes(\"eventId\")) return \"other-event\";\n",
+    "to": ""
+  },
+  "refusal-leaves-question-spoken": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setAnnouncement(\"\");\n    afterFailedMove({ bookingId, tell: { kind: \"booking-moved\", refused: { change, asked } } });",
+    "to": "    afterFailedMove({ bookingId, tell: { kind: \"booking-moved\", refused: { change, asked } } });"
+  },
+  "note-takes-no-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const home = ingotRef.current ?? noteRef.current;",
+    "to": "const home = ingotRef.current;"
+  },
+  "note-takes-the-pointers-focus": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const keysLost = lastInputWasKeys() && (",
+    "to": "const keysLost = ("
+  },
+  "note-not-waited-for": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (keysLost && home === null && office !== null) return;",
+    "to": ""
+  },
+  "note-gives-arrows-away": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "data-keys-own-arrows=\"true\"",
+    "to": "data-keys-own-arrows=\"false\""
+  },
+  "note-always-a-stop": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "data-keys-own-arrows=\"true\"",
+    "to": "data-keys-own-arrows=\"true\" tabIndex={-1}"
+  },
+  "note-stays-a-stop": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "onBlur={(event) => { event.currentTarget.removeAttribute(\"tabindex\"); }}",
+    "to": ""
+  },
+  "left-room-sentence-dropped": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const goneSaid = notice !== null && notice.kind !== \"moved\" && notice.gone === true;",
+    "to": "const goneSaid = false;"
+  },
+  "left-room-sentence-kept-on-return": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (barBack) setNotice(",
+    "to": "if (barBack && day === null) setNotice("
+  },
+  "room-and-confirmed-loses-its-sentence": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "return change === \"room\" || change === \"room-confirmed\" || change === \"left\" || change === \"other-event\";",
+    "to": "return change === \"room\" || change === \"left\" || change === \"other-event\";"
+  },
+  "kept-enter-outlives-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    queuedTypedRef.current = null;\n    setKeptText(null);\n    if (queued.text !== typed) return;\n    if (self !== null && queued.bar === barKey && !queued.foundElsewhere) {",
+    "to": "    if (self === null) return;\n    queuedTypedRef.current = null;\n    setKeptText(null);\n    if (queued.text !== typed) return;\n    if (queued.bar === barKey && !queued.foundElsewhere) {"
+  },
+  "keys-lost-when-the-bar-returns": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "aria-label=\"When\" onFocus={onRibbonFocus} onBlur={onRibbonBlur}>\n        {goneSaid || typedSay !== null ? (",
+    "to": "aria-label=\"When\">\n        {goneSaid || typedSay !== null ? ("
+  },
+  "not-active-as-refused": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "return error instanceof ApiError && error.code === \"BOOKING_NOT_ACTIVE\" ? \"left\" : null;",
+    "to": "return null;"
+  },
+  "released-sentence-goes-with-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-phases.ts",
+    "from": "return change === \"room\" || change === \"room-confirmed\" || change === \"left\" || change === \"other-event\";",
+    "to": "return change === \"room\" || change === \"room-confirmed\";"
+  },
+  "no-booking-now-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": ": hadBar ? RIBBON_COPY.noBookingNow : RIBBON_COPY.notInDiary}",
+    "to": ": RIBBON_COPY.notInDiary}"
+  },
+  "old-sentence-back-with-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (barBack) setNotice((current) => (current !== null && current.about === undefined ? null : current));\n",
+    "to": "    if (barBack) setNotice((current) => (current !== null && current.kind !== \"moved\" && current.gone === true ? null : current));\n"
+  },
+  "other-booking-sentence-untied": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "said: RIBBON_COPY.changedSinceOtherSaid(change, asked), about: here });",
+    "to": "said: RIBBON_COPY.changedSinceOtherSaid(change, asked) });"
+  },
+  "untold-other-booking-sentence-untied": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "setNotice({ kind: \"error\", text: RIBBON_COPY.otherBookingShown(where), about: here });",
+    "to": "setNotice({ kind: \"error\", text: RIBBON_COPY.otherBookingShown(where) });"
+  },
+  "typed-kept-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    typedLine = RIBBON_COPY.typedKept;",
+    "to": "    typedLine = null;"
+  },
+  "second-enter-not-waiting": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (workRef.current !== null || heldRef.current || moveUntold) {",
+    "to": "if (workRef.current !== null || heldRef.current) {"
+  },
+  "typed-line-outlives-the-field": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const typedSetAside = typedAside !== null && typed === typedAside.text;",
+    "to": "const typedSetAside = typedAside !== null;"
+  },
+  "typed-other-booking-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    } else if (self.id !== typedAside.bookingId) {",
+    "to": "    } else if (self.id === \"\") {"
+  },
+  "typed-back-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    } else if (knownPlaces(typedAside).some((at) => at.startMs === self.startMs && at.endMs === self.endMs)) {",
+    "to": "    } else if (self.id === \"\") {"
+  },
+  "typed-day-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "typedLine = RIBBON_COPY.typedNotSentMoved(sameDay ? hours : `${formatWallDay(self.startMs, timeZone)}, ${hours}`);",
+    "to": "typedLine = RIBBON_COPY.typedNotSentMoved(hours); void sameDay;"
+  },
+  "typed-gone-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (self === null || day === null) {\n      typedLine = RIBBON_COPY.typedNotSentGone;",
+    "to": "    if (self === null || day === null) {\n      typedLine = null;"
+  },
+  "two-instructions-in-one-line": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "notice.said !== undefined && typedSetAside ? notice.said : notice.text;",
+    "to": "notice.said !== undefined && typedSetAside && notice.text === \"\" ? notice.said : notice.text;"
+  },
+  "what-to-do-dropped": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "notice.said !== undefined && typedSetAside ? notice.said : notice.text;",
+    "to": "notice.said !== undefined ? notice.said : notice.text;"
+  },
+  "typed-aside-takes-the-moved-place": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setTypedAside({ text: queued.text, ...queued.pressed });\n  }, [barKey",
+    "to": "    setTypedAside({ text: queued.text, ...queued.pressed });\n    setNotice((current) => (current !== null && current.kind === \"moved\" ? null : current));\n  }, [barKey"
+  },
+  "elsewhere-not-the-soonest": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon-model.ts",
+    "from": "\n    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));",
+    "to": ";"
+  },
+  "disabled-button-looks-live": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
+    "from": ".when-ribbon__button:disabled {\n  opacity: 0.4;",
+    "to": ".when-ribbon__button:disabled {\n  opacity: 1;"
+  },
+  "typed-line-on-the-bars-line": {
+    "file": "packages/web/src/components/editor/cockpit/when-ribbon.css",
+    "from": ".when-ribbon__aside { flex-basis: 100%; }",
+    "to": ""
+  },
+  "untied-sentence-back-with-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (barBack) setNotice((current) => (current !== null && current.about === undefined ? null : current));\n",
+    "to": "    if (barBack) setNotice((current) => (current !== null && current.kind !== \"moved\" && current.gone === true ? null : current));\n    if (!hasDay) setNotice((current) => (current !== null && current.kind !== \"moved\" && current.gone === true ? current : null));\n"
+  },
+  "typed-moved-when-back-where-it-stood": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "        const pressed = own !== null && own.bookingId === self.id && ownUnread ? knowingOwnWrite(shown, own) : shown;\n",
+    "to": "        const pressed = shown; void own; void ownUnread;\n"
+  },
+  "untold-own-move-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(moveCheck.tell.kind === \"move\" || (moveCheck.tell.kind === \"booking-moved\"",
+    "to": "(moveCheck.tell.kind === \"never\" || (moveCheck.tell.kind === \"booking-moved\""
+  },
+  "refused-own-move-forgotten-in-the-hold": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": " || (moveCheck.tell.kind === \"booking-moved\" && moveCheck.tell.refused?.asked === \"move\")",
+    "to": ""
+  },
+  "own-move-after-set-aside-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setTypedAside((aside) => (aside !== null && aside.bookingId === write.bookingId ? knowingOwnWrite(aside, write) : aside));\n",
+    "to": ""
+  },
+  "own-move-while-kept-told-as-moved": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (queued !== null && queued.pressed.bookingId === write.bookingId) {\n",
+    "to": "    if (queued === undefined) {\n"
+  },
+  "earlier-untold-move-forgotten": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    const earlier = afterUntold && before !== null && before.bookingId === bookingId ? [...before.earlier, before.from, before.to] : [];\n",
+    "to": "    const earlier: BarSpan[] = []; void before; void afterUntold;\n"
+  },
+  "typed-known-from-the-calendar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "at: { startMs: self.startMs, endMs: self.endMs }, writes: [] };",
+    "to": "at: { startMs: self.startMs, endMs: self.endMs }, writes: day === null ? [] : [{ bookingId: self.id, from: { startMs: day.self.startMs, endMs: day.self.endMs }, to: { startMs: day.self.startMs, endMs: day.self.endMs }, earlier: [] }] };"
+  },
+  "landed-move-keeps-where-it-went-from": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "            setNotice(landed);\n            ownWriteMade(write);\n",
+    "to": "            setNotice(landed);\n"
+  },
+  "landed-undo-keeps-where-it-went-from": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          ownWriteMade(write);\n          lastBookingKeyRef.current = bookingKeyOf(undo.bookingId,",
+    "to": "          lastBookingKeyRef.current = bookingKeyOf(undo.bookingId,"
+  },
+  "told-landed-move-keeps-where-it-went-from": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      setNotice(tell.landed);\n      ownWriteMade(tell.write);\n",
+    "to": "      setNotice(tell.landed);\n"
+  },
+  "made-move-keeps-its-earlier-places": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  return made < 0 ? press : { ...press, at: write.to, writes: press.writes.slice(made + 1) };",
+    "to": "  return made < 0 ? press : { ...press, at: write.to, writes: [{ ...write, from: write.to }, ...press.writes.slice(made + 1)] };"
+  },
+  "made-move-keeps-the-moves-before-it": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  return made < 0 ? press : { ...press, at: write.to, writes: press.writes.slice(made + 1) };",
+    "to": "  return made < 0 ? press : { ...press, at: write.to, writes: press.writes.filter((known) => known !== write) };"
+  },
+  "made-move-keeps-the-press": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  return made < 0 ? press : { ...press, at: write.to, writes: press.writes.slice(made + 1) };",
+    "to": "  return made < 0 ? press : { ...press, writes: [{ ...write, from: write.to, earlier: [] }, ...press.writes.slice(made + 1)] };"
+  },
+  "kept-sent-on-the-key-alone": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (self !== null && queued.bar === barKey && !queued.foundElsewhere) {",
+    "to": "    if (self !== null && queued.bar === barKey) {"
+  },
+  "kept-not-judged-at-the-press": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "foundElsewhere: readFindsElsewhere(pressed) };",
+    "to": "foundElsewhere: false };"
+  },
+  "kept-judged-afresh-on-each-read": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (queued === null || queued.foundElsewhere || !readFindsElsewhere(queued.pressed)) return;\n    queuedTypedRef.current = { ...queued, foundElsewhere: true };\n",
+    "to": "    if (queued === null) return;\n    queuedTypedRef.current = { ...queued, foundElsewhere: readFindsElsewhere(queued.pressed) };\n"
+  },
+  "kept-gone-booking-not-counted": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  if (read === null || read.id !== press.bookingId) return true;",
+    "to": "  if (read === null || read.id !== press.bookingId) return false;"
+  },
+  "kept-read-under-the-bar-not-judged": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (calendarReadNumber === null) return false;\n    const own = ownAnswerRef.current;",
+    "to": "    if (calendarReadNumber === null || movingRef.current !== null) return false;\n    const own = ownAnswerRef.current;"
+  },
+  "kept-judges-reads-before-its-own-answer": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (own !== null && day !== null && day.self.id === own.bookingId && calendarReadNumber <= own.afterRead) return false;",
+    "to": "    if (own !== null && own.bookingId === \"\") return false;"
+  },
+  "kept-held-on-every-read": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    return foundUnknown(press, day === null ? null : day.self);",
+    "to": "    return day !== undefined;"
+  },
+  "kept-own-places-not-known": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  return !knownPlaces(press).some((place) => place.startMs === read.startMs && place.endMs === read.endMs);",
+    "to": "  return !(press.at.startMs === read.startMs && press.at.endMs === read.endMs);"
+  },
+  "refused-bar-left-at-the-asked-hours": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          setOverride(readSince ? null : previous);\n          if (outcome.kind === \"changed\") {\n            afterChangedSince(bookingId, outcome.change, \"move\");\n            return;\n          }\n",
+    "to": "          if (outcome.kind === \"changed\") {\n            afterChangedSince(bookingId, outcome.change, \"move\");\n            return;\n          }\n          setOverride(readSince ? null : previous);\n"
+  },
+  "refused-undo-left-at-the-asked-hours": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "        setOverride(readSince ? null : previous);\n        if (outcome.kind === \"changed\") {\n          afterChangedSince(undo.bookingId, outcome.change, \"move\");\n          return;\n        }\n",
+    "to": "        if (outcome.kind === \"changed\") {\n          afterChangedSince(undo.bookingId, outcome.change, \"move\");\n          return;\n        }\n        setOverride(readSince ? null : previous);\n"
+  },
+  "seen-state-read-at-the-send": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      const seen = ribbonSeen(previous, spaceId, variant.eventId, shownState);\n",
+    "to": "      const seen = ribbonSeen(previous, spaceId, variant.eventId, dayRef.current?.self.kind ?? shownState);\n"
+  },
+  "not-in-the-diary-yet-unsaid": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": ": hadBar ? RIBBON_COPY.noBookingNow : RIBBON_COPY.notInDiary}",
+    "to": ": RIBBON_COPY.noBookingNow}"
+  },
+  "offset-kept-when-the-question-opens": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const spent = offsetSpentRef.current || pending !== null;",
+    "to": "const spent = offsetSpentRef.current;"
+  },
+  "offset-cleared-a-frame-before-the-question": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "        if (needsConfirm(drop)) {\n          askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried",
+    "to": "        if (needsConfirm(drop)) {\n          setOffsetPx(0);\n          askMove({ startsAt: drop.startsAt, endsAt: drop.endsAt, warning: drop.warning, assumptions: [], carried"
+  },
+  "spring-starts-from-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    springRef.current.state.value = px;\n",
+    "to": ""
+  },
+  "no-jumps-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (!spent && (before?.carried !== true || self === null)) return;",
+    "to": "if (!spent) return;"
+  },
+  "slides-home-from-the-other-side": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToPx(Date.parse(before.startsAt) - self.startMs)",
+    "to": "msToPx(self.startMs - Date.parse(before.startsAt))"
+  },
+  "never-sets-off-for-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (offsetPx !== 0) animateOffsetTo(0, INGOT_SETTLE);\n",
+    "to": ""
+  },
+  "a-typed-time-slides-home-too": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (!spent && (before?.carried !== true || self === null)) return;",
+    "to": "if (!spent && (before === null || self === null)) return;"
+  },
+  "an-end-pulled-counts-as-carried": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "carried: finalDrag.mode === \"move\"",
+    "to": "carried: true"
+  },
+  "a-colleagues-move-slides": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      questionDrawnRef.current = null;\n",
+    "to": ""
+  },
+  "offset-cleared-a-frame-before-the-move": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          offsetSpentRef.current = true;\n",
+    "to": "          setOffsetPx(0);\n"
+  },
+  "offset-kept-when-the-move-goes-out": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          offsetSpentRef.current = true;\n",
+    "to": ""
+  },
+  "move-not-watched": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  }, [override, pending]);",
+    "to": "  }, [pending]);"
+  },
+  "a-settling-drop-goes-on": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    stopSpring();\n    landingRef.current = null;\n    setSettling(false);\n    springRef.current.state = { value: offsetPx, velocity: 0 };",
+    "to": "    springRef.current.state = { value: offsetPx, velocity: 0 };"
+  },
+  "waits-for-a-drop-set-aside": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    landingRef.current = null;\n    setSettling(false);\n    springRef.current.state = { value: offsetPx, velocity: 0 };",
+    "to": "    landingRef.current = null;\n    springRef.current.state = { value: offsetPx, velocity: 0 };"
+  },
+  "a-move-press-takes-the-bar-from-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          : springRef.current.state.value + (keysHeld === null ? 0 : msToPx(keysHeld.proposedStartMs - booking.startMs));",
+    "to": "          : 0;"
+  },
+  "the-pull-measured-from-the-press": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "startClientX: event.clientX - keptPx,",
+    "to": "startClientX: event.clientX,"
+  },
+  "a-tap-goes-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "        ? session.heading ?? {",
+    "to": "        ? {"
+  },
+  "an-end-taken-at-the-bookings-hours": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "              ? { ...booking, startMs: landing.proposedStartMs, endMs: landing.proposedEndMs }",
+    "to": "              ? booking"
+  },
+  "a-drop-judged-against-where-it-was-landing": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "dropRibbonDrag({ ...finalDrag, originStartMs: self.startMs, originEndMs: self.endMs }, day)",
+    "to": "dropRibbonDrag(finalDrag, day)"
+  },
+  "an-end-from-a-landing-jumps-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "carried: finalDrag.mode === \"move\" || fromElsewhere",
+    "to": "carried: finalDrag.mode === \"move\""
+  },
+  "keys-hold-while-it-settles": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      if (landingRef.current !== null) return;\n",
+    "to": ""
+  },
+  "a-cancelled-press-goes-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      else if (session.heading !== null) settleDrop(session.heading);\n      else animateOffsetTo(0, INGOT_SETTLE);",
+    "to": "      else animateOffsetTo(0, INGOT_SETTLE);"
+  },
+  "a-held-hour-left-out-of-the-middles-offset": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          : springRef.current.state.value + (keysHeld === null ? 0 : msToPx(keysHeld.proposedStartMs - booking.startMs));",
+    "to": "          : springRef.current.state.value;"
+  },
+  "an-end-taken-at-the-bookings-hours-over-a-hold": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "const endFromHold = mode === \"move\" ? null : keysHeld;",
+    "to": "const endFromHold = null;"
+  },
+  "an-end-tapped-from-a-hold-sends-it": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      if (session.endFromHold !== null && finalDrag === session.heading) endHomeFromHold(session.endFromHold);\n      else if (finalDrag !== null)",
+    "to": "      if (finalDrag !== null)"
+  },
+  "an-end-cancelled-from-a-hold-sends-it": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      if (session.endFromHold !== null) endHomeFromHold(session.endFromHold);\n      else if (session.heading !== null)",
+    "to": "      if (session.heading !== null)"
+  },
+  "an-end-from-a-hold-jumps-home": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setOffsetPx(msToPx(held.proposedStartMs - self.startMs));\n",
+    "to": ""
+  },
+  "a-press-as-the-question-is-asked-is-taken": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "if (pending !== null || pendingRef.current !== null) return;",
+    "to": "if (pending !== null) return;"
+  },
+  "the-question-counts-as-asked-only-once-drawn": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    asked.current = next;\n    setDrawn(next);\n  }, []);\n",
+    "to": "    setDrawn(next);\n  }, []);\n  useLayoutEffect(() => {\n    asked.current = drawn;\n  }, [drawn]);\n"
+  },
+  "an-end-tap-drops-the-landings-warning": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "            : { ...taken, bufferHit: landing.bufferHit, coveredInkTitle: landing.coveredInkTitle }",
+    "to": "            : taken"
+  },
+  "a-close-leaves-the-question-counted-as-asked": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    asked.current = next;\n",
+    "to": "    if (next !== null) asked.current = next;\n"
+  },
+  "a-typed-time-closes-a-question-not-yet-drawn": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (drawn !== null && drawn === pendingRef.current) setQuestion(null);\n",
+    "to": "    if (pendingRef.current !== null) setQuestion(null);\n"
+  },
+  "a-typed-time-closes-over-a-newer-question": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (drawn !== null && drawn === pendingRef.current) setQuestion(null);\n",
+    "to": "    if (drawn !== null) setQuestion(null);\n"
+  },
+  "a-typed-time-never-closes-the-question": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (drawn !== null && drawn === pendingRef.current) setQuestion(null);\n",
+    "to": ""
+  },
+  "undo-from-the-keys-says-nothing": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "fromKeys ? \"keys\" : \"pointer\"",
+    "to": "\"pointer\""
+  },
+  "undo-by-the-mouse-takes-the-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "fromKeys ? \"keys\" : \"pointer\"",
+    "to": "\"keys\""
+  },
+  "undo-never-told-it-was-the-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "undoMove(offeredUndo, keys)",
+    "to": "undoMove(offeredUndo, false)"
+  },
+  "a-typed-time-says-nothing": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "onSet ? \"keys\" : \"time field\"",
+    "to": "onSet ? \"keys\" : \"pointer\""
+  },
+  "a-typed-time-takes-the-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "onSet ? \"keys\" : \"time field\"",
+    "to": "\"keys\""
+  },
+  "set-from-the-keys-gives-none": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "onSet ? \"keys\" : \"time field\"",
+    "to": "\"time field\""
+  },
+  "set-by-the-mouse-takes-the-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "lastInputWasKeys() && document.activeElement === setButtonRef.current",
+    "to": "document.activeElement === setButtonRef.current"
+  },
+  "a-kept-enter-takes-the-keys-from-elsewhere": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "document.activeElement === setButtonRef.current",
+    "to": "document.activeElement?.getAttribute(\"data-testid\") !== \"when-ribbon-entry\""
+  },
+  "the-words-stay-after-the-answer": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (pending === null && before !== null) setAnnouncement(\"\");\n",
+    "to": ""
+  },
+  "a-proposal-takes-the-keys-on-the-yes": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "on: variant.kind === \"client\" ? \"propose\" : \"move\"",
+    "to": "on: \"move\""
+  },
+  "a-move-takes-the-keys-on-the-no": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "on: variant.kind === \"client\" ? \"propose\" : \"move\"",
+    "to": "on: \"propose\""
+  },
+  "said-without-its-choices": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "setAnnouncement(RIBBON_COPY.askAloud(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), ask.yes, ask.no));",
+    "to": "setAnnouncement(ask.question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)));"
+  },
+  "said-when-the-pointer-opens-it": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "} else if (opened === \"time field\") {",
+    "to": "} else if (opened !== \"keys\") {"
+  },
+  "the-bars-own-keys-say-nothing": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "assumptions: [] }, \"keys\");",
+    "to": "assumptions: [] }, \"pointer\");"
+  },
+  "escape-in-the-field-gives-a-move-question-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      setQuestion(null);\n    },\n    returnFocusTo: barUnlessField,",
+    "to": "      setQuestion(null);\n    },\n    returnFocusTo: ingotRef,"
+  },
+  "escape-in-the-field-gives-a-confirmation-the-bar": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      setConfirming(null);\n      setAnnouncement(\"\");\n    },\n    returnFocusTo: barUnlessField,",
+    "to": "      setConfirming(null);\n      setAnnouncement(\"\");\n    },\n    returnFocusTo: ingotRef,"
+  },
+  "escape-in-the-field-gives-doors-lives-marker": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "leaveDoors(!keysInField());",
+    "to": "leaveDoors(true);"
+  },
+  "the-field-counts-wherever-the-keys-are": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(): boolean => fieldRef.current !== null && document.activeElement === fieldRef.current, []);",
+    "to": "(): boolean => true, []);"
+  },
+  "the-bar-focused-on-the-way-to-the-question": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    if (asked !== null && answerTakingKeys(sayRef.current, asked) !== null) return;\n",
+    "to": ""
+  },
+  "the-question-said-twice": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "      setAnnouncement(\"\");\n    } else if (opened === \"time field\") {",
+    "to": "      setAnnouncement(RIBBON_COPY.askAloud(moveQuestionCopy(variant.kind).question(rangeLabel(Date.parse(asked.startsAt), Date.parse(asked.endsAt), timeZone)), moveQuestionCopy(variant.kind).yes, moveQuestionCopy(variant.kind).no));\n    } else if (opened === \"time field\") {"
+  },
+  "a-confirmation-said-twice": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "                setAnnouncement(\"\");\n              }\n              setConfirming(",
+    "to": "                setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.confirmQuestion(rangeLabel(self.startMs, self.endMs, timeZone), self.title), RIBBON_COPY.confirmYes, RIBBON_COPY.confirmNo));\n              }\n              setConfirming("
+  },
+  "doors-said-twice-from-the-keys": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "          askForKeys({ on: \"doors\" });\n          setAnnouncement(\"\");",
+    "to": "          askForKeys({ on: \"doors\" });\n          setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave));"
+  },
+  "doors-unsaid-by-the-pointer": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "        } else {\n          setAnnouncement(RIBBON_COPY.askAloud(RIBBON_COPY.doorsFirst, RIBBON_COPY.doorsSetAt(formatWallTime(next.doorsMs, timeZone)), RIBBON_COPY.doorsLeave));\n        }\n        return;",
+    "to": "        }\n        return;"
+  },
+  "an-ask-for-the-keys-left-to-a-later-render": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "    setKeysAsked((count) => count + 1);\n",
+    "to": ""
+  },
+  "scale-always-24": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "24"
+  },
+  "scale-never-shorter": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "Math.max(24, (day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS))"
+  },
+  "scale-never-longer": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "Math.min(24, (day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS))"
+  },
+  "scale-always-25": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS)",
+    "to": "25"
+  },
+  "scale-of-the-first-day-shown": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "  const pxPerHour = stripWidth / (day === null ? 24 : (day.range.toMs - day.range.fromMs) / HOUR_MS);",
+    "to": "  const firstDayRef = useRef<RibbonDay | null>(null);\n  firstDayRef.current ??= day;\n  const pxPerHour = stripWidth / (firstDayRef.current === null ? 24 : (firstDayRef.current.range.toMs - firstDayRef.current.range.fromMs) / HOUR_MS);"
+  },
+  "labels-by-count": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "filter((tick) => Number(tick.label.slice(0, 2)) % 3 === 0)",
+    "to": "filter((_, index) => index % 3 === 0)"
+  },
+  "labels-on-the-houses-clock": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "hourTicks(day.range, timeZone)",
+    "to": "hourTicks(day.range)"
+  },
+  "labels-on-utc": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "filter((tick) => Number(tick.label.slice(0, 2)) % 3 === 0)",
+    "to": "filter((tick) => (tick.ms / HOUR_MS) % 3 === 0)"
+  },
+  "bar-dragged-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(rawDeltaPx / pxPerHour)",
+    "to": "(rawDeltaPx / (stripWidth / 24))"
+  },
+  "start-dragged-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "moveRibbonDrag(current, day, rawDeltaMs, event.shiftKey)",
+    "to": "moveRibbonDrag(current, day, current.mode === \"resize-start\" ? (rawDeltaPx / (stripWidth / 24)) * HOUR_MS : rawDeltaMs, event.shiftKey)"
+  },
+  "marker-dragged-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(travelPx / pxPerHour)",
+    "to": "(travelPx / (stripWidth / 24))"
+  },
+  "tap-counts-as-a-pull": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "Math.abs(travelledPx) <= DRAG_THRESHOLD_PX",
+    "to": "Math.abs(travelledPx) < 0"
+  },
+  "bar-follows-the-hand-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "(ms: number) => (ms / HOUR_MS) * pxPerHour,\n    [pxPerHour],",
+    "to": "(ms: number) => (ms / HOUR_MS) * (stripWidth / 24),\n    [stripWidth],"
+  },
+  "stopped-at-a-booking-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToPx(next.proposedStartMs - next.originStartMs)",
+    "to": "((next.proposedStartMs - next.originStartMs) / HOUR_MS) * (stripWidth / 24)"
+  },
+  "gives-past-a-booking-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "rubberPx(msToPx(next.overshootMs))",
+    "to": "rubberPx((next.overshootMs / HOUR_MS) * (stripWidth / 24))"
+  },
+  "spring-lands-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToPx(finalDrag.proposedStartMs - finalDrag.originStartMs)",
+    "to": "((finalDrag.proposedStartMs - finalDrag.originStartMs) / HOUR_MS) * (stripWidth / 24)"
+  },
+  "slides-home-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToPx(Date.parse(before.startsAt) - self.startMs)",
+    "to": "((Date.parse(before.startsAt) - self.startMs) / HOUR_MS) * (stripWidth / 24)"
+  },
+  "bar-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(shownStartMs, day.range, pxPerHour)",
+    "to": "msToX(shownStartMs, day.range, (stripWidth / 24))"
+  },
+  "bar-as-long-as-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "widthPx(shownStartMs, shownEndMs, pxPerHour)",
+    "to": "widthPx(shownStartMs, shownEndMs, (stripWidth / 24))"
+  },
+  "labels-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(tick.ms, day.range, pxPerHour)",
+    "to": "msToX(tick.ms, day.range, (stripWidth / 24))"
+  },
+  "now-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(nowMs, day.range, pxPerHour)",
+    "to": "msToX(nowMs, day.range, (stripWidth / 24))"
+  },
+  "turnaround-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(Math.max(buffer.startMs, day.range.fromMs), day.range, pxPerHour)",
+    "to": "msToX(Math.max(buffer.startMs, day.range.fromMs), day.range, (stripWidth / 24))"
+  },
+  "other-booking-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(Math.max(ghost.occStartMs, day.range.fromMs), day.range, pxPerHour)",
+    "to": "msToX(Math.max(ghost.occStartMs, day.range.fromMs), day.range, (stripWidth / 24))"
+  },
+  "landing-place-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "msToX(shadowDrag.proposedStartMs, day.range, pxPerHour)",
+    "to": "msToX(shadowDrag.proposedStartMs, day.range, (stripWidth / 24))"
+  },
+  "markers-placed-on-the-old-scale": {
+    "file": "packages/web/src/components/editor/cockpit/WhenRibbon.tsx",
+    "from": "widthPx(shownStartMs, ms, pxPerHour)",
+    "to": "widthPx(shownStartMs, ms, (stripWidth / 24))"
+  }
+}
