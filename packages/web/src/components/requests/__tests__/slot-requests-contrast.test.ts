@@ -149,6 +149,16 @@ describe("the request card on the paper arrangement", () => {
   });
 });
 
+describe("the “Now” pill on a request", () => {
+  it("keeps its word at AA on its own ground", () => {
+    const tokens = registerTokens();
+    const slab = css("src/components/requests/slot-requests.css");
+    const ink = colourOf(colourRule(slab, ".vv-request-urgent"), tokens);
+    // Small bold type is normal-size text: the 4.5:1 bar.
+    expect(contrast(ink, colourOf(backgroundRule(slab, ".vv-request-urgent"), tokens))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 // The copper audience badge (D6) on the slot's conversation: its words are
 // the deeper copper on the raised ivory, so 12 px bold clears AA, and its
 // edge clears 3:1 as a boundary.
