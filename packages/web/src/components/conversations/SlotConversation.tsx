@@ -10,6 +10,7 @@ import {
 import { listMessages, listThreads, markReceipt, openThread, sendMessage } from "../../api/conversations.js";
 import { useConversationLive, type ConversationLiveEvent } from "../../hooks/use-conversation-live.js";
 import { subscribeRequestsLive } from "../../lib/requests-live.js";
+import { unsentWords, useUnsentWords, wordsStillUnsent } from "../../lib/unsent-words.js";
 import { VENUE_TIME_ZONE, formatWallTime } from "../../pages/diary/lib/board-time.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { mintRequestKey } from "../requests/requests-context.js";
@@ -28,10 +29,16 @@ import "./slot-conversation.css";
 //
 // Honest, never fabricated: a tick on a message of your own comes from the
 // receipts the server recorded ("Seen by Elaine 14:02"); everybody else's
-// messages carry none. A send mints one key per draft, so pressing Send again
-// after a failure replays the same message rather than making a second. Live
-// frames nudge the open thread to fetch forward from its cursor; a reconnect
-// waits for caughtUp and then refetches, as every surface on the socket does.
+// messages carry none. Live frames nudge the open thread to fetch forward from
+// its cursor; a reconnect waits for caughtUp and then refetches, as every
+// surface on the socket does.
+//
+// Words being written belong to the thread they were typed in and to the
+// person who typed them (lib/unsent-words.ts): another tab opened never
+// carries them along, so a private note cannot reach the thread a client
+// reads. A send mints one key per draft, so pressing Send again after a
+// failure replays the same message rather than making a second, and only the
+// words that were sent leave the box when it lands.
 // ---------------------------------------------------------------------------
 
 export interface SlotConversationProps {
@@ -55,6 +62,36 @@ interface Tab {
   readonly audience: ThreadAudience;
   /** Null for the floor's notes before the first one is written. */
   readonly thread: Thread | null;
+}
+
+/** What a person is writing in one thread, and what became of its last send. */
+interface Draft {
+  readonly words: string;
+  /** One key per message: a resend after a failure is the same message. */
+  readonly key: string;
+  /** The words on their way, and whether the box has gone on carrying them
+   *  unchanged at its start: once they are changed there, what it holds is a
+   *  new message. */
+  readonly sending: { readonly words: string; readonly intact: boolean } | null;
+  readonly problem: string | null;
+}
+
+const EARLIER_MESSAGE_ARRIVED = "Your first message had already arrived: it is in the conversation above. The changed words here have not been sent. Press Send to send them as a second message.";
+
+const drafts = unsentWords<Draft>((draft) => draft.words.trim() !== "");
+
+/** What stays in the box once the server has answered with the message it
+ *  holds under the draft's key. */
+function afterSending(draft: Draft, sent: string, saved: string): Draft | null {
+  if (saved !== sent) {
+    // An earlier send had arrived and only its answer was lost: the server
+    // still holds those words, and the ones changed since were not taken.
+    return draft.words.trim() === saved
+      ? null
+      : { words: draft.words, key: mintRequestKey(), sending: null, problem: EARLIER_MESSAGE_ARRIVED };
+  }
+  const words = draft.sending?.intact === true ? wordsStillUnsent(draft.words, sent) : draft.words;
+  return words.trim() === "" ? null : { words, key: mintRequestKey(), sending: null, problem: null };
 }
 
 const FLOOR_KEY = "floor";
@@ -127,11 +164,6 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   const [selectedKey, setSelectedKey] = useState(FLOOR_KEY);
   const [pages, setPages] = useState<ReadonlyMap<string, ThreadPage>>(() => new Map());
   const [loadingThreadId, setLoadingThreadId] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  // One key per draft: a resend after a failure is the same message.
-  const [draftKey, setDraftKey] = useState(mintRequestKey);
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const [notedIds, setNotedIds] = useState<ReadonlySet<string>>(() => new Set(noted));
   const pagesRef = useRef(pages);
@@ -240,13 +272,30 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
     });
   }, []);
 
-  // --- sending ------------------------------------------------------------
-  const submit = useCallback((): void => {
-    if (selected === null || venueId === null || sending) return;
-    const body = draft.trim();
-    if (body === "") return;
-    setSending(true);
-    setSendError(null);
+  // --- writing and sending -------------------------------------------------
+  const person = meId ?? "";
+  const place = `${bookingId}/${selected?.key ?? FLOOR_KEY}`;
+  const draft = useUnsentWords(drafts, person, place);
+  const sending = draft !== null && draft.sending !== null;
+
+  const write = (words: string): void => {
+    drafts.change(person, place, (current) => {
+      if (current === null) return words === "" ? null : { words, key: mintRequestKey(), sending: null, problem: null };
+      const { sending: going } = current;
+      return { ...current, words, sending: going === null ? null : { ...going, intact: going.intact && words.trimStart().startsWith(going.words) } };
+    });
+  };
+
+  const submit = (): void => {
+    const current = drafts.recall(person, place);
+    const sent = current?.words.trim() ?? "";
+    if (selected === null || venueId === null || current === null || current.sending !== null || sent === "") return;
+    // Whatever this screen shows by then, the answer settles the thread the
+    // words were sent to, and the person who sent them.
+    const settle = (next: (now: Draft) => Draft | null): void => {
+      drafts.change(person, place, (now) => (now === null ? null : next(now)));
+    };
+    settle((now) => ({ ...now, sending: { words: sent, intact: true }, problem: null }));
     void (async () => {
       try {
         let thread = selected.thread;
@@ -255,25 +304,21 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
           // the server, so two phones writing at once share one thread.
           thread = await openThread(venueId, { audience: "staff-private", subject: "booking", bookingId });
           const opened = thread;
-          setThreads((current) => (current ?? []).some((row) => row.id === opened.id) ? current : [...(current ?? []), opened]);
-          setSelectedKey(FLOOR_KEY);
+          setThreads((rows) => (rows ?? []).some((row) => row.id === opened.id) ? rows : [...(rows ?? []), opened]);
         }
-        const message = await sendMessage(thread.id, { body, idempotencyKey: draftKey });
+        const message = await sendMessage(thread.id, { body: sent, idempotencyKey: current.key });
         const threadId = thread.id;
-        setPages((current) => {
-          const next = new Map(current);
-          next.set(threadId, withSent(current.get(threadId), message));
+        setPages((shown) => {
+          const next = new Map(shown);
+          next.set(threadId, withSent(shown.get(threadId), message));
           return next;
         });
-        setDraft("");
-        setDraftKey(mintRequestKey());
+        settle((now) => afterSending(now, sent, message.body));
       } catch (cause: unknown) {
-        setSendError(messageFor(cause));
-      } finally {
-        setSending(false);
+        settle((now) => ({ ...now, sending: null, problem: messageFor(cause) }));
       }
     })();
-  }, [selected, venueId, sending, draft, draftKey, bookingId]);
+  };
 
   if (venueId === null || selected === null) return null;
   const clientFacing = selected.audience === "client-facing";
@@ -294,7 +339,7 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
             aria-selected={tab.key === selected.key}
             aria-controls={panelId}
             data-audience={tab.audience}
-            onClick={() => { setSelectedKey(tab.key); setSendError(null); }}
+            onClick={() => { setSelectedKey(tab.key); }}
           >
             {tab.label}
             {tab.audience === "client-facing" && <span className="vv-thread-badge">Client can read this</span>}
@@ -345,22 +390,24 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
           <label className="vv-conversation-field">
             {composerLabel}
             <textarea
-              value={draft}
+              // A box of its own for each thread: undo never brings back another's words.
+              key={selected.key}
+              value={draft?.words ?? ""}
               maxLength={MESSAGE_BODY_MAX}
               rows={2}
-              onChange={(event) => { setDraft(event.target.value); }}
+              onChange={(event) => { write(event.target.value); }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); }
               }}
             />
           </label>
           <div className="vv-conversation-actions">
-            <button type="submit" className="vv-request-action vv-request-action--take" disabled={sending || draft.trim() === ""} aria-busy={sending}>
+            <button type="submit" className="vv-request-action vv-request-action--take" disabled={sending || (draft?.words ?? "").trim() === ""} aria-busy={sending}>
               {sending ? <ActivityIndicator size={16} /> : null}
               {sending ? "Sending…" : "Send"}
             </button>
           </div>
-          {sendError !== null && !sending && <p className="vv-request-error" role="alert">{sendError}</p>}
+          {draft !== null && draft.problem !== null && <p className="vv-request-error" role="alert">{draft.problem}</p>}
         </form>
       </div>
       <span className="vv-conversation-announcer" role="status" aria-live="polite">{announcement}</span>
