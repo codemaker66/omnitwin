@@ -1,0 +1,1 @@
+src/components/editor/__tests__/submit-what-is-on-screen.test.tsx

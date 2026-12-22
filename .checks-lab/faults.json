@@ -1,0 +1,507 @@
+{
+ "check-once-only": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (now.objects === asSaved && !now.isDirty && !now.isSaving && !isEditorGestureActive()) break;",
+  "to": "    break;"
+ },
+ "a-move-in-hand-not-waited-for": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (now.objects === asSaved && !now.isDirty && !now.isSaving && !isEditorGestureActive()) break;",
+  "to": "    if (now.objects === asSaved && !now.isDirty && !now.isSaving) break;"
+ },
+ "sends-whatever-changed": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (round >= SEND_ROUNDS_AT_MOST) throw new Error(LAYOUT_KEPT_CHANGING);",
+  "to": "    if (round >= SEND_ROUNDS_AT_MOST) break;"
+ },
+ "rounds-without-end": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (round >= SEND_ROUNDS_AT_MOST) throw new Error(LAYOUT_KEPT_CHANGING);",
+  "to": "    if (round >= 50) throw new Error(LAYOUT_KEPT_CHANGING);"
+ },
+ "one-save-is-enough": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    const saved = await savedAsDrawn();",
+  "to": "    const saved = await (await import(\"./EditorBridge.js\")).flushAutoSave();"
+ },
+ "no-history-read": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "      const answer = history.status === \"fulfilled\" ? venueAnswerOf(history.value) : null;",
+  "to": "      const answer: VenueAnswer | null = null;"
+ },
+ "answer-outlives-a-new-send": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (entry === undefined || entry.toStatus === \"submitted\") return null;",
+  "to": "    if (entry === undefined) return null;"
+ },
+ "another-plans-late-answer-taken": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "      if (cancelled) return;\n      setRechecking(false);\n      if (submitOperation.current !== operation) return;\n",
+  "to": "      setRechecking(false);\n"
+ },
+ "note-trimmed-to-a-line": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "      return { decision: entry.toStatus, note: note === \"\" ? null : entry.note, at: entry.createdAt };",
+  "to": "      return { decision: entry.toStatus, note: note === \"\" ? null : note.split(\"\\n\")[0] ?? null, at: entry.createdAt };"
+ },
+ "history-failure-unsaid": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "      const historyFailed = history.status === \"rejected\" && !NO_STANDING_ANSWER.has(currentStatus);",
+  "to": "      const historyFailed = false;"
+ },
+ "status-failure-hides-panel": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "        setCheck({ kind: \"failed\", configId });",
+  "to": "        setCheck(null);"
+ },
+ "buttons-ignore-the-api": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "      const sender = availableTransitions.includes(\"submitted\") || availableTransitions.includes(\"withdrawn\");",
+  "to": "      const sender = true;"
+ },
+ "draft-arrives-folded": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "(isPlannerEditable(currentStatus) && sender && furnished) || ",
+  "to": "false || "
+ },
+ "failure-left-folded": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "          setExpanded(true);\n          setError(moveRefusal(err, \"withdraw\"));",
+  "to": "          setError(moveRefusal(err, \"withdraw\"));"
+ },
+ "who-is-emailed-unsaid": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "id={`${disclosureId}-send`}>{sendLine}</p>",
+  "to": "id={`${disclosureId}-send`}>{practice ? sendLine : null}</p>"
+ },
+ "practice-review-said-as-emailed": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  const practice = eligibleHere && !notifyTeam;",
+  "to": "  const practice = false;"
+ },
+ "withdraw-unexplained": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "<p className=\"submit-review__line\" id={`${disclosureId}-withdraw`}>{withdrawLine}</p>",
+  "to": ""
+ },
+ "gangway-words-back": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "const AISLE_CHECK_NOT_SAVED = \"The aisle check was not saved. Try again before sending.\";",
+  "to": "const AISLE_CHECK_NOT_SAVED = \"Saving the gangway review failed. Retry before submitting the layout.\";"
+ },
+ "aisle-check-failure-said-twice": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "if (err instanceof Error && err.cause instanceof GangwayReviewNotSavedError) setRefusedForAisleCheck(true);\n          else setError(",
+  "to": "if (err instanceof Error && err.cause instanceof GangwayReviewNotSavedError) setRefusedForAisleCheck(true);\n          setError("
+ },
+ "aisle-check-failure-never-opens": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (aisleCheckFailed) setExpanded(true);",
+  "to": "    if (aisleCheckFailed) setExpanded((open) => open);"
+ },
+ "aisle-check-failure-not-kept": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "    if (error instanceof GangwayReviewNotSavedError) markNotSaved(error.configId);\n    throw error;",
+  "to": "    throw error;"
+ },
+ "aisle-check-failure-never-cleared": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "  markSaved(configId);\n",
+  "to": ""
+ },
+ "aisle-check-not-retried": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "      if (asked.retried < GANGWAY_RECORD_RETRIES) {",
+  "to": "      if (false) {"
+ },
+ "aisle-check-retried-for-ever": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "      if (asked.retried < GANGWAY_RECORD_RETRIES) {",
+  "to": "      if (true) {"
+ },
+ "retry-pushes-back-a-newer-change": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "      if (!(error instanceof GangwayReviewNotSavedError) || pending !== null) return;",
+  "to": "      if (!(error instanceof GangwayReviewNotSavedError)) return;"
+ },
+ "unsaved-layout-called-an-aisle-check": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "  if (!(await deps.flush())) throw new Error(\"The layout did not save, so its gangway review was not recorded.\");",
+  "to": "  if (!(await deps.flush())) { markNotSaved(configId); throw new GangwayReviewNotSavedError(configId, null); }"
+ },
+ "try-again-forgets-the-schedule": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "  return recordGangwayReview(lastDeps);",
+  "to": "  return recordGangwayReview();"
+ },
+ "aim-at-origin": {
+  "file": "packages/web/src/lib/ortho-capture.ts",
+  "from": "    camera.position.set(centre.x, 50, centre.z);\n    camera.lookAt(centre.x, 0, centre.z);",
+  "to": "    camera.position.set(0, 50, 0);\n    camera.lookAt(0, 0, 0);"
+ },
+ "centre-not-passed": {
+  "file": "packages/web/src/components/editor/send-layout-flow.ts",
+  "from": "{ ...PLAN_THUMBNAIL, centre }",
+  "to": "PLAN_THUMBNAIL"
+ },
+ "centre-of-the-wrong-bounds": {
+  "file": "packages/web/src/components/editor/send-layout-flow.ts",
+  "from": "  const centre = room.floor === undefined ? { x: 0, z: 0 } : floorCentre(room.floor);",
+  "to": "  const centre = { x: 0, z: 0 };"
+ },
+ "piece-in-hand-not-waited-for": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  while (isEditorGestureActive()) {\n    if (Date.now() >= giveUpAt",
+  "to": "  while (false) {\n    if (Date.now() >= giveUpAt"
+ },
+ "late-read-taken": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "      if (submitOperation.current !== operation) return;\n",
+  "to": ""
+ },
+ "note-try-again-during-send": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "if (!rechecking && !inFlight) readAgain(\"note\");",
+  "to": "if (!rechecking) readAgain(\"note\");"
+ },
+ "refusal-unsaid-aloud": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "<p key=\"refused\" role=\"alert\">",
+  "to": "<p key=\"refused\">"
+ },
+ "refusal-forgotten-once-saved": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  const said = completion ?? (refusedForAisleCheck && !aisleCheckUnsaved ? NOT_SENT_AISLE_CHECK_SAVED : \"\");",
+  "to": "  const said = completion ?? \"\";"
+ },
+ "refusal-not-in-label": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  const pressFailed = error !== null || refusedForAisleCheck;",
+  "to": "  const pressFailed = error !== null;"
+ },
+ "empty-floor-sent": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (asSaved.length === 0) throw new Error(LAYOUT_IS_EMPTY);\n",
+  "to": ""
+ },
+ "panel-gone-on-empty-floor": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  const worthShowing = hasObjects || inFlight || error !== null || refusedForAisleCheck\n    || (ready !== null && (reviewStatus !== \"draft\" || ready.answer !== null));",
+  "to": "  const worthShowing = hasObjects;"
+ },
+ "submit-on-empty-floor": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "ready.sender && (hasObjects || inFlight);",
+  "to": "ready.sender;"
+ },
+ "escape-taken-before-touched": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    open: shown && expanded && touched,",
+  "to": "    open: shown && expanded,"
+ },
+ "sent-unsaid": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "        setCompletion(SENT[policy]);\n",
+  "to": ""
+ },
+ "withdrawn-unsaid": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "        setCompletion(WITHDRAWN);\n",
+  "to": ""
+ },
+ "keyboard-left-on-page": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (active !== null && active !== document.body && active.isConnected) return;",
+  "to": "    return;"
+ },
+ "approval-said-reversible": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "const SEND_LINE = \"This goes to the venue's reviewers by email. You cannot change the layout while they have it, or after they approve it. Until they answer, you can withdraw it.\";",
+  "to": "const SEND_LINE = \"This goes to the venue's reviewers by email. You cannot change the layout until they answer, unless you withdraw it.\";"
+ },
+ "not-known-called-not-checked": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "{ label: \"Not known\",",
+  "to": "{ label: \"Not checked\","
+ },
+ "next-step-unsaid": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "          {nextStep !== undefined && <p className=\"submit-review__next\">{nextStep}</p>}\n",
+  "to": ""
+ },
+ "not-sent-again-said-as-sent": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "        if (policy !== \"not_sent_no_change\") {",
+  "to": "        if (true) {"
+ },
+ "try-again-carried-to-another-plan": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "retry.count > 0 && readBefore === configId;",
+  "to": "retry.count > 0;"
+ },
+ "queued-retry-acts-on-open-plan": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "  if (retryOf !== null && configId !== retryOf) {\n",
+  "to": "  if (false) {\n"
+ },
+ "saved-layout-retried-anyway": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "  if (pending !== null && retryFor === configId) {",
+  "to": "  if (false) {"
+ },
+ "replaced-retry-unsaid": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "    if (retryFor !== null && retryFor !== asked.configId) markNotSaved(retryFor);\n",
+  "to": ""
+ },
+ "derive-revision-ignored": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "derivedFrom !== layout.revision || ",
+  "to": ""
+ },
+ "retry-restarts-on-room-wait": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "    if (retryOf !== null && (configId !== retryOf || isPublicPreview || !holdsOwnRoom())) {",
+  "to": "    if (retryOf !== null && (configId !== retryOf || isPublicPreview)) {"
+ },
+ "failed-move-not-read-again": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  const readAgain = (reason: ReadAgain): void => { setRetry((was) => ({ configId, count: was.count + 1, reason })); };",
+  "to": "  const readAgain = (reason: ReadAgain): void => { if (reason === \"status\" || reason === \"note\") setRetry((was) => ({ configId, count: was.count + 1, reason })); };"
+ },
+ "set-aside-reading-keeps-panel-busy": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    setRechecking(false);\n    void (async () => {\n      try {\n        const result",
+  "to": "    void (async () => {\n      try {\n        const result"
+ },
+ "refusal-hidden-on-empty-floor": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  const worthShowing = hasObjects || inFlight || error !== null || refusedForAisleCheck\n",
+  "to": "  const worthShowing = hasObjects || inFlight || error !== null\n"
+ },
+ "refusal-said-saved-on-empty-floor": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "(refusedForAisleCheck && !aisleCheckUnsaved ? NOT_SENT_AISLE_CHECK_SAVED",
+  "to": "(refusedForAisleCheck && !aisleCheckFailed ? NOT_SENT_AISLE_CHECK_SAVED"
+ },
+ "empty-floor-sentence-stays": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (hasObjects) setError((was) => (was === LAYOUT_IS_EMPTY ? null : was));",
+  "to": "    if (hasObjects) setError((was) => was);"
+ },
+ "try-again-carried-through-a-closed-plan": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    lastReadFor.current = configId === null || isPublicPreview ? null : configId;\n    if (configId === null || isPublicPreview) return;",
+  "to": "    if (configId === null || isPublicPreview) return;\n    lastReadFor.current = configId;"
+ },
+ "history-failure-unsaid-after-withdraw": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "!NO_STANDING_ANSWER.has(currentStatus);",
+  "to": "(currentStatus === \"approved\" || currentStatus === \"rejected\" || currentStatus === \"changes_requested\");"
+ },
+ "retry-follows-open-plan": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "{ configId: error.configId, retried: asked.retried + 1 }",
+  "to": "{ configId: useEditorStore.getState().configId, retried: asked.retried + 1 }"
+ },
+ "closed-plan-retry-unsaid": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "      // Its layout is no longer open as it was: nothing more is tried for it here.\n      markNotSaved(retryOf);\n",
+  "to": "      // Its layout is no longer open as it was: nothing more is tried for it here.\n"
+ },
+ "retry-from-stale-tab": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "    if (retryOf !== null && (useEditorStore.getState().configId !== configId || derivedFrom !== layout.revision || !holdsStoredLayout(layout.revision))) return false;\n",
+  "to": ""
+ },
+ "retry-ignores-server-revision": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "  return !isDirty && !isSaving && configRevision === revision;",
+  "to": "  return !isDirty && !isSaving && revision > 0;"
+ },
+ "background-failure-said-at-once": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "      recorded = null;\n      // A change made meanwhile",
+  "to": "      recorded = null;\n      if (error instanceof GangwayReviewNotSavedError) markNotSaved(error.configId);\n      // A change made meanwhile"
+ },
+ "spent-tries-unsaid": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "      } else {\n        markNotSaved(error.configId);\n      }",
+  "to": "      }"
+ },
+ "saved-now-said-while-status-unread": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "(refusedForAisleCheck && !aisleCheckUnsaved ? NOT_SENT_AISLE_CHECK_SAVED",
+  "to": "(refusedForAisleCheck && !(ready !== null && aisleCheckUnsaved) ? NOT_SENT_AISLE_CHECK_SAVED"
+ },
+ "another-layouts-mark-replaces-this-ones": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "  notSaved.add(configId);\n",
+  "to": "  notSaved.clear();\n  notSaved.add(configId);\n"
+ },
+ "another-layouts-save-clears-this-ones": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "  if (!notSaved.delete(configId)) return;",
+  "to": "  if (notSaved.size === 0) return;\n  notSaved.clear();"
+ },
+ "queued-retry-unnamed": {
+  "file": "packages/web/src/lib/gangway-review-record.ts",
+  "from": "its own is still unsaved.\n    markNotSaved(retryOf);\n",
+  "to": "its own is still unsaved.\n"
+ },
+ "opens-over-the-room-at-the-first-piece": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "(isPlannerEditable(currentStatus) && sender && furnished)",
+  "to": "(isPlannerEditable(currentStatus) && sender)"
+ },
+ "submit-switched-off-while-busy": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "            disabled={timelinePreviewActive}\n            aria-disabled={inFlight || retryingAisleCheck || undefined}",
+  "to": "            disabled={inFlight || timelinePreviewActive}\n            aria-disabled={inFlight || retryingAisleCheck || undefined}"
+ },
+ "withdraw-switched-off-while-busy": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "            disabled={timelinePreviewActive}\n            aria-disabled={inFlight || undefined}",
+  "to": "            disabled={inFlight || timelinePreviewActive}\n            aria-disabled={inFlight || undefined}"
+ },
+ "second-press-goes-through": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (pressing.current || inFlight || retryingAisleCheck || timelinePreviewActive) return;\n    pressing.current = true;",
+  "to": "    pressing.current = true;"
+ },
+ "busy-submit-loses-its-name": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "aria-label={inFlight ? \"Submit for Approval\" : undefined}",
+  "to": "aria-label={undefined}"
+ },
+ "working-words-unsaid": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "data-testid=\"review-working\">{working}</p>",
+  "to": "data-testid=\"review-working\">{\"\"}</p>"
+ },
+ "said-line-inserted-with-its-words": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "      <p className=\"submit-review__message submit-review__said\" role=\"status\" data-testid=\"review-said\">{said}</p>",
+  "to": "      {said !== \"\" && <p className=\"submit-review__message submit-review__said\" role=\"status\" data-testid=\"review-said\">{said}</p>}"
+ },
+ "status-try-again-switched-off": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "            aria-disabled={rechecking || undefined} aria-busy={rechecking}",
+  "to": "            disabled={rechecking} aria-busy={rechecking}"
+ },
+ "aisle-try-again-switched-off": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "            disabled={timelinePreviewActive} aria-disabled={retryingAisleCheck || inFlight || undefined}",
+  "to": "            disabled={retryingAisleCheck || timelinePreviewActive} aria-disabled={retryingAisleCheck || inFlight || undefined}"
+ },
+ "keyboard-not-back-after-a-reading": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "      if (pressed !== null) {\n        keyboardAsked.current += 1;",
+  "to": "      if (false) {\n        keyboardAsked.current += 1;"
+ },
+ "failure-said-again-by-the-open-summary": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  const failureFoldedAway = pressFailed && !expanded;",
+  "to": "  const failureFoldedAway = pressFailed;"
+ },
+ "keyboard-requests-counted-again-from-one": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    keyboardAsked.current += 1;\n    setKeyboardTo({ to, n: keyboardAsked.current });",
+  "to": "    setKeyboardTo((was) => ({ to, n: (was?.n ?? 0) + 1 }));"
+ },
+ "keyboard-not-on-to-the-send": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "          if (isCurrentEditorSession(session)) keyboardGoesTo(\"aisle\");\n",
+  "to": ""
+ },
+ "save-said-failed": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (!saved) throw new Error(notSavedBecause());",
+  "to": "    if (!saved) throw new Error(\"Save failed. Retry before submitting the layout.\");"
+ },
+ "answer-promised-at-once": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "Their answer will show here when the plan is next opened.\",",
+  "to": "Their answer will show here.\","
+ },
+ "note-said-to-exist": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "const NOTE_NOT_LOADED = \"Could not load the venue's answer, so a note from them may be missing.\";",
+  "to": "const NOTE_NOT_LOADED = \"Could not load the venue's note.\";"
+ },
+ "administrator-told-held": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "user.platformRole === \"admin\" || (user.role === \"admin\" && user.venueId !== null && user.venueId === venueId)",
+  "to": "user.platformRole === \"none\" && user.role === \"nobody\""
+ },
+ "api-words-shown": {
+  "file": "packages/web/src/components/editor/review-move-refusal.ts",
+  "from": "  const { status, code } = error;",
+  "to": "  if (error.message !== \"\") return error.message;\n  const { status, code } = error;"
+ },
+ "lost-answer-said-not-sent": {
+  "file": "packages/web/src/components/editor/review-move-refusal.ts",
+  "from": "  if (status === 0 || status >= 500) return",
+  "to": "  if (false) return"
+ },
+ "limit-said-in-other-words": {
+  "file": "packages/web/src/components/editor/review-move-refusal.ts",
+  "from": "    case \"RATE_LIMITED\":\n",
+  "to": "    case \"RATE_LIMITED_NOT_SAID\":\n"
+ },
+ "lock-conflict-said-in-other-words": {
+  "file": "packages/web/src/components/editor/review-move-refusal.ts",
+  "from": "    case \"RETRY\":\n",
+  "to": "    case \"RETRY_NOT_SAID\":\n"
+ },
+ "panel-says-the-api-words-it-was-given": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "          else setError(moveRefusal(err, \"submit\"));",
+  "to": "          else setError(err instanceof Error ? err.message : \"Failed to submit for review\");"
+ },
+ "second-submit-in-one-turn": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (pressing.current || inFlight || retryingAisleCheck || timelinePreviewActive) return;",
+  "to": "    if (inFlight || retryingAisleCheck || timelinePreviewActive) return;"
+ },
+ "second-withdraw-in-one-turn": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (pressing.current || inFlight || timelinePreviewActive) return;",
+  "to": "    if (inFlight || timelinePreviewActive) return;"
+ },
+ "second-aisle-try-in-one-turn": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (pressing.current || retryingAisleCheck || inFlight || timelinePreviewActive) return;\n",
+  "to": "    if (retryingAisleCheck || inFlight || timelinePreviewActive) return;\n"
+ },
+ "aisle-try-never-lets-go": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "          pressing.current = false;\n          setRetryingAisleCheck(false);",
+  "to": "          setRetryingAisleCheck(false);"
+ },
+ "another-layouts-try-ends-this-ones": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "        if (submitOperation.current === operation) {\n          // Saved,",
+  "to": "        if (operation >= 0) {\n          // Saved,"
+ },
+ "clash-met-on-the-way-sent-over": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "    if (now.saveConflict !== null) throw new Error(notSavedBecause());\n",
+  "to": ""
+ },
+ "clash-said-as-not-saved-yet": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  if (saveConflict === null) return NOT_SAVED_AS_DRAWN;\n  return saveError === null ? CHANGED_ELSEWHERE_NOTICE_AWAY : CHANGED_ELSEWHERE;",
+  "to": "  return saveConflict === null || saveError !== \"\" ? NOT_SAVED_AS_DRAWN : CHANGED_ELSEWHERE_NOTICE_AWAY + CHANGED_ELSEWHERE;"
+ },
+ "clash-points-to-a-notice-put-away": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  return saveError === null ? CHANGED_ELSEWHERE_NOTICE_AWAY : CHANGED_ELSEWHERE;",
+  "to": "  return saveError === \"\" ? CHANGED_ELSEWHERE_NOTICE_AWAY : CHANGED_ELSEWHERE;"
+ },
+ "ordinary-failure-said-as-a-clash": {
+  "file": "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+  "from": "  if (saveConflict === null) return NOT_SAVED_AS_DRAWN;\n",
+  "to": "  if (saveConflict === null) return CHANGED_ELSEWHERE;\n"
+ }
+}
