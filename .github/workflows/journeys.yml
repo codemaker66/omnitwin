@@ -24,7 +24,7 @@
 #
 # Its own concurrency group: sharing CI's would let one cancel the other.
 # Not yet a required check; until it is, a pull request that says a job passes
-# names this workflow's run on its own head.
+# names this workflow's run for its head.
 # =============================================================================
 
 name: Journeys
@@ -74,8 +74,8 @@ jobs:
           --health-retries 20
     env:
       VENVIEWER_JOURNEYS_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journeys_test
-      # The commit the journeys run on (a pull request's own head, not the merge GitHub would make), and this run, so
-      # that each row of the report says what measured it.
+      # What each row of the report names: a pull request's own head, which a reader can open, and this run. What ran is
+      # that head joined with the branch it is for, as that was then; the checkout step's log names both.
       JOURNEYS_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
       JOURNEYS_EVIDENCE: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
     steps:
@@ -85,7 +85,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - name: Install pnpm

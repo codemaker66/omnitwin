@@ -105,6 +105,11 @@ export interface SendOptions {
   readonly limit?: SendLimit;
   /** Test hook — override the retry sleep so tests don't burn real ms. */
   readonly sleep?: (ms: number) => Promise<void>;
+  /** Asked again before each retry after a failure the provider may recover
+   *  from: false when the email is no longer to go (its recipient is no
+   *  longer the one to tell). The send stops there, recorded as failed, so a
+   *  later replay decides afresh. Absent, every retry goes. */
+  readonly stillWanted?: () => Promise<boolean>;
 }
 
 const RETRY_DELAYS_MS: readonly number[] = [250, 500, 1000, 2000];
@@ -373,13 +378,18 @@ export async function sendEmail(
         transient,
         error: lastError,
       }, event);
-      if (!transient || attempt >= RETRY_DELAYS_MS.length) {
-        await recordFailure(db, logger, idempotencyKey, lastError, attempt);
-        return false;
+      // Why the send ends here, or null while another try is to come.
+      let ended = !transient || attempt >= RETRY_DELAYS_MS.length ? lastError : null;
+      if (ended === null) {
+        const delay = RETRY_DELAYS_MS[attempt];
+        if (delay !== undefined) await sleep(delay);
+        if (options.stillWanted !== undefined && !(await options.stillWanted())) {
+          ended = "No longer to be sent: asked again before a retry";
+        }
       }
-      const delay = RETRY_DELAYS_MS[attempt];
-      if (delay !== undefined) await sleep(delay);
-      continue;
+      if (ended === null) continue;
+      await recordFailure(db, logger, idempotencyKey, ended, attempt);
+      return false;
     }
 
     const messageId = (result as { data?: { id?: string } | null }).data?.id ?? null;
