@@ -207,9 +207,14 @@ function state(partial: Partial<SlateSaveState> & Pick<SlateSaveState, "kind" | 
   return { detail: null, title: null, notice: null, sendWaits: false, lineAction: null, ...partial };
 }
 
-/** What each choice does, whoever made the newer version. No screen opens an earlier version, so neither is said to be kept. */
-const LOOK_FIRST = "Look at that version first if you like: Undo brings yours back. Keeping yours replaces it.";
-const LOOK_FIRST_BOTH_YOURS = "Look at that version first if you like: Undo brings this one back. Keeping this one replaces it.";
+/**
+ * What each choice does, whoever made the newer version. No screen opens an
+ * earlier version, so neither is said to be kept; and the way back from
+ * looking lasts as long as the layout is open on this page (editor-store
+ * SetAsideVersion), which is said before the press.
+ */
+const LOOK_FIRST = "Look at that version first if you like: until you leave this layout, Undo brings yours back. Keeping yours replaces that version.";
+const LOOK_FIRST_BOTH_YOURS = "Look at that version first if you like: until you leave this layout, Undo brings this one back. Keeping this one replaces that version.";
 
 /** The choice a save clash leaves to the person, in the words every chrome uses. */
 export function conflictNotice(conflict: SlateConflict, timeZone: string = DEFAULT_VENUE_TIME_ZONE): SlateNotice {
@@ -217,8 +222,8 @@ export function conflictNotice(conflict: SlateConflict, timeZone: string = DEFAU
   const change = conflict.theirChange === null ? null : describeLayoutChange(conflict.theirChange);
   if (conflict.byYou) {
     return {
-      heading: `You changed this layout in another tab${at}.`,
-      body: change === null ? LOOK_FIRST_BOTH_YOURS : `That tab ${change}. ${LOOK_FIRST_BOTH_YOURS}`,
+      heading: `You changed this layout in another tab or on another device${at}.`,
+      body: change === null ? LOOK_FIRST_BOTH_YOURS : `There you ${change}. ${LOOK_FIRST_BOTH_YOURS}`,
       actions: [{ id: "show-theirs", label: "Show that version" }, { id: "keep-mine", label: "Keep this one" }],
     };
   }

@@ -146,6 +146,15 @@ async function meetElaine(): Promise<void> {
   expect(store().saveConflict?.currentRevision).toBe(3);
 }
 
+/** The same, when their version could not be read as the save met it: what they changed is not known, and no copy is held. */
+async function meetElaineUnread(): Promise<void> {
+  open(MINE, true);
+  vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(conflictError(2, 3, ELAINE));
+  vi.mocked(configApi.getConfig).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
+  expect(await store().saveToServer(true)).toBe(false);
+  expect(store().saveConflict).toMatchObject({ currentRevision: 3, theirChange: null });
+}
+
 function sentBatch(call: number): { id: string | undefined; label: unknown }[] {
   const batch = vi.mocked(configApi.authBatchSave).mock.calls[call]?.[1] ?? [];
   return batch.map((object) => ({ id: object.id, label: object.metadata?.displayLabel }));
@@ -345,12 +354,12 @@ describe("Keep mine never overwrites a third version without asking (finding 3)"
   });
 });
 
-describe("Show their version gives up everything of mine at once", () => {
-  // The read of their version fails (the connection drops as it goes out), so the page goes on with the document it had
-  // confirmed. A colleague's next change then arrives in the live room: nothing given up may be left to write over it.
+describe("Show their version leaves nothing of mine to write over it", () => {
+  // The read of their version fails (the connection drops as it goes out), so the copy the choice was put from opens.
+  // A colleague's next change then arrives in the live room: nothing of mine may be left to write over it.
   async function showTheirsUnread(): Promise<void> {
     vi.mocked(configApi.getConfig).mockRejectedValueOnce(new TypeError("Failed to fetch"));
-    await store().showTheirVersion(true);
+    expect(await store().showTheirVersion(true)).toBe(true);
     expect(store()).toMatchObject({ saveConflict: null, isDirty: false });
     requestedSaves.mockReset();
   }
@@ -456,10 +465,9 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     expect(store().objects).toEqual(THEIRS);
     expect(store()).toMatchObject({
       configRevision: 3, configName: "Duncan wedding, evening", isDirty: false, pendingChanges: 0,
-      saveConflict: null, saveError: null, saveErrorCode: null, keptOnDevice: false,
+      saveConflict: null, saveError: null, saveErrorCode: null,
     });
     expect(loading).not.toContain(true);
-    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
     // The one save is the one that met the newer version.
     expect(configApi.authBatchSave).toHaveBeenCalledTimes(1);
     expect(requestedSaves).not.toHaveBeenCalled();
@@ -470,18 +478,23 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     expect(usePlacementNoticeStore.getState().notice).toMatchObject({ text: "The newer version is open. Undo brings yours back.", undo: true });
   });
 
-  it("gives mine back whole with one Undo, unsaved over theirs, and the save after it keeps mine", async () => {
+  it("gives mine back whole with one Undo, with the choice still to be made; Keep mine then puts it over theirs", async () => {
     await showElaines();
 
     store().undo();
 
-    expect(byLabel(store().objects)).toEqual(byLabel(MINE));
-    expect(store()).toMatchObject({ isDirty: true, configRevision: 3, keptOnDevice: true });
-    expect(requestedSaves).toHaveBeenCalled();
+    expect(store().objects).toEqual(MINE);
+    expect(store()).toMatchObject({ isDirty: true, configRevision: 2, keptOnDevice: true, saveErrorCode: "REVISION_CONFLICT", putAwayConflict: null });
+    expect(store().saveConflict).toMatchObject({ currentRevision: 3, changedBy: ELAINE });
+    // Bringing it back is not the choice: nothing is sent, now or by the next automatic save.
+    expect(requestedSaves).not.toHaveBeenCalled();
+    expect(await store().saveToServer(true)).toBe(false);
+    expect(configApi.authBatchSave).toHaveBeenCalledTimes(1);
+
     vi.mocked(configApi.authBatchSave).mockResolvedValueOnce({
       objects: [wire(T1, 10, "Table 1"), wire(T2, 2, "Table 2"), wire(T5, 3, "Table 3")], revision: 4,
     });
-    expect(await store().saveToServer(true)).toBe(true);
+    expect(await store().keepMine(true)).toBe(true);
     expect(vi.mocked(configApi.authBatchSave).mock.calls[1]?.[2]).toBe(3);
     // Table 3, which their version no longer has, is placed again rather than dropped. Table 4, theirs alone, goes.
     expect(sentBatch(1).sort((a, b) => String(a.label).localeCompare(String(b.label)))).toEqual([
@@ -489,11 +502,14 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     ]);
   });
 
-  it("shows theirs again with Redo", async () => {
+  it("shows theirs again when asked again, and mine is again one Undo away", async () => {
     await showElaines();
     store().undo();
-    store().redo();
-    expect(byLabel(store().objects)).toEqual(byLabel(THEIRS));
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, THEIRS_WIRE));
+    expect(await store().showTheirVersion(true)).toBe(true);
+    expect(store().objects).toEqual(THEIRS);
+    store().undo();
+    expect(store().objects).toEqual(MINE);
   });
 
   it("keeps an edit made straight afterwards a step of its own", async () => {
@@ -533,11 +549,19 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     expect(store().objects).toEqual(fourth.map((row) => placedObjectToEditor(row)));
   });
 
+  it("opens the copy the choice was put from when their version cannot be read again", async () => {
+    await meetElaine();
+    vi.mocked(configApi.getConfig).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    expect(await store().showTheirVersion(true)).toBe(true);
+    expect(store().objects).toEqual(THEIRS);
+    expect(store()).toMatchObject({ configRevision: 3, isDirty: false, saveConflict: null, saveError: null });
+  });
+
   it.each<[string, () => void]>([
     ["cannot be read", () => { vi.mocked(configApi.getConfig).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR")); }],
     ["comes back older than the one the save met", () => { vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(2, BASE_WIRE)); }],
-  ])("changes nothing and says so when their version %s: mine stays, on this device too, and the choice stays open", async (_why, answer) => {
-    await meetElaine();
+  ])("changes nothing and says so when their version %s and no copy of it is held: mine stays, on this device too, and the choice stays open", async (_why, answer) => {
+    await meetElaineUnread();
     answer();
 
     expect(await store().showTheirVersion(true)).toBe(false);
@@ -624,7 +648,7 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     expect(store().selectedObjectId).toBeNull();
   });
 
-  it("tells the live room nothing of it, whose people hold that version already, and tells it of the Undo", async () => {
+  it("tells the live room nothing of it, whose people hold that version already, nor of the Undo, which chooses nothing", async () => {
     const onLocalChange = vi.fn();
     setEditorLiveHooks({ onLocalChange, onSaved: vi.fn() });
     try {
@@ -634,7 +658,8 @@ describe("Show their version puts theirs on the floor in place, one step back fr
       await store().showTheirVersion(true);
       expect(onLocalChange).not.toHaveBeenCalled();
       store().undo();
-      expect(onLocalChange).toHaveBeenCalledTimes(1);
+      expect(store().objects).toEqual(MINE);
+      expect(onLocalChange).not.toHaveBeenCalled();
     } finally {
       setEditorLiveHooks(null);
     }
@@ -656,8 +681,8 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     store().updateObject(T4, { positionX: 5 });
     store().bumpHistoryEpoch();
     store().updateObject(T4, { positionZ: 6 });
-    // On the new timeline the swap is the first step and that move the second: both are closed by the one after them.
-    expect(useActionLogStore.getState().entries.length).toBe(3);
+    // Looking at their version changed nothing in the layout, so the log has no word of it: only the first of the two moves, closed by the second.
+    expect(useActionLogStore.getState().entries.length).toBe(2);
   });
 
   it("leaves another open tab's unsaved work on this device to that tab", async () => {

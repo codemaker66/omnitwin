@@ -468,7 +468,7 @@ describe("a browser that is not shown the plan's notes", () => {
     vi.mocked(configApi.publicBatchSave).mockResolvedValueOnce({
       objects: [placed(A, { noteHeld: true }), placed(B, { notes: "TEST ONLY VIP table" })], revision: 7,
     });
-    expect(await store().saveToServer(false)).toBe(true);
+    expect(await store().keepMine(false)).toBe(true);
     expect(sentPiece(2, B)).toMatchObject({ replacesNote: "TEST ONLY VIP ta", metadata: { notes: "TEST ONLY VIP table" } });
     expect(sentPiece(2, A).replacesNote).toBeUndefined();
     expect(saveSent(2).args).toBe(3);
@@ -515,14 +515,14 @@ describe("a browser that is not shown the plan's notes", () => {
       expect(noteHeldOn(store(), B)).toBe(true);
       store().undo();
     }
-    expect(await (looks ? store().saveToServer(false) : store().keepMine(false))).toBe(true);
+    expect(await store().keepMine(false)).toBe(true);
 
     expect(saveSent(1).declared).toBeUndefined();
     expect(sentPiece(1, B).replacesNote).toBeUndefined();
     expect(server.notes.get(B)).toBe(STAFF);
   });
 
-  it("brings its own version back with Undo even when theirs has a new piece holding a note, and leaves that piece standing", async () => {
+  it("brings its own version back with Undo even when theirs has a new piece holding a note, and keeping it leaves that piece standing", async () => {
     const THEIR_NEW = "0a0a0a0a-0000-4000-8000-0000000000c9";
     await ownNoteMeetsRevision6([placed(A, { noteHeld: true }), placed(B, { noteHeld: true }), placed(THEIR_NEW, { noteHeld: true }, 4)]);
     expect(await store().showTheirVersion(false)).toBe(true);
@@ -531,8 +531,15 @@ describe("a browser that is not shown the plan's notes", () => {
 
     // A step back that would take such a piece away is refused whole: the way back promised here is not one.
     expect(noteOn(B)).toBe("TEST ONLY VIP table");
-    expect(store().objects.map((object) => object.id).sort()).toEqual([A, B, THEIR_NEW].sort());
+    expect(store().objects.map((object) => object.id).sort()).toEqual([A, B].sort());
     expect(usePlacementNoticeStore.getState().notice?.text ?? "").not.toMatch(/Nothing was undone/u);
+
+    vi.mocked(configApi.publicBatchSave).mockResolvedValueOnce({
+      objects: [placed(A, { noteHeld: true }), placed(B, { notes: "TEST ONLY VIP table" }), placed(THEIR_NEW, { noteHeld: true }, 4)], revision: 7,
+    });
+    expect(await store().keepMine(false)).toBe(true);
+    expect(store().objects.map((object) => object.id).sort()).toEqual([A, B, THEIR_NEW].sort());
+    expect(sentPiece(2, THEIR_NEW).replacesNote).toBeUndefined();
   });
 
   it("goes on writing, or takes off, its own note when work kept here is restored after a reload", async () => {
@@ -2866,11 +2873,11 @@ describe("no save names words this browser has not shown the person, over seeded
           following = false;
           try {
             await store().showTheirVersion(false);
-            // Half the time the person goes back to their own, as the planner offers them.
-            if (store().saveConflict === null && next() < 0.5) {
+            // Half the time the person goes back to their own, as the planner offers them, and is asked again.
+            if (store().saveConflict === null && tries < 2 && next() < 0.5) {
               steps.push("  then Undo");
               store().undo();
-              if (store().isDirty) reached.add("an Undo from their version back to the person's own");
+              if (store().saveConflict !== null) reached.add("an Undo from their version back to the person's own");
             }
           } finally {
             following = true;

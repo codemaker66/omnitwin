@@ -119,7 +119,7 @@ let mine = 0;
  * A guest's plan open in the planner; its table moved in the room, as a drag moves it; the save the bridge sends
  * for that refused, because someone else's change got to the server first. The planner now asks which version goes on.
  */
-async function moveTheTableThenMeetAClash(): Promise<void> {
+async function moveTheTableThenMeetAClash(theirsCanBeRead = true): Promise<void> {
   configApi.getPublicConfig.mockResolvedValue(plan("plan-open"));
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ["/plan/plan-open"] })} />);
   await plannerOpenOn("plan-open");
@@ -132,7 +132,8 @@ async function moveTheTableThenMeetAClash(): Promise<void> {
     ? { expectedRevision: 3, currentRevision: 4, message: CLASH.message, changedBy: null, changedAt: null }
     : null));
   configApi.publicBatchSave.mockRejectedValueOnce(CLASH);
-  configApi.getPublicConfig.mockResolvedValue(THEIRS);
+  if (theirsCanBeRead) configApi.getPublicConfig.mockResolvedValue(THEIRS);
+  else configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
 
   act(() => {
     usePlacementStore.setState({ placedItems: usePlacementStore.getState().placedItems.map((item) => ({ ...item, x: mine })) });
@@ -221,24 +222,30 @@ describe("a save clash, with the planner's real bridge", () => {
     expect(liveRoom.onLocalChange).not.toHaveBeenCalled();
   });
 
-  it("brings this person's version back with Undo, in the room too, and saves it over the newer one after the usual pause", async () => {
+  it("brings this person's version back with Undo, in the room too, and asks again: nothing is saved over the newer one until they choose", async () => {
     await moveTheTableThenMeetAClash();
     await choose("Show the newer version");
     await waitFor(() => { expect(useEditorStore.getState().configRevision).toBe(4); });
-    theNextSaveLands();
+    const liveRoom = listenAsTheLiveRoom();
 
     act(() => { useEditorStore.getState().undo(); });
 
     expect(tableInTheRoom()).toBeCloseTo(mine, 5);
-    await tick(SAVE_PAUSE_MS + 200);
+    // Past the bridge's save pause.
+    await tick(SAVE_PAUSE_MS + 1000);
+    expect(savedOver()).toEqual([3]);
+    expect(liveRoom.onLocalChange).not.toHaveBeenCalled();
+    expect(useEditorStore.getState()).toMatchObject({ isDirty: true, keptOnDevice: true });
+
+    theNextSaveLands();
+    await choose("Keep mine");
     await waitFor(() => { expect(useEditorStore.getState().isDirty).toBe(false); });
     expect(savedOver()).toEqual([3, 4]);
     expect(tableInTheRoom()).toBeCloseTo(mine, 5);
   });
 
-  it("leaves the plan open, with this person's work, when the newer version cannot be read, and says so", async () => {
-    await moveTheTableThenMeetAClash();
-    configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+  it("leaves the plan open, with this person's work, when the newer version was never read and still cannot be, and says so", async () => {
+    await moveTheTableThenMeetAClash(false);
 
     await choose("Show the newer version");
 
