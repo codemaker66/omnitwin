@@ -173,6 +173,14 @@ describe("the form", () => {
     if (!reading.ok) throw new Error(reading.problem);
     expect(changeOf(original, reading.body, draft)).toEqual({ appliesUntil: "01:00" });
   });
+
+  it("does not send back the end of the time window when only its start changed and the end has spaces around its clock", () => {
+    const original = draftOf(rule({ appliesFrom: "19:00:00", appliesUntil: "00:30:00" }));
+    const draft = { ...original, from: "18:30", until: " 00:30 " };
+    const reading = readDraft(draft);
+    if (!reading.ok) throw new Error(reading.problem);
+    expect(changeOf(original, reading.body, draft)).toEqual({ appliesFrom: "18:30" });
+  });
 });
 
 describe("what saving does, said before Save", () => {
