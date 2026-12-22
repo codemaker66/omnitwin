@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ClientEventSchedule } from "@omnitwin/types";
+import type { ClientEventSchedule, Message, VenueRequest } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
 import { forgetUnsentWords } from "../../lib/unsent-words.js";
 import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
@@ -40,7 +40,8 @@ function show(): void {
 beforeEach(() => {
   vi.resetAllMocks();
   forgetUnsentWords();
-  mocks.schedule.mockResolvedValue(schedule);
+  // Each read is an answer of its own, as it is from the house.
+  mocks.schedule.mockImplementation(() => Promise.resolve({ ...schedule }));
   mocks.list.mockResolvedValue([]);
   mocks.conversation.mockImplementation(() => Promise.resolve({ eventId: EVENT, threads: [], messages: [], cursor: 0, serverNowMs: Date.now() }));
   useAuthStore.getState().setUser(morag);
@@ -83,5 +84,85 @@ describe("a request being written while the schedule is read again", () => {
     expect(await screen.findByText(/This event is not available to your account/u)).toBeTruthy();
     expect(screen.queryByDisplayValue("By the north door.")).toBeNull();
     expect(within(screen.getByRole("main")).queryByRole("region", { name: "Requests" })).toBeNull();
+  });
+});
+
+describe("a link the office has withdrawn", () => {
+  const THREAD = "00000000-0000-4000-8000-00000000c001";
+  const chairs: VenueRequest = {
+    id: "00000000-0000-4000-8000-0000000000d1", venueId: VENUE, bookingId: inHall.bookingId, eventId: EVENT, roomId: HALL.id, roomName: HALL.name,
+    kind: "chairs", quantity: 10, urgency: "soon", detail: null, requestedByUserId: morag.id, requestedByName: "Morag", requestedByRole: "client",
+    audienceRoles: ["admin", "manager", "staff", "hallkeeper"], ownerUserId: null, ownerName: null, state: "sent", outcome: null, outcomeNote: null,
+    escalationDueAt: null, escalatedAt: null, acknowledgedAt: null, acceptedAt: null, resolvedAt: null, threadId: THREAD, handoverToUserId: null,
+    handoverToName: null, handedOverAt: null, underwayAt: null, reopenedAt: null, createdAt: at(0), updatedAt: at(0),
+  };
+  const reply: Message = {
+    id: "00000000-0000-4000-8000-0000000000f2", threadId: THREAD, cursor: 2, kind: "text", authorUserId: "00000000-0000-4000-8000-0000000000ac",
+    authorName: "Elaine", authorRole: "hallkeeper", body: "We can only spare 6.", createdAt: at(0), receipts: [],
+  };
+  /** In a thread the office opened, which answers none of her requests. */
+  const officeSaid: Message = { ...reply, id: "00000000-0000-4000-8000-0000000000f1", threadId: "00000000-0000-4000-8000-00000000c002", cursor: 1, authorName: "Fiona", body: "Come in by the Glassford Street door." };
+  const REFUSED = new ApiError(403, "Not yours", "FORBIDDEN");
+  const words = (): string => screen.getByRole("main").textContent ?? "";
+  // Both reads ask at once when the page is looked at again.
+  const lookAgain = (): void => { act(() => { document.dispatchEvent(new Event("visibilitychange")); }); };
+
+  function full(): void {
+    mocks.list.mockResolvedValue([chairs]);
+    mocks.conversation.mockImplementation(() => Promise.resolve({ eventId: EVENT, threads: [], messages: [officeSaid, reply], cursor: 2, serverNowMs: Date.now() }));
+  }
+
+  it.each(["messages", "requests"] as const)("takes the event off the page when the read of its %s is refused, and an older answer does not bring it back", async (refused) => {
+    full();
+    show();
+    await screen.findByText("We can only spare 6.");
+    for (const shown of ["Chamber dinner", "Speeches", "Banquet 120", "Grand Hall", "Chairs × 10", "Glassford Street"]) expect(words()).toContain(shown);
+    fireEvent.click(screen.getByRole("button", { name: "Ask for something" }));
+    fireEvent.change(screen.getByLabelText("Anything to add"), { target: { value: "By the north door." } });
+
+    let older: () => void = () => undefined;
+    if (refused === "messages") {
+      mocks.conversation.mockRejectedValue(REFUSED);
+      mocks.list.mockImplementation(() => new Promise((resolve) => { older = () => { resolve([chairs]); }; }));
+    } else {
+      mocks.list.mockRejectedValue(REFUSED);
+      mocks.conversation.mockImplementation(() => new Promise((resolve) => { older = () => { resolve({ eventId: EVENT, threads: [], messages: [{ ...reply, id: "00000000-0000-4000-8000-0000000000f3", cursor: 3 }], cursor: 3, serverNowMs: Date.now() }); }; }));
+    }
+    lookAgain();
+    await screen.findByText("This event is no longer linked to your account.");
+    const gone = (): void => {
+      for (const hidden of ["Chamber dinner", "City rooms", "Speeches", "Banquet 120", "Grand Hall", "Saloon", "Chairs × 10", "We can only spare 6.", "Glassford Street"]) expect(words()).not.toContain(hidden);
+      expect(screen.queryByRole("link", { name: /Open layout/u })).toBeNull();
+    };
+    gone();
+    await act(async () => { older(); await Promise.resolve(); });
+    gone();
+    // What they were writing is theirs, and can no longer be sent from here.
+    expect(screen.getByLabelText("Anything to add")).toHaveProperty("value", "By the north door.");
+    expect(screen.getByRole("button", { name: "Send it" })).toHaveProperty("disabled", true);
+  });
+
+  it("asks the house again when the schedule is refreshed, and shows the event once access is back", async () => {
+    full();
+    show();
+    await screen.findByText("Speeches");
+    mocks.conversation.mockRejectedValue(REFUSED);
+    lookAgain();
+    await screen.findByText("This event is no longer linked to your account.");
+    expect(words()).not.toContain("Speeches");
+    full();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh schedule" }));
+    expect(await screen.findByText("Speeches")).toBeTruthy();
+    expect(await screen.findByText("We can only spare 6.")).toBeTruthy();
+  });
+
+  it("leaves the schedule with a hallkeeper, who may read it but not the client's messages", async () => {
+    useAuthStore.getState().setUser({ ...morag, role: "hallkeeper", venueId: VENUE });
+    mocks.conversation.mockRejectedValue(REFUSED);
+    mocks.list.mockRejectedValue(REFUSED);
+    show();
+    await screen.findByText("This event is no longer linked to your account.");
+    expect(words()).toContain("Speeches");
+    expect(words()).toContain("Banquet 120");
   });
 });

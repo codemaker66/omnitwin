@@ -60,6 +60,7 @@
 
 .client-request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .client-request-send { gap: 8px; }
+.client-request-reopen { justify-self: start; margin-top: 6px; }
 .client-request-error,
 .client-request-closed { margin: 0; color: #9b3a2b; font-size: 13px; line-height: 1.5; }
 
