@@ -1,0 +1,213 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "new-cases-on-the-public-code",
+     "tests": "lane.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "142dfaec104cc07a7ace82855864ba61fcc28f28",
+      "paths": [
+       "packages/web/src/components/auth/sign-out-layouts.tsx",
+       "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+       "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+       "packages/web/src/main.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases-on-the-head-before",
+     "run": "set -u; git fetch --quiet --depth=1 origin 142dfaec104cc07a7ace82855864ba61fcc28f28; git checkout --quiet FETCH_HEAD -- packages/web/src/components/auth/sign-out-layouts.tsx packages/web/src/main.tsx; cp .checks-lab/was-EventLinkedPlannerBootstrap.tsx packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx; cp .checks-lab/was-ShareLensPanel.tsx packages/web/src/components/editor/cockpit/ShareLensPanel.tsx; ( cd packages/web && node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx src/lib/__tests__/event-layout-starts.test.ts src/components/auth/__tests__/LeavingTheDevice.test.tsx --maxWorkers=4 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/new-cases-on-the-head-before.json\" ); s=$?; git reset --quiet HEAD -- packages; git checkout --quiet -- packages; if [ -n \"$(git status --porcelain -- packages)\" ]; then echo 'the head could not be put back'; exit 99; fi; echo \"cases exit $s\"; exit $s",
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "lane.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/auth/__tests__/LeavingTheDevice.test.tsx src/components/auth/sign-out-layouts.tsx src/components/editor/EventLinkedPlannerBootstrap.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/ShareLensPanel.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx src/lib/__tests__/event-layout-starts.test.ts src/lib/event-layout-starts.ts src/main.tsx"
+    },
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "package-scope",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    }
+   ],
+   "faults": {
+    "against": "new-share.txt",
+    "pkg": "web",
+    "names": [
+     "account-venue-judged",
+     "account-venue-sent",
+     "platform-admin-held-to-own-venue",
+     "a-copied-role-list",
+     "platform-admin-any-role",
+     "refused-person-told-to-sign-in",
+     "refused-fields-shown",
+     "refused-message-field-shown",
+     "make-button-small",
+     "planner-next-step-missing",
+     "next-step-for-anyone-refused",
+     "consequence-unsaid",
+     "one-message-for-every-step",
+     "no-answer-said-as-refused",
+     "lens-lost-answer-said-as-no-answer",
+     "save-blames-the-connection",
+     "claim-said-in-the-schemas-words",
+     "proposal-refusal-without-its-cause",
+     "retry-after-a-proposal-was-made",
+     "retry-after-nothing-was-made-calmed",
+     "new-proposal-looks-like-a-retry",
+     "proposal-not-named",
+     "creating-unannounced",
+     "focus-dropped-while-creating",
+     "busy-unsaid-while-creating",
+     "name-changes-while-creating",
+     "pressed-as-the-first-name",
+     "lens-news-put-in-with-its-words",
+     "copy-refusal-put-in-with-its-words",
+     "copy-chip-small",
+     "refused-copy-silent",
+     "refused-copy-not-selected",
+     "lens-stops-at-one-save",
+     "link-made-without-the-save",
+     "words-from-the-press",
+     "unconfirmed-save-said-as-not-saved",
+     "lens-timeout-read-as-a-refusal"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "guards",
+     "tests": "guards.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "new-start.txt",
+    "pkg": "web",
+    "names": [
+     "offered-to-a-hallkeeper",
+     "check-again-beside-try-again",
+     "event-venue-unchecked",
+     "not-the-events-name",
+     "screen-opened-again-not-joined",
+     "other-tabs-not-held",
+     "recent-ask-not-waited-for",
+     "clock-set-back-holds-the-ask",
+     "one-press-holds-every-event",
+     "lost-answer-made-again",
+     "made-layout-forgotten",
+     "lost-answer-said-as-nothing-made",
+     "anothers-press-taken",
+     "old-presses-left-on-the-device",
+     "unreadable-press-left",
+     "clock-set-back-keeps-a-press",
+     "gone-said-as-nothing-made",
+     "limit-said-as-nothing-made",
+     "lost-answer-said-as-no-answer",
+     "no-answer-said-without-the-connection",
+     "no-way-back-to-sign-in",
+     "joined-work-put-in-with-its-words",
+     "stop-news-put-in-with-its-words",
+     "check-again-switched-off",
+     "keyboard-not-where-the-words-point",
+     "keyboard-handed-back-from-the-start-only",
+     "sign-out-keeps-the-presses",
+     "sign-out-after-the-question-keeps-them",
+     "sign-out-forgets-everyones",
+     "press-put-back-after-signing-out",
+     "press-goes-on-while-signing-out",
+     "start-timeout-read-as-a-refusal"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "under-load",
+     "tests": "lane.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "new-start.txt",
+    "pkg": "web",
+    "names": [
+     "refused-start-offered-again",
+     "offered-without-a-room",
+     "made-in-another-room",
+     "second-press-not-joined",
+     "newest-screen-not-followed",
+     "lock-wait-never-gives-up",
+     "lost-ask-not-waited-for",
+     "stopped-elsewhere-left-working",
+     "linked-meanwhile-made-again",
+     "older-plan-taken-as-made",
+     "lost-answer-forgotten",
+     "press-kept-in-memory-only",
+     "kept-past-its-day-used",
+     "old-presses-never-forgotten",
+     "other-keys-swept",
+     "signed-out-said-refused",
+     "gone-offered-again",
+     "link-refusal-said-cannot-start",
+     "nothing-made-blames-the-connection",
+     "every-failure-said-as-no-answer",
+     "working-unannounced",
+     "name-changes-while-starting",
+     "focus-dropped-while-starting",
+     "keyboard-left-on-the-page",
+     "keyboard-taken-from-a-control",
+     "keyboard-handed-back-for-withdrawn-stops-only",
+     "sign-out-with-nothing-unsaved-keeps-them",
+     "forgotten-before-the-person-chooses",
+     "sign-out-leaves-the-tabs-copy",
+     "promised-after-signing-out",
+     "forgotten-when-a-session-runs-out"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "specs-first",
+     "run": "PART=4 SPECS=\"button-action-audit proposals-desk\" bash .checks-lab/e2e.sh specs-first"
+    },
+    {
+     "name": "specs-beside",
+     "run": "PART=4 SPECS=\"public-config-flow editor-interactions editor-mobile-shell planner-submit navigation staff-shell diary-timetable\" bash .checks-lab/e2e.sh specs-beside"
+    }
+   ]
+  }
+ }
+}

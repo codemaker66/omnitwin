@@ -1,0 +1,5 @@
+src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx
+src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx
+src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx
+src/lib/__tests__/event-layout-starts.test.ts
+src/components/auth/__tests__/LeavingTheDevice.test.tsx

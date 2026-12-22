@@ -122,9 +122,11 @@ registerPushWorker();
 // budget, e2e/twin-performance). Reading a draft checks its age too, so a
 // stale one is never restored in the meantime. Guest lists kept in this
 // browser past their removal day go the same way, from their own module,
-// which makes no database for a visitor who never kept one.
+// which makes no database for a visitor who never kept one. So does a start of
+// an event's layout that nobody settled in its day (it names the event).
 const PLANNER_DRAFT_SWEEP_DELAY_MS = 30_000;
 window.setTimeout(() => {
   void import("./lib/planner-draft-storage.js").then(({ sweepExpiredPlannerDrafts }) => { sweepExpiredPlannerDrafts(); });
   void import("./lib/guest-list/boot-sweep.js").then(({ sweepGuestListsAtBoot }) => { void sweepGuestListsAtBoot(); });
+  void import("./lib/event-layout-starts.js").then(({ forgetOldEventLayoutStarts }) => { forgetOldEventLayoutStarts(); });
 }, PLANNER_DRAFT_SWEEP_DELAY_MS);
