@@ -21,6 +21,10 @@
   --fr-green: #1f4a38;
   --fr-green-soft: rgba(31, 74, 56, 0.14);
   --fr-ochre: #c98a5b;
+  /* The ochre as large words, 38 px and more: 3.4:1 on --fr-paper and 3.1:1 on
+     --fr-paper-2, where the ochre itself is 2.3:1. The glow stays. Dark paper
+     takes the ochre. */
+  --fr-ochre-ink: #ad6c3c;
   --fr-rule: #d5cbb6;
   --fr-arc: #c6b795;
   /* The composer's problem words and an invalid field's underline: 5.9:1 on
@@ -65,6 +69,7 @@
     --fr-green: #8fc3a8;
     --fr-green-soft: rgba(143, 195, 168, 0.16);
     --fr-ochre: #c98a5b;
+    --fr-ochre-ink: var(--fr-ochre);
     --fr-rule: #3a332a;
     /* The nearest existing token to the light theme's rust that reads on dark
        paper: 6.2:1 on --fr-paper, 5.7:1 on --fr-paper-2. */
@@ -84,6 +89,7 @@
   --fr-green: #8fc3a8;
   --fr-green-soft: rgba(143, 195, 168, 0.16);
   --fr-ochre: #c98a5b;
+  --fr-ochre-ink: var(--fr-ochre);
   --fr-rule: #3a332a;
   --fr-alert: var(--fr-ochre);
   --fr-arc: rgba(201, 138, 91, 0.55);
@@ -161,7 +167,7 @@
 }
 .fr-brand small {
   font-family: var(--fr-ui);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--fr-ink-2);
@@ -350,7 +356,7 @@
    Time-based, hero-only, and removed entirely under reduced motion. */
 .fr-kinetic {
   font-style: italic;
-  color: var(--fr-ochre);
+  color: var(--fr-ochre-ink);
   animation: fr-breathe 3.4s ease-in-out infinite alternate;
 }
 @keyframes fr-breathe {
@@ -481,7 +487,7 @@
   align-items: center;
   gap: 10px;
   font-family: var(--fr-ui);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   letter-spacing: 0.18em;
   text-transform: uppercase;
@@ -699,7 +705,7 @@
   line-height: 0.82;
   float: left;
   padding: 5px 9px 0 0;
-  color: var(--fr-ochre);
+  color: var(--fr-ochre-ink);
 }
 
 /* ————————————————— contact ————————————————— */
@@ -735,7 +741,7 @@
 }
 .fr-contact-way small {
   font-family: var(--fr-ui);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--fr-ink-2);
@@ -936,14 +942,8 @@
   outline-offset: var(--vv-focus-ring-offset);
   border-bottom-color: var(--fr-green);
 }
-/* The date field's calendar button lives inside the input's own shadow tree.
-   Tabbing onto it leaves neither :focus nor :focus-visible on the input, only
-   :focus-within, so without this the last stop in the field showed no ring. */
-.fr-enq-field input[type="date"]:focus-within {
-  outline: var(--vv-focus-ring);
-  outline-offset: var(--vv-focus-ring-offset);
-  border-bottom-color: var(--fr-green);
-}
+/* The ring itself is the app's own, global.css; it reaches the calendar button too. */
+.fr-enq-field input[type="date"]:focus-within { border-bottom-color: var(--fr-green); }
 .fr-enq-field input[type="number"] {
   width: 110px;
   font-variant-numeric: tabular-nums;
