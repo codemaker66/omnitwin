@@ -7,6 +7,7 @@ import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { DashboardLayout, forgetKnownVenueNames, type DashboardView } from "../DashboardLayout.js";
 import { InventoryNavigationGuard } from "../inventory/InventoryNavigationGuard.js";
 import { ProtectedRoute } from "../../auth/ProtectedRoute.js";
+import { forgetAllDeskWords, keepWords, recallWords } from "../desk-words.js";
 import { forgetProposalMemory, proposalsWithWords, recallDraft, rememberDraft, updateKept } from "../proposals/proposal-memory.js";
 import { PLATFORM_ROLES, USER_ROLES } from "@omnitwin/types";
 import { opensDiary } from "../../../lib/role-capabilities.js";
@@ -118,7 +119,7 @@ beforeEach(() => {
   mocks.bypass.mockReturnValue(false);
   useAuthStore.getState().setUser(admin);
 });
-afterEach(() => { cleanup(); for (const router of routers.splice(0)) router.dispose(); useAuthStore.getState().setUser(null); forgetProposalMemory(); });
+afterEach(() => { cleanup(); for (const router of routers.splice(0)) router.dispose(); useAuthStore.getState().setUser(null); forgetProposalMemory(); forgetAllDeskWords(); });
 
 describe("DashboardLayout navigation", () => {
   it("keeps the primary destinations immediate and secondary destinations behind More", async () => {
@@ -360,6 +361,29 @@ describe("DashboardLayout navigation", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
     expect(useAuthStore.getState().user).toBeNull();
     expect(mocks.signOut).toHaveBeenCalledTimes(localFixture ? 0 : 1);
+    expect(proposalsWithWords("admin-1")).toBe(0);
+  });
+
+  it("names every kind of words not finished with in one question at sign-out, and forgets them all on Discard", async () => {
+    keepWords("admin-1", "email", "h1", { from: { bookingId: "h1", to: null, subject: "Your date", body: "Dear Jane," }, body: "My own words", taken: false });
+    renderShell();
+    await screen.findByText("Trades Hall");
+    const ask = async (): Promise<HTMLElement> => {
+      fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+      return screen.findByRole("dialog", { name: "Sign out with words not saved?" });
+    };
+    const alone = await ask();
+    expect(alone.textContent).toContain("You have not finished with an email to a client. Signing out loses what you wrote.");
+    fireEvent.click(within(alone).getByRole("button", { name: "Cancel" }));
+    expect(recallWords("admin-1", "email", "h1")?.body).toBe("My own words");
+
+    rememberDraft("admin-1", "p1", { composer: 1, start: 1, draft: { message: "Words not yet saved.", capacityNote: "", lines: [] } });
+    const both = await ask();
+    expect(both.textContent).toContain("You have not finished with one proposal and an email to a client. Signing out loses what you wrote.");
+    fireEvent.click(within(both).getByRole("button", { name: "Discard and sign out" }));
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(recallWords("admin-1", "email", "h1")).toBeNull();
     expect(proposalsWithWords("admin-1")).toBe(0);
   });
 
