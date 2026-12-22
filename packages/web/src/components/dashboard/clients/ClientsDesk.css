@@ -65,7 +65,7 @@
 .cl-tile {
   display: grid;
   place-items: center;
-  width: 58px;
+  width: 62px;
   min-height: 60px;
   border: 1px solid var(--enq-rule-strong);
   border-radius: 3px;
@@ -75,7 +75,7 @@
 .cl-tile--person {
   width: 52px;
   min-height: 52px;
-  margin: 0 3px;
+  margin: 0 5px;
   border-radius: 50%;
   color: var(--enq-ink);
   font: 400 19px/1 var(--enq-serif);
@@ -87,7 +87,61 @@
 /* The panel's lists: each item a step to where the record lives. */
 .cl-organisation { margin: 6px 0 0; color: var(--enq-forest-ink-2); font: 400 19px/1.3 var(--enq-serif); }
 .cl-reach { margin-top: 16px; }
+.cl-records { margin: 14px 0 0; color: var(--enq-forest-ink-2); font-size: 14px; line-height: 1.5; }
+/* What a reader must know before they rely on the page. */
+.cl-said {
+  margin: 16px 0 0;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid #c38a60;
+  color: var(--enq-forest-ink);
+  font-size: 14.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.enq-panel__name.cl-name--long { font-size: clamp(24px, 2vw, 28px); line-height: 1.2; }
+.cl-panel .enq-next__hint + .enq-actions { margin-top: 16px; }
 .cl-facts { grid-template-columns: repeat(3, auto); justify-content: start; }
+/* A date, a count and a sum on one line, at one size, so their names align. */
+.cl-facts dd, .cl-facts dd.enq-facts__muted, .cl-facts dd.enq-facts__room {
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: normal;
+}
+
+/* The file itself: one line a record, ruled apart, what it is and when on
+   the first row and its own words under them. */
+.cl-lines { margin: 0; padding: 0; list-style: none; }
+.cl-lines > li + li { border-top: 1px solid var(--enq-forest-rule); }
+.cl-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px;
+  gap: 3px 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 11px 0 12px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--enq-forest-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+.cl-line--opens { cursor: pointer; transition: background-color 120ms ease; }
+.cl-line > * { grid-column: 1; min-width: 0; }
+.cl-line__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 14px; }
+.cl-line__what { color: var(--enq-forest-ink-2); font-size: 13px; font-weight: 600; }
+.cl-line__when { color: var(--enq-forest-ink-2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.cl-line__when--pressing { color: #f5c3a0; font-weight: 500; }
+.cl-line__title { font-size: 15.5px; font-weight: 500; line-height: 1.4; white-space: pre-line; overflow-wrap: anywhere; }
+.cl-line__detail { color: var(--enq-forest-ink-2); font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.cl-line > .cl-line__go { grid-column: 2; grid-row: 1 / span 3; align-self: center; color: var(--enq-forest-ink-3); }
+.cl-year + .cl-year { margin-top: 18px; }
+.cl-year h4 { margin: 0 0 2px; color: var(--enq-forest-ink); font: 400 20px/1.3 var(--enq-serif); font-variant-numeric: tabular-nums; }
+.cl-not-shown { margin: 18px 0 0; color: var(--enq-forest-ink-2); font-size: 13.5px; line-height: 1.5; }
 .cl-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .cl-item {
   display: grid;
@@ -109,23 +163,27 @@
 .cl-item__title { grid-column: 1; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
 .cl-item__detail { grid-column: 1; color: var(--enq-forest-ink-2); font-size: 13.5px; }
 .cl-item__go { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--enq-forest-ink-2); }
-.cl-item:active { transform: scale(0.99); }
+.cl-item--still { cursor: default; }
+.cl-item:not(.cl-item--still):active { transform: scale(0.99); }
 
 @media (hover: hover) and (pointer: fine) {
-  .cl-item:hover { border-color: var(--enq-forest-ink-3); background: #ffffff0d; }
+  .cl-item:not(.cl-item--still):hover { border-color: var(--enq-forest-ink-3); background: #ffffff0d; }
+  .cl-line--opens:hover { background: #ffffff0d; }
   .cl-search__clear:hover { background: #18352b0f; color: var(--enq-ink); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cl-item:active, .cl-search__clear:active { transform: none; }
+  .cl-item:not(.cl-item--still):active, .cl-search__clear:active { transform: none; }
 }
 
 @media (max-width: 760px) {
   .cl-search__input { min-height: 54px; font-size: 19px; }
   .cl-search__key { display: none; }
-  .cl-tile { width: 52px; min-height: 52px; }
-  .cl-tile--person { width: 46px; min-height: 46px; margin: 0 3px; font-size: 17px; }
+  .cl-tile { width: 60px; min-height: 52px; }
+  .cl-tile--person { width: 46px; min-height: 46px; margin: 0 7px; font-size: 17px; }
   /* A client's three facts are short: they stay on one line. */
   .cl-facts { grid-template-columns: auto auto minmax(0, 1fr); gap: 0; }
+  .cl-facts dd, .cl-facts dd.enq-facts__muted, .cl-facts dd.enq-facts__room { font-size: 18px; }
+  .cl-facts dt { max-width: 14ch; }
   .cl-facts > div:nth-child(3) { grid-column: auto; padding-left: 16px; border-left: 1px solid var(--enq-forest-rule); }
 }

@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { z } from "zod";
+import { parseShard, type Shard } from "./check-required-postgres-suites.js";
 
 const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
@@ -17,6 +18,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
+  // One person, one file: a user, a guest lead and a People Book person read as one history, each role its own share.
+  "src/__tests__/client-file-postgres.test.ts",
   // A guest lead is read only by the venue its name and phone were given to (audit enquiries-crm-4).
   "src/__tests__/guest-lead-tenancy-postgres.test.ts",
   // Per-row subqueries name the outer row by its table (utils/outer-column.ts).
@@ -56,6 +59,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // A long proposal thread reaches the desk with its newest messages (audit contract-n-4).
   "src/__tests__/proposal-conversation-postgres.test.ts",
   "src/__tests__/placed-object-batch-postgres.test.ts",
+  // A layout's saves and its whole read each have an allowance of their own, through the whole app and the real limiter.
+  "src/__tests__/layout-traffic-limits-postgres.test.ts",
   // A piece is judged against its room's floor when new or moved, on every write path; never when re-sent where it stands (T-773).
   "src/__tests__/placement-floor-postgres.test.ts",
   // The review loop: a layout sent back, declined or withdrawn goes to the venue again; a stale move writes nothing.
@@ -72,6 +77,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/guest-save-pace-postgres.test.ts",
   // Who can find and read a guest's plan: code lookups, and notes kept to the browser that made it.
   "src/__tests__/guest-plan-privacy-postgres.test.ts",
+  // ...and opened with one read, GET /plans/:ref: every kind of reader at every kind of plan, against today's routes (T-925).
+  "src/__tests__/plan-load-postgres.test.ts",
   // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
   "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",
@@ -144,11 +151,34 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/event-architect-ops-review-postgres.test.ts",
   // A second compile of the same plan returns the event's pack: the floor keeps its ticks, suppliers hear of no change.
   "src/__tests__/ops-handoff-recompile-postgres.test.ts",
+  // ...and who may compile and read a pack: the venue's floor and a platform admin; the layout's owner, a pack bound to no event.
+  "src/__tests__/ops-handoff-access-postgres.test.ts",
   // A layout reached through a frozen phase plan: its event's ticks and times agree; an unrelated event gets neither.
   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
   // A 200-character account name on the floor: taps, requests and their steps, the handover picker and the request's thread keep 160, never refuse.
   "src/__tests__/floor-long-names-postgres.test.ts",
 ] as const;
+
+/**
+ * The files one shard of the gate runs. They are dealt out in turn, down the list: loading the app costs a file
+ * more than its tests do, so shards of equal count take about as long as each other, and files that stand together in
+ * the list, each building a database of its own, are shared out. A file added to the list falls in a shard by itself.
+ */
+export function platformFilesInShard(shard: Shard | null, files: readonly string[] = PLATFORM_POSTGRES_TEST_FILES): readonly string[] {
+  return shard === null ? files : files.filter((_, index) => index % shard.count === shard.index - 1);
+}
+
+/**
+ * The gate's own arguments: none for every file, or `--shard 1/2` for one of the jobs CI deals them out to, each
+ * with a PostgreSQL server of its own. Anything else is refused, so that a mistyped shard never runs as something else.
+ */
+export function platformShardFromArguments(argv: readonly string[]): Shard | null {
+  if (argv.length === 0) return null;
+  const shard = argv.length === 2 && argv[0] === "--shard" ? parseShard(argv[1] ?? "") : null;
+  if (shard === null) throw new Error("Usage: run-platform-postgres-tests.ts [--shard <index>/<count>]");
+  if (shard.count > PLATFORM_POSTGRES_TEST_FILES.length) throw new Error("There are more shards than platform test files");
+  return shard;
+}
 
 /**
  * The venue-slug enquiry test's own database on the platform test cluster. It
@@ -283,11 +313,11 @@ function normalizedPath(path: string): string {
   return process.platform === "win32" ? absolute.toLowerCase() : absolute;
 }
 
-async function requireCompleteTestReport(reportPath: string) {
+export async function requireCompleteTestReport(reportPath: string, files: readonly string[]) {
   const parsed = ReportSchema.safeParse(JSON.parse(await readFile(reportPath, "utf8")));
   if (!parsed.success) throw new Error("Platform PostgreSQL report contains failed, skipped, missing or invalid test results");
   const report = parsed.data;
-  const expectedFiles = new Set(PLATFORM_POSTGRES_TEST_FILES.map(file => normalizedPath(join(apiRoot, file))));
+  const expectedFiles = new Set(files.map(file => normalizedPath(join(apiRoot, file))));
   const actualFiles = new Set(report.testResults.map(result => normalizedPath(result.name)));
   const assertions = report.testResults.reduce((sum, file) => sum + file.assertionResults.length, 0);
   if (report.testResults.length !== expectedFiles.size || actualFiles.size !== expectedFiles.size
@@ -299,7 +329,7 @@ async function requireCompleteTestReport(reportPath: string) {
     passed: report.numPassedTests, skipped: 0 };
 }
 
-function runVitest(target: string, outputFile: string): Promise<{ code: number | null; signal: NodeJS.Signals | null; timedOut: boolean }> {
+function runVitest(target: string, outputFile: string, files: readonly string[]): Promise<{ code: number | null; signal: NodeJS.Signals | null; timedOut: boolean }> {
   const require = createRequire(import.meta.url);
   const cli = join(dirname(require.resolve("vitest/package.json")), "vitest.mjs");
   // No shell and no inherited generic database target. Tests get only their
@@ -309,12 +339,16 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
   env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"] = target;
   env["VENVIEWER_PUBLIC_ENQUIRY_TEST_DATABASE_URL"] = publicEnquiryTestDatabaseUrl(target);
   return new Promise((resolveExit, reject) => {
-    const child = spawn(process.execPath, [cli, "run", ...PLATFORM_POSTGRES_TEST_FILES,
+    const child = spawn(process.execPath, [cli, "run", ...files,
       "--reporter=default", "--reporter=json", `--outputFile=${outputFile}`], {
       cwd: apiRoot, env, shell: false, windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
     });
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 5 * 60 * 1000);
+    // Eight minutes. On hosted runners the whole list took 201 to 299 seconds in one run while the
+    // limit here was 300, so a slow runner failed a change that had no failing test (T-989). CI now
+    // runs it in two shards of about half that (T-807). The CI step round this script allows ten
+    // minutes, so the script still stops first and says why.
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 8 * 60 * 1000);
     const interrupt = () => { child.kill("SIGINT"); };
     const terminate = () => { child.kill("SIGTERM"); };
     process.once("SIGINT", interrupt);
@@ -329,26 +363,27 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
   });
 }
 
-export async function runPlatformPostgresTests(): Promise<void> {
+export async function runPlatformPostgresTests(shard: Shard | null = null): Promise<void> {
+  const files = platformFilesInShard(shard);
   // Reject missing or unsafe configuration before pool construction or DDL.
   const target = requirePlatformTestDatabaseUrl(process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"]);
   const outputDirectory = join(apiRoot, ".test-results/platform-db", `${String(Date.now())}-${randomUUID()}`);
   await mkdir(outputDirectory, { recursive: true });
   const receipt: Record<string, unknown> = { startedAt: new Date().toISOString(), status: "running", stage: "migration",
-    requiredFiles: PLATFORM_POSTGRES_TEST_FILES };
+    shard, requiredFiles: files };
   try {
-    await Promise.all(PLATFORM_POSTGRES_TEST_FILES.map(file => access(join(apiRoot, file))));
+    await Promise.all(files.map(file => access(join(apiRoot, file))));
     receipt["migration"] = await qualifyMigrations(target);
     await writeFile(join(outputDirectory, "migration.json"), `${JSON.stringify(receipt["migration"], null, 2)}\n`);
     receipt["publicEnquiryDatabase"] = await ensurePublicEnquiryDatabase(target);
     receipt["stage"] = "tests";
     const reportPath = join(outputDirectory, "vitest.json");
-    const execution = await runVitest(target, reportPath);
+    const execution = await runVitest(target, reportPath, files);
     receipt["execution"] = execution;
     if (execution.code !== 0 || execution.signal !== null || execution.timedOut) {
       throw new Error(`Platform Vitest run failed (exit ${String(execution.code)}, signal ${String(execution.signal)}, timeout ${String(execution.timedOut)})`);
     }
-    receipt["tests"] = await requireCompleteTestReport(reportPath);
+    receipt["tests"] = await requireCompleteTestReport(reportPath, files);
     receipt["status"] = "passed";
   } catch (error) {
     receipt["status"] = "failed";
@@ -365,7 +400,7 @@ export async function runPlatformPostgresTests(): Promise<void> {
 
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
-  void runPlatformPostgresTests().catch((error: unknown) => {
+  void (async () => { await runPlatformPostgresTests(platformShardFromArguments(process.argv.slice(2))); })().catch((error: unknown) => {
     // eslint-disable-next-line no-console -- deliberate failure output for the required CI command
     console.error(error instanceof Error ? error.message : "Platform PostgreSQL gate failed");
     process.exitCode = 1;

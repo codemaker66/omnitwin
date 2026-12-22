@@ -1,0 +1,151 @@
+/* The opening covers the chrome without resizing the room canvas beneath it.
+   Preserve the smaller room-to-room, survey and export status surfaces. */
+body:has(#busy[data-opening]) main,
+body:has(#busy.opening-error) main{z-index:50}
+body:has(#busy[data-opening]:not([hidden])):not(.arrival-live) :is(header,footer,main > :not(#busy)){
+  visibility:hidden;
+}
+#busy[data-opening],#busy.opening-error{
+  position:fixed;inset:0;z-index:60;
+  display:flex;align-items:center;justify-content:center;
+  padding:max(50px,env(safe-area-inset-top)) 20px max(44px,env(safe-area-inset-bottom));
+  isolation:isolate;overflow:hidden;
+  background:#f6f5e9;color:#073f2c;pointer-events:auto;
+}
+.opening-light{
+  position:fixed;inset:0;z-index:51;overflow:hidden;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 48%,#fffaf0,#e3eee4);
+}
+#busy .opening-light{position:absolute;z-index:-1}
+/* The first frame is ready. Uncover the live canvas under the fading art. */
+#busy[data-revealing][hidden]{display:flex!important;pointer-events:none;will-change:opacity,transform}
+#busy[data-revealing] :is(.back-to-plan,.vv-activity-status__label){visibility:hidden}
+.opening-light::before{
+  content:"";position:absolute;inset:0;
+  background:url("./assets/arrival-light.webp") center/100% 100% no-repeat;
+}
+#busy[data-opening] .vv-activity-status{
+  --globe:min(39dvh,38vw,410px);
+  border:0;border-radius:0;padding:0;box-shadow:none;background:none;
+  flex-direction:column;gap:clamp(14px,3.2dvh,36px);
+  font:400 clamp(16px,min(3.36dvh,2.22vw),32px)/1.38 Inter,Arial,sans-serif;
+  text-align:center;color:#103f30;
+  transform:translateY(-2dvh);
+}
+#busy[data-opening] .vv-activity-status__content{
+  align-items:center;gap:clamp(7px,1.35dvh,18px);max-width:100%;
+}
+.opening-venue,.activity-glass{display:none}
+#busy[data-opening] .opening-venue{
+  position:relative;display:block;font:400 clamp(44px,min(12.2dvh,8.45vw),124px)/.98 var(--serif);
+  color:#063e29;letter-spacing:-.043em;white-space:nowrap;
+  width:min(4.98em,84vw);height:.98em;text-align:center;
+}
+@media(forced-colors:none){
+  #busy[data-opening] .opening-venue[data-foil]{
+    color:transparent;
+    background:var(--wordmark) 50% 47% / 100% auto no-repeat;
+    mask:var(--wordmark) 50% 47% / 100% auto no-repeat;
+  }
+}
+#busy[data-opening] .vv-activity-status__label{
+  letter-spacing:-.035em;text-wrap:balance;
+}
+#busy[data-opening] .back-to-plan{
+  position:absolute;left:max(2.4vw,env(safe-area-inset-left));top:max(2.65dvh,env(safe-area-inset-top));bottom:auto;
+  background:transparent;color:#1e4a38;font:500 14px/1.4 Inter,Arial,sans-serif;
+  min-height:44px;padding:0 12px;gap:11px;text-decoration:none;
+}
+#busy[data-opening] .back-to-plan::before{
+  content:"";width:17px;height:12px;background:currentColor;
+  clip-path:polygon(0 50%,34% 0,40% 8%,15% 45%,100% 45%,100% 55%,15% 55%,40% 92%,34% 100%);
+}
+#busy[data-opening] .back-to-plan:is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:4px}
+#busy.opening-error{gap:18px;flex-flow:column;text-align:center;font-size:18px}
+#busy.opening-error a{color:var(--ink);text-decoration:underline}
+#busy[data-opening] svg.vv-activity-indicator{
+  width:var(--globe)!important;height:var(--globe)!important;
+}
+#busy .activity-glass{
+  display:block;position:relative;width:1em;height:1em;flex-shrink:0;
+  font-size:var(--globe,48px);line-height:1;
+  perspective:1.92em;transform-style:preserve-3d;
+}
+#busy .activity-glass + svg.vv-activity-indicator{display:none}
+#busy[data-still] svg .vv-activity-particle{animation:none}
+#busy .activity-glass .vv-activity-particle{
+  position:absolute;display:block;left:50%;top:50%;
+  aspect-ratio:1;border-radius:50%;animation:none;
+  background-image:url("./assets/arrival-glass.webp"),radial-gradient(circle closest-side,#fff8,var(--hue) 94%,transparent 99%);
+  background-repeat:no-repeat;
+  background-size:236% 236%,91% 91%;
+  background-position:var(--x) var(--y),center;
+}
+#busy [data-glass="emerald"]{--x:9%;--y:7.5%;--hue:#067144}
+#busy [data-glass="amber"]{--x:90%;--y:7.5%;--hue:#c0863a}
+#busy [data-glass="jade"]{--x:9%;--y:90%;--hue:#98c5ad}
+#busy [data-glass="pearl"]{--x:90%;--y:90%;--hue:#cfb388}
+/* Only the initial full-size opening receives these accents. The controller
+   withdraws data-orbiting on hide, failure or a change in motion settings. */
+@media(forced-colors:none){
+  #busy[data-orbiting] .activity-glass{
+    /* Override Activity's global icon animation reset for one push-in.
+       Keep the 3D context intact so the beads can cross in depth. */
+    animation:glass-arrival 1.12s cubic-bezier(.2,.7,.22,1) both!important;
+  }
+  #busy[data-orbiting] [data-accent]::after{
+    content:"";position:absolute;inset:0;border-radius:50%;pointer-events:none;
+    background:
+      radial-gradient(ellipse 14% 8% at 48% 19%,#fff 2%,#fffe 25%,#fffc9f33 65%,transparent),
+      radial-gradient(ellipse 24% 13% at 40% 78%,#fffdf1d9,#fff4be42 42%,transparent);
+    animation:glass-reflection var(--period) linear var(--phase) infinite var(--travel);
+  }
+  #busy[data-orbiting] .opening-venue{
+    animation:venue-arrival 1.08s cubic-bezier(.18,.69,.23,1) both;
+  }
+  #busy[data-orbiting] .opening-venue[data-foil]::after{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(112deg,transparent 27%,#a2c4a24a 42%,#ffe7a3d1 50%,#e8c47c55 56%,transparent 67%);
+    animation:venue-gilding 6.8s .25s ease-in-out infinite;
+  }
+}
+@keyframes glass-arrival{
+  from{transform:translateY(.05em) scale(.78)}
+  to{transform:translateY(0) scale(1)}
+}
+@keyframes glass-reflection{
+  0%,100%{transform:rotate(15deg);opacity:.8}
+  20%{transform:rotate(54deg);opacity:0}
+  68%{transform:rotate(-53deg);opacity:0}
+  88%{transform:rotate(-12deg);opacity:.57}
+}
+@keyframes venue-arrival{
+  from{opacity:.64;transform:perspective(5em) translateY(.09em) rotateX(-10deg) scale(.98)}
+  to{opacity:1;transform:perspective(5em) translateY(0) rotateX(0) scale(1)}
+}
+@keyframes venue-gilding{
+  from{transform:translateX(-85%)}
+  36%,to{transform:translateX(85%)}
+}
+@media(max-aspect-ratio:1/1){
+  .opening-light::before{
+    inset:50% auto auto 50%;width:100dvh;height:100vw;
+    transform:translate(-50%,-50%) rotate(-90deg) scaleY(-1);
+  }
+  #busy[data-opening] .vv-activity-status{
+    --globe:min(32dvh,54vw,350px);
+    font-size:clamp(15px,4.35vw,25px);
+  }
+  #busy[data-opening] .opening-venue{font-size:clamp(43px,14.4vw,92px)}
+  #busy[data-opening] .back-to-plan{left:max(6px,env(safe-area-inset-left));top:max(8px,env(safe-area-inset-top))}
+}
+@media(max-height:520px){
+  #busy[data-opening] .vv-activity-status{--globe:34dvh;gap:3dvh;transform:none;font-size:14px}
+  #busy[data-opening] .opening-venue{font-size:min(12dvh,56px)}
+  #busy[data-opening] .back-to-plan{top:0;font-size:13px}
+}
+@media(forced-colors:active){
+  .opening-light,#busy .activity-glass{display:none}
+  #busy .activity-glass + svg.vv-activity-indicator{display:block}
+  #busy[data-opening] .back-to-plan{text-decoration:underline}
+}

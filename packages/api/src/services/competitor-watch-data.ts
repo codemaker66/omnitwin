@@ -1,10 +1,12 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import {
+  COMPETITOR_CHANGED_SINCE_SEEN,
   COMPETITOR_SET_LIMIT,
   MARKET_CONTEXT_LIMIT,
   SUGGESTED_COMPETITOR_SET,
   captureFreshness,
   captureSourceRefusal,
+  competitorFieldsChangedSinceSeen,
   isReviewDue,
   pricePageRefusal,
   reviewDueFrom,
@@ -14,11 +16,13 @@ import {
   type CompetitorCapture,
   type CompetitorCreate,
   type CompetitorNames,
+  type CompetitorSeenField,
   type CompetitorUpdate,
   type CompetitorWatch,
   type MarketContext,
   type MarketContextLine,
   type OpportunityLostTo,
+  type PageChange,
   type PageCheckResult,
   type PageCheckRun,
 } from "@omnitwin/types";
@@ -58,6 +62,9 @@ export interface WatchRefusal {
   readonly status: 404 | 409 | 422;
   readonly code: string;
   readonly error: string;
+  /** A change refused because someone else changed one of its fields after
+   *  the person's screen read them: which, and when the venue was changed. */
+  readonly changedSinceSeen?: { readonly fields: readonly CompetitorSeenField[]; readonly changedAt: Date };
 }
 
 export type WatchWrite<T> = ({ readonly ok: true } & T) | WatchRefusal;
@@ -124,7 +131,7 @@ function sortSet<T extends { readonly tier: string; readonly name: string }>(row
   return [...rows].sort((a, b) => (a.tier === b.tier ? a.name.localeCompare(b.name, "en-GB") : a.tier === "primary" ? -1 : 1));
 }
 
-function captureOut(row: CaptureRow, supersededBy: ReadonlyMap<string, string>, names: ReadonlyMap<string, string>, today: string, changedOn: string | null): CompetitorCapture {
+function captureOut(row: CaptureRow, supersededBy: ReadonlyMap<string, string>, names: ReadonlyMap<string, string>, today: string, changed: PageChange | null): CompetitorCapture {
   return {
     id: row.id,
     competitorId: row.competitorId,
@@ -148,7 +155,7 @@ function captureOut(row: CaptureRow, supersededBy: ReadonlyMap<string, string>, 
     supersededById: supersededBy.get(row.id) ?? null,
     sourceGoneAt: iso(row.sourceGoneAt),
     sourceGoneByName: row.sourceGoneBy === null ? null : names.get(row.sourceGoneBy) ?? null,
-    freshness: captureFreshness({ seenOn: row.seenOn, priceYear: row.priceYear, sourceGoneAt: iso(row.sourceGoneAt) }, today, changedOn),
+    freshness: captureFreshness({ seenOn: row.seenOn, priceYear: row.priceYear, sourceGoneAt: iso(row.sourceGoneAt), capturedAt: row.capturedAt.toISOString() }, today, changed),
   };
 }
 
@@ -201,7 +208,7 @@ export async function loadCompetitorWatch(db: Executor, venueId: string, now: Da
   const competitors: Competitor[] = set.map((row) => {
     const own = captures.filter((capture) => capture.competitorId === row.id);
     const change = standingChange(row);
-    const changedOn = change === null ? null : venueToday(change, venue.timezone);
+    const changed = change === null ? null : { on: venueToday(change, venue.timezone), at: change.toISOString() };
     const unanswered = change !== null && !own.some((capture) => capture.capturedAt > change);
     const lost = losses.filter((loss) => loss.competitorId === row.id);
     return {
@@ -226,7 +233,7 @@ export async function loadCompetitorWatch(db: Executor, venueId: string, now: Da
         nextCheckAfter: iso(row.nextCheckAfter),
         changedAt: unanswered ? iso(change) : null,
       },
-      captures: own.map((capture) => captureOut(capture, supersededBy, names, today, changedOn)),
+      captures: own.map((capture) => captureOut(capture, supersededBy, names, today, changed)),
       losses: {
         count: lost.length,
         recent: lost.slice(0, LOSSES_LISTED).map((loss) => ({ at: loss.at.toISOString(), dealTitle: loss.dealTitle, reason: loss.reason })),
@@ -279,9 +286,9 @@ export async function loadMarketContext(db: Database, venueId: string, year: num
     if (competitor === undefined || replaced.has(row.id) || row.priceYear === null) continue;
     const change = standingChange(competitor);
     const freshness = captureFreshness(
-      { seenOn: row.seenOn, priceYear: row.priceYear, sourceGoneAt: null },
+      { seenOn: row.seenOn, priceYear: row.priceYear, sourceGoneAt: null, capturedAt: row.capturedAt.toISOString() },
       today,
-      change === null ? null : venueToday(change, venue.timezone),
+      change === null ? null : { on: venueToday(change, venue.timezone), at: change.toISOString() },
     );
     if (freshness === "check_due") checkDue += 1;
     if (freshness !== "current") continue;
@@ -414,36 +421,72 @@ async function liveCompetitor(db: Executor, venueId: string, competitorId: strin
   return row ?? null;
 }
 
+/**
+ * A change to a venue in the set, read and written under the venue's row
+ * lock: only the fields the change names are written, each over the venue as
+ * it stands, so a colleague's address, permission, tier or reason saved a
+ * moment before is never put back. A change that says what the person saw of
+ * its fields is refused, naming them, when someone else has changed one since.
+ */
 export async function updateCompetitor(db: Executor, venueId: string, competitorId: string, actorId: string, input: CompetitorUpdate, now: Date): Promise<WatchWrite<{ readonly checkReset: boolean }>> {
-  const current = await liveCompetitor(db, venueId, competitorId);
-  if (current === null) return NOT_IN_SET;
-  const website = input.website === undefined ? current.website : blankToNull(input.website);
-  const pricePageUrl = input.pricePageUrl === undefined ? current.pricePageUrl : blankToNull(input.pricePageUrl);
-  const refused = addressRefusal(website, pricePageUrl);
-  if (refused !== null) return refusal(422, "ADDRESS_REFUSED", refused);
-  // A new address is a new site to read: the permission was for the old one.
-  const checkReset = website !== current.website || pricePageUrl !== current.pricePageUrl;
+  const { seen, ...change } = input;
   try {
-    // A step of its own, so that a name already taken undoes this alone.
-    const [row] = await db.transaction(async (tx) => tx.update(competitorVenues).set({
-      ...(input.name === undefined ? {} : { name: input.name }),
-      ...(input.tier === undefined ? {} : { tier: input.tier }),
-      ...(input.reason === undefined ? {} : { reason: input.reason }),
-      website,
-      pricePageUrl,
-      ...(checkReset ? {
-        checksAllowedAt: null, checksAllowedBy: null, pageHash: null, pageCheckedAt: null, pageCheckOutcome: null,
-        pageCheckStatus: null, pageChangedAt: null, pageChangeDismissedAt: null, pageChangeDismissedBy: null, nextCheckAfter: null,
-      } : {}),
-      updatedBy: actorId,
-      updatedAt: now,
-    })
-      .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt)))
-      .returning({ id: competitorVenues.id }));
-    if (row === undefined) return NOT_IN_SET;
-    return { ok: true, checkReset };
+    // A step of its own, so that a name already taken undoes this alone. On
+    // the route's transaction it is a savepoint: the row lock it takes is held
+    // until that transaction ends, so the watch read there for the answer, a
+    // refusal's included, shows the venue as this change was judged against.
+    return await db.transaction(async (tx): Promise<WatchWrite<{ readonly checkReset: boolean }>> => {
+      const [current] = await tx.select().from(competitorVenues)
+        .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt)))
+        .limit(1)
+        .for("no key update");
+      if (current === undefined) return NOT_IN_SET;
+      const website = change.website === undefined ? current.website : blankToNull(change.website);
+      const pricePageUrl = change.pricePageUrl === undefined ? current.pricePageUrl : blankToNull(change.pricePageUrl);
+      if (seen !== undefined) {
+        const fields = competitorFieldsChangedSinceSeen(
+          { name: current.name, website: current.website, pricePageUrl: current.pricePageUrl, tier: current.tier, reason: current.reason },
+          seen,
+          {
+            name: change.name,
+            website: change.website === undefined ? undefined : website,
+            pricePageUrl: change.pricePageUrl === undefined ? undefined : pricePageUrl,
+            tier: change.tier,
+            reason: change.reason,
+          },
+        );
+        if (fields.length > 0) {
+          return {
+            ...refusal(409, COMPETITOR_CHANGED_SINCE_SEEN, "This venue was changed elsewhere after it was opened here, so nothing was saved."),
+            changedSinceSeen: { fields, changedAt: current.updatedAt },
+          };
+        }
+      }
+      const refused = addressRefusal(website, pricePageUrl);
+      if (refused !== null) return refusal(422, "ADDRESS_REFUSED", refused);
+      // A new address is a new site to read: the permission was for the old one.
+      const checkReset = website !== current.website || pricePageUrl !== current.pricePageUrl;
+      const [row] = await tx.update(competitorVenues).set({
+        ...(change.name === undefined ? {} : { name: change.name }),
+        ...(change.tier === undefined ? {} : { tier: change.tier }),
+        ...(change.reason === undefined ? {} : { reason: change.reason }),
+        ...(change.website === undefined ? {} : { website }),
+        ...(change.pricePageUrl === undefined ? {} : { pricePageUrl }),
+        ...(checkReset ? {
+          checksAllowedAt: null, checksAllowedBy: null, pageHash: null, pageCheckedAt: null, pageCheckOutcome: null,
+          pageCheckStatus: null, pageChangedAt: null, pageChangeDismissedAt: null, pageChangeDismissedBy: null, nextCheckAfter: null,
+        } : {}),
+        updatedBy: actorId,
+        updatedAt: now,
+      })
+        .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt)))
+        .returning({ id: competitorVenues.id });
+      if (row === undefined) return NOT_IN_SET;
+      return { ok: true, checkReset };
+    });
   } catch (error) {
-    if (pgErrorCode(error) === PG_UNIQUE_VIOLATION) return refusal(409, "NAME_TAKEN", `${input.name ?? current.name} is already in the set.`);
+    // Only a change of name can meet the set's one-name rule.
+    if (pgErrorCode(error) === PG_UNIQUE_VIOLATION) return refusal(409, "NAME_TAKEN", `${input.name ?? "That name"} is already in the set.`);
     throw error;
   }
 }
@@ -469,16 +512,54 @@ export async function removeCompetitor(db: Executor, venueId: string, competitor
   return done ? { ok: true } : NOT_IN_SET;
 }
 
-export async function allowPageCheck(db: Executor, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {
-  const current = await liveCompetitor(db, venueId, competitorId);
-  if (current === null) return NOT_IN_SET;
-  if (current.pricePageUrl === null) return refusal(409, "NO_PAGE", "Record the page to check first, on the venue's own website.");
-  const refused = pricePageRefusal(current.pricePageUrl, current.website);
-  if (refused !== null) return refusal(409, "ADDRESS_REFUSED", refused);
-  const done = await touchCompetitor(db, venueId, competitorId, {
-    checksAllowedAt: now, checksAllowedBy: actorId, nextCheckAfter: null, updatedAt: now, updatedBy: actorId,
+/**
+ * The weekly check, allowed for the page and website the person was shown:
+ * both are read and judged under the venue's row lock and the permission
+ * written in the same transaction. An address a colleague changed since
+ * refuses it, so the check is never switched on for a site whose terms
+ * nobody read; one changed afterwards resets it. A permission from a page
+ * that says nothing of what it saw (a page from before this) is judged on
+ * the address as it stands, as before. On the route's transaction this is a
+ * savepoint whose row lock is held until that transaction ends, so the watch
+ * read there for the answer, a refusal's included, shows the venue as judged.
+ */
+export async function allowPageCheck(
+  db: Executor,
+  venueId: string,
+  competitorId: string,
+  actorId: string,
+  now: Date,
+  seen?: { readonly website: string | null; readonly pricePageUrl: string | null },
+): Promise<WatchWrite<object>> {
+  return db.transaction(async (tx): Promise<WatchWrite<object>> => {
+    const [current] = await tx.select().from(competitorVenues)
+      .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId), isNull(competitorVenues.removedAt)))
+      .limit(1)
+      .for("no key update");
+    if (current === undefined) return NOT_IN_SET;
+    // The terms and robots.txt the person read were those of the site they
+    // were shown: an address changed since is not theirs to allow.
+    if (seen !== undefined) {
+      const fields = competitorFieldsChangedSinceSeen(
+        { name: current.name, website: current.website, pricePageUrl: current.pricePageUrl, tier: current.tier, reason: current.reason },
+        { website: seen.website, pricePageUrl: seen.pricePageUrl },
+        {},
+      );
+      if (fields.length > 0) {
+        return {
+          ...refusal(409, COMPETITOR_CHANGED_SINCE_SEEN, "This venue was changed elsewhere after it was opened here, so nothing was changed."),
+          changedSinceSeen: { fields, changedAt: current.updatedAt },
+        };
+      }
+    }
+    if (current.pricePageUrl === null) return refusal(409, "NO_PAGE", "Record the page to check first, on the venue's own website.");
+    const refused = pricePageRefusal(current.pricePageUrl, current.website);
+    if (refused !== null) return refusal(409, "ADDRESS_REFUSED", refused);
+    await tx.update(competitorVenues)
+      .set({ checksAllowedAt: now, checksAllowedBy: actorId, nextCheckAfter: null, updatedAt: now, updatedBy: actorId })
+      .where(and(eq(competitorVenues.id, competitorId), eq(competitorVenues.venueId, venueId)));
+    return { ok: true };
   });
-  return done ? { ok: true } : NOT_IN_SET;
 }
 
 export async function withdrawPageCheck(db: Executor, venueId: string, competitorId: string, actorId: string, now: Date): Promise<WatchWrite<object>> {

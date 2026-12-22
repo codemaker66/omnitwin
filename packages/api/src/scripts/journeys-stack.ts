@@ -1,0 +1,427 @@
+import { randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import type { FastifyInstance } from "fastify";
+import { Pool } from "pg";
+import type { JourneyPerson, JourneysManifest } from "./journeys-seed.js";
+import {
+  journeysDatabaseUrl, requireMailStandIn, requireStackDatabase, stackEnvironment, stackMode,
+  JOURNEYS_API_ORIGIN, JOURNEYS_API_PORT, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_CONTROL_PORT, JOURNEYS_DATABASE,
+  JOURNEYS_DATABASE_VARIABLE, JOURNEYS_HOST, JOURNEYS_WEB_ORIGIN,
+} from "./journeys-stack-target.js";
+
+// ---------------------------------------------------------------------------
+// The journeys' stack: everything a journey needs behind the web app, on this
+// machine only.
+//
+//   VENVIEWER_JOURNEYS_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_journeys_test \
+//     pnpm --filter @omnitwin/api journeys:stack            (stays up until stopped)
+//     pnpm --filter @omnitwin/api journeys:stack --check    (checks itself, then stops)
+//
+// In order:
+//   1. the guard: no argument but --check, and the one disposable database
+//      target, or nothing runs (journeys-stack-target.ts);
+//   2. the lock: the stack's control port on this machine is claimed before
+//      anything is changed and held until the stack stops, so a second stack
+//      is refused before it can empty the first one's database;
+//   3. the environment: this process keeps only what the guard's rules write,
+//      before any of the API's code is loaded, so no key or address from the
+//      machine reaches it;
+//   4. the database: emptied, then migrated to this checkout. A journey always
+//      starts from the seed, whatever an earlier run wrote. The server itself
+//      is asked which database it is before anything is dropped;
+//   5. the seed: the journeys' venue (journeys-seed.ts);
+//   6. on the control port: a stand-in mail provider, which keeps what it is
+//      sent and sends nothing, and the seed's manifest for the journeys;
+//   7. the API, in test mode, listening on this machine only. A serving stack
+//      says it is ready only once the API's own readiness check answers that
+//      its database is reached and migrated, and says why when it does not.
+//
+// --check instead reads each seeded record back through the routes the
+// journeys end on, as the people they sign in as, and does the server's half
+// of the two journeys that write. It needs no browser, and it never says it is
+// ready, so no journey can start against the records it changes.
+// ---------------------------------------------------------------------------
+
+const apiRoot = resolve(import.meta.dirname, "../..");
+const migrationsFolder = join(apiRoot, "drizzle");
+
+const say = (line: string): void => { process.stdout.write(`${line}\n`); };
+
+/** This process's environment becomes exactly the stack's: every other name is removed. */
+function adoptEnvironment(environment: Readonly<Record<string, string>>): void {
+  for (const name of Object.keys(process.env)) Reflect.deleteProperty(process.env, name);
+  Object.assign(process.env, environment);
+}
+
+/** Empties the journeys' own database and migrates it to this checkout. */
+async function rebuildDatabase(target: string): Promise<{ readonly migrateMs: number }> {
+  const pool = new Pool({ connectionString: target, max: 1, application_name: "journeys-stack", connectionTimeoutMillis: 10_000 });
+  try {
+    // The address was checked; the server is asked as well, before anything is dropped.
+    const identity = (await pool.query<{ database: string }>("SELECT current_database() AS database")).rows[0];
+    if (identity?.database !== JOURNEYS_DATABASE) throw new Error("The server is not on the journeys' own database; nothing was changed");
+    await pool.query("SET TIME ZONE 'UTC'");
+    await pool.query("DROP SCHEMA IF EXISTS drizzle CASCADE");
+    await pool.query("DROP SCHEMA IF EXISTS public CASCADE");
+    await pool.query("CREATE SCHEMA public");
+    // The name is this file's own constant. New sessions, the API's among them, then keep UTC as CI's database does.
+    await pool.query(`ALTER DATABASE ${JOURNEYS_DATABASE} SET timezone TO 'UTC'`);
+    const started = performance.now();
+    await migrate(drizzle(pool), { migrationsFolder });
+    return { migrateMs: Math.round(performance.now() - started) };
+  } finally {
+    await pool.end();
+  }
+}
+
+/** One message the stand-in mail provider was asked to send. It is kept, and nothing is sent. */
+interface KeptMessage {
+  readonly id: string;
+  readonly at: string;
+  readonly from: unknown;
+  readonly to: unknown;
+  readonly subject: unknown;
+}
+
+/** The stack's control port: held for the stack's whole life, it is also the stack's lock on this machine. */
+export interface Control {
+  readonly server: Server;
+  readonly messages: KeptMessage[];
+  /** The seed's manifest, once seeded; until then the journeys are told the stack is not ready. */
+  manifest: JourneysManifest | null;
+  /** True only for a serving stack whose API has answered that it is ready. A check never sets it. */
+  ready: boolean;
+  /** Releases the port, and with it the lock. */
+  readonly close: () => Promise<void>;
+}
+
+function readBody(request: IncomingMessage): Promise<string> {
+  return new Promise((resolveBody, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    request.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > 2_000_000) {
+        reject(new Error("too large"));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("end", () => { resolveBody(Buffer.concat(chunks).toString("utf8")); });
+    request.on("error", reject);
+  });
+}
+
+function answer(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  response.end(JSON.stringify(body));
+}
+
+const HELD_ELSEWHERE = `Another journeys' stack, or another program, holds ${JOURNEYS_CONTROL_ORIGIN} on this machine, so this one stopped before it changed anything. Stop the other first.`;
+
+/**
+ * Claims the stack's control port, on this machine only, before anything is
+ * changed: a second stack is refused here, while the first still has its
+ * database. The port answers for the stand-in mail provider (as the provider
+ * does, keeping each message), hands the journeys the seed's manifest, and
+ * says whether the stack is ready: not until a serving stack's API is.
+ */
+export function claimStack(): Promise<Control> {
+  const server = createServer((request, response) => {
+    const path = new URL(request.url ?? "/", JOURNEYS_CONTROL_ORIGIN).pathname;
+    if (request.method === "GET" && path === "/journeys/ready") {
+      answer(response, control.ready ? 200 : 503, { ready: control.ready });
+    } else if (request.method === "GET" && path === "/journeys/manifest") {
+      if (control.ready && control.manifest !== null) answer(response, 200, control.manifest);
+      else answer(response, 503, { ready: false });
+    } else if (request.method === "GET" && path === "/journeys/messages") {
+      answer(response, 200, { messages: control.messages });
+    } else if (request.method === "POST" && (path === "/emails" || path === "/emails/batch")) {
+      readBody(request).then((text) => {
+        const parsed: unknown = JSON.parse(text);
+        const kept = (Array.isArray(parsed) ? parsed : [parsed]).map((message: unknown): KeptMessage => {
+          const fields: Record<string, unknown> = typeof message === "object" && message !== null ? { ...message } : {};
+          return { id: randomUUID(), at: new Date().toISOString(), from: fields["from"], to: fields["to"], subject: fields["subject"] };
+        });
+        control.messages.push(...kept);
+        answer(response, 200, Array.isArray(parsed) ? { data: kept.map((message) => ({ id: message.id })) } : { id: kept[0]?.id });
+      }).catch(() => { answer(response, 400, { name: "validation_error", message: "The stand-in could not read that message" }); });
+    } else {
+      answer(response, 404, { name: "not_found", message: "The journeys' stand-in answers only what the stack uses" });
+    }
+  });
+  const control: Control = {
+    server,
+    messages: [],
+    manifest: null,
+    ready: false,
+    close: () => new Promise<void>((done) => { server.close(() => { done(); }); }),
+  };
+  return new Promise((resolveControl, reject) => {
+    server.once("error", (error: NodeJS.ErrnoException) => {
+      reject(error.code === "EADDRINUSE" ? new Error(HELD_ELSEWHERE) : error);
+    });
+    server.listen(JOURNEYS_CONTROL_PORT, JOURNEYS_HOST, () => { resolveControl(control); });
+  });
+}
+
+/** How long the API has, once it listens, to answer that it is ready. */
+const READY_WITHIN_MS = 60_000;
+
+/**
+ * Asks the API's own readiness check until it answers 200: its database
+ * reached and every migration of this checkout applied. Each answer that is
+ * not yet ready is said in the API's own words. Returns null once ready, or
+ * the last answer if it never was.
+ */
+async function untilReady(): Promise<string | null> {
+  const deadline = Date.now() + READY_WITHIN_MS;
+  for (;;) {
+    let said: string;
+    try {
+      const response = await fetch(`${JOURNEYS_API_ORIGIN}/health/ready`);
+      if (response.status === 200) return null;
+      said = `${String(response.status)} ${(await response.text()).slice(0, 300)}`;
+    } catch (error) {
+      said = error instanceof Error ? error.message : "no answer";
+    }
+    say(`  The API is not ready yet: ${said}`);
+    if (Date.now() >= deadline) return said;
+    await new Promise<void>((waited) => { setTimeout(waited, 1_000); });
+  }
+}
+
+// --- The stack's own check -------------------------------------------------
+
+interface Answer { readonly status: number; readonly body: unknown }
+
+/** The test-only identity the API accepts in test mode: the person as a JSON token. */
+function tokenOf(person: JourneyPerson): string {
+  return `Bearer ${JSON.stringify({ id: person.id, email: person.email, name: person.name, role: person.role, platformRole: "none", venueId: person.venueId })}`;
+}
+
+async function ask(person: JourneyPerson | null, method: string, path: string, body?: unknown, key?: string): Promise<Answer> {
+  const headers: Record<string, string> = {};
+  if (person !== null) headers["authorization"] = tokenOf(person);
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (key !== undefined) headers["idempotency-key"] = key;
+  const response = await fetch(`${JOURNEYS_API_ORIGIN}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await response.text();
+  let parsed: unknown = null;
+  try {
+    parsed = text === "" ? null : JSON.parse(text);
+  } catch {
+    parsed = text;
+  }
+  return { status: response.status, body: parsed };
+}
+
+function dataOf(answered: Answer): unknown {
+  return typeof answered.body === "object" && answered.body !== null && "data" in answered.body ? answered.body.data : null;
+}
+
+function rowsOf(value: unknown): readonly Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter((row): row is Record<string, unknown> => typeof row === "object" && row !== null) : [];
+}
+
+function fieldOf(value: unknown, name: string): unknown {
+  return typeof value === "object" && value !== null ? Reflect.get(value, name) : undefined;
+}
+
+/**
+ * Reads the seed back through the API as the journeys will, and does the
+ * server's half of the two journeys that write. Returns what failed; none
+ * means every record answers.
+ */
+async function checkStack(manifest: JourneysManifest, control: Control): Promise<readonly string[]> {
+  const failures: string[] = [];
+  const hold = (label: string, passed: boolean, seen?: unknown): void => {
+    say(`  ${passed ? "ok  " : "FAIL"} ${label}`);
+    if (!passed) failures.push(seen === undefined ? label : `${label} (saw ${JSON.stringify(seen)})`);
+  };
+  const { people, venue } = manifest;
+  const calendar = (from: string, to: string): string =>
+    `/calendar?${new URLSearchParams({ venueId: venue.id, from, to }).toString()}`;
+  const around = (startsAt: string, endsAt: string): { readonly from: string; readonly to: string } =>
+    ({ from: new Date(Date.parse(startsAt) - 12 * 3_600_000).toISOString(), to: new Date(Date.parse(endsAt) + 12 * 3_600_000).toISOString() });
+
+  const health = await ask(null, "GET", "/health/ready");
+  hold("the API answers that its database is reached and migrated", health.status === 200, health);
+  hold("a request with no identity is refused", (await ask(null, "GET", calendar("2031-06-13T23:00:00.000Z", "2031-06-14T23:00:00.000Z"))).status === 401);
+
+  // Job 3: one day across the rooms, as the venue's admin reads it back and as sales asks it.
+  const { checkADate, moveAHold, today } = manifest;
+  const day = await ask(people.admin, "GET", calendar("2031-06-13T23:00:00.000Z", "2031-06-14T23:00:00.000Z"));
+  const dayEntries = rowsOf(fieldOf(dataOf(day), "entries")).filter((entry) => entry["entryType"] === "booking");
+  hold("job 3: the day's calendar answers the admin", day.status === 200, day.status);
+  hold("job 3: the venue's three rooms, in order", JSON.stringify(rowsOf(fieldOf(dataOf(day), "rooms")).map((room) => room["id"]))
+    === JSON.stringify(manifest.rooms.map((room) => room.id)));
+  hold("job 3: the confirmed booking is in its room", dayEntries.some((entry) => entry["id"] === checkADate.confirmed.bookingId
+    && entry["kind"] === "ink" && entry["spaceId"] === checkADate.confirmed.roomId && entry["title"] === checkADate.confirmed.title));
+  hold("job 3: the hold is in its room as 1st option", dayEntries.some((entry) => entry["id"] === checkADate.hold.bookingId
+    && entry["kind"] === "hold" && entry["rank"] === 1 && entry["spaceId"] === checkADate.hold.roomId));
+  hold("job 3: nothing is in the free room", !dayEntries.some((entry) => entry["spaceId"] === checkADate.freeRoom.id));
+  hold("job 3: sales, who asks the date, may read the day", (await ask(people.sales, "GET", calendar("2031-06-13T23:00:00.000Z", "2031-06-14T23:00:00.000Z"))).status === 200);
+  hold("job 3: the client may not read the venue's Diary", (await ask(people.client, "GET", calendar("2031-06-13T23:00:00.000Z", "2031-06-14T23:00:00.000Z"))).status === 403);
+
+  // Job 5: the hold as seeded, then the server's half of the move, and the read-back.
+  const before = dataOf(await ask(people.admin, "GET", `/bookings/${moveAHold.hold.bookingId}`));
+  hold("job 5: the hold answers as seeded", fieldOf(before, "kind") === "hold" && fieldOf(before, "rank") === 1
+    && fieldOf(before, "spaceId") === moveAHold.hold.roomId
+    && Date.parse(String(fieldOf(before, "startsAt"))) === Date.parse(moveAHold.hold.startsAt), before);
+  const moved = {
+    spaceId: moveAHold.hold.roomId,
+    startsAt: new Date(Date.parse(moveAHold.hold.startsAt) + moveAHold.moveMinutes * 60_000).toISOString(),
+    endsAt: new Date(Date.parse(moveAHold.hold.endsAt) + moveAHold.moveMinutes * 60_000).toISOString(),
+  };
+  const seen = { spaceId: moveAHold.hold.roomId, startsAt: moveAHold.hold.startsAt, endsAt: moveAHold.hold.endsAt };
+  const refused = await ask(people.sales, "PATCH", `/bookings/${moveAHold.hold.bookingId}`, { ...moved, seen }, randomUUID());
+  hold("job 5: sales may not move a hold", refused.status === 403, refused.status);
+  const move = await ask(people.staff, "PATCH", `/bookings/${moveAHold.hold.bookingId}`, { ...moved, seen }, randomUUID());
+  hold("job 5: staff move the hold, as the Diary's drag sends it", move.status === 200, move);
+  const after = dataOf(await ask(people.admin, "GET", `/bookings/${moveAHold.hold.bookingId}`));
+  hold("job 5: read back by the admin, the hold stands at its new time, still 1st option in its room",
+    Date.parse(String(fieldOf(after, "startsAt"))) === Date.parse(moved.startsAt) && Date.parse(String(fieldOf(after, "endsAt"))) === Date.parse(moved.endsAt)
+    && fieldOf(after, "rank") === 1 && fieldOf(after, "spaceId") === moveAHold.hold.roomId && fieldOf(after, "kind") === "hold", after);
+
+  // Job 10: the client, found by name as staff find them, then their file, and who may not have either.
+  const { findAClient } = manifest;
+  const search = `/clients/search?${new URLSearchParams({ q: findAClient.name }).toString()}`;
+  const found = await ask(people.staff, "GET", search);
+  const theirRows = rowsOf(fieldOf(dataOf(found), "people")).filter((row) => row["name"] === findAClient.name);
+  const { contactId, userId, leadId } = findAClient.standsAs;
+  hold("job 10: staff find the client by name", found.status === 200 && fieldOf(dataOf(found), "peopleComplete") === true, found.status);
+  hold("job 10: the client's three records are one row, opened as the People Book person", theirRows.length === 1
+    && fieldOf(theirRows[0]?.["ref"], "kind") === "contact" && fieldOf(theirRows[0]?.["ref"], "id") === contactId
+    && JSON.stringify(rowsOf(theirRows[0]?.["records"]).map((record) => record["id"])) === JSON.stringify([contactId, userId, leadId]), theirRows);
+  const stored = Object.values(findAClient.history).map((record) => `${record.kind}:${record.id}`).sort();
+  for (const from of [`contact/${contactId}`, `user/${userId}`, `lead/${leadId}`]) {
+    const file = dataOf(await ask(people.admin, "GET", `/clients/file/${from}`));
+    const filed = rowsOf(fieldOf(file, "entries")).map((entry) => `${String(entry["kind"])}:${String(entry["id"])}`).sort();
+    hold(`job 10: opened from their ${from.split("/")[0] ?? ""} record, the file is whole and holds every record once and no other`,
+      fieldOf(file, "complete") === true && JSON.stringify(filed) === JSON.stringify(stored), { filed, stored });
+  }
+  const keeper = await ask(people.hallkeeper, "GET", `/clients/file/contact/${contactId}`);
+  hold("job 10: the hallkeeper may not open the People Book person", keeper.status === 403, keeper.status);
+  const asked = await ask(people.client, "GET", search);
+  hold("job 10: a client may not search the venue's clients", asked.status === 403, asked.status);
+
+  // Jobs 16 and 17: today, then the server's half of the observation, and the read-back.
+  const now = around(today.confirmed.startsAt, today.confirmed.endsAt);
+  const todayRead = await ask(people.manager, "GET", calendar(now.from, now.to));
+  const todayEntries = rowsOf(fieldOf(dataOf(todayRead), "entries")).filter((entry) => entry["entryType"] === "booking");
+  hold("job 16: today's calendar answers the manager", todayRead.status === 200, todayRead.status);
+  hold("job 16: today's confirmed booking and today's hold are in their rooms",
+    todayEntries.some((entry) => entry["id"] === today.confirmed.bookingId && entry["spaceId"] === today.confirmed.roomId && entry["kind"] === "ink")
+    && todayEntries.some((entry) => entry["id"] === today.hold.bookingId && entry["spaceId"] === today.hold.roomId && entry["kind"] === "hold"));
+  hold("job 16: today's empty room holds nothing", !todayEntries.some((entry) => entry["spaceId"] === today.emptyRoom.id));
+  const observations = `/venues/${venue.id}/observations?${new URLSearchParams(now).toString()}`;
+  const none = await ask(people.hallkeeper, "GET", observations);
+  hold("job 17: nothing has been recorded for today's rooms yet", none.status === 200 && rowsOf(dataOf(none)).length === 0, none);
+  const key = randomUUID();
+  const fact = { bookingId: today.confirmed.bookingId, kind: "set", observedAt: new Date().toISOString(), idempotencyKey: key };
+  const salesFact = await ask(people.sales, "POST", `/venues/${venue.id}/observations`, { ...fact, idempotencyKey: randomUUID() });
+  hold("job 17: sales may not record what a room is doing", salesFact.status === 403, salesFact.status);
+  const recorded = await ask(people.hallkeeper, "POST", `/venues/${venue.id}/observations`, fact, key);
+  hold("job 17: the hallkeeper records that the room is set", recorded.status === 201, recorded);
+  const facts = rowsOf(dataOf(await ask(people.admin, "GET", observations)));
+  hold("job 17: read back by the admin, one fact, the hallkeeper's, on that booking",
+    facts.length === 1 && facts[0]?.["kind"] === "set" && facts[0]["bookingId"] === today.confirmed.bookingId
+    && facts[0]["actorUserId"] === people.hallkeeper.id && facts[0]["actorRole"] === "hallkeeper", facts);
+
+  hold("no message was handed to the mail provider by any of this", control.messages.length === 0, control.messages.length);
+  return failures;
+}
+
+// --- Start -----------------------------------------------------------------
+
+export async function runJourneysStack(argv: readonly string[]): Promise<number> {
+  // A stray argument, or a missing or unsafe target, fails before any connection, any change and any of the API's code.
+  const checking = stackMode(argv) === "check";
+  const target = journeysDatabaseUrl(process.env[JOURNEYS_DATABASE_VARIABLE]);
+  // The lock, held until the stack stops: a second stack is refused here, before it touches the first one's database.
+  const control = await claimStack();
+  let closeApi: (() => Promise<unknown>) | null = null;
+  const stop = async (): Promise<void> => {
+    if (closeApi !== null) await closeApi();
+    await control.close();
+  };
+  let manifest: JourneysManifest;
+  try {
+    adoptEnvironment(stackEnvironment(target, process.env, join(fileURLToPath(import.meta.url), "no-env-file")));
+    requireStackDatabase(process.env);
+    requireMailStandIn(process.env);
+
+    const { migrateMs } = await rebuildDatabase(target);
+    say(`The journeys' database is empty and migrated to this checkout (${String(migrateMs)} ms).`);
+
+    // Loaded only now, so that everything the API reads as it loads is the stack's own.
+    const [{ createDbConnection }, { seedJourneys }] = await Promise.all([import("../db/client.js"), import("./journeys-seed.js")]);
+    const seeding = createDbConnection(target);
+    try {
+      manifest = await seedJourneys(seeding.db, Date.now());
+    } finally {
+      await seeding.close();
+    }
+    control.manifest = manifest;
+    say(`Seeded ${manifest.venue.name}: ${String(manifest.rooms.length)} rooms, ${String(Object.keys(manifest.people).length)} people, today anchored at ${manifest.today.anchoredAt}.`);
+
+    const [{ validateEnv }, { buildServer }] = await Promise.all([import("../env.js"), import("../index.js")]);
+    requireStackDatabase(process.env);
+    requireMailStandIn(process.env);
+    // buildServer's own result type is `any` to the linter; its entry file is excused from that rule, this file is not.
+    const api = (await buildServer(validateEnv(process.env))) as FastifyInstance;
+    closeApi = () => api.close();
+    await api.listen({ host: JOURNEYS_HOST, port: JOURNEYS_API_PORT });
+    const notReady = await untilReady();
+    if (notReady !== null) {
+      throw new Error(`The journeys' API did not answer that it is ready within ${String(READY_WITHIN_MS / 1000)} s: ${notReady}`);
+    }
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+
+  if (checking) {
+    // A check writes (it moves a hold and records a fact), so it never says it is ready: no journey starts against it.
+    say(`The journeys' stack is up for its own check on this machine: API ${JOURNEYS_API_ORIGIN}.`);
+    let failures: readonly string[];
+    try {
+      failures = await checkStack(manifest, control);
+    } finally {
+      await stop();
+    }
+    if (failures.length > 0) {
+      say(`The stack's check failed:\n${failures.map((failure) => `  - ${failure}`).join("\n")}`);
+      return 1;
+    }
+    say("The stack's check passed: every seeded record answers the routes the journeys end on.");
+    return 0;
+  }
+
+  control.ready = true;
+  say(`The journeys' stack is ready on this machine: API ${JOURNEYS_API_ORIGIN}, mail stand-in and manifest ${JOURNEYS_CONTROL_ORIGIN}, for the web app at ${JOURNEYS_WEB_ORIGIN}.`);
+
+  // Stays up until it is stopped.
+  await new Promise<void>((stopped) => {
+    const end = (): void => { void stop().finally(stopped); };
+    process.once("SIGINT", end);
+    process.once("SIGTERM", end);
+  });
+  return 0;
+}
+
+const entry = process.argv[1];
+if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+  runJourneysStack(process.argv.slice(2)).then((code) => {
+    process.exit(code);
+  }, (error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.message : "The journeys' stack could not start"}\n`);
+    process.exit(1);
+  });
+}

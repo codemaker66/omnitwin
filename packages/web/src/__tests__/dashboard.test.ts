@@ -8,8 +8,7 @@ import type { ReactNode } from "react";
 // Mock all API modules
 vi.mock("../api/clients.js", () => ({
   searchClients: vi.fn(),
-  getClientProfile: vi.fn(),
-  getLeadProfile: vi.fn(),
+  getClientFile: vi.fn(),
   getRecentEnquiries: vi.fn(),
 }));
 
@@ -508,8 +507,7 @@ describe("clients API", () => {
   it("exports all functions", async () => {
     const mod = await import("../api/clients.js");
     expect(typeof mod.searchClients).toBe("function");
-    expect(typeof mod.getClientProfile).toBe("function");
-    expect(typeof mod.getLeadProfile).toBe("function");
+    expect(typeof mod.getClientFile).toBe("function");
     expect(typeof mod.getRecentEnquiries).toBe("function");
   });
 });
@@ -550,7 +548,9 @@ describe("uploads API", () => {
 
 describe("toast store", () => {
   it("adds and auto-removes toasts", async () => {
-    const { useToastStore } = await import("../stores/toast-store.js");
+    const { noticesBelongTo, useToastStore } = await import("../stores/toast-store.js");
+    // Somebody is signed in: a notice that names no person is kept for nobody otherwise.
+    noticesBelongTo("u1");
     expect(useToastStore.getState().toasts).toHaveLength(0);
     useToastStore.getState().addToast("Test", "success");
     expect(useToastStore.getState().toasts).toHaveLength(1);
@@ -558,7 +558,8 @@ describe("toast store", () => {
   });
 
   it("removes toast by id", async () => {
-    const { useToastStore } = await import("../stores/toast-store.js");
+    const { noticesBelongTo, useToastStore } = await import("../stores/toast-store.js");
+    noticesBelongTo("u1");
     useToastStore.getState().addToast("Remove me", "info");
     const id = useToastStore.getState().toasts[useToastStore.getState().toasts.length - 1]?.id ?? "";
     useToastStore.getState().removeToast(id);

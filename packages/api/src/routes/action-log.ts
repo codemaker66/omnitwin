@@ -5,7 +5,10 @@ import {
   ACTION_LOG_MAX_BATCH,
   ACTION_LOG_MAX_REQUEST_BYTES,
   ACTION_MAX_BYTES,
+  ACTION_MAX_DEPTH,
   ActionLogBatchSchema,
+  FORBIDDEN_JSON_KEYS,
+  checkJsonShape,
   redactAllergyNote,
 } from "@omnitwin/types";
 import { actionLog, configurations } from "../db/schema.js";
@@ -18,7 +21,11 @@ import { sqlStateOf } from "../utils/sql-state.js";
 // Action log — G4 Slice 3 (03 §2). The append-only audit trail's write and
 // read surface.
 //
-// Write: the client flushes log batches on its save/config boundaries. The
+// Write: the client flushes log batches on its save/config boundaries. A
+// body's list of actions is counted first and its shape then looked over
+// (checkJsonShape: how deep it nests, the keys its records hold, whether its
+// numbers are finite), and a body refused there is answered at once and never
+// handed to the schema. The
 // bounded ingestion contract (ActionLogBatchSchema: batch cap, per-action
 // byte cap, iterative depth cap, pollution-hardened records, and the text and
 // column bounds PostgreSQL holds) parses BEFORE any database work; inserts
@@ -51,6 +58,15 @@ export const ACTION_LOG_LIMITS = {
   actionBytes: ACTION_MAX_BYTES,
   requestBytes: ACTION_LOG_MAX_REQUEST_BYTES,
   batchActions: ACTION_LOG_MAX_BATCH,
+} as const;
+
+/** What a write's body may be before the schema reads it. An action sits two
+ *  levels down in a body (the body, its list of actions, the action), so a
+ *  body may nest two levels deeper than an action may: the bodies refused here
+ *  for depth are the ones the schema refuses for an action's depth. */
+const ACTION_LOG_BODY_SHAPE = {
+  maxDepth: ACTION_MAX_DEPTH + 2,
+  forbiddenKeys: FORBIDDEN_JSON_KEYS,
 } as const;
 
 /** The most rows a read page may ask for: the web's own page size. */
@@ -163,8 +179,7 @@ export async function actionLogRoutes(
   // history is sent beside every save of the layout, and after a failure again
   // without one, so its requests draw on an allowance of their own (the limiter
   // counts a route with its own limit apart): however many there are, they
-  // never use up the one the layout's saves draw on. It is as large as that
-  // one and no larger.
+  // use up neither the saves' own nor the hundred that most requests share.
   server.post("/", {
     preHandler: [authenticate],
     bodyLimit: ACTION_LOG_MAX_REQUEST_BYTES,
@@ -175,6 +190,40 @@ export async function actionLogRoutes(
       return reply.status(400).send({ error: "Invalid configuration id", code: "VALIDATION_ERROR" });
     }
 
+    // First the list of actions is counted, in one step whatever it holds: a
+    // list of more actions than a batch may hold is refused here, before the
+    // body is looked over, and the schema is never handed it. The installed
+    // zod also counts a list before it parses the members, but only while the
+    // size cap is the list's first check; this holds whatever the schema's
+    // checks become. The answer has the form of every refusal here and names
+    // the list.
+    const sent: unknown = request.body;
+    const listed: unknown = typeof sent === "object" && sent !== null && Object.hasOwn(sent, "actions")
+      ? (sent as { readonly actions: unknown }).actions
+      : undefined;
+    if (Array.isArray(listed) && listed.length > ACTION_LOG_MAX_BATCH) {
+      return reply.status(400).send({
+        error: "Invalid action batch",
+        code: "VALIDATION_ERROR",
+        details: [{ code: "too_big", path: ["actions"], message: `more than ${String(ACTION_LOG_MAX_BATCH)} actions` }],
+        limits: ACTION_LOG_LIMITS,
+      });
+    }
+
+    // Then the body's shape, before the schema reads it. The answer has the
+    // form of every refusal below and names the entry and its field, the
+    // first three steps to where the look stopped: the same few bytes
+    // whatever the body held. The schema refuses every body refused here.
+    const shape = checkJsonShape(request.body, ACTION_LOG_BODY_SHAPE);
+    if (shape !== null) {
+      return reply.status(400).send({
+        error: "Invalid action batch",
+        code: "VALIDATION_ERROR",
+        details: [{ code: "custom", path: shape.path.slice(0, 3), message: shape.message }],
+        limits: ACTION_LOG_LIMITS,
+      });
+    }
+
     // Bounds parse first — an adversarial body never reaches the database
     // (or the recursive envelope parse; see ActionLogBatchSchema).
     const body = ActionLogBatchSchema.safeParse(request.body);
@@ -183,8 +232,14 @@ export async function actionLogRoutes(
         error: "Invalid action batch",
         code: "VALIDATION_ERROR",
         // What a sender reads, and no more: a union's issue also carries every
-        // branch's own issues, nested as deep as the value it refused.
-        details: body.error.issues.slice(0, 5).map(({ code, path, message }) => ({ code, path, message })),
+        // branch's own issues, nested as deep as the value it refused. Keys a
+        // batch or an action does not take are named in fixed words, so the
+        // answer does not grow with them.
+        details: body.error.issues.slice(0, 5).map(({ code, path, message }) => ({
+          code,
+          path,
+          message: code === "unrecognized_keys" ? "unrecognized keys" : message,
+        })),
         limits: ACTION_LOG_LIMITS,
       });
     }

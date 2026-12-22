@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { BROWSER_POLICY, finalGpuExpectations, readGpuScope, reconcileBrowser, requireSuccessfulJobs } from './reconcile-browser.mjs';
+import { BROWSER_POLICY, distDigest, finalGpuExpectations, listedCaseIds, parseCaseList, readGpuScope, reconcileBrowser,
+  requireSuccessfulJobs } from './reconcile-browser.mjs';
 import { makeRequest, validateRequest } from './hosted-gate.mjs';
 
 const baseline = JSON.parse(readFileSync(new URL('./browser-baseline.json', import.meta.url), 'utf8'));
+const builtSiteList = readFileSync(new URL('./built-site-tests.txt', import.meta.url), 'utf8');
 const expected = { repository: 'codemaker66/omnitwin', runId: '12345', runAttempt: '2',
-  commitSha: 'a'.repeat(40), treeSha: 'b'.repeat(40), runUrl: 'https://github.com/codemaker66/omnitwin/actions/runs/12345' };
+  commitSha: 'a'.repeat(40), treeSha: 'b'.repeat(40), runUrl: 'https://github.com/codemaker66/omnitwin/actions/runs/12345',
+  distSha256: '9'.repeat(64) };
+const PREVIEW = 'pnpm exec vite preview --host 127.0.0.1 --port 4176';
 
 // Synthetic reports use the retained identities and expected statuses, but they
 // are unit fixtures only. They never become hosted or hardware evidence.
@@ -32,10 +38,19 @@ function report(rows, shard, execution = false) {
   return root;
 }
 
+const builtSiteIds = listedCaseIds(baseline.cases, parseCaseList(builtSiteList, 'built-site list'), 'built-site list');
+function builtSiteArtifacts(rows) {
+  const results = report(rows, null, true);
+  results.config.webServer = { command: PREVIEW, url: 'http://127.0.0.1:4176' };
+  return { inventory: report(rows, null), results, inventorySha256: 'e'.repeat(64), resultsSha256: 'f'.repeat(64),
+    identity: { schemaVersion: 1, ...expected, partition: 'built-site', inventorySha256: 'e'.repeat(64), resultsSha256: 'f'.repeat(64) } };
+}
 function fixture() {
-  const cpu = baseline.cases.filter((row) => row.file !== BROWSER_POLICY.gpuFile);
+  const cpu = baseline.cases.filter((row) => row.file !== BROWSER_POLICY.gpuFile && !builtSiteIds.includes(row.id));
   const gpu = baseline.cases.filter((row) => row.file === BROWSER_POLICY.gpuFile);
+  const built = baseline.cases.filter((row) => builtSiteIds.includes(row.id));
   return { inventory: report(baseline.cases, null), baseline: structuredClone(baseline), expected: structuredClone(expected),
+    builtSite: builtSiteArtifacts(built), builtSiteList,
     gpuReport: report(gpu, null, true), cpuShards: Array.from({ length: BROWSER_POLICY.cpuShards }, (_, index) => index + 1).map((shard) => {
       const rows = cpu.filter((_, index) => index % BROWSER_POLICY.cpuShards === shard - 1);
       return { inventory: report(rows, { current: shard, total: BROWSER_POLICY.cpuShards }),
@@ -60,11 +75,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('full448 union requires443 CPU and all5 GPU with original54 skips and4 executed expected failures', () => {
+test('the full 469 union requires 463 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 467, cpu: 462, gpu: 5, ordinaryPasses: 409,
+  assert.deepEqual(result.totals, { inventory: 469, cpu: 463, builtSite: 1, gpu: 5, ordinaryPasses: 411,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -74,9 +89,10 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 462);
+  assert.equal(result.totals.cpu, 463);
+  assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 404);
+  assert.equal(result.totals.ordinaryPasses, 406);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -84,6 +100,10 @@ rejected('outside the GPU scope a missing CPU case still fails', (input) => {
   input.cpuShards[0].inventory.suites.shift();
 }, /missing or extra/);
 rejected('outside the GPU scope a GPU report cannot stand in for the decision', (input) => { input.gpuRequired = false; }, /cannot stand in/);
+rejected('outside the GPU scope the built-site case is still required', (input) => {
+  input.gpuReport = null; input.gpuRequired = false;
+  input.builtSite = builtSiteArtifacts([]);
+}, /built-site partition: missing or extra/);
 rejected('inside the GPU scope a missing GPU report fails', (input) => { input.gpuReport = null; }, /authenticated GPU report is required/);
 rejected('a missing GPU scope decision fails', (input) => { input.gpuRequired = 'false'; }, /GPU scope decision missing/);
 
@@ -104,23 +124,26 @@ test('the GPU scope decision must be well formed, for this commit and consistent
 const COUNT_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const countOf = (word) => (/^\d+$/u.test(word) ? Number(word) : COUNT_WORDS.indexOf(word.toLowerCase()));
 function statedCounts(readme) {
-  const stated = /The reviewed browser inventory has (\d+) cases\. (\w+) hosted CPU shards execute (\d+) cases; the (\w+) Twin performance cases execute/u
+  const stated = /The reviewed browser inventory has (\d+) cases\. (\w+) hosted CPU shards execute (\d+) cases, a hosted built-site job executes (\w+), and the (\w+) Twin performance cases execute/u
     .exec(readme.replace(/\s+/gu, ' '));
   return stated === null ? null
-    : { total: Number(stated[1]), cpuShards: countOf(stated[2]), cpu: Number(stated[3]), gpu: countOf(stated[4]) };
+    : { total: Number(stated[1]), cpuShards: countOf(stated[2]), cpu: Number(stated[3]), builtSite: countOf(stated[4]), gpu: countOf(stated[5]) };
 }
 test('the README opens with the counts the policy holds', () => {
-  const held = { total: BROWSER_POLICY.total, cpuShards: BROWSER_POLICY.cpuShards, cpu: BROWSER_POLICY.cpu, gpu: BROWSER_POLICY.gpu };
+  const held = { total: BROWSER_POLICY.total, cpuShards: BROWSER_POLICY.cpuShards, cpu: BROWSER_POLICY.cpu,
+    builtSite: BROWSER_POLICY.builtSite, gpu: BROWSER_POLICY.gpu };
   assert.deepEqual(statedCounts(readFileSync(new URL('./README.md', import.meta.url), 'utf8')), held,
     'the opening sentence of .github/gpu/README.md and BROWSER_POLICY disagree: an admission changes both, and a reworded sentence changes this test with it');
   // The reading itself: other counts read as other counts, across a line break and in figures or
   // words, and a sentence that says it another way reads as nothing, which is never what the policy holds.
-  assert.deepEqual(statedCounts('# Title\n\nThe reviewed browser inventory has 450 cases. Eight hosted CPU shards execute\n445 cases; the five Twin performance cases execute on the card.'),
-    { total: 450, cpuShards: 8, cpu: 445, gpu: 5 });
-  assert.deepEqual(statedCounts('The reviewed browser inventory has 12 cases. 3 hosted CPU shards execute 10 cases; the Two Twin performance cases execute on the card.'),
-    { total: 12, cpuShards: 3, cpu: 10, gpu: 2 });
+  assert.deepEqual(statedCounts('# Title\n\nThe reviewed browser inventory has 450 cases. Eight hosted CPU shards execute\n444 cases, a hosted built-site job executes one, and the five Twin performance cases execute on the card.'),
+    { total: 450, cpuShards: 8, cpu: 444, builtSite: 1, gpu: 5 });
+  assert.deepEqual(statedCounts('The reviewed browser inventory has 12 cases. 3 hosted CPU shards execute 8 cases, a hosted built-site job executes 2, and the Two Twin performance cases execute on the card.'),
+    { total: 12, cpuShards: 3, cpu: 8, builtSite: 2, gpu: 2 });
   assert.equal(statedCounts('The inventory holds 450 cases, 445 of them on eight CPU shards.'), null);
-  assert.equal(statedCounts('The reviewed browser inventory has many cases. Eight hosted CPU shards execute 445 cases; the five Twin performance cases execute on the card.'), null);
+  assert.equal(statedCounts('The reviewed browser inventory has many cases. Eight hosted CPU shards execute 444 cases, a hosted built-site job executes one, and the five Twin performance cases execute on the card.'), null);
+  // The sentence as it stood before the built-site job, which no longer says how the cases are divided.
+  assert.equal(statedCounts('The reviewed browser inventory has 467 cases. Eight hosted CPU shards execute 462 cases; the five Twin performance cases execute on the card.'), null);
 });
 
 const approvedSheetAdditions = [
@@ -129,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 70);
+  assert.equal(baseline.inventoryAdmissions.length, 74);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -507,7 +530,7 @@ test('the Day Board progress admission added one ordinary case to its spec, sinc
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 rejected('the retired Day Board progress identity cannot come back', (input) => {
-  specs(input.inventory).find((row) => row.id === '1b07f1b6eeb3a7bdbe8c-63ca41fae157497f7f90').id = sheetProgressAddition;
+  specs(input.inventory).find((row) => row.id === '1b07f1b6eeb3a7bdbe8c-a0299c7f9aaa3a456d2e').id = sheetProgressAddition;
 }, /missing or extra/);
 const offlineAddition = '02e2c49c5135f0c0642b-6b5e71904176cd01affe';
 test('the event-day offline admission adds exactly one ordinary case in its own spec', () => {
@@ -942,6 +965,9 @@ const livingTimetableRetirements = ['1b07f1b6eeb3a7bdbe8c-1030efa1e1333500384f',
 // became the rooms (the fifty-fifth admission).
 const roomsPhoneRetired = '1b07f1b6eeb3a7bdbe8c-0ea22414db33ce2b5918';
 const roomsPhoneCase = '1b07f1b6eeb3a7bdbe8c-63ca41fae157497f7f90';
+// Restated again one for one on 22 November 2026 when the board put the
+// sentence first (the seventy-fourth admission).
+const sentencePhoneCase = '1b07f1b6eeb3a7bdbe8c-a0299c7f9aaa3a456d2e';
 test("the living-timetable admission restates the Day Board's two cases one for one and adds two", () => {
   const admission = baseline.inventoryAdmissions[38];
   assert.equal(admission.date, '2026-10-09');
@@ -1098,11 +1124,135 @@ rejected('global browser error rejects otherwise green cases', (input) => input.
 rejected('a second browser project cannot silently enlarge scope', (input) => input.inventory.config.projects.push({ id: 'webkit' }), /browser project/);
 rejected('inventory that already contains result attempts is not independent listing', (input) => specs(input.inventory)[0].tests[0].results.push({ status: 'passed' }), /inventory contains/);
 
+// The built-site partition (T-965): the cases built-site-tests.txt names run in a job of their own,
+// against Vite's preview of this run's Build job dist, and nowhere else.
+const pageLoadRetired = 'b15d6361b2fc38288977-2af04d84518c9f1d1ff5';
+const pageLoadBuiltSite = 'b15d6361b2fc38288977-ba13e1553c40e97fc8ea';
+test('the built-site list names the page-load case alone, restated one for one by its admission', () => {
+  assert.deepEqual(builtSiteIds, [pageLoadBuiltSite]);
+  const admission = baseline.inventoryAdmissions[72];
+  assert.equal(admission.date, '2026-12-21');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/performance.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.deepEqual(admission.caseIds, [pageLoadBuiltSite]);
+  assert.equal(baseline.cases.some((entry) => entry.id === pageLoadRetired), false);
+  const row = baseline.cases.find((entry) => entry.id === pageLoadBuiltSite);
+  assert.deepEqual([row?.file, row?.title, row?.expectedStatus], ['performance.spec.ts', 'page loads within its budget, on the built site', 'passed']);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+test('a case list is read as Playwright writes it, one whole case a line', () => {
+  assert.deepEqual(parseCaseList('# a note\n\n[chromium] \u203A a.spec.ts \u203A Suite \u203A one\n[chromium] > b.spec.ts > two\n', 'list'),
+    [{ file: 'a.spec.ts', titlePath: ['Suite', 'one'] }, { file: 'b.spec.ts', titlePath: ['two'] }]);
+  assert.throws(() => parseCaseList('performance.spec.ts > Performance > x', 'list'), /each line must be/);
+  assert.throws(() => parseCaseList('[webkit] > performance.spec.ts > x', 'list'), /each line must be/);
+  assert.throws(() => parseCaseList('[chromium] > performance.spec.ts', 'list'), /each line must be/);
+  assert.throws(() => parseCaseList('[chromium] > a.spec.ts > x\n[chromium] > a.spec.ts > x', 'list'), /duplicate/);
+  assert.throws(() => parseCaseList(undefined, 'list'), /list missing/);
+});
+// The three the release lead asked to see fail (T-965): a case missing from every partition, a
+// case in two partitions, and a case run in a partition that no list gives it.
+rejected('the built-site case missing from every partition fails the gate', (input) => {
+  input.builtSite = builtSiteArtifacts([]);
+}, /built-site partition: missing or extra/);
+rejected('the built-site case run by a CPU shard as well as its own job fails the gate', (input) => {
+  const row = baseline.cases.find((entry) => entry.id === pageLoadBuiltSite);
+  const rows = [...specs(input.cpuShards[0].inventory).map((spec) => baseline.cases.find((entry) => entry.id === spec.id)), row];
+  const shard = { current: 1, total: BROWSER_POLICY.cpuShards };
+  input.cpuShards[0].inventory = report(rows, shard); input.cpuShards[0].results = report(rows, shard, true);
+}, /CPU partition: missing or extra/);
+rejected('the built-site case run by a CPU shard instead of its own job fails the gate', (input) => {
+  const row = baseline.cases.find((entry) => entry.id === pageLoadBuiltSite);
+  const rows = [...specs(input.cpuShards[0].inventory).map((spec) => baseline.cases.find((entry) => entry.id === spec.id)), row];
+  const shard = { current: 1, total: BROWSER_POLICY.cpuShards };
+  input.cpuShards[0].inventory = report(rows, shard); input.cpuShards[0].results = report(rows, shard, true);
+  input.builtSite = builtSiteArtifacts([]);
+}, /CPU partition: missing or extra/);
+rejected('a CPU case run by the built-site job, a partition no list gives it, fails the gate', (input) => {
+  const extra = baseline.cases.find((entry) => entry.file === 'performance.spec.ts' && entry.id !== pageLoadBuiltSite);
+  input.builtSite = builtSiteArtifacts([baseline.cases.find((entry) => entry.id === pageLoadBuiltSite), extra]);
+}, /built-site partition: missing or extra/);
+rejected('a list line that names no case of the inventory fails the gate', (input) => {
+  input.builtSiteList = '[chromium] > performance.spec.ts > Performance > page loads within 10 seconds\n';
+}, /names 0 cases of the reviewed inventory, not one/);
+rejected('a list line that names a describe, which Playwright would read as every case in it, fails the gate', (input) => {
+  input.builtSiteList = '[chromium] > performance.spec.ts > Performance\n';
+}, /names 0 cases of the reviewed inventory, not one/);
+rejected('a GPU case cannot be moved to the built-site job by the list', (input) => {
+  const gpu = baseline.cases.find((entry) => entry.file === BROWSER_POLICY.gpuFile);
+  input.builtSiteList = `[chromium] > ${gpu.file} > ${gpu.title}\n`;
+}, /cannot also be a built-site case/);
+rejected('a second built-site case needs a reviewed policy change', (input) => {
+  const extra = baseline.cases.find((entry) => entry.file === 'performance.spec.ts' && entry.id !== pageLoadBuiltSite);
+  input.builtSiteList += `[chromium] > performance.spec.ts > Performance > ${extra.title}\n`;
+}, /built-site case count changed/);
+rejected('a built-site result from the development server fails the gate', (input) => {
+  input.builtSite.results.config.webServer = { command: 'pnpm dev', url: 'http://localhost:5173' };
+}, /not run against a preview of the built site/);
+rejected('a built-site result with no server recorded fails the gate', (input) => { delete input.builtSite.results.config.webServer; },
+  /not run against a preview of the built site/);
+rejected('a built-site result whose page was sent to another address fails the gate, though the preview ran', (input) => {
+  input.builtSite.results.config.webServer.url = 'http://localhost:5173';
+}, /not run against a preview of the built site/);
+// The likeliest quiet failure: the job without E2E_WEB_SERVER=preview, where the case skips and Playwright exits 0.
+// Planted as Playwright writes a test.skip() called in the case: its expected status becomes skipped too.
+rejected('the page-load case skipping in the built-site job fails the gate', (input) => {
+  const test = specs(input.builtSite.results)[0].tests[0];
+  test.expectedStatus = 'skipped'; test.results[0].status = 'skipped'; test.status = 'skipped';
+  input.builtSite.results.stats.expected--; input.builtSite.results.stats.skipped++;
+}, /built-site job: skip\/expected-failure policy changed/);
+rejected("a built-site result on a dist other than this run's Build job's fails the gate", (input) => {
+  input.builtSite.identity.distSha256 = '8'.repeat(64);
+}, /not the dist this run's Build job made/);
+rejected("a built-site result fails the gate when the Build job's digest is missing", (input) => {
+  delete input.expected.distSha256; delete input.builtSite.identity.distSha256;
+}, /not the dist this run's Build job made/);
+rejected('a missing built-site artifact fails the gate', (input) => { input.builtSite = undefined; }, /built-site job: artifacts required/);
+
+// The receipt's digest is the served dist's, hashed after the run: it must be the Build job's
+// own pipeline on Linux, find -type f, LC_ALL=C sort -z, sha256sum in text mode, then sha256sum.
+// The constant was made by that pipeline on these files, a hidden folder, a space, a capital,
+// a two-byte name and an empty file among them.
+const DIST_FIXTURE = { 'index.html': '<!doctype html>\n', '.well-known/security.txt': 'Policy: https://example.com/security\n',
+  'assets/a b.js': 'export {};\n', 'assets/Z.css': 'body{}\n', 'assets/\u00e9.js': '', 'nested/deeper/x.bin': Buffer.from([0, 255, 10, 13]) };
+function distFixture(files) {
+  const root = mkdtempSync(join(tmpdir(), 'dist-digest-'));
+  for (const [path, bytes] of Object.entries(files)) { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), bytes); }
+  return root;
+}
+test("the receipt's dist digest is the Build job's own, file for file", () => {
+  const root = distFixture(DIST_FIXTURE);
+  try {
+    assert.equal(distDigest(root), '2c0eaf1151559c4ec86e1419649bf963064ed1541a57558d7a42ebf6ae90e1e4');
+    writeFileSync(join(root, 'assets/a b.js'), 'export { changed };\n');
+    assert.notEqual(distDigest(root), '2c0eaf1151559c4ec86e1419649bf963064ed1541a57558d7a42ebf6ae90e1e4', 'one changed byte changes it');
+  } finally { rmSync(root, { recursive: true, force: true }); }
+  const empty = distFixture({});
+  try { assert.throws(() => distDigest(empty), /holds no file/); } finally { rmSync(empty, { recursive: true, force: true }); }
+});
+test('a dist file name that sha256sum would escape is refused, not hashed another way', { skip: process.platform === 'win32' }, () => {
+  const root = distFixture({ 'odd\\name.js': 'x' });
+  try { assert.throws(() => distDigest(root), /would escape/); } finally { rmSync(root, { recursive: true, force: true }); }
+});
+rejected('a CPU shard receipt cannot stand in for the built-site one', (input) => { input.builtSite.identity.shard = 1; }, /source\/run identity mismatch/);
+rejected('a built-site receipt from another run attempt fails the gate', (input) => { input.builtSite.identity.runAttempt = '1'; }, /source\/run identity mismatch/);
+rejected('a built-site report that does not match its recorded hash fails the gate', (input) => { input.builtSite.resultsSha256 = '0'.repeat(64); }, /artifact hash/);
+rejected('a retried built-site case fails the gate', (input) => {
+  const test = specs(input.builtSite.results)[0].tests[0];
+  test.results.unshift({ status: 'failed', retry: 0, duration: 1 }); test.results[1].retry = 1; test.status = 'flaky';
+}, /retried or repeated/);
+rejected('a failed built-site case fails the gate', (input) => {
+  const test = specs(input.builtSite.results)[0].tests[0];
+  test.results[0].status = 'failed'; test.status = 'unexpected';
+}, /failed, flaky, interrupted, or unrun/);
+rejected('a built-site run cut into shards fails the gate', (input) => {
+  input.builtSite.results.config.shard = { current: 1, total: 2 };
+}, /unexpected shard configuration/);
+
 test('final gate requires successful tooling, every CPU shard group, the scope job and the GPU job in scope', () => {
-  const green = { TOOLING_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', GPU_SCOPE_JOB_RESULT: 'success',
-    GPU_SCOPE_OUTPUT: 'true', GPU_JOB_RESULT: 'success' };
+  const green = { TOOLING_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', BUILD_JOB_RESULT: 'success', BUILT_SITE_JOB_RESULT: 'success',
+    GPU_SCOPE_JOB_RESULT: 'success', GPU_SCOPE_OUTPUT: 'true', GPU_JOB_RESULT: 'success' };
   assert.doesNotThrow(() => requireSuccessfulJobs(green, true));
-  for (const key of ['TOOLING_JOB_RESULT', 'CPU_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT', 'GPU_JOB_RESULT']) {
+  for (const key of ['TOOLING_JOB_RESULT', 'CPU_JOB_RESULT', 'BUILD_JOB_RESULT', 'BUILT_SITE_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT', 'GPU_JOB_RESULT']) {
     for (const status of ['skipped', 'failure', 'cancelled', undefined])
       assert.throws(() => requireSuccessfulJobs({ ...green, [key]: status }, true), /all required upstream/);
   }
@@ -1110,14 +1260,15 @@ test('final gate requires successful tooling, every CPU shard group, the scope j
 });
 
 test('outside the GPU scope the GPU job must have been skipped, and the scope job must agree', () => {
-  const quiet = { TOOLING_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', GPU_SCOPE_JOB_RESULT: 'success',
-    GPU_SCOPE_OUTPUT: 'false', GPU_JOB_RESULT: 'skipped' };
+  const quiet = { TOOLING_JOB_RESULT: 'success', CPU_JOB_RESULT: 'success', BUILD_JOB_RESULT: 'success', BUILT_SITE_JOB_RESULT: 'success',
+    GPU_SCOPE_JOB_RESULT: 'success', GPU_SCOPE_OUTPUT: 'false', GPU_JOB_RESULT: 'skipped' };
   assert.doesNotThrow(() => requireSuccessfulJobs(quiet, false));
   for (const status of ['success', 'failure', 'cancelled', undefined])
     assert.throws(() => requireSuccessfulJobs({ ...quiet, GPU_JOB_RESULT: status }, false), /must be skipped/);
   assert.throws(() => requireSuccessfulJobs({ ...quiet, GPU_SCOPE_OUTPUT: 'true' }, false), /disagree/);
-  for (const key of ['TOOLING_JOB_RESULT', 'CPU_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT'])
-    assert.throws(() => requireSuccessfulJobs({ ...quiet, [key]: 'failure' }, false), /all required upstream/);
+  for (const key of ['TOOLING_JOB_RESULT', 'CPU_JOB_RESULT', 'BUILD_JOB_RESULT', 'BUILT_SITE_JOB_RESULT', 'GPU_SCOPE_JOB_RESULT'])
+    for (const status of ['skipped', 'failure', 'cancelled', undefined])
+      assert.throws(() => requireSuccessfulJobs({ ...quiet, [key]: status }, false), /all required upstream/);
 });
 
 function gpuIdentityFixture() {
@@ -1454,20 +1605,50 @@ test("the rooms admission restates the Day Board phone case one for one", () => 
   assert.equal(admission.expectedStatus, 'passed');
   assert.deepEqual(admission.caseIds, [roomsPhoneCase]);
   assert.deepEqual(admission.retiredCaseIds, [roomsPhoneRetired]);
-  const row = baseline.cases.find((entry) => entry.id === roomsPhoneCase);
-  assert.equal(row?.file, 'day-board.spec.ts');
-  assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
-  assert.equal(row?.expectedStatus, 'passed');
+  // Restated one for one on 22 November 2026 (the seventy-fourth admission):
+  // the identity is retired.
+  assert.equal(baseline.cases.some((entry) => entry.id === roomsPhoneCase), false);
   assert.equal(baseline.cases.some((entry) => entry.id === roomsPhoneRetired), false);
   // Five since the what-changed admission (7 December 2026) added one more.
   assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 5);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 rejected('the retired Day Board phone identity cannot come back', (input) => {
-  specs(input.inventory).find((row) => row.id === roomsPhoneCase).id = roomsPhoneRetired;
+  specs(input.inventory).find((row) => row.id === sentencePhoneCase).id = roomsPhoneRetired;
 }, /missing or extra/);
+rejected('the rooms phone identity cannot come back either', (input) => {
+  specs(input.inventory).find((row) => row.id === sentencePhoneCase).id = roomsPhoneCase;
+}, /missing or extra/);
+
+// The Day Board, the sentence first (22 November 2026, T-753): the phone's
+// case restated one for one, the rooms one to a row with their photographs.
+test("the sentence-first admission restates the Day Board phone case one for one and keeps the other three", () => {
+  const admission = baseline.inventoryAdmissions[73];
+  assert.equal(admission.date, '2026-11-22');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/day-board.spec.ts');
+  assert.equal(admission.retiredSourceFile, 'packages/web/e2e/day-board.spec.ts');
+  assert.match(admission.sourceBaseCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.retiredSourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [sentencePhoneCase]);
+  assert.deepEqual(admission.retiredCaseIds, [roomsPhoneCase]);
+  const row = baseline.cases.find((entry) => entry.id === sentencePhoneCase);
+  assert.equal(row?.file, 'day-board.spec.ts');
+  assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
+  assert.equal(row?.expectedStatus, 'passed');
+  // The other three Day Board cases keep their identities.
+  for (const id of livingTimetableAdditions.filter((candidate) => candidate !== roomsPhoneRetired)) {
+    assert.equal(baseline.cases.find((entry) => entry.id === id)?.file, 'day-board.spec.ts');
+  }
+  // Four, with the case for what changed admitted on 7 December beside them.
+  assert.ok(baseline.cases.some((entry) => entry.id === '1b07f1b6eeb3a7bdbe8c-261a9a2c3db7fdea89db' && entry.file === 'day-board.spec.ts'));
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 5);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
 rejected('the restated Day Board phone case cannot become a skip', (input) => {
-  const spec = input.cpuShards.flatMap((shard) => specs(shard.results)).find((row) => row.id === roomsPhoneCase);
+  const spec = input.cpuShards.flatMap((shard) => specs(shard.results)).find((row) => row.id === sentencePhoneCase);
   spec.tests[0].expectedStatus = 'skipped';
   spec.tests[0].results[0].status = 'skipped';
   spec.tests[0].status = 'skipped';
@@ -1839,7 +2020,7 @@ test('the phone notices admission adds three ordinary cases to the mobile shell 
     assert.equal(row?.expectedStatus, 'passed');
   }
   // Three cases more in a spec that was in the baseline already: its other cases keep their identities.
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'editor-mobile-shell.spec.ts').length, 17);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'editor-mobile-shell.spec.ts').length, 18);
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
@@ -1888,7 +2069,59 @@ test('the Send says why admission adds one ordinary case to the public config fl
     assert.equal(row?.expectedStatus, 'passed');
   }
   // One case more in a spec that was in the baseline already: its other cases keep their identities.
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'public-config-flow.spec.ts').length, 15);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'public-config-flow.spec.ts').length, 16);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const removalSaysWhatWentDeskCases = {
+  '098b539f18aead5c39f5-c6f12b6766987c588618': 'a table removed on a desk is told of clear of the planner\'s bars and columns, in a narrow window too, and the Undo beside it puts the table back',
+};
+test('the removal says what went admission adds one ordinary case to the public config flow spec', () => {
+  const admission = baseline.inventoryAdmissions[70];
+  assert.equal(admission.date, '2026-12-19');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/public-config-flow.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, Object.keys(removalSaysWhatWentDeskCases).sort());
+  for (const [id, title] of Object.entries(removalSaysWhatWentDeskCases)) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'public-config-flow.spec.ts');
+    assert.equal(row?.title, title);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // One case more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'public-config-flow.spec.ts').length, 16);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
+const removalSaysWhatWentPhoneCases = {
+  '0566ce7e918d6e1cf20c-4d7b2d3f3387d4da8dd1': 'a table removed on a phone is told of above the bar, and the Undo beside it takes a press and puts the table back',
+};
+test('the removal says what went admission adds one ordinary case to the mobile shell spec', () => {
+  const admission = baseline.inventoryAdmissions[71];
+  assert.equal(admission.date, '2026-12-19');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/editor-mobile-shell.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, Object.keys(removalSaysWhatWentPhoneCases).sort());
+  for (const [id, title] of Object.entries(removalSaysWhatWentPhoneCases)) {
+    const row = baseline.cases.find((entry) => entry.id === id);
+    assert.equal(row?.file, 'editor-mobile-shell.spec.ts');
+    assert.equal(row?.title, title);
+    assert.equal(row?.project, 'chromium');
+    assert.equal(row?.expectedStatus, 'passed');
+  }
+  // One case more in a spec that was in the baseline already: its other cases keep their identities.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'editor-mobile-shell.spec.ts').length, 18);
   assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
     BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);

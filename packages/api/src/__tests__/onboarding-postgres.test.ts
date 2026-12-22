@@ -161,6 +161,27 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
     expect((await pool.query<{ name: string }>("SELECT name FROM venues WHERE id = $1", [OTHER_VENUE])).rows[0]?.name).toBe("Other venue fixture");
   });
 
+  it("keeps the moment a project became ready when it is edited, and takes a new one when it is made ready again", async () => {
+    const created = await createWorkspace();
+    const project = (await pool.query<{ id: string }>("SELECT id FROM onboarding_projects WHERE workspace_id = $1", [created.workspace.id])).rows[0]?.id;
+    if (project === undefined) throw new Error("Expected a project");
+    const patch = async (payload: Record<string, unknown>): Promise<string | null> => {
+      const response = await server.inject({ method: "PATCH", url: `/onboarding/projects/${project}`, headers: headers(), payload });
+      expect(response.statusCode, response.body).toBe(200);
+      return (await pool.query<{ at: Date | null }>("SELECT completed_at AS at FROM onboarding_projects WHERE id = $1", [project])).rows[0]?.at?.toISOString() ?? null;
+    };
+    const status = (await pool.query<{ status: string }>("SELECT status FROM onboarding_projects WHERE id = $1", [project])).rows[0]?.status;
+    expect(status).not.toBe("ready");
+    const ready = await patch({ status: "ready" });
+    expect(ready).not.toBeNull();
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    expect(await patch({ status: "ready", evidenceNote: "Walked through with the venue." })).toBe(ready);
+    expect(await patch({ status })).toBe(ready);
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    const again = await patch({ status: "ready" });
+    expect(Date.parse(again ?? "")).toBeGreaterThan(Date.parse(ready ?? ""));
+  });
+
   it("creates a fresh client venue through the same managed onboarding workflow", async () => {
     const payload = onboardingPayload();
     const { existingVenueId: _existingVenueId, ...withoutExistingVenue } = payload;

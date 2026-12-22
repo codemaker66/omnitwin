@@ -1,0 +1,190 @@
+import { expect, request, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
+import {
+  BookingSchema, CalendarResponseSchema, CLIENT_FILE_ENTRY_KINDS, LiveClientFileSchema, SlotObservationSchema,
+  type Booking, type CalendarResponse, type LiveClientFile, type SlotObservation,
+} from "@omnitwin/types";
+import { z } from "zod";
+import { API_ORIGIN, CONTROL_ORIGIN } from "./addresses.js";
+
+// ---------------------------------------------------------------------------
+// The journeys' side of the stack: who to sign in as, which records a job
+// starts from, and how its result is read back.
+//
+// A journey runs against the real API and a real database, both on this
+// machine. Nothing here answers for the API. The records come from the stack's
+// seed, which hands them over as a manifest, so no journey carries an id.
+//
+// Sign-in is the one thing planted: the web app, in a development build, takes
+// the person a test names before it mounts, and the API accepts that person
+// only while it runs in test mode. Everything after it is the product.
+//
+// A journey ends by reading its result back through the API as a second member
+// of staff. That is what makes it fail when a job only looked finished. None of
+// these reads follows a redirect, so none can be sent off this machine.
+// ---------------------------------------------------------------------------
+
+const Person = z.object({
+  id: z.uuid(),
+  email: z.string().regex(/@example\.test$/u, "every person in the journeys' venue is on an example.test address"),
+  name: z.string().min(1),
+  role: z.string().min(1),
+  venueId: z.uuid().nullable(),
+});
+export type JourneyPerson = z.infer<typeof Person>;
+
+const Room = z.object({ id: z.uuid(), name: z.string().min(1) });
+const Instant = z.iso.datetime({ offset: true });
+const SeededRecord = z.object({
+  bookingId: z.uuid(),
+  title: z.string().min(1),
+  kind: z.enum(["ink", "hold"]),
+  roomId: z.uuid(),
+  roomName: z.string().min(1),
+  startsAt: Instant,
+  endsAt: Instant,
+  rank: z.number().int().positive().nullable(),
+});
+export type JourneyRecord = z.infer<typeof SeededRecord>;
+
+/** One record of the client's history, by the kind their file gives it. */
+const Filed = z.object({ kind: z.enum(CLIENT_FILE_ENTRY_KINDS), id: z.uuid() });
+
+const Manifest = z.object({
+  venue: z.object({ id: z.uuid(), name: z.string().min(1), slug: z.string().min(1), timeZone: z.string().min(1) }),
+  rooms: z.array(Room).min(1),
+  people: z.object({ admin: Person, manager: Person, staff: Person, sales: Person, hallkeeper: Person, client: Person }),
+  checkADate: z.object({ clock: Instant, date: z.iso.date(), confirmed: SeededRecord, hold: SeededRecord, freeRoom: Room }),
+  moveAHold: z.object({ clock: Instant, hold: SeededRecord, moveMinutes: z.number().int().positive() }),
+  today: z.object({ anchoredAt: Instant, confirmed: SeededRecord, hold: SeededRecord, emptyRoom: Room }),
+  findAClient: z.object({
+    name: z.string().min(1),
+    email: z.string().regex(/@example\.test$/u),
+    phone: z.string().min(1),
+    standsAs: z.object({ contactId: z.uuid(), userId: z.uuid(), leadId: z.uuid() }),
+    history: z.object({
+      dinnerEnquiry: Filed, weddingEnquiry: Filed, deal: Filed, call: Filed, followUp: Filed, proposal: Filed, proposalVersion: Filed,
+      agreement: Filed, signature: Filed, dinnerBooking: Filed, weddingBooking: Filed, dinnerEvent: Filed, weddingEvent: Filed,
+    }),
+    namesake: z.object({ contactId: z.uuid(), name: z.string().min(1) }),
+  }),
+});
+export type JourneyStack = z.infer<typeof Manifest>;
+
+const NOT_RUNNING = `The journeys' stack is not answering at ${CONTROL_ORIGIN}. Start it first; the journeys' README says how.`;
+
+let held: JourneyStack | null = null;
+
+/** The seed's manifest, asked of the stack once. */
+export async function journeyStack(): Promise<JourneyStack> {
+  if (held !== null) return held;
+  let answered: Response;
+  try {
+    answered = await fetch(`${CONTROL_ORIGIN}/journeys/manifest`, { redirect: "error" });
+  } catch (error) {
+    throw new Error(NOT_RUNNING, { cause: error });
+  }
+  if (!answered.ok) throw new Error(NOT_RUNNING);
+  held = Manifest.parse(await answered.json());
+  return held;
+}
+
+/** Whether the stack says its API is up. */
+export async function stackIsReady(): Promise<boolean> {
+  try {
+    return (await fetch(`${CONTROL_ORIGIN}/journeys/ready`, { redirect: "error" })).ok;
+  } catch {
+    return false;
+  }
+}
+
+/** The messages the stand-in mail provider was handed. It keeps them and sends nothing. */
+export async function messagesHandedToTheMailProvider(): Promise<readonly { readonly to: unknown; readonly from: unknown; readonly subject: unknown }[]> {
+  const answered = await fetch(`${CONTROL_ORIGIN}/journeys/messages`, { redirect: "error" });
+  return z.object({ messages: z.array(z.object({ to: z.unknown(), from: z.unknown(), subject: z.unknown() })) }).parse(await answered.json()).messages;
+}
+
+/** The person as the app holds them once signed in. */
+function identityOf(person: JourneyPerson): Record<string, unknown> {
+  return { id: person.id, email: person.email, name: person.name, role: person.role, platformRole: "none", venueId: person.venueId };
+}
+
+/**
+ * Signs this person in for every page of the context, before the app mounts.
+ * `metTheDiaryBefore` marks the Diary's one-time welcome as already read on
+ * this device, the way the Diary itself records it: a journey counts the
+ * everyday job, and the welcome is shown once, on a first visit.
+ */
+export async function signIn(context: BrowserContext, person: JourneyPerson, options: { readonly metTheDiaryBefore?: boolean } = {}): Promise<void> {
+  await context.addInitScript((planted) => {
+    Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true });
+    // A real API stands behind this sign-in, so the live channel opens as it does for anyone.
+    Object.defineProperty(window, "__OMNITWIN_E2E_LIVE__", { value: true });
+    Object.defineProperty(window, "__OMNITWIN_SEED_USER__", { value: planted.user });
+    if (planted.welcomeKey !== null) {
+      try {
+        window.localStorage.setItem(planted.welcomeKey, "1");
+      } catch {
+        // A blank page has no storage; the app's own pages do.
+      }
+    }
+  }, { user: identityOf(person), welcomeKey: options.metTheDiaryBefore === true ? `venviewer:diary-welcome-seen:${person.id}` : null });
+}
+
+/**
+ * Opens the app where sign-in leaves a person and waits for the first screen
+ * of their role. A journey's count starts here. The screen is named by the
+ * journey, so a role that starts landing somewhere else fails it.
+ */
+export async function landAfterSignIn(page: Page, firstScreen: "/dashboard" | "/hallkeeper/today"): Promise<void> {
+  await page.goto("/app");
+  await expect(page).toHaveURL((url) => url.pathname === firstScreen);
+}
+
+/** The API as this member of staff: for reading a result back, never for doing the job. */
+export async function asMemberOfStaff(person: JourneyPerson): Promise<APIRequestContext> {
+  return request.newContext({ baseURL: API_ORIGIN, extraHTTPHeaders: { authorization: `Bearer ${JSON.stringify(identityOf(person))}` } });
+}
+
+async function read<T>(api: APIRequestContext, path: string, schema: z.ZodType<T>): Promise<T> {
+  // A redirect is not followed: the read-back answers from the stack's own API or not at all.
+  const answered = await api.get(path, { maxRedirects: 0 });
+  expect(answered.status(), `${path} answered ${String(answered.status())}`).toBe(200);
+  return z.object({ data: schema }).parse(await answered.json()).data;
+}
+
+/** The venue's Diary between two instants, as stored. */
+export async function readDiary(api: APIRequestContext, venueId: string, from: string, to: string): Promise<CalendarResponse> {
+  return read(api, `/calendar?${new URLSearchParams({ venueId, from, to }).toString()}`, CalendarResponseSchema);
+}
+
+/** One booking, as stored. */
+export async function readBooking(api: APIRequestContext, bookingId: string): Promise<Booking> {
+  return read(api, `/bookings/${bookingId}`, BookingSchema);
+}
+
+/** One client's file, as stored, opened from their People Book person. */
+export async function readClientFile(api: APIRequestContext, contactId: string): Promise<LiveClientFile> {
+  return read(api, `/clients/file/contact/${contactId}`, LiveClientFileSchema);
+}
+
+/** What the venue's rooms were seen doing between two instants, as stored. */
+export async function readObservations(api: APIRequestContext, venueId: string, from: string, to: string): Promise<readonly SlotObservation[]> {
+  return read(api, `/venues/${venueId}/observations?${new URLSearchParams({ from, to }).toString()}`, z.array(SlotObservationSchema));
+}
+
+/** A time of day in the venue's own zone, as the Diary writes it: "13:00". */
+export function venueTime(instant: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(instant));
+}
+
+/** A day in the venue's own zone, as the Diary writes one beside a hold: "Fri 30 May". */
+export function venueDay(instant: string, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }).formatToParts(new Date(instant));
+  const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((one) => one.type === type)?.value ?? "";
+  return `${part("weekday")} ${part("day")} ${part("month")}`;
+}
+
+/** The words as a pattern that matches them exactly. */
+export function exactly(words: string): string {
+  return words.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}

@@ -4,7 +4,15 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ACTION_LOG_MAX_BATCH, ACTION_LOG_MAX_REQUEST_BYTES, ACTION_MAX_BYTES, storedJsonBytes, utf8ByteLength } from "@omnitwin/types";
+import {
+  ACTION_LOG_MAX_BATCH,
+  ACTION_LOG_MAX_REQUEST_BYTES,
+  ACTION_MAX_BYTES,
+  ACTION_MAX_DEPTH,
+  jsonDepth,
+  storedJsonBytes,
+  utf8ByteLength,
+} from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { validateEnv } from "../env.js";
 import { ACTION_LOG_READ_PAGE_BYTES, actionLogRoutes, readPageStatement } from "../routes/action-log.js";
@@ -252,6 +260,56 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
     expect(mixed.json<{ details: readonly { readonly path: readonly unknown[] }[] }>().details.map((issue) => issue.path.slice(0, 2)))
       .toEqual([["actions", 1]]);
     expect(await storedIds(configId)).toEqual([]);
+  });
+
+  it("stores an action nested exactly as deep as an action may be and reads it back as sent; one level deeper is refused by name, the same to anyone, and stores nothing", async () => {
+    const { planner, configId } = await plannersLayout();
+    const small = () => gesture(planner.id, "Edit note", [piece(1, 0)], []);
+    /** `levels` records round `true`: `levels + 1` deep. */
+    const chain = (levels: number): unknown => {
+      let value: unknown = true;
+      for (let level = 0; level < levels; level += 1) value = { next: value };
+      return value;
+    };
+    // An action is one level and its payload the next.
+    const deepest = { ...small(), payload: chain(ACTION_MAX_DEPTH - 2) };
+    expect(jsonDepth(deepest)).toBe(ACTION_MAX_DEPTH);
+    const written = await post(planner, configId, [deepest]);
+    expect(written.statusCode, written.body.slice(0, 600)).toBe(200);
+    expect(written.json()).toEqual({ data: { accepted: 1, duplicates: 0, limits: LIMITS } });
+    const read = await server.inject({ method: "GET", url: `/configurations/${configId}/actions`, headers: bearer(planner) });
+    expect(read.statusCode, read.body.slice(0, 600)).toBe(200);
+    const entries = read.json<{ data: { entries: readonly Record<string, unknown>[] } }>().data.entries;
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ id: deepest.id, payload: deepest.payload, inverse: deepest.inverse });
+
+    const tooDeep = { ...small(), payload: chain(ACTION_MAX_DEPTH - 1) };
+    expect(jsonDepth(tooDeep)).toBe(ACTION_MAX_DEPTH + 1);
+    // One body, byte for byte, sent by the planner and then by a stranger.
+    const refusedBody = JSON.stringify({ batchId: randomUUID(), revision: 5, actions: [small(), tooDeep] });
+    const sendRefused = (sender: Actor) => server.inject({
+      method: "POST", url: `/configurations/${configId}/actions`,
+      headers: { ...bearer(sender), "content-type": "application/json" }, payload: refusedBody,
+    });
+    const refused = await sendRefused(planner);
+    expect(refused.statusCode, refused.body.slice(0, 300)).toBe(400);
+    expect(refused.json()).toEqual({
+      error: "Invalid action batch",
+      code: "VALIDATION_ERROR",
+      details: [{ code: "custom", path: ["actions", 1, "payload"], message: `nested deeper than ${String(ACTION_MAX_DEPTH + 2)} levels` }],
+      limits: LIMITS,
+    });
+    expect(await storedIds(configId)).toEqual([deepest.id]);
+
+    // Someone with no part in the layout is told the same about the same
+    // body, and nothing of the layout; with a body the route takes, that the
+    // layout is not theirs.
+    const stranger = (await plannersLayout()).planner;
+    const toAStranger = await sendRefused(stranger);
+    expect(toAStranger.statusCode).toBe(400);
+    expect(toAStranger.body).toBe(refused.body);
+    expect((await post(stranger, configId, [small()])).statusCode).toBe(403);
+    expect(await storedIds(configId)).toEqual([deepest.id]);
   });
 
   it("answers 400 with its limits, never 500, when PostgreSQL refuses an insert for its data's shape", async () => {
@@ -579,20 +637,30 @@ describe.skipIf(target === undefined)("the action log on migrated PostgreSQL: wh
       const writeHistory = (planner: Actor, configId: string) =>
         send(planner, "POST", `/configurations/${configId}/actions`, { batchId: randomUUID(), revision: 1, actions: [gesture(planner.id, "Place", [piece(1, 0)], [])] });
 
-      // A person's first request is counted by its address, before the server
-      // knows whose it is; the hundred after it are theirs.
+      // A person's first request on a route is counted by its address, before
+      // the server knows whose it is; those after it are theirs: a hundred for
+      // the history, 120 for the saves, a hundred for most other requests.
       const first = await plannersLayout();
       const history: number[] = [];
       for (let n = 0; n < 102; n += 1) history.push(await writeHistory(first.planner, first.configId));
       expect(history).toEqual([...Array<number>(101).fill(200), 429]);
       expect(await saveLayout(first.planner, first.configId)).toBe(200);
 
+      // Every save after the first names a revision the layout has left behind:
+      // it is refused for that (409), and it counts all the same.
       const second = await plannersLayout();
-      const reads: number[] = [];
-      for (let n = 0; n < 102; n += 1) reads.push(await send(second.planner, "GET", `/configurations/${second.configId}/objects`));
-      expect(reads).toEqual([...Array<number>(101).fill(200), 429]);
-      expect(await saveLayout(second.planner, second.configId)).toBe(429);
+      const saves: number[] = [];
+      for (let n = 0; n < 122; n += 1) saves.push(await saveLayout(second.planner, second.configId));
+      expect(saves).toEqual([200, ...Array<number>(120).fill(409), 429]);
       expect(await writeHistory(second.planner, second.configId)).toBe(200);
+
+      // With the hundred that most requests share used up, both still answer.
+      const third = await plannersLayout();
+      const reads: number[] = [];
+      for (let n = 0; n < 102; n += 1) reads.push(await send(third.planner, "GET", `/configurations/${third.configId}/objects`));
+      expect(reads).toEqual([...Array<number>(101).fill(200), 429]);
+      expect(await saveLayout(third.planner, third.configId)).toBe(200);
+      expect(await writeHistory(third.planner, third.configId)).toBe(200);
     } finally {
       await whole.close();
     }

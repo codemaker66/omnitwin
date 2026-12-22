@@ -70,6 +70,8 @@ const mockLocation = { pathname: "/dashboard", search: "", hash: "" };
 vi.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigate,
   useLocation: () => mockLocation,
+  // The access card reads the venue of a planner address; these routes name none.
+  useParams: () => ({}),
   Navigate: ({ to }: { to: string }) => `Redirect to ${to}`,
   // The denial screen's "Back to Venviewer" next action.
   Link: ({ to, children }: { to: string; children: unknown }) => `Link to ${to}: ${String(children)}`,

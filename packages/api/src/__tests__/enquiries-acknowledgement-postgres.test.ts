@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
+import { PriceEstimateResponseSchema, VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
@@ -612,6 +612,31 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(sales.statusCode).toBe(200);
       expect(sales.headers["cache-control"]).toBe("private, no-store");
       expect(sales.json<{ data: { total: number } }>().data.total).toBe(3150);
+    });
+
+    // No screen saves a currency other than pounds, so a rate held in another
+    // one can only have been written straight into the table. The quote the
+    // desk shows for the enquiry stays a pound figure: for the enquiry's 120
+    // guests the price a head below would add 6,000 to it.
+    it("gives an enquiry's quote in pounds on a price list that holds a rate in another currency: that rate is never added, and is named", async () => {
+      const enquiryId = await submitEnquiry();
+      const rate = `INSERT INTO pricing_rules (venue_id, name, type, amount, currency, is_active)
+        VALUES ($1, $2, $3, $4, $5, true)`;
+      await pool.query(rate, [VENUE, "Grand Hall hire", "flat_rate", "3150.00", "GBP"]);
+      await pool.query(rate, [VENUE, "Dinner", "per_head", "50.00", "EUR"]);
+
+      const res = await server.inject({
+        method: "GET", url: `/enquiries/${enquiryId}/quote`,
+        headers: { authorization: `Bearer ${JSON.stringify({ ...staff, id: randomUUID(), role: "sales" })}` },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const quote = PriceEstimateResponseSchema.safeParse(res.json<{ data: unknown }>().data);
+      if (!quote.success) throw new Error(quote.error.message);
+      expect(quote.data).toEqual({
+        lineItems: [{ ruleName: "Grand Hall hire", description: "Flat rate", amount: 3150 }],
+        subtotal: 3150, modifiers: [], total: 3150, currency: "GBP",
+        otherCurrencyRates: [{ ruleName: "Dinner", currency: "EUR" }],
+      });
     });
 
     // Owning an enquiry makes someone its customer, not the venue's team: a
