@@ -177,6 +177,12 @@ Found by running both pages through random orders of events (22 December 2026):
 - The lines that name refused work were looked at in a build of this change, its API answered by the test, at 1440 x 900, 390 x 844
   and 360 x 800: on the sheet two, one after Discard, one copied and one the device could not copy; on the board a refused issue, a
   status refused because the task was changed elsewhere, and text that cannot be stored.
+- After the eight repairs the whole set ran again, joined with master (hosted run 51162706303): 108 of the 139 cases in the six case
+  files fail on the code before this change; all 563 cases of these files and of the existing suites beside them pass; so do the web
+  app's whole suite and the types and lint of every package. Of 69 planted faults 68 were caught. The one that was not showed a weak
+  case, not a wrong page: its stand-in server went on answering reads in a case called "no connection". The case loses every answer
+  now, and catches the fault (hosted run 51166948667, on that head). There the 13 cases written for the repairs also failed on the code
+  before them, and the 11 other faults planted in the repairs were caught again.
 
 ## Open
 
