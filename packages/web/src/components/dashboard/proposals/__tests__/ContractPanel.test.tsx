@@ -204,6 +204,28 @@ describe("terms begun before a newer version was prepared", () => {
     expect(screen.queryByRole("alert")?.textContent).toBe(SAID);
     const terms = screen.getByTestId("contract-terms");
     expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+    // Written on, they were still begun before version 2: it goes on being said.
+    fireEvent.change(terms, { target: { value: "1. Deposit 30%, due in 14 days." } });
+    expect(screen.queryByRole("alert")?.textContent).toBe(SAID);
+  });
+
+  it("says so of a first version, for terms begun when there was none, and lets them go for it", async () => {
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([VERSION]));
+    const first = render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.change(await screen.findByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    first.unmount();
+    // A colleague prepared version 1 meanwhile; the proposal is opened again.
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const terms = await screen.findByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+    expect(screen.queryByRole("alert")?.textContent).toBe(
+      "Version 1 was prepared after you began these terms, and its terms are not in them. Save yours as version 2, or keep version 1.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Keep version 1" }));
+    cleanup();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await screen.findByTestId("contract-change");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
   });
 
   it("says nothing of a newer version whose terms are the very words kept, nor once they are written on from it", async () => {
