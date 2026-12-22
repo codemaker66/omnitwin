@@ -1,0 +1,2 @@
+Checks of three finished changes to the web app, all of them together on the default branch: a slot's conversations (T-984, part one), contract terms on the desk (T-998, part 2) and the size of small text (T-982).
+Measuring only, never merged. The whole suite, typecheck, lint and build run once on the three together; each change's own cases run on the code before it and on the change, with one decision changed at a time.

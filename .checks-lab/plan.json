@@ -1,0 +1,234 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "part-slots1",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs slots1"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    },
+    {
+     "name": "part-terms1",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs terms1"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    },
+    {
+     "name": "part-text1",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs text1"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "build-the-site",
+     "dir": "packages/web",
+     "run": "VITE_ENABLE_E2E_AUTH_BYPASS=true pnpm run build && tar -czf \"$LAB_OUT/web-dist.tgz\" -C dist ."
+    }
+   ]
+  },
+  "slots1": {
+   "steps": [
+    {
+     "name": "slots-page-cases-on-old-code",
+     "tests": "slots-page.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/web/src/components/conversations/SlotConversation.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "slots-page-cases",
+     "tests": "slots-page.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "slots-page-cases-under-load",
+     "tests": "slots-page.txt",
+     "pkg": "web",
+     "times": 8,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "slots-page.txt",
+    "pkg": "web",
+    "names": [
+     "slots-one-box-for-all-tabs",
+     "slots-one-key-for-all",
+     "slots-key-kept-whatever-the-words",
+     "slots-keyed-by-the-tab-chosen-not-shown",
+     "slots-landing-empties-the-tab-shown",
+     "slots-landing-empties-the-whole-box",
+     "slots-failure-dropped-at-a-tab-change",
+     "slots-first-note-takes-the-person-to-the-floor",
+     "slots-writing-does-not-choose-the-tab",
+     "slots-failed-tab-not-marked",
+     "slots-tab-shown-marked-too",
+     "slots-failure-elsewhere-not-said-aloud",
+     "slots-key-lost-after-a-failure",
+     "slots-key-kept-after-a-landing",
+     "slots-second-press-sends-again",
+     "slots-a-new-message-cut-short",
+     "slots-half-a-word-left",
+     "slots-every-failure-called-not-sent",
+     "slots-any-api-error-called-a-refusal",
+     "slots-a-server-fault-called-a-refusal",
+     "slots-a-refusal-called-not-confirmed",
+     "slots-a-note-never-tried-called-not-confirmed",
+     "slots-a-refusal-after-a-lost-answer-called-not-sent",
+     "slots-an-emptied-box-keeps-its-mark",
+     "slots-words-taken-out-not-put-back",
+     "slots-one-field-for-every-tab"
+    ]
+   }
+  },
+  "terms1": {
+   "steps": [
+    {
+     "name": "terms-page-cases-on-old-code",
+     "tests": "terms-page.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/web/src/components/dashboard/proposals/ContractPanel.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "terms-page-cases",
+     "tests": "terms-page.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "terms-page-cases-under-load",
+     "tests": "terms-page.txt",
+     "pkg": "web",
+     "times": 8,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "terms-page.txt",
+    "pkg": "web",
+    "names": [
+     "terms-version-shown-not-sent",
+     "terms-sent-as-if-none-had-been-shown",
+     "terms-contract-not-read-again",
+     "terms-refusal-said-as-any-other-failure",
+     "terms-newer-terms-not-shown",
+     "terms-form-let-go-when-the-newer-version-is-read",
+     "terms-refusal-said-only-while-the-read-is-out",
+     "terms-both-sentences-at-once"
+    ]
+   }
+  },
+  "text1": {
+   "steps": [
+    {
+     "name": "text-guards-on-old-styles",
+     "tests": "text-guards.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "paths": [
+       "packages/web/src/components/ai/AIDraftPanel.css",
+       "packages/web/src/components/dashboard/AdminPanel.css",
+       "packages/web/src/components/dashboard/DashboardLayout.css",
+       "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+       "packages/web/src/components/dashboard/OnboardingView.css",
+       "packages/web/src/components/dashboard/clients/ClientsDesk.css",
+       "packages/web/src/components/dashboard/enquiries/EnquiriesDesk.css",
+       "packages/web/src/components/dashboard/inventory/InventoryPanel.css",
+       "packages/web/src/components/dashboard/inventory/InventoryStyle.css",
+       "packages/web/src/components/dashboard/pricing/CompetitorWatch.css",
+       "packages/web/src/components/dashboard/pricing/PricingDesk.css",
+       "packages/web/src/components/dashboard/rota/Rota.css",
+       "packages/web/src/components/event-architect/EventBriefReader.css",
+       "packages/web/src/components/events/client-event-schedule.css",
+       "packages/web/src/components/hallkeeper/hallkeeper-workspace.css",
+       "packages/web/src/components/hallkeeper/protected-premises.css",
+       "packages/web/src/components/requests/slot-requests.css",
+       "packages/web/src/components/shared/FileUploader.tsx",
+       "packages/web/src/components/shared/StatusBadge.tsx",
+       "packages/web/src/components/supplier-passes/supplier-passes.css",
+       "packages/web/src/global.css",
+       "packages/web/src/pages/CaptureIntakePage.css",
+       "packages/web/src/pages/EventArchitectPage.css",
+       "packages/web/src/pages/EventDayOpsPage.css",
+       "packages/web/src/pages/LegalPage.css",
+       "packages/web/src/pages/OpsHandoffPage.css",
+       "packages/web/src/pages/PricingPage.tsx",
+       "packages/web/src/pages/RememberedNotesPage.css",
+       "packages/web/src/pages/RoomCapturesPage.css",
+       "packages/web/src/pages/RoomsHomePage.css",
+       "packages/web/src/pages/TradesHallAssetStatusPage.css",
+       "packages/web/src/pages/diary/diary-board.css",
+       "packages/web/src/pages/fresh/fresh.css",
+       "packages/web/src/pages/hallkeeper-sheet.css",
+       "packages/web/src/pages/hallkeeper/hallkeeper-room-plans.css",
+       "packages/web/src/pages/hallkeeper/hallkeeper-walkthrough.css"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "text-guards",
+     "tests": "text-guards.txt",
+     "pkg": "web"
+    }
+   ],
+   "faults": {
+    "against": "text-guards.txt",
+    "pkg": "web",
+    "names": [
+     "text-one-small-label-again",
+     "text-one-small-rem-again",
+     "text-ticked-rows-pale-again",
+     "text-room-label-pale-again",
+     "text-lit-word-in-plain-ochre",
+     "text-dark-paper-takes-the-deep-ochre",
+     "text-date-field-without-its-ring",
+     "text-sheet-brand-line-at-ten-pixels",
+     "text-drop-capital-in-plain-ochre",
+     "text-dark-device-takes-the-deep-ochre"
+    ]
+   }
+  }
+ }
+}

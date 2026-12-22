@@ -821,6 +821,10 @@
   font-size: 13px;
   margin: 5px 0;
 }
+/* A bare <small> is five sixths of the 12px around it. */
+.hkf-ops-tasks small {
+  font-size: 12px;
+}
 .hkf-ops-tasks p {
   white-space: pre-wrap;
   font-size: 12px;

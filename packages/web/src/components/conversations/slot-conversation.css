@@ -44,6 +44,15 @@
   box-shadow: inset 0 0 0 1px var(--hk-forest, #385542);
 }
 
+/* A message in another tab that was refused or not confirmed: said on that tab,
+   in the ink of the sentence that stands beside its words there. */
+.vv-conversation-tab-unsent {
+  color: var(--hk-alert, #c2503e);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .vv-conversation-tab:focus-visible,
 .vv-message-note:focus-visible {
   outline: 2px solid var(--hk-copper, #986246);

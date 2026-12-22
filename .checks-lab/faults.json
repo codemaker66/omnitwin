@@ -1,0 +1,222 @@
+{
+ "slots-one-box-for-all-tabs": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  const box = boxes.get(shownKey) ?? EMPTY_BOX;",
+  "to": "  const box = [...boxes.values()].find((each) => each.words !== \"\") ?? EMPTY_BOX;"
+ },
+ "slots-one-key-for-all": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "box.tried?.words === body ? box.tried : { words: body, key: mintRequestKey(), unsure: false };",
+  "to": "{ words: body, key: [...boxes.values()].map((each) => each.tried?.key).find((each) => each !== undefined) ?? mintRequestKey(), unsure: false };"
+ },
+ "slots-key-kept-whatever-the-words": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "box.tried?.words === body ? box.tried : { words: body, key: mintRequestKey(), unsure: false };",
+  "to": "box.tried !== null ? box.tried : { words: body, key: mintRequestKey(), unsure: false };"
+ },
+ "slots-keyed-by-the-tab-chosen-not-shown": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  const shownKey = selected?.key ?? FLOOR_KEY;",
+  "to": "  const shownKey = selectedKey;"
+ },
+ "slots-landing-empties-the-tab-shown": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        changeBox(tabKey, landed);",
+  "to": "        changeBox(tabKey, (current) => ({ ...current, sending: null })); changeBox(shownKeyRef.current, () => EMPTY_BOX);"
+ },
+ "slots-landing-empties-the-whole-box": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        changeBox(tabKey, landed);",
+  "to": "        changeBox(tabKey, () => EMPTY_BOX);"
+ },
+ "slots-failure-dropped-at-a-tab-change": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "onClick={() => { setSelectedKey(tab.key); }}",
+  "to": "onClick={() => { setSelectedKey(tab.key); changeBox(selected.key, (current) => ({ ...current, failure: null })); }}"
+ },
+ "slots-first-note-takes-the-person-to-the-floor": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": ": [...(current ?? []), opened]);\n",
+  "to": ": [...(current ?? []), opened]);\n          setSelectedKey(FLOOR_KEY);\n"
+ },
+ "slots-writing-does-not-choose-the-tab": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "                setSelectedKey(selected.key);\n",
+  "to": ""
+ },
+ "slots-failed-tab-not-marked": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "const failure = tab.key === selected.key ? null :",
+  "to": "const failure = tab.key !== \"\" ? null :"
+ },
+ "slots-tab-shown-marked-too": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "const failure = tab.key === selected.key ? null :",
+  "to": "const failure = tab.key === \"\" ? null :"
+ },
+ "slots-failure-elsewhere-not-said-aloud": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "if (shownKeyRef.current !== tabKey) setAnnouncement(",
+  "to": "if (shownKeyRef.current === \"\") setAnnouncement("
+ },
+ "slots-key-lost-after-a-failure": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "    tried: tried === null ? null : { ...tried, unsure: failure.mark === \"Not confirmed\" },",
+  "to": "    tried: null,"
+ },
+ "slots-key-kept-after-a-landing": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "        changeBox(tabKey, landed);",
+  "to": "        changeBox(tabKey, (current) => ({ ...landed(current), tried: current.tried }));"
+ },
+ "slots-second-press-sends-again": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "venueId === null || box.sending !== null) return;",
+  "to": "venueId === null) return;"
+ },
+ "slots-a-new-message-cut-short": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "if (sending === null || !sending.intact) return",
+  "to": "if (sending === null) return"
+ },
+ "slots-half-a-word-left": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "words: /^\\S/u.test(after) ? words : after.trimStart()",
+  "to": "words: after.trimStart()"
+ },
+ "slots-every-failure-called-not-sent": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  const refused = cause instanceof ApiError && cause.status >= 400 && cause.status < 500;",
+  "to": "  const refused = cause !== null;"
+ },
+ "slots-any-api-error-called-a-refusal": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "cause instanceof ApiError && cause.status >= 400 && cause.status < 500;",
+  "to": "cause instanceof ApiError;"
+ },
+ "slots-a-server-fault-called-a-refusal": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "cause.status < 500;",
+  "to": "cause.status < 600;"
+ },
+ "slots-a-refusal-called-not-confirmed": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  if (asked && !refused) return UNCONFIRMED;",
+  "to": "  if (asked) return UNCONFIRMED;"
+ },
+ "slots-a-note-never-tried-called-not-confirmed": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  if (asked && !refused) return UNCONFIRMED;",
+  "to": "  if (!refused) return UNCONFIRMED;"
+ },
+ "slots-a-refusal-after-a-lost-answer-called-not-sent": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  return unsure\n",
+  "to": "  return unsure && words === \"\"\n"
+ },
+ "slots-an-emptied-box-keeps-its-mark": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "  if (sending === null && words.trim() === \"\") return { ...EMPTY_BOX, words };\n",
+  "to": ""
+ },
+ "slots-words-taken-out-not-put-back": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "    words: words.trim() === \"\" && sending !== null ? sending.words : words,\n",
+  "to": "    words,\n"
+ },
+ "slots-one-field-for-every-tab": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "              key={selected.key}\n              value={box.words}",
+  "to": "              value={box.words}"
+ },
+ "terms-version-shown-not-sent": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "{ terms: terms.trim(), version: acceptedVersion, basedOn: shown }",
+  "to": "{ terms: terms.trim(), version: acceptedVersion, basedOn: 9999 }"
+ },
+ "terms-sent-as-if-none-had-been-shown": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "const shown = latest?.version ?? 0;",
+  "to": "const shown = 0;"
+ },
+ "terms-contract-not-read-again": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "onNewer={() => { setEditing(true); onOutOfDate(); }}",
+  "to": "onNewer={() => { setEditing(true); }}"
+ },
+ "terms-refusal-said-as-any-other-failure": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "if (error instanceof ApiError && error.code === NEWER_CONTRACT_VERSION) {",
+  "to": "if (error instanceof ApiError && error.code === \"\") {"
+ },
+ "terms-newer-terms-not-shown": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "{overtaken !== null && latest !== null && (\n        <details",
+  "to": "{overtaken === null && latest !== null && (\n        <details"
+ },
+ "terms-form-let-go-when-the-newer-version-is-read": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "onNewer={() => { setEditing(true); onOutOfDate(); }}",
+  "to": "onNewer={() => { onOutOfDate(); }}"
+ },
+ "terms-refusal-said-only-while-the-read-is-out": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "          onNewer();\n          return;",
+  "to": "          onNewer();\n          setRefused(null);\n          return;"
+ },
+ "terms-both-sentences-at-once": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "{refused !== null && refused.shown === shown && ",
+  "to": "{refused !== null && "
+ },
+ "text-one-small-label-again": {
+  "file": "packages/web/src/components/dashboard/rota/Rota.css",
+  "from": "  font-size: 12px;\n  font-weight: 600;\n  letter-spacing: 0.08em;",
+  "to": "  font-size: 11px;\n  font-weight: 600;\n  letter-spacing: 0.08em;"
+ },
+ "text-one-small-rem-again": {
+  "file": "packages/web/src/pages/EventDayOpsPage.css",
+  "from": ".event-day-kicker {\n  margin: 0 0 8px;\n  color: var(--hk-forest);\n  font-size: 0.75rem;",
+  "to": ".event-day-kicker {\n  margin: 0 0 8px;\n  color: var(--hk-forest);\n  font-size: 0.72rem;"
+ },
+ "text-ticked-rows-pale-again": {
+  "file": "packages/web/src/pages/hallkeeper-sheet.css",
+  "from": ".hk-row.checked .hk-row-name { color: var(--hk-ink-faint); }",
+  "to": ".hk-row.checked .hk-row-name { color: #7a7b6d; }"
+ },
+ "text-room-label-pale-again": {
+  "file": "packages/web/src/pages/hallkeeper/hallkeeper-room-plans.css",
+  "from": "letter-spacing: .13em; color: var(--hk-ink-faint); }",
+  "to": "letter-spacing: .13em; color: #8c917f; }"
+ },
+ "text-lit-word-in-plain-ochre": {
+  "file": "packages/web/src/pages/fresh/fresh.css",
+  "from": "  color: var(--fr-ochre-ink);\n  animation: fr-breathe",
+  "to": "  color: var(--fr-ochre);\n  animation: fr-breathe"
+ },
+ "text-dark-paper-takes-the-deep-ochre": {
+  "file": "packages/web/src/pages/fresh/fresh.css",
+  "from": "  --fr-ochre-ink: var(--fr-ochre);\n  --fr-rule: #3a332a;\n  --fr-alert",
+  "to": "  --fr-ochre-ink: #855024;\n  --fr-rule: #3a332a;\n  --fr-alert"
+ },
+ "text-date-field-without-its-ring": {
+  "file": "packages/web/src/global.css",
+  "from": "input:is([type=\"date\"], [type=\"time\"], [type=\"datetime-local\"], [type=\"month\"], [type=\"week\"]):where(:not(.vv-twin *)):focus-within {",
+  "to": "input:is([type=\"color\"]):focus-within {"
+ },
+ "text-sheet-brand-line-at-ten-pixels": {
+  "file": "packages/web/src/pages/hallkeeper-sheet.css",
+  "from": "  .hk-brand small { font-size: 12px; }",
+  "to": "  .hk-brand small { font-size: 10px; }"
+ },
+ "text-drop-capital-in-plain-ochre": {
+  "file": "packages/web/src/pages/fresh/fresh.css",
+  "from": "  padding: 5px 9px 0 0;\n  color: var(--fr-ochre-ink);",
+  "to": "  padding: 5px 9px 0 0;\n  color: var(--fr-ochre);"
+ },
+ "text-dark-device-takes-the-deep-ochre": {
+  "file": "packages/web/src/pages/fresh/fresh.css",
+  "from": "    --fr-ochre-ink: var(--fr-ochre);\n",
+  "to": "    --fr-ochre-ink: #855024;\n"
+ }
+}

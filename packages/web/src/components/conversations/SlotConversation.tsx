@@ -7,6 +7,7 @@ import {
   type ThreadAudience,
   type VenueRequest,
 } from "@omnitwin/types";
+import { ApiError } from "../../api/client.js";
 import { listMessages, listThreads, markReceipt, openThread, sendMessage } from "../../api/conversations.js";
 import { useConversationLive, type ConversationLiveEvent } from "../../hooks/use-conversation-live.js";
 import { subscribeRequestsLive } from "../../lib/requests-live.js";
@@ -26,10 +27,17 @@ import "./slot-conversation.css";
 // client-facing thread wears the copper "Client can read this" badge on its
 // tab, its header and its composer, so nobody types a private note into it.
 //
+// Each tab has its own box. The words in it, the key they are sent with and
+// what became of the last send belong to the tab they were typed in, and are
+// there when the person comes back to it. A send that lands takes out only
+// what it carried, from the tab it was sent from.
+//
 // Honest, never fabricated: a tick on a message of your own comes from the
 // receipts the server recorded ("Seen by Elaine 14:02"); everybody else's
-// messages carry none. A send mints one key per draft, so pressing Send again
-// after a failure replays the same message rather than making a second. Live
+// messages carry none. A key belongs to the words it was first sent with, so
+// pressing Send again after a failure replays the same message rather than
+// making a second, and other words are another message. "Not sent" is said only
+// of what was refused: an answer that was lost says it cannot tell. Live
 // frames nudge the open thread to fetch forward from its cursor; a reconnect
 // waits for caughtUp and then refetches, as every surface on the socket does.
 // ---------------------------------------------------------------------------
@@ -57,6 +65,31 @@ interface Tab {
   readonly thread: Thread | null;
 }
 
+/** What one tab's box holds. */
+interface Box {
+  readonly words: string;
+  /** What was last sent from here and has not landed, with the key it went
+   *  under: the same words sent again are the same message. `unsure` once a
+   *  try of it was left without an answer, so it may have arrived. */
+  readonly tried: { readonly words: string; readonly key: string; readonly unsure: boolean } | null;
+  /** The words on their way, and whether the box still begins with them: once
+   *  they are changed there, it holds a new message. */
+  readonly sending: { readonly words: string; readonly intact: boolean } | null;
+  readonly failure: SendFailure | null;
+}
+
+/** A send that did not land: refused, so it was not sent, or without an answer
+ *  that says. */
+interface SendFailure {
+  readonly mark: "Not sent" | "Not confirmed";
+  readonly words: string;
+}
+
+const EMPTY_BOX: Box = { words: "", tried: null, sending: null, failure: null };
+const UNCONFIRMED: SendFailure = {
+  mark: "Not confirmed",
+  words: "We could not confirm that this was sent. Send it again: unchanged, it goes once.",
+};
 const FLOOR_KEY = "floor";
 const PAGE_LIMIT = 200;
 /** Messages this device has already told the server it read or noted, so a
@@ -66,6 +99,47 @@ const noted = new Set<string>();
 
 function messageFor(cause: unknown): string {
   return cause instanceof Error && cause.message !== "" ? cause.message : "That could not be sent — try again in a moment.";
+}
+
+/** What a failed send may say. `asked` is whether the message itself had gone
+ *  to the server: before that nothing can have been sent, and after it only a
+ *  refusal says so. A dropped connection, an answer that cannot be read and a
+ *  fault of the server's leave it open, and so does a refusal that follows a
+ *  try left open (`unsure`): it speaks of itself alone. */
+function failureOf(cause: unknown, asked: boolean, unsure: boolean): SendFailure {
+  const refused = cause instanceof ApiError && cause.status >= 400 && cause.status < 500;
+  if (asked && !refused) return UNCONFIRMED;
+  const words = messageFor(cause);
+  return unsure
+    ? { mark: "Not confirmed", words: `${words.replace(/[\s.]+$/u, "")}. This try was not sent; the one before it may have arrived.` }
+    : { mark: "Not sent", words };
+}
+
+/** The box as it is once its words are typed in. Emptied, with nothing on its
+ *  way, it is a new one. */
+function typed(box: Box, words: string): Box {
+  const { sending } = box;
+  if (sending === null && words.trim() === "") return { ...EMPTY_BOX, words };
+  return { ...box, words, sending: sending === null ? null : { ...sending, intact: sending.intact && words.trimStart().startsWith(sending.words) } };
+}
+
+/** The box once what was sent has landed: the words typed after it stay, and
+ *  so does a new message begun in its place. */
+function landed({ words, sending }: Box): Box {
+  if (sending === null || !sending.intact) return { ...EMPTY_BOX, words };
+  const after = words.trimStart().slice(sending.words.length);
+  // Letters straight after them make another word of the last one, so the whole is new.
+  return { ...EMPTY_BOX, words: /^\S/u.test(after) ? words : after.trimStart() };
+}
+
+/** The box once what was sent has failed. Words taken out of it meanwhile are
+ *  put back, unless others were begun. */
+function failed({ words, tried, sending }: Box, failure: SendFailure): Box {
+  return {
+    words: words.trim() === "" && sending !== null ? sending.words : words,
+    tried: tried === null ? null : { ...tried, unsure: failure.mark === "Not confirmed" },
+    sending: null, failure,
+  };
 }
 
 function whatWasAsked(request: VenueRequest): string {
@@ -127,11 +201,7 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   const [selectedKey, setSelectedKey] = useState(FLOOR_KEY);
   const [pages, setPages] = useState<ReadonlyMap<string, ThreadPage>>(() => new Map());
   const [loadingThreadId, setLoadingThreadId] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  // One key per draft: a resend after a failure is the same message.
-  const [draftKey, setDraftKey] = useState(mintRequestKey);
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [boxes, setBoxes] = useState<ReadonlyMap<string, Box>>(() => new Map());
   const [announcement, setAnnouncement] = useState("");
   const [notedIds, setNotedIds] = useState<ReadonlySet<string>>(() => new Set(noted));
   const pagesRef = useRef(pages);
@@ -167,6 +237,15 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   }, [threads, requests]);
 
   const selected = tabs.find((tab) => tab.key === selectedKey) ?? tabs[0] ?? null;
+  // The box goes with the tab SHOWN, which is the floor's when the thread that
+  // was chosen has left the list.
+  const shownKey = selected?.key ?? FLOOR_KEY;
+  const shownKeyRef = useRef(shownKey);
+  shownKeyRef.current = shownKey;
+  const box = boxes.get(shownKey) ?? EMPTY_BOX;
+  const changeBox = useCallback((tabKey: string, next: (current: Box) => Box): void => {
+    setBoxes((current) => new Map(current).set(tabKey, next(current.get(tabKey) ?? EMPTY_BOX)));
+  }, []);
   const selectedThreadId = selected?.thread?.id ?? null;
   const page = selectedThreadId === null ? undefined : pages.get(selectedThreadId);
 
@@ -242,12 +321,14 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
 
   // --- sending ------------------------------------------------------------
   const submit = useCallback((): void => {
-    if (selected === null || venueId === null || sending) return;
-    const body = draft.trim();
+    if (selected === null || venueId === null || box.sending !== null) return;
+    const body = box.words.trim();
     if (body === "") return;
-    setSending(true);
-    setSendError(null);
+    const { key: tabKey, label } = selected;
+    const tried = box.tried?.words === body ? box.tried : { words: body, key: mintRequestKey(), unsure: false };
+    changeBox(tabKey, (current) => ({ ...current, tried, sending: { words: body, intact: true }, failure: null }));
     void (async () => {
+      let asked = false;
       try {
         let thread = selected.thread;
         if (thread === null) {
@@ -256,24 +337,23 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
           thread = await openThread(venueId, { audience: "staff-private", subject: "booking", bookingId });
           const opened = thread;
           setThreads((current) => (current ?? []).some((row) => row.id === opened.id) ? current : [...(current ?? []), opened]);
-          setSelectedKey(FLOOR_KEY);
         }
-        const message = await sendMessage(thread.id, { body, idempotencyKey: draftKey });
+        asked = true;
+        const message = await sendMessage(thread.id, { body, idempotencyKey: tried.key });
         const threadId = thread.id;
         setPages((current) => {
           const next = new Map(current);
           next.set(threadId, withSent(current.get(threadId), message));
           return next;
         });
-        setDraft("");
-        setDraftKey(mintRequestKey());
+        changeBox(tabKey, landed);
       } catch (cause: unknown) {
-        setSendError(messageFor(cause));
-      } finally {
-        setSending(false);
+        const failure = failureOf(cause, asked, tried.unsure);
+        changeBox(tabKey, (current) => failed(current, failure));
+        if (shownKeyRef.current !== tabKey) setAnnouncement(`${failure.mark}: your message in “${label}”`);
       }
     })();
-  }, [selected, venueId, sending, draft, draftKey, bookingId]);
+  }, [selected, venueId, box, changeBox, bookingId]);
 
   if (venueId === null || selected === null) return null;
   const clientFacing = selected.audience === "client-facing";
@@ -284,8 +364,9 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   return (
     <div className="vv-conversation" data-audience={selected.audience}>
       <div className="vv-conversation-tabs" role="tablist" aria-label={`Conversations for ${roomName}`}>
-        {tabs.map((tab) => (
-          <button
+        {tabs.map((tab) => {
+          const failure = tab.key === selected.key ? null : boxes.get(tab.key)?.failure ?? null;
+          return <button
             key={tab.key}
             type="button"
             role="tab"
@@ -294,12 +375,13 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
             aria-selected={tab.key === selected.key}
             aria-controls={panelId}
             data-audience={tab.audience}
-            onClick={() => { setSelectedKey(tab.key); setSendError(null); }}
+            onClick={() => { setSelectedKey(tab.key); }}
           >
             {tab.label}
+            {failure !== null && <span className="vv-conversation-tab-unsent">{failure.mark}</span>}
             {tab.audience === "client-facing" && <span className="vv-thread-badge">Client can read this</span>}
-          </button>
-        ))}
+          </button>;
+        })}
       </div>
 
       <div id={panelId} role="tabpanel" aria-labelledby={`vv-conversation-tab-${bookingId}-${selected.key}`} className="vv-conversation-panel">
@@ -345,22 +427,28 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
           <label className="vv-conversation-field">
             {composerLabel}
             <textarea
-              value={draft}
+              key={selected.key}
+              value={box.words}
               maxLength={MESSAGE_BODY_MAX}
               rows={2}
-              onChange={(event) => { setDraft(event.target.value); }}
+              onChange={(event) => {
+                const words = event.target.value;
+                changeBox(selected.key, (current) => typed(current, words));
+                // Writing here chooses this tab, so a thread that comes back to the list never takes its place.
+                setSelectedKey(selected.key);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); }
               }}
             />
           </label>
           <div className="vv-conversation-actions">
-            <button type="submit" className="vv-request-action vv-request-action--take" disabled={sending || draft.trim() === ""} aria-busy={sending}>
-              {sending ? <ActivityIndicator size={16} /> : null}
-              {sending ? "Sending…" : "Send"}
+            <button type="submit" className="vv-request-action vv-request-action--take" disabled={box.sending !== null || box.words.trim() === ""} aria-busy={box.sending !== null}>
+              {box.sending !== null ? <ActivityIndicator size={16} /> : null}
+              {box.sending !== null ? "Sending…" : "Send"}
             </button>
           </div>
-          {sendError !== null && !sending && <p className="vv-request-error" role="alert">{sendError}</p>}
+          {box.failure !== null && <p className="vv-request-error" role="alert">{box.failure.words}</p>}
         </form>
       </div>
       <span className="vv-conversation-announcer" role="status" aria-live="polite">{announcement}</span>
