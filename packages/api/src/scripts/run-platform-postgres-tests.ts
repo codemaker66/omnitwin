@@ -72,6 +72,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/guest-save-pace-postgres.test.ts",
   // Who can find and read a guest's plan: code lookups, and notes kept to the browser that made it.
   "src/__tests__/guest-plan-privacy-postgres.test.ts",
+  // ...and opened with one read, GET /plans/:ref: every kind of reader at every kind of plan, against today's routes (T-925).
+  "src/__tests__/plan-load-postgres.test.ts",
   // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
   "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",
