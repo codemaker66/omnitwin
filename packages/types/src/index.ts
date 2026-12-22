@@ -1143,10 +1143,12 @@ export {
   TierSchema,
   PricingRuleSchema,
   CreatePricingRuleSchema,
+  SavedPriceSchema,
   PriceEstimateRequestSchema,
   PriceEstimateResponseSchema,
   LineItemSchema,
   ModifierSchema,
+  OtherCurrencyRateSchema,
   type PricingRuleId,
   type Currency,
   type PricingType,
@@ -1157,6 +1159,7 @@ export {
   type PriceEstimateResponse,
   type LineItem,
   type Modifier,
+  type OtherCurrencyRate,
 } from "./pricing.js";
 
 // --- T-427 phase 1: proposal/quote domain objects (schema layer; API routes
@@ -2665,6 +2668,7 @@ export * from "./venue-inventory-availability.js";
 export * from "./venue-inventory-adjustment.js";
 export * from "./inventory-reservations.js";
 export * from "./client-event-schedule.js";
+export * from "./event-planning-context.js";
 export * from "./client-home.js";
 
 // Ship Friday slice 10: the one-tap request from the floor and its ladder.

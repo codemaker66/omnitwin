@@ -440,6 +440,26 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     expect(body.meta.total).toBe(4);
   });
 
+  // Deals are in pounds. A migrated database refuses any other currency
+  // itself (opportunities_currency_check); the routes refuse it first, with
+  // the reason, so nobody meets a server error, and nothing is written.
+  it("refuses a deal in another currency with the reason, new or changed, and writes nothing", async () => {
+    const poundsOnly = { path: ["currency"], message: "Deals are in pounds (GBP). No other currency can be saved." };
+    const created = await server.inject({
+      method: "POST", url: "/opportunities", headers: headers(), payload: { venueId: VENUE, title: "Euro wedding", currency: "EUR" },
+    });
+    expect(created.statusCode, created.body).toBe(400);
+    expect(created.json<{ details: readonly unknown[] }>().details).toEqual([expect.objectContaining(poundsOnly)]);
+    expect((await pool.query("SELECT 1 FROM opportunities WHERE title = 'Euro wedding'")).rowCount).toBe(0);
+
+    const deal = () => pool.query("SELECT * FROM opportunities WHERE id = $1", [opportunityId(1)]);
+    const before = (await deal()).rows;
+    const changed = await change({ currency: "EUR", estimatedValueMinor: 250_000 });
+    expect(changed.statusCode, changed.body).toBe(400);
+    expect(changed.json<{ details: readonly unknown[] }>().details).toEqual([expect.objectContaining(poundsOnly)]);
+    expect((await deal()).rows).toEqual(before);
+  });
+
   it("rejects a role the commercial API does not serve", async () => {
     const res = await server.inject({ method: "GET", url: "/opportunities", headers: headers("planner", null) });
     expect(res.statusCode).toBe(403);

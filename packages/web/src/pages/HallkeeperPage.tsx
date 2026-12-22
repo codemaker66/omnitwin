@@ -1080,7 +1080,8 @@ export function HallkeeperPage(): React.ReactElement {
         try {
           const a = document.createElement("a");
           a.href = url;
-          a.download = `hallkeeper-${configId}.pdf`;
+          // Never the layout's id: a visitor's plan opens to whoever holds it, and files are forwarded.
+          a.download = "hallkeeper-sheet.pdf";
           a.click();
         } finally {
           URL.revokeObjectURL(url);
