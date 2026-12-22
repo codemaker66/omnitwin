@@ -11,6 +11,7 @@ import {
   progressQueueKey,
   QUEUE_RETRY_MS,
   resolveReplayDisposition,
+  rowInTurn,
   restoreProgressIf,
   SHARED_CHECKS_REFRESH_MS,
   type QueuedProgressOp,
@@ -879,10 +880,14 @@ export function HallkeeperPage(): React.ReactElement {
     const unheldRows = unheldRowsRef.current;
     /** How the row stood before this tap, and before any tap under it that nothing holds. */
     const stood = (): RowStood => unheldRows.get(operationKey) ?? { checked: wasChecked, queued: queuedAtTap };
+    /** This tap ended with nobody holding it: a later tap that is not saved either goes back to before both. */
+    const nothingHolds = (): void => { if (!unheldRows.has(operationKey)) unheldRows.set(operationKey, stood()); };
+    let takenBack = false;
     /** Takes the check back on screen, and says so. Whether anybody was told:
      *  not once the row was tapped again, or its sheet was left. */
     const rollback = (): boolean => {
       if (!isCurrent()) return false;
+      takenBack = true;
       const { checked } = stood();
       checksRef.current = toggleCheck(checksRef.current, rowKey, checked);
       setChecks(checksRef.current);
@@ -993,8 +998,11 @@ export function HallkeeperPage(): React.ReactElement {
       // replay is kept (resolveReplayDisposition), and while any waits the
       // badge asks for a sign-in (sessionEnded).
       if (result.status === 401 || (result.status !== null && isReplayStatusTerminal(result.status))) {
-        rollback();
-        onDevice = takeOffDevice();
+        nothingHolds();
+        const told = rollback();
+        // Nobody was told on a sheet left by then: the tick waits, and the next
+        // sync sends it, or names it once it is refused for good.
+        if (told || !isLatest()) onDevice = takeOffDevice();
         if (device.answered) await answeredWithin(onDevice, DEVICE_WAIT_BEFORE_SENDING_MS);
         return true;
       }
@@ -1003,10 +1011,10 @@ export function HallkeeperPage(): React.ReactElement {
       // the device and the optimistic UI is KEPT. A device that did not keep
       // it takes the check back: it is neither on the server nor here.
       if (!device.answered) {
-        if (!unheldRows.has(operationKey)) unheldRows.set(operationKey, stood());
+        nothingHolds();
         return false;
       }
-      if (device.value === null) rollback();
+      if (device.value === null) { nothingHolds(); rollback(); }
       else unheldRows.delete(operationKey);
       return true;
     }).then(async (ended) => {
@@ -1024,7 +1032,10 @@ export function HallkeeperPage(): React.ReactElement {
         if (tick !== null) sendingTicksRef.current.delete(tick);
         if (isLatest()) unheldRows.delete(operationKey);
         return queuedTicks();
-      }).then(showPending);
+        // A read of the shared checks that waited for the device can have listed
+        // the tick just before it went, and the server can have taken a tap whose
+        // answer was lost: what it holds is read once more.
+      }).then(showPending).then(() => { if (takenBack) refreshChecksRef.current(); });
       settleRow();
       finishWrite();
     });
@@ -1102,6 +1113,10 @@ export function HallkeeperPage(): React.ReactElement {
 
       for (const { eventId: scopeEventId, ops } of byEvent.values()) {
         if (personRefused()) break;
+        // A row with a write on its way, or waiting its turn, from this sheet or an
+        // earlier opening of it: what the server says of it now is not the last
+        // word, so its tick is not taken as done but looked up in its turn.
+        const moving = new Set(ops.filter((op) => rowInTurn(op.configId, op.rowKey, scopeEventId)));
         // Authoritative server truth. If we can't read it, leave this
         // event's ops queued rather than guessing and dropping edits.
         let serverChecked: Set<string>;
@@ -1129,7 +1144,8 @@ export function HallkeeperPage(): React.ReactElement {
           continue;
         }
 
-        const { replay, converged } = partitionReplay(ops, serverChecked);
+        const converged = partitionReplay(ops, serverChecked).converged.filter((op) => !moving.has(op));
+        const replay = ops.filter((op) => !converged.includes(op));
 
         // Each queued tick takes its row's turn, behind any tap already
         // on its way, and is looked up again when the turn comes: a tap
@@ -1145,7 +1161,8 @@ export function HallkeeperPage(): React.ReactElement {
         for (const op of replay) {
           if (personRefused()) break;
           await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
-            if (!(await stillQueued(op))) return;
+            // Gone since the queue was listed: the sheet may still show it.
+            if (!(await stillQueued(op))) { replays.answered = true; return; }
             const sentAs = useAuthStore.getState().user?.id ?? null;
             let result: ReplayResult;
             try {

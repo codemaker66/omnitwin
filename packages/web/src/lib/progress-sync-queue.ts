@@ -183,6 +183,12 @@ export function isSameQueuedTick(now: QueuedProgressOp, then: QueuedProgressOp):
 /** Each row's line of writes: the last turn asked for, settled or not. */
 const rowTurns = new Map<string, Promise<void>>();
 
+/** Whether a write of this row is on its way or waits its turn, in this tab: the
+ *  server is about to be told something newer than what a read of it says. */
+export function rowInTurn(configId: string, rowKey: string, eventId: string | null): boolean {
+  return rowTurns.has(keyFor(configId, rowKey, eventId));
+}
+
 /**
  * Take a turn at one row of one sheet. Turns for the same row run one at a
  * time, in the order they were asked for; other rows do not wait. A turn

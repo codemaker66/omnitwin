@@ -657,6 +657,126 @@ describe("clearing a tick from the device never clears a newer one", () => {
     expect(await screen.findByRole("status", { name: ONE_PENDING })).toBeTruthy();
   });
 
+  it("keeps a clearing tapped while the check before it was on its way, when the sheet is opened again meanwhile and the clearing's send fails", async () => {
+    const held = deferred<Answer>();
+    const server = serve((_write, nth) => (nth === 1 ? held.promise : unavailable()));
+    mount();
+    fireEvent.click(await row(false));
+    await waitFor(() => { expect(server.writes).toHaveLength(1); });
+    fireEvent.click(await row(true));
+    await settle();
+    // To today's rooms and back: the sheet opened again reads a server that has neither yet.
+    cleanup();
+    mount();
+    await row(false);
+    await settle();
+
+    await act(async () => { held.resolve("take"); await Promise.resolve(); });
+    await waitFor(() => { expect(server.writes.slice(0, 2)).toEqual([{ rowKey: ROW_KEY, checked: true }, { rowKey: ROW_KEY, checked: false }]); });
+    await settle();
+    // The server holds the check; the clearing could not be sent, and waits.
+    expect(server.ticked()).toBe(true);
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: false }),
+    ]);
+    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+    expect(await screen.findByRole("status", { name: ONE_PENDING })).toBeTruthy();
+  });
+
+  it("does not put a refused check back on the device for the check tapped after it, when both were called not saved while the device was silent", async () => {
+    const server = serve(() => new Response(null, { status: 401 }));
+    await openSheet();
+    silenceDevice("everything");
+    fireEvent.click(rowNow());
+    await pass(1_500);
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+    // Tapped again, as asked: refused again.
+    fireEvent.click(rowNow());
+    await pass(1_500);
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+    expect(server.writes).toHaveLength(2);
+    silenceDevice("nothing");
+    await answerFromDevice();
+    await pass(1_500);
+    expect(await listPendingProgress()).toEqual([]);
+    expect(rowNow().getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
+  });
+
+  it.each([
+    ["the device cannot keep them and there is no connection", true, 503],
+    ["the session has ended", false, 401],
+  ] as const)("puts a row tapped twice back to what somebody holds, when neither tap was taken: %s", async (_why, fails, status) => {
+    const server = serve(() => new Response(null, { status }));
+    failDeviceWrites(fails);
+    mount();
+    await row(false);
+    // Twice at once: the second tap is made before the first has ended.
+    fireEvent.click(rowNow());
+    fireEvent.click(rowNow());
+    await waitFor(() => { expect(server.writes).toHaveLength(2); });
+    await settle();
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+    // Neither the server nor the device has the row checked.
+    expect(server.ticked()).toBe(false);
+    expect(await listPendingProgress()).toEqual([]);
+    expect((await row(false)).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("shows a row as it stands in a sheet opened again before the device let go of a check called not saved", async () => {
+    const server = serve(() => Promise.reject(new TypeError("Failed to fetch")));
+    await openSheet();
+    silenceDevice("everything");
+    fireEvent.click(rowNow());
+    await pass(11_500);
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+    // To today's rooms and back: the sheet opened again waits for the device's list of ticks.
+    cleanup();
+    mount();
+    await pass(0);
+    silenceDevice("nothing");
+    await answerFromDevice();
+    await pass(1_500);
+    expect(await listPendingProgress()).toEqual([]);
+    expect(server.ticked()).toBe(false);
+    expect(rowNow().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("leaves a check called not saved off when a read of the shared checks was waiting for the device that then let go of it", async () => {
+    const server = serve(() => Promise.reject(new TypeError("Failed to fetch")));
+    await openSheet();
+    silenceDevice("everything");
+    fireEvent.click(rowNow());
+    await pass(11_500);
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+    expect(rowNow().getAttribute("aria-checked")).toBe("false");
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await pass(0);
+    silenceDevice("nothing");
+    await answerFromDevice();
+    await pass(1_500);
+    expect(await listPendingProgress()).toEqual([]);
+    expect(server.ticked()).toBe(false);
+    expect(rowNow().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it.each([
+    ["the session had ended", 401],
+    ["the layout is gone", 404],
+  ] as const)("leaves a tick refused after its sheet was left for the next sync, since nobody was told: %s", async (_why, status) => {
+    const held = deferred<Answer>();
+    serve(() => held.promise);
+    mount();
+    fireEvent.click(await row(false));
+    await settle();
+    cleanup();
+    await act(async () => { held.resolve(new Response(null, { status })); await Promise.resolve(); });
+    await settle();
+    expect(await listPendingProgress()).toEqual([
+      expect.objectContaining({ configId: CONFIG_A, rowKey: ROW_KEY, desiredChecked: true }),
+    ]);
+  });
+
   it("keeps a newer tick another tab queued while this sheet's replay of the older one was on its way, and sends it next", async () => {
     // Ticked on an earlier visit, with no signal.
     await enqueueProgress(CONFIG_A, ROW_KEY, true, null);

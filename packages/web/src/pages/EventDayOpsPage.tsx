@@ -99,9 +99,11 @@ interface IssueReport {
   presses: number;
   /** The server has it: a press of it was answered. */
   logged: boolean;
-  /** Its row waits on the device to be sent: a press said it is saved there,
-   *  or the board was closed before a press could say that it is not. */
+  /** Its row waits on the device to be sent: a press said it is saved there. */
   kept: boolean;
+  /** The board was closed before a press could say that it is not saved: a row
+   *  the device keeps after all is left for the next sync. */
+  left: boolean;
 }
 
 /** What a report is known by while the form holds it: its event and its words. */
@@ -1053,9 +1055,11 @@ export function EventDayOpsPage(): ReactElement {
       // A wall tablet left on overnight must not poll a hidden tab.
       if (typeof document !== "undefined" && document.hidden) return;
       void refreshBoard();
+      // A press of a board left before this one opened can have kept its issue, or its sync sent one, since.
+      refreshPendingCount();
     }, POLL_INTERVAL_MS);
     return () => { window.clearInterval(timer); };
-  }, [refreshBoard]);
+  }, [refreshBoard, refreshPendingCount]);
 
   // One drain at a time, guarded here rather than by the rendered `syncing`,
   // which a call made before the next render would not yet see. A drain
@@ -1421,7 +1425,9 @@ export function EventDayOpsPage(): ReactElement {
     // answered with the first one's words; so is the same report on another
     // event, which the draft can be carried to.
     const words = issueWords(eventId, issueDraft);
-    const report: IssueReport = issuesOut.current.get(words) ?? { id: newOperationId(), presses: 0, logged: false, kept: false };
+    const report: IssueReport = issuesOut.current.get(words) ?? { id: newOperationId(), presses: 0, logged: false, kept: false, left: false };
+    // Logged or kept a moment ago, and the form not drawn empty yet.
+    if (report.logged || report.kept) return;
     report.presses += 1;
     issuesOut.current.set(words, report);
     const { id } = report;
@@ -1464,7 +1470,7 @@ export function EventDayOpsPage(): ReactElement {
     // how this press ended: unless the server has it, its row stays while
     // another press of it is on its way, which counts on that row if its send
     // fails, and once it is kept there for the next sync.
-    const mayGo = (): boolean => report.logged || (!report.kept && report.presses === 0);
+    const mayGo = (): boolean => report.logged || (!report.kept && !report.left && report.presses === 0);
     // Clears the report from the device: at once, for a row another press of it
     // left there, and again when the device has answered for this one, whose row
     // can land long after, or never. The count is read again after each.
@@ -1529,7 +1535,8 @@ export function EventDayOpsPage(): ReactElement {
               setNotice("Issue saved on this device and will sync when the connection returns.");
             });
         }
-        setNotice("Issue could not be logged. Check the wording and try again.");
+        // Another press of it was logged or kept: what that press said stands.
+        if (!report.logged && !report.kept) setNotice("Issue could not be logged. Check the wording and try again.");
         onDevice = letGo;
       })
       .catch(() => {
@@ -1543,7 +1550,7 @@ export function EventDayOpsPage(): ReactElement {
           // Closed before it could say so, the board leaves what the device
           // keeps in the end: the next sync sends it.
           if (!openRef.current) {
-            report.kept = true;
+            report.left = true;
             return;
           }
         }
@@ -1552,10 +1559,9 @@ export function EventDayOpsPage(): ReactElement {
       .finally(() => {
         setPendingIssues((count) => count - 1);
         report.presses -= 1;
-        // Logged or kept, it is over, and the same words pressed again are
-        // another report. Otherwise it keeps its id while they stand in the
-        // form (above, where the draft is held).
-        if (report.presses === 0 && (report.logged || report.kept) && issuesOut.current.get(words) === report) issuesOut.current.delete(words);
+        // Logged or kept, it is over once the form no longer holds its words,
+        // and the same words pressed again are another report. Otherwise it
+        // keeps its id while they stand there (above, where the draft is held).
         void onDevice().then(() => {
           const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
           if (left === 0) issuesSending.current.delete(sendingKey);

@@ -967,6 +967,130 @@ describe("an issue is sent though the device never answers for it", () => {
   // An issue called not saved may still have reached the server, its answer
   // lost on the way back. While its words stand in the form as they were
   // sent, pressing again is that report again, under the id it had.
+  it("is one report when it is pressed again after its answer came and before the form was drawn empty", async () => {
+    const first = deferred<EventDayIssue>();
+    const issue = issueFixture("Lift unavailable", "Use the north stair.");
+    api.createEventDayIssue.mockReturnValueOnce(first.promise);
+    api.createEventDayIssue.mockResolvedValue(issue);
+    await openBoard();
+    logIssue();
+    await pass(0);
+    await act(async () => {
+      first.resolve(issue);
+      // The page has taken the answer in, and has not drawn it yet.
+      for (let turn = 0; turn < 12; turn += 1) await Promise.resolve();
+      expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
+      pressAgain();
+    });
+    await pass(0);
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
+    expect(formWords()).toEqual(["", ""]);
+    expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+    expect(stillSending()).toBe(false);
+
+    // The same words typed again are another report.
+    logIssue();
+    await pass(0);
+    const ids = api.createEventDayIssue.mock.calls.map((call) => (call[1] as CreateEventDayIssueInput).id);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).not.toBe(ids[0]);
+  });
+
+  it("sends a report pressed again after its severity was changed, and changed back, while the first was on its way", async () => {
+    const first = deferred<EventDayIssue>();
+    const issue = issueFixture("Lift unavailable", "Use the north stair.");
+    api.createEventDayIssue.mockReturnValueOnce(first.promise);
+    api.createEventDayIssue.mockResolvedValue(issue);
+    await openBoard();
+    logIssue();
+    await pass(0);
+    const severity = screen.getByLabelText<HTMLSelectElement>("Severity");
+    const was = severity.value;
+    const other = [...severity.options].map((option) => option.value).find((value) => value !== was) ?? "";
+    fireEvent.change(severity, { target: { value: other } });
+    await act(async () => { first.resolve(issue); await Promise.resolve(); });
+    await pass(0);
+    // Logged; the form holds something else, and is left alone.
+    expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
+    fireEvent.change(screen.getByLabelText<HTMLSelectElement>("Severity"), { target: { value: was } });
+    pressAgain();
+    await pass(0);
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(2);
+    expect(formWords()).toEqual(["", ""]);
+  });
+
+  it.each([
+    ["saved on this device", false],
+    ["logged", true],
+  ] as const)("says nothing of a press refused after another press of the same issue was %s", async (_said, logged) => {
+    const first = deferred<EventDayIssue>();
+    const second = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValueOnce(first.promise);
+    api.createEventDayIssue.mockReturnValueOnce(second.promise);
+    await openBoard();
+    logIssue();
+    await pass(0);
+    pressAgain();
+    await pass(0);
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      if (logged) first.resolve(issueFixture("Lift unavailable", "Use the north stair."));
+      else first.reject(noConnection());
+      await Promise.resolve();
+    });
+    await pass(0);
+    const said = logged ? ISSUE_LOGGED : ISSUE_SAVED_HERE;
+    expect(screen.getByText(said)).toBeTruthy();
+    await act(async () => { second.reject(new ApiError(401, "Sign in again.", "UNAUTHORIZED")); await Promise.resolve(); });
+    await pass(0);
+    expect(screen.queryByText("Issue could not be logged. Check the wording and try again.")).toBeNull();
+    expect(screen.getByText(said)).toBeTruthy();
+    expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(logged ? 0 : 1);
+  });
+
+  it("keeps an issue pressed twice on a board since left, when the device could not keep it for the first press and can for the second", async () => {
+    const first = deferred<EventDayIssue>();
+    const second = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValueOnce(first.promise);
+    api.createEventDayIssue.mockReturnValueOnce(second.promise);
+    await openBoard();
+    failDeviceWrites(true);
+    logIssue();
+    await pass(0);
+    pressAgain();
+    await pass(0);
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(2);
+    cleanup();
+    await act(async () => { first.reject(noConnection()); await Promise.resolve(); });
+    await pass(0);
+    expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+    failDeviceWrites(false);
+    await act(async () => { second.reject(noConnection()); await Promise.resolve(); });
+    await pass(0);
+    expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(1);
+  });
+
+  it("counts, within its ten seconds, an issue that a board left before it kept on the device after this one was opened", async () => {
+    const first = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValueOnce(first.promise);
+    // The device cannot keep the issue before it is sent; by the time the send fails, it can.
+    failDeviceWrites(true);
+    renderPage();
+    await screen.findByText("Issue report");
+    logIssue();
+    await settle();
+    cleanup();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    renderPage();
+    for (let tries = 0; tries < 50 && screen.queryByText("Issue report") === null; tries += 1) await pass(0);
+    failDeviceWrites(false);
+    await act(async () => { first.reject(noConnection()); await Promise.resolve(); });
+    await pass(0);
+    expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(1);
+    await pass(10_000);
+    expect(screen.getByText("1 pending sync")).toBeTruthy();
+  });
+
   describe("an issue called not saved keeps its id while its words stand in the form", () => {
     /** The server as it is: it holds each issue once, by its id, and answers a
      *  report sent again with the one it holds. Its first answer is lost. */
