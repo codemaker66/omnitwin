@@ -1,5 +1,5 @@
 import { PROTECTED_PREMISES_NOTES_MAX, type DoorEvent, type DoorScheduleEntry, type EventInstructions, type PhaseDeadline } from "@omnitwin/types";
-import { placeInWords } from "./event-details-saved-values.js";
+import { AS_FIRST_ADDED, placeInWords, readsTheSame } from "./event-details-saved-values.js";
 import { NO_TIME_YET, isWholeTime } from "./event-details-times.js";
 
 // ---------------------------------------------------------------------------
@@ -13,6 +13,7 @@ import { NO_TIME_YET, isWholeTime } from "./event-details-times.js";
 
 /** As the sheet adds them: nothing on them is anybody's answer yet. */
 export const NEW_DEADLINE: PhaseDeadline = { phase: "furniture", deadline: NO_TIME_YET, reason: "" };
+export const NEW_DOOR: DoorScheduleEntry = { label: "", events: [] };
 export const NEW_DOOR_EVENT: DoorEvent = { at: NO_TIME_YET, kind: "open", note: "" };
 
 const isBlankDeadline = ({ phase, deadline, reason }: PhaseDeadline): boolean =>
@@ -20,15 +21,38 @@ const isBlankDeadline = ({ phase, deadline, reason }: PhaseDeadline): boolean =>
 const isBlankEvent = ({ at, kind, note }: DoorEvent): boolean =>
   kind === NEW_DOOR_EVENT.kind && at === NO_TIME_YET && note.trim() === "";
 
-/** The draft without the rows that were added and never touched. */
-export function withoutBlankRows(draft: EventInstructions): EventInstructions {
+/**
+ * A door with no label and nothing else on it, added on this sheet. One of the
+ * stored doors, which `opened` counts, is none: its label has been taken out, and
+ * it is asked for. (Doors are added at the end, so a stored one stands no further
+ * down than it was stored.)
+ */
+function isBlankDoor(door: DoorScheduleEntry, index: number, opened: EventInstructions | null): boolean {
+  return door.label.trim() === "" && door.events.every(isBlankEvent) && index >= (opened?.doorSchedule?.entries.length ?? 0);
+}
+
+/**
+ * The draft without what was only added. A section, a door, a deadline or a time
+ * that nobody has touched since adding it holds nobody's answer, so it is no
+ * change to save, nor one to ask about on closing. `opened` is the copy the sheet
+ * stands on: a section the layout has already is sent as it stands, however empty,
+ * so that a colleague's change inside it still meets this one field by field.
+ */
+export function withoutWhatIsBlank(draft: EventInstructions, opened: EventInstructions | null): EventInstructions {
+  const doors = draft.doorSchedule === null ? null : {
+    ...draft.doorSchedule,
+    entries: draft.doorSchedule.entries
+      .filter((door, i) => !isBlankDoor(door, i, opened))
+      .map((door): DoorScheduleEntry => ({ ...door, events: door.events.filter((one) => !isBlankEvent(one)) })),
+  };
+  const added = <K extends "accessibility" | "dietary" | "doorSchedule">(key: K, held: EventInstructions[K]): EventInstructions[K] | null =>
+    (opened?.[key] ?? null) === null && readsTheSame(held, AS_FIRST_ADDED[key]) ? null : held;
   return {
     ...draft,
     phaseDeadlines: draft.phaseDeadlines.filter((one) => !isBlankDeadline(one)),
-    doorSchedule: draft.doorSchedule === null ? null : {
-      ...draft.doorSchedule,
-      entries: draft.doorSchedule.entries.map((door): DoorScheduleEntry => ({ ...door, events: door.events.filter((one) => !isBlankEvent(one)) })),
-    },
+    accessibility: added("accessibility", draft.accessibility),
+    dietary: added("dietary", draft.dietary),
+    doorSchedule: added("doorSchedule", doors),
   };
 }
 
@@ -70,8 +94,15 @@ function lengthNote(at: string, length: number, max: number): readonly DraftNote
 const NEEDS_A_TIME = "Needs a date and a time.";
 const LEFT_OUT_WITHOUT_A_TIME = "Left out until it has a date and a time.";
 
-/** What the sheet says about the draft as it stands. */
-export function draftNotes(draft: EventInstructions): readonly DraftNote[] {
+function labelNote(at: string, door: DoorScheduleEntry, blank: boolean): readonly DraftNote[] {
+  if (door.label.trim() !== "") return [];
+  return [blank
+    ? { at, kind: "leftOut", words: "Left out until it has a label.", bySave: null }
+    : { at, kind: "holds", words: "Needs a label.", bySave: "A door needs a label before this can be saved." }];
+}
+
+/** What the sheet says about the draft as it stands, `opened` being the copy it stands on. */
+export function draftNotes(draft: EventInstructions, opened: EventInstructions | null): readonly DraftNote[] {
   const time = (at: string, whole: string, blank: boolean, bySave: string): readonly DraftNote[] => {
     if (isWholeTime(whole)) return [];
     return [blank ? { at, kind: "leftOut", words: LEFT_OUT_WITHOUT_A_TIME, bySave: null } : { at, kind: "holds", words: NEEDS_A_TIME, bySave }];
@@ -80,8 +111,11 @@ export function draftNotes(draft: EventInstructions): readonly DraftNote[] {
     ...TEXT_BOXES.flatMap(({ at, max, sent }) => lengthNote(at, sent(draft).length, max)),
     ...draft.phaseDeadlines.flatMap((one, i) =>
       time(`phaseDeadlines.${String(i)}.deadline`, one.deadline, isBlankDeadline(one), "A phase deadline needs a date and a time before this can be saved.")),
-    ...(draft.doorSchedule?.entries ?? []).flatMap((door, i) => door.events.flatMap((one, j) =>
-      time(`doorSchedule.entries.${String(i)}.events.${String(j)}.at`, one.at, isBlankEvent(one), "A door's opening or locking needs a date and a time before this can be saved."))),
+    ...(draft.doorSchedule?.entries ?? []).flatMap((door, i) => [
+      ...labelNote(`doorSchedule.entries.${String(i)}.label`, door, isBlankDoor(door, i, opened)),
+      ...door.events.flatMap((one, j) =>
+        time(`doorSchedule.entries.${String(i)}.events.${String(j)}.at`, one.at, isBlankEvent(one), "A door's opening or locking needs a date and a time before this can be saved.")),
+    ]),
   ];
 }
 

@@ -7,7 +7,6 @@ import type {
   DoorEvent,
   DoorEventType,
   DoorSchedule,
-  DoorScheduleEntry,
   EventInstructions,
   PhaseDeadline,
   ProcedureBriefing,
@@ -83,7 +82,7 @@ import {
   type SectionKey,
 } from "../../lib/event-details-saved-values.js";
 import { layoutReading, putBackSince, type LayoutReading } from "../../lib/event-details-put-back.js";
-import { NEW_DEADLINE, NEW_DOOR_EVENT, draftNotes, whySaveWaits, withoutBlankRows } from "../../lib/event-details-draft.js";
+import { NEW_DEADLINE, NEW_DOOR, NEW_DOOR_EVENT, draftNotes, whySaveWaits, withoutWhatIsBlank } from "../../lib/event-details-draft.js";
 import { NO_WHOLE_TIME, isWholeTime, venueClockOf } from "../../lib/event-details-times.js";
 import { hidesWhatWasSent, unreadOutcome, unreadToReplace, unreadWords } from "../../lib/event-details-unread.js";
 import {
@@ -364,7 +363,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // draft as sent leaves out. A click beside the sheet then leaves it open;
   // Close, × and Escape ask first (T-881). Every one of them used to discard
   // the edits silently.
-  const draftAsSent = state === null ? null : normalizeForSave(state);
+  const draftAsSent = state === null ? null : normalizeForSave(state, serverStateRef.current);
   const opened = serverStateRef.current === null || draftAsSent === null
     ? serverStateRef.current
     : openedFor(serverStateRef.current, unsettledRef.current, draftAsSent);
@@ -611,7 +610,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // Scrub a dangling empty-name contact before the PATCH: the server
     // schema requires dayOfContact.name to be non-empty (min(1)). An
     // empty draft should be treated as "no contact" rather than a 400.
-    const payload = normalizeForSave(state);
+    const payload = normalizeForSave(state, opened);
     let base = openedFor(before, unsettledRef.current, payload);
     const memoryStep = memoryStepOnSave(memory, payload.dietary?.otherAllergies ?? "", configId);
     // Only what the person changed is written. The API merges the sheet onto
@@ -986,10 +985,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     setState((prev) => {
       if (prev === null || prev.doorSchedule === null) return prev;
       if (prev.doorSchedule.entries.length >= 12) return prev;
-      const next: DoorScheduleEntry = { label: "Front door", events: [] };
       return {
         ...prev,
-        doorSchedule: { entries: [...prev.doorSchedule.entries, next] },
+        doorSchedule: { entries: [...prev.doorSchedule.entries, NEW_DOOR] },
       };
     });
   };
@@ -1096,7 +1094,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const notShown: readonly FieldNote[] = standsOn === null || draftAsSent === null
     ? []
     : unread.map((one) => ({ at: one.at, kind: "notShown", words: unreadWords(one, unreadOutcome(one, standsOn, draftAsSent)) }));
-  const onDraft = state === null ? [] : draftNotes(state);
+  const onDraft = state === null ? [] : draftNotes(state, standsOn);
   const notes = fieldNotes(notesId, [...notShown, ...onDraft]);
   const signInRequired = isPublicPreview;
   // What the draft still needs before any of it can be saved, said beside the field and again by Save, which may be a long
@@ -1593,7 +1591,7 @@ export function contactWaitsForName(contact: EventInstructions["dayOfContact"]):
  * which would otherwise turn an empty-name draft into a silent 400
  * that discards every other edit in the same payload.
  */
-export function normalizeForSave(state: EventInstructions): EventInstructions {
+export function normalizeForSave(state: EventInstructions, opened: EventInstructions | null = null): EventInstructions {
   const dayOfContact = state.dayOfContact !== null && state.dayOfContact.name.trim().length === 0
     ? null
     : state.dayOfContact;
@@ -1602,8 +1600,8 @@ export function normalizeForSave(state: EventInstructions): EventInstructions {
   // entering anything never writes a key or moves the sheet's sourceHash.
   // An entered record always travels with the save: the sheet sends its whole
   // set, so one left out would be saved as removed.
-  // A deadline or a door's time that was added and never touched is left out (T-1016).
-  return { ...withoutBlankRows(state), dayOfContact, protectedPremises: normalizeProtectedPremises(state.protectedPremises) };
+  // What was added and never touched is left out (T-1016).
+  return { ...withoutWhatIsBlank(state, opened), dayOfContact, protectedPremises: normalizeProtectedPremises(state.protectedPremises) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1886,22 +1884,26 @@ function DoorScheduleEditor(props: DoorScheduleEditorProps): React.ReactElement 
             background: "rgba(255,255,255,0.02)",
           }}
         >
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 28px", gap: 6, alignItems: "center", marginBottom: 8 }}>
-            <input
-              type="text"
-              value={door.label}
-              onChange={(e) => { props.onUpdateDoorLabel(doorIdx, e.target.value); }}
-              placeholder="Door label — e.g. Front door, Side door (Garthamlock St)"
-              style={inputStyle}
-            />
-            <button
-              type="button"
-              onClick={() => { props.onRemoveDoor(doorIdx); }}
-              aria-label="Remove door"
-              style={iconBtnStyle}
-            >
-              ×
-            </button>
+          <div style={{ marginBottom: 8 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 28px", gap: 6, alignItems: "center" }}>
+              <input
+                type="text"
+                value={door.label}
+                onChange={(e) => { props.onUpdateDoorLabel(doorIdx, e.target.value); }}
+                placeholder="Door label — e.g. Front door, Side door (Garthamlock St)"
+                style={inputStyle}
+                {...props.notes.ties(`doorSchedule.entries.${String(doorIdx)}.label`)}
+              />
+              <button
+                type="button"
+                onClick={() => { props.onRemoveDoor(doorIdx); }}
+                aria-label="Remove door"
+                style={iconBtnStyle}
+              >
+                ×
+              </button>
+            </div>
+            {props.notes.under(`doorSchedule.entries.${String(doorIdx)}.label`)}
           </div>
 
           {door.events.map((ev, eventIdx) => (
