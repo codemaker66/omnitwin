@@ -1319,14 +1319,14 @@ function AccessibilityCallouts(
           <div style={{
             fontSize: 12, fontWeight: 700, letterSpacing: 0.4,
             textTransform: "uppercase",
-            color: SEVERITY_PALETTE.critical.border,
+            color: SEVERITY_PALETTE.critical.foreground,
             marginBottom: 6,
           }}>
             Critical — action required before guests arrive
           </div>
           {critical.map((c, i) => (
             <div key={`${c.label}-${String(i)}`} style={{ fontSize: 12, color: INK, padding: "3px 0" }}>
-              <strong style={{ color: SEVERITY_PALETTE.critical.border }}>{c.label}:</strong>{" "}
+              <strong style={{ color: SEVERITY_PALETTE.critical.foreground }}>{c.label}:</strong>{" "}
               <span style={{ color: TEXT_SEC }}>{c.detail}</span>
             </div>
           ))}
@@ -1425,7 +1425,7 @@ function DietarySummaryBlock(
           borderLeft: `3px solid ${SEVERITY_PALETTE.critical.border}`,
           borderRadius: "0 4px 4px 0",
         }}>
-          <strong style={{ color: SEVERITY_PALETTE.critical.border }}>Allergies:</strong>{" "}
+          <strong style={{ color: SEVERITY_PALETTE.critical.foreground }}>Allergies:</strong>{" "}
           <span>{dietary.otherAllergies.trim()}</span>
         </div>
       )}

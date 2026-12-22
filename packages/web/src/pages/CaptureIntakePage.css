@@ -28,7 +28,7 @@
 .capture-intake-command { background: rgba(238, 235, 225, .97); border-radius: 20px; box-shadow: 0 26px 80px rgba(0, 0, 0, .3); color: var(--capture-ink); padding: clamp(18px, 4vw, 38px); }
 .capture-intake-command-head { align-items: flex-start; display: flex; gap: 20px; justify-content: space-between; }
 .capture-intake-command-head p,
-.capture-intake-section-head p { color: #48736f; font-size: 0.75rem; font-weight: 700; letter-spacing: .12em; margin: 0 0 5px; text-transform: uppercase; }
+.capture-intake-section-head p { color: #3b625e; font-size: 0.75rem; font-weight: 700; letter-spacing: .12em; margin: 0 0 5px; text-transform: uppercase; }
 .capture-intake-command h2,
 .capture-intake-section-head h2 { font-family: var(--house-serif); font-size: clamp(1.45rem, 3vw, 2.35rem); font-weight: 500; letter-spacing: -.03em; margin: 0; line-height: 1.15; }
 .capture-intake-command-head > span { background: #d4eee8; border: 1px solid #9dd4ca; border-radius: 999px; color: #174e48; font-size: 0.75rem; font-weight: 700; padding: 8px 10px; text-transform: uppercase; }
@@ -38,10 +38,10 @@
 .capture-intake-metrics article { background: rgba(19, 48, 49, .055); border: 1px solid rgba(16, 56, 56, .1); border-radius: 12px; display: grid; gap: 1px 10px; grid-template-columns: auto 1fr; padding: 14px; }
 .capture-intake-metrics svg { color: #347e76; grid-row: 1 / 3; height: 21px; width: 21px; }
 .capture-intake-metrics strong { font-size: 1.1rem; }
-.capture-intake-metrics span { color: #667775; font-size: 0.75rem; font-weight: 600; }
+.capture-intake-metrics span { color: #4c6055; font-size: 0.75rem; font-weight: 600; }
 .capture-intake-ledger { border-top: 1px solid #ced5d1; display: grid; gap: 0; margin: 24px 0 0; }
 .capture-intake-ledger div { border-bottom: 1px solid #d9dedb; display: grid; gap: 7px; grid-template-columns: 150px minmax(0, 1fr); padding: 11px 0; }
-.capture-intake-ledger dt { color: #667775; font-size: 0.75rem; font-weight: 700; }
+.capture-intake-ledger dt { color: #4c6055; font-size: 0.75rem; font-weight: 700; }
 .capture-intake-ledger dd { font-size: .76rem; margin: 0; min-width: 0; }
 .capture-intake-ledger code { overflow-wrap: anywhere; }
 .capture-intake-refresh,
