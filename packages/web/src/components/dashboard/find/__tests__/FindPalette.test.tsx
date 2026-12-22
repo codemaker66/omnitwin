@@ -172,8 +172,9 @@ describe("Find in the staff header", () => {
     expect(activeOption()).toBe("Proposals, page, Proposals and their versions");
     // A client could be called that, so Enter waits until the clients have answered.
     fireEvent.keyDown(field(), { key: "Enter" });
-    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull(); });
-    expect(route()).toBe("/dashboard?view=proposals");
+    // The address follows Find's closing a moment later: the router moves in a transition.
+    await waitFor(() => { expect(route()).toBe("/dashboard?view=proposals"); });
+    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
   });
 
   it("answers a date with the Diary on that day, room by room", () => {
