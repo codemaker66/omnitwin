@@ -22,6 +22,7 @@ vi.mock("../EditorBridge.js", async (importOriginal) => ({
 }));
 
 const { GuestEnquiryModal } = await import("../GuestEnquiryModal.js");
+import { ApiError } from "../../../api/client.js";
 import { pressEnterIn } from "../../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../../test/enquiry-trap.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
@@ -262,7 +263,7 @@ describe("GuestEnquiryModal shares a view-only link after sending", () => {
     await send();
     expect(screen.queryByText(/Copy layout link/u)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Copy a view-only link" }));
-    expect(await screen.findByRole("button", { name: "View-only link copied" })).toBeTruthy();
+    expect(await screen.findByText("Link copied")).toBeTruthy();
     expect(mocks.flush).toHaveBeenCalled();
     expect(mocks.createLink).toHaveBeenCalledWith("cfg-1");
     expect(written).toHaveLength(1);
@@ -308,18 +309,16 @@ describe("GuestEnquiryModal takes no more than the API accepts", () => {
     await screen.findByText("Your details are shared only with the Limit Rooms events team.");
   }
 
-  // The message is held at Send instead (below).
-  it("limits every field to the shared enquiry limits", async () => {
+  // The message and the guest count are held at Send instead (below).
+  it("limits the name and the telephone to the shared enquiry limits", async () => {
     await open();
     const limits: readonly [string, number][] = [
       ["Your name", screen.getByRole<HTMLInputElement>("textbox", { name: "Your name" }).maxLength],
       ["Phone", screen.getByRole<HTMLInputElement>("textbox", { name: /^Phone/u }).maxLength],
-      ["Guest count", Number(screen.getByRole<HTMLInputElement>("spinbutton", { name: "Guest count" }).max)],
     ];
     expect(limits).toEqual([
       ["Your name", GUEST_ENQUIRY_LIMITS.nameLength],
       ["Phone", GUEST_ENQUIRY_LIMITS.phoneLength],
-      ["Guest count", GUEST_ENQUIRY_LIMITS.guestCount],
     ]);
   });
 
@@ -429,11 +428,16 @@ describe("GuestEnquiryModal takes no more than the API accepts", () => {
   it("does not post a guest count past what the API accepts", async () => {
     await open();
     fireEvent.change(screen.getByLabelText(/email/iu), { target: { value: "guest@example.test" } });
-    const guests = screen.getByRole<HTMLInputElement>("spinbutton", { name: "Guest count" });
+    const guests = screen.getByRole<HTMLInputElement>("textbox", { name: "Guest count" });
     fireEvent.change(guests, { target: { value: String(GUEST_ENQUIRY_LIMITS.guestCount + 1) } });
     fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
     expect(mocks.submit).not.toHaveBeenCalled();
-    expect(guests.checkValidity()).toBe(false);
+    expect(screen.getByRole("textbox", { name: "Guest count", description: "Enter a number up to 10,000." })).toBe(guests);
+    // At the limit it goes.
+    mocks.submit.mockResolvedValue({});
+    fireEvent.change(guests, { target: { value: String(GUEST_ENQUIRY_LIMITS.guestCount) } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
+    await waitFor(() => { expect(mocks.submit).toHaveBeenCalledWith(expect.objectContaining({ guestCount: GUEST_ENQUIRY_LIMITS.guestCount })); });
   });
 });
 
@@ -591,13 +595,13 @@ describe("GuestEnquiryModal's hidden trap", () => {
   });
 
   // The form keeps what the guest typed when it is closed (planner-qol
-  // E-08), and starts the next plan's enquiry from the contact details they
+  // E-08), and starts the same plan's next enquiry from the contact details they
   // gave last time, so Send at once on opening it again is a person, not a
   // script. The time is then not sent, which the API reads as no hit; the
   // hidden field still is.
   it.each([
     ["a draft kept from an earlier opening", "venviewer.enquiry-draft.cfg-1"],
-    ["the contact details of the last send", "venviewer.enquiry-contact"],
+    ["the contact details of the last send", "venviewer.enquiry-contact.cfg-1"],
   ])("sends no time for a form opened with %s, and still sends the hidden field", async (_case, key) => {
     sessionStorage.setItem(key, JSON.stringify({ email: "guest@example.test" }));
     await open();
@@ -708,10 +712,10 @@ describe("GuestEnquiryModal keeps the guest's work", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onSubmitted).not.toHaveBeenCalled();
 
-    mocks.submit.mockRejectedValueOnce(new Error("The events team could not be reached"));
+    mocks.submit.mockRejectedValueOnce(new ApiError(429, "Too many enquiries. Try again in an hour.", "RATE_LIMITED"));
     fireEvent.change(screen.getByLabelText(/email/iu), { target: { value: "guest@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("The events team could not be reached");
+    expect((await screen.findByRole("alert")).textContent).toBe("Too many enquiries. Try again in an hour.");
     expect(onSubmitted).not.toHaveBeenCalled();
 
     mocks.submit.mockResolvedValueOnce({});
@@ -788,8 +792,8 @@ function contrast(a: Rgba, b: Rgba): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
 }
 
-/** The lowest contrast of an element's words against every ground that can be behind them. */
-function wordsContrast(element: HTMLElement): number {
+/** Every ground that can be behind an element's words. */
+function groundsBehind(element: HTMLElement): readonly Rgba[] {
   const layers: Rgba[][] = [];
   for (let node: HTMLElement | null = element; node !== null; node = node.parentElement) {
     const stops = declaredColours(node.style.background || node.style.backgroundColor || "");
@@ -798,10 +802,69 @@ function wordsContrast(element: HTMLElement): number {
   }
   let grounds: Rgba[] = [[0, 0, 0, 1], [255, 255, 255, 1]];
   for (const stops of layers) grounds = grounds.flatMap((under) => stops.map((stop) => over(stop, under)));
+  return grounds;
+}
+
+/** The lowest contrast of an element's words against every ground that can be behind them. */
+function wordsContrast(element: HTMLElement): number {
   const [ink] = declaredColours(element.style.color);
   if (ink === undefined || ink[3] !== 1) throw new Error(`Words not in one opaque colour: ${element.style.color}`);
-  return Math.min(...grounds.map((ground) => contrast(ink, ground)));
+  return Math.min(...groundsBehind(element).map((ground) => contrast(ink, ground)));
 }
+
+/** Every piece of text in the open dialog, with its lowest contrast, its colour blended where it is see-through. */
+function everyWord(): { readonly words: string; readonly ratio: number }[] {
+  const dialog = screen.getByRole("dialog");
+  const found: { words: string; ratio: number }[] = [];
+  for (const element of dialog.querySelectorAll<HTMLElement>("*")) {
+    const words = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent ?? "").join("").trim();
+    if (words === "" || element.closest("option, [aria-hidden='true'], .visitor-link, [role='status']") !== null) continue;
+    let coloured: HTMLElement | null = element;
+    while (coloured !== null && coloured.style.color === "") coloured = coloured.parentElement;
+    const [ink] = declaredColours(coloured?.style.color ?? "");
+    if (ink === undefined) throw new Error(`No colour is declared for: ${words}`);
+    found.push({ words, ratio: Math.min(...groundsBehind(element).map((ground) => contrast(over(ink, ground), ground))) });
+  }
+  return found;
+}
+
+describe("GuestEnquiryModal's words can be read", () => {
+  beforeEach(() => {
+    resetStores();
+    for (const mock of Object.values(mocks)) mock.mockReset();
+    mocks.getVenue.mockRejectedValue(new Error("offline"));
+    mocks.submit.mockResolvedValue({});
+  });
+  afterEach(() => {
+    cleanup();
+    resetStores();
+    useEditorStore.getState().reset();
+  });
+
+  it("at 4.5:1 or more, in the form and on the sent screen", async () => {
+    useEditorStore.setState({ configId: "cfg-1", venueId: "venue-read", isPublicPreview: false });
+    render(<GuestEnquiryModal configId="cfg-1" onClose={() => { /* noop */ }} />);
+    const form = everyWord();
+    expect(form.length).toBeGreaterThan(12);
+    expect(form.filter((one) => one.ratio < 4.5)).toEqual([]);
+    fireEvent.change(screen.getByLabelText(/email/iu), { target: { value: "guest@example.test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
+    await screen.findByRole("heading", { name: "Layout sent" });
+    const sent = everyWord();
+    expect(sent.length).toBeGreaterThan(4);
+    expect(sent.filter((one) => one.ratio < 4.5)).toEqual([]);
+  });
+
+  it("and so can what an empty field asks for", () => {
+    const sheet = (document.getElementById("omni-enquiry-modal") as HTMLStyleElement).sheet;
+    const rules = [...(sheet?.cssRules ?? [])].filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule);
+    const asked = declaredColours(rules.find((rule) => rule.selectorText === ".omni-enq-input::placeholder")?.style.color ?? "")[0];
+    const field = declaredColours(rules.find((rule) => rule.selectorText === ".omni-enq-input")?.style.background ?? "")[0];
+    if (asked === undefined || field === undefined) throw new Error("The field's colours were not found");
+    const ground = over(field, [22, 22, 22, 1]);
+    expect(contrast(over(asked, ground), ground)).toBeGreaterThanOrEqual(4.5);
+  });
+});
 
 describe("GuestEnquiryModal's Send while the enquiry is on its way", () => {
   const rooms: VenueDetail = {
@@ -869,10 +932,10 @@ describe("GuestEnquiryModal's Send while the enquiry is on its way", () => {
     expect(sendingAnnouncements()).toHaveLength(0);
   });
 
-  it("leaves no working state when the send fails, and Send is ready again", async () => {
+  it("leaves no working state when the venue refuses the send, and Send is ready again", async () => {
     const { settle } = await sendHeld();
-    settle.reject(new Error("The events team could not be reached"));
-    expect((await screen.findByRole("alert")).textContent).toBe("The events team could not be reached");
+    settle.reject(new ApiError(429, "Too many enquiries. Try again in an hour.", "RATE_LIMITED"));
+    expect((await screen.findByRole("alert")).textContent).toBe("Too many enquiries. Try again in an hour.");
     const button = screen.getByRole("button", { name: "Send to Events Team" });
     expect(button.getAttribute("aria-busy")).not.toBe("true");
     expect(document.querySelector('[data-activity-indicator="particles"]')).toBeNull();

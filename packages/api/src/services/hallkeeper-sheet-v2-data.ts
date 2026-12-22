@@ -1,4 +1,4 @@
-import { eq, ne, and, gte, lt, isNull, isNotNull, inArray, desc, asc, sql } from "drizzle-orm";
+import { eq, ne, and, gte, lt, isNull, isNotNull, inArray, notInArray, desc, asc, sql } from "drizzle-orm";
 import type {
   EventInstructions,
   HallkeeperSheetV2,
@@ -7,7 +7,7 @@ import type {
   Timing,
   SetupPhase,
 } from "@omnitwin/types";
-import { GangwayReviewSchema, hasInstructionContent, hireDoors, type GangwayReview } from "@omnitwin/types";
+import { EVENT_ENDED_STATUSES, GangwayReviewSchema, hasInstructionContent, hireDoors, type GangwayReview } from "@omnitwin/types";
 import {
   configurations, placedObjects, assetDefinitions, assetAccessories,
   spaces, venues, configurationSheetSnapshots, users,
@@ -604,12 +604,35 @@ export async function linkedEventIds(db: Database, configId: string): Promise<st
 }
 
 /**
+ * Of the events a layout serves (linkedEventIds), those still going ahead:
+ * not cancelled or lost (EVENT_ENDED_STATUSES), and not deleted. A sheet's
+ * times and its ticks are chosen from these alone, whether an event was named
+ * or not. An event that will not happen never gives a sheet its booking, a
+ * phase of its own for when setup starts, or the night's ticks, and a layout
+ * whose other event was cancelled reads as serving one event, not two. A
+ * planner tab left open on an event since cancelled opens a sheet that goes
+ * by the layout's events still going ahead, as when none was named.
+ */
+export async function eventsGoingAhead(db: Database, linkedIds: readonly string[]): Promise<string[]> {
+  if (linkedIds.length === 0) return [];
+  const rows = await db.select({ id: events.id })
+    .from(events)
+    .where(and(
+      inArray(events.id, [...linkedIds]),
+      isNull(events.deletedAt),
+      notInArray(events.status, [...EVENT_ENDED_STATUSES]),
+    ));
+  const goingAhead = new Set(rows.map((row) => row.id));
+  return linkedIds.filter((eventId) => goingAhead.has(eventId));
+}
+
+/**
  * Resolve the sheet's times from the Diary: configuration → linked event(s)
  * → the live booking that holds this configuration's room in this venue.
  *
  * `requestedEventId` narrows that to a single event when this configuration
- * is linked to it, and is ignored otherwise — the contract is spelled out on
- * the branch below.
+ * is linked to it and it is going ahead, and is ignored otherwise — the
+ * contract is spelled out on the branch below.
  *
  * Prospect bookings (the sales pipeline) and released/cancelled rows are
  * excluded — a hallkeeper preps rooms for things that are actually
@@ -630,13 +653,16 @@ export async function resolveTiming(
   // a DIFFERENT event's hour whenever that event happened to hold the same
   // room in the same venue, and blanked the times of a perfectly scheduled
   // sheet when it did not. Both cases fall back to the union of this
-  // configuration's own links — the same answer a sheet opened directly
+  // configuration's own events — the same answer a sheet opened directly
   // gives — and the union stays a guess the caller should avoid making by
-  // carrying the event.
+  // carrying the event. Only events going ahead count, named or in the
+  // union: a cancelled or lost one gives the sheet neither its booking nor a
+  // phase (eventsGoingAhead).
   const linkedIds = await linkedEventIds(db, config.id);
-  const eventIds = requestedEventId !== null && linkedIds.includes(requestedEventId)
+  const servedIds = await eventsGoingAhead(db, linkedIds);
+  const eventIds = requestedEventId !== null && servedIds.includes(requestedEventId)
     ? [requestedEventId]
-    : linkedIds;
+    : servedIds;
   if (eventIds.length === 0) return null;
 
   const [booking] = await db.select({

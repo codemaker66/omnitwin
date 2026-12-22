@@ -387,8 +387,6 @@ export function PlannerScene({ inCanvas }: {
     () => (space !== null ? resolveRoomGeometry(space, tradesHallVenue) : null),
     [space, tradesHallVenue],
   );
-  // The procedural shell's styling (parquet, ornaments) by the name alone, a named limit (T-815); it decides no wall.
-  const roomVariant = space?.name === "Grand Hall" ? "grand-hall" : "generic";
   // The recorded Grand Hall (isRecordedGrandHall, the walls' own test) is drawn
   // as the real room: generated architecture with its own light, moods and
   // cutaway, instead of the generic procedural shell. Its capture, where one
@@ -832,7 +830,7 @@ export function PlannerScene({ inCanvas }: {
   const cameraInteractionClearTimer = useRef<number | null>(null);
   const sceneWarmupSignature = timelinePreviewActive
     ? `frozen:${frozenRoom?.envelopeKey ?? "unavailable"}`
-    : `${space?.id ?? (spaceLoadFailed ? "fallback-after-failed-read" : "fallback-grand-hall")}:${surveyedRoom.model !== null ? "surveyed" : roomVariant}:${sceneLayerMode}:${String(hasAsset)}:shell:${String(meshVisible)}`;
+    : `${space?.id ?? (spaceLoadFailed ? "fallback-after-failed-read" : "fallback-grand-hall")}:${surveyedRoom.model !== null ? "surveyed" : realHall ? "grand-hall" : "generic"}:${sceneLayerMode}:${String(hasAsset)}:shell:${String(meshVisible)}`;
   // The arrival's epoch: a change to anything that decides the room as drawn (the layout and its room, the room
   // becoming known, the hall drawn, its surfaces, an owed reflection, a survey, the scene's precompile set) starts
   // the count of acknowledged frames again, and asks for a frame (AL2).
@@ -942,7 +940,9 @@ export function PlannerScene({ inCanvas }: {
           ) : surveyedRoom.model !== null ? (
             surveyedRoom.model
           ) : roomGeometry !== null ? (
-            <RoomMesh geometry={roomGeometry} variant={roomVariant} includeLighting={false} />
+            // Only a room that is not the recorded hall comes here, so its shell is plain: the hall's
+            // parquet and ornaments are the recorded hall's alone, as its model is (T-815).
+            <RoomMesh geometry={roomGeometry} variant="generic" includeLighting={false} />
           ) : thresholdCovering && space === null && !spaceLoadFailed ? null : (
             <>
               <AutoWallSelector />
