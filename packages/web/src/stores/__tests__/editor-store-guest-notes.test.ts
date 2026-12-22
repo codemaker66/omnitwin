@@ -487,9 +487,12 @@ describe("a browser that is not shown the plan's notes", () => {
   });
 
   // The maker's browser reads every note. Work it kept here from a page that
-  // had read the plan without them does not hold them all, so a step back to
-  // that work must never pass for the maker clearing one.
-  it("clears no note staff wrote when the maker looks at their version and goes back to work that never read it", async () => {
+  // had read the plan without them does not hold them all, so keeping that
+  // work over a version with a new one must never pass for the maker clearing it.
+  it.each([
+    ["at once", false],
+    ["after a look at theirs", true],
+  ])("clears no note staff wrote when the maker keeps work that never read it, %s", async (_when, looks) => {
     const STAFF = "TEST ONLY staff: wheelchair space";
     persistAnonymousPlannerDraft({
       configId: PLAN, spaceId: SPACE, venueId: VENUE, configRevision: 4, isPublicPreview: true,
@@ -507,10 +510,12 @@ describe("a browser that is not shown the plan's notes", () => {
     expect(await store().saveToServer(false)).toBe(false);
     expect(store().saveConflict?.currentRevision).toBe(5);
 
-    expect(await store().showTheirVersion(false)).toBe(true);
-    expect(noteHeldOn(store(), B)).toBe(true);
-    store().undo();
-    expect(await store().saveToServer(false)).toBe(true);
+    if (looks) {
+      expect(await store().showTheirVersion(false)).toBe(true);
+      expect(noteHeldOn(store(), B)).toBe(true);
+      store().undo();
+    }
+    expect(await (looks ? store().saveToServer(false) : store().keepMine(false))).toBe(true);
 
     expect(saveSent(1).declared).toBeUndefined();
     expect(sentPiece(1, B).replacesNote).toBeUndefined();

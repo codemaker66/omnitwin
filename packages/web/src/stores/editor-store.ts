@@ -1504,6 +1504,16 @@ function heldServerCopy(conflict: EditorSaveConflict, configId: string): readonl
 }
 
 /**
+ * The newer version as the open document may take it. A document read without
+ * a guest plan's notes (lib/guest-plan-notes) stays one, whoever reads now:
+ * with that read's notes on record as confirmed here, its next save would name
+ * each of them as one the person took off, and clear it.
+ */
+function asThisDocumentReads(state: Pick<EditorState, "isPublicPreview" | "notesIncluded">, newer: readonly EditorObject[]): readonly EditorObject[] {
+  return state.isPublicPreview && !state.notesIncluded ? withNotesHeld(newer) : newer;
+}
+
+/**
  * The same conflict, now against a version the server moved on to while the
  * person was choosing. Who made it and when belonged to the earlier version,
  * so they become unknown; what changed is read afresh against `base`.
@@ -2225,7 +2235,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // go on with theirs.
       const notesIncluded = mine.notesIncluded && read.notesIncluded === true;
       const asRead = (read.objects ?? []).map(placedObjectToEditor);
-      const theirs = keepingConfirmedNotes(mine.isPublicPreview && !mine.notesIncluded ? withNotesHeld(asRead) : asRead, mine.baseObjects, true);
+      const theirs = keepingConfirmedNotes(asThisDocumentReads(mine, asRead), mine.baseObjects, true);
       // The way back keeps the pieces of theirs that no save may go without:
       // without them, that step would be refused whole.
       const back = withHeldNotePieces({ isPublicPreview: mine.isPublicPreview, notesIncluded }, theirs, mine.objects);
@@ -2303,6 +2313,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
         }
         theirs = objects;
       }
+      theirs = asThisDocumentReads(get(), theirs);
       // Pieces of this page's that their version holds are those rows (takeOwnPieces).
       const against = get().saveConflict?.currentRevision;
       if (against !== undefined) takeOwnPieces(against, theirs);
