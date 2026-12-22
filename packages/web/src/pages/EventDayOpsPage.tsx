@@ -104,6 +104,11 @@ interface IssueReport {
   kept: boolean;
 }
 
+/** What a report is known by while the form holds it: its event and its words. */
+function issueWords(eventId: string | undefined, draft: IssueDraft): string {
+  return JSON.stringify([eventId, draft.title, draft.detail, draft.severity]);
+}
+
 // Every clock face on this page is the VENUE's wall clock. An un-pinned
 // toLocaleString reads the tablet's zone, which is whatever the device was
 // last set to — not a property of the event.
@@ -776,7 +781,8 @@ export function EventDayOpsPage(): ReactElement {
   const [syncing, setSyncing] = useState(false);
   const [pendingWrites, setPendingWrites] = useState(0);
   const [pendingIssues, setPendingIssues] = useState(0);
-  // The reports on their way now, by their words (submitIssue).
+  // The reports on their way now, by their words (submitIssue), and one that
+  // nobody has yet while its words still stand in the form.
   const issuesOut = useRef<Map<string, IssueReport>>(new Map());
   // The queue rows of the reports this page is sending now, each with how
   // many presses share it. Such a row is on the device while its report
@@ -792,6 +798,16 @@ export function EventDayOpsPage(): ReactElement {
     return () => { openRef.current = false; };
   }, []);
   const [issueDraft, setIssueDraft] = useState<IssueDraft>(EMPTY_ISSUE_DRAFT);
+  // A report that ended neither logged nor kept keeps its id for as long as
+  // the form holds its words as they were sent: pressed again, it is the same
+  // report (submitIssue). Once they are changed it is let go of here, and the
+  // same words typed another time are a report of their own.
+  useEffect(() => {
+    const inForm = issueWords(eventId, issueDraft);
+    for (const [words, report] of issuesOut.current) {
+      if (report.presses === 0 && words !== inForm) issuesOut.current.delete(words);
+    }
+  }, [eventId, issueDraft, pendingIssues]);
   // Queued changes the server refused for good, set aside on this device and
   // named with Copy and Discard until the person discards them: nothing is
   // dropped without a press (the owner's rule of 5 December 2026). Each is
@@ -1390,11 +1406,13 @@ export function EventDayOpsPage(): ReactElement {
     // answered by the server with the issue it holds, never logged twice.
     // A press of the very words still on their way from a press before it
     // (a double tap: the draft stays until the first is answered) is that
-    // same report, and goes under its id, so the server logs it once. Any
+    // same report, and goes under its id, so the server logs it once. So is a
+    // press of words that could not be logged or saved and still stand in the
+    // form: the server may have taken them, and only its answer been lost. Any
     // other press is a report of its own, under an id of its own, never
     // answered with the first one's words; so is the same report on another
     // event, which the draft can be carried to.
-    const words = JSON.stringify([eventId, issueDraft.title, issueDraft.detail, issueDraft.severity]);
+    const words = issueWords(eventId, issueDraft);
     const report: IssueReport = issuesOut.current.get(words) ?? { id: newOperationId(), presses: 0, logged: false, kept: false };
     report.presses += 1;
     issuesOut.current.set(words, report);
@@ -1521,7 +1539,10 @@ export function EventDayOpsPage(): ReactElement {
       .finally(() => {
         setPendingIssues((count) => count - 1);
         report.presses -= 1;
-        if (report.presses === 0) issuesOut.current.delete(words);
+        // Logged or kept, it is over, and the same words pressed again are
+        // another report. Otherwise it keeps its id while they stand in the
+        // form (above, where the draft is held).
+        if (report.presses === 0 && (report.logged || report.kept)) issuesOut.current.delete(words);
         void onDevice().then(() => {
           const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
           if (left === 0) issuesSending.current.delete(sendingKey);

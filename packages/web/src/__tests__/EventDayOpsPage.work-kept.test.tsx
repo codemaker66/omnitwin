@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import type { EventDayIssue, EventDayOpsBoard, OpsTask } from "@omnitwin/types";
+import type { CreateEventDayIssueInput, EventDayIssue, EventDayOpsBoard, OpsTask } from "@omnitwin/types";
 import { ApiError } from "../api/client.js";
 import { EventDayOpsPage } from "../pages/EventDayOpsPage.js";
 import {
@@ -819,6 +819,141 @@ describe("an issue is sent though the device never answers for it", () => {
       expect(screen.getByText(ISSUE_LOGGED)).toBeTruthy();
       expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
       expect(screen.getByText("Synced")).toBeTruthy();
+    });
+  });
+
+  // An issue called not saved may still have reached the server, its answer
+  // lost on the way back. While its words stand in the form as they were
+  // sent, pressing again is that report again, under the id it had.
+  describe("an issue called not saved keeps its id while its words stand in the form", () => {
+    /** The server as it is: it holds each issue once, by its id, and answers a
+     *  report sent again with the one it holds. Its first answer is lost. */
+    function serverWhoseFirstAnswerIsLost(): ReadonlyMap<string, EventDayIssue> {
+      const held = new Map<string, EventDayIssue>();
+      let answers = 0;
+      api.createEventDayIssue.mockImplementation((_eventId: string, sent: CreateEventDayIssueInput) => {
+        const id = sent.id ?? `named-by-the-server-${String(held.size)}`;
+        const issue = held.get(id) ?? { ...issueFixture(sent.title, sent.detail), id };
+        held.set(id, issue);
+        answers += 1;
+        return answers === 1 ? Promise.reject(noConnection()) : Promise.resolve(issue);
+      });
+      return held;
+    }
+
+    it("logs it once when the server had taken it, its answer was lost, and it is pressed again as asked", async () => {
+      const held = serverWhoseFirstAnswerIsLost();
+      await openBoard();
+      silenceDevice("writes");
+      logIssue();
+      await pass(11_500);
+      expect(screen.getByText(ISSUE_NOT_SAVED_HERE)).toBeTruthy();
+      expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
+      expect(held.size).toBe(1);
+
+      pressAgain();
+      await pass(1_500);
+      expect(screen.getByText(ISSUE_LOGGED)).toBeTruthy();
+      expect(formWords()).toEqual(["", ""]);
+      expect(api.createEventDayIssue).toHaveBeenCalledTimes(2);
+      expect(held.size).toBe(1);
+
+      await answerFromDevice();
+      await pass(0);
+      expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+      expect(screen.getByText("Synced")).toBeTruthy();
+    });
+
+    it("keeps it on the device when it is pressed again as asked and the device answers for the first press meanwhile", async () => {
+      const second = deferred<EventDayIssue>();
+      api.createEventDayIssue.mockRejectedValueOnce(noConnection());
+      api.createEventDayIssue.mockReturnValueOnce(second.promise);
+      await openBoard();
+      silenceDevice("writes");
+      logIssue();
+      await pass(11_500);
+      expect(screen.getByText(ISSUE_NOT_SAVED_HERE)).toBeTruthy();
+
+      // The device answers what it is asked now, and then what it was asked before.
+      silenceDevice("nothing");
+      pressAgain();
+      await pass(0);
+      await answerFromDevice();
+      await pass(0);
+      await act(async () => { second.reject(noConnection()); await Promise.resolve(); });
+      await pass(0);
+      expect(screen.getByText(ISSUE_SAVED_HERE)).toBeTruthy();
+      expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(1);
+      expect(screen.getByText("1 pending sync")).toBeTruthy();
+
+      api.createEventDayIssue.mockReset();
+      api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
+      await comeOnline();
+      expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
+      expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+      expect(screen.getByText("Synced")).toBeTruthy();
+    });
+
+    it("leaves it for the next sync when it is pressed again as asked and the board is closed before that press is answered for", async () => {
+      api.createEventDayIssue.mockRejectedValue(noConnection());
+      await openBoard();
+      silenceDevice("writes");
+      logIssue();
+      await pass(11_500);
+      expect(screen.getByText(ISSUE_NOT_SAVED_HERE)).toBeTruthy();
+      pressAgain();
+      await pass(1_500);
+      expect(api.createEventDayIssue).toHaveBeenCalledTimes(2);
+      cleanup();
+      await pass(10_000);
+      await answerFromDevice();
+      await pass(0);
+      expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["issue_create"]);
+    });
+
+    it("gives the same words an id of their own once the form has held others", async () => {
+      const held = serverWhoseFirstAnswerIsLost();
+      await openBoard();
+      silenceDevice("writes");
+      logIssue();
+      await pass(11_500);
+      expect(screen.getByText(ISSUE_NOT_SAVED_HERE)).toBeTruthy();
+
+      typeIssue("Lift unavailable", "Use the south stair.");
+      pressAgain();
+      await pass(1_500);
+      expect(formWords()).toEqual(["", ""]);
+      // Later the lift stops again: a report of its own, never answered with the first.
+      logIssue();
+      await pass(1_500);
+      expect(formWords()).toEqual(["", ""]);
+      expect([...held.values()].map((issue) => issue.detail)).toEqual(["Use the north stair.", "Use the south stair.", "Use the north stair."]);
+    });
+
+    it("gives the same words an id of their own when they are typed again after the issue was saved on this device", async () => {
+      api.createEventDayIssue.mockRejectedValue(noConnection());
+      await openBoard();
+      silenceDevice("writes");
+      logIssue();
+      await pass(1_500);
+      silenceDevice("nothing");
+      pressAgain();
+      await pass(0);
+      expect(screen.getByText(ISSUE_SAVED_HERE)).toBeTruthy();
+      expect(formWords()).toEqual(["", ""]);
+      // Typed again while the first press still waits for the device, and pressed once it does not.
+      typeIssue("Lift unavailable", "Use the north stair.");
+      await pass(10_000);
+      expect(stillSending()).toBe(false);
+      pressAgain();
+      await pass(0);
+      const ids = api.createEventDayIssue.mock.calls.map((call) => (call[1] as CreateEventDayIssueInput).id);
+      expect(ids).toHaveLength(3);
+      expect(ids[1]).toBe(ids[0]);
+      expect(ids[2]).toMatch(UUID);
+      expect(ids[2]).not.toBe(ids[0]);
+      expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(2);
+      expect(screen.getByText("2 pending sync")).toBeTruthy();
     });
   });
 
