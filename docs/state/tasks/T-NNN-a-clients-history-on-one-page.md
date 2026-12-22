@@ -8,8 +8,9 @@
 
 ## What has changed
 
-- **One row for one human.** The Clients search and Find list each person once, from the search's `people`, opened on
-  the preferred of their records. When the search could not follow every link it says that two rows may be one person.
+- **One row for one human.** For the venue's own team, the Clients search and Find list each person once, from the
+  search's `people`, opened on the preferred of their records. A platform administrator's search across every venue still
+  lists each record. When the search could not follow every link it says that two rows may be one person.
 - **Enter in Find opens the best match.** The kind that holds the best match leads: a client whose own name begins as
   typed comes before a page whose name does. Pressed before the clients have answered, Enter waits, says so, and then
   opens the best match. If they cannot be searched it says nothing was opened and stays; a second try that answers
