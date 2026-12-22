@@ -58,6 +58,17 @@
   box-sizing: border-box;
 }
 
+/* The room, and under it the sentence when it is no longer held. */
+.client-request-room { display: grid; gap: 6px; min-width: 0; }
+
+/* A press that is not possible yet keeps readable words on quieter ground. */
+.client-requests .client-event-button:disabled {
+  border-color: var(--event-line, #d7ded4);
+  background: transparent;
+  color: var(--event-muted, #52645b);
+  cursor: default;
+}
+
 .client-request-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .client-request-send { gap: 8px; }
 .client-request-reopen { justify-self: start; margin-top: 6px; }

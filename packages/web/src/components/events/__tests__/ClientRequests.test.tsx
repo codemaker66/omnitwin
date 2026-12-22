@@ -316,11 +316,15 @@ describe("a request written and not yet sent", () => {
     fireEvent.change(room, { target: { value: later.bookingId } });
     rerender(<ClientRequests eventId={EVENT} slots={[live]} timeZone="Europe/London" pollMs={40} />);
     expect(room).toHaveProperty("value", "");
-    expect(within(room).getByText("That slot is no longer held. Choose another.")).toBeTruthy();
+    // On a line of its own, where a phone shows the whole of it, and said aloud.
+    const notHeld = within(region()).getByRole("alert");
+    expect(notHeld.textContent).toBe("That slot is no longer held. Choose another.");
+    expect(room.getAttribute("aria-describedby")).toBe(notHeld.id);
     expect(within(region()).getByRole("button", { name: "Send it" })).toHaveProperty("disabled", true);
     expect(toAdd().value).toBe("By the north door.");
     fireEvent.change(room, { target: { value: live.bookingId } });
     expect(within(region()).getByRole("button", { name: "Send it" })).toHaveProperty("disabled", false);
+    expect(within(region()).queryByRole("alert")).toBeNull();
   });
 });
 

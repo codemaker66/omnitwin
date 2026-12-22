@@ -275,6 +275,7 @@ function Composer({ draft, onChange, eventId, slots, timeZone, closed, onMade }:
   readonly onMade: (request: VenueRequest) => void;
 }): ReactElement {
   const { kind, urgency, quantity, detail, sending, failure } = draft;
+  const notHeldId = useId();
   const countable = COUNTABLE.includes(kind);
   // The room in use when the form was opened, by the venue's clock: a phone an
   // hour out is put right once the house has answered, if nothing is written yet.
@@ -341,15 +342,22 @@ function Composer({ draft, onChange, eventId, slots, timeZone, closed, onMade }:
         ))}
       </fieldset>
 
-      {!closed && <label className="client-request-field">
-        Room and time
-        <select value={slot?.bookingId ?? ""} onChange={(event) => { write({ bookingId: event.target.value }); }}>
-          {slot === null && <option value="" disabled>That slot is no longer held. Choose another.</option>}
-          {slots.map((candidate) => (
-            <option key={candidate.bookingId} value={candidate.bookingId}>{slotLabel(candidate, timeZone)}</option>
-          ))}
-        </select>
-      </label>}
+      {!closed && <div className="client-request-room">
+        <label className="client-request-field">
+          Room and time
+          <select
+            value={slot?.bookingId ?? ""}
+            aria-describedby={slot === null ? notHeldId : undefined}
+            onChange={(event) => { write({ bookingId: event.target.value }); }}
+          >
+            {slot === null && <option value="" disabled>Choose a room and time</option>}
+            {slots.map((candidate) => (
+              <option key={candidate.bookingId} value={candidate.bookingId}>{slotLabel(candidate, timeZone)}</option>
+            ))}
+          </select>
+        </label>
+        {slot === null && <p id={notHeldId} className="client-request-error" role="alert">That slot is no longer held. Choose another.</p>}
+      </div>}
 
       <label className="client-request-field">
         Anything to add
