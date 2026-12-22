@@ -152,6 +152,7 @@ const ROWS: readonly Row[] = [
   // Sentences an independent reading of an earlier version read wrongly, each now read right.
   // A date written with hyphens is not a phone number.
   { sentence: "Wedding 07-01-2027 120 guests", occasion: "wedding", date: "2027-01-07", guests: 120, guessed: ["date"], notUnderstood: [] },
+  { sentence: "Wedding 07-01-2027 120", occasion: "wedding", date: "2027-01-07", guests: 120, guessed: ["date", "guests"], notUnderstood: [] },
   // The guest count after a number from abroad is not the number's end.
   { sentence: "Dinner +33 1 23 45 67 89 80 guests", phone: "+33123456789", occasion: "dinner", guests: 80, guessed: ["phone"], notUnderstood: [] },
   // A weekday before a date written in figures belongs to the date.
@@ -320,7 +321,7 @@ describe("one sentence read into an enquiry's fields", () => {
   });
 
   it("takes a long sentence in good time", () => {
-    const long = `${"Call from Sarah Jones, 07700 900123, wedding on Saturday 13th March for about 120 in the Grand Hall. ".repeat(19)}`.slice(0, 2000);
+    const long = "Call from Sarah Jones, 07700 900123, wedding on Saturday 13th March for about 120 in the Grand Hall. ".repeat(19).slice(0, 2000);
     const started = performance.now();
     read(long);
     read("1".repeat(2000));
