@@ -67,7 +67,7 @@ const VERSION_CHANGED = {
 /** Terms begun from an earlier contract version than the one now on record: nothing is stored. */
 function newerContractVersion(latestVersion: number) {
   return {
-    error: `Version ${String(latestVersion)} of the contract was prepared after these terms were begun. Nothing was saved. Read version ${String(latestVersion)} first.`,
+    error: `Nothing was saved. Version ${String(latestVersion)} was prepared after you began these terms, and its terms are not in them.`,
     code: NEWER_CONTRACT_VERSION,
     latestVersion,
   } as const;

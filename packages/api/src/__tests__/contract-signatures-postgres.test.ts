@@ -185,7 +185,7 @@ describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signat
     const second = await prepareFrom(f, 1, "1. Deposit 25%.\n2. Music ends at midnight.");
     expect(second.status).toBe(409);
     expect(second.body).toEqual({
-      error: "Version 2 of the contract was prepared after these terms were begun. Nothing was saved. Read version 2 first.",
+      error: "Nothing was saved. Version 2 was prepared after you began these terms, and its terms are not in them.",
       code: "NEWER_CONTRACT_VERSION",
       latestVersion: 2,
     });
