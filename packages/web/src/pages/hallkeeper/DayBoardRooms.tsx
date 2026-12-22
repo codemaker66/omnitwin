@@ -6,7 +6,7 @@ import {
 import { observationMeansOver } from "@omnitwin/types";
 import { formatMinutes, type DayBoardIcon, type DayBoardSlot } from "./lib/day-board-state.js";
 import { thenLine, type RoomDay } from "./lib/day-board-rooms.js";
-import { dayBoardRoomPhoto } from "./lib/day-board-photo.js";
+import { dayBoardRoomPhoto, dayBoardRoomView } from "./lib/day-board-photo.js";
 import { crewWords, type TurnRoundCrew } from "./lib/turn-round-crew.js";
 import { useBreathPhase } from "./lib/use-board-clock.js";
 
@@ -292,7 +292,7 @@ interface FoldMark {
  *  is at risk, what comes then and All of today. `children` is the open
  *  slot, when it unfolds under its own room (the narrow desk and the
  *  phone). */
-export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, frozen, changed, crew, signals, pulses, onPulseEnd, children }: {
+export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, tall = false, frozen, changed, crew, signals, pulses, onPulseEnd, children }: {
   readonly day: RoomDay;
   /** What each booking asks of the floor now, by booking. */
   readonly signals?: ReadonlyMap<string, BoardSignal> | undefined;
@@ -311,12 +311,16 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
   readonly selectedId: string | null;
   readonly onOpen: (bookingId: string) => void;
   readonly wall: boolean;
+  /** The wall's one row of cards, its photographs as tall as the screen allows. */
+  readonly tall?: boolean;
   readonly frozen: boolean;
   readonly children?: ReactNode;
 }): ReactElement {
   const [unfolded, setUnfolded] = useState(false);
   const listId = useId();
-  const photo = venueSlug === null ? null : dayBoardRoomPhoto(venueSlug, day.room.slug);
+  const photo = venueSlug === null
+    ? null
+    : (tall ? dayBoardRoomView(venueSlug, day.room.slug) : null) ?? dayBoardRoomPhoto(venueSlug, day.room.slug);
   const slab = (slot: DayBoardSlot, variant: SlabVariant, above: string | null = null): ReactElement => (
     <Slab
       key={slot.bookingId}
@@ -389,7 +393,7 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
               className="dayboard-room-photo"
               src={photo.src}
               srcSet={photo.srcSet}
-              sizes={wall ? "(min-width: 1600px) 420px, 26vw" : "(max-width: 760px) 64px, 116px"}
+              sizes={tall ? "105vh" : wall ? "(min-width: 1600px) 420px, 26vw" : "(max-width: 760px) 64px, 116px"}
               alt=""
               loading="lazy"
               decoding="async"

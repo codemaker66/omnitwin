@@ -205,7 +205,7 @@ describe("the Day Board's stylesheet", () => {
     expect([...hidden].sort()).toEqual([
       "dayboard-announcer", "dayboard-counts", "dayboard-days", "dayboard-detail-frame", "dayboard-duty", "dayboard-legend",
       "dayboard-legend-toggle", "dayboard-next", "dayboard-overline-time", "dayboard-panel", "dayboard-print", "dayboard-rail",
-      "dayboard-room-field", "dayboard-room-photo", "dayboard-status", "dayboard-today-toggle", "dayboard-tools",
+      "dayboard-rest", "dayboard-rest-space", "dayboard-room-field", "dayboard-room-photo", "dayboard-status", "dayboard-today-toggle", "dayboard-tools",
       "dayboard-wall-foot",
     ]);
     // A day folded away under All of today still prints, every slot of it.
@@ -213,6 +213,11 @@ describe("the Day Board's stylesheet", () => {
     expect(folded.get("display")).toBe("block !important");
     // The title the screen keeps for assistive technology prints.
     expect(cascaded(print, ".dayboard-title.dayboard-sr").get("position")).toBe("static");
+    // The office's sheet, as tall as the screen beside its panel, is only as
+    // long as its words on paper.
+    const sheet = print.find((rule) => rule.selectors.includes(".dayboard[data-layout=\"desk\"] .dayboard-sheet"));
+    expect(sheet?.declarations.get("display")).toBe("block");
+    expect(sheet?.declarations.get("min-height")).toBe("0");
     // A room is never split across two pages, and the wall's rooms are not
     // held to one screen's height on paper.
     const item = print.find((rule) => rule.selectors.includes(".dayboard-room-item"));
