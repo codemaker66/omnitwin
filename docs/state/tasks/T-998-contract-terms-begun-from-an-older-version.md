@@ -1,0 +1,33 @@
+# T-998: contract terms begun from an older version are refused, not stored in silence
+
+- Status: part 1 of 2 (the API) built on its branch. Part 2 (the Proposals desk sends the version and shows the
+  refusal) follows once part 1 is live: the request's shape is strict, so an older API answers 400 to the new field.
+- Impact: 4. Effort: half a day for each part. Dependencies: part 2 needs part 1 live, and T-928.
+- Source: found while T-928 was read before its push; the same on the default branch.
+
+## What went wrong
+
+Two people have one accepted proposal open, and both see contract version 1. The first saves new payment terms:
+version 2. The second, whose panel still shows version 1, saves another change: version 3, begun from version 1's
+words. The client's page shows only the latest version and signs only that one, so the client signs terms without the
+first person's change, and nobody was told. It is the same when the client signed version 2 in between.
+
+## What part 1 changes
+
+- `POST /proposals/:id/contract` takes an optional `basedOn`: the contract version the terms were begun from, 0 when
+  there was none. When a newer version is on record, nothing is stored and the answer is 409
+  `NEWER_CONTRACT_VERSION`, with one plain sentence and the newer version's number (`latestVersion`).
+- The question is asked under the proposal's own lock, so of two saves pressed at once one is stored and the other
+  refused. A save repeated after a lost answer still gets back the version it made. A version whose stored document no
+  longer matches its hash is not shown to staff, so it is not counted: the newest version they are shown is.
+- Without `basedOn` a save is stored as before, so the page in use today is not affected.
+
+## Checked
+
+- `packages/api/src/__tests__/contract-signatures-postgres.test.ts` holds seven cases for it, on migrated PostgreSQL
+  through the route. `packages/types/src/__tests__/contracts.test.ts` holds the field's shape.
+
+## Open
+
+- Part 2: the desk sends `basedOn`; on the refusal it reads the contract again, keeps the words in the box and says which
+  version was prepared since, and a second press saves on purpose.

@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   CONTRACT_CONSENT_STATEMENT,
   MAX_SIGNATURE_USER_AGENT_LENGTH,
+  NEWER_CONTRACT_VERSION,
   PrepareContractSchema,
   SignContractSchema,
   contractDocumentDigest,
@@ -22,6 +23,7 @@ import {
   contractDocument,
   contractSource,
   latestContractVersion,
+  latestShownContractVersion,
   staffContractVersions,
   storedDocument,
 } from "../services/contracts.js";
@@ -35,7 +37,9 @@ import { resolveProposalShareToken } from "./proposals.js";
 // Staff, on an accepted proposal (its venue's commercial roles):
 //   GET  /proposals/:id/contract      every version, who signed what and when
 //   POST /proposals/:id/contract      prepare a version from the accepted
-//                                     proposal and the venue's terms
+//                                     proposal and the venue's terms; terms
+//                                     begun from an earlier version than the
+//                                     latest are refused (`basedOn`)
 //
 // The client, through their share link:
 //   GET  /proposal-share/:token/contract        the version to read and sign
@@ -59,6 +63,15 @@ const VERSION_CHANGED = {
   error: "The accepted version is not the one this was prepared from. Reload the proposal to see it.",
   code: "PROPOSAL_VERSION_CHANGED",
 } as const;
+
+/** Terms begun from an earlier contract version than the one now on record: nothing is stored. */
+function newerContractVersion(latestVersion: number) {
+  return {
+    error: `Version ${String(latestVersion)} of the contract was prepared after these terms were begun. Nothing was saved. Read version ${String(latestVersion)} first.`,
+    code: NEWER_CONTRACT_VERSION,
+    latestVersion,
+  } as const;
+}
 
 const CONTRACT_CHANGED = {
   error: "The venue team has changed the contract since this page was opened. The current version is shown now; please read it before signing.",
@@ -155,6 +168,13 @@ export async function proposalContractRoutes(server: FastifyInstance, opts: { db
       // The same contract again is the version already prepared, not a new one.
       const latestDocument = latest === undefined ? null : storedDocument(latest);
       if (latest !== undefined && latestDocument !== null && sameContractContent(latestDocument, next)) return { row: latest, created: false };
+      // Terms begun from an earlier version would put a colleague's newer ones aside unseen, and the client
+      // signs the latest alone. Asked under the proposal's hold, so two people pressing at once are told apart;
+      // and of the version staff are shown, so one whose document cannot be read stops nobody for good.
+      if (body.data.basedOn !== undefined) {
+        const shown = latestDocument === null ? await latestShownContractVersion(tx, proposal.id) : latest;
+        if (shown !== undefined && shown.version > body.data.basedOn) return { newer: shown.version };
+      }
       const [row] = await tx.insert(proposalContractVersions).values({
         venueId: proposal.venueId,
         proposalId: proposal.id,
@@ -170,6 +190,7 @@ export async function proposalContractRoutes(server: FastifyInstance, opts: { db
       return { row, created: true };
     });
     if (outcome === "changed") return reply.status(409).send(VERSION_CHANGED);
+    if (outcome.newer !== undefined) return reply.status(409).send(newerContractVersion(outcome.newer));
     const document = storedDocument(outcome.row);
     if (document === null) throw new Error("a contract version just written does not match its hash");
     return reply.status(outcome.created ? 201 : 200).send({

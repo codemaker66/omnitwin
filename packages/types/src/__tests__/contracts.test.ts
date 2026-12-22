@@ -200,6 +200,13 @@ describe("preparing a version", () => {
     expect(refusal(PrepareContractSchema.safeParse({ terms: "1. Terms\u0000", version: 1 }))).toEqual(["terms: Must not contain a NUL character"]);
   });
 
+  it("may say which contract version the terms were begun from: a whole number, 0 for none", () => {
+    const begun = (basedOn: unknown): boolean => PrepareContractSchema.safeParse({ terms: "1. Terms", version: 1, basedOn }).success;
+    expect(PrepareContractSchema.parse({ terms: "1. Terms", version: 1, basedOn: 0 })).toEqual({ terms: "1. Terms", version: 1, basedOn: 0 });
+    expect([begun(2), begun(undefined)]).toEqual([true, true]);
+    expect([begun(-1), begun(1.5), begun("1"), begun(null)]).toEqual([false, false, false, false]);
+  });
+
   it("refuses a version that is not a whole number from one, and any field it does not know", () => {
     expect(PrepareContractSchema.safeParse({ terms: "1. Terms", version: 0 }).success).toBe(false);
     expect(PrepareContractSchema.safeParse({ terms: "1. Terms", version: 2.5 }).success).toBe(false);
