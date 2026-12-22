@@ -71,13 +71,15 @@ writeFileSync(join(before, "meta", "_journal.json"), JSON.stringify({ ...journal
 const venue = randomUUID(); const room = randomUUID(); const asset = randomUUID(); const rowPlan = randomUUID();
 let existing = {};
 let checksBefore = [];
-await check("the journal holds the migration once, last, with the latest when", () => {
-  const last = journal.entries.at(-1);
-  const earlier = journal.entries.slice(0, -1).map((entry) => entry.when);
-  if (ours.length !== 1 || last !== ours[0]) return `entries ending _plan_documents: ${ours.map((entry) => entry.tag).join(", ")}; last ${last?.tag}`;
-  if (!(last.when > Math.max(...earlier))) return `when ${last.when} is not after ${Math.max(...earlier)}`;
-  console.log(`  ${last.tag} idx ${last.idx} when ${last.when} (${new Date(last.when).toISOString()}); entries ${journal.entries.length}`);
-  return same(last.idx, journal.entries.at(-2).idx + 1);
+await check("the journal holds the migration once, after every earlier one and before every later one", () => {
+  if (ours.length !== 1) return `entries ending _plan_documents: ${ours.map((entry) => entry.tag).join(", ")}`;
+  const [entry] = ours;
+  const at = journal.entries.indexOf(entry);
+  const earlier = journal.entries.slice(0, at).map((one) => one.when);
+  const later = journal.entries.slice(at + 1).map((one) => one.when);
+  if (!(entry.when > Math.max(...earlier) && entry.when < Math.min(...later, Infinity))) return `when ${entry.when} is out of order`;
+  console.log(`  ${entry.tag} idx ${entry.idx} when ${entry.when} (${new Date(entry.when).toISOString()}); entries ${journal.entries.length}`);
+  return same(entry.idx, journal.entries[at - 1].idx + 1);
 });
 await check("the database before it takes a plan, its rows and a history entry", async () => {
   await migrate(db, { migrationsFolder: before });
@@ -386,10 +388,14 @@ await check("withDocumentPlans runs its work with format 2 admitted", () => help
     });
     return same(await rowCount(swept), 0);
   });
-  await check("  inside: plantDocumentPlan stops at the projection, which is not built yet", async () => {
-    const error = await refused(() => helper.plantDocumentPlan(pool, { id: randomUUID(), venueId: venue, spaceId: room, ownerId: null, isPublicPreview: false,
-      stored: { schema: "plan-document.v1", frame: "real_m_v1", room: { pieces: [], tableSets: null }, rigidGroups: null, counts: { plannedGuests: null }, brief: null } }));
-    return same(String(error.message), "projectPlanDocument: not built");
+  await check("  inside: plantDocumentPlan plants a plan with its document and its rows", async () => {
+    const id = randomUUID();
+    const piece = { id: randomUUID(), assetDefinitionId: asset, positionX: 1.25, positionY: 0, positionZ: 2, rotationX: 0, rotationY: 0, rotationZ: 0, scale: 1 };
+    await helper.plantDocumentPlan(pool, { id, venueId: venue, spaceId: room, ownerId: null, isPublicPreview: false,
+      stored: { schema: "plan-document.v1", frame: "real_m_v1", room: { pieces: [piece], tableSets: null }, rigidGroups: null, counts: { plannedGuests: null }, brief: null } });
+    const counts = await q(`SELECT (SELECT plan_format FROM configurations WHERE id = $1) AS format, (SELECT count(*) FROM placed_objects WHERE configuration_id = $1)::int AS rows,
+      (SELECT count(*) FROM plan_documents WHERE configuration_id = $1)::int AS documents`, [id]);
+    return same(counts[0], { format: 2, rows: 1, documents: 1 });
   });
   await check("  inside: withDocumentPlans does not nest", async () => same(String((await refused(() => helper.withDocumentPlans(pool, async () => undefined))).message), "withDocumentPlans does not nest"));
   left = await documentPlan();

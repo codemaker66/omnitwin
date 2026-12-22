@@ -31,3 +31,4 @@ venviewer_visitor_plan_test
 venviewer_web_vitals_test
 venviewer_plan_documents_test
 venviewer_guard_cost_test
+venviewer_guard_cost_before_test

@@ -8,9 +8,328 @@
      "run": "node --import tsx ../../.checks-lab/readback.mjs"
     },
     {
+     "name": "migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "api-new",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "sweep-key",
+     "tests": "sweep-key.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "the-two-new-keys-have-no-meaning",
+     "run": "bash .checks-lab/fault.sh the-two-new-keys-have-no-meaning same src/__tests__/preview-sweep-kept-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "under-load",
+     "tests": "api-guard.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "a-declaration-lasts-the-session",
+     "run": "bash .checks-lab/fault.sh a-declaration-lasts-the-session same src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-admits-everyone",
+     "run": "bash .checks-lab/fault.sh the-guard-admits-everyone fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-reads-every-plan",
+     "run": "bash .checks-lab/fault.sh the-guard-reads-every-plan fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-misses-deletes",
+     "run": "bash .checks-lab/fault.sh the-guard-misses-deletes fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-misses-updates",
+     "run": "bash .checks-lab/fault.sh the-guard-misses-updates fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-refuses-a-plans-own-deletion",
+     "run": "bash .checks-lab/fault.sh the-guard-refuses-a-plans-own-deletion fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-format-check-admits-two",
+     "run": "bash .checks-lab/fault.sh the-format-check-admits-two fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "removals-starts-at-zero",
+     "run": "bash .checks-lab/fault.sh removals-starts-at-zero fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-document-outlives-its-plan",
+     "run": "bash .checks-lab/fault.sh a-document-outlives-its-plan fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "two-saves-share-a-revision",
+     "run": "bash .checks-lab/fault.sh two-saves-share-a-revision fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-guard-goes-with-a-down-migration",
+     "run": "bash .checks-lab/fault.sh the-guard-goes-with-a-down-migration fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-update-is-judged-by-the-plan-it-left-only",
+     "run": "bash .checks-lab/fault.sh an-update-is-judged-by-the-plan-it-left-only fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-update-is-judged-by-the-plan-it-joined-only",
+     "run": "bash .checks-lab/fault.sh an-update-is-judged-by-the-plan-it-joined-only fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "any-word-is-a-declaration",
+     "run": "bash .checks-lab/fault.sh any-word-is-a-declaration fresh src/__tests__/plan-rows-guard-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-down-migration-is-read",
+     "run": "bash .checks-lab/fault.sh the-guard-goes-with-a-down-migration same src/__tests__/plan-documents-migration.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "clean-database-after-the-faults",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/fresh-platform-db.mjs"
+    },
+    {
+     "name": "api-new-after-the-faults",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/plan-documents-migration.test.ts src/__tests__/plan-rows-guard-postgres.test.ts src/__tests__/preview-sweep-kept-postgres.test.ts src/db/schema.ts src/db/plan-schema.ts src/lib/plan-rows-guard.ts src/__tests__/helpers/document-plan.ts src/lib/plan-format.ts src/middleware/require-editable-config.ts src/routes/public-configs.ts src/services/guest-save-budget.ts src/__tests__/older-routes-refuse-postgres.test.ts src/services/plan-verify.ts src/scripts/run-plan-nightly.ts src/__tests__/plan-verify-postgres.test.ts src/__tests__/run-plan-nightly.test.ts src/__tests__/placed-object-writers.inventory.test.ts src/__tests__/plan-document-writers.inventory.test.ts src/__tests__/helpers/plan-writers.inventory.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    }
+   ],
+   "faults": {
+    "against": "api-static.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "the-guard-admits-everyone",
+     "the-guard-misses-deletes",
+     "the-guard-misses-updates",
+     "a-declaration-lasts-the-session",
+     "the-guard-refuses-a-plans-own-deletion",
+     "the-format-check-admits-two",
+     "removals-starts-at-zero",
+     "a-document-outlives-its-plan",
+     "two-saves-share-a-revision",
+     "an-update-is-judged-by-the-plan-it-left-only",
+     "an-update-is-judged-by-the-plan-it-joined-only",
+     "any-word-is-a-declaration",
+     "the-guard-reads-every-plan"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-postgres-a",
+     "tests": "api-postgres-a.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-database-gate-with-the-new-files",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate-with-new.mjs"
+    },
+    {
+     "name": "api-unit-all",
+     "tests": "api-unit-all.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
      "name": "db-client-local-as-the-unit-job-runs-it",
      "dir": "packages/api",
      "run": "env -u VENVIEWER_PLATFORM_TEST_DATABASE_URL node node_modules/vitest/vitest.mjs run src/__tests__/db-client-local.test.ts --maxWorkers=1 --reporter=verbose"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "api-postgres-b",
+     "tests": "api-postgres-b.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "verify-migrate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/migrate.mjs"
+    },
+    {
+     "name": "verify-on-skeleton",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/verify-on-skeleton.mjs"
+    },
+    {
+     "name": "verify-new",
+     "tests": "api-verify.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "verify-static",
+     "tests": "api-verify-static.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "verify-under-load",
+     "tests": "api-verify.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "the-verifier-repairs",
+     "run": "bash .checks-lab/fault.sh the-verifier-repairs same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-verifier-names-a-value",
+     "run": "bash .checks-lab/fault.sh the-verifier-names-a-value same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-missing-member-is-no-difference",
+     "run": "bash .checks-lab/fault.sh a-missing-member-is-no-difference same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-prune-takes-twenty-nine-days",
+     "run": "bash .checks-lab/fault.sh the-prune-takes-twenty-nine-days same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-prune-takes-exactly-thirty-days",
+     "run": "bash .checks-lab/fault.sh the-prune-takes-exactly-thirty-days same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-is-read-in-two-moments",
+     "run": "bash .checks-lab/fault.sh a-plan-is-read-in-two-moments same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "an-unreadable-document-is-clean",
+     "run": "bash .checks-lab/fault.sh an-unreadable-document-is-clean same src/__tests__/plan-verify-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-plan-that-differs-leaves-the-job-green",
+     "run": "bash .checks-lab/fault.sh a-plan-that-differs-leaves-the-job-green same src/__tests__/run-plan-nightly.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-scratch-file-writes-a-pieces-row",
+     "run": "bash .checks-lab/fault.sh a-scratch-file-writes-a-pieces-row same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-scratch-migration-updates-pieces",
+     "run": "bash .checks-lab/fault.sh a-scratch-migration-updates-pieces same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "no-declaration-where-document-plans-can-exist",
+     "run": "bash .checks-lab/fault.sh no-declaration-where-document-plans-can-exist same src/__tests__/placed-object-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "the-erasure-inserts-a-stored-document",
+     "run": "bash .checks-lab/fault.sh the-erasure-inserts-a-stored-document same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "a-scratch-file-makes-a-document-plan",
+     "run": "bash .checks-lab/fault.sh a-scratch-file-makes-a-document-plan same src/__tests__/plan-document-writers.inventory.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "verify-new-after-the-faults",
+     "tests": "api-verify.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "the-nightly-script-by-its-path",
+     "dir": "packages/api",
+     "run": "DATABASE_URL=\"$VENVIEWER_PLATFORM_TEST_DATABASE_URL\" node --import tsx src/scripts/run-plan-nightly.ts"
+    },
+    {
+     "name": "types-plan",
+     "tests": "types-plan.txt",
+     "pkg": "types",
+     "workers": 2
+    },
+    {
+     "name": "guard-cost-before-the-fix",
+     "dir": "packages/api",
+     "old": {
+      "commit": "5bcc123bf70220d3302f2378487c84dd82fda25d",
+      "paths": [
+       "packages/api/drizzle/0115_plan_documents.sql"
+      ]
+     },
+     "run": "VENVIEWER_GUARD_COST_TEST_DATABASE_URL=\"${VENVIEWER_GUARD_COST_TEST_DATABASE_URL/venviewer_guard_cost_test/venviewer_guard_cost_before_test}\" node --import tsx ../../.checks-lab/guard-cost.mjs; [ $? -eq 3 ]"
+    },
+    {
+     "name": "guard-cost-after-the-fix",
+     "dir": "packages/api",
+     "run": "node --import tsx ../../.checks-lab/guard-cost.mjs"
     }
    ]
   }

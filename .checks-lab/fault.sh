@@ -13,7 +13,7 @@ set -u
 if [ "${GITHUB_ACTIONS:-}" != "true" ]; then echo "this runs only on a hosted runner: putting the checkout back discards every change under packages/"; exit 0; fi
 NAME="$1"; HOW="$2"; shift 2
 LIMIT=300
-putback() { git checkout --quiet -- packages; git clean --quiet -f -- packages/api/drizzle; }
+putback() { git checkout --quiet -- packages; git clean --quiet -f -- packages/api/drizzle packages/api/src; }
 fresh() { (cd packages/api && node ../../.checks-lab/fresh-platform-db.mjs); }
 
 node .checks-lab/plant.mjs "$NAME" || exit 0

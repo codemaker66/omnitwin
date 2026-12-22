@@ -12,3 +12,8 @@ cases on the route code as it was before the change (one case must pass there, t
 what that code answers; each case that holds the refusal must fail there), ten repeats under load, each planted fault
 against the cases meant to catch it, and the platform database gate with the two new PostgreSQL files added to its
 list on the runner.
+
+And the nightly check of plans kept as one document: its PostgreSQL cases on the skeleton (each must fail), built, and
+ten times under load; each planted fault; the two inventories of who may write a plan's pieces and its document, each
+against a scratch file or a scratch migration; the script run by its path; and what the row guard costs a 500-piece
+save before and after its lookups were changed, where a lookup that reads the whole table of plans is wrong.

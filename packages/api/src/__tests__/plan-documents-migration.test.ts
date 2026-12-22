@@ -179,8 +179,8 @@ const GUARD_HARMS: readonly (readonly [string, RegExp])[] = [
   ["drops one of the guard's triggers", new RegExp(`\\bDROP\\s+TRIGGER\\s+(?:IF\\s+EXISTS\\s+)?"?${TRIGGER_PREFIX}`, "iu")],
   ["replaces one of the guard's triggers", new RegExp(`\\bCREATE\\s+OR\\s+REPLACE\\s+TRIGGER\\s+"?${TRIGGER_PREFIX}`, "iu")],
   ["renames one of the guard's triggers", new RegExp(`\\bALTER\\s+TRIGGER\\s+"?${TRIGGER_PREFIX}`, "iu")],
-  ["drops, replaces or changes the guard's function",
-    /\b(?:DROP|ALTER|CREATE(?:\s+OR\s+REPLACE)?)\s+(?:FUNCTION|PROCEDURE|ROUTINE)\s+(?:IF\s+EXISTS\s+)?(?:"?public"?\.)?"?plan_rows_guard"?(?!\w)/iu],
+  ["drops or changes the guard's function",
+    /\b(?:DROP|ALTER)\s+(?:FUNCTION|PROCEDURE|ROUTINE)\s+(?:IF\s+EXISTS\s+)?(?:"?public"?\.)?"?plan_rows_guard"?(?!\w)/iu],
   ["turns triggers off on placed_objects",
     /\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:"?public"?\.)?"?placed_objects"?(?!\w)[^;]*\b(?:DISABLE|ENABLE\s+REPLICA)\s+TRIGGER\b/iu],
   ["drops placed_objects, and the guard with it", /\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:"?public"?\.)?"?placed_objects"?(?!\w)/iu],
@@ -193,10 +193,45 @@ const DECLARED_FOR_ONE_TRANSACTION: readonly RegExp[] = [
   new RegExp(`\\bcurrent_setting\\(\\s*'${SETTING}'`, "giu"),
 ];
 
-/** What a migration's SQL would do to the guard, in words; empty when it leaves the guard alone. */
+// The one form in which a later migration may make the guard's function again.
+// Whether a function of any shape still refuses cannot be read from its text,
+// so the form is this release's own body, in which three things may differ:
+// which writers pass (never the empty word, which is nobody's), which formats
+// are guarded (2 always among them, on every event), and the refusal's words.
+// A guard of another shape is a decision: it changes this test, and the cases
+// of plan-rows-guard-postgres.test.ts say whether it still refuses.
+const GUARD_MADE = /\bCREATE(?:\s+OR\s+REPLACE)?\s+(?:FUNCTION|PROCEDURE|ROUTINE)\s+(?:"?public"?\.)?"?plan_rows_guard"?(?!\w)/giu;
+const MADE_AGAIN = /^CREATE\s+OR\s+REPLACE\s+FUNCTION\s+(?:"?public"?\.)?"?plan_rows_guard"?\s*\(\s*\)\s*RETURNS\s+trigger\s+LANGUAGE\s+plpgsql\s+AS\s+\$\$(.*?)\$\$\s*;/isu;
+const GUARD_BODY = ((): RegExp => {
+  const exactly = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const words = "'(?:[^']|'')*'";
+  const ids = (rows: string, each = ""): string => `SELECT ${each}touched."configuration_id" FROM ${rows} AS touched`;
+  const counted = (plans: string): string => exactly('SELECT count(*) INTO document_plans FROM "configurations" AS guarded WHERE guarded."plan_format" ')
+    + `(?:= 2|IN \\((?:\\d+, )*2(?:, \\d+)*\\))${exactly(` AND guarded."id" = ANY (ARRAY(${plans}));`)}`;
+  return new RegExp(`^${[
+    exactly("DECLARE document_plans integer; BEGIN"),
+    `${exactly(`IF coalesce(current_setting('${PLAN_ROWS_WRITER_SETTING}', true), '') IN (`)}'[a-z_]+'(?:, '[a-z_]+')*${exactly(") THEN RETURN NULL; END IF;")}`,
+    exactly("IF TG_OP = 'INSERT' THEN"), counted(ids("plan_rows_new", "DISTINCT ")),
+    exactly("ELSIF TG_OP = 'UPDATE' THEN"), counted(`${ids("plan_rows_old")} UNION ${ids("plan_rows_new")}`),
+    "ELSE", counted(ids("plan_rows_old", "DISTINCT ")), exactly("END IF;"),
+    `IF document_plans > 0 THEN RAISE EXCEPTION ${words} USING ERRCODE = 'VP001'(?:, HINT = ${words})?;`,
+    exactly("END IF; RETURN NULL; END;"),
+  ].join(" ")}$`, "u");
+})();
+
+/** A function's body on one line, with no space just inside a bracket. */
+const flat = (body: string): string => oneLine(body).replace(/\(\s+/gu, "(").replace(/\s+\)/gu, ")");
+
+/** Whether every function this SQL makes under the guard's name still refuses a document plan's rows on each event. */
+function stillGuards(code: string): boolean {
+  return [...code.matchAll(GUARD_MADE)].every((made) => GUARD_BODY.test(flat(MADE_AGAIN.exec(code.slice(made.index))?.[1] ?? "")));
+}
+
+/** What a migration's SQL would do to the guard, in words; empty when it leaves the guard as strong as it is. */
 function guardHarms(sql: string): string[] {
   const code = sqlWithoutComments(sql);
   const harms = GUARD_HARMS.filter(([, pattern]) => pattern.test(code)).map(([harm]) => harm);
+  if (!stillGuards(code)) harms.push("makes the guard's function again in a form that may not refuse a document plan's rows on every event");
   const rest = DECLARED_FOR_ONE_TRANSACTION.reduce((text, allowed) => text.replace(allowed, ""), code);
   if (rest.toLowerCase().includes(PLAN_ROWS_WRITER_SETTING)) harms.push("declares a writer for longer than its own transaction");
   return harms;
@@ -337,16 +372,23 @@ describe("migration plan_documents", () => {
     // And each counts the document plans among the plans its statement
     // touched, with nothing else deciding: the plans of the new rows, the
     // plans the rows left and the plans they joined, the plans of the old rows.
-    const plansOf = (rows: string): string => `SELECT touched."configuration_id" FROM ${rows} AS touched`;
+    // The touched plans' ids are gathered into one list first and the plans
+    // are then found by that list, so the lookup can only start from those
+    // ids: written as a join, the database read every plan in the table to
+    // find them once a statement was large (measured: three whole reads for
+    // one save at 20,000 plans), and every save of today pays for the guard.
+    const plansOf = (rows: string, each = ""): string => `SELECT ${each}touched."configuration_id" FROM ${rows} AS touched`;
     const counted = (plans: string): string =>
-      `SELECT count(*) INTO document_plans FROM "configurations" AS guarded WHERE guarded."plan_format" = 2 AND guarded."id" IN (${plans});`;
+      `SELECT count(*) INTO document_plans FROM "configurations" AS guarded WHERE guarded."plan_format" = 2 AND guarded."id" = ANY (ARRAY(${plans}));`;
     const lookups = /IF TG_OP = 'INSERT' THEN(.*?)ELSIF TG_OP = 'UPDATE' THEN(.*?)\bELSE\b(.*?)END IF;\s*IF document_plans > 0 THEN\s*RAISE EXCEPTION/su.exec(body);
     expect(lookups, "the three lookups stand between the declaration and the one refusal").not.toBeNull();
-    expect((lookups ?? []).slice(1).map((lookup) => oneLine(lookup).replace(/\(\s+/gu, "(").replace(/\s+\)/gu, ")"))).toEqual([
-      counted(plansOf("plan_rows_new")),
+    expect((lookups ?? []).slice(1).map(flat)).toEqual([
+      counted(plansOf("plan_rows_new", "DISTINCT ")),
       counted(`${plansOf("plan_rows_old")} UNION ${plansOf("plan_rows_new")}`),
-      counted(plansOf("plan_rows_old")),
+      counted(plansOf("plan_rows_old", "DISTINCT ")),
     ]);
+    // No plan is looked for by joining the plans' table to the statement's rows.
+    expect(body).not.toMatch(/\bIN\s*\(\s*SELECT\b|\bJOIN\b|\bEXISTS\b/iu);
     // It ends every path with RETURN NULL (an AFTER trigger's answer changes
     // no row), and its one refusal carries the code the API's module knows.
     expect((body.match(/\bRETURN\b[^;]*;/gu) ?? []).map(oneLine)).toEqual(["RETURN NULL;", "RETURN NULL;"]);
@@ -381,6 +423,19 @@ describe("migration plan_documents", () => {
   });
 
   it("no later migration drops, disables or replaces the guard", async () => {
+    // A later migration may make the guard's function again only as one that
+    // still refuses a document plan's rows on each of the three events.
+    const { body } = partedAtTheGuard(await statements());
+    /** The guard's function made again, its body changed from the first text of each pair to the second. */
+    const madeAgain = (...changes: readonly (readonly [string, string])[]): string => {
+      const changed = changes.reduce((text, [from, to]) => {
+        expect(text.split(from), `"${from}" stands once in the guard's body`).toHaveLength(2);
+        return text.replace(from, () => to);
+      }, body);
+      return `CREATE OR REPLACE FUNCTION "plan_rows_guard"()\nRETURNS trigger\nLANGUAGE plpgsql\nAS $$${changed}$$;`;
+    };
+    const ofTheNew = 'ARRAY(SELECT DISTINCT touched."configuration_id" FROM plan_rows_new AS touched)';
+    const ofTheOld = 'ARRAY(SELECT DISTINCT touched."configuration_id" FROM plan_rows_old AS touched)';
     // The reader is tried first on statements of each kind, so that an empty
     // list of later migrations is not what passes it.
     const harmful: readonly string[] = [
@@ -390,6 +445,24 @@ describe("migration plan_documents", () => {
       `ALTER TRIGGER "${TRIGGER_PREFIX}insert" ON "placed_objects" RENAME TO "kept_for_later";`,
       'DROP FUNCTION "plan_rows_guard"() CASCADE;',
       'CREATE OR REPLACE FUNCTION "plan_rows_guard"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END; $$;',
+      // The function made again, missing one event,
+      madeAgain([ofTheNew, "ARRAY[]::uuid[]"]),
+      madeAgain(["ELSIF TG_OP = 'UPDATE' THEN\n    SELECT count(*)", "ELSIF TG_OP = 'UPDATE' THEN\n    SELECT 0"]),
+      madeAgain(['SELECT touched."configuration_id" FROM plan_rows_old AS touched\n          UNION\n', ""]),
+      madeAgain([`${ofTheOld});`, `${ofTheOld}) AND false;`]),
+      // leaving before it looks, letting everyone through, or guarding another format only,
+      madeAgain(["IF TG_OP = 'INSERT' THEN", "RETURN NULL;\n  IF TG_OP = 'INSERT' THEN"]),
+      madeAgain(["IN ('document', 'retention', 'erasure')", "IN ('', 'document', 'retention', 'erasure')"]),
+      madeAgain(["IN ('document', 'retention', 'erasure')", "IS NOT NULL"]),
+      madeAgain([`"plan_format" = 2\n        AND guarded."id" = ANY (${ofTheNew}`, `"plan_format" = 3\n        AND guarded."id" = ANY (${ofTheNew}`]),
+      // saying so without refusing, or with a code the API does not know,
+      madeAgain(["RAISE EXCEPTION", "RAISE WARNING"]),
+      madeAgain(["ERRCODE = 'VP001'", "ERRCODE = 'P0001'"]),
+      madeAgain(["IF document_plans > 0 THEN", "IF document_plans > 1 THEN"]),
+      // with a setting of its own that declares for everyone, or good once and then not.
+      madeAgain().replace(/\$\$;$/u, () => `$$ SET ${PLAN_ROWS_WRITER_SETTING} = 'document';`),
+      `${madeAgain()}\n--> statement-breakpoint\n${madeAgain([ofTheOld, "ARRAY[]::uuid[]"])}`,
+      madeAgain().replace("CREATE OR REPLACE", "CREATE"),
       'ALTER FUNCTION public.plan_rows_guard() RENAME TO "plan_rows_guard_before";',
       `ALTER TABLE "placed_objects" DISABLE TRIGGER "${TRIGGER_PREFIX}update";`,
       "ALTER TABLE placed_objects\n  DISABLE TRIGGER USER;",
@@ -411,14 +484,23 @@ describe("migration plan_documents", () => {
       'CREATE FUNCTION "plan_rows_guard_report"() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;',
       `SELECT set_config('${PLAN_ROWS_WRITER_SETTING}', 'retention', true);`,
       `SET LOCAL ${PLAN_ROWS_WRITER_SETTING} = 'retention';`,
+      // The function made again as it is; for one writer more; for a format more on each event; with other words.
+      madeAgain(),
+      madeAgain().replace('"plan_rows_guard"', "public.plan_rows_guard"),
+      madeAgain(["'erasure') THEN", "'erasure', 'importer') THEN"]),
+      madeAgain().replaceAll('"plan_format" = 2', '"plan_format" IN (2, 3)'),
+      madeAgain(["A document plan''s rows are written only by its declared writers", "Declare the writer first; a plan''s own document says what its rows are"]),
     ];
     for (const statement of harmless) expect(guardHarms(statement), statement).toEqual([]);
-    // This migration itself only creates the guard.
-    expect(guardHarms(await migrationText(MIGRATION)).filter((harm) => !harm.startsWith("drops, replaces or changes"))).toEqual([]);
+    // This migration itself only makes the guard, and in the form a later one would have to keep.
+    const own = await migrationText(MIGRATION);
+    const makes = 'CREATE FUNCTION "plan_rows_guard"()';
+    expect(own.split(makes)).toHaveLength(2);
+    expect(guardHarms(own.replace(makes, 'CREATE OR REPLACE FUNCTION "plan_rows_guard"()'))).toEqual([]);
 
     // Every migration journaled after this one.
     for (const tag of (await neighbours()).after) {
-      expect(guardHarms(await readMigration(tag)), `${tag} leaves the row guard as it is`).toEqual([]);
+      expect(guardHarms(await readMigration(tag)), `${tag} leaves the row guard as strong as it is`).toEqual([]);
     }
   });
 });

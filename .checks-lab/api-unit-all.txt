@@ -157,8 +157,11 @@ src/__tests__/phase-layout-snapshot-lineage-schema.test.ts
 src/__tests__/phase-layout-snapshot-routes.test.ts
 src/__tests__/phase-layout-snapshot-service.test.ts
 src/__tests__/piece-note-retention.test.ts
+src/__tests__/placed-object-writers.inventory.test.ts
 src/__tests__/placed-objects.test.ts
 src/__tests__/placement-validation.test.ts
+src/__tests__/plan-document-writers.inventory.test.ts
+src/__tests__/plan-documents-migration.test.ts
 src/__tests__/platform-admin-bootstrap.test.ts
 src/__tests__/platform-admin-schema.test.ts
 src/__tests__/pool-work-after-a-commit.test.ts
@@ -209,6 +212,7 @@ src/__tests__/rota-access.test.ts
 src/__tests__/rota-schema.test.ts
 src/__tests__/routes-inventory.test.ts
 src/__tests__/run-cleanup.test.ts
+src/__tests__/run-plan-nightly.test.ts
 src/__tests__/runtime-asset-receipts.test.ts
 src/__tests__/runtime-package-previews-route.test.ts
 src/__tests__/runtime-package-revisions-schema.test.ts
@@ -298,4 +302,3 @@ src/__tests__/ws/layout-live-hostile.test.ts
 src/__tests__/ws/layout-live.test.ts
 src/scripts/__tests__/import-venue-stock.test.ts
 src/scripts/__tests__/publish-splat-tiles.test.ts
-src/__tests__/plan-documents-migration.test.ts

@@ -6,8 +6,8 @@
  },
  "the-guard-misses-deletes": {
   "file": "packages/api/drizzle/0115_plan_documents.sql",
-  "from": "IN (SELECT touched.\"configuration_id\" FROM plan_rows_old AS touched);",
-  "to": "IN (SELECT touched.\"configuration_id\" FROM plan_rows_old AS touched WHERE false);"
+  "from": "guarded.\"id\" = ANY (ARRAY(SELECT DISTINCT touched.\"configuration_id\" FROM plan_rows_old AS touched));",
+  "to": "guarded.\"id\" = ANY (ARRAY(SELECT DISTINCT touched.\"configuration_id\" FROM plan_rows_old AS touched WHERE false));"
  },
  "the-guard-misses-updates": {
   "file": "packages/api/drizzle/0115_plan_documents.sql",
@@ -21,8 +21,8 @@
  },
  "the-guard-refuses-a-plans-own-deletion": {
   "file": "packages/api/drizzle/0115_plan_documents.sql",
-  "from": "IN (SELECT touched.\"configuration_id\" FROM plan_rows_old AS touched);",
-  "to": "IN (SELECT touched.\"configuration_id\" FROM plan_rows_old AS touched)\n        OR EXISTS (SELECT 1 FROM plan_rows_old AS orphan WHERE NOT EXISTS (SELECT 1 FROM \"configurations\" AS kept WHERE kept.\"id\" = orphan.\"configuration_id\"));"
+  "from": "guarded.\"id\" = ANY (ARRAY(SELECT DISTINCT touched.\"configuration_id\" FROM plan_rows_old AS touched));",
+  "to": "guarded.\"id\" = ANY (ARRAY(SELECT DISTINCT touched.\"configuration_id\" FROM plan_rows_old AS touched))\n        OR EXISTS (SELECT 1 FROM plan_rows_old AS orphan WHERE NOT EXISTS (SELECT 1 FROM \"configurations\" AS kept WHERE kept.\"id\" = orphan.\"configuration_id\"));"
  },
  "the-format-check-admits-two": {
   "file": "packages/api/drizzle/0115_plan_documents.sql",
@@ -132,5 +132,91 @@
   "file": "packages/api/src/lib/plan-format.ts",
   "from": "    .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))\n",
   "to": "    .where(eq(configurations.id, configId))\n"
+ },
+ "the-guard-reads-every-plan": {
+  "file": "packages/api/drizzle/0115_plan_documents.sql",
+  "from": "guarded.\"id\" = ANY (ARRAY(SELECT DISTINCT touched.\"configuration_id\" FROM plan_rows_new AS touched));",
+  "to": "guarded.\"id\" IN (SELECT touched.\"configuration_id\" FROM plan_rows_new AS touched);"
+ },
+ "the-verifier-repairs": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "    mismatched += 1;\n",
+  "to": "    mismatched += 1;\n    const repaired = StoredPlanDocumentV1Schema.safeParse(plan.document);\n    if (repaired.success) {\n      const { projectPlanDocument } = await import(\"@omnitwin/types/plan-projection\");\n      const { declarePlanRowsWriter } = await import(\"../lib/plan-rows-guard.js\");\n      await db.transaction(async (tx) => {\n        await declarePlanRowsWriter(tx, \"document\");\n        for (const row of projectPlanDocument(repaired.data)) {\n          await tx.update(placedObjects).set({ positionX: String(row.positionX), positionZ: String(row.positionZ) }).where(eq(placedObjects.id, row.id));\n        }\n      });\n    }\n"
+ },
+ "the-verifier-names-a-value": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "fields: counted(fields) },",
+  "to": "fields: counted(fields), rows: plan.rows.map((row) => row.metadata) },"
+ },
+ "a-missing-member-is-no-difference": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": ".map((difference) => difference.field);",
+  "to": ".map((difference) => difference.field).filter((field) => field !== \"row-missing\");"
+ },
+ "the-prune-takes-twenty-nine-days": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "olderThanDays * DAY_MS",
+  "to": "(olderThanDays - 1) * DAY_MS"
+ },
+ "the-prune-takes-exactly-thirty-days": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "olderThanDays * DAY_MS)",
+  "to": "olderThanDays * DAY_MS + 1)"
+ },
+ "a-plan-is-read-in-two-moments": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "  }, { isolationLevel: \"repeatable read\", accessMode: \"read only\" });",
+  "to": "  });"
+ },
+ "an-unreadable-document-is-clean": {
+  "file": "packages/api/src/services/plan-verify.ts",
+  "from": "return [\"document-unreadable\"];",
+  "to": "return [];"
+ },
+ "a-plan-that-differs-leaves-the-job-green": {
+  "file": "packages/api/src/scripts/run-plan-nightly.ts",
+  "from": "      failures.push(new Error(",
+  "to": "      void (new Error("
+ },
+ "a-scratch-file-writes-a-pieces-row": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "const ROW_PLAN_FORMAT = 1;",
+  "to": "const ROW_PLAN_FORMAT = 1;",
+  "create": {
+   "file": "packages/api/src/services/scratch-piece-writer.ts",
+   "text": "// A scratch file planted by a check and never merged.\nimport { eq } from \"drizzle-orm\";\nimport type { Database } from \"../db/client.js\";\nimport { placedObjects } from \"../db/schema.js\";\n\nexport async function straighten(db: Database, pieceId: string): Promise<void> {\n  await db.update(placedObjects).set({ rotationY: \"0\" }).where(eq(placedObjects.id, pieceId));\n}\n"
+  }
+ },
+ "a-scratch-migration-updates-pieces": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "const ROW_PLAN_FORMAT = 1;",
+  "to": "const ROW_PLAN_FORMAT = 1;",
+  "create": {
+   "file": "packages/api/drizzle/0116_scratch_straighten_pieces.sql",
+   "text": "-- A scratch migration planted by a check and never merged.\nUPDATE \"placed_objects\" SET \"rotation_y\" = 0;\n"
+  }
+ },
+ "the-erasure-inserts-a-stored-document": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "async function lockRows(\n",
+  "to": "export async function keepADocument(tx: PeopleTx, planId: string): Promise<void> {\n  await tx.execute(sql`insert into plan_documents (configuration_id, schema, document, content_digest) values (${planId}, 'plan-document.v1', '{}', ${\"a\".repeat(64)})`);\n}\n\nasync function lockRows(\n"
+ },
+ "no-declaration-where-document-plans-can-exist": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "const ROW_PLAN_FORMAT = 1;",
+  "to": "const ROW_PLAN_FORMAT = 1;",
+  "create": {
+   "file": "packages/api/drizzle/0116_scratch_plan_format_two.sql",
+   "text": "-- A scratch migration planted by a check and never merged: it admits plans kept as one document.\nALTER TABLE \"configurations\"\n  DROP CONSTRAINT \"configurations_plan_format_check\",\n  ADD CONSTRAINT \"configurations_plan_format_check\" CHECK (\"plan_format\" IN (1, 2));\n"
+  }
+ },
+ "a-scratch-file-makes-a-document-plan": {
+  "file": "packages/api/src/lib/plan-format.ts",
+  "from": "const ROW_PLAN_FORMAT = 1;",
+  "to": "const ROW_PLAN_FORMAT = 1;",
+  "create": {
+   "file": "packages/api/src/services/scratch-document-writer.ts",
+   "text": "// A scratch file planted by a check and never merged.\nimport { eq } from \"drizzle-orm\";\nimport type { Database } from \"../db/client.js\";\nimport { planDocuments, planDocumentSaves } from \"../db/plan-schema.js\";\nimport { configurations } from \"../db/schema.js\";\n\nexport async function adopt(db: Database, planId: string, saveId: string): Promise<void> {\n  await db.transaction(async (tx) => {\n    await tx.update(configurations).set({ planFormat: 2 }).where(eq(configurations.id, planId));\n    await tx.insert(planDocuments).values({ configurationId: planId, schema: \"plan-document.v1\", document: {}, contentDigest: \"a\".repeat(64) });\n    await tx.insert(planDocumentSaves).values({ configurationId: planId, saveId, revision: 2, notesInId: false });\n  });\n}\n"
+  }
  }
 }

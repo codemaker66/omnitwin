@@ -103,6 +103,12 @@ ALTER TABLE "configuration_layout_revisions"
 -- it touched once, whatever its size. Transition tables are allowed on a
 -- trigger of one event only, hence three triggers on one function.
 --
+-- Each lookup gathers the touched plans' ids into one list first and finds
+-- the plans by that list, so it can only start from those ids and reach each
+-- plan by its key. Written as a join of configurations to the statement's
+-- rows it read every plan in the table once a statement was large, and what
+-- every save of today pays for the guard then grew with the number of plans.
+--
 -- A plan that is no longer there passes: its own deletion cascades to its
 -- rows after the plan's row has gone, and the preview sweep deletes the plans
 -- before their rows. Only a plan whose plan_format is 2 is guarded, and in
@@ -125,19 +131,19 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     SELECT count(*) INTO document_plans FROM "configurations" AS guarded
       WHERE guarded."plan_format" = 2
-        AND guarded."id" IN (SELECT touched."configuration_id" FROM plan_rows_new AS touched);
+        AND guarded."id" = ANY (ARRAY(SELECT DISTINCT touched."configuration_id" FROM plan_rows_new AS touched));
   ELSIF TG_OP = 'UPDATE' THEN
     SELECT count(*) INTO document_plans FROM "configurations" AS guarded
       WHERE guarded."plan_format" = 2
-        AND guarded."id" IN (
+        AND guarded."id" = ANY (ARRAY(
           SELECT touched."configuration_id" FROM plan_rows_old AS touched
           UNION
           SELECT touched."configuration_id" FROM plan_rows_new AS touched
-        );
+        ));
   ELSE
     SELECT count(*) INTO document_plans FROM "configurations" AS guarded
       WHERE guarded."plan_format" = 2
-        AND guarded."id" IN (SELECT touched."configuration_id" FROM plan_rows_old AS touched);
+        AND guarded."id" = ANY (ARRAY(SELECT DISTINCT touched."configuration_id" FROM plan_rows_old AS touched));
   END IF;
 
   IF document_plans > 0 THEN

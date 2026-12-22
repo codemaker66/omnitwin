@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyInstance } from "fastify";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import { planDocuments, planDocumentSaves } from "../db/plan-schema.js";
@@ -47,6 +47,10 @@ const SOURCE_CHECK = "configuration_layout_revisions_source_check";
 const GUARD_SAYS = "A document plan's rows are written only by its declared writers";
 const WRITERS: readonly PlanRowsWriter[] = ["document", "retention", "erasure"];
 const HOUR_MS = 3_600_000;
+/** Enough plans that reading every one of them costs the planner more than looking a few up by their key. */
+const MANY_PLANS = 10_000;
+/** The size of a large save's statement: the size at which the guard's lookup was measured reading every plan. */
+const A_LARGE_SAVE = 500;
 
 type PieceRow = typeof schema.placedObjects.$inferSelect;
 interface SavedLayout { readonly objects: readonly PieceRow[]; readonly revision: number }
@@ -262,6 +266,113 @@ describe.skipIf(target === undefined)("plan documents, closed, and the row guard
       { name: "placed_objects_plan_rows_guard_insert", event: "INSERT", old: null, fresh: "plan_rows_new", ...guard },
       { name: "placed_objects_plan_rows_guard_update", event: "UPDATE", old: "plan_rows_old", fresh: "plan_rows_new", ...guard },
     ]);
+  });
+
+  it("the guard looks up only the plans its statement touched, however many plans there are", async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    // What a save of today pays for the guard must not grow with the number of
+    // plans in the table. The guard's lookup is planned once for each session,
+    // at the first statement that runs it there, so this is a session of its
+    // own whose first writes of pieces are a large save's. Everything happens
+    // in one transaction that is rolled back: the many plans are never there
+    // for another session, and the counter read is this transaction's own.
+    const client = new Client({ connectionString: target, application_name: applicationName,
+      options: "-c statement_timeout=20000 -c lock_timeout=8000" });
+    await client.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `INSERT INTO configurations (venue_id, space_id, name, layout_style)
+         SELECT $1, $2, 'TEST ONLY one of many plans', 'custom' FROM generate_series(1, $3::int)`,
+        [venueId, spaceId, MANY_PLANS],
+      );
+      const made = await client.query<{ id: string }>(
+        "INSERT INTO configurations (venue_id, space_id, name, layout_style) VALUES ($1, $2, 'TEST ONLY row plan', 'custom') RETURNING id",
+        [venueId, spaceId],
+      );
+      const planId = made.rows[0]?.id;
+      if (planId === undefined) throw new Error("The row plan was not made");
+      // The planner is told how many plans there now are, as the database's own housekeeping tells it.
+      await client.query("ANALYZE configurations");
+
+      /** How often this transaction has read the plans' table from end to end. */
+      const readsOfEveryPlan = async (): Promise<number> => {
+        const found = await client.query<{ reads: number }>(
+          "SELECT coalesce((SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relid = 'configurations'::regclass), 0)::int AS reads");
+        const reads = found.rows[0]?.reads;
+        if (reads === undefined) throw new Error("The counter was not read");
+        return reads;
+      };
+      // The counter counts: a question no key answers reads every plan, once.
+      const before = await readsOfEveryPlan();
+      await client.query("SELECT count(*) FROM configurations WHERE name || '' = 'no plan has this name'");
+      let reads = await readsOfEveryPlan();
+      expect(reads - before, "a read of every plan is counted").toBeGreaterThanOrEqual(1);
+
+      // A large save's three statements on one row plan, each the first of its kind in this session.
+      const added: Record<string, { readonly rows: number | null; readonly readsOfEveryPlan: number }> = {};
+      const write = async (what: string, statement: string, values: readonly unknown[]): Promise<void> => {
+        const done = await client.query(statement, [...values]);
+        const now = await readsOfEveryPlan();
+        added[what] = { rows: done.rowCount, readsOfEveryPlan: now - reads };
+        reads = now;
+      };
+      await write("insert",
+        `INSERT INTO placed_objects (configuration_id, asset_definition_id, position_x, position_y, position_z, sort_order, coordinate_write_token)
+         SELECT $1, $2, 1 + (n % 17), 0, 1 + (n / 17), n, gen_random_uuid() FROM generate_series(1, $3::int) AS n`,
+        [planId, chairId, A_LARGE_SAVE]);
+      await write("update", "UPDATE placed_objects SET sort_order = sort_order + 1000 WHERE configuration_id = $1", [planId]);
+      await write("delete", "DELETE FROM placed_objects WHERE configuration_id = $1", [planId]);
+      const untouched = { rows: A_LARGE_SAVE, readsOfEveryPlan: 0 };
+      expect(added).toEqual({ insert: untouched, update: untouched, delete: untouched });
+    } finally {
+      await client.query("ROLLBACK").catch(() => undefined);
+      await client.end();
+    }
+  }, 60_000);
+
+  /**
+   * One document plan in a transaction of its own that is rolled back: format 2
+   * is admitted there and nowhere else, and nothing is left to remove. So a
+   * case here fails by the rule it names, and not because the helper of the
+   * cases below, which deletes its plans too, could not clean up. Answers what
+   * became of the plan's deletion, declared by nobody, and what was then left.
+   */
+  async function deletionOfAPlanWith(what: "rows" | "a stored document"): Promise<{ readonly deletion: string; readonly left: number }> {
+    const planId = randomUUID();
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`ALTER TABLE configurations DROP CONSTRAINT ${FORMAT_CHECK}, ADD CONSTRAINT ${FORMAT_CHECK} CHECK (plan_format IN (1, 2))`);
+      await client.query("INSERT INTO configurations (id, venue_id, space_id, name, layout_style, plan_format) VALUES ($1, $2, $3, 'TEST ONLY document plan', 'custom', 2)",
+        [planId, venueId, spaceId]);
+      if (what === "rows") {
+        await client.query("SELECT set_config($1, 'document', true)", [PLAN_ROWS_WRITER_SETTING]);
+        await client.query(`INSERT INTO placed_objects (configuration_id, asset_definition_id, position_x, position_y, position_z, sort_order, coordinate_write_token)
+          SELECT $1, $2, n, 0, 2, n, gen_random_uuid() FROM generate_series(1, 3) AS n`, [planId, chairId]);
+        await client.query("SELECT set_config($1, '', true)", [PLAN_ROWS_WRITER_SETTING]);
+      } else {
+        await client.query("INSERT INTO plan_documents (configuration_id, schema, document, content_digest) VALUES ($1, 'plan-document.v1', '{}', $2)",
+          [planId, "a".repeat(64)]);
+      }
+      const error = await refused(() => client.query("DELETE FROM configurations WHERE id = $1", [planId]));
+      if (error !== undefined) return { deletion: `refused with ${refusalOf(error).code}`, left: 1 };
+      const found = await client.query<{ left: number }>(
+        `SELECT (SELECT count(*) FROM configurations WHERE id = $1)::int + (SELECT count(*) FROM placed_objects WHERE configuration_id = $1)::int
+              + (SELECT count(*) FROM plan_documents WHERE configuration_id = $1)::int AS left`, [planId]);
+      return { deletion: "done", left: found.rows[0]?.left ?? Number.NaN };
+    } finally {
+      await client.query("ROLLBACK").catch(() => undefined);
+      client.release();
+    }
+  }
+
+  it("a document plan's own deletion is no write of its rows: the guard lets it pass", async () => {
+    expect(await deletionOfAPlanWith("rows")).toEqual({ deletion: "done", left: 0 });
+  });
+
+  it("a stored document goes with its plan", async () => {
+    expect(await deletionOfAPlanWith("a stored document")).toEqual({ deletion: "done", left: 0 });
   });
 
   describe("with document plans admitted for the length of a case", () => {

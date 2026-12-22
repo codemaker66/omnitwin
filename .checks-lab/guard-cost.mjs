@@ -1,7 +1,9 @@
 // Bridge checks lab, measuring only: what the row guard's three statement triggers on placed_objects cost a
 // 500-piece save through today's batch routes, with the guard in place and without it, on this runner's own
-// disposable PostgreSQL. It gates nothing: the step fails only when the measurement could not be made.
+// disposable PostgreSQL. The times gate nothing. What is judged is how the guard finds the plans: the plan its own
+// query is given is read for each of the three statements, and one that reads the whole table of plans is wrong.
 // Run inside packages/api:  node --import tsx ../../.checks-lab/guard-cost.mjs
+// Exit 0: measured, and no lookup reads the whole table. 3: measured, and one does. 1: it could not be measured or read.
 //
 // The database is migrated, then filled so that it is not an empty one (plans and pieces, sizes printed), and
 // analysed. Then, by turns with the guard's triggers in place and dropped (and made again from the migration's own
@@ -23,7 +25,7 @@ if (process.env.GITHUB_ACTIONS !== "true") throw new Error("only on a hosted run
 process.env.NODE_ENV = "test";
 const URL_TEXT = process.env.VENVIEWER_GUARD_COST_TEST_DATABASE_URL ?? "";
 const target = new URL(URL_TEXT);
-if (target.hostname !== "127.0.0.1" || target.port !== "55476" || target.pathname !== "/venviewer_guard_cost_test" || target.search !== "") {
+if (target.hostname !== "127.0.0.1" || target.port !== "55476" || !["/venviewer_guard_cost_test", "/venviewer_guard_cost_before_test"].includes(target.pathname) || target.search !== "") {
   throw new Error("only the runner's own disposable guard cost database");
 }
 
@@ -241,9 +243,10 @@ for (const event of EVENTS) {
 }
 
 // ---------------------------------------------------------------------------
-// The plan the guard's query is given, when the server lets it be read.
+// The plan the guard's query is given, and the judgement of it.
 // ---------------------------------------------------------------------------
 await setGuard(true);
+let judged = 1;
 const reader = await pool.connect();
 try {
   const said = [];
@@ -259,9 +262,16 @@ try {
      SELECT $1::uuid, $2::uuid, 2 + (n % 25), 0, 2 + (n / 25), n, gen_random_uuid() FROM generate_series(0, $3::int - 1) AS n`, [id, chair, PIECES]);
   await reader.query("UPDATE placed_objects SET sort_order = sort_order + 1 WHERE configuration_id = $1::uuid", [id]);
   await reader.query("DELETE FROM placed_objects WHERE configuration_id = $1::uuid", [id]);
-  const plans = said.filter((text) => text.includes("plan_rows_"));
+  // The guard's own query names one of the statement's two tables of rows; the statement around it names neither.
+  const plans = said.filter((text) => /\bplan_rows_(?:new|old)\b/u.test(text));
   console.log(`\nthe plans the guard's own query was given (${String(plans.length)} read):`);
   for (const text of plans) console.log(text.split("\n").map((row) => `    ${row}`).join("\n"));
+  const whole = plans.filter((text) => text.includes("Seq Scan on configurations"));
+  if (plans.length !== EVENTS.length) console.log(`\nNOT JUDGED: ${String(plans.length)} plans were read, and there are ${String(EVENTS.length)} lookups`);
+  else {
+    judged = whole.length === 0 ? 0 : 3;
+    console.log(`\nJUDGED: ${String(whole.length)} of the guard's ${String(plans.length)} lookups read the whole table of plans: ${whole.length === 0 ? "right" : "WRONG"}`);
+  }
 } catch (error) {
   console.log(`\nthe plan the guard's query is given could not be read here: ${String(error?.message ?? error).split("\n")[0]}`);
 } finally {
@@ -271,4 +281,4 @@ try {
 const last = await guardInPlace();
 console.log(`\nthe guard is in place again: ${last.length === EVENTS.length ? "yes" : `NO (${last.join(", ")})`}`);
 await pool.end();
-process.exit(last.length === EVENTS.length ? 0 : 1);
+process.exit(last.length === EVENTS.length ? judged : 1);
