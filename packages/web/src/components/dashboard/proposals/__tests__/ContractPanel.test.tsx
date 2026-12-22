@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { CONTRACT_CONSENT_STATEMENT, type StaffContractVersion, type StaffContractView } from "@omnitwin/types";
 import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
 import { ContractPanel } from "../ContractPanel.js";
-import { forgetProposalMemory } from "../proposal-memory.js";
+import { forgetProposalMemory, proposalsWithWords } from "../proposal-memory.js";
+import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 
 const { mockGet, mockPrepare } = vi.hoisted(() => ({ mockGet: vi.fn(), mockPrepare: vi.fn() }));
 vi.mock("../../../../api/contracts.js", () => ({ getProposalContract: mockGet, prepareProposalContract: mockPrepare }));
@@ -222,6 +223,59 @@ describe("terms begun before a newer version was prepared", () => {
     const again = await screen.findByTestId("contract-terms");
     expect(again instanceof HTMLTextAreaElement && again.value).toBe("1. Deposit 30%, due in 14 days.");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("terms being written are their writer's, until they are saved", () => {
+  const WRITER: AuthUser = { id: "u1", email: "writer@trades.test", role: "staff", platformRole: "none", venueId: PROPOSAL.venueId, name: "First booker" };
+  const COLLEAGUE: AuthUser = { ...WRITER, id: "u2", email: "colleague@trades.test", name: "Second booker" };
+  afterEach(() => { useAuthStore.getState().setUser(null); });
+
+  it("opens no form of them for a colleague who signs in afterwards, and gives the writer them back", async () => {
+    mockGet.mockResolvedValue(view([VERSION]));
+    useAuthStore.getState().setUser(WRITER);
+    const first = render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    first.unmount();
+    // A colleague signs in on the same page and opens the proposal.
+    useAuthStore.getState().setUser(COLLEAGUE);
+    const second = render(<ContractPanel proposal={PROPOSAL} />);
+    await screen.findByTestId("contract-version");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    // The form they open holds the terms on record, none of the writer's.
+    fireEvent.click(screen.getByTestId("contract-change"));
+    const theirs = screen.getByTestId("contract-terms");
+    expect(theirs instanceof HTMLTextAreaElement && theirs.value).toBe("1. Deposit 25%.");
+    second.unmount();
+    // The writer, signed in again, finds the words as written.
+    useAuthStore.getState().setUser(WRITER);
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const terms = await screen.findByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+  });
+
+  it("are forgotten once saved as a version: sign-out has nothing of them to ask about, and the proposal opened again offers no form", async () => {
+    const SAVED: StaffContractVersion = {
+      ...VERSION, id: "2a4f3e5d-6c7b-4d8e-9fa0-1b2c3d4e5f6a", version: 2,
+      document: { ...VERSION.document, contractVersion: 2, terms: "1. Deposit 30%." },
+    };
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockResolvedValue(view([SAVED, VERSION]));
+    mockPrepare.mockResolvedValue(SAVED);
+    useAuthStore.getState().setUser(WRITER);
+    const first = render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    // Not yet saved, they are words a sign-out asks about.
+    expect(proposalsWithWords(WRITER.id)).toBe(1);
+    fireEvent.click(screen.getByTestId("contract-save"));
+    await waitFor(() => { expect(screen.getByTestId("contract-version").textContent).toContain("Version 2, prepared"); });
+    expect(proposalsWithWords(WRITER.id)).toBe(0);
+    first.unmount();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await screen.findByTestId("contract-version");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    expect(screen.getByTestId("contract-change")).toBeTruthy();
   });
 });
 
