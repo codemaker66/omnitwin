@@ -5,6 +5,9 @@ import {
   useRef,
   useState,
   type FormEvent,
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
 } from "react";
 import {
@@ -33,6 +36,11 @@ import {
   twinEnquireSuccessBody,
   twinEnquireTitle,
 } from "./twin-copy.js";
+import {
+  EMPTY_TWIN_ENQUIRY_DRAFT,
+  isEmptyTwinEnquiryDraft,
+  type TwinEnquiryDraft,
+} from "./enquiry-draft.js";
 
 // -----------------------------------------------------------------------------
 // TwinEnquiryModal — the one-click, stay-in-the-twin enquiry (finding [2]).
@@ -42,26 +50,42 @@ import {
 // endpoint anchors to the venue and routes to its hallkeepers (a real, DB-
 // persisted lead, not a mailto). Deliberately self-contained rather than forking
 // the planner's GuestEnquiryModal, which is coupled to placement/room stores the
-// twin does not have. Focus-trapped, overlay to close, email required, and
-// Escape closes it wherever focus is.
+// twin does not have. It keeps that form's rules: focus-trapped, email
+// required, Escape closes it wherever focus is, and nothing closes it while a
+// send is on its way. What the guest typed is held above it (enquiry-draft.ts)
+// until a send succeeds. The dark margin closes it only for a press that began
+// and ended there, because a drag that starts in the message and is let go
+// outside the panel is still writing.
 // -----------------------------------------------------------------------------
 
 export interface TwinEnquiryModalProps {
   readonly venueName: string;
+  /** The form is put away: after it was sent, or without sending. */
   readonly onClose: () => void;
+  /** What the guest typed before, kept above the form: the form opens with it. */
+  readonly draft?: TwinEnquiryDraft;
+  /** Told each change to what the guest has typed, until a send succeeds. */
+  readonly onDraftChange?: (draft: TwinEnquiryDraft) => void;
+  /** The enquiry reached the venue, so the kept draft can go. */
+  readonly onSent?: () => void;
 }
 
 export function TwinEnquiryModal({
   venueName,
   onClose,
+  draft = EMPTY_TWIN_ENQUIRY_DRAFT,
+  onDraftChange,
+  onSent,
 }: TwinEnquiryModalProps): ReactElement {
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [name, setName] = useState("");
-  const [eventDate, setEventDate] = useState("");
-  const [eventType, setEventType] = useState("");
-  const [guestCount, setGuestCount] = useState("");
-  const [message, setMessage] = useState("");
+  // Read once, as the form opens; from then on the fields are the form's own.
+  const [opening] = useState(draft);
+  const [email, setEmail] = useState(opening.email);
+  const [phone, setPhone] = useState(opening.phone);
+  const [name, setName] = useState(opening.name);
+  const [eventDate, setEventDate] = useState(opening.eventDate);
+  const [eventType, setEventType] = useState(opening.eventType);
+  const [guestCount, setGuestCount] = useState(opening.guestCount);
+  const [message, setMessage] = useState(opening.message);
   const [error, setError] = useState<string | null>(null);
   const [emailTouched, setEmailTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -83,8 +107,17 @@ export function TwinEnquiryModal({
   const dateRef = useRef<HTMLInputElement>(null);
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
   const trapRef = useFocusTrap<HTMLDivElement>();
-  /** The hidden field no person reaches, and how long the form is open. */
-  const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap();
+  /** Where the press now on the overlay stands: begun on the dark margin, or
+   *  begun and ended there. Only the second closes the form. */
+  const marginPress = useRef<"began" | "ended" | null>(null);
+  /** The hidden field no person reaches, and how long the form is open. A
+   *  form that opens with what this guest typed earlier may rightly be sent at
+   *  once, so it sends no time (as the planner's form does). */
+  const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap(
+    isEmptyTwinEnquiryDraft(opening),
+  );
+  const onDraftChangeRef = useRef(onDraftChange);
+  onDraftChangeRef.current = onDraftChange;
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -94,6 +127,13 @@ export function TwinEnquiryModal({
       window.clearTimeout(timer);
     };
   }, []);
+
+  // Every change goes up to the draft held above the form, until the send
+  // succeeds; after that there is nothing left to keep.
+  useEffect(() => {
+    if (submitted) return;
+    onDraftChangeRef.current?.({ email, phone, name, eventDate, eventType, guestCount, message });
+  }, [submitted, email, phone, name, eventDate, eventType, guestCount, message]);
 
   // Sent: the reader is taken to the answer, which the status region below
   // also says (the planner's form does the same).
@@ -159,6 +199,7 @@ export function TwinEnquiryModal({
         .then(() => {
           setSentTo(address);
           setSubmitted(true);
+          onSent?.();
         })
         .catch((err: unknown) => {
           setError(err instanceof Error ? err.message : TWIN_ENQUIRE_GENERIC_ERROR);
@@ -167,11 +208,43 @@ export function TwinEnquiryModal({
           setIsSubmitting(false);
         });
     },
-    [email, phone, name, eventDate, eventType, guestCount, message, emailValid, readHiddenTrap],
+    [email, phone, name, eventDate, eventType, guestCount, message, emailValid, readHiddenTrap, onSent],
   );
 
-  // Escape closes it wherever focus is, through the one keyboard owner.
-  useEscapeToClose(onClose);
+  // Not while the enquiry is on its way: closing then would hide whether it
+  // arrived (the planner's form keeps the same rule). Every way out goes
+  // through here, and what was typed is kept either way.
+  const close = useCallback((): void => {
+    if (!isSubmitting) onClose();
+  }, [isSubmitting, onClose]);
+  // Escape closes it wherever focus is, through the one keyboard owner; while
+  // a send is on its way the layer stands down and Escape does nothing.
+  useEscapeToClose(close, !isSubmitting);
+
+  // Every press but Escape stays in the dialog. The walk listens on the
+  // window, so an arrow, W or S meant for a field or a button here would walk,
+  // turn or zoom the tour behind it. Escape goes on to the window, where the
+  // dialog's layer answers it.
+  const keepKeysInDialog = useCallback((event: KeyboardEvent): void => {
+    if (event.key !== "Escape") event.stopPropagation();
+  }, []);
+
+  const onOverlayPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+    marginPress.current = event.target === event.currentTarget ? "began" : null;
+  }, []);
+  const onOverlayPointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+    marginPress.current =
+      marginPress.current === "began" && event.target === event.currentTarget ? "ended" : null;
+  }, []);
+  const onOverlayClick = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>): void => {
+      const wholePressOnMargin =
+        marginPress.current === "ended" && event.target === event.currentTarget;
+      marginPress.current = null;
+      if (wholePressOnMargin) close();
+    },
+    [close],
+  );
 
   // The outcome, said once. The region is on the page from the first frame
   // and the words are put into it when the send succeeds, so a screen reader
@@ -187,7 +260,10 @@ export function TwinEnquiryModal({
       aria-modal="true"
       aria-labelledby={submitted ? "vv-twin-enq-success-title" : "vv-twin-enq-title"}
       tabIndex={-1}
-      onClick={onClose}
+      onPointerDown={onOverlayPointerDown}
+      onPointerUp={onOverlayPointerUp}
+      onClick={onOverlayClick}
+      onKeyDown={keepKeysInDialog}
     >
       <div
         ref={trapRef}
@@ -214,7 +290,7 @@ export function TwinEnquiryModal({
             </h2>
             <p className="vv-twin-enq-sub">{twinEnquireSuccessBody(venueName)}</p>
             <p className="vv-twin-enq-email">{sentTo}</p>
-            <button type="button" className="vv-twin-enq-submit" onClick={onClose}>
+            <button type="button" className="vv-twin-enq-submit" onClick={close}>
               {TWIN_ENQUIRE_DONE}
             </button>
           </Fragment>
@@ -224,7 +300,8 @@ export function TwinEnquiryModal({
               type="button"
               className="vv-twin-enq-close"
               aria-label={TWIN_ENQUIRE_CLOSE}
-              onClick={onClose}
+              disabled={isSubmitting}
+              onClick={close}
             >
               ×
             </button>

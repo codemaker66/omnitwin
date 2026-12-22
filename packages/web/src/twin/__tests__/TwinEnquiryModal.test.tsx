@@ -7,6 +7,7 @@ import {
   TRADES_HALL_ENQUIRY_VENUE_SLUG,
 } from "@omnitwin/types";
 import { TwinEnquiryModal } from "../TwinEnquiryModal.js";
+import { MeasureLayer, type MeasurePoint } from "../measure/MeasureLayer.js";
 import { TWIN_ENQUIRE_EMAIL_INVALID, twinEnquireSuccessBody } from "../twin-copy.js";
 import { pressEnterIn } from "../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../test/enquiry-trap.js";
@@ -351,6 +352,120 @@ describe("TwinEnquiryModal", () => {
   });
 });
 
+/** A press on the dark margin around the panel, down and up where given. */
+function pressOnOverlay(down: Element, up: Element, overlay: Element): void {
+  fireEvent.pointerDown(down);
+  fireEvent.pointerUp(up);
+  // A browser aims the click at the nearest element holding both ends.
+  fireEvent.click(down === up ? down : overlay);
+}
+
+describe("TwinEnquiryModal — putting it away", () => {
+  beforeEach(() => {
+    submitMock.mockReset();
+    submitMock.mockResolvedValue({ enquiryId: "e1", message: "ok" });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("cannot be closed by any route while the enquiry is on its way", () => {
+    submitMock.mockImplementation(() => new Promise(() => undefined));
+    const onClose = vi.fn();
+    render(<TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={onClose} />);
+    const email = screen.getByLabelText(/^email/i);
+    fireEvent.change(email, { target: { value: "guest@example.com" } });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    expect(screen.getByRole("button", { name: /sending/i })).toBeTruthy();
+
+    // Escape inside the form, Escape from the page behind it, the close
+    // button, and a whole press on the dark margin.
+    fireEvent.keyDown(email, { key: "Escape" });
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const overlay = screen.getByRole("dialog");
+    pressOnOverlay(overlay, overlay, overlay);
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId("twin-enquiry-form")).toBeTruthy();
+  });
+
+  it("closes on the dark margin only for a press that began and ended there", () => {
+    const onClose = vi.fn();
+    render(<TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={onClose} />);
+    const overlay = screen.getByRole("dialog");
+    const message = screen.getByRole("textbox", { name: "Anything else?" });
+
+    // Selecting text in the message and letting go past the panel's edge.
+    pressOnOverlay(message, overlay, overlay);
+    expect(onClose).not.toHaveBeenCalled();
+    // Pressed on the margin and let go inside the panel.
+    pressOnOverlay(overlay, message, overlay);
+    expect(onClose).not.toHaveBeenCalled();
+    // A click inside the panel.
+    pressOnOverlay(message, message, overlay);
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Pressed and let go on the margin: the form goes.
+    pressOnOverlay(overlay, overlay, overlay);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes on Escape, and on its close button, when nothing is being sent", () => {
+    const onClose = vi.fn();
+    render(<TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={onClose} />);
+    fireEvent.keyDown(screen.getByLabelText(/^email/i), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps its key presses from the tour behind it, so the select keeps its own keys", () => {
+    renderModal();
+    const heard: string[] = [];
+    const listen = (event: KeyboardEvent): void => {
+      heard.push(event.key);
+    };
+    window.addEventListener("keydown", listen);
+    try {
+      const close = screen.getByRole("button", { name: "Close" });
+      close.focus();
+      fireEvent.keyDown(close, { key: "ArrowDown" });
+      fireEvent.keyDown(close, { key: "q" });
+      // W and S choose "Wedding" and "Something else" by their first letters.
+      const eventType = screen.getByLabelText("Event type");
+      eventType.focus();
+      for (const key of ["ArrowDown", "ArrowUp", "w", "s"]) {
+        fireEvent.keyDown(eventType, { key });
+      }
+      expect(heard).toEqual([]);
+    } finally {
+      window.removeEventListener("keydown", listen);
+    }
+  });
+
+  it("opens with what the guest typed before, and tells each change to the draft held above it", () => {
+    const onDraftChange = vi.fn();
+    render(
+      <TwinEnquiryModal
+        venueName="Trades Hall Glasgow"
+        onClose={vi.fn()}
+        draft={{ email: "guest@example.com", phone: "", name: "Ada", eventDate: "", eventType: "wedding", guestCount: "120", message: "Spring" }}
+        onDraftChange={onDraftChange}
+      />,
+    );
+    expect(screen.getByLabelText<HTMLInputElement>(/^email/i).value).toBe("guest@example.com");
+    expect(screen.getByLabelText<HTMLSelectElement>("Event type").value).toBe("wedding");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" }).value).toBe("Spring");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: "Spring, a Saturday" } });
+    expect(onDraftChange).toHaveBeenLastCalledWith({
+      email: "guest@example.com", phone: "", name: "Ada", eventDate: "", eventType: "wedding", guestCount: "120", message: "Spring, a Saturday",
+    });
+  });
+});
+
 describe("TwinEnquiryModal — after a send", () => {
   beforeEach(() => {
     submitMock.mockReset();
@@ -383,7 +498,8 @@ describe("TwinEnquiryModal — after a send", () => {
 
   it("takes focus to the outcome, says it once in a region that was already there, and closes on Escape wherever focus is", async () => {
     const onClose = vi.fn();
-    render(<TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={onClose} />);
+    const onSent = vi.fn();
+    render(<TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={onClose} onSent={onSent} />);
     const status = screen.getByRole("status");
     expect(status.textContent).toBe("");
 
@@ -396,6 +512,7 @@ describe("TwinEnquiryModal — after a send", () => {
     // The same region, there before the words: a screen reader hears them arrive.
     expect(screen.getByRole("status")).toBe(status);
     expect(status.textContent).toBe(`${twinEnquireSuccessBody("Trades Hall Glasgow")} guest@example.com`);
+    expect(onSent).toHaveBeenCalledTimes(1);
 
     // Shift+Tab from the heading stays in the dialog: there is nothing before
     // it but the tour behind.
@@ -407,5 +524,33 @@ describe("TwinEnquiryModal — after a send", () => {
     expect(document.activeElement).toBe(document.body);
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("TwinEnquiryModal over a measurement", () => {
+  const FROM: MeasurePoint = { world: [0, 0, 0], screen: { x: 0.25, y: 0.5 } };
+  const TO: MeasurePoint = { world: [3, 2, 4], screen: { x: 0.75, y: 0.25 } };
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("closes on Escape and leaves the measurement made behind it", () => {
+    const onClose = vi.fn();
+    const onClear = vi.fn();
+    const onDismiss = vi.fn();
+    render(
+      <>
+        <MeasureLayer points={[FROM, TO]} onDismiss={onDismiss} onClear={onClear} />
+        <TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={onClose} />
+      </>,
+    );
+    const email = screen.getByLabelText(/^email/i);
+    email.focus();
+    fireEvent.keyDown(email, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClear).not.toHaveBeenCalled();
+    expect(onDismiss).not.toHaveBeenCalled();
   });
 });
