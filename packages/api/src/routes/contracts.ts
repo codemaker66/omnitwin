@@ -67,7 +67,7 @@ const VERSION_CHANGED = {
 /** Terms begun from an earlier contract version than the one now on record: nothing is stored. */
 function newerContractVersion(latestVersion: number) {
   return {
-    error: `Nothing was saved. Version ${String(latestVersion)} was prepared after you began these terms, and its terms are not in them.`,
+    error: `Nothing was saved. Version ${String(latestVersion)} is on record now, and these terms were not begun from it, so what it says may be missing from them.`,
     code: NEWER_CONTRACT_VERSION,
     latestVersion,
   } as const;
@@ -171,6 +171,7 @@ export async function proposalContractRoutes(server: FastifyInstance, opts: { db
       // Terms begun from an earlier version would put a colleague's newer ones aside unseen, and the client
       // signs the latest alone. Asked under the proposal's hold, so two people pressing at once are told apart;
       // and of the version staff are shown, so one whose document cannot be read stops nobody for good.
+      // Terms begun from a version above it (one that can no longer be read) are stored.
       if (body.data.basedOn !== undefined) {
         const shown = latestDocument === null ? await latestShownContractVersion(tx, proposal.id) : latest;
         if (shown !== undefined && shown.version > body.data.basedOn) return { newer: shown.version };

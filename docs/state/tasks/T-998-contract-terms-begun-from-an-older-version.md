@@ -17,8 +17,9 @@ first person's change, and nobody was told. It is the same when the client signe
 - `POST /proposals/:id/contract` takes an optional `basedOn`: the contract version the terms were begun from, 0 when
   there was none. When a newer version is on record, nothing is stored and the answer is 409
   `NEWER_CONTRACT_VERSION`, with one plain sentence and the newer version's number (`latestVersion`).
-- The question is asked under the proposal's own lock, so of two saves pressed at once one is stored and the other
-  refused. A save repeated after a lost answer still gets back the version it made. A version whose stored document no
+- The question is asked under the proposal's own lock, so of two saves of different terms pressed at once one is
+  stored and the other refused. A save repeated after a lost answer still gets back the version it made, while that is the
+  latest. A version whose stored document no
   longer matches its hash is not shown to staff, so it is not counted: the newest version they are shown is.
 - Without `basedOn` a save is stored as before, so the page in use today is not affected.
 
@@ -30,4 +31,10 @@ first person's change, and nobody was told. It is the same when the client signe
 ## Open
 
 - Part 2: the desk sends `basedOn`; on the refusal it reads the contract again, keeps the words in the box and says which
-  version was prepared since, and a second press saves on purpose.
+  version is on record now, and a second press saves on purpose. The desk's own sentence says the newer version was
+  "prepared after you began these terms", which is not so in every order (a form left open and typed in later): part 2
+  puts it right.
+- Once part 2 is live the API must not be rolled back past part 1: the older shape answers 400 to `basedOn`, so no contract
+  could be saved from the desk.
+- Terms begun from the latest version are stored even when the client has signed it meanwhile, and the person saving is
+  not told: `basedOn` says which version was shown, not whether it was signed. On the default branch too.

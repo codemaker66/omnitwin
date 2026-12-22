@@ -37,9 +37,10 @@ const BROWSER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.
 describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signature on migrated PostgreSQL", () => {
   let pool: Pool;
   let server: FastifyInstance;
+  const connectionName = `contracts_${randomUUID()}`;
 
   beforeAll(async () => {
-    const opened = await openPaymentsDatabase(`contracts_${randomUUID()}`);
+    const opened = await openPaymentsDatabase(connectionName);
     pool = opened.pool;
     server = Fastify();
     await server.register(proposalContractRoutes, { db: opened.db, prefix: "/proposals" });
@@ -185,7 +186,7 @@ describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signat
     const second = await prepareFrom(f, 1, "1. Deposit 25%.\n2. Music ends at midnight.");
     expect(second.status).toBe(409);
     expect(second.body).toEqual({
-      error: "Nothing was saved. Version 2 was prepared after you began these terms, and its terms are not in them.",
+      error: "Nothing was saved. Version 2 is on record now, and these terms were not begun from it, so what it says may be missing from them.",
       code: "NEWER_CONTRACT_VERSION",
       latestVersion: 2,
     });
@@ -222,12 +223,29 @@ describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signat
   it("stores one of two saves begun from the same version and pressed at once, and refuses the other", async () => {
     const f = await seedAcceptedProposal(pool);
     await prepareFrom(f, 0, "1. Deposit 25%.");
-    const both = await Promise.all([prepareFrom(f, 1, "1. Deposit 30%."), prepareFrom(f, 1, "1. Deposit 35%.")]);
-    expect(both.map((one) => one.status).sort()).toEqual([201, 409]);
-    const stored = both.find((one) => one.status === 201)?.body.data;
-    expect(both.find((one) => one.status === 409)?.body.latestVersion).toBe(2);
-    expect(await kept(f)).toEqual([[2, stored?.document.terms], [1, "1. Deposit 25%."]]);
-  });
+    // Both have read version 1 as the latest and wait for the proposal, one behind the other, before it is let go.
+    const waiting = async (): Promise<number> => Number((await pool.query<{ held: string }>(
+      "SELECT count(*) AS held FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [connectionName])).rows[0]?.held);
+    const holder = await pool.connect();
+    const pressed: Promise<Reply<StaffContractVersion>>[] = [];
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM proposals WHERE id = $1 FOR UPDATE", [f.proposalId]);
+      for (const terms of ["1. Deposit 30%.", "1. Deposit 35%."]) {
+        pressed.push(prepareFrom(f, 1, terms));
+        await expect.poll(waiting, { timeout: 10_000 }).toBe(pressed.length);
+      }
+      await holder.query("COMMIT");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+      await Promise.allSettled(pressed);
+    }
+    const [first, second] = await Promise.all(pressed);
+    expect([first?.status, second?.status], JSON.stringify([first?.body, second?.body])).toEqual([201, 409]);
+    expect(second?.body.latestVersion).toBe(2);
+    expect(await kept(f)).toEqual([[2, "1. Deposit 30%."], [1, "1. Deposit 25%."]]);
+  }, 30_000);
 
   it("stores terms that do not say what they were begun from, as before", async () => {
     const f = await seedAcceptedProposal(pool);
@@ -250,6 +268,8 @@ describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signat
     );
     expect((await prepareFrom(f, 1, "1. Deposit 20%.")).body).toMatchObject({ code: "NEWER_CONTRACT_VERSION", latestVersion: 2 });
     expect((await prepareFrom(f, 2, "1. Deposit 20%.")).body.data?.version).toBe(4);
+    // Begun from a version no longer shown, above every one that is: nothing newer is put aside.
+    expect((await prepareFrom(f, 9, "1. Deposit 15%.")).body.data?.version).toBe(5);
   });
 
   it("is prepared from the accepted version even after a platform admin saves another on the accepted proposal", async () => {
