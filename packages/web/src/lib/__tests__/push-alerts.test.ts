@@ -113,6 +113,84 @@ describe("alerts on this device", () => {
     }
   });
 
+  it("signs out all the same on a device whose worker never became ready", async () => {
+    // The browser's `ready` waits for an active worker and never rejects: where
+    // the worker could not be registered (site data blocked, the file refused)
+    // it waits for good, and the sign-out must not wait with it.
+    const stuck: PushBrowser = {
+      ...fakeBrowser({}).browser,
+      serviceWorker: { register: () => Promise.resolve(undefined), ready: new Promise<PushRegistrationLike>(() => undefined) },
+    };
+    vi.useFakeTimers();
+    try {
+      const signOut = vi.fn();
+      forgetPushAlertsThen(signOut, stuck);
+      expect(signOut).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(signOut).toHaveBeenCalledOnce();
+      expect(mocks.removePushSubscription).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("closes the alerts the device still shows, subscribed or not, so the next person does not read the last one's", async () => {
+    for (const existing of [subscriptionFixture(), null]) {
+      const shown = [{ close: vi.fn() }, { close: vi.fn() }];
+      const registration: PushRegistrationLike = {
+        pushManager: { getSubscription: () => Promise.resolve(existing), subscribe: () => Promise.reject(new Error("unused")) },
+        getNotifications: () => Promise.resolve(shown),
+      };
+      const browser: PushBrowser = {
+        ...fakeBrowser({}).browser,
+        serviceWorker: { register: () => Promise.resolve(undefined), ready: Promise.resolve(registration) },
+      };
+      await forgetPushAlertsOnSignOut(browser);
+      for (const notice of shown) expect(notice.close).toHaveBeenCalledOnce();
+    }
+    expect(mocks.removePushSubscription).toHaveBeenCalledOnce();
+  });
+
+  it("removes nothing when the worker answers after the time limit, since the next person may be signed in by then", async () => {
+    let answer: ((registration: PushRegistrationLike) => void) | undefined;
+    const unsubscribe = vi.fn().mockResolvedValue(true);
+    const late: PushBrowser = {
+      ...fakeBrowser({}).browser,
+      serviceWorker: {
+        register: () => Promise.resolve(undefined),
+        ready: new Promise<PushRegistrationLike>((resolve) => { answer = resolve; }),
+      },
+    };
+    vi.useFakeTimers();
+    try {
+      const signOut = vi.fn();
+      forgetPushAlertsThen(signOut, late);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(signOut).toHaveBeenCalledOnce();
+      // The worker answers at last, with whatever subscription the browser holds now.
+      answer?.({ pushManager: {
+        getSubscription: () => Promise.resolve(subscriptionFixture(unsubscribe)),
+        subscribe: () => Promise.reject(new Error("unused")),
+      } });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(mocks.removePushSubscription).not.toHaveBeenCalled();
+      expect(unsubscribe).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("removes nothing once another person is signed in, even inside the time limit", async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true);
+    let leaving = true;
+    const forgetting = forgetPushAlertsOnSignOut(fakeBrowser({ existing: subscriptionFixture(unsubscribe) }).browser, () => leaving);
+    // Another sign-in reaches the tab while the subscription is still being read.
+    leaving = false;
+    await forgetting;
+    expect(mocks.removePushSubscription).not.toHaveBeenCalled();
+    expect(unsubscribe).not.toHaveBeenCalled();
+  });
+
   it("turns on: asks the browser, subscribes with the server's key and saves the device, as a phone", async () => {
     const { browser, subscribe } = fakeBrowser({});
     expect(await subscribeThisDevice(VENUE, "phone", browser)).toBe("on");

@@ -1,0 +1,2 @@
+Checks lab for one branch: every way a signed-in person leaves a shared device takes one path, which forgets the device's alerts before the account signs out, and a request for access is recorded for the venue it is for (web).
+Measuring only, never merged: the new cases on the code before the change (`old-code-cases.mjs` says for each whether it failed there) and after it, the tests that import each changed module, the typecheck, lint, the new cases under load, and planted faults.

@@ -1,0 +1,32 @@
+{
+ "f01-read-outside-limit": {
+  "file": "packages/web/src/lib/push-alerts.ts",
+  "from": "  await Promise.race([forget().catch(() => undefined), deadline]);",
+  "to": "  await currentSubscription(browser).catch(() => null); await Promise.race([forget().catch(() => undefined), deadline]);"
+ },
+ "f04-refusal-skips-shared-path": {
+  "file": "packages/web/src/components/auth/ClerkExitButton.tsx",
+  "from": "        onClick={handleSignOut}>",
+  "to": "        onClick={() => { (shellAsk ?? ownAsk.askFirst)(() => { setSigningOut(true); void finishSignOut(); }); }}>"
+ },
+ "f07-outside-shell-asks-nothing": {
+  "file": "packages/web/src/components/auth/ClerkExitButton.tsx",
+  "from": "      askFirst: shellAsk ?? ownAsk.askFirst,",
+  "to": "      askFirst: shellAsk ?? ((leave) => { leave(); }),"
+ },
+ "f08-question-never-drawn": {
+  "file": "packages/web/src/components/auth/ClerkExitButton.tsx",
+  "from": "      {ownAsk.question}",
+  "to": ""
+ },
+ "f13-recipient-not-named": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "      <p id=\"workspace-access-desk\" className=\"workspace-access__request-desk\">{desk.goesTo}</p>",
+  "to": ""
+ },
+ "f14-asset-spelling-sent-as-is": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "  if (addressVenueSlug !== undefined && !isTradesHallVenueSlug(addressVenueSlug)) {",
+  "to": "  if (addressVenueSlug !== undefined && addressVenueSlug !== TRADES_HALL_ENQUIRY_VENUE_SLUG) {"
+ }
+}
