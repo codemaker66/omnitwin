@@ -480,6 +480,7 @@ export function AdminPanel(): ReactElement {
       addToast("Height must be a positive number", "error");
       return;
     }
+    const person = viewerId;
     setCreatingSpace(true);
     try {
       await spacesApi.createSpace(selectedVenue.id, {
@@ -496,7 +497,7 @@ export function AdminPanel(): ReactElement {
       handleSelectVenue(selectedVenue.id);
     } catch (error: unknown) {
       setSlugHolder(spacesApi.deletedRoomHoldingSlug(error));
-      addToast(actionError(error, "Failed to create space"), "error");
+      addToast(actionError(error, "Failed to create space"), "error", { person });
     } finally {
       setCreatingSpace(false);
     }
@@ -504,7 +505,9 @@ export function AdminPanel(): ReactElement {
 
   const handleRestoreSpace = async (room: { readonly id: string; readonly name: string }): Promise<void> => {
     if (selectedVenue === null || restoringSpace) return;
-    // The person bringing it back, taken now: the notice naming the room is shown to them alone.
+    // The person bringing it back, taken now: the notice naming the room is
+    // shown to them alone. So is a refusal of any change to a room, which
+    // repeats the server's words, and those name the room.
     const person = viewerId;
     setRestoringSpace(true);
     try {
@@ -520,7 +523,7 @@ export function AdminPanel(): ReactElement {
       }
       handleSelectVenue(selectedVenue.id);
     } catch (error: unknown) {
-      addToast(actionError(error, "Could not bring the space back. It is still deleted."), "error");
+      addToast(actionError(error, "Could not bring the space back. It is still deleted."), "error", { person });
     } finally {
       setRestoringSpace(false);
     }
@@ -562,6 +565,7 @@ export function AdminPanel(): ReactElement {
       addToast("Name and positive height required", "error");
       return;
     }
+    const person = viewerId;
     setUpdatingSpace(true);
     try {
       const polygonChanged = !polygonsEqual(editSpaceOutline, editingSpace.floorPlanOutline);
@@ -574,7 +578,7 @@ export function AdminPanel(): ReactElement {
       setEditingSpace(null);
       handleSelectVenue(selectedVenue.id);
     } catch (error: unknown) {
-      addToast(actionError(error, "Failed to update space"), "error");
+      addToast(actionError(error, "Failed to update space"), "error", { person });
     } finally {
       setUpdatingSpace(false);
     }
@@ -582,6 +586,7 @@ export function AdminPanel(): ReactElement {
 
   const handleDeleteSpace = async (spaceId: string): Promise<void> => {
     if (selectedVenue === null || deletingSpace) return;
+    const person = viewerId;
     setDeletingSpace(true);
     try {
       await spacesApi.deleteSpace(selectedVenue.id, spaceId);
@@ -590,7 +595,7 @@ export function AdminPanel(): ReactElement {
       setDeletingSpaceId(null);
       handleSelectVenue(selectedVenue.id);
     } catch (error: unknown) {
-      addToast(actionError(error, "Failed to delete space"), "error");
+      addToast(actionError(error, "Failed to delete space"), "error", { person });
     } finally {
       setDeletingSpace(false);
     }
