@@ -29,7 +29,9 @@ import {
 // week on Saturday" and "Saturday week" are the Saturday after the coming one.
 // A run of days ("3rd to 5th May") keeps the first. A reading that chose
 // between meanings, or filled in what the sentence left out, is "guessed" and
-// says why; so is a date beside a year or a week that was said and not used.
+// says why; so is a date beside a year, a month or a week that was said and not
+// used. A day after "called", "rang" or "spoke" is the day of the call, and is
+// not read as the event's.
 // ---------------------------------------------------------------------------
 
 export interface EnquirySentenceContext {
@@ -694,7 +696,7 @@ function readDayOnly(today: Day, dayOfMonth: number, weekday: string | undefined
 // Each is used, or the date is a guess that says it was not.
 
 const YEAR_SAID = new RegExp(
-  `(?<!\\b(?:at|from|until|till|to|by|before|after)\\s)(?<![\\w£$€.,:/+-])(?:(?:in|of|for|during)\\s+)?(?:(this|next|last)\\s+year|(?:the\\s+)?(year\\s+after\\s+next)|((?:19|20)\\d{2}|['’]\\d{2}))(?:['’]s)?(?![\\w%:/-]|[.,]\\d)(?!\\s+${GUEST_NOUNS})`,
+  `(?<!\\b(?:at|from|until|till|to|by|before|after)\\s)(?<![\\w£$€.,:/+-])(?:(?:in|of|for|during)\\s+)?(?:(this|next|last)\\s+year|(?:the\\s+)?(year\\s+after\\s+next)|((?:19|20)\\d{2}|['’]\\d{2}))(?:['’]s)?(?![\\w%/-]|[.,:]\\d)(?!\\s+${GUEST_NOUNS})`,
   "giu",
 );
 /** A year that is said without saying which. */
@@ -703,12 +705,25 @@ const MONTH_SAID = new RegExp(
   `(?<![\\w])(?:((?:in|of|during|early|mid|late)[\\s-]+))?(?:(${MONTH})\\.?|(this|next)\\s+month)(?![\\w])(?:,?\\s+(?:(?:in|of)\\s+)?(?:(?:19|20)\\d{2}|(?:this|next)\\s+year)(?![\\w]))?`,
   "giu",
 );
+/** So many months, near a day counted from today. */
+const MONTHS_SAID = /(?<![\w])(?:in\s+)?(?:a|one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+months?['’]?(?:\s+(?:time|from\s+now|away|on))?(?![\w])/giu;
 /** Weeks said and not read, near a day counted from today. */
 const WEEKS_SAID = /(?<![\w])(?:(?:in|a|an|one|two|three|four|\d{1,2}|the|this|next|last|following|every|each)\s+){0,3}(?:weeks?|fortnights?)(?:\s+(?:ago|after\s+next|after|time|before))?(?![\w])/giu;
 /** Words just before a date that move it or make it a span: "a week after 14 March", "week commencing 3 May". */
 const SPAN_BEFORE = /(?<![\w])((?:(?:a|an|one|two|three|\d{1,2}|the)\s+)?(?:(?:weeks?|fortnights?)\s+(?:of|on|from|after|before|commencing|beginning|starting|ending)|weekend\s+(?:of|after|before)|days?\s+(?:after|before))|w\/c)\s+(?:the\s+)?$/iu;
 /** What may stand between a date and the year or month that belongs to it. */
-const BESIDE = /^[\s,]*(?:(?:in|of|on|for|the)[\s,]+)*$/iu;
+const BESIDE = /^[\s,:]*(?:(?:in|of|on|for|the)[\s,]+)*$/iu;
+/** Words that say someone was in touch. */
+const IN_TOUCH = "(?:called|rang|phoned|telephoned|spoke|spoken|e-?mailed|messaged|texted|wrote|received|enquired|contacted|got\\s+in\\s+touch|left\\s+a\\s+(?:message|voicemail))";
+/** "Called ", "Spoke to them ", "Rang Mrs Jones ": what follows is the day of the call, unless the words between already say what it was about. */
+const CALL_BEFORE = new RegExp(
+  `(?<![\\w])${IN_TOUCH}(?:\\s+(?!(?:about|re|regarding|for|want\\w*|ask\\w*|look\\w*|need\\w*|book\\w*)(?![\\w]))[^\\s,.;:!?]+){0,4}\\s+$`,
+  "iu",
+);
+/** "Call today" and "Call from Sarah Jones today" are the call's day; "enquiry on Friday" may be either; "enquiry 14 June" is the event's. */
+const CALL_NOUN_BEFORE = /(?<![\w])(?:call|message|e-?mail|voicemail|enquiry)(?:\s+from(?:\s+[^\s,.;:!?]+){1,4})?\s+$/iu;
+/** "Today Mrs Jones called": the same, the other way round. */
+const CALL_AFTER = new RegExp(`^\\s+(?:[^\\s,.;:!?]+\\s+){0,3}${IN_TOUCH}(?![\\w])`, "iu");
 const JOINED = new RegExp(`^(?:${RUN_JOIN})(?:(?:the|on)\\s+)?$`, "iu");
 /** Another year joined to a date that carries its own: "14 June 2027 or 2028". */
 const JOINED_YEAR = new RegExp(`^${RUN_JOIN}(?:(?:19|20)\\d{2})(?![\\w%:/-]|[.,]\\d)(?!\\s+${GUEST_NOUNS})`, "iu");
@@ -754,7 +769,7 @@ function monthsSaid(open: string, today: Day): MonthSaid[] {
       continue;
     }
     // "They may want the 14th" and "a march": a month only with its capital, or after "in" and the like.
-    if (hit[1] === undefined && /^\p{Ll}/u.test(word)) continue;
+    if (hit[1] === undefined && /^(?:may|mar|march)$/u.test(word)) continue;
     if (hit[1] === undefined && word === "May" && /^\s+(?:I|we|they|you|he|she|be)(?![\w])/iu.test(open.slice(hit.index + hit[0].length))) continue;
     found.push({ start: hit.index, end: hit.index + hit[0].length, month: monthNumber(word) ?? 0 });
   }
@@ -873,7 +888,7 @@ function withNextsYear(open: string, hit: DateHit, next: DateHit | undefined): D
 }
 
 /** Words beside the date kept that were said and not used, each a reason it is a guess. */
-function saidAndNotUsed(sentence: Sentence, open: string, first: DateHit): (string | null)[] {
+function saidAndNotUsed(sentence: Sentence, open: string, first: DateHit, months: readonly MonthSaid[]): (string | null)[] {
   const notUsed = (words: string): string => `The sentence says "${words.trim().replace(/\s+/gu, " ")}" too, which was not used.`;
   const notes: (string | null)[] = [];
   if (first.year === "from today") {
@@ -886,6 +901,10 @@ function saidAndNotUsed(sentence: Sentence, open: string, first: DateHit): (stri
     if (/^\s+(?:after\s+)?next(?![\w])/iu.test(open.slice(first.end))) notes.push(notUsed("next"));
     const weeks = matches(open, WEEKS_SAID).next();
     if (weeks.done !== true) notes.push(notUsed(weeks.value[0]));
+    const month = months.find((said) => said.month !== first.day.month);
+    if (month !== undefined) notes.push(notUsed(sentence.words(month.start, month.end)));
+    const manyMonths = matches(open, MONTHS_SAID).next();
+    if (manyMonths.done !== true) notes.push(notUsed(manyMonths.value[0]));
   } else {
     const before = SPAN_BEFORE.exec(open.slice(0, first.start));
     if (before !== null) notes.push(`The sentence says "${(before[1] ?? "").replace(/\s+/gu, " ")}" before it, which was not used.`);
@@ -899,12 +918,22 @@ function saidAndNotUsed(sentence: Sentence, open: string, first: DateHit): (stri
 
 function readDate(sentence: Sentence, todayIso: string): Field<string> | null {
   const today = parseIsoDay(todayIso);
-  const dates = datesSaid(sentence, today);
-  if (dates.length === 0) return null;
+  const said = datesSaid(sentence, today);
   // What is still open once the dates are covered: the years, months and weeks said beside them.
   const open = sentence.open;
+  // "Called today, wedding in June": today is the call's. A date with its month may be a note's next
+  // words ("Rang 14 June wedding"), so it is let go only when another is said, and else kept as a guess.
+  const afterCallNoun = (hit: DateHit): boolean => hit.year === "from today" && CALL_NOUN_BEFORE.test(sentence.words(0, hit.start));
+  const ofTheCall = (hit: DateHit): boolean => CALL_BEFORE.test(open.slice(0, hit.start)) || CALL_AFTER.test(open.slice(hit.end))
+    || (afterCallNoun(hit) && serial(hit.day) === serial(today));
+  const events = said.filter((hit) => !ofTheCall(hit));
+  const onlyTheCalls = events.length === 0;
+  const dates = onlyTheCalls ? said.filter((hit) => hit.year !== "from today") : events;
+  if (dates.length === 0) return null;
   const months = monthsSaid(open, today);
   const years = yearsSaid(open, today);
+  const kept = dates[0];
+  const mayBeTheCalls = onlyTheCalls || (kept !== undefined && afterCallNoun(kept));
   const settled = dates.map((hit) => withYearSaid(sentence, open, today, withMonthSaid(sentence, open, today, hit, months), years));
   const joined = settled.map((hit, at) => withNextsYear(open, hit, settled[at + 1]));
   const [first, ...others] = joined;
@@ -912,7 +941,8 @@ function readDate(sentence: Sentence, todayIso: string): Field<string> | null {
   const other = others.find((hit) => serial(hit.day) !== serial(first.day));
   const why = reasons(
     first.why,
-    ...saidAndNotUsed(sentence, open, first),
+    mayBeTheCalls ? "It may be the day of the call." : null,
+    ...saidAndNotUsed(sentence, open, first, months),
     other === undefined ? null : `The sentence names ${spoken(other.day)} too.`,
   );
   return field(isoOf(first.day), sentence.words(first.start, first.end), why);
@@ -1102,7 +1132,7 @@ function readOccasion(sentence: Sentence): Field<string> | null {
 const FILLER = new Set([
   "a", "an", "the", "and", "or", "but", "so", "for", "on", "in", "at", "of", "to", "with", "about", "around", "re", "from",
   "by", "via", "is", "are", "was", "were", "be", "it", "its", "it's", "it’s", "this", "that", "these", "those", "there", "here",
-  "call", "called", "calling", "caller", "rang", "ring", "phoned", "phone", "telephone", "tel", "mobile", "number", "no",
+  "call", "called", "calling", "caller", "rang", "ring", "phoned", "spoke", "spoken", "phone", "telephone", "tel", "mobile", "number", "no",
   "email", "e-mail", "mail", "address", "she", "he", "they", "her", "him", "his", "their", "them", "we", "our", "us", "i",
   "me", "my", "would", "wants", "want", "wanted", "like", "likes", "looking", "interested", "enquiry", "enquiring",
   "enquired", "asking", "asked", "date", "dates", "guests", "people", "please", "thanks", "thank", "also", "just", "ok",

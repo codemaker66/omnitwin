@@ -184,7 +184,27 @@ const ROWS: readonly Row[] = [
     on: FEBRUARY, occasion: "dinner", date: "2027-06-14", guessed: ["date"], notUnderstood: ["Married in 2019"] },
   { sentence: "Wedding on 14 June in two years", on: FEBRUARY, occasion: "wedding", date: "2027-06-14", guessed: ["date"], notUnderstood: ["two years"] },
   { sentence: "Wedding on 14 June 2027 or 2028", on: FEBRUARY, occasion: "wedding", date: "2027-06-14", guessed: ["date"], notUnderstood: ["2028"] },
-  { sentence: "Call today about a wedding next year", on: FEBRUARY, occasion: "wedding", date: "2027-02-01", guessed: ["date"], notUnderstood: ["next year"] },
+  { sentence: "Looking for a date in 2028: 14 June", on: FEBRUARY, date: "2028-06-14", notUnderstood: [] },
+  // The day of the call is not the event's.
+  { sentence: "Call today about a wedding next year", on: FEBRUARY, occasion: "wedding", notUnderstood: ["next year"] },
+  { sentence: "Called today, wedding in June for 100", occasion: "wedding", guests: 100, notUnderstood: ["June"] },
+  { sentence: "Spoke to them today about a wedding in June", occasion: "wedding", notUnderstood: ["June"] },
+  { sentence: "Rang today re a dinner for 40", occasion: "dinner", guests: 40, notUnderstood: [] },
+  { sentence: "Phoned on Friday, wants a wedding for 100", occasion: "wedding", guests: 100, notUnderstood: [] },
+  { sentence: "Today Mrs Jones rang about a dinner on 14 March", name: "Mrs Jones", occasion: "dinner", date: "2027-03-14", notUnderstood: [] },
+  { sentence: "Call from Sarah Jones today about a dinner on Saturday", name: "Sarah Jones", occasion: "dinner", date: "2026-12-26", notUnderstood: [] },
+  { sentence: "Called on 20 December re a wedding on 14 June", occasion: "wedding", date: "2027-06-14", notUnderstood: [] },
+  // What it was about comes first: the day is the event's.
+  { sentence: "Called about a dinner on Friday", occasion: "dinner", date: "2026-12-25", notUnderstood: [] },
+  { sentence: "Wedding enquiry 14 June for 80", occasion: "wedding", date: "2027-06-14", guests: 80, notUnderstood: [] },
+  { sentence: "Dinner enquiry on Friday for 40", occasion: "dinner", date: "2026-12-25", guests: 40, guessed: ["date"], notUnderstood: [] },
+  // A note in a hurry: the only date, so it is kept, and said.
+  { sentence: "Rang 14 June wedding for 80", occasion: "wedding", date: "2027-06-14", guests: 80, guessed: ["date"], notUnderstood: [] },
+  // A month beside a day counted from today is said, not passed over.
+  { sentence: "Wedding in June, on Saturday if possible",
+    occasion: "wedding", date: "2026-12-26", guessed: ["date"], notUnderstood: ["June", "if possible"] },
+  { sentence: "Dinner on Friday at the end of March", occasion: "dinner", date: "2026-12-25", guessed: ["date"], notUnderstood: ["end of March"] },
+  { sentence: "Dinner on Saturday, 6 months from now", occasion: "dinner", date: "2026-12-26", guessed: ["date"], notUnderstood: ["6 months from now"] },
   // 2027 has no 29 February.
   { sentence: "Wedding on 29 February next year", occasion: "wedding", date: "2028-02-29", guessed: ["date"], notUnderstood: ["next year"] },
   // A time written with four figures is not a year.
@@ -280,6 +300,8 @@ describe("one sentence read into an enquiry's fields", () => {
     expect(read("a wedding next year, maybe 14 June", FEBRUARY).date?.why).toBe("The year is taken from \"next year\".");
     expect(read("married in 2019, dinner on 14 June").date?.why).toBe("The sentence says \"in 2019\" too, which was not used.");
     expect(read("on 14 June in two years").date?.why).toBe("The sentence says \"in two years\" too, which was not used.");
+    expect(read("Rang 14 June wedding").date?.why).toBe("It may be the day of the call.");
+    expect(read("in June, on Saturday").date?.why).toBe("The sentence says \"in June\" too, which was not used.");
     expect(read("in June, for dinner, the 14th").date?.why).toBe("The month is taken from \"in June\".");
     expect(read("a week on Saturday", SATURDAY).date?.why).toBe("\"a week on Saturday\" read as Saturday 9 January; it may be Saturday 2 January.");
     expect(read("for a week on Saturday").date?.why).toBe("\"for a week on Saturday\" read as Saturday 2 January; it may be a stay that starts on Saturday 26 December.");
