@@ -148,10 +148,12 @@ describe("event mission control contracts", () => {
     }).success).toBe(false);
   });
 
-  it("holds a setup task that covers more than 500 places", () => {
+  it("holds a setup task that covers more than 500 places, and no more than 5,000", () => {
     const [anchor] = task.spatialAnchors;
-    const places = Array.from({ length: 501 }, (_unused, index) => ({ ...anchor, xM: index / 10 }));
-    expect(EventMissionTaskSchema.parse({ ...task, spatialAnchors: places }).spatialAnchors).toHaveLength(501);
+    const covering = (count: number): unknown => ({ ...task, spatialAnchors: Array.from({ length: count }, (_unused, index) => ({ ...anchor, xM: index / 100 })) });
+    expect(EventMissionTaskSchema.parse(covering(501)).spatialAnchors).toHaveLength(501);
+    expect(EventMissionTaskSchema.safeParse(covering(5_000)).success).toBe(true);
+    expect(EventMissionTaskSchema.safeParse(covering(5_001)).success).toBe(false);
   });
 
   it("hashes a strict immutable mission baseline deterministically", () => {

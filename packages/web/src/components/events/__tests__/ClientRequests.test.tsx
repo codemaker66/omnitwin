@@ -248,6 +248,38 @@ describe("a request written and not yet sent", () => {
     expect(within(list).getAllByText(/^Chairs × 1[02]$/u)).toHaveLength(2);
   });
 
+  it.each([
+    ["the room", () => { fireEvent.change(within(region()).getByLabelText("Room and time"), { target: { value: later.bookingId } }); }, { bookingId: later.bookingId }],
+    ["what is asked for", () => { press("Tables"); }, { kind: "tables" }],
+    ["how soon", () => { press("Now"); }, { urgency: "now" }],
+  ])("does not take a request sent again with %s changed for the one the house holds", async (_what, change, changed) => {
+    const { kept, take } = house();
+    mocks.create.mockImplementationOnce((_eventId: string, input: Asked) => { take(input); return Promise.reject(LOST); })
+      .mockImplementation((_eventId: string, input: Asked) => Promise.resolve(take(input)));
+    renderRequests();
+    ask();
+    write(toAdd(), "By the north door.");
+    press("Send it");
+    await within(region()).findByRole("button", { name: "Send again" });
+    change();
+    press("Send again");
+
+    expect((await within(region()).findByText(/The house already has your request for Chairs/u)).getAttribute("role")).toBe("alert");
+    expect(kept.size).toBe(1);
+    press("Send it");
+    await waitFor(() => { expect(within(region()).queryByLabelText("Anything to add")).toBeNull(); });
+    expect(asked(2)).toMatchObject({ detail: "By the north door.", ...changed });
+    expect(kept.size).toBe(2);
+  });
+
+  it("has the browser ask before a reload once a number is given, with nothing else written", () => {
+    renderRequests();
+    ask();
+    expect(reloadIsAsked()).toBe(false);
+    write(howMany(), "10");
+    expect(reloadIsAsked()).toBe(true);
+  });
+
   it("keeps what was changed while the request was on its way, and says the house has the first", async () => {
     const { take } = house();
     let land: () => void = () => undefined;
@@ -388,6 +420,18 @@ describe("the slot suggested on a phone whose clock is wrong", () => {
     rerender(<ClientRequests eventId={EVENT} slots={[saloonNext]} timeZone="Europe/London" pollMs={40} />);
     expect(room().value).toBe("");
     expect(screen.getByRole("button", { name: "Send it" })).toHaveProperty("disabled", true);
+  });
+
+  it("is the room in use when the form is opened again, not when it was first opened", () => {
+    conversationNow = () => new Promise<ConversationSnapshot>(() => undefined);
+    renderRequests();
+    ask();
+    expect(room().value).toBe(live.bookingId);
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    const clock = vi.spyOn(Date, "now").mockReturnValue(NOW + 4 * hour);
+    ask();
+    expect(room().value).toBe(later.bookingId);
+    clock.mockRestore();
   });
 
   it("leaves a room chosen by hand alone while the page goes on reading", async () => {
@@ -579,6 +623,16 @@ describe("a finished request that is not right", () => {
     expect(screen.queryByLabelText("What is still needed")).toBeNull();
     expect(screen.queryByRole("button", { name: "Reopen this request" })).toBeNull();
     expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it("has the browser ask before a reload while its reason is being written, and not once it is put away", async () => {
+    const reloadIsAsked = (): boolean => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    requestsNow = [finished()];
+    renderRequests();
+    await open();
+    expect(reloadIsAsked()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(reloadIsAsked()).toBe(false);
   });
 
   it("keeps what is written while it is being reopened, and says that it was not sent", async () => {

@@ -606,6 +606,18 @@ describe("what the slot's threads hold", () => {
     expect(screen.getByLabelText("Note to the floor")).toHaveProperty("value", "Keep door 3 shut.");
   });
 
+  it("shows the newest list of conversations, though an older one answers after it", async () => {
+    let older: () => void = () => undefined;
+    mocks.threads.mockReturnValueOnce(new Promise((resolve) => { older = () => { resolve([]); }; })).mockResolvedValue([floor]);
+    houseHolds(() => [fromFiona(1, "Fire door 3 is wedged, leave it.")]);
+    renderSlot();
+    await arrives(floor);
+    expect(await screen.findByText("Fire door 3 is wedged, leave it.")).toBeTruthy();
+    await act(async () => { older(); await Promise.resolve(); });
+    expect(screen.getByText("Fire door 3 is wedged, leave it.")).toBeTruthy();
+    expect(screen.queryByText(/^No notes yet/u)).toBeNull();
+  });
+
   const long = Array.from({ length: 201 }, (_unused, index) => fromFiona(index + 1, `Note ${String(index + 1)}.`));
 
   it("reads a long conversation to its newest message, each once, as history and not as news", async () => {
@@ -616,6 +628,21 @@ describe("what the slot's threads hold", () => {
     expect(rows()).toHaveLength(201);
     expect(mocks.messages.mock.calls.map((call) => (call[1] as { after: number }).after)).toEqual([0, 200]);
     expect(said()).toBe("");
+  });
+
+  it("stops reading when a full page brings it no further", async () => {
+    mocks.threads.mockResolvedValue([floor]);
+    // The same page whatever is asked for; a fifth read would be one without end.
+    mocks.messages.mockImplementation(() => (mocks.messages.mock.calls.length < 5
+      ? Promise.resolve(page(floor, long.slice(0, 200)))
+      : Promise.reject(new Error("Read without end"))));
+    renderSlot();
+    expect(await screen.findByText("Note 200.")).toBeTruthy();
+    await waitFor(() => { expect(mocks.messages).toHaveBeenCalledTimes(2); });
+    await act(async () => { await Promise.resolve(); });
+    expect(mocks.messages).toHaveBeenCalledTimes(2);
+    expect(rows()).toHaveLength(200);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("keeps a note sent while the rest of a long conversation is still being read", async () => {
