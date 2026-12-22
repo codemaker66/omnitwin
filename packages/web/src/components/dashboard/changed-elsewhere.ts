@@ -58,6 +58,13 @@ export function closingPutAwayWords(stage: string, to: string, given: readonly s
   return `This deal is now ${stage}, so the move to ${to} was not made. You had given ${LIST.format(given)}.`;
 }
 
+/** A deal being closed, found closed so already for another reason or by
+ *  another person: what was given in the form is not on the deal's record, so
+ *  it is said, with the way to keep it. */
+export function closedAlreadyWords(to: string, given: readonly string[]): string {
+  return `This deal was already marked ${to}, so yours was not saved. You had given ${LIST.format(given)}. Add it as a note to keep it.`;
+}
+
 /** A next step as it was typed: "\"Send the menus\" due 9 Oct 2026". */
 export function typedStepWords(step: { readonly nextAction?: string; readonly nextActionDueAt?: string | null }): string {
   return [
@@ -67,11 +74,13 @@ export function typedStepWords(step: { readonly nextAction?: string; readonly ne
   ].filter((part): part is string => part !== null).join(" ");
 }
 
-/** The person's own move puts the next step's editor away, since the stage
- *  they moved it to brings its own step: words typed there and not saved are
- *  said, so they can be written again. */
-export function stepPutAwayWords(typed: string): string {
-  return `The next step ${typed} was not saved. The deal took its new stage's own step.`;
+/** The person's own move puts the next step's editor away: words typed there
+ *  and not saved are said, so they can be written again, beside the step the
+ *  deal has now. That is the new stage's own, or a colleague's who had moved
+ *  the deal there already; nothing here can tell which, so neither is said. */
+export function stepPutAwayWords(typed: string, now: { readonly nextAction: string; readonly nextActionDueAt: string | null }): string {
+  const standing = now.nextActionDueAt === null ? `"${now.nextAction}"` : typedStepWords(now);
+  return `The next step ${typed} was not saved. The deal's next step is now ${standing}.`;
 }
 
 /** Drafting a proposal makes the draft before it moves the deal; the move
@@ -83,11 +92,22 @@ export function draftNotMovedWords(iso: string, nowMs: number, zone?: string): s
 
 /** A move refused for a colleague's change after the person had gone to
  *  another deal: said in a notice that stays, naming the deal and the move,
- *  and the reason that was typed to close it, or that the draft is made. */
-export function refusedMoveAwayWords(title: string, move: { readonly to: string; readonly reason: string | null; readonly drafted: boolean }): string {
+ *  and everything given to close it, or that the draft is made. */
+export function refusedMoveAwayWords(title: string, move: { readonly to: string; readonly given: readonly string[]; readonly drafted: boolean }): string {
   if (move.drafted) return `${title}: the proposal draft is made, but the move to ${move.to} was not. The deal was changed elsewhere; open it to see what was saved.`;
-  const reason = move.reason === null ? "" : `, with the reason "${move.reason}",`;
-  return `${title}: the move to ${move.to}${reason} was not made. It was changed elsewhere; open the deal to see what was saved.`;
+  return `${title}: ${moveWords(move.to, move.given)} was not made. It was changed elsewhere; open the deal to see what was saved.`;
+}
+
+/** A move with everything given to make it: "the move to Lost, with the
+ *  reason \"Too far\" and the venue \"voco Grand Central\",". */
+export function moveWords(to: string, given: readonly string[]): string {
+  return `the move to ${to}${given.length === 0 ? "" : `, with ${LIST.format(given)},`}`;
+}
+
+/** Anything else that failed after the person had gone to another deal: said
+ *  in a notice that stays, naming the deal and what they were doing. */
+export function notDoneAwayWords(title: string, doing: string): string {
+  return `${title}: ${doing} did not save. Open the deal to see how it stands.`;
 }
 
 /** Under a field the person changed, what a colleague saved there. */
