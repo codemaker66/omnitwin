@@ -115,7 +115,7 @@ A small change gets the same checks as any other: the tests its files call
 for, one independent review, a green CI run and a look at the changed flow
 once it is live. It skips the waits between them:
 
-- the task that wrote the change starts its own reviewer, a subagent at high
+- the task that wrote the change starts its own reviewer, a subagent at `xhigh`
   effort that has not seen the work, and fixes what the review finds. The
   reviewer's last pass covers the head with those fixes in it, and the pull
   request names that head;
@@ -133,7 +133,7 @@ once it is live. It skips the waits between them:
   pull request.
 
 The work around a small change stays small too. Its implementation runs at
-high effort, not max: the review is where the depth goes. It reuses a clean
+`xhigh`, not `max`: the review is where the depth goes. It reuses a clean
 worktree that already has its dependencies installed when one is available,
 and installs afresh only when the lockfile has changed.
 

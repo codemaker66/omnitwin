@@ -22,13 +22,13 @@ Drill target: a disposable Neon branch or local Postgres instance. Do not restor
 ## Drill Steps
 
 1. Record the production branch, timestamp, and migration journal state.
-2. Create a restore target from the latest backup or point-in-time recovery.
+2. Create a restore target from the latest backup or point-in-time recovery. Give it, and a snapshot taken for the drill, an expiry date a few days ahead as soon as they exist ([how](../engineering/neon.md)): an agent can't delete them. A real rescue has no expiry date at this point ([disaster recovery](disaster-recovery.md)).
 3. Run schema checks against restored tables and critical columns.
 4. Compare row counts for core tables: venues, spaces, configurations, placed objects, enquiries, proposals, events, evidence packs, handoff packs, and integration metadata.
 5. Run read-only smoke queries for latest configuration, latest event, latest proposal, and latest handoff pack.
 6. Apply any pending migrations to the restore target only.
 7. Run the API schema smoke tests against the restore target if credentials are available.
-8. Destroy the restore target after evidence is captured.
+8. After evidence is captured, leave the restore target to its expiry date. Blake deletes it on Neon's site if it has to go sooner.
 
 ## Evidence Template
 
@@ -55,7 +55,8 @@ Fill a column only after a real drill.
 
 The Neon `restore_snapshot` operation **finalizes by default** when it restores
 as a new branch: it moves the computes and swaps the names, so the restored
-branch replaces the original. A drill always passes `finalize: false` and never
+branch replaces the original. (Read in December 2026, the connected tool says that
+it no longer does by default.) A drill always passes `finalize: false` and never
 calls `finalize_branch_restore`. Its result can name production as
 `restored_as` even when nothing was finalized, so check afterwards that
 production's endpoint is still on its own branch.

@@ -7,6 +7,7 @@ import {
   GuestEnquirySchema,
 } from "@omnitwin/types";
 import type { VenueDetail } from "../../../api/spaces.js";
+import { ApiError } from "../../../api/client.js";
 
 const mocks = vi.hoisted(() => ({ getVenue: vi.fn(), submit: vi.fn(), createLink: vi.fn(), listLinks: vi.fn(), flush: vi.fn() }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.getVenue }));
@@ -22,7 +23,6 @@ vi.mock("../EditorBridge.js", async (importOriginal) => ({
 }));
 
 const { GuestEnquiryModal } = await import("../GuestEnquiryModal.js");
-import { ApiError } from "../../../api/client.js";
 import { pressEnterIn } from "../../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../../test/enquiry-trap.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
@@ -32,6 +32,25 @@ import { GRAND_HALL_RENDER_DIMENSIONS } from "../../../constants/scale.js";
 import { CATALOGUE_ITEMS } from "../../../lib/catalogue.js";
 import type { PlacedItem } from "../../../lib/placement.js";
 import * as plannerTruthFixtures from "../cockpit/__tests__/planner-truth-fixtures.js";
+
+const theClient = await vi.importActual<typeof import("../../../api/configurations.js")>("../../../api/configurations.js");
+/** The error the app's own client makes of the enquiry route's answer to a Send over its hourly limit (packages/api
+ *  src/index.ts; the error normaliser passes the body on as { error, code }). */
+async function refusedForTheHour(): Promise<unknown> {
+  const body = { error: "Too many requests — please slow down.", code: "RATE_LIMITED" };
+  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify(body), { status: 429, headers: { "Content-Type": "application/json" } }))));
+  try {
+    await theClient.submitGuestEnquiry({ configurationId: "cfg-1", email: "guest@example.test" });
+  } catch (error) {
+    return error;
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  throw new Error("the client took a refusal for an answer");
+}
+const LIMITED = await refusedForTheHour();
+const LIMITED_NOW = "Your layout was not sent. Enquiries from this connection have reached the hourly limit. Nothing you typed is lost. "
+  + "You can send it again when the limit clears, at most an hour from now, or ring the venue.";
 
 // Drafts persist per tab (E-08), so no test inherits another's typing.
 beforeEach(() => { sessionStorage.clear(); });
@@ -272,6 +291,22 @@ describe("GuestEnquiryModal shares a view-only link after sending", () => {
     expect(screen.getByText(/Nobody can change the plan through it\./u)).toBeTruthy();
   });
 
+  it("lists a link made all the same when its answer was lost, and points to it, on the sent screen too", async () => {
+    mocks.createLink.mockRejectedValue(new ApiError(0, "dropped", "NETWORK_ERROR"));
+    await send();
+    expect(screen.queryByText("Working links")).toBeNull();
+    mocks.listLinks.mockResolvedValue([{
+      id: "11111111-1111-4111-8111-111111111111", prefix: "tokenpre",
+      createdAt: "2026-10-26T12:00:00.000Z", expiresAt: "2026-11-25T12:00:00.000Z",
+    }]);
+    fireEvent.click(screen.getByRole("button", { name: "Copy a view-only link" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("No link came back. Check the connection and try again.");
+    const pointer = await screen.findByText("If one was made, it is listed below, where you can stop it.");
+    const stop = screen.getByRole("button", { name: /^Stop the link made/u });
+    // What it calls below stands below it.
+    expect(pointer.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("offers no public link for a plan already saved to an account", async () => {
     useEditorStore.setState({ isPublicPreview: false });
     await send();
@@ -324,8 +359,8 @@ describe("GuestEnquiryModal takes no more than the API accepts", () => {
 
   // Review of #405, F5. A maxlength message field cut a longer paste at the
   // API's limit without a word, and the events team got a brief that stopped
-  // mid-sentence. The field keeps everything; Send holds the enquiry, says
-  // why in the alert the email's problem uses, and takes the guest there.
+  // mid-sentence. The field keeps everything; Send holds the enquiry, takes the
+  // guest there, and the sentence beside it, its description, says why.
   it("keeps a long pasted message and holds Send, saying how long it is", async () => {
     await open();
     fireEvent.change(screen.getByLabelText(/email/iu), { target: { value: "guest@example.test" } });
@@ -335,7 +370,7 @@ describe("GuestEnquiryModal takes no more than the API accepts", () => {
     fireEvent.change(message, { target: { value: brief } });
     fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
     expect(mocks.submit).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toBe("Messages can be up to 2,000 characters. Yours is 3,214.");
+    expect(screen.getByRole("textbox", { name: "Anything else?", description: "Messages can be up to 2,000 characters. Yours is 3,214." })).toBe(message);
     expect(document.activeElement, "focus after Send").toBe(message);
     expect(message.value).toBe(brief);
   });
@@ -345,7 +380,8 @@ describe("GuestEnquiryModal takes no more than the API accepts", () => {
   // phone, and it kept the first count while the guest cut the message. It
   // is now said beside the message, which names it as its problem, where
   // focus lands; and it follows the message as the guest cuts it, quietly,
-  // until it fits.
+  // until it fits. Focus moving to the message reads it, so it is not an
+  // alert as well, which a screen reader would read a second time.
   it("says the message's length beside it, where focus lands, and follows the guest's cuts until it fits", async () => {
     mocks.submit.mockResolvedValue({});
     await open();
@@ -360,8 +396,8 @@ describe("GuestEnquiryModal takes no more than the API accepts", () => {
     expect(screen.getByRole("textbox", { name: "Anything else?", description: held })).toBe(message);
     expect(message.getAttribute("aria-invalid")).toBe("true");
     expect(document.activeElement, "focus after Send").toBe(message);
-    const sentence = screen.getByRole("alert");
-    expect(sentence.textContent).toBe(held);
+    expect(screen.queryByRole("alert"), "focus on the message reads it, so it is not an alert as well").toBeNull();
+    const sentence = screen.getByText(held);
     // Beside the field: inside the form, directly above the message, not in the box above the form.
     expect(form.contains(sentence)).toBe(true);
     expect(sentence.nextElementSibling).toBe(message);
@@ -405,7 +441,7 @@ describe("GuestEnquiryModal takes no more than the API accepts", () => {
     fireEvent.change(message, { target: { value: onePast } });
     fireEvent.click(send);
     expect(mocks.submit).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toBe("Messages can be up to 2,000 characters. Yours is 2,001.");
+    expect(screen.getByRole("textbox", { name: "Anything else?", description: "Messages can be up to 2,000 characters. Yours is 2,001." })).toBe(message);
     expect(apiTakes(onePast.trim()), "the API refuses it too").toBe(false);
 
     fireEvent.change(message, { target: { value: atLimit } });
@@ -414,6 +450,20 @@ describe("GuestEnquiryModal takes no more than the API accepts", () => {
       expect(mocks.submit).toHaveBeenCalledWith(expect.objectContaining({ message: atLimit.trim() }));
     });
     expect(apiTakes(atLimit.trim()), "the API takes it").toBe(true);
+  });
+
+  // Where Send is pressed with focus in the message already (a pointer that
+  // does not take the focus), focus does not move, its description is not
+  // read again, and so the sentence is an alert.
+  it("says the message's length as an alert when Send was pressed from the message itself, where focus does not move", async () => {
+    await open();
+    fireEvent.change(screen.getByLabelText(/email/iu), { target: { value: "guest@example.test" } });
+    const message = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" });
+    fireEvent.change(message, { target: { value: "b".repeat(3214) } });
+    act(() => { message.focus(); });
+    fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
+    expect(screen.getByRole("alert").textContent).toBe("Messages can be up to 2,000 characters. Yours is 3,214.");
+    expect(document.activeElement).toBe(message);
   });
 
   // Review of #405, F2: a date field with no max takes a year of five digits
@@ -443,8 +493,8 @@ describe("GuestEnquiryModal takes no more than the API accepts", () => {
 
 // Review of #405, F1. Enter in the email field sends the form with focus
 // already there, so only the alert says what Send found. It is a new alert
-// each Send, so a repeated Enter is heard again, for the email's problem and
-// the message's alike.
+// each Send, so a repeated Enter is heard again. The message's length is said
+// by taking focus to the message, whose description it is, at each Enter.
 describe("GuestEnquiryModal says again what each Send finds", () => {
   const rooms: VenueDetail = {
     id: "venue-said", name: "Said Rooms", slug: "said-rooms", address: "1 Example Street",
@@ -463,22 +513,34 @@ describe("GuestEnquiryModal says again what each Send finds", () => {
     useEditorStore.getState().reset();
   });
 
-  it.each([
-    ["an email the API refuses", "jane@gmail.c", "", "We need a valid email so the events team can reach you"],
-    ["a message over the limit", "guest@example.test", "b".repeat(3214), "Messages can be up to 2,000 characters. Yours is 3,214."],
-  ])("says %s again on each Enter in the email field", async (_case, address, brief, problem) => {
+  it("says an email the API refuses again on each Enter in the email field", async () => {
     render(<GuestEnquiryModal configId="cfg-1" onClose={() => { /* noop */ }} />);
     await screen.findByText("Your details are shared only with the Said Rooms events team.");
     const field = screen.getByLabelText<HTMLInputElement>(/email/iu);
-    fireEvent.change(field, { target: { value: address } });
-    if (brief !== "") fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: brief } });
+    fireEvent.change(field, { target: { value: "jane@gmail.c" } });
     pressEnterIn(field);
     const first = screen.getByRole("alert");
-    expect(first.textContent).toBe(problem);
+    expect(first.textContent).toBe("We need a valid email so the events team can reach you");
     pressEnterIn(field);
     const again = screen.getByRole("alert");
-    expect(again.textContent).toBe(problem);
+    expect(again.textContent).toBe("We need a valid email so the events team can reach you");
     expect(again, "a new alert, so a screen reader hears it again").not.toBe(first);
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("says a message over the limit again on each Enter in the email field, by taking focus to the message, once each time", async () => {
+    render(<GuestEnquiryModal configId="cfg-1" onClose={() => { /* noop */ }} />);
+    await screen.findByText("Your details are shared only with the Said Rooms events team.");
+    const field = screen.getByLabelText<HTMLInputElement>(/email/iu);
+    fireEvent.change(field, { target: { value: "guest@example.test" } });
+    const message = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" });
+    fireEvent.change(message, { target: { value: "b".repeat(3214) } });
+    for (const time of ["first", "again"]) {
+      pressEnterIn(field);
+      expect(document.activeElement, `focus moves to the message, ${time}`).toBe(message);
+      expect(screen.getByRole("textbox", { name: "Anything else?", description: "Messages can be up to 2,000 characters. Yours is 3,214." })).toBe(message);
+      expect(screen.queryByRole("alert"), `and it is not an alert as well, ${time}`).toBeNull();
+    }
     expect(mocks.submit).not.toHaveBeenCalled();
   });
 });
@@ -595,13 +657,11 @@ describe("GuestEnquiryModal's hidden trap", () => {
   });
 
   // The form keeps what the guest typed when it is closed (planner-qol
-  // E-08), and starts the same plan's next enquiry from the contact details they
-  // gave last time, so Send at once on opening it again is a person, not a
-  // script. The time is then not sent, which the API reads as no hit; the
-  // hidden field still is.
+  // E-08), so Send at once on opening it again is a person, not a script. The
+  // time is then not sent, which the API reads as no hit; the hidden field
+  // still is. Nothing of a sent enquiry is kept to fill a form.
   it.each([
     ["a draft kept from an earlier opening", "venviewer.enquiry-draft.cfg-1"],
-    ["the contact details of the last send", "venviewer.enquiry-contact.cfg-1"],
   ])("sends no time for a form opened with %s, and still sends the hidden field", async (_case, key) => {
     sessionStorage.setItem(key, JSON.stringify({ email: "guest@example.test" }));
     await open();
@@ -671,10 +731,12 @@ describe("GuestEnquiryModal keeps the guest's work", () => {
     expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" }).value).toBe(brief);
     fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
     expect(mocks.submit).not.toHaveBeenCalled();
-    expect(screen.getByRole("alert").textContent).toBe("Messages can be up to 2,000 characters. Yours is 3,214.");
+    expect(screen.getByRole("textbox", { name: "Anything else?", description: "Messages can be up to 2,000 characters. Yours is 3,214." })).toBeTruthy();
   });
 
-  it("starts the next send from the contact details given last time, with the sent draft gone", async () => {
+  // Nothing of a sent enquiry is kept: on a shared screen the next person at
+  // this plan can be someone else. Only an unsent draft is kept (above).
+  it("starts the next send empty, keeping nothing of the enquiry that was sent", async () => {
     mocks.submit.mockResolvedValue({});
     await open();
     fireEvent.change(screen.getByLabelText(/email/iu), { target: { value: "guest@example.test" } });
@@ -684,7 +746,7 @@ describe("GuestEnquiryModal keeps the guest's work", () => {
     cleanup();
 
     await open();
-    expect(screen.getByLabelText<HTMLInputElement>(/email/iu).value).toBe("guest@example.test");
+    expect(screen.getByLabelText<HTMLInputElement>(/email/iu).value).toBe("");
     expect(screen.getByLabelText<HTMLInputElement>("Guest count").value).toBe("");
   });
 
@@ -695,7 +757,7 @@ describe("GuestEnquiryModal keeps the guest's work", () => {
     await open(onClose);
     fireEvent.change(screen.getByLabelText(/email/iu), { target: { value: "guest@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
-    expect(await screen.findByRole("button", { name: "Sending your layout…" })).toBeTruthy();
+    expect(await screen.findByText("Sending your layout…", { selector: "button" })).toBeTruthy();
     fireEvent.click(screen.getByRole("dialog"));
     expect(onClose).not.toHaveBeenCalled();
     arrive({});
@@ -712,10 +774,10 @@ describe("GuestEnquiryModal keeps the guest's work", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onSubmitted).not.toHaveBeenCalled();
 
-    mocks.submit.mockRejectedValueOnce(new ApiError(429, "Too many enquiries. Try again in an hour.", "RATE_LIMITED"));
+    mocks.submit.mockRejectedValueOnce(LIMITED);
     fireEvent.change(screen.getByLabelText(/email/iu), { target: { value: "guest@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Too many enquiries. Try again in an hour.");
+    expect((await screen.findByRole("alert")).textContent).toBe(LIMITED_NOW);
     expect(onSubmitted).not.toHaveBeenCalled();
 
     mocks.submit.mockResolvedValueOnce({});
@@ -893,7 +955,7 @@ describe("GuestEnquiryModal's Send while the enquiry is on its way", () => {
     await screen.findByText("Your details are shared only with the Send Rooms events team.");
     fireEvent.change(screen.getByLabelText(/email/iu), { target: { value: "guest@example.test" } });
     fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" }));
-    const button = await screen.findByRole("button", { name: "Sending your layout…" });
+    const button = await screen.findByText<HTMLButtonElement>("Sending your layout…", { selector: "button" });
     return { button, settle };
   }
 
@@ -913,11 +975,16 @@ describe("GuestEnquiryModal's Send while the enquiry is on its way", () => {
     expect(new Set(stops.map((stop) => `rgba(${stop.join(", ")})`))).toEqual(new Set(["rgba(201, 138, 91, 1)"]));
   });
 
-  it("shows the work through the shared indicator with its words, says it is busy, and announces it politely", async () => {
+  // Held, never switched off, as T-950 holds the planner's other Sends: a
+  // switched-off button that has the keyboard drops it. It keeps the name it was
+  // pressed by, so the work is said once, by the polite status beside it.
+  it("shows the work through the shared indicator with its words, says it is busy and takes no press, keeps its name, and announces it politely", async () => {
     const { button } = await sendHeld();
     expect(button.textContent).toBe("Sending your layout…");
     expect(button.querySelector('[data-activity-indicator="particles"]')).not.toBeNull();
     expect(button.getAttribute("aria-busy")).toBe("true");
+    expect([button.hasAttribute("disabled"), button.getAttribute("aria-disabled")]).toEqual([false, "true"]);
+    expect(screen.getByRole("button", { name: "Send to Events Team" })).toBe(button);
     const [announcement, ...more] = sendingAnnouncements();
     expect(more).toHaveLength(0);
     expect(announcement?.getAttribute("aria-live")).toBe("polite");
@@ -934,8 +1001,8 @@ describe("GuestEnquiryModal's Send while the enquiry is on its way", () => {
 
   it("leaves no working state when the venue refuses the send, and Send is ready again", async () => {
     const { settle } = await sendHeld();
-    settle.reject(new ApiError(429, "Too many enquiries. Try again in an hour.", "RATE_LIMITED"));
-    expect((await screen.findByRole("alert")).textContent).toBe("Too many enquiries. Try again in an hour.");
+    settle.reject(LIMITED as Error);
+    expect((await screen.findByRole("alert")).textContent).toBe(LIMITED_NOW);
     const button = screen.getByRole("button", { name: "Send to Events Team" });
     expect(button.getAttribute("aria-busy")).not.toBe("true");
     expect(document.querySelector('[data-activity-indicator="particles"]')).toBeNull();

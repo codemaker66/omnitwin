@@ -169,9 +169,13 @@ export interface FastifyIntegrationOptions {
 export function withOneCapturePath(
   makeFastifyIntegration: (options: FastifyIntegrationOptions) => Integration,
 ): (defaults: Integration[]) => Integration[] {
-  return (defaults) => defaults.map((integration) => (integration.name === "Fastify"
-    ? makeFastifyIntegration({ shouldHandleError: () => false })
-    : integration));
+  // The SDK's own answer to a rejection nobody catches goes too: the API has
+  // one rule for it, monitoring on or off (observability/unhandled-rejection.ts).
+  return (defaults) => defaults
+    .filter((integration) => integration.name !== "OnUnhandledRejection")
+    .map((integration) => (integration.name === "Fastify"
+      ? makeFastifyIntegration({ shouldHandleError: () => false })
+      : integration));
 }
 
 /** The calls `inOwnScope` and `captureBackgroundError` make, on the SDK initSentry started. */

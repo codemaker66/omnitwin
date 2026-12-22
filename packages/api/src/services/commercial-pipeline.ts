@@ -63,6 +63,8 @@ export async function loadPipelineValueMinor(db: Database, venueId: string | nul
   const conditions = [
     isNull(opportunities.deletedAt),
     inArray(opportunities.stage, [...OPEN_PIPELINE_STAGES]),
+    // The total is labelled pounds: a deal held in another currency is never added to it.
+    eq(opportunities.currency, PIPELINE_VALUE_CURRENCY),
   ];
   if (venueId !== null) conditions.push(eq(opportunities.venueId, venueId));
 

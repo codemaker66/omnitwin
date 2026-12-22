@@ -1,6 +1,6 @@
 # T-972: the GPU gate no longer gives up because other jobs wait for runners
 
-- Status: in review, in the pull request that adds this file.
+- Status: done. [#706](https://github.com/codemaker66/omnitwin/pull/706) merged on 21 December 2026 (master 3d3cbc72d).
 - Impact: 3. Effort: 1 day. Dependencies: T-873 (done), whose rule this narrows.
 - Source: on 21 December 2026 five GPU jobs failed in their Prepare step with "CI run did not become in_progress within the preparation window": the default branch's run 50734643807 (attempt 1), 50804234392 (attempts 1 and 2), 50808747822 and 50809652355. None had asked for a measurement yet.
 - Terms: readiness is judged by this GPU job's own state through the jobs API, or by a window bounded by the job's time limit, never by a run that reads queued while other jobs wait for runners. A missed gate on a push to the default branch queues its own full rerun. Planted cases for both, one of them a run that reads queued well past five minutes with this job in progress, and a real case if one can be had.
@@ -31,4 +31,4 @@
 
 ## Open
 
-- The operator's script must also look at runs that read `queued`, and rerun a missed gate on the default branch. Until it does, a request in a run that reads `queued` for its whole life is not measured: the gate then ends after the request's 25 minutes instead of preparation's five.
+- Done outside the repository on 21 December 2026: the operator's script also looks at runs that read `queued`, by this rule, and queues a rerun of a missed gate on the default branch.
