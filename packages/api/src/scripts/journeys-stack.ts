@@ -289,6 +289,28 @@ async function checkStack(manifest: JourneysManifest, control: Control): Promise
     Date.parse(String(fieldOf(after, "startsAt"))) === Date.parse(moved.startsAt) && Date.parse(String(fieldOf(after, "endsAt"))) === Date.parse(moved.endsAt)
     && fieldOf(after, "rank") === 1 && fieldOf(after, "spaceId") === moveAHold.hold.roomId && fieldOf(after, "kind") === "hold", after);
 
+  // Job 10: the client, found by name as staff find them, then their file, and who may not have either.
+  const { findAClient } = manifest;
+  const search = `/clients/search?${new URLSearchParams({ q: findAClient.name }).toString()}`;
+  const found = await ask(people.staff, "GET", search);
+  const theirRows = rowsOf(fieldOf(dataOf(found), "people")).filter((row) => row["name"] === findAClient.name);
+  const { contactId, userId, leadId } = findAClient.standsAs;
+  hold("job 10: staff find the client by name", found.status === 200 && fieldOf(dataOf(found), "peopleComplete") === true, found.status);
+  hold("job 10: the client's three records are one row, opened as the People Book person", theirRows.length === 1
+    && fieldOf(theirRows[0]?.["ref"], "kind") === "contact" && fieldOf(theirRows[0]?.["ref"], "id") === contactId
+    && JSON.stringify(rowsOf(theirRows[0]?.["records"]).map((record) => record["id"])) === JSON.stringify([contactId, userId, leadId]), theirRows);
+  const stored = Object.values(findAClient.history).map((record) => `${record.kind}:${record.id}`).sort();
+  for (const from of [`contact/${contactId}`, `user/${userId}`, `lead/${leadId}`]) {
+    const file = dataOf(await ask(people.admin, "GET", `/clients/file/${from}`));
+    const filed = rowsOf(fieldOf(file, "entries")).map((entry) => `${String(entry["kind"])}:${String(entry["id"])}`).sort();
+    hold(`job 10: opened from their ${from.split("/")[0] ?? ""} record, the file is whole and holds every record once and no other`,
+      fieldOf(file, "complete") === true && JSON.stringify(filed) === JSON.stringify(stored), { filed, stored });
+  }
+  const keeper = await ask(people.hallkeeper, "GET", `/clients/file/contact/${contactId}`);
+  hold("job 10: the hallkeeper may not open the People Book person", keeper.status === 403, keeper.status);
+  const asked = await ask(people.client, "GET", search);
+  hold("job 10: a client may not search the venue's clients", asked.status === 403, asked.status);
+
   // Jobs 16 and 17: today, then the server's half of the observation, and the read-back.
   const now = around(today.confirmed.startsAt, today.confirmed.endsAt);
   const todayRead = await ask(people.manager, "GET", calendar(now.from, now.to));

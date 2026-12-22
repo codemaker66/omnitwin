@@ -1,8 +1,7 @@
 # T-959: a link to a phase opens that phase or says it cannot
 
-- Status: in-progress. Built on its own branch in three commits; in review once its pull request opens.
-- Impact: 4. Effort: 1 day. Dependencies: none. The When ribbon's own fixes (T-939) change the ribbon, not its fold:
-  the last commit stands apart from them.
+- Status: in-progress. Built on its own branch; in review once its pull request opens.
+- Impact: 4. Effort: 1 day. Dependencies: none. The When ribbon's own fixes (T-939) change the ribbon, not its fold.
 - Source: findings of the December 2026 review of the planner, taken by goal 22: the room timeline's part of its
   batch "Opening the right event, phase and venue". Two were rated high: someone setting the room on the night could
   be shown one phase's layout under another's name, or the live plan, from a link to a phase.
@@ -86,7 +85,8 @@ the phase, and with it the button and its "Frozen layout saved.", away at once, 
 it was said. Both were so before this change. The button now says it is busy (aria-busy) and takes no second press
 (aria-disabled) without being switched off, so it keeps the keyboard, and it stays, with its word, while the
 timeline is read again, through a read that fails as well, until a read lands or the room, plan or range changes. A
-refused freeze showed the route's own sentence, such as "This saved plan has no
+second press is taken once that read has landed, and the server then says "This frozen layout is already current." if
+nothing has changed. A refused freeze showed the route's own sentence, such as "This saved plan has no
 planning-evidence run attached to its canonical snapshot."; it is now said in the planner's words, chosen by the
 route's code: "Sign in again to freeze this layout.", "Your account cannot freeze layouts for this venue.", "This
 phase has no room yet", "This layout is for another room", "The layout changed while it was being frozen", "This
@@ -94,6 +94,33 @@ layout did not pass the checks a frozen layout needs", and the house's request l
 each with "nothing was frozen". An answer that may have come after the freeze was saved (no connection, a server
 fault, an answer that cannot be read) says "The freeze was not confirmed. Reload the planner to see whether it was
 saved."
+
+**Which phase a freeze is for, and what came of it.** What is frozen is what the hallkeeper sets out from, so the bar
+has to be on the phase it says, and an answer has to reach the person who pressed.
+
+- On a day of several phases the bar went back to the day's first phase with a layout once the timeline had been read
+  again after a freeze, saying nothing: someone who froze the evening and pressed again froze the drinks reception with
+  the evening's layout. The bar now stays on the phase it was on, wherever that phase stands among the day's phases
+  when they are read again. A preview opened before the answer came keeps the stage on the phase it shows, where the
+  same read took it to the first.
+- A freeze whose button had left the bar before its answer came (a preview was opened, the day was changed, or the plan
+  was edited) told nobody how it ended, a freeze that was not saved among them. The bar now says it in a line of its
+  own, with the phase's name: "Evening reception: The freeze was not confirmed. Reload the planner to see whether it was
+  saved." One said as saved goes after eight seconds; any other stays until the next freeze is pressed or another plan
+  or room is opened. A freeze not yet sent when a preview opens is not sent, and that is said too.
+- A colleague's save can change the plan on this screen without a change of one's own. "Frozen layout saved." is then
+  taken away and the freeze can be pressed again. If their save arrives while the freeze is being answered, it says "The
+  plan changed while it was being frozen. Freeze again to be sure the frozen layout holds the change." instead of
+  "saved", because the answer does not say which of the two the frozen layout holds.
+- The plan's own changes are saved before a freeze is sent. When that save fails, it now says "Your latest changes are
+  not confirmed as saved yet, so nothing was frozen. Try again." It said they had not reached Venviewer, which nobody
+  knows of a save whose answer was lost.
+- On a phone or a tablet held upright the timeline's bar is as wide as the screen, and the margin of the cockpit's cards
+  pushed it 10 px past the right edge, with the end of that line and of every row in it. The bar now ends at the edge.
+  Folded, it is 36 px taller while the line is there, so the phase's own words keep their room.
+
+All of these were so before this task but one: the button that stayed switched off after a colleague's change came with
+this task's own earlier rounds.
 
 **Hiding the tools during a preview.** The \ key and the crest's "Hide the tools" clear the screen but keep the
 preview's panel and its phase on it, as the cleared screen is drawn to. They ended the preview once the panel took Esc:
@@ -113,7 +140,10 @@ stands between the two, no layout is blended.
 **The When ribbon's fold.** On a linked plan the Booking time fold (Your time for a client) held the When ribbon from
 the moment the planner opened, folded or not: it read the room's Diary and held its socket for people who never opened
 it. The ribbon now starts the first time the fold is opened and stays from then on, so a time typed in it and not yet
-sent is still there when the fold is opened again. The ribbon itself is unchanged.
+sent is still there when the fold is opened again. The ribbon itself is unchanged. It has since been rewritten on
+master (#699, #724), and the same holds of it: folding keeps a time typed and not pressed, one that waits for the Diary
+while a change is being saved, and what the Diary refused with the time it set aside, and sends none of them. A time
+already pressed goes once the Diary answers, folded or not, as it does with the fold open.
 
 ## Decisions
 
@@ -138,11 +168,15 @@ sent is still there when the fold is opened again. The ribbon itself is unchange
 - The words for a phase with no layout are chosen by the timeline's reason codes, so the planner never repeats the
   timeline's own sentence. A layout whose state is anything but frozen is said as not frozen; the timeline checks
   nothing further for it.
-- The freeze button is busy, not switched off, while it works and once it has frozen, as Send has been since T-950: a
-  switched-off button that has the keyboard drops it.
+- The freeze button is busy, not switched off, while it works and while the timeline is read again after it, as Send
+  has been since T-950: a switched-off button that has the keyboard drops it.
 - A refused freeze says nothing was frozen only where that is known: every refusal (4xx) comes before the route saves,
   and one inside its transaction undoes it. No connection, a server fault or an answer that cannot be read may come
   after the save, so they say the freeze was not confirmed and how to see whether it was.
+- The word on a freeze belongs to the plan it was said of, known by the plan's revision here. A second press costs
+  nothing: the server answers a layout it already holds as current and writes nothing.
+- The line for an answer whose button has gone is the bar's own and not a notice in the corner: the app's notices are
+  drawn on the staff pages and not in the planner.
 
 ## Checked
 
@@ -176,10 +210,17 @@ sent is still there when the fold is opened again. The ribbon itself is unchange
 - A phase chosen after opening a link (a chip, or the slider) is not what the timeline settles on when the same range is
   read again during the preview (after a new sign-in, for one): it settles on the link's phase, which choosing a chip
   does not change, and the address follows. Before this change such a read left the stage on the opening words.
-- The timeline's own Exit preview button is 28 px tall. On a 390 px phone the timeline's bar runs past the right edge,
-  cutting off its Exit preview and the end of the date. This was so before the change.
+- The timeline's own Exit preview button is 28 px tall. On a 390 px phone the top row of its bar has not room for all it
+  holds: during a preview the date is cut, and while the freeze is offered the Day and Week switch and the day's arrows
+  are squeezed, or out of sight beside a word on the freeze. This was so before; "Frozen layout saved." now stays there,
+  where it went at once, until another phase is chosen or the plan changes.
 - A phase preview still takes the When ribbon off the screen (the fold is not drawn during a preview), so a time typed
   in it and not sent is lost when a preview opens.
+- The room's timeline is for the venue's own team. A client or a planner who opens a link that staff copied during a
+  preview gets the plan as it stands: nothing is previewed, and nothing says that the link named a phase. This was so
+  before. Someone on another venue's team who can open the plan is refused the timeline: an empty stage, "The requested
+  room timeline could not be loaded.", a Retry that cannot help, and Exit preview, which gives them the plan. Before this
+  change the link left them on the live plan.
 - On phones and tablets there is no editing-paused panel; the way out is the timeline's Exit preview, and Esc is the
   panel's.
 - Places on the timeline where the keyboard or the words fall short, all so before the change and not changed here: the
@@ -190,3 +231,13 @@ sent is still there when the fold is opened again. The ribbon itself is unchange
   as "Capacity unavailable: no valid frozen keyframe." and "Frozen snapshot capacity from table seat counts."
 - Should the API one day mark a frozen layout stale or superseded, the planner would say it has not been frozen; no
   part of the API marks a layout so today.
+- A freeze names the plan and not the state of it that is on the screen. If a colleague's save has reached the server
+  and not yet this screen, their layout is what is frozen, and "Frozen layout saved." is said of it. Saying which
+  revision was frozen needs a change to the freeze route.
+- Leaving the planner while a freeze is being answered tells nobody how it ended; the timeline shows it when the plan is
+  opened again.
+- The planner's other chrome, which is off unless its address asks for it, has a freeze of its own that says "was not
+  set" after an answer that was lost, when it may have been.
+- A day whose only phase follows a room flip offers no freeze until its phase is opened. This was so before.
+- `packages/web/scripts/when-ribbon-visual-check.mjs`, run by hand, waits for the ribbon without opening its fold, and
+  so has not worked since the fold was made; it is not changed here.

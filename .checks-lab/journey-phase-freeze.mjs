@@ -3,6 +3,7 @@
 // not confirmed, said in the bar's own line, on the open bar and on the closed one. At 1366 by 641, 820 by 1180 and
 // 390 by 844. Taken on the code before too.
 import { photograph, GRAND_HALL, PLAN, VENUE } from "./frames-lib.mjs";
+import { letTheOldRibbonRead } from "./old-ribbon.mjs";
 import {
   CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE,
   CanonicalLayoutSnapshotV0Schema,
@@ -139,6 +140,12 @@ async function read(page) {
       },
       freezeWord: text(document.querySelector(".phase-layout-freeze-action__status")),
       phase: text(document.querySelector('.layout-phase[aria-pressed="true"] .layout-phase__name')),
+      phaseRow: (() => {
+        const row = document.querySelector(".layout-compact-state");
+        if (row === null) return null;
+        const r = row.getBoundingClientRect();
+        return { box: [r.left, r.top, r.right, r.bottom].map(Math.round), cut: row.scrollHeight > row.clientHeight + 1, screen: innerWidth };
+      })(),
       news: (() => {
         const line = document.querySelector("[data-testid=layout-freeze-news]");
         if (line === null || dock === null || text(line) === "") return null;
@@ -205,6 +212,7 @@ async function turnTheBar(page) {
 }
 
 await photograph(async (session) => {
+  if (!AFTER) letTheOldRibbonRead(session);
   for (const [size, window] of SIZES) {
     const answers = { ...WEDDING_DAY, ...GRAPH_ROUTE };
 
@@ -245,6 +253,7 @@ await photograph(async (session) => {
         if (ending === "saved" || !(await turnTheBar(page))) return;
         const turned = await read(page);
         expectAfter(turned, "and still, whole, on the bar opened or closed", turned.news?.words === words && turned.news.whole);
+        if (turned.phaseRow !== null) expectAfter(turned, "and the phase's own words are not cut by it", !turned.phaseRow.cut && turned.phaseRow.box[3] <= turned.news.box[1] + 1);
         await shot.take(`freeze-${ending}-after-moving-bar-turned-${size}`, { facts: turned });
       });
     }

@@ -5,6 +5,7 @@
 // freeze refused. At 1366 by 641 and 390 by 844 (and the tablet for the phone's way back). Taken on the code before
 // this round too.
 import { photograph, GRAND_HALL, PLAN, VENUE } from "./frames-lib.mjs";
+import { letTheOldRibbonRead } from "./old-ribbon.mjs";
 import {
   CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE,
   CanonicalLayoutSnapshotV0Schema,
@@ -179,6 +180,7 @@ async function leaveBy(page, selector) {
 const focusSeen = (facts) => facts.focusVisibility === "visible" && facts.focusOpacity !== "0";
 
 await photograph(async (session) => {
+  if (!AFTER) letTheOldRibbonRead(session);
   // K1. A phone and a tablet have no crest and no panel: leaving a link to a day's only phase by the bar's own Exit
   // preview takes the timeline away, and the keyboard goes to the top bar.
   for (const [size, window] of [["390x844", PHONE], ["820x1180", TABLET]]) {
@@ -237,17 +239,22 @@ await photograph(async (session) => {
       const button = page.locator(".phase-layout-freeze-action__button");
       await button.waitFor({ state: "visible", timeout: 60000 });
       await page.waitForTimeout(800);
-      // The read back is slowed, so the keyboard can be followed through it.
-      await page.route(/\/calendar\/layout-timeline\?/u, async (route) => { await sleep(2500); return route.fallback(); });
+      // The read back is held until its picture is taken, so the keyboard can be followed through it on any machine.
+      let letGo = () => undefined; let asked = () => undefined;
+      const held = new Promise((wake) => { letGo = wake; });
+      const askedFor = new Promise((wake) => { asked = wake; });
+      await page.route(/\/calendar\/layout-timeline\?/u, async (route) => { asked(); await held; return route.fallback(); });
       await button.focus();
       const ready = await read(page);
       await page.keyboard.press("Enter");
       await page.waitForTimeout(400);
       const working = await read(page);
       await shot.take(`freeze-working-${size}`, { facts: working });
-      await page.waitForTimeout(1500);
+      await Promise.race([askedFor, sleep(20000)]);
+      await page.waitForTimeout(800);
       const reading = await read(page);
       await shot.take(`freeze-read-back-${size}`, { facts: reading });
+      letGo();
       await page.waitForTimeout(3500);
       const landed = await read(page);
       const facts = { ready, working, reading, landed };

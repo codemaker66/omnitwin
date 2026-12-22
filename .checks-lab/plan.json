@@ -7,7 +7,7 @@
      "tests": "new-lib.txt",
      "pkg": "web",
      "old": {
-      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
       "paths": [
        "packages/web/src/components/editor/cockpit/CockpitBottom.css",
        "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
@@ -27,7 +27,7 @@
      "tests": "new-dock.txt",
      "pkg": "web",
      "old": {
-      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
       "paths": [
        "packages/web/src/components/editor/cockpit/CockpitBottom.css",
        "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
@@ -47,7 +47,7 @@
      "tests": "new-cockpit.txt",
      "pkg": "web",
      "old": {
-      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
       "paths": [
        "packages/web/src/components/editor/cockpit/CockpitBottom.css",
        "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
@@ -67,7 +67,7 @@
      "tests": "new-action.txt",
      "pkg": "web",
      "old": {
-      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
       "paths": [
        "packages/web/src/components/editor/cockpit/CockpitBottom.css",
        "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
@@ -87,7 +87,7 @@
      "tests": "new-hook.txt",
      "pkg": "web",
      "old": {
-      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
       "paths": [
        "packages/web/src/components/editor/cockpit/CockpitBottom.css",
        "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
@@ -107,7 +107,7 @@
      "tests": "new-fold.txt",
      "pkg": "web",
      "old": {
-      "commit": "3c2cf60ca166524bd003163f8342a307abad10fd",
+      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
       "paths": [
        "packages/web/src/components/editor/cockpit/CockpitBottom.css",
        "packages/web/src/components/editor/cockpit/PhaseLayoutSnapshotAction.css",
@@ -198,6 +198,10 @@
     {
      "name": "frames-after-ribbon-fold",
      "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-ribbon-fold.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames-ribbon-fold\""
+    },
+    {
+     "name": "frames-after-phase-stage",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-1.txt\" node .checks-lab/journey-phase-stage.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames-phase-stage\""
     }
    ],
    "faults": {
@@ -232,7 +236,8 @@
      "one-phase-bar-gone-with-its-answer",
      "unseen-answer-not-told",
      "change-while-freezing-not-said",
-     "changed-plan-marked-as-done"
+     "changed-plan-marked-as-done",
+     "phone-bar-past-the-screen"
     ]
    }
   },
@@ -246,7 +251,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh 3c2cf60ca166524bd003163f8342a307abad10fd \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build-frames.sh 7c2f43602aba5feffa4ce972b71b9bf1102114ce \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "frames-before-phase-freeze",
@@ -267,6 +272,10 @@
     {
      "name": "frames-before-phase-round4",
      "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-phase-round4.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames-phase-round4\""
+    },
+    {
+     "name": "frames-before-phase-stage",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-2.txt\" node .checks-lab/journey-phase-stage.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames-phase-stage\""
     }
    ]
   },
@@ -330,7 +339,8 @@
      "freeze-not-pressable-once-read-back",
      "seen-answer-told-twice",
      "own-save-taken-for-a-change",
-     "unsent-freeze-says-nothing"
+     "unsent-freeze-says-nothing",
+     "line-takes-the-phases-room-on-a-phone"
     ]
    }
   },

@@ -2743,3 +2743,6 @@ export * from "./plan-document.js";
 export * from "./plan-rows.js";
 export * from "./plan-rooms.js";
 export * from "./plan-envelope.js";
+// One person's file at a venue: the kinds, states and shape the API and the
+// Clients desk both keep to.
+export * from "./client-file.js";

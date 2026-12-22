@@ -17,7 +17,9 @@ Every journey reads its target there. There are twenty jobs; a job with no journ
   names, and the API accepts that person only in test mode.
 - It ends by reading the result back through the API as a second member of staff and checking the stored facts, so a
   job that only looked finished fails.
-- A job that reads a date runs on a fixed clock.
+- A job that reads a date runs on a fixed clock, unless its page sets itself by the server's clock (the Day Board, the
+  Clients desk), which would only correct a made-up one: then the browser keeps the real clock, and the records sit on
+  the stack's own today or on dates far on either side of it.
 - Its last line is `expectInsideTarget`, from [`support/hands.ts`](support/hands.ts), which fails the journey if the
   person had to leave the product or the count is over the target, attaches the count to the case and writes the
   job's row to the report.

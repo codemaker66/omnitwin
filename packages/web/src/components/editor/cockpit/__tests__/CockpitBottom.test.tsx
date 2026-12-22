@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
@@ -2910,6 +2912,35 @@ describe("CockpitBottom room layout timeline", () => {
 
       await act(async () => { answer.reject(new ApiError(503, "The service is unavailable.", "SERVICE_UNAVAILABLE")); await Promise.resolve(); });
       expect((await screen.findByRole("alert")).textContent).toBe(`Guest arrival: ${NOT_CONFIRMED}`);
+    });
+
+    // Two more style sheets have a say in a phone's bar: these hold this one to them.
+    describe("on a phone", () => {
+      const sheet = (path: string): string => readFileSync(resolve(import.meta.dirname, path), "utf8").replace(/\r\n/gu, "\n");
+      const rule = (css: string, selector: string): string => {
+        const start = css.indexOf(`\n${selector} {`);
+        expect(start, selector).toBeGreaterThan(-1);
+        return css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
+      };
+      const px = (words: string, property: string): number => Number(new RegExp(`${property}: (\\d+)px`, "u").exec(words)?.[1]);
+
+      it("keeps the bar, as wide as the screen, on the screen", () => {
+        const bar = rule(sheet("../CockpitBottom.css"), ".cockpit-shell.is-mobile > .cockpit-bottom");
+        expect(bar).toContain("width: 100vw;");
+        // The cockpit's cards stand 10px in from the edge: with that margin too, the bar ends 10px past the screen.
+        expect(sheet("../PlannerCockpit.css")).toContain("\n.cockpit-bottom { margin: var(--cockpit-inset); }");
+        expect(bar).toContain("margin-inline: 0;");
+      });
+
+      it("gives the line room of its own when the bar is folded, and takes none from the phase", () => {
+        const folded = ".cockpit-shell.is-mobile:has(> .cockpit-bottom.is-collapsed";
+        const resting = px(rule(sheet("../../MobilePlannerChrome.css"), `${folded})`), "--cockpit-bottom-height");
+        const saying = px(rule(sheet("../CockpitBottom.css"), `${folded} > .layout-freeze-news:not(.is-quiet))`), "--cockpit-bottom-height");
+        const line = /font: 500 (\d+)px\/([\d.]+) /u.exec(rule(sheet("../CockpitBottom.css"), ".layout-freeze-news"));
+        const twoLines = 2 * Number(line?.[1]) * Number(line?.[2]);
+        expect(twoLines).toBeGreaterThan(0);
+        expect(saying).toBeGreaterThanOrEqual(resting + twoLines + 4);
+      });
     });
   });
 });

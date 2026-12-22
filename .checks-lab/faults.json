@@ -433,5 +433,15 @@
   "file": "packages/web/src/hooks/use-freeze-phase-layout-snapshot.ts",
   "from": "    refusalRef.current = null;\n",
   "to": ""
+ },
+ "phone-bar-past-the-screen": {
+  "file": "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+  "from": "  margin-inline: 0;\n  box-sizing: border-box;\n",
+  "to": "  box-sizing: border-box;\n"
+ },
+ "line-takes-the-phases-room-on-a-phone": {
+  "file": "packages/web/src/components/editor/cockpit/CockpitBottom.css",
+  "from": "{ --cockpit-bottom-height: 132px; }",
+  "to": "{ --cockpit-bottom-height: 94px; }"
  }
 }

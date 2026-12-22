@@ -2,6 +2,7 @@
 // phases and of one), a phase that is there with the editing-paused panel, the tools hidden during it, its ways out (Esc,
 // the panel's button), the stage while the next day is read, a gap in the schedule, and a read refused for a sign-in.
 // At 1366 by 641, and the main three at 390 by 844. Taken on the code before the change too, so nothing new is waited for.
+// The same link opened by the client whose plan it is, and by someone the venue refuses its timeline to.
 import { photograph, GRAND_HALL, PLAN, VENUE } from "./frames-lib.mjs";
 import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, CanonicalLayoutSnapshotV0Schema, RoomLayoutTimelineResponseSchema } from "../packages/types/dist/index.js";
 const { DEVICES } = await import("./planner-lib.mjs");
@@ -204,6 +205,24 @@ await photograph(async (session) => {
       await page.waitForFunction(() => !/opening|loading/iu.test(document.querySelector("[data-testid=layout-timeline-preview-caption]")?.textContent ?? ""), null, { timeout: 30000 });
     });
 
+    // The same link opened by a client: the room's timeline is the venue's own, so nothing of it is asked for and nothing
+    // is previewed. What such a person sees is photographed, with whether anything on the screen speaks of the phase.
+    if (size !== "820x1180") {
+      await session.open({ name: `client-${size}`, as: "client", ...window, path: link(BREAKFAST) }, async (shot) => {
+        const { api, page } = shot;
+        await page.waitForTimeout(2500);
+        const words = await page.evaluate(() => document.body.innerText.replace(/\s+/gu, " "));
+        const facts = {
+          ...(await read(page)),
+          timelineReads: api.log.filter((one) => one.path === "/calendar/layout-timeline").length,
+          dock: (await page.locator(".cockpit-bottom").count()) > 0 ? (await page.locator(".cockpit-bottom").first().innerText()).replace(/\s+/gu, " ").trim() : null,
+          speaksOfAPhase: /phase|timeline|could not be loaded/iu.exec(words)?.[0] ?? null, retry: /\bretry\b/iu.test(words),
+        };
+        expectAfter(facts, "a client's plan stays live, with nothing asked of the timeline", facts.timelineReads === 0 && (facts.caption ?? "") === "" && facts.panel === null && !facts.retry);
+        await shot.take(`client-${size}`, { facts });
+      });
+    }
+
     if (!desk) continue;
 
     // The panel's own Exit preview: the timeline takes focus, never nothing.
@@ -219,6 +238,8 @@ await photograph(async (session) => {
       const out = await read(page);
       expectAfter(out, "focus lands on the timeline", out.focus === "Room layout timeline" && out.panel === null);
       await shot.take(`after-panel-exit-${size}`, { facts: out });
+      await page.waitForTimeout(20000);
+      await shot.take(`after-panel-exit-later-${size}`, { facts: await read(page) });
     });
 
     // A gap in the schedule: the slider taken to the start of the day, before the first phase.
@@ -235,6 +256,16 @@ await photograph(async (session) => {
       const gap = await read(page);
       expectAfter(gap, "the gap is said in plain words", gap.caption === "Nothing is scheduled in the room at this time. Nothing is shown in its place.");
       await shot.take(`schedule-gap-${size}`, { facts: gap });
+    });
+
+    // A read the venue refuses for good: staff of another venue who can open the plan.
+    await session.open({ name: `refused-${size}`, as: "staff", ...window, answers: { "GET /calendar/layout-timeline": { status: 403, json: { error: "Forbidden", code: "FORBIDDEN" } } }, path: link(BREAKFAST) }, async (shot) => {
+      const { page } = shot;
+      await rested(page);
+      await page.waitForTimeout(1500);
+      const facts = await read(page);
+      expectAfter(facts, "a refused read is said, with a way out", (facts.caption ?? "").startsWith("The requested room timeline could not be loaded.") && facts.panelExit !== null);
+      await shot.take(`refused-${size}`, { facts });
     });
 
     // A read refused for want of a sign-in, from a link.

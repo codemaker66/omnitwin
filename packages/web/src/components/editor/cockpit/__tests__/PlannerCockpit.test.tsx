@@ -46,7 +46,7 @@ function previewFrame(phaseName: string): LayoutTimelinePreviewFrameMetadata {
   return {
     id: `frame-${phaseName}`,
     eventId: "event-1",
-    eventName: "Elaine & James",
+    eventName: "Mairi & Struan",
     phaseId: `phase-${phaseName}`,
     phaseName,
     startsAt: "2026-07-18T16:00:00.000Z",
