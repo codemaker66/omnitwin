@@ -1,0 +1,57 @@
+{
+ "r1b-event-details-left-too-long": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "document : withReadableEventDetails(fields, reworded)) as T;",
+  "to": "document : reworded) as T;"
+ },
+ "r1b-a-sheet-left-too-long": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "readableSheet(sheet.payload, documentWithoutThem(sheet.payload, names, records.phones))",
+  "to": "documentWithoutThem(sheet.payload, names, records.phones)"
+ },
+ "r1b-a-proposal-left-too-long": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "readableProposalVersion(version.payload, deepWithoutNames(version.payload, names))",
+  "to": "deepWithoutNames(version.payload, names)"
+ },
+ "r1b-an-address-matches-the-end-of-another": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "wholeWords(names.filter(isAddress), \"giu\", ADDRESS_EDGE_BEFORE)",
+  "to": "wholeWords(names.filter(isAddress), \"giu\")"
+ },
+ "r1b-an-address-after-any-dash-is-left": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "[\\\\p{L}\\\\p{N}][._%+'-]{0,63})\";",
+  "to": "[\\\\p{L}\\\\p{N}._%+'-])\";"
+ },
+ "r1b-fit-does-not-cut": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "return withText(document, refusal.path, (text) => cutTo(text, most));",
+  "to": "return most < 0 ? withText(document, refusal.path, (text) => cutTo(text, most)) : document;"
+ },
+ "r1b-fit-cuts-one-too-many": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "(text) => cutTo(text, most)",
+  "to": "(text) => cutTo(text, most - 1)"
+ },
+ "r1b-fit-cuts-through-a-pair": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "halves ? most - 1 : most",
+  "to": "halves ? most : most"
+ },
+ "r1b-fit-leaves-an-address-that-is-none": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "if (refusal.code === \"invalid_format\") return withText(document, refusal.path, () => \"\");\n",
+  "to": ""
+ },
+ "r1b-fit-mends-what-was-damaged-before": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "if (after === before || reader(before).length > 0) return after;",
+  "to": "if (after === before) return after;"
+ },
+ "r1b-fit-asks-an-early-sheet-for-its-stamp": {
+  "file": "packages/api/src/services/people-erasure-documents.ts",
+  "from": "(isRecord(payload) && !Object.hasOwn(payload, \"approval\") ? { ...payload, approval: null } : payload)",
+  "to": "(payload)"
+ }
+}

@@ -1,0 +1,94 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "platform-database-ready",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh echo ready"
+    },
+    {
+     "name": "erasure-cases-and-faults-part-a",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs a"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "unit-cases",
+     "tests": "units.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "faults-in-the-words-part-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "faults-in-the-documents-part-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api typecheck"
+    },
+    {
+     "name": "lint-api",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/api lint"
+    }
+   ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "erasure-cases",
+     "tests": "erasure.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-case-was-skipped",
+     "dir": ".",
+     "run": "[ \"$(grep -c -E '^erasure-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-a.txt\")\" = 1 ]"
+    }
+   ],
+   "faults": {
+    "against": "doc.txt",
+    "pkg": "api",
+    "names": [
+     "r1b-event-details-left-too-long",
+     "r1b-a-sheet-left-too-long",
+     "r1b-a-proposal-left-too-long"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "words.txt",
+    "pkg": "api",
+    "names": [
+     "r1b-an-address-matches-the-end-of-another",
+     "r1b-an-address-after-any-dash-is-left"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "documents.txt",
+    "pkg": "api",
+    "names": [
+     "r1b-fit-does-not-cut",
+     "r1b-fit-cuts-one-too-many",
+     "r1b-fit-cuts-through-a-pair",
+     "r1b-fit-leaves-an-address-that-is-none",
+     "r1b-fit-mends-what-was-damaged-before",
+     "r1b-fit-asks-an-early-sheet-for-its-stamp"
+    ]
+   }
+  }
+ }
+}
