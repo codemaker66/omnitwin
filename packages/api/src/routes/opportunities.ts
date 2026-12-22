@@ -42,6 +42,7 @@ import type { PeopleConn, PeopleTx } from "../services/people-records.js";
 import { mergedPerson } from "./people.js";
 import { lostToRefusal, recordLoss } from "../services/competitor-watch-data.js";
 import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 
 const IdParam = z.object({ id: z.uuid() });
 const TaskParam = z.object({ id: z.uuid(), taskId: z.uuid() });
@@ -225,7 +226,7 @@ export async function opportunityRoutes(
     }
 
     const conditions = [isNull(opportunities.deletedAt)];
-    if (scope.venueId !== null) conditions.push(eq(opportunities.venueId, scope.venueId));
+    conditions.push(scope.venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, scope.venueId));
     if (parsed.data.stage !== undefined) conditions.push(eq(opportunities.stage, parsed.data.stage));
     const where = and(...conditions);
 

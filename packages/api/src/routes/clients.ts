@@ -12,6 +12,7 @@ import {
   contactProfile, leadGivenToVenue, OUTER_GUEST_LEAD, searchClients, type GuestLeadColumns,
 } from "../services/client-search.js";
 import { onePerHuman, PERSON_KINDS, readPersonFile } from "../services/client-file.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -307,14 +308,15 @@ export async function clientRoutes(
     };
   });
 
-  // GET /clients/recent — last 20 enquiries with contact info
+  // GET /clients/recent — last 20 enquiries with contact info. For a platform
+  // admin, every venue's but a test one's, here and in the list below.
   server.get("/recent", { preHandler: [authenticate] }, async (request, reply) => {
     if (!canReadClients(request.user, request.user.venueId ?? "")) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
     const venueFilter = isPlatformAdmin(request.user)
-      ? undefined
+      ? outsideTestVenues(enquiries.venueId)
       : eq(enquiries.venueId, request.user.venueId ?? "");
 
     const recentEnquiries = await db.select(enquiryClientColumns)
@@ -335,7 +337,7 @@ export async function clientRoutes(
     const upcoming = await db.select(enquiryClientColumns)
       .from(enquiries)
       .where(and(
-        isPlatformAdmin(request.user) ? undefined : eq(enquiries.venueId, request.user.venueId ?? ""),
+        isPlatformAdmin(request.user) ? outsideTestVenues(enquiries.venueId) : eq(enquiries.venueId, request.user.venueId ?? ""),
         inArray(enquiries.state, [...LIVE_ENQUIRY_STATES]),
         sql`${enquiries.preferredDate} >= (now() AT TIME ZONE 'Europe/London')::date`,
         sql`${enquiries.preferredDate} < (now() AT TIME ZONE 'Europe/London')::date + 366`,

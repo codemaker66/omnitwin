@@ -3,8 +3,15 @@ import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import { venues } from "../db/schema.js";
+import { clientRoutes } from "../routes/clients.js";
+import { crmRoutes } from "../routes/crm.js";
+import { enquiryRoutes } from "../routes/enquiries.js";
 import { onboardingRoutes } from "../routes/onboarding.js";
+import { opportunityRoutes } from "../routes/opportunities.js";
+import { proposalRoutes } from "../routes/proposals.js";
+import { quoteRoutes } from "../routes/quotes.js";
 import { venueRoutes } from "../routes/venues.js";
+import { runPageChecks } from "../services/competitor-watch-data.js";
 import { drizzlePublicDiscoveryStore } from "../services/public-discovery.js";
 import { TEST_MAIL_ADDRESS } from "../services/test-venue.js";
 import { recordingDb, rowOf, type RecordingDb, type Row, type Statement } from "./helpers/recording-db.js";
@@ -21,6 +28,7 @@ import { migrationText, sqlWithoutComments } from "./migration-text.js";
 process.env["NODE_ENV"] = "test";
 
 const VENUE = "00000000-0000-4000-8000-000000009701";
+const PROPOSAL = "00000000-0000-4000-8000-000000009702";
 const CHECKS_MAIL = "checks@example.test";
 
 function person(role: string, venueId: string | null, platformRole = "none"): { authorization: string } {
@@ -147,6 +155,76 @@ describe("the public lists", () => {
     const recording = recordingDb();
     expect(await drizzlePublicDiscoveryStore(recording.db).loadVenue("trades-hall-glasgow")).toBeNull();
     expect(recording.statements.map((statement) => statement.text)).toEqual([expect.stringContaining('"venues"."test_mail_to" is null')]);
+  });
+});
+
+describe("the unattended look at competitors' pages", () => {
+  const run = { now: new Date("2026-12-22T09:00:00Z"), fetcher: { get: () => Promise.reject(new Error("no page is read here")) }, triggeredBy: null } as const;
+
+  it("leaves out a test venue's made-up competitors", async () => {
+    const recording = recordingDb();
+    await runPageChecks(recording.db, { ...run, venueId: null, runBy: "schedule" });
+    expect(recording.statements[0]?.text).toContain('"venues"."test_mail_to" is null');
+  });
+
+  it("still runs for the one venue a person asks it for", async () => {
+    const recording = recordingDb();
+    await runPageChecks(recording.db, { ...run, venueId: VENUE, runBy: "person" });
+    expect(recording.statements).toHaveLength(1);
+    expect(recording.statements[0]?.text).not.toContain("test_mail_to");
+  });
+});
+
+describe("the figures and lists over every venue", () => {
+  /** What leaves a test venue's rows out, by the table whose rows are read. */
+  const leftOut = (table: string): string =>
+    `NOT EXISTS (SELECT 1 FROM "venues" AS test_venue WHERE test_venue.id = "${table}"."venue_id" AND test_venue.test_mail_to IS NOT NULL)`;
+
+  const lists: readonly (readonly [string, string, string, FastifyPluginAsync<{ db: Database }>])[] = [
+    ["/crm", "/pipeline", "opportunities", crmRoutes],
+    ["/opportunities", "", "opportunities", opportunityRoutes],
+    ["/proposals", "", "proposals", proposalRoutes],
+    ["/proposals", "/desk", "proposals", proposalRoutes],
+    ["/quotes", "", "quotes", quoteRoutes],
+    ["/enquiries", "", "enquiries", enquiryRoutes],
+    ["/clients", "/recent", "enquiries", clientRoutes],
+    ["/clients", "/upcoming", "enquiries", clientRoutes],
+  ];
+
+  it.each(lists)("%s%s leaves a test venue's %s out of every count, total and row a platform admin reads", async (prefix, path, table, routes) => {
+    const recording = recordingDb();
+    const server = await serving(recording, prefix, routes);
+    const res = await server.inject({ method: "GET", url: `${prefix}${path}`, headers: platformAdmin });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(recording.statements.length).toBeGreaterThan(0);
+    for (const statement of recording.statements) expect(statement.text).toContain(leftOut(table));
+    await server.close();
+  });
+
+  it.each(lists)("%s%s reads a venue's own %s as before for its own team, a test venue's too", async (prefix, path, _table, routes) => {
+    const recording = recordingDb();
+    const server = await serving(recording, prefix, routes);
+    const res = await server.inject({ method: "GET", url: `${prefix}${path}`, headers: venueAdmin });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(recording.statements.length).toBeGreaterThan(0);
+    for (const statement of recording.statements) {
+      expect(statement.text).not.toContain("test_mail_to");
+      expect(statement.params).toContain(VENUE);
+    }
+    await server.close();
+  });
+
+  it.each([
+    ["/enquiries", `?venueId=${VENUE}`, enquiryRoutes],
+    ["/quotes", `?proposalId=${PROPOSAL}`, quoteRoutes],
+  ] as const)("%s%s answers a platform admin who names the venue or the proposal, a test one too", async (prefix, query, routes) => {
+    const recording = recordingDb();
+    const server = await serving(recording, prefix, routes);
+    const res = await server.inject({ method: "GET", url: `${prefix}${query}`, headers: platformAdmin });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(recording.statements.length).toBeGreaterThan(0);
+    for (const statement of recording.statements) expect(statement.text).not.toContain("test_mail_to");
+    await server.close();
   });
 });
 
