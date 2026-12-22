@@ -359,6 +359,22 @@ describe("the board's own findings", () => {
       target: { kind: "local", id: "booking:b1" },
     }));
   });
+
+  it("are listed best first, so Enter opens the same one before the clients have answered and after", () => {
+    // The board found the first by its client's name, which its title does not say.
+    const board = { label: "On the board", rows: [
+      { id: "booking:b1", title: "Harvest supper", detail: "Morag Reid · Grand Hall", kind: "Booking" },
+      { id: "booking:b2", title: "Reid dinner", detail: "Saloon", kind: "Booking" },
+      { id: "booking:b3", title: "Spring supper", detail: "Morag Reid · Saloon", kind: "Booking" },
+    ] };
+    const waiting = build("reid", { board });
+    const answered = build("reid", { board, clients: { status: "ready", query: "reid", results: { ...NOTHING, people: [], peopleComplete: true } } });
+    // Enter while the clients are still being asked opens the best match of all; afterwards it opens the first row.
+    expect(bestRow(waiting)?.key).toBe("board:booking:b2");
+    expect(activeKeyAfter(rowsOf(answered), null, false)).toBe("board:booking:b2");
+    // The rest keep the board's own order.
+    expect(answered[0]?.rows.map((row) => row.title)).toEqual(["Reid dinner", "Harvest supper", "Spring supper"]);
+  });
 });
 
 describe("activeKeyAfter", () => {

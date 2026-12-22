@@ -345,6 +345,13 @@ describe("the facts at the head of the file", () => {
     expect(facts([deal({ state: "won", won: true })])[2]).toEqual({ value: "1", label: "won, worth not recorded" });
   });
 
+  it("says beside the sum how many won deals it leaves out, because nobody recorded their worth", () => {
+    const worth = (amountMinor: number): ClientFileEntry => deal({ state: "won", won: true, amountMinor, currency: "GBP" });
+    const bare = deal({ state: "won", won: true });
+    expect(facts([worth(480_000), bare])[2]).toEqual({ value: "£4,800.00", label: "won, and 1 more with no worth recorded" });
+    expect(facts([bare, worth(480_000), deal({ state: "archived", won: true })])[2]).toEqual({ value: "£4,800.00", label: "won, and 2 more with no worth recorded" });
+  });
+
   it("tells a role that reads no deals how often they enquired instead", () => {
     expect(facts([entry("enquiry", "2026-07-11T09:00:00.000Z", {})], HALLKEEPER)[1]).toEqual({ value: "1", label: "enquiry" });
   });

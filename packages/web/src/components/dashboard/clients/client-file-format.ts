@@ -515,10 +515,12 @@ function factsOf(file: LiveClientFile, reader: FileReader): LifetimeFact[] {
   const deals = file.entries.filter((entry) => entry.kind === "deal");
   const wonByCurrency = new Map<string, number>();
   let won = 0;
+  let withWorth = 0;
   for (const { facts } of deals) {
     if (facts?.won !== true) continue;
     won += 1;
     if (facts.amountMinor !== undefined && facts.currency !== undefined) {
+      withWorth += 1;
       wonByCurrency.set(facts.currency, (wonByCurrency.get(facts.currency) ?? 0) + facts.amountMinor);
     }
   }
@@ -527,7 +529,9 @@ function factsOf(file: LiveClientFile, reader: FileReader): LifetimeFact[] {
   if (deals.some((deal) => deal.facts === undefined)) return [...sinceFacts, ...dealsFacts];
   if (won === 0) return [...sinceFacts, ...dealsFacts, ...(allHere ? [{ value: "None yet", label: "won", tone: "muted" } as const] : [])];
   return [...sinceFacts, ...dealsFacts,
-    worth === "" ? { value: won.toLocaleString("en-GB"), label: "won, worth not recorded" } : { value: worth, label: "won" }];
+    worth === "" ? { value: won.toLocaleString("en-GB"), label: "won, worth not recorded" }
+      // A sum of only some of them says how many it leaves out.
+      : { value: worth, label: withWorth === won ? "won" : `won, and ${(won - withWorth).toLocaleString("en-GB")} more with no worth recorded` }];
 }
 
 /** Every record of the file once: what is still to come, soonest first, then

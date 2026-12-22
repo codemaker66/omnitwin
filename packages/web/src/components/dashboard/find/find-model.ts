@@ -423,12 +423,13 @@ export function buildFindGroups(input: FindInput): FindGroup[] {
   if (board !== null && board.rows.length > 0) {
     boardGroups.push({
       key: "board", label: board.label,
-      rows: board.rows.map((row) => ({
+      // Best first too, so that Enter opens the same one whether the clients have answered yet or not.
+      rows: bestFirst(board.rows.map((row) => ({
         key: `board:${row.id}`, title: row.title, detail: row.detail,
         label: [row.title, row.kind.toLowerCase(), row.detail].filter((part) => part !== "").join(", "),
         score: nameScore(row.title, query, SCORE.board),
         target: { kind: "local", id: row.id },
-      })),
+      }))),
     });
   }
   const pageGroups: FindGroup[] = [];
