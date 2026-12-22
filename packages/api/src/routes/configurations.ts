@@ -150,7 +150,7 @@ export async function configurationRoutes(
   // GET /configurations/:id — authenticated, owner/venue-admin/admin
   //
   // Reading a layout whole has an allowance of its own, apart from the
-  // hundred a minute everything else a person does draws on. The planner
+  // hundred a minute most of what a person does draws on. The planner
   // reads the layout when it opens it, once for the saves of others in it
   // that it has not seen, and when its own save meets a newer revision. 180
   // a minute is three colleagues each saving once a second; every read above

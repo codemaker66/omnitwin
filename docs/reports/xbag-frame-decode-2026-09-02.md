@@ -1,6 +1,6 @@
 # XBAG frame decode: one synchronised camera frame from the Grand Hall raw capture, proven against a known view
 
-**Date:** 2026-09-02 · **Task:** T-570 · **Status:** delivered; decoder in `tools/xgrids-xbag/` (13 unit tests) · **Source:** `F:\gaussian splat -- xgrids\model\The_Grand_Hall_2026-05-31-101837\2026-05-31-101837.xbin` (41,095,196,672 bytes, sha256 `42aac50b…` per the T-566 receipt), opened read-only throughout
+**Date:** 2026-09-02 · **Task:** T-570 · **Status:** delivered; decoder in `tools/xgrids-xbag/` (13 unit tests) · **Source:** `2026-05-31-101837.xbin` on the capture drive (41,095,196,672 bytes, sha256 `42aac50b…` per the T-566 receipt), opened read-only throughout
 
 ## What the container turned out to be
 
@@ -35,7 +35,7 @@ The frame's timestamp falls 3 ms after pose 4,196 and 97 ms before pose 4,197 in
 
 ## Proven against a known view
 
-Independent capture: the Matterport E57 cube faces (`F:\E57\cubemaps\scan_NNN_{up,front,back,left,right}.jpg`, 1536 square, 149 sweeps of the whole building). Instrument: SIFT, mutual ratio test (0.75), RANSAC homography (5 px), and two degeneracy guards (inliers must spread over at least 6% of the face's area and the homography's linear part must have condition number below 8). The guards matter: without them a featureless white ceiling on the floor below (sweep 114) "matched" with 178 phantom inliers, which is why the naive first run was discarded.
+Independent capture: the Matterport E57 cube faces (`scan_NNN_{up,front,back,left,right}.jpg` in the `cubemaps` folder on the capture drive, 1536 square, 149 sweeps of the whole building). Instrument: SIFT, mutual ratio test (0.75), RANSAC homography (5 px), and two degeneracy guards (inliers must spread over at least 6% of the face's area and the homography's linear part must have condition number below 8). The guards matter: without them a featureless white ceiling on the floor below (sweep 114) "matched" with 178 phantom inliers, which is why the naive first run was discarded.
 
 Result over all 149 sweeps, 5 faces each, against 5 kb4-re-projected views of the fisheye frame:
 
@@ -56,11 +56,11 @@ The inliers lie on the dome rim, the chandelier and the frieze above the portrai
 ```powershell
 cd tools/xgrids-xbag
 python -m unittest discover -s tests -p "test_*.py"
-python xbag_extract.py index   "F:\gaussian splat -- xgrids\model\The_Grand_Hall_2026-05-31-101837\2026-05-31-101837.xbin" D:\claude\xbag\keyframes.csv
-python xbag_extract.py extract "F:\gaussian splat -- xgrids\model\The_Grand_Hall_2026-05-31-101837\2026-05-31-101837.xbin" 4094622858 D:\claude\xbag\seq1267_fisheye.h264 --png D:\claude\xbag\seq1267_fisheye.png
+python xbag_extract.py index   "2026-05-31-101837.xbin" keyframes.csv
+python xbag_extract.py extract "2026-05-31-101837.xbin" 4094622858 seq1267_fisheye.h264 --png seq1267_fisheye.png
 ```
 
-Exploration scripts and full-size evidence (frames, re-projections, ranking CSV, sync figure) are under `D:\claude\xbag\`; the figures above are reduced copies.
+Exploration scripts and full-size evidence (frames, re-projections, ranking CSV, sync figure) are in the local `xbag` folder; the figures above are reduced copies.
 
 ## What this unlocks and what it does not
 

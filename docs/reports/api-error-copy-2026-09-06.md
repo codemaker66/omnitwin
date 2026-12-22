@@ -6,4 +6,4 @@ The client now checks failure fields at runtime, preserves canonical flat messag
 
 Nine regressions failed before the repair. **98/98 focused tests passed** after it, including API response validation, conflict details, editor session ownership and event routing. Web TypeScript, changed-file ESLint, `git diff --check` and the Vite test-mode build passed. The API, fixtures, external delivery and production deployment were not changed; root owns the rendered browser check.
 
-Receipts are retained in `D:/claude/venviewer-save-lifecycle-20260906/`: `api-error-baseline-red.json`, `api-error-final-tests.json`, `api-error-typecheck.log`, `api-error-lint.log`, and `api-error-build.log`.
+Receipts are retained in the local evidence folder: `api-error-baseline-red.json`, `api-error-final-tests.json`, `api-error-typecheck.log`, `api-error-lint.log`, and `api-error-build.log`.

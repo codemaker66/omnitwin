@@ -448,6 +448,14 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
   }]);
   useEffect(() => () => { keyboardKeys.clear(); }, []);
 
+  // Leaving a saved viewpoint, by Escape or by Exit POV on the command deck:
+  // a flight into it still under way stops, and the planner's own view comes
+  // back with orbit and zoom.
+  const leaveSavedViewpoint = useCallback((): void => {
+    useBookmarkStore.setState({ pendingNavigationId: null, transition: null });
+    leaveHumanPovMode(true);
+  }, [leaveHumanPovMode]);
+
   // Esc on the camera's own moves, each before anything else steps back: it
   // stops Present and hands control straight back; it stops a bookmark move
   // where it is (a camera move must never lock input behind an animation);
@@ -467,12 +475,45 @@ export function CameraRig({ dimensions, footprint = null, smoothControls = true,
       } else if (store.transition !== null && store.activeReferenceId === null) {
         useBookmarkStore.setState({ transition: null, pendingNavigationId: null });
       } else {
-        useBookmarkStore.setState({ pendingNavigationId: null, transition: null });
-        leaveHumanPovMode(true);
+        leaveSavedViewpoint();
       }
       invalidateRef.current();
     },
   });
+
+  // The viewpoint can also end in the store, not here: Exit POV on the command
+  // deck clears it, as do deleting the viewpoint while looking through it and
+  // Present started from it. The rig follows, so none of them leaves the camera
+  // held at eye height with orbit and zoom off. A suspended rig is left to the
+  // preview holding the camera, and follows once it lets go.
+  const followEndedViewpoint = useCallback((): void => {
+    if (suspendedRef.current) return;
+    const store = useBookmarkStore.getState();
+    if (store.activeReferenceId !== null) return;
+    if (!humanPovActiveRef.current && humanPovRestorePoseRef.current === null) return;
+    if (store.tour !== null) {
+      // Present has the camera now, and gives the orbit back when it ends.
+      leaveHumanPovMode(false);
+      if (controlsRef.current !== null) controlsRef.current.enabled = false;
+      return;
+    }
+    leaveSavedViewpoint();
+  }, [leaveHumanPovMode, leaveSavedViewpoint]);
+  useEffect(() => useBookmarkStore.subscribe((state, previous) => {
+    if (state.activeReferenceId !== null || previous.activeReferenceId === null) return;
+    if (state.transition !== null && state.transition !== previous.transition) {
+      // A view chosen outside the frame loop has begun its glide: the eye view
+      // ends where it is, and the glide carries the camera on from there.
+      if (!suspendedRef.current && (humanPovActiveRef.current || humanPovRestorePoseRef.current !== null)) {
+        leaveHumanPovMode(false);
+      }
+      return;
+    }
+    followEndedViewpoint();
+  }), [followEndedViewpoint, leaveHumanPovMode]);
+  useEffect(() => {
+    if (!suspended) followEndedViewpoint();
+  }, [suspended, followEndedViewpoint]);
 
   // Reusable vectors to avoid per-frame allocation
   const panDelta = useRef(new Vector3());

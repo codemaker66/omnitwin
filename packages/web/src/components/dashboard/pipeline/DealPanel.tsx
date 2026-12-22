@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
-import { occasionLabel } from "@omnitwin/types";
+import { isValidOpportunityStageTransition, occasionLabel, opportunityFieldsChangedSinceSeen } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { OpportunityLostTo, PriceBasis } from "@omnitwin/types";
+import { LEFT_BLANK, closingPutAwayWords, savedElsewhereWords, stepPutAwayWords, typedStepWords } from "../changed-elsewhere.js";
 import type { Activity, DealContact, DealQuote, FollowUpTask, Opportunity, StageMove } from "../../../api/crm.js";
 import { getCompetitorNames, type CompetitorNames } from "../../../api/competitor-watch.js";
 import type { StaffProposal } from "../../../api/proposals.js";
@@ -9,9 +10,10 @@ import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-in
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { poundsTyped } from "../pricing/competitor-watch-format.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
-import { eventDateParts, eventLead, eventWeekday, venueCalendarDate, venueMoment, venueSince } from "../enquiries/enquiry-desk-format.js";
+import { eventDateParts, eventLead, eventWeekday, venueCalendarDate, venueDate, venueMoment, venueSince } from "../enquiries/enquiry-desk-format.js";
 import {
-  CLOSE_REASONS, dealTimeline, dueIsPressing, dueWords, isClosingMove, stagePath, stageSince, stageSteps, type DealStep,
+  CLOSE_REASONS, asStage, dealStageWords, dealTimeline, dueIsPressing, dueWords, isClosingMove, stagePath, stageSince, stageSteps,
+  type DealStep,
 } from "./pipeline-desk-format.js";
 import { DealStageChip } from "./PipelineStages.js";
 
@@ -32,6 +34,26 @@ export interface DealDetail {
   readonly room: string | null;
   /** The newest live quote, which the value can be filled from. */
   readonly latestQuote: DealQuote | null;
+}
+
+/** How a change that says what the person saw ended: saved; not saved (said
+ *  where it was made); or refused because a colleague changed one of its
+ *  fields since, with the deal as it now stands. */
+export type SeenSave =
+  | { readonly kind: "saved" }
+  | { readonly kind: "failed" }
+  | { readonly kind: "changed"; readonly standing: Opportunity };
+
+/** The next step and its date as the person was shown them. */
+export interface SeenStep {
+  readonly nextAction: string;
+  readonly nextActionDueAt: string | null;
+}
+
+/** The next step's fields a change names, and what the person saw of them. */
+export interface NextStepChange {
+  readonly nextAction?: string;
+  readonly nextActionDueAt?: string | null;
 }
 
 /** What the panel is saving. That control says so; the desk makes one
@@ -57,12 +79,21 @@ export interface DealPanelProps {
   readonly stampKey: number | null;
   readonly navigation: DealNavigation;
   readonly headingRef: RefObject<HTMLHeadingElement>;
-  /** Each resolves true once saved, so the panel can put its form away.
-   *  `lostTo` is who won, said only as a deal is marked lost. */
-  readonly onMove: (to: string, reason: string | null, lostTo?: OpportunityLostTo) => Promise<boolean>;
-  readonly onDraftProposal: () => Promise<boolean>;
-  readonly onSaveValue: (minor: number) => Promise<boolean>;
-  readonly onSaveNext: (nextAction: string, dueAt: string | null) => Promise<boolean>;
+  /** A move replaces the deal's step and date, so it says what the person was
+   *  shown of both, and answers as a save does. `lostTo` is who won, said only
+   *  as a deal is marked lost. */
+  readonly onMove: (to: string, reason: string | null, seen: SeenStep, lostTo?: OpportunityLostTo) => Promise<SeenSave>;
+  readonly onDraftProposal: (seen: SeenStep) => Promise<SeenSave>;
+  /** `seen` is the value the person was shown; `typed` says whether they
+   *  wrote it (the editor) or took it (the quote's total). */
+  readonly onSaveValue: (minor: number, seen: number, typed: boolean) => Promise<SeenSave>;
+  /** Only the fields the person changed, with what they saw of each. */
+  readonly onSaveNext: (change: NextStepChange, seen: NextStepChange) => Promise<SeenSave>;
+  /** Puts away what the last save or move said where it was made, once its
+   *  editor or form is closed: a refusal's "shown beside yours" with nothing
+   *  beside it, or its "Your words are still here", would no longer be true. */
+  readonly onDismissFailure: (where: "step" | "value" | "next") => void;
+  /** Each resolves true once saved, so the panel can put its form away. */
   readonly onAddTask: (title: string, dueAt: string | null) => Promise<boolean>;
   readonly onCompleteTask: (task: FollowUpTask) => void;
   readonly onAddNote: (body: string) => Promise<boolean>;
@@ -81,6 +112,23 @@ function isEditable(target: EventTarget): boolean {
  *  same calendar day in Glasgow all year round. */
 function dayToDueAt(day: string): string | null {
   return /^\d{4}-\d{2}-\d{2}$/u.test(day) ? `${day}T12:00:00.000Z` : null;
+}
+
+/** A stored due moment as the date input shows it. */
+function dueDay(dueAt: string | null): string {
+  return dueAt === null ? "" : venueCalendarDate(dueAt) ?? "";
+}
+
+/** What a control is described by: the ids of the hints and errors that speak
+ *  of it, or nothing. */
+function describedBy(...ids: readonly (string | null)[]): string | undefined {
+  const named = ids.filter((id): id is string => id !== null);
+  return named.length === 0 ? undefined : named.join(" ");
+}
+
+/** A value as the panel shows it, without pence when there are none. */
+function valueWords(minor: number, currency: string): string | null {
+  return minor > 0 ? formatMinorAsCurrency(minor, currency).replace(/\.00$/u, "") : null;
 }
 
 export function DealPanel(props: DealPanelProps): ReactElement {
@@ -158,7 +206,7 @@ export function DealPanel(props: DealPanelProps): ReactElement {
 // Facts, with the value that can be put right in place
 // ---------------------------------------------------------------------------
 
-function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelProps): ReactElement {
+function DealFacts({ detail, nowMs, saving, failure, onSaveValue, onDismissFailure }: DealPanelProps): ReactElement {
   const deal = detail.opportunity;
   const date = eventDateParts(deal.preferredDate);
   const weekday = eventWeekday(deal.preferredDate);
@@ -166,8 +214,13 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
   const [editing, setEditing] = useState(false);
   const [pounds, setPounds] = useState("");
   const [invalid, setInvalid] = useState(false);
+  // The value the editor was opened on, or last shown beside it: what a save
+  // says the person saw. A colleague's value saved since stands under theirs.
+  const [base, setBase] = useState(deal.estimatedValueMinor);
+  const [elsewhere, setElsewhere] = useState<string | null>(null);
+  const hintId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
-  const value = deal.estimatedValueMinor > 0 ? formatMinorAsCurrency(deal.estimatedValueMinor, deal.currency).replace(/\.00$/u, "") : null;
+  const value = valueWords(deal.estimatedValueMinor, deal.currency);
   // The value follows the quote only when the booker says so; a figure they
   // set is theirs. A quote in another currency is not offered.
   const quote = detail.latestQuote !== null && detail.latestQuote.currency === deal.currency ? detail.latestQuote : null;
@@ -178,7 +231,14 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
   const open = (): void => {
     setPounds(deal.estimatedValueMinor > 0 ? (deal.estimatedValueMinor / 100).toFixed(2).replace(/\.00$/u, "") : "");
     setInvalid(false);
+    setBase(deal.estimatedValueMinor);
+    setElsewhere(null);
     setEditing(true);
+  };
+  const close = (): void => {
+    setEditing(false);
+    setElsewhere(null);
+    onDismissFailure("value");
   };
   const save = (): void => {
     if (saving !== null) return;
@@ -187,7 +247,19 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
       setInvalid(true);
       return;
     }
-    void onSaveValue(minor).then((saved) => { if (saved) setEditing(false); });
+    // Nothing changed: nothing to send.
+    if (minor === base) {
+      close();
+      return;
+    }
+    void onSaveValue(minor, base, true).then((outcome) => {
+      if (outcome.kind === "saved") close();
+      if (outcome.kind !== "changed") return;
+      // The person's figure stays in the box; the colleague's stands under it,
+      // and is what the next save says it saw.
+      setElsewhere(savedElsewhereWords(valueWords(outcome.standing.estimatedValueMinor, outcome.standing.currency) ?? LEFT_BLANK));
+      setBase(outcome.standing.estimatedValueMinor);
+    });
   };
 
   return (
@@ -214,16 +286,17 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
             <label>
               <span>Estimated value, in pounds</span>
               <input ref={inputRef} inputMode="decimal" value={pounds} disabled={saving === "value"}
-                aria-invalid={invalid} aria-describedby={invalid ? "pl-value-error" : undefined}
+                aria-invalid={invalid} aria-describedby={describedBy(invalid ? "pl-value-error" : null, elsewhere === null ? null : hintId)}
                 onChange={(event) => { setPounds(event.target.value); setInvalid(false); }}
-                onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setEditing(false); } }} />
+                onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }} />
             </label>
+            {elsewhere !== null && <p className="enq-next__hint" id={hintId} data-testid="deal-value-elsewhere">{elsewhere}</p>}
             <div className="enq-actions">
               <button type="submit" className="enq-cta" disabled={saving !== null} aria-busy={saving === "value"}>
                 {saving === "value" && <ActivityIndicator size={18} />}
                 {saving === "value" ? "Saving…" : "Save the value"}
               </button>
-              <button type="button" className="enq-quiet" disabled={saving === "value"} onClick={() => { setEditing(false); }}>Cancel</button>
+              <button type="button" className="enq-quiet" disabled={saving === "value"} onClick={close}>Cancel</button>
             </div>
             {invalid && <p className="enq-confirm__error" id="pl-value-error" role="alert">Enter pounds, like 18400 or 18400.50.</p>}
           </form>
@@ -240,7 +313,7 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
               <p className="pl-value__quote">
                 <span>The latest quote comes to {quoted}.</span>
                 <button type="button" className="enq-quiet" disabled={saving !== null} aria-busy={saving === "value"}
-                  onClick={() => { void onSaveValue(quote.totalMinor); }}>
+                  onClick={() => { void onSaveValue(quote.totalMinor, deal.estimatedValueMinor, false); }}>
                   {saving === "value" && <ActivityIndicator size={18} />}
                   {saving === "value" ? "Saving…" : `Use ${quoted}`}
                 </button>
@@ -258,15 +331,155 @@ function DealFacts({ detail, nowMs, saving, failure, onSaveValue }: DealPanelPro
 // The next step: what is owed and when, and the stage's one move
 // ---------------------------------------------------------------------------
 
-function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onSaveNext }: DealPanelProps): ReactElement {
+/** The next step's editor: what is written in it; the step and date it was
+ *  opened on, or last shown beside it, which is what a save or a move says the
+ *  person saw; and what a colleague saved since, said under each field. */
+interface StepEditor {
+  readonly text: string;
+  readonly day: string;
+  readonly base: SeenStep;
+  readonly elsewhere: { readonly text: string | null; readonly day: string | null };
+}
+
+/** A deal being closed, as far as the person has said why. */
+interface ClosingForm {
+  readonly to: "won" | "lost";
+  readonly reason: string;
+  readonly winner: Winner;
+  readonly otherName: string;
+  readonly figure: string;
+  readonly basis: PriceBasis;
+}
+
+/** What is open under the next step. One state, so an answer that lands late
+ *  is weighed against what is written there by then, not what was written
+ *  when the button was pressed. */
+interface StepWork {
+  /** The deal's stage when all this was last settled. */
+  readonly stage: string;
+  readonly editor: StepEditor | null;
+  readonly closing: ClosingForm | null;
+  /** The closing is with the server: its answer says what becomes of the
+   *  form, not the stage the deal is found at meanwhile. */
+  readonly closingOut: boolean;
+  /** Words that left the screen with what they were written in, said in full. */
+  readonly putAway: string | null;
+}
+
+function editorOn(step: SeenStep): StepEditor {
+  return {
+    text: step.nextAction, day: dueDay(step.nextActionDueAt),
+    base: { nextAction: step.nextAction, nextActionDueAt: step.nextActionDueAt },
+    elsewhere: { text: null, day: null },
+  };
+}
+
+/** What the person changed in the editor; a field left alone is not named. */
+function changedIn({ text, day, base }: StepEditor): NextStepChange {
+  const words = text.trim();
+  return {
+    ...(words === base.nextAction ? {} : { nextAction: words }),
+    ...(day === dueDay(base.nextActionDueAt) ? {} : { nextActionDueAt: day === "" ? null : dayToDueAt(day) }),
+  };
+}
+
+/** The step and date as the editor has them: the person's where they changed
+ *  one, else as they saw it. */
+function writtenIn(editor: StepEditor): SeenStep {
+  const mine = changedIn(editor);
+  return {
+    nextAction: mine.nextAction ?? editor.base.nextAction,
+    nextActionDueAt: mine.nextActionDueAt === undefined ? editor.base.nextActionDueAt : mine.nextActionDueAt,
+  };
+}
+
+function isWrittenIn(editor: StepEditor): boolean {
+  const mine = changedIn(editor);
+  return mine.nextAction !== undefined || mine.nextActionDueAt !== undefined;
+}
+
+/** The step and date written in the editor, in words, for when it has to go
+ *  unsaved; null when nothing was written, or a box was only emptied. */
+function unsavedIn(editor: StepEditor): string | null {
+  const mine = changedIn(editor);
+  if ((mine.nextAction ?? "") === "" && mine.nextActionDueAt === undefined) return null;
+  return typedStepWords(writtenIn(editor));
+}
+
+/** The editor after a save or a move was refused. What the person wrote stays
+ *  as written, with the colleague's beside it; a field they left alone takes
+ *  the saved value. What is shown is what the next one says it saw. */
+function besideTheirs(editor: StepEditor, standing: Opportunity): StepEditor {
+  const mine = changedIn(editor);
+  const theirs = opportunityFieldsChangedSinceSeen(standing, editor.base, mine);
+  return {
+    text: mine.nextAction === undefined ? standing.nextAction : editor.text,
+    day: mine.nextActionDueAt === undefined ? dueDay(standing.nextActionDueAt) : editor.day,
+    base: { nextAction: standing.nextAction, nextActionDueAt: standing.nextActionDueAt },
+    elsewhere: {
+      text: theirs.includes("nextAction") ? savedElsewhereWords(standing.nextAction) : null,
+      day: theirs.includes("nextActionDueAt")
+        ? savedElsewhereWords(standing.nextActionDueAt === null ? LEFT_BLANK : venueDate(standing.nextActionDueAt) ?? LEFT_BLANK)
+        : null,
+    },
+  };
+}
+
+/** What the person has given in a closing form, as the form shows it: nothing
+ *  until a reason, a venue or a figure is there. */
+function givenIn({ reason, winner, otherName, figure, basis }: ClosingForm): readonly string[] {
+  const venue = winner.kind === "set" ? winner.name : winner.kind === "other" ? otherName.trim() : "";
+  const theirFigure = winner.kind === "unsaid" ? "" : figure.trim();
+  return [
+    ...(reason.trim() === "" ? [] : [`the reason "${reason.trim()}"`]),
+    ...(venue === "" ? [] : [`the venue "${venue}"`]),
+    ...(theirFigure === "" ? [] : [`the figure "${theirFigure}" ${basis === "fixed" ? "in total" : "a head"}`]),
+  ];
+}
+
+/** What stays open once the deal is found at another stage. A half-made
+ *  decision goes, and so does an editor with nothing written in it. Words
+ *  never do: a closing form with anything given in it stays while the deal can
+ *  still be closed so, and when it cannot, what was given is said. */
+function settledAt(work: StepWork, stage: string): StepWork {
+  const { editor, closing } = work;
+  const at = asStage(stage);
+  const allowed = closing !== null && at !== null && isValidOpportunityStageTransition(at, closing.to);
+  const given = closing === null ? [] : givenIn(closing);
+  return {
+    ...work,
+    stage,
+    editor: editor !== null && isWrittenIn(editor) ? editor : null,
+    closing: allowed && given.length > 0 ? closing : null,
+    putAway: closing !== null && !allowed && given.length > 0
+      ? closingPutAwayWords(dealStageWords(stage), dealStageWords(closing.to), given) : work.putAway,
+  };
+}
+
+/** What a move the person made leaves open. Made, it gives the deal its
+ *  stage's own step, so the editor and the form go, and words written in the
+ *  editor and not saved are said. Refused for a colleague's change, everything
+ *  stays, whatever stage the deal now has, with the colleague's step beside an
+ *  open editor. Failed, everything stays as it is. */
+function afterMove(work: StepWork, outcome: SeenSave): StepWork {
+  const { editor } = work;
+  if (outcome.kind === "failed") return { ...work, closingOut: false };
+  if (outcome.kind === "changed") {
+    return { ...work, stage: outcome.standing.stage, closingOut: false, editor: editor === null ? null : besideTheirs(editor, outcome.standing) };
+  }
+  const unsaved = editor === null ? null : unsavedIn(editor);
+  return { ...work, editor: null, closing: null, closingOut: false, putAway: unsaved === null ? null : stepPutAwayWords(unsaved) };
+}
+
+function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onSaveNext, onDismissFailure }: DealPanelProps): ReactElement {
   const deal = detail.opportunity;
   const headingId = useId();
+  const textHintId = useId();
+  const dayHintId = useId();
   const drafted = detail.proposals.some((proposal) => proposal.status === "draft");
   const steps = withDraft(stageSteps(deal.stage), deal.stage, drafted);
-  const [closing, setClosing] = useState<"won" | "lost" | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(deal.nextAction);
-  const [day, setDay] = useState("");
+  const [work, setWork] = useState<StepWork>({ stage: deal.stage, editor: null, closing: null, closingOut: false, putAway: null });
+  const { editor, closing, putAway } = work;
   const textRef = useRef<HTMLInputElement>(null);
   const busy = saving === "step";
   const held = saving !== null;
@@ -274,56 +487,95 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
   const due = dueWords(deal, nowMs);
   const pressing = dueIsPressing(deal, nowMs);
 
-  // A deal that moved on puts any half-made decision away. Settled while
-  // rendering rather than in an effect, which would also run once the panel
-  // first appears and undo a Change pressed before then.
-  const [seen, setSeen] = useState({ id: deal.id, stage: deal.stage });
-  if (seen.id !== deal.id || seen.stage !== deal.stage) {
-    setSeen({ id: deal.id, stage: deal.stage });
-    setClosing(null);
-    setEditing(false);
-  }
+  // Settled while rendering rather than in an effect, which would also run
+  // once the panel first appears and undo a Change pressed before then.
+  if (work.stage !== deal.stage && !work.closingOut) setWork(settledAt(work, deal.stage));
+  const editing = editor !== null;
   useEffect(() => { if (editing) textRef.current?.focus(); }, [editing]);
 
+  // The editor is drawn in place of the deal's own step, so while it is open
+  // the person has been shown its base, not a step read again behind it.
+  const seen: SeenStep = editor === null ? { nextAction: deal.nextAction, nextActionDueAt: deal.nextActionDueAt } : editor.base;
+
+  const write = (part: { readonly text: string } | { readonly day: string }): void => {
+    setWork((now) => now.editor === null ? now : { ...now, editor: { ...now.editor, ...part } });
+  };
+  const give = (part: Partial<Omit<ClosingForm, "to">>): void => {
+    setWork((now) => now.closing === null ? now : { ...now, closing: { ...now.closing, ...part } });
+  };
+  const closeEditor = (): void => {
+    setWork((now) => ({ ...now, editor: null }));
+    onDismissFailure("next");
+  };
+  const settleMove = (outcome: SeenSave): void => {
+    setWork((now) => afterMove(now, outcome));
+    if (outcome.kind === "saved") onDismissFailure("next");
+  };
   const run = (stepToRun: DealStep): void => {
     if (isClosingMove(stepToRun)) {
-      setClosing(stepToRun.to);
+      const { to } = stepToRun;
+      setWork((now) => ({
+        ...now, putAway: null, closing: { to, reason: "", winner: { kind: "unsaid" }, otherName: "", figure: "", basis: "fixed" },
+      }));
+      // What an earlier press said is about a form that has gone.
+      onDismissFailure("step");
       return;
     }
-    if (stepToRun.kind === "draft-proposal") void onDraftProposal();
-    else void onMove(stepToRun.to, null);
+    setWork((now) => ({ ...now, putAway: null }));
+    if (stepToRun.kind === "draft-proposal") void onDraftProposal(seen).then(settleMove);
+    else void onMove(stepToRun.to, null, seen).then(settleMove);
   };
-  const openEditor = (): void => {
-    setText(deal.nextAction);
-    setDay(deal.nextActionDueAt === null ? "" : venueCalendarDate(deal.nextActionDueAt) ?? "");
-    setEditing(true);
-  };
+  const openEditor = (): void => { setWork((now) => ({ ...now, editor: editorOn(deal) })); };
   const saveNext = (): void => {
-    if (held || text.trim() === "") return;
-    void onSaveNext(text.trim(), day === "" ? null : dayToDueAt(day)).then((saved) => { if (saved) setEditing(false); });
+    if (held || editor === null || editor.text.trim() === "") return;
+    if (!isWrittenIn(editor)) {
+      closeEditor();
+      return;
+    }
+    // A step and its date are one thing: a date means something only beside
+    // the step it was set for. Whichever the person changed, the save names
+    // both and says what was seen of both, so a colleague's date is never
+    // left under words the person rewrote, nor a colleague's words over a
+    // date they set. The half left alone is sent as it was seen.
+    void onSaveNext(writtenIn(editor), editor.base).then((outcome) => {
+      if (outcome.kind === "saved") {
+        // Words said to be unsaved have been written again, or left.
+        setWork((now) => ({ ...now, putAway: null }));
+        closeEditor();
+      }
+      if (outcome.kind !== "changed") return;
+      const { standing } = outcome;
+      setWork((now) => now.editor === null ? now : { ...now, editor: besideTheirs(now.editor, standing) });
+    });
   };
 
   return (
     <section className="enq-section pl-next" aria-labelledby={headingId}>
       <h3 id={headingId}>Next step</h3>
-      {!closed && (
-        editing ? (
+      {/* An editor holding words typed stays, even on a deal closed elsewhere
+          meanwhile, until the person saves or cancels it. */}
+      {(editor !== null || !closed) && (
+        editor !== null ? (
           <form className="pl-next__form" onSubmit={(event) => { event.preventDefault(); saveNext(); }}>
             <label>
               <span>What is owed next</span>
-              <input ref={textRef} value={text} maxLength={500} required disabled={saving === "next"}
-                onChange={(event) => { setText(event.target.value); }} />
+              <input ref={textRef} value={editor.text} maxLength={500} required disabled={saving === "next"}
+                aria-describedby={describedBy(editor.elsewhere.text === null ? null : textHintId)}
+                onChange={(event) => { write({ text: event.target.value }); }} />
             </label>
+            {editor.elsewhere.text !== null && <p className="enq-next__hint" id={textHintId} data-testid="deal-next-elsewhere">{editor.elsewhere.text}</p>}
             <label>
               <span>Due on</span>
-              <input type="date" value={day} disabled={saving === "next"} onChange={(event) => { setDay(event.target.value); }} />
+              <input type="date" value={editor.day} disabled={saving === "next"} aria-describedby={describedBy(editor.elsewhere.day === null ? null : dayHintId)}
+                onChange={(event) => { write({ day: event.target.value }); }} />
             </label>
+            {editor.elsewhere.day !== null && <p className="enq-next__hint" id={dayHintId} data-testid="deal-due-elsewhere">{editor.elsewhere.day}</p>}
             <div className="enq-actions">
-              <button type="submit" className="enq-cta" disabled={held || text.trim() === ""} aria-busy={saving === "next"}>
+              <button type="submit" className="enq-cta" disabled={held || editor.text.trim() === ""} aria-busy={saving === "next"}>
                 {saving === "next" && <ActivityIndicator size={18} />}
                 {saving === "next" ? "Saving…" : "Save the next step"}
               </button>
-              <button type="button" className="enq-quiet" disabled={saving === "next"} onClick={() => { setEditing(false); }}>Cancel</button>
+              <button type="button" className="enq-quiet" disabled={saving === "next"} onClick={closeEditor}>Cancel</button>
             </div>
           </form>
         ) : (
@@ -337,12 +589,15 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
       {failure?.where === "next" && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
 
       {closing !== null ? (
-        <ConfirmClose title={deal.title} venueId={deal.venueId} to={closing} saving={busy} held={held}
+        <ConfirmClose title={deal.title} venueId={deal.venueId} form={closing} saving={busy} held={held} onGive={give}
           onConfirm={(reason, lostTo) => {
-            const move = lostTo === null ? onMove(closing, reason) : onMove(closing, reason, lostTo);
-            void move.then((saved) => { if (saved) setClosing(null); });
+            setWork((now) => ({ ...now, closingOut: true }));
+            void onMove(closing.to, reason, seen, lostTo ?? undefined).then(settleMove);
           }}
-          onCancel={() => { setClosing(null); }} />
+          onCancel={() => {
+            setWork((now) => ({ ...now, closing: null }));
+            onDismissFailure("step");
+          }} />
       ) : (
         <>
           {(steps.primary !== null || steps.secondary.length > 0) && (
@@ -363,7 +618,10 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
           <p className="enq-next__hint">{steps.hint}</p>
         </>
       )}
-      {failure?.where === "step" && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
+      {/* Words that left the screen are said in place of what the press before
+          them said, which spoke of the form they were in. */}
+      {putAway !== null ? <p className="enq-confirm__error" role="alert" data-testid="deal-words-put-away">{putAway}</p>
+        : failure?.where === "step" && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
     </section>
   );
 }
@@ -377,28 +635,27 @@ function withDraft(steps: ReturnType<typeof stageSteps>, stage: string, drafted:
 
 /** Who won, as it is being said: a venue in the set, another by name, or
  *  nothing said (the default; recording it is optional). */
-type Winner = { readonly kind: "unsaid" } | { readonly kind: "set"; readonly id: string } | { readonly kind: "other" };
+type Winner = { readonly kind: "unsaid" } | { readonly kind: "set"; readonly id: string; readonly name: string } | { readonly kind: "other" };
 
 type NamesRead =
   | { readonly status: "loading" | "error" }
   | { readonly status: "ready"; readonly names: CompetitorNames };
 
-function ConfirmClose({ title, venueId, to, saving, held, onConfirm, onCancel }: {
+function ConfirmClose({ title, venueId, form, saving, held, onGive, onConfirm, onCancel }: {
   readonly title: string;
   readonly venueId: string;
-  readonly to: "won" | "lost";
+  /** What has been given so far. The panel holds it, so it outlasts a deal
+   *  found at another stage, and can be said if the form has to go. */
+  readonly form: ClosingForm;
   readonly saving: boolean;
   /** A change is saving (this one or another): the confirm waits for it. */
   readonly held: boolean;
+  readonly onGive: (part: Partial<Omit<ClosingForm, "to">>) => void;
   readonly onConfirm: (reason: string, lostTo: OpportunityLostTo | null) => void;
   readonly onCancel: () => void;
 }): ReactElement {
   const questionId = useId();
-  const [reason, setReason] = useState("");
-  const [winner, setWinner] = useState<Winner>({ kind: "unsaid" });
-  const [otherName, setOtherName] = useState("");
-  const [figure, setFigure] = useState("");
-  const [basis, setBasis] = useState<PriceBasis>("fixed");
+  const { to, reason, winner, otherName, figure, basis } = form;
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const questionRef = useRef<HTMLParagraphElement>(null);
   const lostTo = to === "lost" ? readLostTo(winner, otherName, figure, basis) : { value: null, problem: null };
@@ -427,7 +684,7 @@ function ConfirmClose({ title, venueId, to, saving, held, onConfirm, onCancel }:
       <div className="pl-reasons" role="group" aria-label="Common reasons">
         {CLOSE_REASONS[to].map((common) => (
           <button key={common} type="button" className="pl-reason" aria-pressed={reason === common} disabled={saving}
-            onClick={() => { setReason(common); reasonRef.current?.focus(); }}>
+            onClick={() => { onGive({ reason: common }); reasonRef.current?.focus(); }}>
             {common}
           </button>
         ))}
@@ -435,7 +692,7 @@ function ConfirmClose({ title, venueId, to, saving, held, onConfirm, onCancel }:
       <label>
         <span>{to === "won" ? "Why it was won" : "Why it was lost"}</span>
         <textarea ref={reasonRef} value={reason} maxLength={2000} rows={2} disabled={saving} required aria-required="true"
-          onChange={(event) => { setReason(event.target.value); }}
+          onChange={(event) => { onGive({ reason: event.target.value }); }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
@@ -445,7 +702,8 @@ function ConfirmClose({ title, venueId, to, saving, held, onConfirm, onCancel }:
       </label>
       {to === "lost" && (
         <WhoWon venueId={venueId} saving={saving} winner={winner} otherName={otherName} figure={figure} basis={basis}
-          problem={lostTo.problem} onWinner={setWinner} onOtherName={setOtherName} onFigure={setFigure} onBasis={setBasis} />
+          problem={lostTo.problem} onWinner={(chosen) => { onGive({ winner: chosen }); }} onOtherName={(name) => { onGive({ otherName: name }); }}
+          onFigure={(given) => { onGive({ figure: given }); }} onBasis={(chosen) => { onGive({ basis: chosen }); }} />
       )}
       <div className="enq-actions">
         <button type="button" className="enq-cta" onClick={confirm} disabled={!ready} aria-busy={saving}>
@@ -510,8 +768,8 @@ function WhoWon({ venueId, saving, winner, otherName, figure, basis, problem, on
       {read.status === "error" && <p className="enq-next__hint">The competitor set could not be read. Name the venue instead.</p>}
       <div className="pl-reasons" role="group" aria-label="The venue they chose">
         {names.map((entry) => (
-          <button key={entry.id} type="button" className="pl-reason" aria-pressed={pressed({ kind: "set", id: entry.id })} disabled={saving}
-            onClick={() => { onWinner({ kind: "set", id: entry.id }); }}>
+          <button key={entry.id} type="button" className="pl-reason" aria-pressed={pressed({ kind: "set", id: entry.id, name: entry.name })} disabled={saving}
+            onClick={() => { onWinner({ kind: "set", id: entry.id, name: entry.name }); }}>
             {entry.name}
           </button>
         ))}

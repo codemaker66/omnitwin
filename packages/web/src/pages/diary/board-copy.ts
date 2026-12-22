@@ -72,6 +72,9 @@ export const BOARD_COPY = {
   retry: "Try again",
   refresh: "Refresh",
   noVenue: "Your account has no venue assigned — ask an administrator to link one.",
+  /** The server refused this account the venue's diary: what the board had
+   *  read has gone with it. */
+  accessRefused: "Your account can no longer read this venue's diary, so nothing from it is shown — ask an administrator if it should.",
   readOnly: "Read-only · Sales team edits bookings.",
   emptyRange: "No bookings in this range.",
   showExited: "Show released & cancelled",
@@ -319,12 +322,23 @@ export const BOARD_COPY = {
     saved: (title: string): string => `Saved ${title}.`,
     converted: (title: string): string => `Held a provisional date for ${title}.`,
     viewingBooked: (title: string): string => `Booked a viewing: ${title}.`,
+    /** A viewing asked for that the enquiry already has in that room at that
+     *  start, with another end, host, title or note. Nothing is booked or
+     *  changed, and the drawer stays open with what was typed. `when`: the
+     *  viewing that stands, as the summary says a booking's day and hours. */
+    viewingExists: (when: string | null): string =>
+      `This enquiry already has a viewing in this room starting then${when === null ? "" : ` (${when})`}, so nothing was booked and nothing written here was saved. To change that viewing, open it on the board.`,
     transitioned: (title: string, action: string): string => `${action}: ${title}.`,
     /** The booking's next step, under its facts (roadmap N3). */
     transitionsTitle: "Next step",
     /** A live hold's decision moved on (roadmap N3's Extend). */
     extendTo: (day: string): string => `Extend to ${day}`,
     extended: (title: string, day: string): string => `${title} now decides by ${day}.`,
+    /** A next step pressed while the form holds changes nobody saved. A step
+     *  that lands closes the drawer, and the changes with it, so it waits and
+     *  names the fields, as their labels say them. */
+    stepWaits: (fields: readonly string[]): string =>
+      `Your changes to ${listNames(fields)} are not saved yet, so this step was not taken. Save or discard them first.`,
     planTitle: "Floor plan",
     planOpen: "Open the plan",
     /** Interest only has no event yet: making it provisional or confirmed
@@ -583,6 +597,43 @@ export const BOARD_COPY = {
     undone: "Move undone.",
     failed: "That move could not be saved — the board has been restored.",
     slotTaken: "That slot was just confirmed by someone else — the board has been refreshed.",
+    /** A move or an Undo refused because the booking was moved after the
+     *  board here last read it (the owner's decision of 5 December 2026). */
+    movedSince: (title: string): string =>
+      `${title.trim() === "" ? "This booking" : title.trim()} has been moved since you last saw it, so nothing was changed. The board has been refreshed.`,
+  },
+
+  /** A change refused because someone else changed the booking after the
+   *  drawer opened it (the owner's decision of 5 December 2026: "Show both
+   *  notes, let them choose"). Their words beside the person's, as the
+   *  planner puts two versions of a layout. */
+  seen: {
+    notSaved: (when: string): string => `This booking was changed elsewhere ${when}, so nothing was saved.`,
+    /** Said after notSaved only where a saved value is shown beside the draft. */
+    shownBeside: "The saved version is shown beside yours.",
+    notChanged: (when: string): string =>
+      `This booking was changed elsewhere ${when}, so nothing was changed. It now stands as shown above.`,
+    atTime: (time: string): string => `at ${time}`,
+    onDay: (day: string, time: string): string => `on ${day} at ${time}`,
+    savedElsewhere: (value: string): string => `Saved elsewhere: ${value}`,
+    /** A detail the person wrote that the booking, as it now stands, no longer
+     *  has (confirmed or ended elsewhere): never sent, said so they can copy it. */
+    notSavedDetail: (label: string, written: string): string => `Not saved: ${label}, ${written}`,
+    /** The label a "Not saved" line gives the reason typed for a step that no
+     *  longer applies. */
+    reason: "Reason",
+    /** The group of the two notes, named for what it holds. */
+    noteVersions: "The two versions of the note",
+    /** Said in that group when Save is pressed before one of the three. */
+    chooseNote: "Choose which note to keep, then save.",
+    blank: "left blank",
+    ticked: "ticked",
+    notTicked: "not ticked",
+    theirs: "Theirs",
+    mine: "Mine",
+    keepTheirs: "Keep theirs",
+    keepMine: "Keep mine",
+    keepBoth: "Keep both",
   },
 
   tray: {

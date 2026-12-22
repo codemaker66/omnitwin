@@ -11,13 +11,15 @@ import {
 } from "../services/sheet-snapshot.js";
 import { runHoldReminderPass } from "../services/hold-reminders.js";
 import { isEmailDeliveryConfigured } from "../services/email.js";
-import { removeLapsedDietaryNotes } from "../services/dietary-retention.js";
+import { allergyFailureSentences, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import {
   describePeopleRetentionStart,
   eraseLapsedPeople,
   PEOPLE_RETENTION_START_VARIABLE,
+  peopleFailureSentence,
   peopleRetentionSwitch,
 } from "../services/people-retention.js";
+import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
 import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
 import { runPageChecks } from "../services/competitor-watch-data.js";
@@ -38,6 +40,11 @@ import { createHttpsPageFetcher, type PageFetcher } from "../services/page-check
 /** The EnvSchema floor, repeated so a deployment that skipped startup
  *  validation still fails closed here. */
 const CRON_TOKEN_MIN_LENGTH = 32;
+
+/** A failure sentence as one more clause of a message; nothing on a clean run. */
+function sentence(failure: string | null): string {
+  return failure === null ? "" : `; ${failure}`;
+}
 
 /** Constant-time equality over the raw bytes. Lengths are compared first
  *  because `timingSafeEqual` throws on a length mismatch; the length of a
@@ -115,12 +122,15 @@ export async function adminRoutes(
         message: `Cleaned up ${String(deletedConfigs)} stale preview configuration(s) and ${String(deletedFiles)} orphaned file(s); `
           + `removed the allergy note from ${String(dietaryNotes.layouts)} layout(s) and ${String(dietaryNotes.sheets)} event sheet(s)`
           + ` past their retention, and from ${String(dietaryNotes.actionLog)} logged change(s)`
+          + allergyFailureSentences(dietaryNotes).map((kept) => `; ${kept}`).join("")
           + `; removed the notes on single pieces from ${String(dietaryNotes.pieceNotes.layouts)} layout(s)`
+          + sentence(pieceNoteFailureSentence(dietaryNotes.pieceNotes))
           + `; removed ${String(rememberedNotes.removed)} remembered note(s) unused for the agreed period`
           + (people.off
             ? `; the 24-month people pass is off (${describePeopleRetentionStart(process.env[PEOPLE_RETENTION_START_VARIABLE])})`
             : `; erased ${String(people.people)} person(s) and ${String(people.enquiries)} enquiry(ies) 24 months after the last contact`
-              + `, leaving ${String(people.deferred.people + people.deferred.enquiries)} for another run`)
+              + `, leaving ${String(people.deferred.people + people.deferred.enquiries)} for another run`
+              + sentence(peopleFailureSentence(people)))
           + `; cleared the contact and note from ${String(supplierContacts.arrivals)} supplier arrival(s) past their retention`,
       },
     };

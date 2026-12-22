@@ -47,14 +47,55 @@ measurement at the next drill.
 - **Recover:** the database keeps a 7-day point-in-time history and a daily snapshot at 04:00 UTC, kept 14 days.
   The production branch is protected, so it cannot be deleted or reset by accident. Follow
   [the restore drill](backup-restore-drill.md):
-  1. Restore to a new branch just before the damage, **never finalized**.
+  1. Restore to a new branch just before the damage, **never finalized**, and **without the drill's expiry date**:
+     step 3 may put this branch in production's place, and Neon deletes a branch for good on its expiry date.
   2. Compare it with production.
-  3. Copy back the rows that were lost; or, when the damage is wide, finalize the restore so the restored branch
-     takes production's place (same endpoint, so the API's `DATABASE_URL` does not change).
+  3. Put the damage right, by the first of these that can do it:
+     - **Some rows:** copy them back from the new branch.
+     - **Wide damage, no more than 7 days ago:** Blake restores production **in place** on Neon's site: the production
+       branch, **Backup & Restore**, **Restore from history**, to just before the damage. Connections drop for a few
+       seconds. The branch, its address and its passwords stay, so the API can connect again without a change. Neon
+       keeps the state from before as a copy, which is protected too; its name ends in `_old_` and the time.
+     - **Older damage, or data that only a snapshot has:** finalize the restore, so the restored branch takes
+       production's place. **The hostname stays, but every database password changes**, because production is
+       protected: the API cannot reach the database until Blake puts the new `DATABASE_URL` in Railway and in the
+       repository's Actions secrets. Have him ready before you finalize. Neon can't restore a branch in place that was
+       made from a snapshot, so from then on production has only its daily snapshots.
+
+     Nobody has done either of the last two here. They are from Neon's pages, read in December 2026:
+     [in place](https://neon.com/docs/postgres/backup-restore/branch-restore),
+     [a protected branch](https://neon.com/docs/guides/protected-branches),
+     [a snapshot](https://neon.com/docs/guides/backup-restore).
+  4. After either of the last two, **`/health/ready` refuses if a migration has run since the restore point**, because
+     the database is now behind the server ([deploy ordering](../engineering/deploy-ordering.md)):
+     - **That migration did no harm:** re-run the last green run of the Deploy workflow, which Blake approves. It applies
+       the migration again, and the server is ready without a new deployment. Don't count on a redeploy on Railway for
+       this: Railway's pages don't say whether one runs the migration step.
+     - **That migration did the damage:** every deployment that carries it can run it again, also one that a changed
+       variable starts on Railway. So Blake redeploys the release from before it, and nothing else goes onto `master`
+       until the migration is corrected there. After a finalized restore, make sure that this older release has the new
+       `DATABASE_URL`: Railway's own rollback brings back the variables of that time.
+  5. What was saved after the restore point is then only in the branch that is left over. Once the data is back and
+     checked, copy over what is still needed. **Production is the branch with production's endpoint.** Neither the name
+     nor the protection shows it: a finalized restore swaps the names, and after a restore in place the copy is
+     protected as well.
+  6. Then ask Blake, and give every branch that is left over, and any snapshot taken for the rescue, an expiry date
+     ([how far away](../engineering/neon.md)). If Neon refuses, look again where production's endpoint is, and **stop if
+     it is on that branch**. If it isn't, tell Blake the same day, because he clears it on Neon's site: he takes the
+     protection off the copy (each one counts toward the plan's limit), makes production's branch the default, or
+     decides about the branches that were made from the left-over one. Then it gets its date, or he deletes it.
 - **Before the service reopens:** run the retention pass (`POST /admin/cleanup`), which also redoes the nightly
   24-month erasures. One run erases at most 100 people and 200 enquiries and starts no new one after two and a
   half minutes, so **repeat it until `data.people.deferred` is 0 for both**, and write each run's counts and
-  deferred numbers in the recovery record. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
+  deferred numbers in the recovery record. The last run must also show **`data.dietaryNotes.allergyFailures`
+  empty and `data.dietaryNotes.pieceNotes.failed` at 0** (and `data.people.failed` at 0 while the 24-month pass is
+  on). An allergy failure names the copy that kept the guests' note (`layouts`, `sheets` or `actionLog`, the logged
+  changes) and on how many layouts; the logged changes go in one statement for every layout, so that failure has no
+  layout to count or name. A piece-note failure counts the layouts that kept their piece notes. The message
+  says each by its count and SQLSTATE, the audit log names each layout (`retention.allergy_note_failed` with the
+  copy, `retention.piece_notes_failed`), and every other layout and copy was cleared: run it again once the cause is
+  cleared. A 500 from the route means a pass could not run at all (for the notes, the due layouts could not be
+  listed): run it again. Then repeat **every** erasure in the private erasure log since the restore point, whether it was
   done through the erase route or by hand ([erasure requests](erasure-requests.md)). The route's own
   `people.erased` audit rows live in the same database and are lost with it, so the log is the record. The
   privacy page promises that anything deleted since a backup is deleted again before the service reopens.

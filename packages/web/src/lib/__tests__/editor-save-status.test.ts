@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   copyForEditorSaveStatus,
   deriveEditorSaveStatus,
+  removalGaveWayLine,
 } from "../editor-save-status.js";
 
 describe("editor save status", () => {
@@ -98,5 +99,26 @@ describe("editor save status", () => {
     expect(copy.label).toBe("Offline - changes local");
     expect(copy.description).toMatch(/browser session/i);
     expect(copy.description).not.toMatch(/server/i);
+  });
+});
+
+describe("the line told when a removal gives way to a colleague's change", () => {
+  const table = (label: string | null) => ({ noun: "table", label });
+
+  it("names one table as it is named on screen, and says a colleague changed it, so that it stands again", () => {
+    expect(removalGaveWayLine([table("Table 2")])).toBe("Table 2 was not removed: a colleague changed it meanwhile, so it stands again.");
+  });
+
+  it("names several as the planner names several, in the plural", () => {
+    expect(removalGaveWayLine([table("Table 3"), table("Table 5")]))
+      .toBe("Tables 3 and 5 were not removed: a colleague changed them meanwhile, so they stand again.");
+  });
+
+  it("knows a table with no name of its own only by what it is", () => {
+    expect(removalGaveWayLine([table(null)])).toBe("A table was not removed: a colleague changed it meanwhile, so it stands again.");
+  });
+
+  it("says nothing for none", () => {
+    expect(removalGaveWayLine([])).toBeNull();
   });
 });

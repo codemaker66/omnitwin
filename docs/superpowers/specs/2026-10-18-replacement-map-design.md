@@ -2,26 +2,24 @@
 
 Design, 18 October 2026. Status: **approved by Blake on 18 October 2026** (first build: the People Book). Each piece still gets its own
 design and Blake's approval before it is built. Branch `claude/replacement-map-20261018`. Evidence workspace
-`D:/claude/replacement-map-20261017/` (outside the repo).
+is the local `replacement-map-20261017` folder (outside the repo).
 
 ## 1. What Blake asked for, and why
 
-Blake, 17 October 2026:
+Blake, 17 October 2026, said that Venviewer is to replace Salesforce, Cvent and every other
+event or venue management system: everything they use Salesforce, Cvent and other
+companies for will be provided in a much more useful, easier and next-generation way, and all the pain
+points and the things they wish those companies provided will be solved and be in the
+offerings.
 
-> "we are to replace salesforce and cvent and every other event/venue management system … everything they
-> use salesforce for and cvent and other companies we will provide in a much more useful and easy way in a
-> next-gen capability way, and also all pain points and things they wish those companies provided, we will
-> solve and have in our offerings."
+On how it must feel, he said it is never to be daunting to a user and is always immensely
+satisfying and easy: the user should feel they are getting a lot done, and actually get a
+lot done. Even when they work on the systems 10 hours a day, 5 days a week, they are never
+fatigued, disheartened or daunted by what they see on screen; it is always a visual
+pleasure, the same way some games can have their players play all day every day.
 
-and, on how it must feel:
-
-> "never daunting to a user, always immensely satisying an easy. we want the user to feel like they are
-> getting a lot done, and also actually get a lot done … even when they work on our systems 10 hours a day 5
-> days a week they are never fatigued or disinheartened or daunted by what they see on screen -- it is always
-> a visual pleasure, the same way some games can have their players play all day every day."
-
-On 18 October he chose, from offered options, **"Everything, both sides"** for scope and **"Map first, then
-build"** for the first step.
+On 18 October he chose, from offered options, everything on both sides for scope and to
+map first, then build for the first step.
 
 What that means in practice: Venviewer becomes the one system a venue, its clients, their guests and its
 suppliers use for everything from the first enquiry to the thank-you after the event. On the venue side it
@@ -137,7 +135,7 @@ team loves or hates its system, so they decide the order here.
 ## 5. Where we stand (verified in code)
 
 A verified inventory of origin/master `cc9e8e4d` on 18 October traced 275 jobs from screen to route to table,
-each with file and line evidence (`D:/claude/replacement-map-20261017/coverage-cc9e8e4d.md`):
+each with file and line evidence (`coverage-cc9e8e4d.md`, kept outside the repository):
 
 | Live | Partial | Missing | API only | Schema only | Dark | Unverified |
 |---:|---:|---:|---:|---:|---:|---:|
@@ -196,7 +194,7 @@ the client's hub; the guest's page; the supplier's pass; the hallkeeper's sheet;
 own work.
 
 <!--GENERATED-SECTIONS-->
-<!-- Generated from D:/claude/replacement-map-20261017/page/map.json by tools/build_page.py; edit the data, not this block. -->
+<!-- Generated from page/map.json (kept outside the repository) by tools/build_page.py; edit the data, not this block. -->
 
 ## 7. The replacement map
 
@@ -450,11 +448,11 @@ You decided seven questions on 18 October. The rest are asked when the piece the
 ## 13. Evidence and method
 
 - **Code.** A read-only snapshot of origin/master `cc9e8e4d` traced 275 jobs from screen to route to table,
-  every cited file and line machine-checked (`D:/claude/replacement-map-20261017/coverage-cc9e8e4d.md` and
+  every cited file and line machine-checked (`coverage-cc9e8e4d.md`, kept outside the repository, and
   `.json`). Two headline claims were re-checked by hand on 18 October (the public venue list and the
   unbuilt retention). Merges #109, #110 and #121 landed afterwards and are noted, not re-traced.
 - **Research.** Seven files written on 18 October from public API references, help centres, published
-  guides, user reviews and UK primary sources (`D:/claude/replacement-map-20261017/research/`): r1 Salesforce,
+  guides, user reviews and UK primary sources (the local `research/` folder): r1 Salesforce,
   Delphi and OPERA; r2 the venue sales-and-catering systems; r3 Cvent's sourcing and hospitality tools,
   including its public OpenAPI file; r4 registration and ticketing; r5 hosts and private events; r6 the
   all-day standard; r7 money, contracts and VAT. They extend the 16 October research (21 roles, 27 products,

@@ -254,6 +254,17 @@ function applyEntryToDoc<T extends HistoryObject>(
   });
 }
 
+/**
+ * A step takes pieces off the document by the ids its entry recorded, and only
+ * then brings the healed ones back under their fresh ids. The two differ only
+ * where an entry names one id on both sides: a piece whose id was given back
+ * to it after the entry was made (a copy brought back under a local id, then
+ * answered with the row's id), as in the step that restores work kept on this
+ * device once "Keep mine" has stored it. Taken off by the healed ids, such a
+ * step would take off a copy that is not there and leave the row as it
+ * stands, beside the one it brings back: the piece the step returns would be
+ * dropped there as a second one, and with it what the step gives back.
+ */
 export function performUndo<T extends HistoryObject>(
   history: EditorHistory<T>,
   objects: readonly T[],
@@ -270,7 +281,7 @@ export function performUndo<T extends HistoryObject>(
       { past: history.past.slice(0, -1), future: [...history.future, entry] },
       healMap,
     ),
-    objects: applyEntryToDoc(objects, healed.added, healed.removed, healed.updated, "before"),
+    objects: applyEntryToDoc(objects, entry.added, healed.removed, healed.updated, "before"),
     selection: healed.selectionBefore,
     label: entry.label,
     healed: healMap,
@@ -293,7 +304,7 @@ export function performRedo<T extends HistoryObject>(
       { past: [...history.past, entry], future: history.future.slice(0, -1) },
       healMap,
     ),
-    objects: applyEntryToDoc(objects, healed.removed, healed.added, healed.updated, "after"),
+    objects: applyEntryToDoc(objects, entry.removed, healed.added, healed.updated, "after"),
     selection: healed.selectionAfter,
     label: entry.label,
     healed: healMap,

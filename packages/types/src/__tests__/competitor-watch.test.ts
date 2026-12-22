@@ -18,9 +18,12 @@ import { UpdateOpportunitySchema } from "../commercial-spine.js";
 
 const TODAY = "2026-10-17";
 
-function capture(seenOn: string, priceYear: number | null = 2027, sourceGoneAt: string | null = null) {
-  return { seenOn, priceYear, sourceGoneAt };
+function capture(seenOn: string, priceYear: number | null = 2027, sourceGoneAt: string | null = null, capturedAt = `${seenOn}T09:00:00.000Z`) {
+  return { seenOn, priceYear, sourceGoneAt, capturedAt };
 }
+
+/** The page found changed at four in the afternoon of 10 October. */
+const CHANGE = { on: "2026-10-10", at: "2026-10-10T15:00:00.000Z" };
 
 describe("how far a capture can be relied on", () => {
   it("is Current within 90 days, its year not passed, the page unchanged since", () => {
@@ -30,9 +33,17 @@ describe("how far a capture can be relied on", () => {
 
   it("is due a check from 91 days, or when the page changed after it was seen", () => {
     expect(captureFreshness(capture("2026-07-18"), TODAY, null)).toBe("check_due");
-    expect(captureFreshness(capture("2026-10-01"), TODAY, "2026-10-10")).toBe("check_due");
-    // Seen on or after the change: the figure is the changed page's.
-    expect(captureFreshness(capture("2026-10-10"), TODAY, "2026-10-10")).toBe("current");
+    expect(captureFreshness(capture("2026-10-01"), TODAY, CHANGE)).toBe("check_due");
+    // Seen after the change: the figure is the changed page's.
+    expect(captureFreshness(capture("2026-10-11"), TODAY, CHANGE)).toBe("current");
+  });
+
+  it("goes by the hour on the day the page changed, and by the day it was seen on any other", () => {
+    const at = (capturedAt: string) => captureFreshness(capture("2026-10-10", 2027, null, capturedAt), TODAY, CHANGE);
+    expect(at("2026-10-10T08:00:00.000Z")).toBe("check_due");
+    expect(at("2026-10-10T16:00:00.000Z")).toBe("current");
+    // Seen before the change and written down after it: still the old page's figure.
+    expect(captureFreshness(capture("2026-10-01", 2027, null, "2026-10-12T09:00:00.000Z"), TODAY, CHANGE)).toBe("check_due");
   });
 
   it("is Stale over 180 days, or once its year has passed", () => {
@@ -80,6 +91,11 @@ describe("addresses", () => {
     expect(listingSiteOf("https://merchantshouse.org.uk/")).toBeNull();
     // A look-alike is not the listing site.
     expect(listingSiteOf("https://notbridebook.com/")).toBeNull();
+    // A search engine's own page is refused; what a venue keeps on the same company's other sites is not.
+    expect(listingSiteOf("https://www.google.com/search?q=x")).toBe("google.com");
+    expect(listingSiteOf("https://bing.com/search?q=x")).toBe("bing.com");
+    expect(captureSourceRefusal("https://drive.google.com/file/d/x/view", "brochure", "https://thecorinthianclub.co.uk")).toBeNull();
+    expect(websiteRefusal("https://sites.google.com/view/the-old-hall")).toBeNull();
   });
 
   it("sees a page as the venue's own only on its website or a subdomain", () => {
