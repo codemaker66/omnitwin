@@ -42,7 +42,7 @@ const root = resolve("src");
 async function sources(): Promise<string[]> {
   const entries = await readdir(root, { recursive: true, withFileTypes: true });
   return entries
-    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts"))
+    .filter((entry) => entry.isFile() && /(?<!\.test)\.tsx?$/u.test(entry.name))
     .map((entry) => join(entry.parentPath, entry.name))
     .filter((file) => !/[\\/](?:__tests__|test-support)[\\/]/u.test(file));
 }
@@ -149,11 +149,11 @@ describe("the venue an email is for", () => {
     const kinds = new Set<string>();
     for (const file of await sources()) {
       const text = await readFile(file, "utf8");
-      if (!/from "\.{1,2}\/(?:services\/)?email\.js"/u.test(text)) continue;
-      for (const [, kind] of text.matchAll(/["`]([a-z]+(?:-[a-z]+)+):(?:\$\{|["`])/gu)) if (kind !== undefined) kinds.add(kind);
+      if (!/\bsendEmail(?:Async)?\b/u.test(text)) continue;
+      for (const [, kind] of text.matchAll(/["`]([\w-]+):(?:\$\{|["`])/gu)) if (kind !== undefined) kinds.add(kind);
     }
-    // The lock under which one address is counted against its daily limit; no email carries it.
-    kinds.delete("enquiry-acknowledgement-to");
+    // No email's key: the lock under which one address is counted against its daily limit, and a link to an address.
+    for (const other of ["enquiry-acknowledgement-to", "mailto"]) kinds.delete(other);
     expect([...kinds].sort()).toEqual([...EMAIL_RECORDS.keys()].sort());
   });
 });
@@ -203,12 +203,19 @@ describe("the ways out of the API", () => {
     const libraries: Readonly<Record<string, string>> = {
       resend: "services/email.ts", "web-push": "services/push.ts", stripe: "services/payments/deposit-gateway.ts",
     };
+    // A plain request needs no library, so the provider's own address is held to the same file.
+    const addresses: Readonly<Record<string, string>> = {
+      "api.resend.com": "services/email.ts", "api.stripe.com": "services/payments/deposit-gateway.ts",
+    };
     for (const file of await sources()) {
       const name = relative(root, file).replaceAll("\\", "/");
       const text = await readFile(file, "utf8");
       for (const [door, call] of Object.entries(doors)) if (name !== door) expect(call.test(text), `${name} sends what only ${door} may`).toBe(false);
       for (const [library, only] of Object.entries(libraries)) {
         if (name !== only) expect(text, name).not.toMatch(new RegExp(`from "${library}"|import\\("${library}"\\)`, "u"));
+      }
+      for (const [address, only] of Object.entries(addresses)) {
+        if (name !== only) expect(text.includes(address), `${name} calls what only ${only} may`).toBe(false);
       }
     }
   });

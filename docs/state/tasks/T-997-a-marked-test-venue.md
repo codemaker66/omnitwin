@@ -33,8 +33,8 @@ How to make one, and what a new list or a new kind of email has to do: [the note
 - The lane's own four test files pass (62 cases), and so do 47 neighbouring files that need no database. Two files ran
   out of time on their first run, on a busy computer: one case in `test-venue.test.ts`, and the set-up of
   `escalation-scheduler-context.test.ts`, which this change does not touch. Both passed when run again.
-- 29 faults were planted one at a time (a filter dropped from each list in turn, the real recipient, the mark
-  on update, a deposit taken, and so on). Each was caught by the case written for it.
+- 34 faults were planted one at a time (a filter dropped from each list in turn, the real recipient, the mark
+  on update, a deposit taken, a plain request to the mail provider, and so on). Each was caught by the case written for it.
 - **Not run yet:** every case that needs PostgreSQL, so the migration itself, its check and its trigger, and the ten cases in
   `test-venue-postgres.test.ts` and the new one in `deposits-postgres.test.ts`. They were read against the schema only. The
   hosted checks run them.
