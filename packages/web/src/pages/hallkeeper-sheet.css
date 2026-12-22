@@ -95,6 +95,8 @@
 }
 @media (prefers-reduced-motion: reduce) { .hk-page *, .hk-page *::before { scroll-behavior: auto !important; transition: none !important; } }
 @media print {
+  /* Its dark ground is not printed, so its white words would be: they are ink, in a frame. */
+  .hk-approval-band { background: none !important; color: #16352b !important; border: 1px solid #16352b; }
   body, .hk-page { background: white !important; color: black !important; }
   .hk-page { padding: 0; }
   .hk-top-nav, .hk-text-button, .hk-locate, .hk-retry-btn{ display: none !important; }

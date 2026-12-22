@@ -37,9 +37,13 @@ pnpm --filter @omnitwin/api build
 Local development:
 
 ```bash
-cp packages/api/.env.example packages/api/.env
+cp -n packages/api/.env.example packages/api/.env
 pnpm --filter @omnitwin/api dev
 ```
+
+`cp -n` leaves a settings file that is already there alone. That one may name the live
+database: don't start the API on it, but point `DOTENV_CONFIG_PATH` at a settings file of
+your own.
 
 Database work:
 

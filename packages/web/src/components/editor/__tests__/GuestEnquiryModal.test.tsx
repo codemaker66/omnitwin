@@ -7,6 +7,7 @@ import {
   GuestEnquirySchema,
 } from "@omnitwin/types";
 import type { VenueDetail } from "../../../api/spaces.js";
+import { ApiError } from "../../../api/client.js";
 
 const mocks = vi.hoisted(() => ({ getVenue: vi.fn(), submit: vi.fn(), createLink: vi.fn(), listLinks: vi.fn(), flush: vi.fn() }));
 vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.getVenue }));
@@ -288,6 +289,22 @@ describe("GuestEnquiryModal shares a view-only link after sending", () => {
     expect(written[0]).toMatch(/\/plan-view\/tokenprefix/u);
     expect(written[0]).not.toMatch(/\/plan\/cfg-1/u);
     expect(screen.getByText(/Nobody can change the plan through it\./u)).toBeTruthy();
+  });
+
+  it("lists a link made all the same when its answer was lost, and points to it, on the sent screen too", async () => {
+    mocks.createLink.mockRejectedValue(new ApiError(0, "dropped", "NETWORK_ERROR"));
+    await send();
+    expect(screen.queryByText("Working links")).toBeNull();
+    mocks.listLinks.mockResolvedValue([{
+      id: "11111111-1111-4111-8111-111111111111", prefix: "tokenpre",
+      createdAt: "2026-10-26T12:00:00.000Z", expiresAt: "2026-11-25T12:00:00.000Z",
+    }]);
+    fireEvent.click(screen.getByRole("button", { name: "Copy a view-only link" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("No link came back. Check the connection and try again.");
+    const pointer = await screen.findByText("If one was made, it is listed below, where you can stop it.");
+    const stop = screen.getByRole("button", { name: /^Stop the link made/u });
+    // What it calls below stands below it.
+    expect(pointer.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("offers no public link for a plan already saved to an account", async () => {

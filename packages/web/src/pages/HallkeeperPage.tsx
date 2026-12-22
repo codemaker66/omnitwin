@@ -1552,6 +1552,7 @@ function ApprovalStampBanner({
   return (
     <div
       role="status"
+      className="hk-approval-band"
       aria-label={`Approved version ${String(approval.version)} by ${approval.approverName} on ${approvedDate}`}
       style={{
         display: "flex",
