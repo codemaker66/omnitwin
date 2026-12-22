@@ -29,6 +29,8 @@
 
 ## Open
 
+- None of these tests has been run yet, nor the types, the lint, a build or a browser: the hosted checks run them before review. Until
+  then what is said above rests on reading the code. Nobody has looked at the form in a browser.
 - For visitors who have not asked for reduced motion the dot still glows and fades, which redraws the dollhouse without pause. What that
   costs a phone has not been measured.
 - A failed send shows the API's or the browser's own sentence, as before.
