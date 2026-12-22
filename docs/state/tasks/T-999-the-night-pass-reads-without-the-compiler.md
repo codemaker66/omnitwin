@@ -15,8 +15,9 @@ read loses nothing: what one night does not reach waits for the next.
 
 ## What changed
 
-- Every transaction of the pass starts with `SET LOCAL jit = off`: the cutoff, the two reads the pass takes its people
-  and its lone enquiries from, each person's step, and a rehearsal's one outer transaction. The two reads ran in no
+- Every transaction of the pass starts with `SET LOCAL jit = off`: the two reads the pass takes its people and its lone
+  enquiries from, each person's step, and a rehearsal's one outer transaction. The cutoff alone is asked plainly, as
+  before: it is a sum that reads no table. The two reads ran in no
   transaction on a real night, where that setting does nothing, so each has a short one of its own now, which ends before
   any step begins. Each step still commits on its own, and no lock is held between the reads and the steps.
 - No setting outlasts its transaction: a plain SET would stay on a pooled connection for whoever is given it next.

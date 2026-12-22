@@ -2198,6 +2198,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     }
     const wrong: string[] = [];
     let transactions = 0;
+    // The cutoff is a sum that reads no table, so there is nothing in it to compile: it alone is asked plainly.
+    const cutoff = "select (extract(epoch from ($1::timestamptz - $2::int * interval '1 month')) * 1000)::float8 as ms";
+    let cutoffs = 0;
     for (const statements of sent) {
       let open = false;
       for (const [at, statement] of statements.entries()) {
@@ -2205,15 +2208,17 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
           open = true;
           transactions += 1;
           if (statements[at + 1] !== "set local jit = off") wrong.push(`first after begin: ${String(statements[at + 1]).slice(0, 90)}`);
-        } else if (!open) wrong.push(`outside a transaction: ${statement.slice(0, 90)}`);
+        } else if (!open && statement === cutoff) cutoffs += 1;
+        else if (!open) wrong.push(`outside a transaction: ${statement.slice(0, 90)}`);
         else if (/^(?:commit|rollback)$/u.test(statement)) open = false;
         else if (statement.startsWith("set ") && statement !== "set local jit = off") wrong.push(`a setting that outlasts it: ${statement}`);
       }
     }
     expect(wrong).toEqual([]);
-    // A rehearsal is one transaction beside its cutoff's; a real night commits
-    // the cutoff, the two reads and each of its two steps on its own.
-    expect(transactions).toBe(2 + 5);
+    // A rehearsal is one transaction; a real night commits the two reads and
+    // each of its two steps on its own. Each asks its cutoff once before.
+    expect(transactions).toBe(1 + 4);
+    expect(cutoffs).toBe(2);
     // The two reads the pass takes its candidates from are among them.
     expect(sent.flat().filter((statement) => statement.startsWith('select c."id", c."venue_id" as "venueid"'))).toHaveLength(2);
   });

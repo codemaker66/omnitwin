@@ -452,9 +452,10 @@ function loneEnquiryDue(cutoff: Date): SQL {
  * that finds few of them: once a venue holds a few thousand enquiries its
  * estimated cost passes the mark at which PostgreSQL compiles and optimises
  * the whole of it on every run, about 1,400 functions in 6 to 8 seconds, for
- * a read that takes milliseconds. Every statement of the pass runs inside one
- * of these: outside a transaction SET LOCAL does nothing, and a plain SET
- * would stay on a pooled connection for whoever is given it next.
+ * a read that takes milliseconds. Every statement of the pass that reads or
+ * writes a table runs inside one of these: outside a transaction SET LOCAL
+ * does nothing, and a plain SET would stay on a pooled connection for whoever
+ * is given it next. Only the cutoff's sum, which reads none, is asked plainly.
  */
 async function uncompiled<T>(db: Database, work: (tx: PeopleTx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
@@ -464,7 +465,7 @@ async function uncompiled<T>(db: Database, work: (tx: PeopleTx) => Promise<T>): 
 }
 
 /** now minus 24 calendar months, as the database counts them. */
-async function cutoffFor(db: PeopleTx, now: Date): Promise<Date> {
+async function cutoffFor(db: Database, now: Date): Promise<Date> {
   const result = await db.execute<{ ms: number | string }>(sql`
     select (extract(epoch from (${now.toISOString()}::timestamptz - ${PEOPLE_RETENTION_MONTHS}::int * interval '1 month')) * 1000)::float8 as ms`);
   const ms = Number(result.rows[0]?.ms);
@@ -491,7 +492,7 @@ async function runPass(db: Database, options: PeopleRetentionOptions): Promise<P
   if (!dryRun && (startsOn === null || !Number.isFinite(startsOn.getTime()) || !Number.isFinite(now.getTime())
     || now.getTime() < startsOn.getTime())) return OFF;
   const limits: PeopleRetentionLimits = { ...PEOPLE_PASS_LIMITS, ...options.limits };
-  const cutoff = await uncompiled(db, (tx) => cutoffFor(tx, now));
+  const cutoff = await cutoffFor(db, now);
   const deadline = Date.now() + (options.budgetMs ?? PEOPLE_PASS_BUDGET_MS);
   if (!dryRun) return runSteps({ db, outer: null, cutoff, now, limits, dryRun, deadline });
 
