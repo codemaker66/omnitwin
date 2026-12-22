@@ -1,0 +1,57 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "part-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    }
+   ]
+  },
+  "d": {
+   "steps": [
+    {
+     "name": "database-cases-on-old-code",
+     "tests": "db.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
+      "paths": [
+       "packages/api/src/routes/onboarding.ts",
+       "packages/api/src/services/competitor-watch-data.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "database-cases",
+     "tests": "db.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-cases-under-load",
+     "tests": "db.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "db.txt",
+    "pkg": "api",
+    "names": [
+     "ready-taken-again-at-every-save",
+     "ready-never-taken-again",
+     "page-change-by-the-day-in-the-watch",
+     "page-change-by-the-day-beside-a-suggestion"
+    ]
+   }
+  }
+ }
+}
