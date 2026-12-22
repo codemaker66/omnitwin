@@ -1,0 +1,144 @@
+# T-926: a plan is saved as one document
+
+- Status: in review, in the pull request that adds this file: the first of the releases below, with saving closed. Its
+  figures (the checks, their counts and their times) are in that pull request's description.
+- Impact: 5. Effort: 8 days for this release. Dependencies: T-925 (a plan opened with one read, on master), T-923 (the
+  platform on the Studio planner), of which this is the second slice's platform side.
+- Source: slice S2 of [the contract](../../engineering/studio-bridge.md), sections 3.10, 4 and 8. This change does not
+  edit the contract; what it owes the next draft is listed at the end.
+
+## What this release is
+
+The first of two. It puts in place everything that has to stand around a save before any save can be stored, and
+proves it while there is nothing to lose. Nothing people use calls any of it, and today's planner saves as before.
+
+1. **This release.** The tables, the guard on today's write routes, the two reads and the routes of a save, which can
+   only refuse.
+2. **The retention and the erasure** of the notes and names in a stored document (T-993), straight after it. The two
+   have to pass together in one run before this one merges.
+3. **The release that opens saving.** A migration that admits document plans, and the writer. It waits for the agreed
+   revision of the contract and for what section 8.5 asks of the Studio planner first.
+
+## What it adds
+
+- **The database** (migration `0115_plan_documents`). Two empty tables: the stored document of a plan, and the record of
+  each accepted save. Three columns on a plan: its format (1, its pieces are the plan; 2, its document is), how often
+  words were taken out of the platform's copies of it, and at which of those its notes were. A check admits no format
+  but 1. A guard on the pieces' table refuses an insert, a change or a removal of a document plan's pieces by whoever
+  has not declared itself as the document's writer, the retention or the erasure.
+- **Today's write routes refuse a document plan** (409 `PLAN_FORMAT_NEWER`): the save of a whole layout, signed in and
+  not; a single piece added, changed or removed; and a change of the guest count. Each judges the format in the write
+  itself or under the lock it writes in, so a plan that changes kind between the check and the write is not written.
+- **Four addresses.** `GET /plans/new` says whether a plan can be made (no). `GET /plans/:id/state` says where a plan
+  stands, without its document. `PUT /plans/:id/document` and `POST /plans` make every check a real save would make and
+  then answer 409 `SAVING_NOT_OPEN`.
+- **The shared types of a save**, in `packages/types/src`: the request, its answers and refusals (`plan-save.ts`), the
+  save's own id (`plan-save-id.ts`), what the server keeps back and puts back (`plan-held.ts`), a document written as
+  rows (`plan-projection.ts`), and the rewording of a person's words in a document and in a row (`plan-texts.ts`).
+- **A nightly check**, as a script nothing runs yet: every document plan's rows are compared with its document, and
+  the record of a save is removed after thirty days. It repairs nothing, and its log gives counts only.
+- **Two lists that tests hold**: who may write a piece's row, and who may write a stored document
+  (`packages/api/src/__tests__/helpers/plan-writers.inventory.ts`).
+
+## What it cannot do
+
+It cannot store a plan document, whatever a setting says. The database refuses a plan of format 2; the only saving the
+routes have can only refuse; no file inserts into either table or sets a plan's format; and a list that tests hold says
+so of the whole of the API's source and of every migration.
+
+## What changes for somebody today
+
+Nothing they can see. A plan is written, answered and announced as before. The load of T-925, which nothing calls yet,
+answers `removals: 1` where it said 0, because the count now begins at 1 on every plan.
+
+## Decisions
+
+- 22 December 2026. The database's half and the refusals go live before any write opens, in a release of their own, and
+  the retention and erasure follow in a second one. No document plan can exist between them, so neither can miss one.
+- 22 December 2026. Today's routes name the format before the review's lock and before the revision, in the answer
+  they give early and in the answer they give when nothing was written. A person who is told that somebody saved a
+  newer version is offered "keep mine", which could never work here.
+- 22 December 2026. The check that stands in front of the write routes answers a locked plan before the route runs. For
+  a document plan it now lets a write go on to its route, which says what the plan is; a read is answered as before.
+  Every one of those routes judges the lock again under the plan's row.
+- 22 December 2026. A change of a plan that carries no guest count is not refused for a document plan: its name, its
+  picture, its instructions and the rest are the plan's own columns, and not in the document (the contract's 8.1).
+- 22 December 2026. The three new columns are taken out of the eight answers of today's routes that give a plan's whole
+  row, by one function (`lib/configuration-answer.ts`). They are the platform's own bookkeeping, and an answer nobody
+  asked to change does not change.
+- 22 December 2026. The older locked read, which did not look at the format, is gone: nothing used it any more, and a
+  hold that skips the format would be an invitation to write by it.
+- 22 December 2026. The guard looks plans up by a list of the ids its statement touched. As first written it read the
+  whole table of plans three times a save, so that what a save paid grew with the number of plans. A save of 500 pieces
+  gained 0.3 to 7.5 ms from it then and 0.3 to 2.1 ms now, of 5 to 56 ms.
+- 22 December 2026. Both writing addresses have an allowance of their own from this release: 60 saves a minute and 60
+  new plans an hour, as today's public preview has. A save that will be refused still costs a parse, a schema and a
+  digest of up to two megabytes. Saves take nothing from the allowance of somebody who only opens plans.
+- 22 December 2026. One handler of refusals, on the plugin, answers a limiter and a body over the limit. The limiter
+  throws a plain object; an error handler on a single route that throws it on makes Fastify send it as a 200.
+- 22 December 2026. A row plan that could not be turned into a document as it stands (a replaced number, a group the
+  document cannot hold, tables that would be renumbered) is refused as one saving is not open for, with the same words.
+- 22 December 2026. A group's id is one of the texts a rewording changes, wherever a document names the group, because
+  the older planner admits any text there and a person's name fits. It is reworded the same way each time, so a table
+  and its chairs stay together, and what comes out is an id again. A row is reworded by the same rules as the document
+  (`rewritePlanRowTexts`), and a test holds that the rows of a reworded document are its rows reworded.
+- 22 December 2026. The lists say what they hold and no more: a plain insert, update or delete, in the API's source or
+  in a migration. Statements put together from parts, the whole schema taken at once, and a migration that rewrites a
+  table without a statement on its rows are not seen by them; for whatever writes rows the guard in the database is what
+  holds. A place that says it refuses a document plan is now read for the refusal.
+- 22 December 2026. `notesRemovedAt` is in the state answer for a reader by link too, as the contract has it. It says
+  that notes were once taken off, and neither which nor whose. It is 1 on every plan in this release.
+
+## How it is proven
+
+On a migrated PostgreSQL, in the platform's own gate, one file after another:
+
+- `plan-closed-postgres.test.ts`: a valid save from each of the five kinds of reader, a new plan and the question whether
+  one can be made, through the whole application: refused in the contract's words, with every table as it was and
+  nothing charged or announced.
+- `plan-state-postgres.test.ts`: where a plan stands, held to what the load tells the same reader of the same plan.
+- `plan-rows-guard-postgres.test.ts`: the database refuses a plan of format 2; the guard lets every write of today
+  through, refuses a document plan's rows to all but its three declared writers, and looks up only the plans its
+  statement touched, however many there are.
+- `older-routes-refuse-postgres.test.ts` and `older-routes-held-postgres.test.ts`: each write route of today against a
+  document plan, before the lock and the revision, and with an adoption that commits between the check and the write. The
+  case that a row plan is written, answered and announced as before passes on master's own route files too.
+- `older-routes-answers-postgres.test.ts`: the exact keys of each of the eight answers, and the words of the public
+  create's and the public save's refusals. It passes on master's own source too.
+- `plan-verify-postgres.test.ts`: the nightly check finds a row that differs and changes nothing.
+
+With no database: the shared types over generated documents and rows, the order of a save's checks, who may do what with
+a plan, the migration held to what it may do, the two lists, the nightly script to the code it ends with, and the older
+planner's own handling of the refusal (it shows the server's sentence, keeps the work and does not offer "keep mine").
+
+A fault is planted for each rule, and a case catches each.
+
+## Open
+
+- **After the deploy, read only.** `GET /health/version` names the release. `GET /plans/new` answers `open: false`. The load
+  of a plan gives `removals: 1` and `format: 1`, and the state read agrees. A save in the contract's form is answered 409
+  `SAVING_NOT_OPEN`. Then a plan saved through today's planner, on a fresh plan made for the check.
+- **The retention and the erasure** (T-993) are to pass together with this release in one run before it merges. Which
+  list, if any, classes `plan_documents.updated_by` for an erasure belongs there: this repository has no list or test that
+  classes the columns naming a user (searched in the source, the tests and the documents), and the new column is a plain
+  reference like the others.
+- **The older planner's advice beside the refusal.** It shows the server's sentence and then says to press Retry or that
+  the next change will try again, and its save line says that the last save did not reach the server. Neither can help
+  with a document plan. No such plan can exist yet; the words are to be put right before one can.
+- **Left for the release that opens saving**, each with its case: the writer refuses a plan whose room is not one of its
+  venue's; a save id that was worked out is refused on a copy read without notes that carries one; a plan with an opaque
+  group stays closed; what the nightly check does when one plan cannot be read; the other ways round the two lists.
+- **For the contract's next draft:**
+  - its header still says that T-925 is not on master;
+  - 3.10: the state answer has `serverNow`, and its `guests` is null only; whether `notesRemovedAt` belongs in it for a
+    reader by link; and that the address takes no query;
+  - 4.3, 4.5 and 10: a row plan that cannot be adopted as it stands is refused as `SAVING_NOT_OPEN`, with the view reason
+    `saving-not-open`;
+  - 4.3: a history entry keeps the stored document under `payload.document`;
+  - 4.6: a group's id is among the listed texts; a name used as a key under `carried` is not reworded, in a document or in
+    a row;
+  - 4: the limits (60 saves a minute, 60 new plans an hour) and `RATE_LIMITED` as a code; the three refusals of the
+    sign-in; that `FIELD_HELD` covers seven keys; that an ungrouped chair is sent with a null group; that a device takes
+    the marks of unreadable notes off before it sends; whether a change of scale is a move;
+  - 8.5: the retention and the erasure are a release of their own, straight after this one;
+  - the lock the erasure takes on a plan (the contract's evidence E12), once T-993 has settled it.

@@ -1,0 +1,7 @@
+src/__tests__/plan-save-id.test.ts
+src/__tests__/plan-projection.test.ts
+src/__tests__/plan-held.test.ts
+src/__tests__/plan-texts.test.ts
+src/__tests__/plan-save.test.ts
+src/__tests__/plan-rows-derivation.golden.test.ts
+src/__tests__/plan-envelope.test.ts
