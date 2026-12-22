@@ -412,6 +412,31 @@ describe.skipIf(target === undefined)("client search on the migrated disposable 
     for (const text of [ours.id, ours.email]) expect(there.body).not.toContain(text);
   });
 
+  it("finds a People Book person by their phone at their own venue only, though another venue's person has the same number", async () => {
+    const db = drizzle(pool, { schema });
+    // One number on a phone point at each venue, stored normalised, under two names.
+    const person = async (venue: string, name: string): Promise<string> => {
+      const [row] = await db.insert(schema.contacts).values({ venueId: venue, name, phone: "07700900462" }).returning({ id: schema.contacts.id });
+      if (row === undefined) throw new Error("No person");
+      await db.insert(schema.contactPoints).values({
+        venueId: venue, contactId: row.id, kind: "phone", value: "07700900462", displayValue: "07700 900462", isPrimary: true,
+      });
+      return row.id;
+    };
+    const ours = await person(venueId, "Una Dialwell");
+    const theirs = await person(otherVenueId, "Struan Tollwell");
+
+    for (const typed of ["07700 900462", "+447700900462"]) {
+      const here = await search(typed);
+      const there = await search(typed, "staff", otherVenueId);
+      expect(here.contacts.map((row) => row.id), typed).toEqual([ours]);
+      expect(there.contacts.map((row) => row.id), typed).toEqual([theirs]);
+      // Nothing of the other venue's person anywhere in either answer.
+      for (const text of [theirs, "Struan Tollwell"]) expect(JSON.stringify(here), typed).not.toContain(text);
+      for (const text of [ours, "Una Dialwell"]) expect(JSON.stringify(there), typed).not.toContain(text);
+    }
+  });
+
   it("lists one row for each human: the person, the account and the lead one enquiry joins", async () => {
     const db = drizzle(pool, { schema });
     const spaceId = await seedRoom();
