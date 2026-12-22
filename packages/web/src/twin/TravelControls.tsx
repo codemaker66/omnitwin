@@ -112,8 +112,9 @@ export function TravelControls({
         return;
       }
       // Horizontal camera basis: forward (fx,fz); right = (-fz, fx) (y-up).
-      const dirX = (fx / flat) * move.forward + (-fz / flat) * -move.right;
-      const dirZ = (fz / flat) * move.forward + (fx / flat) * -move.right;
+      // Facing three's default −Z, right is +X: D and → step that way.
+      const dirX = (fx / flat) * move.forward + (-fz / flat) * move.right;
+      const dirZ = (fz / flat) * move.forward + (fx / flat) * move.right;
       const target = pickTravelTarget(
         here,
         [dirX, 0, dirZ],

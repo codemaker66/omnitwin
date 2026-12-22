@@ -1,5 +1,5 @@
 import { cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { Euler, PerspectiveCamera } from "three";
 import type { TwinScanNode } from "@omnitwin/types";
 import { TravelControls } from "../TravelControls.js";
@@ -119,5 +119,91 @@ describe("TravelControls readiness", () => {
       <TravelControls enabled={false} hopping={false} currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={vi.fn()} />,
     );
     expect(canvas.hasAttribute("data-walk-ready")).toBe(false);
+  });
+});
+
+// The keys. A crossroads: one viewpoint on each side of where the visitor
+// stands, 2.5 m away. At three's default facing (−Z) the visitor's right is +X,
+// which is E57 +x; straight ahead is −Z, which is E57 +y.
+const CROSSING = node("scan_010", 0, 0);
+const RIGHT_HAND = node("scan_011", 2.5, 0);
+const LEFT_HAND = node("scan_012", -2.5, 0);
+const STRAIGHT_ON = node("scan_013", 0, 2.5);
+const BEHIND = node("scan_014", 0, -2.5);
+const CROSS_NODES = new Map<string, TwinScanNode>(
+  [CROSSING, RIGHT_HAND, LEFT_HAND, STRAIGHT_ON, BEHIND].map((each): [string, TwinScanNode] => [each.id, each]),
+);
+const CROSS_NEIGHBOURS = [RIGHT_HAND.id, LEFT_HAND.id, STRAIGHT_ON.id, BEHIND.id];
+
+function standAtCrossing(onTravel: (id: string) => void): void {
+  render(
+    <TravelControls
+      enabled
+      hopping={false}
+      currentNode={CROSSING}
+      neighbors={CROSS_NEIGHBOURS}
+      nodesById={CROSS_NODES}
+      onTravel={onTravel}
+    />,
+  );
+}
+
+/** One key press and its release, aimed where the browser would aim it. */
+function tap(init: KeyboardEventInit, target: EventTarget = window): KeyboardEvent {
+  const press = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  target.dispatchEvent(press);
+  target.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: init.key ?? "" }));
+  return press;
+}
+
+/** Where each key walks to from the crossing: one id, or none. */
+function walksTo(keys: readonly string[], onTravel: Mock<(id: string) => void>): [string, string[]][] {
+  return keys.map((key) => {
+    onTravel.mockClear();
+    tap({ key });
+    return [key, onTravel.mock.calls.map(([id]) => id)];
+  });
+}
+
+describe("TravelControls keys", () => {
+  it("walks D and the right arrow to the viewpoint on the visitor's right, A and the left arrow to the left", () => {
+    const onTravel = vi.fn<(id: string) => void>();
+    standAtCrossing(onTravel);
+
+    expect(walksTo(["d", "D", "ArrowRight", "a", "A", "ArrowLeft"], onTravel)).toEqual([
+      ["d", [RIGHT_HAND.id]],
+      ["D", [RIGHT_HAND.id]],
+      ["ArrowRight", [RIGHT_HAND.id]],
+      ["a", [LEFT_HAND.id]],
+      ["A", [LEFT_HAND.id]],
+      ["ArrowLeft", [LEFT_HAND.id]],
+    ]);
+  });
+
+  it("takes right and left from the way the visitor faces", () => {
+    const onTravel = vi.fn<(id: string) => void>();
+    standAtCrossing(onTravel);
+    // Turned to face +X: the old right-hand viewpoint is now straight ahead,
+    // and the one that was behind is on the right.
+    camera.quaternion.setFromEuler(FACE_PLUS_X);
+    camera.updateMatrixWorld();
+
+    expect(walksTo(["d", "a", "w"], onTravel)).toEqual([
+      ["d", [BEHIND.id]],
+      ["a", [STRAIGHT_ON.id]],
+      ["w", [RIGHT_HAND.id]],
+    ]);
+  });
+
+  it("walks W and the up arrow straight on, S and the down arrow back, as before", () => {
+    const onTravel = vi.fn<(id: string) => void>();
+    standAtCrossing(onTravel);
+
+    expect(walksTo(["w", "ArrowUp", "s", "ArrowDown"], onTravel)).toEqual([
+      ["w", [STRAIGHT_ON.id]],
+      ["ArrowUp", [STRAIGHT_ON.id]],
+      ["s", [BEHIND.id]],
+      ["ArrowDown", [BEHIND.id]],
+    ]);
   });
 });
