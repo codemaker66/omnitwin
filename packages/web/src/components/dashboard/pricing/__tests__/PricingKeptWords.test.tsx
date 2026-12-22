@@ -180,7 +180,7 @@ describe("a rate not saved yet", () => {
     await openDesk();
     press("Evening hire");
     expect(field("Price, £")).toBe("2950");
-    const hint = screen.getByText("Saved elsewhere: £2875");
+    const hint = screen.getByText("Saved elsewhere: £2,875");
     expect(screen.getByLabelText("Price, £").getAttribute("aria-describedby")).toContain(hint.id);
     expect(field("Until")).toBe("01:00");
     expect(screen.getByText("£2,875 becomes £2,950.")).toBeTruthy();

@@ -4,7 +4,7 @@ import type { PricingRule } from "../../../api/pricing.js";
 import { LEFT_BLANK } from "../changed-elsewhere.js";
 import { changeRecord, unsavedChanges, withChanges, type Changes } from "../record-changes.js";
 import type { CaptureDraft, CompetitorDraft } from "./CompetitorPanels.js";
-import { draftOf, roomName, type RateDraft } from "./pricing-desk-format.js";
+import { amountMinor, draftOf, moneyWords, roomName, type RateDraft } from "./pricing-desk-format.js";
 
 // ---------------------------------------------------------------------------
 // What a person has typed on the Pricing desk and not saved: a rate, a venue
@@ -97,7 +97,10 @@ const CHARGED: Readonly<Record<RateDraft["type"], string>> = {
 
 /** One field of a rate as the form's reader would say it. */
 export function rateFieldWords(field: keyof RateDraft, draft: RateDraft, rooms: readonly { readonly id: string; readonly name: string }[]): string {
-  if (field === "amount") return draft.amount.trim() === "" ? LEFT_BLANK : `£${draft.amount.trim()}`;
+  if (field === "amount") {
+    const minor = amountMinor(draft.amount);
+    return minor !== null ? moneyWords(minor) : draft.amount.trim() === "" ? LEFT_BLANK : `£${draft.amount.trim()}`;
+  }
   if (field === "type") return CHARGED[draft.type];
   if (field === "spaceId") return roomName(draft.spaceId === "" ? null : draft.spaceId, rooms);
   if (field === "isActive") return draft.isActive ? "offered" : "not offered";
