@@ -1,0 +1,4 @@
+src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.test.tsx
+src/components/event-architect/__tests__/EventArchitectOpsReviewPanel.lost-answer.test.tsx
+src/hooks/__tests__/use-event-brief-reader-available.test.ts
+src/__tests__/EventArchitectPage.test.tsx

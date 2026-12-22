@@ -1,0 +1,171 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    },
+    {
+     "name": "part-t",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs t"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    },
+    {
+     "name": "part-i",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs i"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    },
+    {
+     "name": "types-whole-suite",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "screen-cases-on-old-code",
+     "tests": "web.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "db5adf990d3e3277ec69e5e7343790f7e6eff35b",
+      "paths": [
+       "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+       "packages/web/src/components/event-architect/EventBriefReader.tsx",
+       "packages/web/src/hooks/use-event-brief-reader-available.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "screen-cases",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "screen-cases-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "web.txt",
+    "pkg": "web",
+    "names": [
+     "every-venue-told-of-one-allowance",
+     "used-allowance-forgotten-on-reopening",
+     "approval-current-by-the-servers-word-alone",
+     "timer-longer-than-a-browsers",
+     "gate-not-read-on-coming-back",
+     "failed-read-clears-the-gate",
+     "lost-answer-said-as-not-recorded",
+     "late-first-read-over-a-recorded-review",
+     "servers-reason-hidden",
+     "future-date-blamed-on-valid-until",
+     "cursor-left-where-it-was"
+    ]
+   }
+  },
+  "t": {
+   "steps": [
+    {
+     "name": "shared-cases-on-old-code",
+     "tests": "types-old.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "db5adf990d3e3277ec69e5e7343790f7e6eff35b",
+      "paths": [
+       "packages/types/src/event-brief-draft.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "shared-cases",
+     "tests": "types.txt",
+     "pkg": "types"
+    }
+   ],
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "quote-inside-a-longer-number-accepted",
+     "number-cut-at-its-comma-accepted",
+     "guest-count-not-checked-against-its-words",
+     "budget-not-checked-against-its-words",
+     "days-number-not-checked",
+     "hour-not-checked",
+     "thousands-not-read",
+     "words-with-no-digits-marked",
+     "leading-zero-dropped"
+    ]
+   }
+  },
+  "i": {
+   "steps": [
+    {
+     "name": "reader-cases",
+     "tests": "api.txt",
+     "pkg": "api"
+    }
+   ],
+   "faults": {
+    "against": "api.txt",
+    "pkg": "api",
+    "names": [
+     "london-for-every-venue",
+     "unknown-zone-throws"
+    ]
+   }
+  }
+ }
+}

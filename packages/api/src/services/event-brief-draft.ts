@@ -9,6 +9,7 @@ import {
   EventArchitectAccessibilityRequirementSchema,
   interpretEventBriefExtraction,
   neutraliseDescriptionTag,
+  resolveRotaTimeZone,
   type EventBriefDraft,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
@@ -35,6 +36,8 @@ export interface EventBriefRoom {
   readonly widthM: number;
   readonly lengthM: number;
   readonly heightM: number;
+  /** The venue's own time zone: what "today" is for a date without a year. */
+  readonly timeZone: string;
 }
 
 /** The room at its own venue, or null when it is not one (or removed). */
@@ -45,6 +48,7 @@ export async function loadEventBriefRoom(db: Database, venueId: string, spaceId:
     widthM: spaces.widthM,
     lengthM: spaces.lengthM,
     heightM: spaces.heightM,
+    timeZone: venues.timezone,
   })
     .from(spaces)
     .innerJoin(venues, eq(spaces.venueId, venues.id))
@@ -62,6 +66,7 @@ export async function loadEventBriefRoom(db: Database, venueId: string, spaceId:
     widthM: Number(row.widthM),
     lengthM: Number(row.lengthM),
     heightM: Number(row.heightM),
+    timeZone: row.timeZone,
   };
 }
 
@@ -244,9 +249,9 @@ export const EVENT_BRIEF_SYSTEM_PROMPT = [
   "- Write explanations and bases in plain British English.",
 ].join("\n");
 
-/** Today's date where the venue is. */
-export function venueToday(now: Date): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+/** Today's date where the venue is; London's for a zone that cannot be read. */
+export function venueToday(now: Date, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: resolveRotaTimeZone(timeZone), year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
 function metres(value: number): string {
@@ -299,7 +304,7 @@ export async function readEventBrief(
     prompt: buildEventBriefPrompt({
       description: scrubbed.text,
       room: input.room,
-      today: venueToday(now),
+      today: venueToday(now, input.room.timeZone),
       contactDetailsRemoved: scrubbed.removed,
     }),
     schema: EVENT_BRIEF_ANSWER_SCHEMA,

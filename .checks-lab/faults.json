@@ -1,0 +1,112 @@
+{
+ "quote-inside-a-longer-number-accepted": {
+  "file": "packages/types/src/event-brief-draft.ts",
+  "from": "if (!cutFromLonger(haystack, at, end) && !tags",
+  "to": "if (!tags"
+ },
+ "number-cut-at-its-comma-accepted": {
+  "file": "packages/types/src/event-brief-draft.ts",
+  "from": "\n    || (/\\d[.,]$/u.test(before) && /^\\d/u.test(words)) || (/\\d$/u.test(words) && /^[.,]\\d/u.test(after));",
+  "to": ";"
+ },
+ "guest-count-not-checked-against-its-words": {
+  "file": "packages/types/src/event-brief-draft.ts",
+  "from": "reading, count, (words) => givesAmount(words, count));",
+  "to": "reading, count);"
+ },
+ "budget-not-checked-against-its-words": {
+  "file": "packages/types/src/event-brief-draft.ts",
+  "from": "reading, minor, (words) => givesAmount(words, pounds));",
+  "to": "reading, minor);"
+ },
+ "days-number-not-checked": {
+  "file": "packages/types/src/event-brief-draft.ts",
+  "from": "said.length === 0 || said.includes(Number(date.slice(8, 10)))",
+  "to": "said.length >= 0"
+ },
+ "hour-not-checked": {
+  "file": "packages/types/src/event-brief-draft.ts",
+  "from": "field === \"preferredDate\" ? givesDate(words, text) : givesTime(words, text)",
+  "to": "field === \"preferredDate\" ? givesDate(words, text) : true"
+ },
+ "thousands-not-read": {
+  "file": "packages/types/src/event-brief-draft.ts",
+  "from": "(times === undefined ? 1 : TIMES[times] ?? 1)",
+  "to": "1"
+ },
+ "words-with-no-digits-marked": {
+  "file": "packages/types/src/event-brief-draft.ts",
+  "from": "const said = amountsIn(words);\n  return said.length === 0 || said.includes(value);",
+  "to": "const said = amountsIn(words);\n  return said.includes(value);"
+ },
+ "leading-zero-dropped": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "/^Table ([1-9]\\d{0,14})$/u",
+  "to": "/^Table (\\d{1,15})$/u"
+ },
+ "london-for-every-venue": {
+  "file": "packages/api/src/services/event-brief-draft.ts",
+  "from": "timeZone: resolveRotaTimeZone(timeZone), year:",
+  "to": "timeZone: \"Europe/London\", year:"
+ },
+ "unknown-zone-throws": {
+  "file": "packages/api/src/services/event-brief-draft.ts",
+  "from": "timeZone: resolveRotaTimeZone(timeZone), year:",
+  "to": "timeZone, year:"
+ },
+ "every-venue-told-of-one-allowance": {
+  "file": "packages/web/src/hooks/use-event-brief-reader-available.ts",
+  "from": "if (venueId === undefined || listener.venueId === venueId) listener.tell(false);",
+  "to": "listener.tell(false);"
+ },
+ "used-allowance-forgotten-on-reopening": {
+  "file": "packages/web/src/hooks/use-event-brief-reader-available.ts",
+  "from": "for (const known of venueId === undefined ? [...pending.keys()] : [venueId])",
+  "to": "for (const known of venueId === undefined ? [...pending.keys()] : [])"
+ },
+ "approval-current-by-the-servers-word-alone": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "const gate = gateAt(readGate, now);",
+  "to": "const gate = gateAt(readGate, 0);"
+ },
+ "timer-longer-than-a-browsers": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "timer = setTimeout(left > LONGEST_TIMER_MS ? wait : readAgain, Math.min(left, LONGEST_TIMER_MS));",
+  "to": "timer = setTimeout(readAgain, Math.min(left, LONGEST_TIMER_MS));"
+ },
+ "gate-not-read-on-coming-back": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "    document.addEventListener(\"visibilitychange\", onVisible);\n",
+  "to": ""
+ },
+ "failed-read-clears-the-gate": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "        () => undefined,\n      );",
+  "to": "        () => { setReadGate(null); },\n      );"
+ },
+ "lost-answer-said-as-not-recorded": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "caught.status < 400 || caught.status >= 500) {",
+  "to": "caught.status >= 500) {"
+ },
+ "late-first-read-over-a-recorded-review": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "if (!controller.signal.aborted && asked === answers.current) showGate(read); })\n      .catch",
+  "to": "if (!controller.signal.aborted) showGate(read); })\n      .catch"
+ },
+ "servers-reason-hidden": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "if (caught.code !== \"INVALID_REVIEW_VALIDITY\") {",
+  "to": "if (caught.code === \"\") {"
+ },
+ "future-date-blamed-on-valid-until": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "witnesses.find((witness) => Date.parse(witness.observedAt) > Date.now());",
+  "to": "witnesses.find((witness) => Date.parse(witness.observedAt) > Infinity);"
+ },
+ "cursor-left-where-it-was": {
+  "file": "packages/web/src/components/event-architect/EventArchitectOpsReviewPanel.tsx",
+  "from": "      (early === undefined ? validUntilRef.current : observedRefs.current.get(early.kind))?.focus();\n",
+  "to": ""
+ }
+}

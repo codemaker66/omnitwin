@@ -477,7 +477,8 @@ export interface SetupItem {
   readonly labels: readonly string[];
 }
 
-const TABLE_LABEL = /^Table\s+(\d+)$/iu;
+/** "Table 4" exactly: "Table 04" and "TABLE 4" are other tables' names. */
+const TABLE_LABEL = /^Table ([1-9]\d{0,14})$/u;
 
 /**
  * The planner's names for a row's pieces as a crew reads them: numbered
@@ -952,7 +953,7 @@ function namesInRuns(words: string): ReadonlySet<string> {
     if (from !== undefined && to !== undefined) {
       const start = Number(from);
       const end = Number(to);
-      if (end >= start && end - start <= 200) {
+      if (Number.isSafeInteger(start) && Number.isSafeInteger(end) && end >= start && end - start <= 200) {
         for (let n = start; n <= end; n++) names.add(String(n));
       } else {
         names.add(from);
