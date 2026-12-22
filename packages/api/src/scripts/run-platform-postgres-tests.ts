@@ -35,6 +35,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // The spine's links migration (`*_event_spine_links`), on a database of its own: venue-pinned keys, a link moved never emptied, one open deal per event.
   "src/__tests__/event-spine-links-schema-postgres.test.ts",
   // ...and its join of old records, run by the migrator over rows written before it: never a guess, and repeatable.
+  // It takes about 113 s on GitHub, where a file joins this list only under ten: the one exception, off the list once
+  // the join has run live (T-704).
   "src/__tests__/event-spine-links-migration-postgres.test.ts",
   // ...and the bind: a hold joins its enquiry's own event first and keeps the enquiry's link in step.
   "src/__tests__/event-spine-bind-postgres.test.ts",
