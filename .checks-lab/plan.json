@@ -1,0 +1,13 @@
+{ "parts": {
+  "1": { "steps": [
+    { "name": "browser-installed", "dir": "packages/web", "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium" },
+    { "name": "types-built", "dir": ".", "run": "pnpm --filter @omnitwin/types build" },
+    { "name": "loadout-cases-three-times", "dir": "packages/web", "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts --grep reference-loadout --repeat-each=3 --reporter=list --retries=0" },
+    { "name": "the-whole-file", "dir": "packages/web", "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts --reporter=list --retries=0" }
+  ] },
+  "2": { "steps": [
+    { "name": "types-built", "dir": ".", "run": "pnpm --filter @omnitwin/types build" },
+    { "name": "browser-specs-typecheck", "dir": "packages/web", "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json" },
+    { "name": "lint-the-case", "dir": "packages/web", "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts" }
+  ] }
+} }
