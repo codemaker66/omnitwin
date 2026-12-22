@@ -45,6 +45,8 @@
   with text under 12 px, none failing the contrast rules of axe-core, every tab stop with a visible ring. One page was too wide for
   a phone (the pricing desk, above). A second walk at 360 x 800 and 390 x 844 looked for words past the edge of their own frame: the sheet's steps, the pricing desk's counts and the inventory desk's cards, all put right here, and no other.
 - The setup sheet printed on A4: three pages, as before.
+- The 22 stored comparison pictures of the dashboard, operations and public pages, renewed on GitHub's runner (run 51093477298) and each
+  looked at before and after: three were over the 2% limit with the larger labels, five more changed with them within it, and the rest had drifted within it before.
 
 ## Open
 
