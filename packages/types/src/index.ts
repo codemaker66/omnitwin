@@ -30,6 +30,7 @@ export {
   CreateSpaceSchema,
   polygonBoundingBox,
   polygonAreaM2,
+  MAX_DIMENSION_METRES,
   type SpaceId,
   type SpaceDimensions,
   type FloorPlanPoint,
