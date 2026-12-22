@@ -38,7 +38,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@clerk/react", () => ({
   useClerk: () => ({ signOut: mocks.signOut, openUserProfile: () => undefined, status: "ready" }),
   useUser: () => ({ isLoaded: true, isSignedIn: true,
-    user: { id: "clerk_elaine", primaryEmailAddress: { emailAddress: "elaine@example.test", verification: { status: "verified" } } } }),
+    user: { id: "clerk_ida", primaryEmailAddress: { emailAddress: "ida@example.test", verification: { status: "verified" } } } }),
 }));
 vi.mock("../../../api/push.js", () => ({
   removePushSubscription: mocks.removePushSubscription,
@@ -99,7 +99,7 @@ function browserWithoutPush(): PushBrowser {
 }
 
 const admin: AuthUser = {
-  id: "admin-1", name: "Elaine Campbell", email: "elaine@example.test",
+  id: "admin-1", name: "Ida Larkspur", email: "ida@example.test",
   role: "admin", platformRole: "none", venueId: "venue-a",
 };
 
@@ -116,7 +116,7 @@ function showAccessCard(accessStatus: "checking" | "pending" | "error"): void {
   useAuthStore.setState({
     user: null, isAuthenticated: false, isLoading: accessStatus === "checking", accessStatus,
     error: accessStatus === "error" ? "We could not confirm your venue access." : null,
-    accessEmail: "elaine@example.test", accessIdentity: "clerk_elaine",
+    accessEmail: "ida@example.test", accessIdentity: "clerk_ida",
   });
   render(<WorkspaceAccessGate><h1>Venue operations</h1></WorkspaceAccessGate>);
 }
@@ -140,7 +140,7 @@ describe("leaving a shared device forgets its alerts before the account signs ou
       <h1>Inventory</h1>
     </DashboardLayout></MemoryRouter>);
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: "Account: Ida Larkspur" }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
     expect(useAuthStore.getState().user).toBeNull();
@@ -156,7 +156,7 @@ describe("leaving a shared device forgets its alerts before the account signs ou
       <h1>Inventory</h1>
     </DashboardLayout></MemoryRouter>);
     await screen.findByText("Trades Hall");
-    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: "Account: Ida Larkspur" }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     const working = await screen.findByRole("button", { name: "Signing out…" });
     expect(working.hasAttribute("disabled")).toBe(true);
@@ -312,10 +312,10 @@ describe("the access card's way out, after a person was confirmed in this tab", 
   const theirs = "venviewer:planner-draft:someone-else:cfg-9";
   const keptNow = (): string => JSON.stringify({ version: 1, updatedAtMs: Date.now(), hasUnsavedLocalChanges: true });
 
-  /** Elaine is confirmed for her sign-in and her page shows; then a check made
+  /** Ida is confirmed for her sign-in and her page shows; then a check made
    *  behind a later page cannot be made, and the card takes the page's place. */
   function confirmedThenNotConfirmed(): void {
-    useAuthStore.getState().beginAccessCheck(admin.email, "clerk_elaine");
+    useAuthStore.getState().beginAccessCheck(admin.email, "clerk_ida");
     useAuthStore.getState().confirmUser(admin);
     render(<WorkspaceAccessGate><h1>Venue operations</h1></WorkspaceAccessGate>);
     expect(screen.getByRole("heading", { name: "Venue operations" })).toBeDefined();
@@ -378,7 +378,7 @@ describe("the access card's way out, after a person was confirmed in this tab", 
   });
 
   it("asks nothing for another sign-in on the same card, and leaves the earlier person's layouts alone", async () => {
-    useAuthStore.getState().beginAccessCheck(admin.email, "clerk_elaine");
+    useAuthStore.getState().beginAccessCheck(admin.email, "clerk_ida");
     useAuthStore.getState().confirmUser(admin);
     // Another sign-in in the same tab, refused for want of an invitation.
     useAuthStore.getState().beginAccessCheck("finlay@example.test", "clerk_finlay");
