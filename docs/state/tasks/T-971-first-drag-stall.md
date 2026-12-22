@@ -2,7 +2,7 @@
 
 - Status: in review, in the pull request that adds this file.
 - Impact: 3. Effort: 1 day. Dependencies: T-972 (done).
-- Source: "looking around the pano holds its frame pacing" failed the required GPU check on the default branch and on pull requests that change nothing it measures. On 21 December 2026 it failed at least once in 8 of the first 22 checks of the day, and four of those checks ended red. The failure is one frame of 100 to 320 ms at the start of the drag, followed by a second long frame. The case allows one.
+- Source: "looking around the pano holds its frame pacing" failed the required GPU check on the default branch and on pull requests that change nothing it measures. On 21 December 2026 it failed at least once in 11 of the day's 24 checks, and seven of those ended red. The failure is one frame of 100 to 320 ms at the start of the drag, followed by a second long frame. The case allows one.
 - Terms: find what the stall is; if it is the product's, fix the product; if it is the gate machine's, change the case's set-up and no limit; keep the tour's own first drag covered.
 
 ## Cause
@@ -32,7 +32,7 @@
 
 - Thirteen runs were planned and nine made. The machine became too busy to measure fairly, so the series was stopped for that and not for what it showed. The rule written before it asked for eight clean runs. Six clean ones would come up by chance less than once in 100,000 at the rate of the gates since 13 December, where about nine runs in ten stalled.
 - The other page's last frame came 3 to 6 ms before the press in the pano and 4 to 10 ms before it in the dollhouse. The tour itself had drawn nothing for 120 to 854 ms before the pano's press, and still did not stall.
-- In all nine runs the pano held 4 programs, 5 geometries and 2 textures before and after its drag, and the dollhouse 2 programs and 1 texture. The new check was added to the case after these runs, from these figures.
+- In all nine runs the pano held 4 programs, 5 geometries and 2 textures before and after its drag, and the dollhouse 2 programs and 1 texture. The first-drag check for programs and textures was in the six runs and passed in both cases of each. The pano's count of geometries was added to it after them, from these figures.
 
 ## Open
 

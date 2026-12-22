@@ -384,7 +384,7 @@ and conditional `test.skip` statuses remain pinned to their reviewed execution
 policy, and the final gate still requires every current case to execute with
 its expected status.
 
-**Re-pin of 21 December 2026.** The owner approved the re-pin to
+**Re-pin of 22 December 2026.** On that day the owner approved the re-pin to
 `070510f8348b1a16a76e4d66942eebe08d7d805aa425f1825d3e935bc11c47c7`
 (T-971). In the two drag cases another page of the same browser now draws until
 the press, so that a wait in the gate machine's graphics driver is over before
