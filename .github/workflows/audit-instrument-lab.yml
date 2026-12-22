@@ -1,0 +1,144 @@
+# =============================================================================
+# Audit instrument: lab (T-798): measuring only, never merged
+# =============================================================================
+# Runs only on pushes to branches named claude/audit-t798-instrument-lab-*.
+# It reads no secret, deploys nothing and changes nothing outside its own
+# runner. Each job checks out the pushed commit, installs, builds the shared
+# types, migrates a PostgreSQL service container of its own, and runs one
+# script of the pushed commit: .audit-lab/chain-<n>.sh (at most four).
+#
+# A chain runs test files of this repository at the pushed commit. Some steps
+# first change one place in the job's own checkout (.audit-lab/faults.json
+# says where and what for) to show that a test fails when the code is wrong;
+# the checkout is put back after each step. Nothing a chain changes leaves
+# the runner.
+#
+# The artifact (14 days) holds each chain's logs and its results table; the
+# run summary gets the tables.
+# =============================================================================
+
+name: "Audit instrument: lab"
+
+on:
+  push:
+    branches:
+      - "claude/audit-t798-instrument-lab-*"
+
+concurrency:
+  group: audit-instrument-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Which chains
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      chains: ${{ steps.list.outputs.chains }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: List the chains this push carries (at most four)
+        id: list
+        run: |
+          chains=$(for n in 1 2 3 4; do if [ -f ".audit-lab/chain-$n.sh" ]; then echo "$n"; fi; done | jq -s -c .)
+          echo "chains=$chains" >> "$GITHUB_OUTPUT"
+          echo "chains: $chains"
+
+  chain:
+    name: Chain ${{ matrix.chain }}
+    needs: plan
+    if: needs.plan.outputs.chains != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        chain: ${{ fromJSON(needs.plan.outputs.chains) }}
+    services:
+      # The same disposable service, port and database name as the CI job
+      # "Test (database gates)", so the PostgreSQL suites run unchanged.
+      platform-postgres:
+        # The same image as postgres:16, pinned by its content digest and read from a
+        # public mirror, so that one registry's refusal does not stop a measurement.
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_platform_test
+        ports:
+          - 55477:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d venviewer_platform_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      LAB_CHAIN: ${{ matrix.chain }}
+      VENVIEWER_PLATFORM_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by api and web test runtimes)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Where the chain writes (outside the checkout, so putting the checkout back never removes it)
+        run: |
+          echo "LAB_OUT=$RUNNER_TEMP/audit-lab" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/audit-lab/logs"
+
+      - name: Migrate the job's own disposable database
+        working-directory: packages/api
+        run: node ../../.audit-lab/migrate.mjs
+
+      - name: Run the chain
+        run: |
+          set -o pipefail
+          bash ".audit-lab/chain-${LAB_CHAIN}.sh" 2>&1 | tee "$LAB_OUT/chain-${LAB_CHAIN}.out"
+
+      - name: Put the results table in the run summary
+        if: always()
+        run: |
+          table="$LAB_OUT/results-${LAB_CHAIN}.md"
+          if [ -f "$table" ]; then
+            { echo "### Chain ${LAB_CHAIN}"; echo; cat "$table"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Chain ${LAB_CHAIN} wrote no results table; read the job log and the artifact." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the chain's logs and table
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-instrument-lab-${{ github.run_id }}-${{ github.run_attempt }}-chain-${{ matrix.chain }}
+          path: ${{ env.LAB_OUT }}/
+          if-no-files-found: warn
+          retention-days: 14
