@@ -679,6 +679,18 @@ describe("view-only link", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves Escape to the sheet once the keyboard has left the question, and stops nothing", async () => {
+    mocks.list.mockResolvedValue([EARLIER]);
+    const close = vi.fn();
+    render(<VisitorPlanPdfSheet configId={CONFIG_ID} roomName="Grand Hall" onClose={close} />);
+    fireEvent.click(await screen.findByTestId("visitor-link-stop"));
+    const make = screen.getByTestId("visitor-link-make");
+    make.focus();
+    fireEvent.keyDown(make, { key: "Escape", code: "Escape" });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(mocks.stop).not.toHaveBeenCalled();
+  });
+
   it("stopping the link just made withdraws it from the screen", async () => {
     mocks.create.mockResolvedValue(MADE);
     mocks.stop.mockResolvedValue(undefined);

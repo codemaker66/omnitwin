@@ -111,8 +111,9 @@ swept away unnoticed.
   whatever a read in flight answers, and a stop that goes through clears what a
   failed make said and offers Make again; the last day is read in the venue's
   clock, as the recipient's page reads it);
-  `components/editor/VisitorPlanLinkActions.tsx` (Stop asks first in the row; the
-  line after a stop comes first in the block, so Tab from it stays inside the
+  `components/editor/VisitorPlanLinkActions.tsx` (Stop asks first in the row, and
+  answers Escape through `lib/planner-keys` while the keyboard is on the question;
+  the line after a stop comes first in the block, so Tab from it stays inside the
   phone's sheet; Make and the Stop at work say they are busy and keep the
   keyboard, and every Stop takes no press while one link is stopped), shown as "Or
   send a link" beside the PDF in the Share lens and in the phone's "Send your

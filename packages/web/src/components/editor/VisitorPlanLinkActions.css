@@ -65,6 +65,8 @@
    the row's own words' colour: it is the question on screen, not a hint. */
 .visitor-link__ask { grid-column: 1 / -1; display: grid; gap: 8px; }
 .visitor-link__question { margin: 0; font-size: 14px; line-height: 1.4; }
+/* The keyboard is put on an answer: what scrolls stops short of its edge, so its ring is not cut there. */
+.visitor-link__ask .visitor-pdf__target { scroll-margin-block: 12px; }
 .visitor-link--dock .visitor-link__question { color: var(--house-text-1); }
 .visitor-link--sheet .visitor-link__question { color: var(--vv-forest); }
 

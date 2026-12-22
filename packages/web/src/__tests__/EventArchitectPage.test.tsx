@@ -673,6 +673,15 @@ describe("Describe the event", () => {
     expect(screen.getByLabelText("Guests")).toHaveProperty("value", "80");
   });
 
+  it("says who reads the words, and what is and is not taken out of them, before they are sent", async () => {
+    await describeEvent(WEDDING_WORDS);
+    const box = screen.getByRole("textbox", { name: "Describe the event" });
+    const note = document.getElementById(box.getAttribute("aria-describedby") ?? "")?.textContent ?? "";
+    expect(note).toContain("“Read the brief” sends these words to Anthropic, whose AI reads them for Venviewer.");
+    expect(note).toContain("Venviewer first takes out the email addresses and phone numbers it recognises; names and everything else go as written.");
+    expect(mockReadEventBrief).not.toHaveBeenCalled();
+  });
+
   it("asks for some words before reading", async () => {
     await describeEvent("   ");
     fireEvent.click(screen.getByRole("button", { name: "Read the brief" }));

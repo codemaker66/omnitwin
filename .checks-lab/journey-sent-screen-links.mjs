@@ -45,6 +45,17 @@ const seen = async (locator) => ((await locator.count()) === 0 ? null : locator.
   return box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth && over !== null && (node === over || node.contains(over) || over.contains(node));
 }));
 
+/** Whether the ring round a control stands clear of the edges of what scrolls round it. */
+const ringClear = (locator) => locator.first().evaluate((node) => {
+  const style = getComputedStyle(node);
+  const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+  let round = node.parentElement;
+  while (round !== null && !/auto|scroll/u.test(getComputedStyle(round).overflowY)) round = round.parentElement;
+  const box = node.getBoundingClientRect();
+  const edge = (round ?? document.documentElement).getBoundingClientRect();
+  return box.top - ring >= edge.top && box.bottom + ring <= edge.bottom;
+});
+
 const looks = async (locator) => ((await locator.count()) === 0 ? null : locator.first().evaluate((node) => {
   const style = getComputedStyle(node);
   return `${style.color} on ${style.backgroundColor}, ${style.fontSize}, border ${style.borderTopWidth} ${style.borderTopStyle}, ${String(Math.round(node.getBoundingClientRect().height))} px tall`;
@@ -112,7 +123,8 @@ await photograph(async (session) => {
         } });
         return;
       }
-      const question = { asked: await text(asked), keyboard: await keyboard(page, panel), inView: await seen(asked) };
+      const question = { asked: await text(asked), keyboard: await keyboard(page, panel), inView: await seen(asked), ringClear: await ringClear(panel.getByRole("button", { name: "Keep it" })) };
+      expect("the ring round Keep it clear of the edge", question.ringClear, true);
       expect("the keyboard on the question", question.keyboard, { on: "Keep it", inside: true });
       await shot.take(`sent-${size}-asking`, { panel, facts: question });
 

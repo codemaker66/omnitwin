@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { PLAN_VIEW_LINK_DAYS } from "@omnitwin/types";
+import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import {
   formatLinkUntil,
@@ -208,6 +209,14 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
     backTo.current = linkId;
     setAsking(null);
   };
+  // Escape answers "Keep it" while the keyboard is on the question. It opens after the sheet or form it sits in, so
+  // the planner's keyboard owner asks it first, and theirs (which would take a link shown once with it) waits for
+  // another press.
+  const questionRef = useRef<HTMLDivElement>(null);
+  useEscapeLayer("modal", {
+    open: asking === null ? false : () => questionRef.current?.contains(document.activeElement) === true,
+    onEscape: () => { if (asking !== null) keep(asking); },
+  });
 
   const stopLine = stopNote === null ? null : (
     <p className={`${c.note} visitor-link__stop-note`} ref={noteRef} tabIndex={-1} data-testid="visitor-link-stop-note">{stopNote}</p>
@@ -306,18 +315,7 @@ export function VisitorPlanLinkActions({ links, tone, unavailableReason }: Visit
                     Made {madeAt} · works until {formatLinkUntil(link.expiresAt, link.timezone)}
                   </span>
                   {asking === link.id ? (
-                    <div
-                      className="visitor-link__ask"
-                      role="group"
-                      aria-labelledby={askedId}
-                      onKeyDown={(event) => {
-                        if (event.key !== "Escape") return;
-                        // Answered here, so the planner's own Escape (which would close
-                        // the sheet, and the link shown once with it) waits for another press.
-                        event.preventDefault();
-                        keep(link.id);
-                      }}
-                    >
+                    <div className="visitor-link__ask" role="group" aria-labelledby={askedId} ref={questionRef}>
                       <p className="visitor-link__question" id={askedId}>{PLAN_LINK_STOP_QUESTION}</p>
                       <div className={c.actions}>
                         <button

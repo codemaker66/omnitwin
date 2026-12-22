@@ -1,6 +1,6 @@
 # T-956: links and PDFs that match the plan
 
-- Status: built and checked on the branch `claude/t923-links-and-pdfs`, which stands on master e82dcf47a. Not merged,
+- Status: built and checked on the branch `claude/t923-links-and-pdfs`, which stands on master 78f7c0846. Not merged,
   not live.
 - Impact: 3. Effort: 1 day. Dependencies: none. A batch of goal 22 ([T-923](T-923-the-platform-on-studio.md)).
 - Source: nine findings of the December 2026 review of the planner, taken by goal 22. A guest's PDF could show an
@@ -47,12 +47,15 @@
   make. A refusal (a 4xx) says, as before, that the link could not be made.
 - Stop asks first, in the link's own row: "Stop this link? Whoever has it can no longer open the plan." with "Stop it"
   and "Keep it". The keyboard starts on "Keep it". Escape keeps the link and goes no further, so the phone's "Send your
-  plan" sheet, and a link it shows only once, stay open. While the link is stopped the keyboard is on that row's Stop,
-  which says it is busy. After a stop the line that says what happened names the link ("Stopped the link made 19 Dec,
-  18:42:07. Anyone holding it now sees that it no longer works."); the keyboard is taken to it, and it is said once,
-  not again in the polite region. The line comes first in the block, before its controls: after the list, nothing in
-  the phone's sheet followed it that could take the keyboard, so Tab from it left the dialog for the page behind. The
-  old line under the list ("Stopping a link is immediate…") is gone: the question says it at the moment it matters.
+  plan" sheet, and a link it shows only once, stay open. The question holds the keys through the planner's one keyboard
+  owner (`lib/planner-keys`) only while the keyboard is on it: no planner shortcut runs under it then, and with the
+  keyboard elsewhere Escape and the shortcuts do what they always do. While the link is stopped the keyboard is on that
+  row's Stop, which says it is busy. After a stop the line that says what happened names the link ("Stopped the link
+  made 19 Dec, 18:42:07. Anyone holding it now sees that it no longer works."); the keyboard is taken to it, and it is
+  said once, not again in the polite region. The line comes first in the block, before its controls: after the list,
+  nothing in the phone's sheet followed it that could take the keyboard, so Tab from it left the dialog for the page
+  behind. The old line under the list ("Stopping a link is immediate…") is gone: the question says it at the moment it
+  matters.
 - A link stopped in this view is never listed again, whatever a list read answers: a read asked for before the stop
   and answered after it put the stopped link back, with a working Stop, beside the line that said it was stopped.
 - A stop that goes through clears what a failed make said, and offers Make again in place of "Try again". Before,

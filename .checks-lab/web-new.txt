@@ -4,3 +4,5 @@ src/components/editor/__tests__/visitor-plan-pdf-as-drawn.test.tsx
 src/lib/__tests__/saved-as-drawn.test.ts
 src/components/editor/__tests__/GuestEnquiryModal.test.tsx
 src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx
+src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx
+src/__tests__/planner-keyboard-owner.test.ts

@@ -7,7 +7,7 @@
      "tests": "web-links.txt",
      "pkg": "web",
      "old": {
-      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
       "paths": [
        "packages/web/src/hooks/use-visitor-plan-links.ts",
        "packages/web/src/components/editor/VisitorPlanLinkActions.tsx"
@@ -20,7 +20,7 @@
      "tests": "web-enquiry.txt",
      "pkg": "web",
      "old": {
-      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
       "paths": [
        "packages/web/src/hooks/use-visitor-plan-links.ts",
        "packages/web/src/components/editor/VisitorPlanLinkActions.tsx"
@@ -33,9 +33,34 @@
      "tests": "web-sending.txt",
      "pkg": "web",
      "old": {
-      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
       "paths": [
        "packages/web/src/hooks/use-visitor-plan-links.ts",
+       "packages/web/src/components/editor/VisitorPlanLinkActions.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "share-lens-cases-on-master-code",
+     "tests": "web-share-lens.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
+      "paths": [
+       "packages/web/src/hooks/use-visitor-plan-links.ts",
+       "packages/web/src/components/editor/VisitorPlanLinkActions.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "escape-cases-on-the-version-before-them",
+     "tests": "web-escape.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "caa870c7b1f4abeeabb3bc56103735afdfbf5de1",
+      "paths": [
        "packages/web/src/components/editor/VisitorPlanLinkActions.tsx"
       ]
      },
@@ -46,7 +71,7 @@
      "tests": "web-pdf.txt",
      "pkg": "web",
      "old": {
-      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
       "paths": [
        "packages/web/src/hooks/use-visitor-plan-pdf.ts",
        "packages/web/src/components/editor/VisitorPlanPdfActions.tsx"
@@ -59,7 +84,7 @@
      "tests": "web-as-drawn.txt",
      "pkg": "web",
      "old": {
-      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
       "paths": [
        "packages/web/src/hooks/use-visitor-plan-pdf.ts",
        "packages/web/src/components/editor/VisitorPlanPdfActions.tsx"
@@ -84,7 +109,7 @@
      "tests": "web-enquiry.txt",
      "pkg": "web",
      "old": {
-      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
       "paths": [
        "packages/web/src/components/editor/__tests__/GuestEnquiryModal.test.tsx"
       ]
@@ -95,7 +120,7 @@
      "tests": "web-sending.txt",
      "pkg": "web",
      "old": {
-      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
       "paths": [
        "packages/web/src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx"
       ]
@@ -156,7 +181,9 @@
      "reload-leaves-the-keyboard-on-the-page",
      "stop-line-after-the-list",
      "limit-words-kept-after-a-stop",
-     "a-failed-stop-takes-back-the-limit"
+     "a-failed-stop-takes-back-the-limit",
+     "escape-is-never-answered",
+     "the-question-holds-the-keys-from-anywhere"
     ]
    }
   },
@@ -229,7 +256,7 @@
      "tests": "types-new.txt",
      "pkg": "types",
      "old": {
-      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
       "paths": [
        "packages/types/src/plan-view.ts"
       ]
@@ -260,7 +287,7 @@
      "name": "api-cases-on-master-code-and-types",
      "dir": "packages/api",
      "old": {
-      "commit": "e82dcf47a01f252419ab4e2c0e8392d88379ad3b",
+      "commit": "78f7c084656c44f03f514d8d28bf9e8f9a755fae",
       "paths": [
        "packages/api/src/services/plan-view-links.ts",
        "packages/types/src/plan-view.ts"
@@ -298,7 +325,7 @@
     },
     {
      "name": "frames-master-build",
-     "run": "bash .checks-lab/build-frames.sh e82dcf47a01f252419ab4e2c0e8392d88379ad3b \"$RUNNER_TEMP/builds/master\""
+     "run": "bash .checks-lab/build-frames.sh 78f7c084656c44f03f514d8d28bf9e8f9a755fae \"$RUNNER_TEMP/builds/master\""
     },
     {
      "name": "frames-master",
@@ -352,6 +379,10 @@
     {
      "name": "frames-after",
      "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-sent-screen-links.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+    },
+    {
+     "name": "frames-lens-and-sheet",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-links-and-pdfs.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames-lens-and-sheet\""
     },
     {
      "name": "frames-left-the-checkout-as-it-was",
