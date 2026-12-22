@@ -31,6 +31,15 @@ transaction, on the onboarding pages) was already on the default branch.
 `onboarding-postgres.test.ts`, `reference-loadouts-postgres.test.ts`, `competitor-watch-postgres.test.ts`,
 `public-enquiry-intake-postgres.test.ts`. `packages/types`: `competitor-watch.test.ts`.
 
+## Checked
+
+- 22 December, on GitHub's runners, joined with the default branch: runs 51062108234 (together with one other finished change) and
+  51068796526. 11 of the changed files' cases failed on the code before, all 176 pass on this change, those on PostgreSQL three and five
+  times over beside three busy processes; 21 planted faults, all caught; the platform gate, the types suite and lint passed.
+- One new case was wrong in the first run: it moved a recorded figure back in time, which the append-only table refuses. It
+  marks the page as changed after the figure now, and that is what the second run measured. The API's whole suite passed in the
+  first but for that case.
+
 ## Not in this change
 
 - An exception thrown outside a promise and never caught still ends the process, as Node does by default.
