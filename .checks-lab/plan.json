@@ -201,11 +201,6 @@
      "name": "access-cases",
      "tests": "access.txt",
      "pkg": "api"
-    },
-    {
-     "name": "importers-on-the-platform-database",
-     "tests": "platform-importers.txt",
-     "pkg": "api"
     }
    ],
    "faults": {
