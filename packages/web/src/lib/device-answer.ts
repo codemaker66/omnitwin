@@ -7,9 +7,10 @@
 // also never answer: a write that neither commits nor fails, a database that
 // never opens (a browser can start with its store hung). Work that waited for
 // that answer would never be sent, so every wait for the device ends here, at
-// one of two limits, each counted from the person's press. What the device was
-// asked is not called off: if it answers later, what it kept is cleared by its
-// own id, unless it is still waiting to be sent.
+// one of two limits, each counted from the person's press (a second try at
+// keeping an issue, from when it is asked). What the device was asked is not
+// called off: if it answers later, what it kept is cleared by its own id,
+// unless it is still waiting to be sent.
 // ---------------------------------------------------------------------------
 
 /**

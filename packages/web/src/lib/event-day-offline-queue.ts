@@ -6,7 +6,7 @@ import type {
   UpdateOpsTaskStatusInput,
 } from "@omnitwin/types";
 import { openCache, type CacheHandle } from "./idb-cache.js";
-import { deviceStamp, issueOperationId, queuedIssueRow } from "./event-day-kept.js";
+import { deviceStamp, issueOperationId, queuedIssueRow, type QueuedIssue } from "./event-day-kept.js";
 
 /** The most earlier-press keys a task's row keeps: the API's bound
  *  (MAX_EARLIER_PRESS_KEYS in @omnitwin/types), copied here rather than
@@ -263,16 +263,18 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
      *  (issueId): a tablet may go back to a page from before issues carried
      *  an id, and that page must still be able to send it. The row is the
      *  one the board writes before it sends the issue (event-day-kept.ts),
-     *  so either replaces the other. */
+     *  so either replaces the other. Resolves the row written, which the
+     *  board clears if it lands only after the wait for it has ended. */
     async enqueueIssueCreate(
       eventId: string,
       report: CreateEventDayIssueInput,
       clientOperationId = makeClientOperationId("issue"),
       author: QueueAuthor | null = null,
-    ): Promise<void> {
+    ): Promise<QueuedIssue> {
       refuseUnlessKept();
       const row = queuedIssueRow(eventId, report, clientOperationId, author);
       await handle.put(row.queueKey, row);
+      return row;
     },
 
     /** A tap about the room (goal 19 S5). Keyed by the tap's own key, so the
@@ -354,7 +356,7 @@ export function enqueueEventDayIssueCreate(
   eventId: string,
   input: CreateEventDayIssueInput,
   author: QueueAuthor | null = null,
-): Promise<void> {
+): Promise<QueuedIssue> {
   return defaultQueue.enqueueIssueCreate(eventId, input, input.id === undefined ? undefined : issueOperationId(input.id), author);
 }
 

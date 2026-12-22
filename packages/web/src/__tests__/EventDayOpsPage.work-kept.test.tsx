@@ -178,6 +178,12 @@ function signInAs(id: string, name: string): void {
   });
 }
 
+/** The browser has no crypto.randomUUID from here on, as Safari and iPadOS before 15.4. */
+function takeAwayRandomUuid(): void {
+  const browser = globalThis.crypto;
+  vi.stubGlobal("crypto", { getRandomValues: (bytes: Uint8Array) => browser.getRandomValues(bytes) });
+}
+
 /** Gives the device a clipboard, or (undefined) takes it away. */
 function giveClipboard(clipboard: { readonly writeText: (text: string) => Promise<void> } | undefined): void {
   Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: clipboard });
@@ -200,6 +206,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   // An issue a case left waiting on the device ends with its case, never in the next one's.
   failUnansweredDevice();
   await new Promise((resolve) => { setTimeout(resolve, 40); });
@@ -397,6 +404,21 @@ describe("an issue is on the device before it is sent", () => {
     expect(await screen.findByText("Issue could not be logged. Check the wording and try again.")).toBeTruthy();
     await waitFor(async () => { expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]); });
     expect(screen.getByLabelText("Title")).toHaveProperty("value", "Lift unavailable");
+  });
+
+  it("keeps an issue on the device before it is sent, under an id of its own, in a browser without crypto.randomUUID", async () => {
+    takeAwayRandomUuid();
+    api.createEventDayIssue.mockReturnValue(new Promise<never>(() => undefined));
+    renderPage();
+    await screen.findByText("Issue report");
+    typeIssue("Lift unavailable", "Use the north stair.");
+    fireEvent.click(screen.getByRole("button", { name: "Log issue" }));
+    await waitFor(() => { expect(api.createEventDayIssue).toHaveBeenCalledTimes(1); });
+
+    const queued = await listPendingEventDayOps();
+    expect(queued).toEqual([expect.objectContaining({ kind: "issue_create", issueId: expect.stringMatching(UUID) as string })]);
+    // Sent under that id too, so sent again it is answered with the issue it made.
+    expect(api.createEventDayIssue).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ id: queued[0]?.kind === "issue_create" ? queued[0].issueId : null }));
   });
 
   it("writes the row the queue itself would write, so either can clear or replace the other", async () => {
@@ -597,6 +619,56 @@ describe("an issue is sent though the device never answers for it", () => {
     await answerFromDevice();
     await pass(0);
     expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+  });
+
+  it("gives an issue's words back when the device never answers, in a browser without crypto.randomUUID", async () => {
+    takeAwayRandomUuid();
+    api.createEventDayIssue.mockRejectedValue(noConnection());
+    await openBoard();
+    silenceDevice("writes");
+    logIssue();
+    await pass(1_500);
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
+    expect(stillSending()).toBe(true);
+
+    await pass(10_000);
+    expect(screen.getByText(ISSUE_NOT_SAVED_HERE)).toBeTruthy();
+    expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
+    expect(stillSending()).toBe(false);
+  });
+
+  it("gives an issue's words back when the device failed to keep it once and never answers the second try", async () => {
+    const sending = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValueOnce(sending.promise);
+    api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
+    await openBoard();
+    failDeviceWrites(true);
+    logIssue();
+    await pass(0);
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
+
+    // The device has said it could not keep it. The send fails too, and by then
+    // the device no longer answers.
+    failDeviceWrites(false);
+    silenceDevice("writes");
+    await act(async () => { sending.reject(noConnection()); await Promise.resolve(); });
+    await pass(9_000);
+    expect(stillSending()).toBe(true);
+    expect(screen.queryByText(ISSUE_NOT_SAVED_HERE)).toBeNull();
+
+    await pass(1_500);
+    expect(screen.getByText(ISSUE_NOT_SAVED_HERE)).toBeTruthy();
+    expect(screen.queryByText(ISSUE_SAVED_HERE)).toBeNull();
+    expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
+    expect(stillSending()).toBe(false);
+
+    // What the device keeps after that is cleared, and no sync sends it.
+    await answerFromDevice();
+    await pass(0);
+    expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await pass(0);
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
   });
 
   it("leaves an issue the device was slow to keep for the next sync when the board was closed before it was called not saved", async () => {

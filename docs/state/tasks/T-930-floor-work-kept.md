@@ -64,7 +64,12 @@ A device whose store never answers (22 December 2026):
 - Both pages now wait one second for the device, then send. When the server takes the work, the person is told so as
   on a healthy device, and neither the row's next tap nor the board's form waits for the store.
 - When the send fails too and the device has still said nothing ten seconds after the press, the sheet puts the check
-  back and the board keeps the issue's words, and each says it could not be saved, as for a store that fails.
+  back and the board keeps the issue's words, and each says it could not be saved, as for a store that fails. An issue
+  the device had already failed to keep is tried once more after the failed send, and that try ends ten seconds after it
+  is made.
+- An issue has an id of its own in every browser. One without `crypto.randomUUID` (Safari and iPadOS before 15.4) made
+  none, so the issue was not on the device before it was sent, and if the send failed on a silent device the form waited
+  without an end.
 - What the device keeps later is cleared by its own id when it lands, and a sync looks each tick and issue up again when
   its turn comes: one that was already waiting for the device neither sends again what the server took, nor sends what
   the person was told was not saved. A page closed before it could say so leaves it for the next sync.
@@ -81,7 +86,8 @@ A device whose store never answers (22 December 2026):
   only on a device that keeps work.
 - The two limits are named once, in `lib/device-answer.ts`, and both pages use them. One second before sending: a
   healthy store answers in milliseconds. Ten seconds after the press when the send failed: the beat on which the board
-  already says it tries again, so the person is still there to do the work again.
+  already says it tries again, so the person is still there to do the work again. The second try at an issue counts its
+  ten seconds from when it is made, since a send can take longer than that to fail.
 
 ## Checked
 
@@ -103,15 +109,24 @@ A device whose store never answers (22 December 2026):
   the issue called not saved was sent once an older task status had been answered. It is not sent now. Driven in
   Chromium with a real store kept silent, the person pressing again as asked: the server held the issue twice before,
   and once with the change.
+- The three cases for an issue in a browser without `crypto.randomUUID` (the cases take the function away) and for a
+  second try that is never answered failed before the change, the first with nothing on the device, the others with the
+  form still waiting and nothing said, and pass with it.
+  In Chromium, with a real store kept silent and no connection, the form was still waiting twenty seconds after the
+  press before the change in both; with it the words were given back about 10.1 s after the press, and nothing was left
+  on the device once the store had answered.
 - Both pages were driven in Chromium with a real store made to stay silent, the API answered by the test: work was sent
   about 1.0 s after the press, the person was told about 10.0 s after it when there was no connection, and nothing was
   left on the device, or sent again, once the store had answered.
-- On the code as it stands these passed locally: the sheet's (34) and board's (38) case files, the board's existing suite
-  (289), the sheet's offline-queue (23), main (36), scope-moved (21) and release (9) suites, the floor plan (7), the tick
-  identity (2), tick queue (28) and keep-or-say-so (3) cases, the Day Board's suite (161), the types build, the
-  typecheck of types and web, and lint of the files this last change touches. The full suites are left to CI.
+- On the code as it stands these passed locally: the board's case file (41) and existing suite (289), the event-day
+  queue (24) and keep-or-say-so (3) cases, the types build, the typecheck of types and web, and lint of the files
+  changed since the store that never answers. Before the board's last two fixes, which touch only the board and its
+  queue, so did the sheet's case file (34), its offline-queue (23), main (36), scope-moved (21) and release (9) suites,
+  the floor plan (7), the tick identity (2) and tick queue (28) cases and the Day Board's suite (161). The full suites
+  are left to CI.
 - Planted faults (a small change to the fixed code that should bring each defect back, one per behaviour) are listed
-  in the pull request; apart from the two of the store that never answers, they have not been run yet.
+  in the pull request; apart from the two of the store that never answers and those of the board's last two fixes,
+  they have not been run yet.
 - Lint of the files the last change does not touch, and the typecheck of the web's browser specs, are left to the pull
   request's CI.
 

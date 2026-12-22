@@ -29,6 +29,7 @@ import {
 } from "../lib/event-day-offline-queue.js";
 import { deviceKeepsEventDayWork, deviceStamp, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
 import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS } from "../lib/device-answer.js";
+import { newOperationId } from "../lib/operation-id.js";
 import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
 import { EventMissionControl } from "../components/mission-control/EventMissionControl.js";
@@ -562,17 +563,6 @@ function refusedAsUnknownField(err: unknown, field: string): boolean {
   return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
     && "code" in issue && issue.code === "unrecognized_keys"
     && "keys" in issue && Array.isArray(issue.keys) && issue.keys.includes(field));
-}
-
-/** The id a new issue is logged under, made here when it is logged, so that
- *  the same report sent again after an answer that never came (the page
- *  queues it then) is answered by the server with the issue it holds, never
- *  logged twice. One per press, save a second press of the very words still
- *  on their way (submitIssue): a press whose words changed meanwhile is a
- *  report of its own, never answered with the first one's words. None where
- *  the browser cannot make one: the server makes it then, as before. */
-function newIssueId(): string | undefined {
-  return typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : undefined;
 }
 
 /** Sends an issue under the id this page made for it: the one in the input
@@ -1380,18 +1370,22 @@ export function EventDayOpsPage(): ReactElement {
   const submitIssue = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (eventId === undefined) return;
+    // The issue's id is made here, in every browser, so that the same report
+    // sent again after an answer that never came (the page queues it then) is
+    // answered by the server with the issue it holds, never logged twice.
     // A press of the very words still on their way from a press before it
     // (a double tap: the draft stays until the first is answered) is that
     // same report, and goes under its id, so the server logs it once. Any
-    // other press is a report of its own, under an id of its own; so is the
-    // same report on another event, which the draft can be carried to.
+    // other press is a report of its own, under an id of its own, never
+    // answered with the first one's words; so is the same report on another
+    // event, which the draft can be carried to.
     const words = JSON.stringify([eventId, issueDraft.title, issueDraft.detail, issueDraft.severity]);
     const out = issuesOut.current.get(words);
-    const id = out?.id ?? newIssueId();
+    const id = out?.id ?? newOperationId();
     if (out !== undefined) out.presses += 1;
-    else if (id !== undefined) issuesOut.current.set(words, { id, presses: 1, logged: false });
+    else issuesOut.current.set(words, { id, presses: 1, logged: false });
     const input: CreateEventDayIssueInput = {
-      ...(id === undefined ? {} : { id }),
+      id,
       title: issueDraft.title,
       detail: issueDraft.detail,
       severity: issueDraft.severity,
@@ -1412,13 +1406,14 @@ export function EventDayOpsPage(): ReactElement {
     // Cleared once the server has answered, only while it is still that row.
     // Queued after a failure, it keeps the id: if this send did land, its
     // replay is answered with the issue it made.
-    const sendingKey = id === undefined ? null : issueQueueKey(issueOperationId(id));
-    if (sendingKey !== null) issuesSending.current.set(sendingKey, (issuesSending.current.get(sendingKey) ?? 0) + 1);
+    const sendingKey = issueQueueKey(issueOperationId(id));
+    issuesSending.current.set(sendingKey, (issuesSending.current.get(sendingKey) ?? 0) + 1);
     // A device can also never answer (device-answer.ts). The issue is then sent
     // without it after a moment, and if the send fails, its words are kept in
     // the form after a longer wait, as when the device could not keep it. A row
     // the device keeps later is cleared by its own id when it lands.
-    const keeping = keepIssueWhileSending(eventId, input, author);
+    // `keeping` is the write the device was asked for last.
+    let keeping: Promise<QueuedIssue | null> = keepIssueWhileSending(eventId, input, author);
     const keptBeforeSend = answeredWithin(keeping, DEVICE_WAIT_BEFORE_SENDING_MS);
     const keptAfterAll = answeredWithin(keeping, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
     const letGo = (): Promise<void> => keeping.then((row) => (row === null ? undefined : letGoKeptIssue(row)));
@@ -1451,9 +1446,15 @@ export function EventDayOpsPage(): ReactElement {
           // queue keeps: it waits as it is. Written again, a write that did
           // not commit would let the kept one go below.
           return keptAfterAll
-            .then((device) => {
+            .then(async (device) => {
               if (!device.answered) throw new Error("The device never answered.");
-              return device.value === null ? enqueueEventDayIssueCreate(eventId, input, author) : undefined;
+              if (device.value !== null) return;
+              // The device could not keep it before the send. It is asked once
+              // more, and this wait has an end too, counted from here: the
+              // send can have taken longer than that to fail.
+              const again = enqueueEventDayIssueCreate(eventId, input, author);
+              keeping = again.catch(() => null);
+              if (!(await answeredWithin(again, DEVICE_WAIT_AFTER_FAILED_SEND_MS)).answered) throw new Error("The device never answered.");
             })
             .then(() => {
               clearIfStillSent();
@@ -1478,11 +1479,9 @@ export function EventDayOpsPage(): ReactElement {
       .finally(() => {
         setPendingIssues((count) => count - 1);
         void onDevice.then(() => {
-          if (sendingKey !== null) {
-            const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
-            if (left === 0) issuesSending.current.delete(sendingKey);
-            else issuesSending.current.set(sendingKey, left);
-          }
+          const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
+          if (left === 0) issuesSending.current.delete(sendingKey);
+          else issuesSending.current.set(sendingKey, left);
           refreshPendingCount();
         });
         const sending = issuesOut.current.get(words);
