@@ -58,6 +58,8 @@
   bottom: 0;
   z-index: 72;
   width: 100vw;
+  /* The cockpit's cards keep a margin; one as wide as the screen would be pushed past its edge by it. */
+  margin-inline: 0;
   box-sizing: border-box;
 }
 
@@ -343,9 +345,13 @@
   padding-block: 8px;
 }
 
-.cockpit-shell.is-mobile:has(> .cockpit-bottom.is-collapsed > .layout-freeze-news:not(.is-quiet)) { --cockpit-bottom-height: 94px; }
+/* A phone's folded bar is 96px (MobilePlannerChrome.css), and the line wraps to two there: it adds its own height. */
+.cockpit-shell.is-mobile:has(> .cockpit-bottom.is-collapsed > .layout-freeze-news:not(.is-quiet)) { --cockpit-bottom-height: 132px; }
 
-.cockpit-shell.is-mobile > .cockpit-bottom.is-collapsed:has(> .layout-freeze-news:not(.is-quiet)) { height: var(--cockpit-bottom-height); }
+.cockpit-shell.is-mobile > .cockpit-bottom.is-collapsed:has(> .layout-freeze-news:not(.is-quiet)) {
+  height: var(--cockpit-bottom-height);
+  grid-template-rows: minmax(0, 1fr) auto;
+}
 
 .layout-exit-preview {
   width: auto;
