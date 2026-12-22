@@ -1,0 +1,40 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "slowed-web-suite-1-of-4",
+     "dir": ".",
+     "run": "node .checks-lab/slow.mjs && cd packages/web && node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/4 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/slowed-1.json\""
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "slowed-web-suite-2-of-4",
+     "dir": ".",
+     "run": "node .checks-lab/slow.mjs && cd packages/web && node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/4 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/slowed-2.json\""
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "slowed-web-suite-3-of-4",
+     "dir": ".",
+     "run": "node .checks-lab/slow.mjs && cd packages/web && node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=3/4 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/slowed-3.json\""
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "slowed-web-suite-4-of-4",
+     "dir": ".",
+     "run": "node .checks-lab/slow.mjs && cd packages/web && node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=4/4 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/slowed-4.json\""
+    }
+   ]
+  }
+ }
+}
