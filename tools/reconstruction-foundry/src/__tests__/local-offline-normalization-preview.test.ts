@@ -720,12 +720,21 @@ describe("local offline normalization preview controller", () => {
           codeRangeSizeMb: 64,
           stackSizeMb: 4,
         });
-        const serialized = JSON.stringify(input);
+        // The words below are forbidden in the message's property names, not in its letters. The
+        // permit carries a fresh signature in base64, and about one such signature in three
+        // thousand holds "url" by chance, which failed this case with nothing wrong (T-989).
+        const propertyNames = new Set<string>();
+        const serialized = JSON.stringify(input, (name: string, value: unknown) => {
+          propertyNames.add(name);
+          return value;
+        });
         expect(serialized).not.toContain(fixture.sourcePath);
-        expect(serialized).not.toContain("absolutePath");
-        expect(serialized).not.toContain("outputPath");
-        expect(serialized).not.toContain("command");
-        expect(serialized).not.toContain("url");
+        expect(propertyNames.has("permitEnvelope")).toBe(true);
+        for (const forbidden of ["absolutePath", "outputPath", "command", "url"]) {
+          expect(
+            [...propertyNames].filter((name) => name.includes(forbidden)),
+          ).toEqual([]);
+        }
       },
     });
     const controller = createLocalOfflineNormalizationPreviewController({
