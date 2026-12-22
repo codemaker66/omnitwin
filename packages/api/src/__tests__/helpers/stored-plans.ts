@@ -67,7 +67,7 @@ export function storedPlan(name: StoredPlanName): StoredPlan {
     case "stack-of-ten": {
       // A base and nine more on it, in order, the third of the ten with a note; a member's own place may be out of date.
       const base = at(-3, 2);
-      const members = Array.from({ length: 9 }, (_, n) => ({ ...at(n, -n), rotationY: n / 10 }));
+      const members = Array.from({ length: 9 }, (_, n) => ({ ...at(n, 0 - n), rotationY: n / 10 })); // 0 - n, for JSON writes -0 as 0
       const loose = { ...at(4.25, -1.5), label: "CANARYLABEL By the door" };
       return planOf({
         pieces: [{ ...base, stacked: members }, loose], tableSets: [], plannedGuests: 10,

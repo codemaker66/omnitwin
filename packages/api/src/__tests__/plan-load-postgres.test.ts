@@ -1123,6 +1123,8 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
       await withDocumentPlans(pool, async () => {
         for (const name of STORED_PLAN_NAMES) {
           const plan = await plant(storedPlan(name), "owned");
+          // Words were taken out of it three times: the count is the plan's own, and not where every plan starts.
+          await pool.query("UPDATE configurations SET removals = 4 WHERE id = $1", [plan.id]);
           for (const [who, reader] of [["the owner", { user: OWNER }], ["the venue's staff", { user: STAFF }], ["a platform administrator", { user: PLATFORM }]] as const) {
             const where = `${name}, ${who}`;
             const answer = await open(plan.id, headersFor(reader));
@@ -1133,7 +1135,7 @@ describe.skipIf(target === undefined)("opening a plan with one read, on the migr
             expect(envelope.digest, where).toBe(planDocumentDigest(envelope.document));
             expect(envelope.digest, where).toBe(planDocumentDigest(plan.answered));
             expect(envelope.decisions, where).toEqual([]);
-            expect(envelope.plan, where).toMatchObject({ id: plan.id, class: "owned", format: 2, revision: 1, removals: 1, guestCount: plan.stored.counts.plannedGuests ?? 0 });
+            expect(envelope.plan, where).toMatchObject({ id: plan.id, class: "owned", format: 2, revision: 1, removals: 4, guestCount: plan.stored.counts.plannedGuests ?? 0 });
             // Nothing can be saved to it from this release either.
             expect(envelope.access, where).toMatchObject({ mode: "view", viewReason: "saving-not-open", withheld: [] });
           }

@@ -407,7 +407,7 @@ describe("a document as it travels and as it is kept", () => {
       sent([piece(1), piece(2, { groupId: opaque, stacked: [member(3), member(4)] })]),
       sent([piece(1), piece(2)], [{ groupId: "grp-1", ids: [id(1)] }, { groupId: opaque, ids: [id(2)] }]),
     ];
-    expect(PlanSentDocumentV1Schema.safeParse({ ...travelling([]), room: { pieces: [piece(2, { stacked: [{ ...member(3), groupId: opaque }] })], tableSets: null } }).success).toBe(false);
+    expect(PlanSentDocumentV1Schema.safeParse({ ...travelling([]), room: { pieces: [{ ...piece(2), stacked: [{ ...member(3), groupId: opaque }] }], tableSets: null } }).success).toBe(false);
     for (const document of places) {
       expect(planHoldsOpaqueGroup(document)).toBe(true);
       expect(() => storedFromSent(document, () => undefined)).toThrow(RangeError);

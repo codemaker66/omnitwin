@@ -186,7 +186,7 @@ access, of what is withheld and of these, each of which the cases catch.
   - plans whose room is another venue's:
     `SELECT count(*) AS plans, count(*) FILTER (WHERE c.deleted_at IS NULL) AS live FROM configurations c JOIN spaces s ON s.id = c.space_id WHERE s.venue_id <> c.venue_id;`
 - 22 December 2026. Nothing people use may call this route until the design for older table numbers is agreed. The
-  older planner writes a table's number on it and Studio numbers tables by their order, so a plan can open with its
-  tables numbered otherwise than the venue's papers have them.
+  older planner works a table's number out from the floor, or stores it as the table's label, and Studio numbers
+  tables by their order, so a plan can open with its tables numbered otherwise than the venue's papers have them.
 - 22 December 2026. Among rows of the same sort order a numbered table comes first, by its number, and then the rest,
   by id. With tied rows, a chair equally near two tables of its group can be seated at either.

@@ -213,14 +213,19 @@ describe.skipIf(target === undefined)("saving a plan document while saving is cl
     if (target === undefined) throw new Error("Explicit test database required");
     const { id } = them.plan("a claimed plan");
     const save = saveOf(id);
-    const piece = { ...at(9), label: WORDS.label, [WORDS.note]: WORDS.note };
+    const piece = { ...at(9), label: WORDS.label, favouriteSeat: WORDS.note };
     const wrong: readonly (readonly [string, unknown, number, unknown])[] = [
       ["a list", [save.body], 400, { error: "A save is a JSON object", code: "VALIDATION_ERROR" }],
       ["a label that is not words", { ...save.body, document: { ...DOCUMENT, room: { ...DOCUMENT.room, pieces: [at(1), { ...at(2), label: [WORDS.label] }] } } }, 422, {
         error: "This plan document cannot be saved as it is", code: "PLAN_DOCUMENT_INVALID", details: { issues: [{ path: ["document", "room", "pieces", 1, "label"], rule: "invalid_type" }] },
       }],
-      ["a key nobody named", { ...save.body, document: { ...DOCUMENT, room: { ...DOCUMENT.room, pieces: [piece] } } }, 422, expect.objectContaining({ code: "PLAN_DOCUMENT_INVALID" })],
-      ["a guest list", { ...save.body, guests: [WORDS.note] }, 422, expect.objectContaining({ code: "FIELD_HELD" })],
+      // A key is part of the path, so it is told; what stood under it is not.
+      ["a key nobody named", { ...save.body, document: { ...DOCUMENT, room: { ...DOCUMENT.room, pieces: [piece] } } }, 422, {
+        error: "This plan document cannot be saved as it is", code: "PLAN_DOCUMENT_INVALID", details: { issues: [{ path: ["document", "room", "pieces", 0, "favouriteSeat"], rule: "unknown_key" }] },
+      }],
+      ["a guest list", { ...save.body, guests: [WORDS.note] }, 422, {
+        error: "This plan document cannot be saved as it is", code: "FIELD_HELD", details: { issues: [{ path: ["guests"], rule: "field_held" }] },
+      }],
     ];
     const watched = await watchedPlanRoutes(target, "plan_closed_shape");
     try {
