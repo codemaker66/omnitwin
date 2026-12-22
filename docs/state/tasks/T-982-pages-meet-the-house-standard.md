@@ -33,6 +33,12 @@
 - `packages/web/src/__tests__/page-text-contrast.test.ts`: the changed colours against their own grounds, read from the
   stylesheets (all but the pricing page's plan names), and the date field's ring.
 
+## Checked
+
+- 22 December, on GitHub's runners (run 51060166613), joined with the default branch at e82dcf47a and with two other finished changes:
+  14 of the two guard files' 50 cases failed on the styles before, all 50 pass on this change; 10 planted faults, all caught; the web
+  app's whole suite, typecheck and lint passed. What was seen on the finished pages was put right after that run.
+
 ## Looked at
 
 - 22 December, a build of the site with this change and made-up data, 89 staff, client and public pages at 1440 x 900 and 390 x 844: none
