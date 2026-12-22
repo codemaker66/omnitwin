@@ -1,9 +1,26 @@
 # Browser release verification
 
 The reviewed browser inventory has 469 cases. Eight hosted CPU shards execute
-464 cases; the five Twin performance cases execute on the existing RTX 4090
-through WSL D3D12. The final hosted job reconciles every case against the
-reviewed inventory, including the original skips and expected failures.
+463 cases, a hosted built-site job executes one, and the five Twin performance
+cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
+reconciles every case against the reviewed inventory, including the original
+skips and expected failures.
+
+**Built site (T-965, 21 December 2026).** The page-load case times the site a
+visitor loads, not the development server the CPU shards serve. A job of its
+own downloads this run's Build job dist, checks that it is the dist that job
+made, file for file, and runs the cases `built-site-tests.txt` names against
+Vite's preview of it. The CPU shards leave those cases out. Playwright takes
+one list of cases to leave out, so the shards join this list to
+`gpu-tests.txt` when they run. The final job reads the same list, requires
+each line to name one case of the reviewed inventory, and requires those cases
+from the built-site job alone: its report must record Vite's preview on
+127.0.0.1:4176, and its receipt the digest of the dist it served, hashed after
+the run by a Node copy of the Build job's pipeline (a test pins the copy to the
+pipeline's output), which must equal the digest the Build job wrote. A case
+missing from every job, run in two, run where no list puts it, or skipped in
+the built-site job fails the gate. The built-site job runs on both sides of
+the GPU scope.
 
 **GPU scope (Blake, 26 September 2026).** The GPU run is required only when a
 change can reach what it measures: the renderer, the tour, the benchmark and
@@ -355,6 +372,13 @@ takes a press and puts it back (`editor-mobile-shell.spec.ts`); this changes
 the inventory from 468 to 469 and the CPU partition from 463
 to 464.
 
+On 21 December 2026 the page-load case is restated one for one in the
+performance spec (T-965). It times the built site in a job of its own (see
+"Built site" above), against a budget chosen from the built site's measured
+loads, so its title no longer names ten seconds (`performance.spec.ts`). The
+inventory stays at 469; the CPU partition goes from 464 to 463, and the
+built-site partition holds the one case.
+
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result
 layout cases retire with that public experience. Seven ordinary game cases in
@@ -383,6 +407,15 @@ these additions. A listing enumerates identities only: test-body `test.fail`
 and conditional `test.skip` statuses remain pinned to their reviewed execution
 policy, and the final gate still requires every current case to execute with
 its expected status.
+
+**Re-pin of 22 December 2026.** On that day the owner approved the re-pin to
+`070510f8348b1a16a76e4d66942eebe08d7d805aa425f1825d3e935bc11c47c7`
+(T-971). In the two drag cases another page of the same browser now draws until
+the press, so that a wait in the gate machine's graphics driver is over before
+the measured drag begins. The cases also hold that the tour's first drag builds
+no shader program and uploads no texture. Every limit, fixture, size, case name
+and attachment is as it was. The grounds and the runs are in
+`docs/state/tasks/T-971-first-drag-stall.md`.
 
 The GPU profile is an observed reference workstation, not qualification of an
 iPhone, iPad, ordinary office PC, photographic reconstruction or aesthetic

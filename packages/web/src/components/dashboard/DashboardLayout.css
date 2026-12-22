@@ -83,7 +83,7 @@
 }
 .dashboard-layout-popover[hidden] { display: none; }
 .dashboard-layout-menu-label {
-  margin: 0 0 10px; color: #54675c; font-size: 0.72rem; font-weight: 600; line-height: 1.4;
+  margin: 0 0 10px; color: #54675c; font-size: 0.75rem; font-weight: 600; line-height: 1.4;
   letter-spacing: 0.07em; text-transform: uppercase;
 }
 .dashboard-layout-more-links { display: grid; gap: 2px; }
@@ -96,7 +96,8 @@
 .dashboard-layout-menu-link--active, .dashboard-layout-menu-link[aria-current="page"] { background: #dce3d1; font-weight: 600; }
 .dashboard-layout-account-panel { width: min(310px, calc(100vw - 32px)); }
 .dashboard-layout-account-email { margin: 0 0 14px; font-size: 0.92rem; overflow-wrap: anywhere; }
-.dashboard-layout-signout { border-top: 1px solid #d3d8c7; }
+.dashboard-layout-signout { gap: 8px; border-top: 1px solid #d3d8c7; }
+.dashboard-layout-signout:disabled { cursor: progress; }
 /* NotificationCenter reads the header's ivory register (--reg-*), so it needs
    no overrides here. */
 .dashboard-layout-notifications { margin-top: 14px; padding-top: 16px; border-top: 1px solid #d3d8c7; }

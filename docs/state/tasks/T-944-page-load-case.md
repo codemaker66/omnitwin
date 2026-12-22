@@ -1,6 +1,6 @@
 # T-944: the page-load case has room inside its 10 s
 
-- Status: in review, in the pull request that adds this file.
+- Status: done. [#691](https://github.com/codemaker66/omnitwin/pull/691) merged on 21 December 2026 (master e814e62ba); its own run passed every browser shard with no retry, the page-load case on its first try.
 - Impact: 2. Effort: 1 day. Dependencies: none.
 - Source: `packages/web/e2e/performance.spec.ts:38`, "page loads within 10 seconds", went over its 10 s three times on 16 December 2026, each time on shard 5 (10,241, 10,058 and 10,262 ms), and passed on its retry. The browser release gate refuses a retried case. Its times before were 7.2 to 8.8 s.
 - Terms: the 10 s stays. The measure may be steadier or the load faster, never the number looser. Say whether it times what a visitor loads.
@@ -13,8 +13,8 @@
 
 ## What has changed
 
-- The pull request that adds this file: the page records when it first shows a canvas, on its own clock from the tab's first navigation, and the case checks that time against the same 10 s. It still waits for the canvas as before. A comment in the case says that it times the development server, and gives the built site's figures.
+- #691: the page records when it first shows a canvas, on its own clock from the tab's first navigation, and the case checks that time against the same 10 s. It still waits for the canvas as before. A comment in the case says that it times the development server, and gives the built site's figures.
 
 ## Open
 
-- The case is to time the built site itself, which is what a visitor loads, by running against a preview of the Build job's output: T-965, which follows this one, since it changes `ci.yml`.
+- None. T-965 moved the case to the built site, in a job of its own on the Build job's dist, against a budget set from the built site's measured loads.

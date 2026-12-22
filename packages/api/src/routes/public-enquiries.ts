@@ -21,6 +21,7 @@ import { enquiryAcknowledgement, newEnquiryNotification } from "../services/emai
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { acquisitionContextFor, funnelBrowserSignalsEnabled, recordEnquiryEngagement } from "../services/enquiry-funnel.js";
 import { lockGuestLead } from "../services/guest-lead-lock.js";
+import { cutToCharacters } from "../lib/cut-text.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { linkEnquiryToPerson, type LinkOutcome } from "../services/people-link.js";
 import { sqlStateOf } from "../utils/sql-state.js";
@@ -370,7 +371,7 @@ export async function publicEnquiryRoutes(
         // enquiries.name holds 200 characters and an email may be 255: a guest
         // who gives no name is filed under their email cut to the column, as
         // the person made from it is (people-link.ts), never refused for it.
-        name: displayName.slice(0, ENQUIRY_NAME_MAX),
+        name: cutToCharacters(displayName, ENQUIRY_NAME_MAX),
         email: parsed.data.email,
         preferredDate: parsed.data.eventDate ?? null,
         eventType: parsed.data.eventType ?? null,

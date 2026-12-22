@@ -51,7 +51,7 @@
 .admin-panel-kicker {
   margin: 0 0 7px;
   color: #68d8d2;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -308,7 +308,7 @@
 
 .admin-panel-table th {
   color: #68d8d2;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   letter-spacing: 0.11em;
   text-transform: uppercase;
 }
@@ -328,7 +328,7 @@
   min-height: 24px;
   border-radius: 999px;
   padding: 2px 9px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
 }
 

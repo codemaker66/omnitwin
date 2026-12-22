@@ -806,15 +806,16 @@ describe("paper that knows its version", () => {
 
   it("points the QR at the no-sign-in check, carrying this copy's printed minute", () => {
     const target = sheetQrTarget(issued);
-    expect(target.url).toBe(`${CHECK_URL}&p=2026-10-17T06:02`);
-    expect(target.url).not.toContain("/hallkeeper/");
-    expect(target.caption).toBe("Scan to check this copy is current. No sign-in; the check shows nothing from this sheet.");
+    expect(target?.url).toBe(`${CHECK_URL}&p=2026-10-17T06:02`);
+    expect(target?.url).not.toContain("/hallkeeper/");
+    expect(target?.caption).toBe("Scan to check this copy is current. No sign-in; the check shows nothing from this sheet.");
   });
 
-  it("keeps the sign-in link, and says so, when the sheet carries no paper check", () => {
-    const target = sheetQrTarget({ ...issued, paperCheck: undefined });
-    expect(target.url).toBe(BASE_SHEET.webViewUrl);
-    expect(target.caption).toContain("sign-in needed");
+  // The sheet's own address names the layout by its id (sheet-paper-check-encoder.test.ts).
+  it("prints no code, and no words about one, when the sheet carries no paper check", async () => {
+    expect(sheetQrTarget({ ...issued, paperCheck: undefined })).toBeNull();
+    const page = pdfPages(await generateSheetPdfV2({ ...issued, paperCheck: undefined }))[0] ?? [];
+    expect(textOf(page)).not.toContain("Scan to");
   });
 
   it("prints the check caption beside the code on page 1", async () => {

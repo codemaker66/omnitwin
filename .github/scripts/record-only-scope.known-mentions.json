@@ -93,6 +93,12 @@
         "} else if (/\\.(?:tsx?|css|html|md)$/u.test(entry.name) && !/\\.test\\./u.test(entry.name)) {"
       ]
     },
+    "scripts/check.sh": {
+      "why": "Leaves a changed markdown file out of what needs lint, types or tests in the fast check. It matches changed paths and opens no file.",
+      "lines": [
+        "*.md) ;;"
+      ]
+    },
     "tools/credit-runner/src/__tests__/project-rules.test.ts": {
       "why": "Rule text and patterns in the tests of the night run's rule filter.",
       "lines": [

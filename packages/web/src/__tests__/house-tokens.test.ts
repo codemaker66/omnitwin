@@ -629,7 +629,6 @@ const TYPE_FLOOR_EXEMPT: readonly RegExp[] = [
   /features[\\/]trades-house/,
   /pages[\\/]TradesHouse/,
   /demo-showcase\.css/,    // minified, admin-gated, not visually verifiable here
-  /hallkeeper-sheet\.css/, // print sheet in its own scale
   /twin[\\/]/,             // reverted: raising it broke the HUD geometry test
 ];
 
@@ -655,9 +654,43 @@ const REM_FLOOR_HANDOFF: Readonly<Record<string, string>> = {};
 const PX_FLOOR_HANDOFF: readonly string[] = [
   "components/TapeMeasure.tsx:52 inline fontSize 10px",
   "components/WallTogglePanel.tsx:107 inline fontSize 10px",
+  // The setup sheet's printed rows, on paper only (see PAGE_FLOOR_HANDOFF).
+  "pages/hallkeeper-sheet.css:40 font-size 10px",
+  "pages/hallkeeper-sheet.css:45 font-size 10px",
+  "pages/hallkeeper-sheet.css:57 font-size 9px",
 ];
 
 const TYPE_FLOOR_PX = 11;
+
+/**
+ * The house standard for every page staff, clients and visitors read: no text
+ * under 12px on a screen. What draws inside a room is outside it: the planner
+ * and its panels, the room viewers, the shared chips and frames they are built
+ * from (the 11px floor above holds those), and the twin, which no floor holds.
+ * It reads the sizes a stylesheet or an inline style names in px or rem. It
+ * does not see text with no size of its own (a bare <small>), em, %, clamp(),
+ * a drawing's own units, or an .html file.
+ */
+const PAGE_TYPE_FLOOR_PX = 12;
+const NOT_A_PAGE: readonly RegExp[] = [
+  /^App\.css$/, // the planner's own header, deck and HUD
+  /^components[\\/](?:editor|planner-chrome|planner-hud|truth|evidence)[\\/]/,
+  /^components[\\/](?:BookmarkPanel|CameraReferenceComposer|CatalogueDrawer|CirculationOverlay|MeasurementOverlay|PlacementHint|SectionSlider|TapeMeasure|WallTogglePanel)\.tsx$/,
+  /^components[\\/]shared[\\/](?:FloatingWidgetFrame|RouteArrival)\.css$/,
+  /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|RoomShowcasePage\.css|TradesHallVisualPage\.css)$/,
+  /^pages[\\/](?:landing|living-hall)[\\/]/,
+];
+/** What is smaller and may be: two of the client's dock in the planner's shell, and what is only ever on paper. */
+const PAGE_FLOOR_HANDOFF: readonly string[] = [
+  "components/events/client-event-schedule.css 11px",
+  "components/events/client-event-schedule.css 11px",
+  "pages/hallkeeper/day-board.css 11px", // .dayboard-print-note, on paper
+  // The setup sheet's printed rows (HallkeeperPage's .hk-print-only): .hk-after, .hk-phase-title small, .hk-zone-name, .hk-row-note.
+  "pages/hallkeeper-sheet.css 9px",
+  "pages/hallkeeper-sheet.css 10px",
+  "pages/hallkeeper-sheet.css 10px",
+  "pages/hallkeeper-sheet.css 11px",
+];
 
 /** Nothing in the app moves the root font-size, so 1rem renders at 16px. */
 const ROOT_FONT_PX = 16;
@@ -784,6 +817,27 @@ describe("the register is enforced by value, not by name", () => {
       }
     }
     expect([...tooSmall].sort()).toEqual([...PX_FLOOR_HANDOFF].sort());
+  });
+
+  it("keeps every page's text at 12px or more, in px, rem, the shorthand and inline", async () => {
+    const small: string[] = [];
+    for (const [path, text] of await readSrcFiles()) {
+      if ([...TYPE_FLOOR_EXEMPT, ...NOT_A_PAGE].some((rule) => rule.test(path))) continue;
+      const record = (size: string, unit: string): void => {
+        const px = Number(size) * (unit === "rem" ? ROOT_FONT_PX : 1);
+        if (px < PAGE_TYPE_FLOOR_PX) small.push(`${path} ${String(px)}px`);
+      };
+      if (path.endsWith(".css")) {
+        for (const m of text.matchAll(/font-size:\s*([0-9]*\.?[0-9]+)(px|rem)/g)) record(m[1] ?? "0", m[2] ?? "px");
+        for (const m of text.matchAll(/(?<![\w-])font:[^;{}]*?(?<![\w.])([0-9]*\.?[0-9]+)(px|rem)/g)) record(m[1] ?? "0", m[2] ?? "px");
+      } else {
+        for (const m of text.matchAll(/fontSize:([^,;}]*)/g)) {
+          const unit = /rem/.test(m[1] ?? "") ? "rem" : "px";
+          for (const size of (m[1] ?? "").matchAll(/(?<![\w.$-])([0-9]*\.?[0-9]+)/g)) record(size[1] ?? "0", unit);
+        }
+      }
+    }
+    expect([...small].sort()).toEqual([...PAGE_FLOOR_HANDOFF].sort());
   });
 
   it("keeps every rem type size at or above the 11px floor too", async () => {

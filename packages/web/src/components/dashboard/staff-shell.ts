@@ -41,7 +41,9 @@ export function useInStaffShell(): boolean {
 /** Signs out once the person has been asked about anything the page would
  *  lose with them (an unfinished stock correction, proposal words not yet
  *  saved). The shell's header gives it to the workspace beneath, so a page's
- *  own way to sign out asks the same; outside it, a sign-out goes at once. */
+ *  own way to sign out asks the same. Outside the shell no page is at stake;
+ *  a refusal's own exit there still asks about layout changes kept on the
+ *  device, and removes them (ClerkExitButton.tsx). */
 export type AskBeforeSignOut = (signOut: () => void) => void;
 export const SignOutAskContext = createContext<AskBeforeSignOut | null>(null);
 function signOutAtOnce(signOut: () => void): void { signOut(); }

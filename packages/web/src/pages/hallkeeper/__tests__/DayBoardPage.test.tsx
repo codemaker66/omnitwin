@@ -3334,8 +3334,11 @@ describe("DayBoardPage: who comes to the building", () => {
     const clyde = arrival(CLYDE, "Clyde Staging", -300, { bookingId: "00000000-0000-4000-8000-0000000000b6", arrivedAt: at(-295), arrivedByName: "Ngozi" });
     getCalendarMock.mockResolvedValue(calendarFixture(day()));
     arrivalsApi.list.mockResolvedValue([clyde]);
-    arrivalsApi.step.mockResolvedValue({ ...clyde, leftAt: at(0), leftByName: "Elaine" });
-    arrivalsApi.undo.mockResolvedValue(clyde);
+    // The stand-in's reads hold what it has accepted, as the server's do: the
+    // board may have a read out at a tap, and then reads again after the answer.
+    const left = { ...clyde, leftAt: at(0), leftByName: "Elaine" };
+    arrivalsApi.step.mockImplementation(() => { arrivalsApi.list.mockResolvedValue([left]); return Promise.resolve(left); });
+    arrivalsApi.undo.mockImplementation(() => { arrivalsApi.list.mockResolvedValue([clyde]); return Promise.resolve(clyde); });
     renderBoard();
     const section = await screen.findByRole("region", { name: "The building" });
     fireEvent.click(within(section).getByText("The building"));
