@@ -40,8 +40,9 @@ Answering an independent review of the branch (21 December 2026):
 
 - Hallkeeper sheet: each tap is kept with an id minted when it is made, and a tick is cleared or compared by that id,
   so a later tap sharing the earlier one's millisecond and state is never cleared in its place.
-- Hallkeeper sheet: a sync leaves a tick that a tap is still sending to that tap. A clearing tapped while the check
-  before it was on its way could be read as already done and cleared after its own send failed.
+- Hallkeeper sheet: a sync does not take a tick as already done while a tap is still sending for its row, also when the
+  tap was made before the sheet was left and opened again; it looks the row up in its turn. A clearing tapped while the
+  check before it was on its way could be read as already done and cleared after its own send failed.
 - Hallkeeper sheet: when the server refuses a tap (an ended session, a layout gone), the tick the row held before it
   (a check made with no signal, say) goes back on the device, only while the row still holds the refused tap.
 - Both pages: work refused for good under someone else waits for its author when either the person it went under or
@@ -74,8 +75,8 @@ A device whose store never answers (22 December 2026):
   waits, instead of being called not saved and cleared.
 - What the device keeps later is cleared by its own id when it lands, and a sync looks each tick and issue up again when
   its turn comes: one that was already waiting for the device neither sends again what the server took, nor sends what
-  the person was told was not saved. A sheet or board left before it could say so leaves it for the next sync; a page
-  closed before the device has answered loses it.
+  the person was told was not saved. A sheet or board left before it could say so leaves it for the next sync, a tick the
+  server refused after its sheet was left among them; a page closed before the device has answered loses it.
 - A device that answers within the second is used as before: the work is on it before it is sent, and is sent once.
 - Two presses of one issue end as one. The form can be pressed again while a report is on its way; the same words are the
   same report, but each press asked the device for itself and knew nothing of the other. When the device answered one
@@ -94,6 +95,22 @@ A device whose store never answers (22 December 2026):
 - A sync of the board waits ten seconds at the most for the device to say whether an issue still waits. An issue the
   device does not answer for, or whose look-up fails, stays for the next sync, and this one goes on to the changes
   behind it. Before, the first stopped every later sync of that board, and the second ended the one under way.
+
+Found by running both pages through random orders of events (22 December 2026):
+
+- Hallkeeper sheet: a check called not saved, tapped again as asked and called not saved again, was put back on a silent
+  device once that device answered, as the check held before the second tap, and sent by the next sync without a tap. A row
+  tapped twice quickly, with neither tap taken, was put back to checked though nobody held the check. Both go back to how
+  the row stood before the first of the taps.
+- Hallkeeper sheet: once a check called not saved has left the device, the sheet reads the shared checks again. A read
+  that had listed the late tick a moment before could show the row checked for up to a minute.
+- Event-day board: a press refused after another press of the same issue was logged, or saved on the device, says nothing.
+  "Could not be logged. Check the wording and try again." stood over an emptied form.
+- Event-day board: an issue pressed twice on a board that was then left is kept when the device recovers between the two
+  sends. The first press marked it as kept though the device had nothing, and the second asked the device for nothing.
+- Event-day board: a press in the instant between an answer and the emptied form is not a second issue.
+- Event-day board: the count of what waits is read again with the board's ten-second read, so it also shows an issue that
+  a board left before kept, or a sync of it sent, after this one was opened.
 
 ## Decisions
 
@@ -203,8 +220,11 @@ A device whose store never answers (22 December 2026):
   pending but not named, as T-803 left it on purpose. Naming it without letting it go is a product decision.
 - The Day Board's queue of facts about a room (`use-slot-observations.ts`) does not yet say when the device cannot
   keep work. It is outside this slice.
-- Two tabs of one sheet can still send the same row's ticks side by side; the server keeps the one it hears last.
-  Neither tab now clears the other's newer tick.
+- Two tabs of one sheet can still send the same row's ticks side by side; the server keeps the one it hears last. A sync
+  in a second tab can still take a clearing as already done while the first tab's check is on its way, and clear it; if
+  the clearing's own send then fails, it is lost. It takes a lock between tabs; not built here.
+- A sheet or board left while a send is out, on a device that could not keep the work, loses it without a word if the
+  send fails. On the live version too. No page is left to say it.
 - On a phone the board says that an issue could not be saved near the top of the page, out of sight of the form it is
   about, and does not announce it. It is to be said beside the form, in the next change.
 - The board's "Issue saved on this device and will sync when the connection returns." stays on the page after the sync was refused,
