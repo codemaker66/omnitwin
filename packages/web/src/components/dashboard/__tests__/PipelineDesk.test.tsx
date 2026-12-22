@@ -725,7 +725,7 @@ describe("a quiet re-read that fails", () => {
    * Two deals; the first deal's reads answer as `answers` says, one after the other (the last one repeats), and the
    * second deal's at once. Returns how many reads of the first deal have been started.
    */
-  function readsOfTheFirstDeal(answers: readonly ("shown" | "never" | "fails")[]): { readonly started: () => number } {
+  function readsOfTheFirstDeal(answers: readonly ("shown" | "never" | "fails" | "gone")[]): { readonly started: () => number } {
     let started = 0;
     mocks.getPipeline.mockResolvedValue(pipeline({ opportunities: [deal(), deal({ id: "opp2", title: "Merchants dinner" })] }));
     mocks.getOpportunity.mockImplementation((id: string) => {
@@ -733,6 +733,7 @@ describe("a quiet re-read that fails", () => {
       const answer = answers[Math.min(started, answers.length - 1)];
       started += 1;
       if (answer === "never") return new Promise(() => undefined);
+      if (answer === "gone") return Promise.reject(new ApiError(404, "Opportunity not found", "NOT_FOUND"));
       return answer === "fails" ? Promise.reject(new Error("Unavailable")) : Promise.resolve(detail());
     });
     return { started: () => started };
@@ -780,6 +781,36 @@ describe("a quiet re-read that fails", () => {
     expect((await screen.findByTestId("opportunity-detail-error")).textContent).toBe("The deal could not be opened.");
     expect(screen.queryByText("Opening the deal…")).toBeNull();
     expect(reads.started()).toBe(3);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "Henderson wedding" })).toBeDefined();
+  });
+
+  it("says a reopened deal is not on the pipeline any more when the quiet read finds it gone", async () => {
+    let saved: (answer: unknown) => void = () => undefined;
+    const reads = readsOfTheFirstDeal(["shown", "never", "gone"]);
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((resolve) => { saved = resolve; }));
+    render(<PipelineDesk />);
+    await saveLeaveAndReturn();
+    await screen.findByText("Opening the deal…");
+    await act(async () => { saved(deal({ estimatedValueMinor: 1_500_000 })); await Promise.resolve(); });
+    expect((await screen.findByTestId("opportunity-detail-error")).textContent).toBe("This deal is not on the pipeline any more.");
+    expect(screen.queryByText("Opening the deal…")).toBeNull();
+    // Reading it again would find the same, so it is not offered.
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(reads.started()).toBe(3);
+  });
+
+  it("leaves a reopened deal that could not be opened as it says, with Try again, when the quiet read fails too", async () => {
+    let saved: (answer: unknown) => void = () => undefined;
+    const reads = readsOfTheFirstDeal(["shown", "fails", "gone", "shown"]);
+    mocks.updateOpportunity.mockReturnValueOnce(new Promise((resolve) => { saved = resolve; }));
+    render(<PipelineDesk />);
+    await saveLeaveAndReturn();
+    expect((await screen.findByTestId("opportunity-detail-error")).textContent).toBe("The deal could not be opened.");
+    await act(async () => { saved(deal({ estimatedValueMinor: 1_500_000 })); await Promise.resolve(); });
+    await waitFor(() => { expect(reads.started()).toBe(3); });
+    await settle();
+    expect(screen.getByTestId("opportunity-detail-error").textContent).toBe("The deal could not be opened.");
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { level: 2, name: "Henderson wedding" })).toBeDefined();
   });
