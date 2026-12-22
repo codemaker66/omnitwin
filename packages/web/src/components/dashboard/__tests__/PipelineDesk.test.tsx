@@ -1567,8 +1567,11 @@ describe("a colleague's change to the same deal", () => {
 
     it("says no words are still there once the form they were in is empty and gone", async () => {
       const standing = { stage: "proposal_sent", ...theirs };
-      mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "proposal_sent" })).mockResolvedValueOnce(detail({}, standing))
-        .mockResolvedValue(detail({}, NEGOTIATING));
+      // The read after the refusal is slow, and finds the deal moved on once more. Nothing else is pressed meanwhile:
+      // any other change would take the sentence away by itself.
+      let readAfter: (answer: unknown) => void = () => undefined;
+      mocks.getOpportunity.mockResolvedValueOnce(detail({}, { stage: "proposal_sent" }))
+        .mockReturnValueOnce(new Promise((resolve) => { readAfter = resolve; })).mockResolvedValue(detail({}, NEGOTIATING));
       mocks.updateOpportunity.mockRejectedValueOnce(changedSince(["nextAction", "nextActionDueAt"], standing));
       render(<PipelineDesk />);
       const section = await openDeal();
@@ -1581,7 +1584,7 @@ describe("a colleague's change to the same deal", () => {
       await settle();
 
       fireEvent.change(within(screen.getByTestId("deal-confirm-lost")).getByLabelText("Why it was lost"), { target: { value: "" } });
-      addFollowUp(section);
+      await act(async () => { readAfter(detail({}, NEGOTIATING)); await Promise.resolve(); });
       expect(await panel.findByText("Negotiation", { selector: ".pl-path li" })).toBeDefined();
       expect(screen.queryByTestId("deal-confirm-lost")).toBeNull();
       expect(panel.queryByText(/Your words are still here/u)).toBeNull();

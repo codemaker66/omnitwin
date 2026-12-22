@@ -58,7 +58,7 @@ function drop(...names: string[]): void {
 /** The uploader's own line for a file, whatever the grid below shows of it. */
 function row(filename: string): HTMLElement {
   const line = screen.getAllByText(filename).map((node) => node.closest<HTMLElement>("[data-upload-row]")).find((node) => node !== null);
-  if (line === undefined || line === null) throw new Error(`No upload row for ${filename}`);
+  if (line === undefined) throw new Error(`No upload row for ${filename}`);
   return line;
 }
 
@@ -210,7 +210,7 @@ describe("a photo that could not be put on the loadout", () => {
     expect(said.textContent).toBe("No answer came, so this photo may or may not be on this loadout. Trying again adds it only once.");
     expect(screen.queryByText("Done")).toBeNull();
     expect(screen.queryByText(/but not on this loadout/)).toBeNull();
-    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toContain(`stage.jpg: ${said.textContent}`);
+    expect(useToastStore.getState().toasts.map((toast) => toast.message)).toContain(`stage.jpg: ${said.textContent ?? ""}`);
   });
 
   it("is not added for the next person to sign in, though its upload ended after they did", async () => {

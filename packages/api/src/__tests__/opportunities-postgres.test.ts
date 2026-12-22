@@ -882,19 +882,28 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
   });
 
   it("refuses a person's own closing in other words, or with another winner, once the deal is closed", async () => {
+    // Two venues the competitor watch knows: a loss to one of them carries its id and no name of its own.
+    const watched = (await pool.query<{ id: string }>(
+      `INSERT INTO competitor_venues (venue_id, name, tier, reason, review_due_on)
+       SELECT $1, name, 'primary', 'TEST ONLY', '2027-01-01' FROM unnest(ARRAY['TEST ONLY first rival', 'TEST ONLY second rival']) AS name RETURNING id`, [VENUE],
+    )).rows.map((row) => ({ ...WINNER, competitorId: row.id, otherName: null }));
+    const [oneRival, anotherRival] = watched;
     const first = { stage: "lost", note: "Chose another venue", lostTo: WINNER };
-    for (const other of [
-      { ...first, note: "Chose another venue, nearer home" },
-      { ...first, lostTo: { ...WINNER, otherName: "TEST ONLY other rooms" } },
-      { ...first, lostTo: FIGURE },
-      { stage: first.stage, note: first.note },
-    ]) {
+    for (const [on, other, won] of [
+      [first, { ...first, note: "Chose another venue, nearer home" }, WINNER.otherName],
+      [first, { ...first, lostTo: { ...WINNER, otherName: "TEST ONLY other rooms" } }, WINNER.otherName],
+      [first, { ...first, lostTo: FIGURE }, WINNER.otherName],
+      [first, { stage: first.stage, note: first.note }, WINNER.otherName],
+      [{ ...first, lostTo: FIGURE }, { ...first, lostTo: { ...FIGURE, clientFigureMinor: 910_000 } }, WINNER.otherName],
+      [{ ...first, lostTo: oneRival }, { ...first, lostTo: anotherRival }, null],
+    ] as const) {
       await readAs("proposal_sent");
-      expect((await close(first)).statusCode).toBe(200);
+      const closed = await close(on);
+      expect(closed.statusCode, closed.body).toBe(200);
       const refused = await close(other);
       expect(refused.statusCode, JSON.stringify(other)).toBe(409);
       expect(refused.json<{ code: string }>().code).toBe("OPPORTUNITY_STAGE_CHANGED");
-      expect(await reasons()).toEqual([{ by: STAFF, note: first.note, won: WINNER.otherName }]);
+      expect(await reasons()).toEqual([{ by: STAFF, note: first.note, won }]);
     }
   });
 
