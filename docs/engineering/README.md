@@ -80,7 +80,7 @@ that the target is safe for destructive fixtures. The end-to-end suite
 `venviewer_integration_test` database on 127.0.0.1:55477, the only target its
 guard accepts. Unset, it skips; any other value fails the run.
 `pnpm --filter @omnitwin/api test:integration-db` is its required gate, run by
-CI's Test (database gates) job on a fresh database: it migrates that database to the checkout's
+CI's second Test (database gates) job on a fresh database: it migrates that database to the checkout's
 journal (refusing a drifted one), seeds it once (`src/db/seed.ts`, only while
 it has no Trades Hall venue), runs the suite and fails unless the report shows
 every test ran and passed. Its receipts are in `.test-results/integration-db/`.
@@ -92,10 +92,12 @@ PostgreSQL row locks, competing requests and rollback through the route handlers
 It intentionally accepts only its loopback test database and never reads
 `DATABASE_URL`. Each of CI's Test (API) jobs provisions the same disposable PostgreSQL 16 target.
 
-CI's required Test check is six job definitions and ten runs. Side by side run
-the database gates above, Vitest for the smaller packages (with the web app's
+CI's required Test check is six job definitions and eleven runs. Side by side run
+the database gates above in two shards, Vitest for the smaller packages (with the web app's
 claim guard), the web app's Vitest in two shards, and the API's Vitest with its
-PostgreSQL suites in four shards. Vitest's `--shard` gives every API test file
+PostgreSQL suites in four shards. The platform gate deals its list of files out
+itself (`test:platform-db --shard 1/2`), and each of its shards has a server of its
+own and refuses a run that misses a file. Vitest's `--shard` gives every API test file
 to exactly one shard, so no one report holds every required PostgreSQL suite:
 each shard checks the suites in its own report and writes a receipt, and a job
 then requires every suite named in `REQUIRED_POSTGRES_TEST_FILES` to have run

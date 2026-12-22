@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { z } from "zod";
+import { parseShard, type Shard } from "./check-required-postgres-suites.js";
 
 const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
@@ -157,6 +158,27 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
 ] as const;
 
 /**
+ * The files one shard of the gate runs. They are dealt out in turn, down the list: loading the app costs a file
+ * more than its tests do, so shards of equal count take about as long as each other, and files that stand together in
+ * the list, each building a database of its own, are shared out. A file added to the list falls in a shard by itself.
+ */
+export function platformFilesInShard(shard: Shard | null, files: readonly string[] = PLATFORM_POSTGRES_TEST_FILES): readonly string[] {
+  return shard === null ? files : files.filter((_, index) => index % shard.count === shard.index - 1);
+}
+
+/**
+ * The gate's own arguments: none for every file, or `--shard 1/2` for one of the jobs CI deals them out to, each
+ * with a PostgreSQL server of its own. Anything else is refused, so that a mistyped shard never runs as something else.
+ */
+export function platformShardFromArguments(argv: readonly string[]): Shard | null {
+  if (argv.length === 0) return null;
+  const shard = argv.length === 2 && argv[0] === "--shard" ? parseShard(argv[1] ?? "") : null;
+  if (shard === null) throw new Error("Usage: run-platform-postgres-tests.ts [--shard <index>/<count>]");
+  if (shard.count > PLATFORM_POSTGRES_TEST_FILES.length) throw new Error("There are more shards than platform test files");
+  return shard;
+}
+
+/**
  * The venue-slug enquiry test's own database on the platform test cluster. It
  * builds and drops a schema of its own there, never the migrated platform
  * database, and skips without its variable, so this gate creates the database
@@ -289,11 +311,11 @@ function normalizedPath(path: string): string {
   return process.platform === "win32" ? absolute.toLowerCase() : absolute;
 }
 
-async function requireCompleteTestReport(reportPath: string) {
+export async function requireCompleteTestReport(reportPath: string, files: readonly string[]) {
   const parsed = ReportSchema.safeParse(JSON.parse(await readFile(reportPath, "utf8")));
   if (!parsed.success) throw new Error("Platform PostgreSQL report contains failed, skipped, missing or invalid test results");
   const report = parsed.data;
-  const expectedFiles = new Set(PLATFORM_POSTGRES_TEST_FILES.map(file => normalizedPath(join(apiRoot, file))));
+  const expectedFiles = new Set(files.map(file => normalizedPath(join(apiRoot, file))));
   const actualFiles = new Set(report.testResults.map(result => normalizedPath(result.name)));
   const assertions = report.testResults.reduce((sum, file) => sum + file.assertionResults.length, 0);
   if (report.testResults.length !== expectedFiles.size || actualFiles.size !== expectedFiles.size
@@ -305,7 +327,7 @@ async function requireCompleteTestReport(reportPath: string) {
     passed: report.numPassedTests, skipped: 0 };
 }
 
-function runVitest(target: string, outputFile: string): Promise<{ code: number | null; signal: NodeJS.Signals | null; timedOut: boolean }> {
+function runVitest(target: string, outputFile: string, files: readonly string[]): Promise<{ code: number | null; signal: NodeJS.Signals | null; timedOut: boolean }> {
   const require = createRequire(import.meta.url);
   const cli = join(dirname(require.resolve("vitest/package.json")), "vitest.mjs");
   // No shell and no inherited generic database target. Tests get only their
@@ -315,14 +337,15 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
   env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"] = target;
   env["VENVIEWER_PUBLIC_ENQUIRY_TEST_DATABASE_URL"] = publicEnquiryTestDatabaseUrl(target);
   return new Promise((resolveExit, reject) => {
-    const child = spawn(process.execPath, [cli, "run", ...PLATFORM_POSTGRES_TEST_FILES,
+    const child = spawn(process.execPath, [cli, "run", ...files,
       "--reporter=default", "--reporter=json", `--outputFile=${outputFile}`], {
       cwd: apiRoot, env, shell: false, windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
     });
     let timedOut = false;
-    // Eight minutes. On hosted runners this suite took 201 to 299 seconds while the limit here was
-    // 300, so a slow runner failed a change that had no failing test. The CI step round this script
-    // allows ten minutes, so the script still stops first and says why (T-989).
+    // Eight minutes. On hosted runners the whole list took 201 to 299 seconds in one run while the
+    // limit here was 300, so a slow runner failed a change that had no failing test (T-989). CI now
+    // runs it in two shards of about half that (T-807). The CI step round this script allows ten
+    // minutes, so the script still stops first and says why.
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, 8 * 60 * 1000);
     const interrupt = () => { child.kill("SIGINT"); };
     const terminate = () => { child.kill("SIGTERM"); };
@@ -338,26 +361,27 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
   });
 }
 
-export async function runPlatformPostgresTests(): Promise<void> {
+export async function runPlatformPostgresTests(shard: Shard | null = null): Promise<void> {
+  const files = platformFilesInShard(shard);
   // Reject missing or unsafe configuration before pool construction or DDL.
   const target = requirePlatformTestDatabaseUrl(process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"]);
   const outputDirectory = join(apiRoot, ".test-results/platform-db", `${String(Date.now())}-${randomUUID()}`);
   await mkdir(outputDirectory, { recursive: true });
   const receipt: Record<string, unknown> = { startedAt: new Date().toISOString(), status: "running", stage: "migration",
-    requiredFiles: PLATFORM_POSTGRES_TEST_FILES };
+    shard, requiredFiles: files };
   try {
-    await Promise.all(PLATFORM_POSTGRES_TEST_FILES.map(file => access(join(apiRoot, file))));
+    await Promise.all(files.map(file => access(join(apiRoot, file))));
     receipt["migration"] = await qualifyMigrations(target);
     await writeFile(join(outputDirectory, "migration.json"), `${JSON.stringify(receipt["migration"], null, 2)}\n`);
     receipt["publicEnquiryDatabase"] = await ensurePublicEnquiryDatabase(target);
     receipt["stage"] = "tests";
     const reportPath = join(outputDirectory, "vitest.json");
-    const execution = await runVitest(target, reportPath);
+    const execution = await runVitest(target, reportPath, files);
     receipt["execution"] = execution;
     if (execution.code !== 0 || execution.signal !== null || execution.timedOut) {
       throw new Error(`Platform Vitest run failed (exit ${String(execution.code)}, signal ${String(execution.signal)}, timeout ${String(execution.timedOut)})`);
     }
-    receipt["tests"] = await requireCompleteTestReport(reportPath);
+    receipt["tests"] = await requireCompleteTestReport(reportPath, files);
     receipt["status"] = "passed";
   } catch (error) {
     receipt["status"] = "failed";
@@ -374,7 +398,7 @@ export async function runPlatformPostgresTests(): Promise<void> {
 
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
-  void runPlatformPostgresTests().catch((error: unknown) => {
+  void (async () => { await runPlatformPostgresTests(platformShardFromArguments(process.argv.slice(2))); })().catch((error: unknown) => {
     // eslint-disable-next-line no-console -- deliberate failure output for the required CI command
     console.error(error instanceof Error ? error.message : "Platform PostgreSQL gate failed");
     process.exitCode = 1;

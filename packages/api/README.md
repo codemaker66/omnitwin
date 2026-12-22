@@ -70,7 +70,8 @@ Provision the disposable `venviewer_platform_test` database on loopback port
 55477 and explicitly set `VENVIEWER_PLATFORM_TEST_DATABASE_URL` for this command.
 It does not use an ambient `DATABASE_URL`. The runner checks the full migration
 journal and replay, then requires all specified database test files to pass with
-zero skips. Receipts are written under `packages/api/.test-results/platform-db/`
+zero skips. CI runs it as two jobs, `--shard 1/2` and `--shard 2/2`, each on a server
+of its own; without `--shard` it runs every file. Receipts are written under `packages/api/.test-results/platform-db/`
 and uploaded by CI. See [platform evidence](../../docs/engineering/intelligent-platform.md)
 for current scope and remaining goal gates.
 
