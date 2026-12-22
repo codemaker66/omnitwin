@@ -127,15 +127,19 @@
   venue's staff are answered both records and the case's first check fails. Run while building: eslint on that
   file reported nothing, and the API typecheck reported the same 81 errors as before, none in that file (its first
   run reported one there, a helper's parameter typed too narrowly for the new case, corrected before the commit).
-  Neither case has been run, because the disposable database was not running, and no fault was planted against
-  them. The pull request's CI runs them.
+  Both passed on GitHub's runners later that day, and failed with that fault planted (below).
 - On 22 December seven more decisions between venues were given a case each, as tests only; the rules were already
   in this change. In `client-file-postgres.test.ts`: another venue's enquiry under an address this venue's lead
   stands for, and another venue's deal, proposal, event and Diary booking that name this venue's person, enquiry or
   deal, are none of them in the person's file. In `guest-lead-tenancy-postgres.test.ts`: a lead written over with a
   phone, or with a name, that only an erased guest of another venue gave is not read by the venue that remains. Run
   while building: eslint on both files reported nothing, and the API typecheck reported the same 81 errors as before,
-  none in either file. None of the seven has been run: the database cases wait for the hosted run on PostgreSQL.
+  none in either file.
+- Run on 22 December before the push. On GitHub's runners: 23 cases that read or search a client failed on the code
+  before this change and passed on it; of 48 planted faults 41 were caught, and the other 7 were the seven decisions
+  above, which had no case then. On a disposable PostgreSQL 16, in a separate run: both files passed whole (27 of 27), and
+  each of those seven faults was caught by its own case alone. On GitHub's runners again, with everything in place: the
+  API's whole suite, the platform gate on an empty database, the API's typecheck and lint all passed.
 
 ## Open
 
