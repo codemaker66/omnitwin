@@ -13,14 +13,20 @@ import type { CacheBackend, CacheHandle } from "../lib/idb-cache.js";
 //
 // Every module that opens the same database and store then reads and writes
 // the same rows, as tabs of one browser do, until `emptyDeviceStores()`.
-// A case can also take the device's storage away (`setDeviceKeepsWork(false)`)
-// or make its next writes fail to commit (`failDeviceWrites(true)`).
+// A case can also take the device's storage away (`setDeviceKeepsWork(false)`),
+// make its next writes fail to commit (`failDeviceWrites(true)`), or leave them
+// without an answer (`silenceDevice`) until the device answers at last
+// (`answerFromDevice`).
 // ---------------------------------------------------------------------------
 
 type CacheModule = typeof import("../lib/idb-cache.js");
 
+/** What the device leaves without an answer: nothing; its writes, which then
+ *  neither commit nor fail; or everything, as a database that never opens. */
+export type DeviceSilence = "nothing" | "writes" | "everything";
+
 const stores = new Map<string, CacheBackend>();
-const device = { keepsWork: true, writesFail: false };
+const device: { keepsWork: boolean; writesFail: boolean; silence: DeviceSilence } = { keepsWork: true, writesFail: false, silence: "nothing" };
 /** Stores ("database/store") whose writes fail while the others' commit. */
 const failingStores = new Set<string>();
 
@@ -29,18 +35,32 @@ function refused(): Promise<never> {
   return Promise.reject(new Error("The write did not commit."));
 }
 
+/** What was asked of the device while it was silent, in the order it was asked. */
+const unanswered: { readonly answer: () => Promise<void>; readonly fail: () => void }[] = [];
+
+/** Asks the device now, or leaves the question unanswered while it is silent. */
+function ask<T>(kind: "read" | "write", run: () => Promise<T>): Promise<T> {
+  if (device.silence === "nothing" || (device.silence === "writes" && kind === "read")) return run();
+  return new Promise<T>((resolve, reject) => {
+    unanswered.push({
+      answer: () => run().then(resolve, reject),
+      fail: () => { reject(new Error("The device never answered.")); },
+    });
+  });
+}
+
 function storeFor(actual: CacheModule, name: string): CacheBackend {
   const kept = stores.get(name);
   if (kept !== undefined) return kept;
   const memory = actual.memoryBackend();
   const fails = (): boolean => device.writesFail || failingStores.has(name);
   const backend: CacheBackend = {
-    get: (key) => memory.get(key),
-    put: (key, value) => (fails() ? refused() : memory.put(key, value)),
-    delete: (key) => (fails() ? refused() : memory.delete(key)),
-    deleteIf: (key, matches) => (fails() ? refused() : memory.deleteIf(key, matches)),
-    upsert: (key, compute) => (fails() ? refused() : memory.upsert(key, compute)),
-    list: () => memory.list(),
+    get: (key) => ask("read", () => memory.get(key)),
+    put: (key, value) => ask("write", () => (fails() ? refused() : memory.put(key, value))),
+    delete: (key) => ask("write", () => (fails() ? refused() : memory.delete(key))),
+    deleteIf: (key, matches) => ask("write", () => (fails() ? refused() : memory.deleteIf(key, matches))),
+    upsert: (key, compute) => ask("write", () => (fails() ? refused() : memory.upsert(key, compute))),
+    list: () => ask("read", () => memory.list()),
   };
   stores.set(name, backend);
   return backend;
@@ -76,6 +96,27 @@ export function failStoreWrites(name: string, fail: boolean): void {
   else failingStores.delete(name);
 }
 
+/** What the stand-in device leaves without an answer from now on. What it was
+ *  asked while it was silent stays unanswered when it answers again, as a
+ *  request to a database that hung stays out while later ones are answered. */
+export function silenceDevice(silence: DeviceSilence): void {
+  device.silence = silence;
+}
+
+/** The device answers at last: what it was asked while it was silent is done
+ *  now, in the order it was asked, and it answers from here on. */
+export async function answerFromDevice(): Promise<void> {
+  device.silence = "nothing";
+  for (const asked of unanswered.splice(0)) await asked.answer();
+}
+
+/** What a case left unanswered fails, so that nothing a page is still waiting
+ *  on (a row's turn, held for the whole module) reaches the next case. */
+export function failUnansweredDevice(): void {
+  device.silence = "nothing";
+  for (const asked of unanswered.splice(0)) asked.fail();
+}
+
 /** The rows one store holds, as written. */
 export async function deviceStoreRows(name: string): Promise<readonly { readonly key: string; readonly value: unknown }[]> {
   return (await stores.get(name)?.list()) ?? [];
@@ -85,6 +126,7 @@ export async function deviceStoreRows(name: string): Promise<readonly { readonly
 export async function emptyDeviceStores(): Promise<void> {
   device.keepsWork = true;
   device.writesFail = false;
+  failUnansweredDevice();
   failingStores.clear();
   for (const backend of stores.values()) {
     for (const row of await backend.list()) await backend.delete(row.key);

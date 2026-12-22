@@ -28,6 +28,7 @@ import {
   type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
 import { deviceKeepsEventDayWork, deviceStamp, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
+import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS } from "../lib/device-answer.js";
 import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
 import { EventMissionControl } from "../components/mission-control/EventMissionControl.js";
@@ -761,14 +762,21 @@ export function EventDayOpsPage(): ReactElement {
   const [syncing, setSyncing] = useState(false);
   const [pendingWrites, setPendingWrites] = useState(0);
   const [pendingIssues, setPendingIssues] = useState(0);
-  // The reports on their way now, by their words: the id each went under, and
-  // how many presses of those words share it (submitIssue).
-  const issuesOut = useRef<Map<string, { readonly id: string; presses: number }>>(new Map());
+  // The reports on their way now, by their words: the id each went under,
+  // how many presses of those words share it, and whether one of them has
+  // logged it (submitIssue).
+  const issuesOut = useRef<Map<string, { readonly id: string; presses: number; logged: boolean }>>(new Map());
   // The queue rows of the reports this page is sending now, each with how
   // many presses share it. Such a row is on the device while its report
   // travels (submitIssue), but it is not waiting: it is neither counted as
   // pending nor sent by a sync beside its own send.
   const issuesSending = useRef<Map<string, number>>(new Map());
+  // Whether this board is still open: what it says once closed reaches nobody.
+  const openRef = useRef(true);
+  useEffect(() => {
+    openRef.current = true;
+    return () => { openRef.current = false; };
+  }, []);
   const [issueDraft, setIssueDraft] = useState<IssueDraft>(EMPTY_ISSUE_DRAFT);
   // Queued changes the server refused for good, set aside on this device and
   // named with Copy and Discard until the person discards them: nothing is
@@ -1370,7 +1378,7 @@ export function EventDayOpsPage(): ReactElement {
     const out = issuesOut.current.get(words);
     const id = out?.id ?? newIssueId();
     if (out !== undefined) out.presses += 1;
-    else if (id !== undefined) issuesOut.current.set(words, { id, presses: 1 });
+    else if (id !== undefined) issuesOut.current.set(words, { id, presses: 1, logged: false });
     const input: CreateEventDayIssueInput = {
       ...(id === undefined ? {} : { id }),
       title: issueDraft.title,
@@ -1395,11 +1403,23 @@ export function EventDayOpsPage(): ReactElement {
     // replay is answered with the issue it made.
     const sendingKey = id === undefined ? null : issueQueueKey(issueOperationId(id));
     if (sendingKey !== null) issuesSending.current.set(sendingKey, (issuesSending.current.get(sendingKey) ?? 0) + 1);
+    // A device can also never answer (device-answer.ts). The issue is then sent
+    // without it after a moment, and if the send fails, its words are kept in
+    // the form after a longer wait, as when the device could not keep it. A row
+    // the device keeps later is cleared by its own id when it lands.
     const keeping = keepIssueWhileSending(eventId, input, author);
+    const keptBeforeSend = answeredWithin(keeping, DEVICE_WAIT_BEFORE_SENDING_MS);
+    const keptAfterAll = answeredWithin(keeping, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
     const letGo = (): Promise<void> => keeping.then((row) => (row === null ? undefined : letGoKeptIssue(row)));
-    void keeping.then(() => sendIssue(eventId, input))
+    // What is left to do on the device once the report's end is known: done
+    // whenever the device answers. Until then its row is not taken for one
+    // that waits to be sent; the form does not wait for it.
+    let onDevice: Promise<void> = Promise.resolve();
+    void keptBeforeSend.then(() => sendIssue(eventId, input))
       .then((issue) => {
         heard(false);
+        const sharing = issuesOut.current.get(words);
+        if (sharing !== undefined && sharing.id === id) sharing.logged = true;
         clearIfStillSent();
         // The API records the issue as a plan change addressed to staff and
         // hallkeepers (createEventDayIssue, api services/event-day-ops.ts, in
@@ -1411,7 +1431,7 @@ export function EventDayOpsPage(): ReactElement {
           ? { kind: "ready", board: { ...prev.board, issues: [issue, ...prev.board.issues.filter((row) => row.id !== issue.id)] } }
           : prev);
         void refreshBoard();
-        return letGo();
+        onDevice = letGo();
       })
       .catch((err: unknown) => {
         heard(sessionEndedBy(err));
@@ -1419,7 +1439,11 @@ export function EventDayOpsPage(): ReactElement {
           // Already on the device from before the send, as the very row the
           // queue keeps: it waits as it is. Written again, a write that did
           // not commit would let the kept one go below.
-          return keeping.then((row) => (row === null ? enqueueEventDayIssueCreate(eventId, input, author) : undefined))
+          return keptAfterAll
+            .then((device) => {
+              if (!device.answered) throw new Error("The device never answered.");
+              return device.value === null ? enqueueEventDayIssueCreate(eventId, input, author) : undefined;
+            })
             .then(() => {
               clearIfStillSent();
               refreshPendingCount();
@@ -1427,20 +1451,29 @@ export function EventDayOpsPage(): ReactElement {
             });
         }
         setNotice("Issue could not be logged. Check the wording and try again.");
-        return letGo();
+        onDevice = letGo();
       })
       .catch(() => {
-        setNotice("Issue could not be saved on this device. Please try again.");
-        return letGo();
+        // A second press of the very words may have logged the report while
+        // this one waited for the device: it is not said to be unsaved then.
+        if (issuesOut.current.get(words)?.logged !== true) {
+          setNotice("Issue could not be saved on this device. Please try again.");
+          // Closed before it could say so, the board leaves what the device
+          // keeps in the end: the next sync sends it.
+          if (!openRef.current) return;
+        }
+        onDevice = letGo();
       })
       .finally(() => {
         setPendingIssues((count) => count - 1);
-        if (sendingKey !== null) {
-          const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
-          if (left === 0) issuesSending.current.delete(sendingKey);
-          else issuesSending.current.set(sendingKey, left);
-        }
-        refreshPendingCount();
+        void onDevice.then(() => {
+          if (sendingKey !== null) {
+            const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
+            if (left === 0) issuesSending.current.delete(sendingKey);
+            else issuesSending.current.set(sendingKey, left);
+          }
+          refreshPendingCount();
+        });
         const sending = issuesOut.current.get(words);
         if (sending === undefined || sending.id !== id) return;
         sending.presses -= 1;

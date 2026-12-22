@@ -47,6 +47,7 @@ import { PaperCopyStamp, paperCopyLine, usePrintedAt } from "../components/hallk
 import { formatSheetTimes } from "../components/hallkeeper/sheet-facts.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
+import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS } from "../lib/device-answer.js";
 import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
@@ -218,6 +219,17 @@ interface OwnRow {
   readonly inFlight: number;
   readonly settledAt: number;
 }
+
+/** How a row stood before a tap: on screen, and in the device's queue. */
+interface RowStood {
+  readonly checked: boolean;
+  readonly queued: Promise<readonly QueuedProgressOp[]>;
+}
+
+/** The number of the last tap on each row, for as long as the tab lives: a tick
+ *  the device keeps late is behind any tap made since, also one made in a sheet
+ *  opened again. */
+const latestTaps = new Map<string, number>();
 
 /**
  * What the sheet shows after a read of the shared checks: the server's set,
@@ -436,7 +448,9 @@ export function HallkeeperPage(): React.ReactElement {
   const activeEventRef = useRef(eventId);
   activeEventRef.current = eventId;
   const checksRef = useRef<CheckMap>({});
-  const operationVersions = useRef(new Map<string, number>());
+  // Rows whose last taps nothing holds yet, neither the server nor the device
+  // (it has not answered for them): how each stood before the first of them.
+  const unheldRowsRef = useRef(new Map<string, RowStood>());
   const [progressUnavailable, setProgressUnavailable] = useState(false);
   // The checklist is the venue crew's record (release audit tenancy-f-2): a
   // client or planner opening their own layout's sheet reads the ticks and
@@ -791,6 +805,12 @@ export function HallkeeperPage(): React.ReactElement {
   //   3. The server refuses it, or the session has ended → the check is
   //      taken back and the tick cleared from the device, as before.
   //
+  // A device can also never answer (device-answer.ts). The tap is then sent
+  // without it after a moment, and if the send fails, the check is taken back
+  // after a longer wait, as in 2. Neither the row's turn nor the sheet's words
+  // wait for the device beyond that: a tick it keeps later is cleared by its
+  // own id when it lands, unless it is still waiting to be sent.
+  //
   // A row's writes go out one at a time, in tap order (`inRowOrder`): the
   // server keeps the last one it hears, so two sent side by side, or a
   // replay sent beside a tap, could leave it holding the older. The turn is
@@ -801,18 +821,25 @@ export function HallkeeperPage(): React.ReactElement {
     if (configId === undefined || progressUnavailable || checksReadOnly) return;
     const wasChecked = checksRef.current[rowKey] === true;
     const operationKey = `${configId}|${eventId ?? ""}|${rowKey}`;
-    const operationVersion = (operationVersions.current.get(operationKey) ?? 0) + 1;
-    operationVersions.current.set(operationKey, operationVersion);
-    const isCurrent = (): boolean => activeConfigRef.current === configId && activeEventRef.current === eventId
-      && operationVersions.current.get(operationKey) === operationVersion;
+    const tapNumber = (latestTaps.get(operationKey) ?? 0) + 1;
+    latestTaps.set(operationKey, tapNumber);
+    const isLatest = (): boolean => latestTaps.get(operationKey) === tapNumber;
+    const isCurrent = (): boolean => activeConfigRef.current === configId && activeEventRef.current === eventId && isLatest();
     const ownRows = ownRowsRef.current;
-    const rollback = (): void => {
-      if (!isCurrent()) return;
-      checksRef.current = toggleCheck(checksRef.current, rowKey, wasChecked);
+    const unheldRows = unheldRowsRef.current;
+    /** How the row stood before this tap, and before any tap under it that nothing holds. */
+    const stood = (): RowStood => unheldRows.get(operationKey) ?? { checked: wasChecked, queued: queuedAtTap };
+    /** Takes the check back on screen, and says so. Whether anybody was told:
+     *  not once the row was tapped again, or its sheet was left. */
+    const rollback = (): boolean => {
+      if (!isCurrent()) return false;
+      const { checked } = stood();
+      checksRef.current = toggleCheck(checksRef.current, rowKey, checked);
       setChecks(checksRef.current);
       const row = ownRows.get(operationKey);
-      if (row !== undefined) ownRows.set(operationKey, { ...row, checked: wasChecked });
+      if (row !== undefined) ownRows.set(operationKey, { ...row, checked });
       setProgressNotice("That check could not be saved. Your previous check has been restored; please try again.");
+      return mountedRef.current;
     };
     const desiredChecked = !wasChecked;
 
@@ -823,6 +850,9 @@ export function HallkeeperPage(): React.ReactElement {
     // The row is this device's to say until its write has settled, and for
     // any read of the shared checks that began before it did.
     const rowBefore = ownRows.get(operationKey);
+    const unheld = unheldRows.get(operationKey);
+    // Taken back already: the row stands as it is shown now.
+    if (unheld !== undefined && (rowBefore?.inFlight ?? 0) === 0) unheldRows.set(operationKey, { ...unheld, checked: wasChecked });
     ownRows.set(operationKey, {
       checked: desiredChecked, inFlight: (rowBefore?.inFlight ?? 0) + 1, settledAt: rowBefore?.settledAt ?? 0,
     });
@@ -842,8 +872,38 @@ export function HallkeeperPage(): React.ReactElement {
       sendingTicksRef.current.add(op);
       return op;
     }, () => null);
-    void inRowOrder(configId, rowKey, eventId, async () => {
+    // Both ends to the wait for the device, each counted from the tap.
+    const keptBeforeSend = answeredWithin(kept, DEVICE_WAIT_BEFORE_SENDING_MS);
+    const keptAfterAll = answeredWithin(kept, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
+    // The server holds this tap, the newest word on the row: the tap is
+    // cleared from the device, and so is every tick queued for the row
+    // before it, each only while its row still holds it.
+    const clearFromDevice = async (): Promise<void> => {
+      // One that fails is left queued: the next sync finds the server already holds it.
+      await Promise.allSettled([
+        queuedAtTap.then(async (queued) => { for (const op of queued) await ackProgressIf(op); }),
+        kept.then((tick) => (tick === null ? false : ackProgressIf(tick))),
+      ]);
+    };
+    // The check was taken back. The tick the row held before this tap (an
+    // offline check, say) is the person's word again, as the check put back
+    // on screen shows: it goes back on the device, only while the row still
+    // holds this tap. With none before it, or once the row was tapped again,
+    // the tap is cleared.
+    const takeOffDevice = async (): Promise<void> => {
       const tick = await kept;
+      if (tick === null) return;
+      const queued = isLatest() ? await answeredWithin(stood().queued, DEVICE_WAIT_BEFORE_SENDING_MS) : null;
+      const before = queued?.answered === true ? queued.value.find((op) => sameQueueRow(op, tick)) : undefined;
+      await (before === undefined ? ackProgressIf(tick) : restoreProgressIf(tick, before)).catch(() => false);
+    };
+    // What is left to do on the device once the tap's end is known: done
+    // whenever the device answers.
+    let onDevice: Promise<void> = Promise.resolve();
+    // The turn resolves whether the tap's end is known: not yet when it could
+    // not be sent and the device has not answered for it.
+    void inRowOrder(configId, rowKey, eventId, async (): Promise<boolean> => {
+      const device = await keptBeforeSend;
       let result: ReplayResult;
       // Where the server kept the tick, when it took it and said where.
       let landed: string | null | undefined;
@@ -868,15 +928,10 @@ export function HallkeeperPage(): React.ReactElement {
         // shows, the layout's events have changed since: read the shared
         // checks now, so the sheet follows and says so at once.
         if (landed !== undefined && landed !== shownScopeRef.current) refreshChecksRef.current();
-        // The server holds this tap, the newest word on the row: the tap is
-        // cleared from the device, and so is every tick queued for the row
-        // before it, each only while its row still holds it.
-        try {
-          for (const op of [...await queuedAtTap, ...(tick === null ? [] : [tick])]) await ackProgressIf(op);
-        } catch {
-          // Left queued: the next sync finds the server already holds it.
-        }
-        return;
+        unheldRows.delete(operationKey);
+        onDevice = clearFromDevice();
+        if (device.answered) await answeredWithin(onDevice, DEVICE_WAIT_BEFORE_SENDING_MS);
+        return true;
       }
 
       // The server actively REJECTED the toggle (revoked access, deleted
@@ -889,24 +944,34 @@ export function HallkeeperPage(): React.ReactElement {
       // badge asks for a sign-in (sessionEnded).
       if (result.status === 401 || (result.status !== null && isReplayStatusTerminal(result.status))) {
         rollback();
-        if (tick !== null) {
-          // The tick the row held before this tap (an offline check, say) is
-          // the person's word again, as the check put back on screen shows:
-          // it goes back on the device, only while the row still holds this
-          // tap. With none before it, the tap is cleared.
-          const before = (await queuedAtTap).find((op) => sameQueueRow(op, tick));
-          await (before === undefined ? ackProgressIf(tick) : restoreProgressIf(tick, before)).catch(() => false);
-        }
-        return;
+        onDevice = takeOffDevice();
+        if (device.answered) await answeredWithin(onDevice, DEVICE_WAIT_BEFORE_SENDING_MS);
+        return true;
       }
 
       // Retriable failure (offline / 5xx / 408 / 429) — the tick waits on
       // the device and the optimistic UI is KEPT. A device that did not keep
       // it takes the check back: it is neither on the server nor here.
-      if (tick === null) rollback();
+      if (!device.answered) {
+        if (!unheldRows.has(operationKey)) unheldRows.set(operationKey, stood());
+        return false;
+      }
+      if (device.value === null) rollback();
+      else unheldRows.delete(operationKey);
+      return true;
+    }).then(async (ended) => {
+      if (ended) return;
+      // The row's turn is over; the check stands, and the sheet says it is
+      // saving, until the device answers or the longer wait ends.
+      const device = await keptAfterAll;
+      const told = (!device.answered || device.value === null) && rollback();
+      // Kept in the end, the tick waits there for the next sync, unless the
+      // person was told it was not saved, or has tapped the row again since.
+      onDevice = kept.then(() => (told || !isLatest() ? takeOffDevice() : undefined));
     }).finally(() => {
-      void kept.then((tick) => {
+      void onDevice.then(() => kept).then((tick) => {
         if (tick !== null) sendingTicksRef.current.delete(tick);
+        if (isLatest()) unheldRows.delete(operationKey);
         return queuedTicks();
       }).then(showPending);
       settleRow();

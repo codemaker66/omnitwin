@@ -6,7 +6,9 @@ import { HallkeeperPage } from "../HallkeeperPage.js";
 import { getAuthToken } from "../../api/client.js";
 import { enqueueProgress, listPendingProgress } from "../../lib/progress-sync-queue.js";
 import { useAuthStore } from "../../stores/auth-store.js";
-import { deviceStoreRows, emptyDeviceStores, failDeviceWrites, setDeviceKeepsWork } from "../../test/device-store.js";
+import {
+  answerFromDevice, deviceStoreRows, emptyDeviceStores, failDeviceWrites, failUnansweredDevice, setDeviceKeepsWork, silenceDevice,
+} from "../../test/device-store.js";
 
 // ---------------------------------------------------------------------------
 // The hallkeeper sheet: a tick is never lost without a word.
@@ -31,6 +33,7 @@ const ROW_KEY = "furniture|Centre|Round table|0";
 const OTHER_ROW_KEY = "furniture|Centre|Lectern|0";
 const ONE_PENDING = "1 offline edit pending sync";
 const NOT_SAVED = "That check could not be saved. Your previous check has been restored; please try again.";
+const SAVING = "Saving shared checks…";
 /** Where the sheet sets aside ticks the server refused for good. */
 const REFUSED_STORE = "omnitwin-hallkeeper-refused/refused";
 
@@ -155,11 +158,47 @@ async function settle(): Promise<void> {
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 40); }); });
 }
 
+/** The real clock, for a case that runs the page's own waits by hand. */
+const realTimeout = setTimeout;
+
+/** From here on the page's waits are run through by `pass`, not sat out. */
+function runWaitsByHand(): void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+}
+
+/** `ms` go by on the page, with everything that sets in motion. */
+async function pass(ms: number): Promise<void> {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+    await new Promise((resolve) => { realTimeout(resolve, 40); });
+  });
+}
+
+/** The row as it stands now, whether it is ticked or not. */
+function rowNow(): HTMLElement {
+  return screen.getByRole("checkbox", { name: /Round table/u });
+}
+
+/** The sheet opened again, once its rows are on screen, while the page's waits are run by hand. */
+async function openAgain(): Promise<void> {
+  mount();
+  for (let tries = 0; tries < 50 && screen.queryByRole("checkbox", { name: /Round table/u }) === null; tries += 1) await pass(0);
+}
+
+/** A sheet open and loaded, with the page's waits run by hand from here on. */
+async function openSheet(): Promise<void> {
+  mount();
+  await row(false);
+  await settle();
+  runWaitsByHand();
+}
+
 afterEach(async () => {
   cleanup();
-  for (const fail of leftOut.splice(0)) fail(new TypeError("Failed to fetch"));
-  await new Promise((resolve) => { setTimeout(resolve, 40); });
   vi.useRealTimers();
+  for (const fail of leftOut.splice(0)) fail(new TypeError("Failed to fetch"));
+  failUnansweredDevice();
+  await new Promise((resolve) => { setTimeout(resolve, 40); });
   vi.unstubAllGlobals();
   vi.mocked(getAuthToken).mockResolvedValue(null);
   Reflect.deleteProperty(window.navigator, "clipboard");
@@ -309,6 +348,247 @@ describe("a tick is on the device before it is sent", () => {
     });
     expect(await screen.findByRole("status", { name: ONE_PENDING })).toBeTruthy();
     expect(server.ticked()).toBe(false);
+  });
+});
+
+// A device's store can fail to answer at all: a write that neither commits nor
+// fails, or a database that never opens (a browser can start with its store
+// hung). The sheet waits for the device to keep a tap before it sends it, so
+// that wait has an end: the tick is sent without it. Times below are what the
+// hallkeeper meets, counted from the tap.
+describe("a tick is sent though the device never answers for it", () => {
+  const SILENT = [
+    ["a write that neither commits nor fails", "writes"],
+    ["a database that never opens", "everything"],
+  ] as const;
+  const CHECK: Write = { rowKey: ROW_KEY, checked: true };
+  const CLEAR: Write = { rowKey: ROW_KEY, checked: false };
+  const noConnection = (): Promise<never> => Promise.reject(new TypeError("Failed to fetch"));
+
+  it.each(SILENT)("sends it after a moment and shows it as saved, and sends the row's next tap too: %s", async (_store, silence) => {
+    const server = serve();
+    await openSheet();
+    silenceDevice(silence);
+    fireEvent.click(rowNow());
+    await pass(1_500);
+
+    expect(server.writes).toEqual([CHECK]);
+    expect(server.ticked()).toBe(true);
+    expect(rowNow().getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByText(SAVING)).toBeNull();
+
+    // Nor does the first tap hold the row while its device is silent.
+    fireEvent.click(rowNow());
+    await pass(1_500);
+    expect(server.writes).toEqual([CHECK, CLEAR]);
+    expect(server.ticked()).toBe(false);
+
+    // However long the device stays silent, neither is taken back.
+    await pass(30_000);
+    expect(rowNow().getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+    expect(screen.queryByText(SAVING)).toBeNull();
+    expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
+    expect(server.writes).toHaveLength(2);
+  });
+
+  it.each(SILENT)("takes the check back, and says so, when it could not be sent either: %s", async (_store, silence) => {
+    const server = serve(noConnection);
+    await openSheet();
+    silenceDevice(silence);
+    fireEvent.click(rowNow());
+    await pass(1_500);
+
+    // Tried, and not yet given up: the device may still keep it.
+    expect(server.writes).toEqual([CHECK]);
+    expect(rowNow().getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText(SAVING)).toBeTruthy();
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+
+    await pass(10_000);
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+    expect(rowNow().getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByText(SAVING)).toBeNull();
+    expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
+    expect(server.ticked()).toBe(false);
+  });
+
+  it.each(SILENT)("sends the same row's next tap in a sheet opened again, the device answering by then: %s", async (_store, silence) => {
+    const server = serve((_write, nth) => (nth === 1 ? noConnection() : "take"));
+    await openSheet();
+    silenceDevice(silence);
+    fireEvent.click(rowNow());
+    await pass(1_500);
+    cleanup();
+
+    // The device answers again; what it was asked before stays out.
+    silenceDevice("nothing");
+    await openAgain();
+    fireEvent.click(rowNow());
+    await pass(100);
+    // Sent at once: the first tap, still without an answer from the device, does not hold the row.
+    expect(server.writes).toEqual([CHECK, CHECK]);
+    expect(server.ticked()).toBe(true);
+
+    await pass(30_000);
+    expect(rowNow().getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+    expect(await listPendingProgress()).toEqual([]);
+  });
+
+  it.each(SILENT)("clears a tick the device keeps only after the server took it, so no sync sends it again: %s", async (_store, silence) => {
+    const server = serve();
+    await openSheet();
+    silenceDevice(silence);
+    fireEvent.click(rowNow());
+    await pass(1_500);
+    expect(server.writes).toEqual([CHECK]);
+
+    await answerFromDevice();
+    await pass(0);
+    expect(await listPendingProgress()).toEqual([]);
+    // A colleague clears the row; a sync here does not tick it again.
+    server.set(ROW_KEY, false);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await pass(0);
+    expect(server.writes).toEqual([CHECK]);
+    expect(server.ticked()).toBe(false);
+    expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
+  });
+
+  it.each(SILENT)("clears a tick the device keeps only after the hallkeeper was told it was not saved, so no sync sends it: %s", async (_store, silence) => {
+    const server = serve((_write, nth) => (nth === 1 ? noConnection() : "take"));
+    await openSheet();
+    silenceDevice(silence);
+    fireEvent.click(rowNow());
+    await pass(11_500);
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+
+    await answerFromDevice();
+    await pass(0);
+    expect(await listPendingProgress()).toEqual([]);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await pass(0);
+    expect(server.writes).toEqual([CHECK]);
+    expect(server.ticked()).toBe(false);
+    expect(rowNow().getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
+  });
+
+  it("says a tick waits when the device keeps it after the send failed but before the check is taken back", async () => {
+    const server = serve(noConnection);
+    await openSheet();
+    silenceDevice("writes");
+    fireEvent.click(rowNow());
+    await pass(4_000);
+    expect(server.writes).toEqual([CHECK]);
+
+    await answerFromDevice();
+    await pass(30_000);
+    expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
+    expect(rowNow().getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+    expect(await listPendingProgress()).toEqual([expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true })]);
+  });
+
+  it("shows the row as it stood before two quick taps when neither could be saved", async () => {
+    const server = serve(noConnection);
+    await openSheet();
+    silenceDevice("writes");
+    fireEvent.click(rowNow());
+    await pass(300);
+    fireEvent.click(rowNow());
+    await pass(12_000);
+
+    // Never left showing the first tap's check, which nothing holds.
+    expect(server.writes).toEqual([CHECK, CLEAR]);
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+    expect(rowNow().getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByText(SAVING)).toBeNull();
+    await answerFromDevice();
+    await pass(0);
+    expect(await listPendingProgress()).toEqual([]);
+  });
+
+  it("puts back the check made with no signal before it when the clearing tapped after it is kept only once it was called not saved", async () => {
+    serve(noConnection);
+    await openSheet();
+    fireEvent.click(rowNow());
+    await pass(100);
+    expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
+    // The device falls silent, and the check is cleared again.
+    silenceDevice("writes");
+    fireEvent.click(rowNow());
+    await pass(11_500);
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+    expect(rowNow().getAttribute("aria-checked")).toBe("true");
+
+    await answerFromDevice();
+    await pass(0);
+    // The device holds what the sheet shows.
+    expect(await listPendingProgress()).toEqual([expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true })]);
+    expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
+  });
+
+  it("clears a tick the device keeps only after the server took a later tap on the row, so no sync undoes that tap", async () => {
+    const server = serve((_write, nth) => (nth === 1 ? noConnection() : "take"));
+    await openSheet();
+    silenceDevice("writes");
+    fireEvent.click(rowNow());
+    await pass(1_500);
+    // The device answers again, but not yet for the check; the row is cleared.
+    silenceDevice("nothing");
+    fireEvent.click(rowNow());
+    await pass(100);
+    expect(server.writes).toEqual([CHECK, CLEAR]);
+
+    await answerFromDevice();
+    await pass(0);
+    expect(await listPendingProgress()).toEqual([]);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await pass(0);
+    expect(server.writes).toEqual([CHECK, CLEAR]);
+    expect(rowNow().getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("leaves a tick the device was slow to keep for the next sheet when the sheet was closed before it was called not saved", async () => {
+    const server = serve((_write, nth) => (nth === 1 ? noConnection() : "take"));
+    await openSheet();
+    silenceDevice("writes");
+    fireEvent.click(rowNow());
+    await pass(1_500);
+    expect(server.writes).toEqual([CHECK]);
+    cleanup();
+    await pass(10_000);
+    await answerFromDevice();
+    await pass(0);
+    // Nobody was told it was not saved: it is still there to send.
+    expect(await listPendingProgress()).toEqual([expect.objectContaining({ rowKey: ROW_KEY, desiredChecked: true })]);
+
+    await openAgain();
+    await pass(100);
+    expect(server.writes).toEqual([CHECK, CHECK]);
+    expect(server.ticked()).toBe(true);
+    expect(await listPendingProgress()).toEqual([]);
+  });
+
+  it("sends a tick once, after the device has kept it, when the device is slow but answers in time", async () => {
+    const server = serve();
+    await openSheet();
+    silenceDevice("writes");
+    fireEvent.click(rowNow());
+    await pass(400);
+    // On the device before it is sent, as with any store that answers.
+    expect(server.writes).toEqual([]);
+    await answerFromDevice();
+    await pass(0);
+    expect(server.writes).toEqual([CHECK]);
+
+    await pass(30_000);
+    expect(server.writes).toEqual([CHECK]);
+    expect(await listPendingProgress()).toEqual([]);
+    expect(rowNow().getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
   });
 });
 

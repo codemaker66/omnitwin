@@ -85,6 +85,8 @@ export function deviceKeepsEventDayWork(): boolean {
  * outlasts the page, or a write that did not commit), or the issue has no id
  * of its own to be known by. Never rejects: the issue is sent either way, and
  * what the page says of the device is decided when the send's answer is in.
+ * It may never settle, on a device whose store never answers: whoever waits
+ * for it puts an end to the wait (device-answer.ts).
  */
 export async function keepIssueWhileSending(
   eventId: string,
