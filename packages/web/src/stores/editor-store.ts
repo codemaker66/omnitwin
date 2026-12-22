@@ -2038,11 +2038,14 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
 
   undo: () => {
     if (isLayoutTimelineMutationLocked()) return;
-    activeHistoryGesture = null;
     const s = get();
     const step = performUndo(s.history, s.objects, historyIdsFor(s));
     if (step === null) return;
     if (stepRefusedForHeldNote(s, step.objects, nothingUndoneLine)) return;
+    // Only a step that is applied replaces the plan under a carry in the hand and ends its gesture. With nothing to
+    // undo, or the step refused, nothing changed: the carry goes on and ends as any carry does (SelectionSystem
+    // setBackIfOutside).
+    activeHistoryGesture = null;
     actionEmitter.afterUndo(s.history); // G4: seals the popped gesture + logs history.undo
     interactionEpoch++;
     for (const [original, copy] of step.healed) healedCopies.set(original, copy);
@@ -2054,11 +2057,13 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
 
   redo: () => {
     if (isLayoutTimelineMutationLocked()) return;
-    activeHistoryGesture = null;
     const s = get();
     const step = performRedo(s.history, s.objects, historyIdsFor(s));
     if (step === null) return;
     if (stepRefusedForHeldNote(s, step.objects, nothingRedoneLine)) return;
+    // As for undo: a carry in the hand ends only where the step is applied. Once the carry has moved a piece, its own
+    // change has taken the future away and there is nothing to redo.
+    activeHistoryGesture = null;
     actionEmitter.afterRedo(step.history); // G4: logs history.redo
     interactionEpoch++;
     for (const [original, copy] of step.healed) healedCopies.set(original, copy);

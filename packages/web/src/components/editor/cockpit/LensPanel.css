@@ -333,6 +333,11 @@
 /* Inline precondition / status note + error line. */
 .lens-panel__note { margin: 0; color: rgba(244, 239, 230, 0.62); font-size: 13px; line-height: 1.45; }
 .lens-panel__note--warn { color: #8fae8b; }
+/* A status region kept on the page before its words. Empty, it is taken out of the section's grid: a grid item, even a
+   bare one, is a row with a gap on each side (a negative margin cannot undo that, a row never being less than nothing),
+   while an absolutely positioned child is no grid item. It stays in the accessibility tree, and is an ordinary grid
+   item again once its words are put into it. */
+.lens-panel__status:empty { position: absolute; }
 .lens-panel__error { margin: 0; color: #f0b39a; font-size: 13.5px; line-height: 1.45; }
 
 /* Created share-link result. */

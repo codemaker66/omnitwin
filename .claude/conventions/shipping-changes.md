@@ -12,16 +12,62 @@ and do not ask Blake to authorize the same deployment again.
 ## Coordinate the release and finish it
 
 Check current branch, release and task ownership before changing shared state.
-An assigned release owner coordinates one safe release at a time. Send the exact
-tested commit and relevant evidence, arrange integration or a clear handoff of
-release execution, and follow the result through to production. The originating
-task remains responsible for seeing its requested change delivered.
+The assigned release owner is the chat that merges and hands out task numbers. A
+change without a migration goes live by auto-merge, as the next section says, and
+migrations go one at a time. Send the exact tested commit and relevant evidence,
+arrange integration or a clear handoff of release execution, and follow the
+result through to production. The originating task remains responsible for seeing
+its requested change delivered.
 
 If the named owner is unavailable and no competing release is active, use the
 existing authorized release path from an isolated clean checkout, notify the
 other task and preserve its work. An ownership label, stale freeze or unanswered
 coordination message alone is not a missing user permission. Never race a known
 active deployment, overwrite another task's changes or force-push shared history.
+
+## What the review blocks, and how a passed change goes live
+
+Blake decided these two points on 21 December 2026. They replace any older rule,
+in a goal or a record, that changes are merged by hand one at a time. Over eight
+large changes, corrections had taken 81 hours (about 51 without idle time),
+against 17 spent waiting for the reviewer, and about half of a sample of what was
+sent back was wording, records or tests.
+
+- **The review gives one full read and blocks only serious faults:** lost work,
+  privacy, access, money, wrong data or broken behaviour. A smaller bug, wording,
+  a record or test style goes in the verdict under "Follow-up", and the task does
+  all of it as one later change. A second review reads the corrections and what
+  they touch.
+- **A passed change goes live by itself.** The reviewer gives PASSED or NOT
+  PASSED and switches nothing on. After PASSED, the release owner's script
+  switches on GitHub's auto-merge for exactly the commit that was read, and
+  GitHub merges it when the required checks are green. For a change that adds a
+  migration it stays off: the release owner merges that by hand, one at a time.
+
+What that asks of the reviewer and the task:
+
+- A pass names the full commit, its CI run, and the subject and body for the
+  merge. Its first line gives any condition that GitHub can't see, such as
+  waiting for another change, and the release owner then merges it by hand.
+- The reviewer also reads the checks that are not required, the audit among
+  them, before passing.
+- Push nothing after PASSED. GitHub compares the commit only at the moment
+  auto-merge is switched on, so a later push could go live unread. A new commit
+  needs a new verdict.
+- Only the release owner's script switches auto-merge on, never the reviewer or
+  the task by hand. Without a subject and a body, GitHub joins every commit
+  message on the branch into the public commit.
+
+## Keep the queue short
+
+- Take your open pull requests live, or close them, before you open new work,
+  and keep each one small. Of the last 100 pull requests merged before these
+  decisions, leaving out documentation, the median one of up to 150 lines was
+  merged within an hour of opening. Above 1,000 lines it took 30 hours.
+- Leave to CI what CI already runs. On the local machine run only the checks for
+  the files you changed, and what CI cannot show, such as the rendered page.
+- Ask the release owner for a task number before you write a record. Don't take
+  the next free one yourself.
 
 ## A quick or local-only change stays local
 
@@ -77,10 +123,11 @@ once it is live. It skips the waits between them:
   no personal or account details, machine folders or private notes in the
   diff, the commit messages or the pull request's text (see "Nothing private
   in a push", above);
-- the release owner merges exactly that commit as soon as its CI run is green,
-  in the usual one-at-a-time order, without waiting for a second review by
-  the release lead's chat; if the release owner is not running, the rule for
-  an unavailable owner, in the section above, applies;
+- once its reviewer passes it, the task asks the release owner to switch on
+  auto-merge for exactly that commit, without waiting for a second review by the
+  release lead's chat, and it goes live when its CI run is green; if the release
+  owner is not running, the rule for an unavailable owner, in the first section,
+  applies;
 - the task's record travels in the same pull request, and the deployed source
   and the live check are noted on the merged pull request, not in a second
   pull request.

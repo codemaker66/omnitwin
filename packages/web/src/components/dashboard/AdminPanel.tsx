@@ -5,6 +5,7 @@ import * as pricingApi from "../../api/pricing.js";
 import type { Venue, VenueDetail, Space } from "../../api/spaces.js";
 import type { PricingRule } from "../../api/pricing.js";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
+import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { ConfirmModal } from "../shared/ConfirmModal.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
@@ -285,6 +286,7 @@ function StatusPanel({ title, body, active = false, actionLabel, onAction }: Sta
 
 export function AdminPanel(): ReactElement {
   const addToast = useToastStore((state) => state.addToast);
+  const viewerId = useAuthStore((state) => state.user?.id ?? null);
   const [venues, setVenues] = useState<Venue[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -502,10 +504,12 @@ export function AdminPanel(): ReactElement {
 
   const handleRestoreSpace = async (room: { readonly id: string; readonly name: string }): Promise<void> => {
     if (selectedVenue === null || restoringSpace) return;
+    // The person bringing it back, taken now: the notice naming the room is shown to them alone.
+    const person = viewerId;
     setRestoringSpace(true);
     try {
       await spacesApi.restoreSpace(selectedVenue.id, room.id);
-      addToast(`"${room.name}" is back`, "success");
+      addToast(`"${room.name}" is back`, "success", { person });
       setDeletedSpace(null);
       if (slugHolder?.id === room.id) {
         setSlugHolder(null);
@@ -723,10 +727,12 @@ export function AdminPanel(): ReactElement {
 
   const handleRestoreRule = async (): Promise<void> => {
     if (selectedVenue === null || deletedRule === null || restoringRule) return;
+    // The person bringing it back, taken now: the notice naming the rule is shown to them alone.
+    const person = viewerId;
     setRestoringRule(true);
     try {
       await pricingApi.restorePricingRule(selectedVenue.id, deletedRule.id, deletedRule.isActive);
-      addToast(`Pricing rule "${deletedRule.name}" is back`, "success");
+      addToast(`Pricing rule "${deletedRule.name}" is back`, "success", { person });
       setDeletedRule(null);
       loadPricingRules(selectedVenue.id);
     } catch (error: unknown) {
