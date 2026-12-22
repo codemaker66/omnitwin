@@ -7,6 +7,7 @@ import { signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import { usePlacementNoticeStore } from "../placement-notice-store.js";
 import {
+  SERVER_COPY_READ_MS,
   currentPieceId,
   hasUnsavedWork,
   keepUnsavedWorkOnDevice,
@@ -562,5 +563,64 @@ describe("the way back stays, however long the newer version is worked on", () =
 
     expect(store().objects).toEqual(MINE);
     expect(store().saveConflict?.currentRevision).toBe(4);
+  });
+});
+
+describe("the newer version is asked for, and no answer comes", () => {
+  const never = (): Promise<never> => new Promise<never>(() => undefined);
+
+  it("opens the copy the choice was put from after ten seconds", async () => {
+    open(MINE, true);
+    await meet();
+    vi.useFakeTimers();
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(never());
+    const showing = store().showTheirVersion(true);
+    await vi.advanceTimersByTimeAsync(SERVER_COPY_READ_MS - 1);
+    expect(store().objects).toEqual(MINE);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await showing).toBe(true);
+    expect(store().objects).toEqual(THEIRS_OPEN);
+    store().undo();
+    expect(store().objects).toEqual(MINE);
+  });
+
+  it("says after ten seconds that it could not be read, where no copy of it is held, and lets the person ask again; the late answer changes nothing", async () => {
+    open(MINE, true);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(refused(2, 3));
+    vi.mocked(configApi.getConfig).mockRejectedValueOnce(NO_CONNECTION);
+    expect(await store().saveToServer(true)).toBe(false);
+    vi.useFakeTimers();
+    let late: (value: configApi.Configuration) => void = () => undefined;
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(new Promise((resolve) => { late = resolve; }));
+    const showing = store().showTheirVersion(true);
+    await vi.advanceTimersByTimeAsync(SERVER_COPY_READ_MS);
+
+    expect(await showing).toBe(false);
+    expect(store().saveError).toBe("The newer version could not be read, so yours is still open. Try again.");
+    late(onServer(3, THEIRS));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store().objects).toEqual(MINE);
+    expect(store().saveConflict?.currentRevision).toBe(3);
+
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(never());
+    const keeping = store().keepMine(true);
+    await vi.advanceTimersByTimeAsync(SERVER_COPY_READ_MS);
+    expect(await keeping).toBe(false);
+    expect(store().saveError).toBe("The newer version could not be read, so nothing was saved. Try again.");
+    expect(configApi.authBatchSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for the choice after ten seconds when the refused save cannot read the version it met", async () => {
+    open(MINE, true);
+    vi.useFakeTimers();
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(refused(2, 3));
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(never());
+    const saving = store().saveToServer(true);
+    await vi.advanceTimersByTimeAsync(SERVER_COPY_READ_MS);
+
+    expect(await saving).toBe(false);
+    expect(store()).toMatchObject({ isSaving: false, isDirty: true });
+    expect(store().saveConflict).toMatchObject({ currentRevision: 3, changedBy: COLLEAGUE, theirChange: null });
   });
 });

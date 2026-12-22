@@ -1833,16 +1833,27 @@ async function readLayoutToOpen(
   }
 }
 
-/** The server's current copy of the layout, or null when it cannot be read. */
+/** How long a save clash waits for the server's copy of the layout. */
+export const SERVER_COPY_READ_MS = 10_000;
+
+/**
+ * The server's current copy of the layout, or null when it cannot be read. An
+ * answer that does not come in time is one that cannot be read: the person is
+ * told of the clash, and gets the choice back, without it.
+ */
 async function readServerCopy(configId: string, useAuthPath: boolean): Promise<configApi.Configuration | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     // A guest plan read without its notes is only ever compared with, and
     // kept over, a copy read the same way (lib/guest-plan-notes.ts).
     const signedIn = useAuthPath && signedInRoutesSuit(useEditorStore.getState());
-    const config = signedIn ? await configApi.getConfig(configId) : await configApi.getPublicConfig(configId);
-    return config.id === configId ? config : null;
+    const tooLong = new Promise<null>((resolve) => { timer = setTimeout(() => { resolve(null); }, SERVER_COPY_READ_MS); });
+    const config = await Promise.race([signedIn ? configApi.getConfig(configId) : configApi.getPublicConfig(configId), tooLong]);
+    return config?.id === configId ? config : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
