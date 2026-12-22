@@ -1,7 +1,7 @@
 import { occasionLabel } from "@omnitwin/types";
 import type {
   AccountSearchResult, ClientUser, ConfigSearchResult, ContactProfile, ContactSearchResult, DealSearchResult,
-  GuestLead, ProposalSearchResult, RecentEnquiry, SearchResults,
+  GuestLead, PersonSearchResult, ProposalSearchResult, RecentEnquiry, SearchResults,
 } from "../../../api/clients.js";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { eventDateLong, venueMoment } from "../enquiries/enquiry-desk-format.js";
@@ -86,6 +86,9 @@ export function enquiryStateWords(state: string): string {
 // ---------------------------------------------------------------------------
 
 export type ResultRow =
+  /** One human, by every record that stands for them, and every name those the words matched give. */
+  | { readonly key: string; readonly kind: "person"; readonly title: string; readonly detail: string; readonly ref: ClientRef;
+      readonly records: readonly ClientRef[]; readonly names: readonly string[]; readonly rank: number }
   | { readonly key: string; readonly kind: "user"; readonly title: string; readonly detail: string; readonly ref: ClientRef }
   | { readonly key: string; readonly kind: "lead"; readonly title: string; readonly detail: string; readonly ref: ClientRef }
   | { readonly key: string; readonly kind: "contact"; readonly title: string; readonly detail: string; readonly ref: ClientRef }
@@ -104,6 +107,43 @@ export interface ResultGroup {
 
 function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString("en-GB")} ${count === 1 ? one : many}`;
+}
+
+function saidOnce(values: readonly (string | null | undefined)[]): string[] {
+  const said = new Map<string, string>();
+  for (const value of values) {
+    const words = value?.trim() ?? "";
+    if (words !== "" && !said.has(words.toLowerCase())) said.set(words.toLowerCase(), words);
+  }
+  return [...said.values()];
+}
+
+/** One human. The lists beside `people` hold each record the words matched, so
+ *  the row can say whose organisation they are and what else they are called:
+ *  a search for "Reid" that finds Ailsa Henderson says why. */
+function personRow(person: PersonSearchResult, results: SearchResults): ResultRow {
+  const ids = new Set(person.records.map((record) => `${record.kind}:${record.id}`));
+  const book = results.contacts.filter((contact) => ids.has(`contact:${contact.id}`));
+  const names = saidOnce([
+    person.name, ...book.map((contact) => contact.name),
+    ...results.users.filter((user) => ids.has(`user:${user.id}`)).map((user) => user.displayName),
+    ...results.guestLeads.filter((lead) => ids.has(`lead:${lead.id}`)).map((lead) => lead.name),
+  ]);
+  const [title = "No name recorded", ...others] = [...names, ...(names.length === 0 ? saidOnce([person.email, person.phone]).slice(0, 1) : [])];
+  const reach = person.email ?? person.phone;
+  const details = [book.find((contact) => contact.accountName !== null)?.accountName ?? null, reach === title ? null : reach,
+    others.length === 0 ? null : `also recorded as ${others.join(" and ")}`];
+  return {
+    key: `${person.ref.kind}:${person.ref.id}`, kind: "person", title, detail: saidOnce(details).join(" · "),
+    ref: person.ref, records: person.records, names, rank: person.rank,
+  };
+}
+
+/** Whether a row stands for the client open: the same person, whichever of
+ *  their records it was opened from. */
+export function standsFor(row: ResultRow, client: ClientRef | null): boolean {
+  if (row.kind === "person") return sameClient(row.ref, client) || row.records.some((record) => sameClient(record, client));
+  return "ref" in row && sameClient(row.ref, client);
 }
 
 function userRow(user: ClientUser): ResultRow {
@@ -163,10 +203,21 @@ function layoutRow(layout: ConfigSearchResult): ResultRow {
   };
 }
 
+/** Said where the search could not follow every link between records. */
+export const PEOPLE_MAY_REPEAT = "Some of these people may be one person: not every linked record was followed.";
+
+export function peopleMayRepeat(results: SearchResults): boolean {
+  return results.peopleComplete === false && (results.people?.length ?? 0) > 0;
+}
+
 /** A search's findings, grouped as a booker thinks of them: people first. */
 export function groupResults(results: SearchResults): ResultGroup[] {
+  // One row for one human. An API from before it joined their records sends
+  // only the lists by kind, which are shown as they were.
+  const people = results.people?.map((person) => personRow(person, results))
+    ?? [...results.contacts.map(contactRow), ...results.users.map(userRow), ...results.guestLeads.map(leadRow)];
   const groups: ResultGroup[] = [
-    { key: "people", label: "People", rows: [...results.contacts.map(contactRow), ...results.users.map(userRow), ...results.guestLeads.map(leadRow)] },
+    { key: "people", label: "People", rows: people },
     { key: "organisations", label: "Organisations", rows: results.accounts.map(accountRow) },
     { key: "deals", label: "Deals", rows: results.deals.map(dealRow) },
     { key: "proposals", label: "Proposals", rows: results.proposals.map(proposalRow) },
@@ -198,7 +249,7 @@ export function groupStartingPoints(upcoming: readonly RecentEnquiry[], recent: 
 /** The words a row is read out as. */
 export function rowLabel(row: ResultRow): string {
   const kind: Readonly<Record<ResultRow["kind"], string>> = {
-    user: "client", lead: "guest", contact: "contact", account: "organisation", deal: "deal", proposal: "proposal",
+    person: "client", user: "client", lead: "guest", contact: "contact", account: "organisation", deal: "deal", proposal: "proposal",
     layout: "layout, opens in a new tab", enquiry: "enquiry",
   };
   const date = "date" in row ? eventDateLong(row.date) : null;

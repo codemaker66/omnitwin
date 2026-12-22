@@ -6,9 +6,10 @@ import { useEscapeToClose, useFocusTrap } from "../../../lib/use-focus-trap.js";
 import { boardRange, msToWallInput } from "../../../pages/diary/lib/board-time.js";
 import { dayAnswer } from "../../../pages/diary/lib/day-answer.js";
 import { ActivityStatus } from "../../shared/Activity.js";
+import { PEOPLE_MAY_REPEAT, peopleMayRepeat } from "../clients/clients-desk-format.js";
 import {
-  activeKeyAfter, buildFindGroups, dayAnswerSaid, findScope, FIND_SEARCH_MAX, normaliseQuery, rowsOf, soughtDate, wantsClientSearch,
-  type FindClients, type FindDayAnswer, type FindPlace, type FindRow, type FindSource, type FindTarget,
+  activeKeyAfter, bestRow, buildFindGroups, dayAnswerSaid, findScope, FIND_SEARCH_MAX, normaliseQuery, rowsOf, soughtDate, wantsClientSearch,
+  type FindClients, type FindDayAnswer, type FindGroupKey, type FindPlace, type FindRow, type FindSource, type FindTarget,
 } from "./find-model.js";
 import "./FindPalette.css";
 
@@ -20,8 +21,17 @@ import "./FindPalette.css";
 // lives here, so a keystroke renders Find alone, never the page behind it (the
 // Diary's render budget depends on that). Dates, pages and the page's own
 // findings answer at once; the client search follows a moment after typing
-// settles, and only its answer to the words now shown is used.
+// settles, and only its answer to the words now shown is used. Enter opens the
+// best match, so pressed before the clients have answered it waits for them,
+// says so, and goes nowhere else: whoever types a name and presses Enter
+// arrives at the client, never at a page that happened to be listed first.
 // ---------------------------------------------------------------------------
+
+/** Whether a new tab opened now would be let through. A browser lets one
+ *  follow a key press for only so long, and says nothing of one it stopped. */
+function mayOpenATab(): boolean {
+  return !("userActivation" in navigator) || navigator.userActivation.isActive;
+}
 
 /** Typing settles for this long before the client search is asked. */
 const SEARCH_DELAY_MS = 200;
@@ -46,6 +56,15 @@ type DayState =
   | { readonly iso: string; readonly status: "ready"; readonly answer: FindDayAnswer }
   | { readonly iso: string; readonly status: "error" };
 
+/** Where the person is: on the best match, until they move to a row; then on
+ *  that row, with the groups kept in the order they were in when they moved. */
+interface Cursor {
+  readonly key: string | null;
+  readonly moved: boolean;
+  readonly held: readonly FindGroupKey[] | null;
+}
+const AT_THE_BEST: Cursor = { key: null, moved: false, held: null };
+
 /** Typing settles for this long before the Diary is read for a date. */
 // Long enough that "14 nov 20", on its way to "14 nov 2026", is not read as 2020.
 const DAY_DELAY_MS = 300;
@@ -59,7 +78,9 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
   const query = normaliseQuery(text);
   const [clients, setClients] = useState<FindClients | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [cursor, setCursor] = useState<{ readonly key: string | null; readonly moved: boolean }>({ key: null, moved: false });
+  const [cursor, setCursor] = useState<Cursor>(AT_THE_BEST);
+  // The words Enter was pressed on before the clients had answered them.
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);
   // The venue's own day, for "14 Nov" and "today".
   const [today] = useState(() => msToWallInput(Date.now()).slice(0, 10));
   // Whether a press began and ended on the backdrop: only such a press puts
@@ -143,6 +164,7 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
   const groups = buildFindGroups({
     query, today, places, board, canSearchClients, clients,
     dayAnswer: shownDay?.status === "ready" ? shownDay.answer : null,
+    held: cursor.held,
   });
   const rows = rowsOf(groups);
   const activeKey = activeKeyAfter(rows, cursor.key, cursor.moved);
@@ -156,11 +178,36 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
 
   const open = (row: FindRow): void => { onOpen(row.target); };
 
+  const shownClients = clients !== null && clients.query === query ? clients : null;
+  const unanswered = searching && (shownClients === null || shownClients.status === "loading");
+  const waiting = unanswered && waitingFor === query;
+
+  // The clients have answered an Enter that waited for them: the best match
+  // opens. A failed search keeps the Enter, so a second try that answers
+  // finishes what the person asked for.
+  useEffect(() => {
+    if (waitingFor === null || shownClients?.status !== "ready") return;
+    setWaitingFor(null);
+    const best = bestRow(groups);
+    if (best === null) return;
+    if (best.target.kind === "href" && best.target.newTab && !mayOpenATab()) {
+      // It is the row Enter now opens, with a press the browser will honour.
+      setCursor(AT_THE_BEST);
+      return;
+    }
+    onOpen(best.target);
+  });
+
+  const choose = (row: FindRow): void => {
+    setCursor((current) => ({ key: row.key, moved: true, held: current.held ?? groups.map((group) => group.key) }));
+  };
+
   const move = (step: number): void => {
     if (rows.length === 0) return;
     const index = rows.findIndex((row) => row.key === activeKey);
     const next = rows[Math.min(rows.length - 1, Math.max(0, index + step))];
-    if (next !== undefined) setCursor({ key: next.key, moved: true });
+    setWaitingFor(null);
+    if (next !== undefined) choose(next);
   };
 
   const onInputKey = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -172,6 +219,11 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
       event.preventDefault();
       move(-1);
     } else if (event.key === "Enter") {
+      if (unanswered && !cursor.moved) {
+        event.preventDefault();
+        setWaitingFor(query);
+        return;
+      }
       const row = rows.find((candidate) => candidate.key === activeKey);
       if (row === undefined) return;
       event.preventDefault();
@@ -179,7 +231,6 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
     }
   };
 
-  const shownClients = clients !== null && clients.query === query ? clients : null;
   const clientsFound = shownClients?.status === "ready"
     ? groups.some((group) => group.key !== "search" && group.key !== "date" && group.key !== "board" && group.key !== "pages")
     : false;
@@ -239,7 +290,8 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
             value={text}
             onChange={(event) => {
               setText(event.target.value);
-              setCursor({ key: null, moved: false });
+              setCursor(AT_THE_BEST);
+              setWaitingFor(null);
             }}
             onCompositionStart={() => { composing.current = true; }}
             onCompositionEnd={() => { window.setTimeout(() => { composing.current = false; }, 0); }}
@@ -273,7 +325,7 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
                           aria-label={row.label}
                           className={`find__row${selected ? " find__row--active" : ""}${group.key === "search" ? " find__row--search" : ""}`}
                           onPointerMove={() => {
-                            if (!selected) setCursor({ key: row.key, moved: true });
+                            if (!selected) choose(row);
                           }}
                           onClick={() => { open(row); }}
                         >
@@ -312,10 +364,12 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
           {shownDay?.status === "error" && (
             <p className="find__quiet">The Diary could not be read for that day. Enter opens it there.</p>
           )}
-          {shownClients?.status === "loading" && <ActivityStatus>Searching clients…</ActivityStatus>}
+          {waiting ? <ActivityStatus>Searching clients, then opening the best match…</ActivityStatus>
+            : shownClients?.status === "loading" && <ActivityStatus>Searching clients…</ActivityStatus>}
+          {shownClients?.status === "ready" && peopleMayRepeat(shownClients.results) && <p className="find__quiet">{PEOPLE_MAY_REPEAT}</p>}
           {shownClients?.status === "error" && (
             <p className="find__alert" role="alert">
-              Clients could not be searched.
+              Clients could not be searched.{waitingFor === query ? " Nothing was opened." : ""}
               <button type="button" className="find__retry" onClick={() => {
                 setAttempt((count) => count + 1);
                 inputRef.current?.focus();

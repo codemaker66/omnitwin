@@ -1,3 +1,4 @@
+import { normalisePhone } from "@omnitwin/types";
 import type { SearchResults } from "../../../api/clients.js";
 import { freeRoomsSaid } from "../../../pages/diary/lib/day-answer.js";
 import { parseGoToDate } from "../../../pages/diary/lib/go-to-date.js";
@@ -36,6 +37,8 @@ export interface FindRow {
   /** What the row is read out as. */
   readonly label: string;
   readonly target: FindTarget;
+  /** How well it answers the words; the best leads, and Enter opens it. */
+  readonly score: number;
   /** A date's answer, room by room, shown in the row itself. */
   readonly answer?: readonly FindAnswerRoom[];
 }
@@ -103,6 +106,8 @@ export const FIND_GROUP_LIMIT = 5;
 /** The API's own bounds on a client search (routes/clients.ts SearchQuery). */
 export const FIND_SEARCH_MIN = 2;
 export const FIND_SEARCH_MAX = 200;
+/** Fewest digits the client search takes for a phone number (services/client-search.ts). */
+const PHONE_MIN_DIGITS = 6;
 /** A team's word for a page counts from three letters: one letter finds pages by name. */
 const PLACE_WORD_MIN = 3;
 
@@ -161,17 +166,102 @@ function words(text: string): string[] {
   return text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word !== "");
 }
 
+/**
+ * How well a finding answers the words, the best first. A client is what most
+ * people type a name for, so a client whose own name begins as typed comes
+ * before a page whose name does; a page the person named comes before a
+ * record that only shares the letters. A date is not a name, so it leads.
+ */
+const SCORE = {
+  date: 100,
+  /** A person's or an organisation's own name begins as typed. */
+  client: 40,
+  /** A finding the page itself holds, by its own title. */
+  board: 38,
+  page: 30,
+  /** A deal's, a proposal's or a layout's title begins as typed. */
+  record: 28,
+  /** A later word of the page's name, a word the team uses for it, a part of one. */
+  pageWord: 25,
+  spoken: 20,
+  spokenPart: 15,
+  /** The letters stand somewhere inside. */
+  holds: 10,
+  /** A near spelling, or found by something the row does not show. */
+  near: 5,
+  /** The row that searches: never a match. */
+  none: 0,
+} as const;
+/** The whole name typed leads what only begins so, within its kind alone. */
+const WHOLE = 1;
+
 /** How well a page answers the words: its name first, then a word of its
  *  name, then a word the team uses for it; 0 when it does not. */
 function placeScore(place: FindPlace, needle: string): number {
   const label = place.label.toLowerCase();
-  if (label.startsWith(needle)) return 4;
-  if (!needle.includes(" ") && words(label).some((word) => word.startsWith(needle))) return 3;
-  if (needle.length < PLACE_WORD_MIN) return 0;
+  if (label.startsWith(needle)) return SCORE.page;
+  if (!needle.includes(" ") && words(label).some((word) => word.startsWith(needle))) return SCORE.pageWord;
+  if (needle.length < PLACE_WORD_MIN) return SCORE.none;
   const spoken = PLACE_WORDS[place.id] ?? [];
-  if (spoken.some((word) => word.startsWith(needle))) return 2;
-  if (!needle.includes(" ") && spoken.some((word) => words(word).some((part) => part.startsWith(needle)))) return 1;
-  return 0;
+  if (spoken.some((word) => word.startsWith(needle))) return SCORE.spoken;
+  if (!needle.includes(" ") && spoken.some((word) => words(word).some((part) => part.startsWith(needle)))) return SCORE.spokenPart;
+  return SCORE.none;
+}
+
+/** Accents set aside, so "eilis" is how Éilis begins. */
+function plain(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+/** How well a name answers the words: each word typed begins a word of it, in
+ *  any order ("reid anna"), else it holds the letters, else it is only near. */
+function nameScore(name: string, query: string, begins: number): number {
+  const typed = words(plain(query));
+  const left = words(plain(name));
+  if (typed.length > 0 && typed.join(" ") === left.join(" ")) return begins + WHOLE;
+  const every = typed.length > 0 && typed.every((word) => {
+    const at = left.findIndex((part) => part.startsWith(word));
+    if (at < 0) return false;
+    left.splice(at, 1);
+    return true;
+  });
+  // Said surname first, a whole name is still the whole name.
+  if (every) return begins + (left.length === 0 && words(plain(name)).every((word) => typed.includes(word)) ? WHOLE : 0);
+  return plain(name).includes(plain(query)) ? SCORE.holds : SCORE.near;
+}
+
+/** Whether the words are an address or a number, which no name holds: the
+ *  people the search then finds are found by it. */
+function reachesSomeone(query: string): boolean {
+  if (query.includes("@")) return true;
+  return !/\p{L}/u.test(query) && (normalisePhone(query)?.replace(/\D/gu, "").length ?? 0) >= PHONE_MIN_DIGITS;
+}
+
+function findingScore(row: ResultRow, query: string): number {
+  switch (row.kind) {
+    case "person":
+      if (row.rank >= 1 && reachesSomeone(query)) return SCORE.client;
+      return Math.max(...row.names.map((name) => nameScore(name, query, SCORE.client)), row.rank >= 1 ? SCORE.holds : SCORE.near);
+    case "user":
+    case "lead":
+    case "contact":
+      return reachesSomeone(query) ? SCORE.client : nameScore(row.title, query, SCORE.client);
+    case "account":
+      return nameScore(row.title, query, SCORE.client);
+    case "deal":
+    case "proposal":
+    case "layout":
+    case "enquiry":
+      return nameScore(row.title, query, SCORE.record);
+  }
+}
+
+function bestOf(rows: readonly FindRow[]): number {
+  return Math.max(SCORE.none, ...rows.map((row) => row.score));
+}
+
+function bestFirst(rows: readonly FindRow[]): FindRow[] {
+  return [...rows].sort((a, b) => b.score - a.score);
 }
 
 /** The pages that answer the words, best first and otherwise in the header's
@@ -230,7 +320,7 @@ function dateGroup(query: string, today: string, places: readonly FindPlace[], a
     : null;
   if (answer === null || answer.length === 0) {
     const detail = "See each room in the Diary";
-    return { key: "date", label: "Date", rows: [{ key: `date:${iso}`, title, detail, label: `${title}, ${detail}`, target }] };
+    return { key: "date", label: "Date", rows: [{ key: `date:${iso}`, title, detail, label: `${title}, ${detail}`, score: SCORE.date, target }] };
   }
   const detail = "Open this day in the Diary";
   // Read out a sentence to a room, each booking within it after a semicolon,
@@ -238,13 +328,14 @@ function dateGroup(query: string, today: string, places: readonly FindPlace[], a
   const said = answer.map((room) => `${room.room}: ${room.lines.join("; ")}.`).join(" ");
   return {
     key: "date", label: "Date",
-    rows: [{ key: `date:${iso}`, title, detail, label: `${title}. ${said} ${detail}`, target, answer }],
+    rows: [{ key: `date:${iso}`, title, detail, label: `${title}. ${said} ${detail}`, score: SCORE.date, target, answer }],
   };
 }
 
 /** Where a client finding opens: in its own desk, by its address. */
 function clientTarget(row: ResultRow, query: string): FindTarget {
   switch (row.kind) {
+    case "person":
     case "user":
     case "lead":
     case "contact":
@@ -282,9 +373,10 @@ function clientGroups(clients: FindClients | null, query: string): FindGroup[] {
     if (key === undefined) return [];
     return [{
       key, label: group.label,
-      rows: group.rows.slice(0, FIND_GROUP_LIMIT).map((row) => ({
-        key: row.key, title: row.title, detail: findDetail(row), label: rowLabel(row), target: clientTarget(row, query),
-      })),
+      // The best match of all found leads, so it is never one of those left out.
+      rows: bestFirst(group.rows.map((row) => ({
+        key: row.key, title: row.title, detail: findDetail(row), label: rowLabel(row), score: findingScore(row, query), target: clientTarget(row, query),
+      }))).slice(0, FIND_GROUP_LIMIT),
     }];
   });
 }
@@ -302,53 +394,85 @@ export interface FindInput {
   readonly clients: FindClients | null;
   /** The sought day as the Diary has it, once read; absent or null until then. */
   readonly dayAnswer?: FindDayAnswer | null;
+  /** The groups in the order the person has begun to move through, which what
+   *  arrives later never changes; absent until they move. */
+  readonly held?: readonly FindGroupKey[] | null;
 }
 
-/** Everything Find shows for the words, in order: a date, the page's own
- *  findings, pages, then clients and the row that searches for them. */
+/** The clients found, led by the group that holds the best match and
+ *  otherwise as the Clients desk orders them. */
+function leadByBest(found: readonly FindGroup[]): FindGroup[] {
+  const best = found.reduce<FindGroup | null>((top, group) => (top === null || bestOf(group.rows) > bestOf(top.rows) ? group : top), null);
+  return best === null ? [] : [best, ...found.filter((group) => group !== best)];
+}
+
+/** Kept as the person met it, with a group that has arrived since placed
+ *  after those they knew. */
+function inHeldOrder(groups: readonly FindGroup[], held: readonly FindGroupKey[]): FindGroup[] {
+  const known = held.flatMap((key) => groups.filter((group) => group.key === key));
+  return [...known, ...groups.filter((group) => !held.includes(group.key))];
+}
+
+/** Everything Find shows for the words: a date first, then the page's own
+ *  findings, the clients found and the pages, whichever holds the best match
+ *  leading (a client before a page on a tie), then the row that searches. */
 export function buildFindGroups(input: FindInput): FindGroup[] {
   const { query, today, places, board, canSearchClients, clients } = input;
-  const groups: FindGroup[] = [];
   const date = dateGroup(query, today, places, input.dayAnswer ?? null);
-  if (date !== null) groups.push(date);
+  const boardGroups: FindGroup[] = [];
   if (board !== null && board.rows.length > 0) {
-    groups.push({
+    boardGroups.push({
       key: "board", label: board.label,
       rows: board.rows.map((row) => ({
         key: `board:${row.id}`, title: row.title, detail: row.detail,
         label: [row.title, row.kind.toLowerCase(), row.detail].filter((part) => part !== "").join(", "),
+        score: nameScore(row.title, query, SCORE.board),
         target: { kind: "local", id: row.id },
       })),
     });
   }
+  const pageGroups: FindGroup[] = [];
+  const needle = normaliseQuery(query).toLowerCase();
   const pages = matchPlaces(query, places);
   if (pages.length > 0) {
-    groups.push({
+    pageGroups.push({
       key: "pages", label: "Pages",
       rows: pages.map((place) => {
         const detail = PLACE_NOTES[place.id] ?? "";
         return {
           key: `page:${place.id}`, title: place.label, detail,
           label: [place.label, "page", detail].filter((part) => part !== "").join(", "),
+          score: needle === "" ? SCORE.none : placeScore(place, needle),
           target: { kind: "href", href: place.href, newTab: false },
         };
       }),
     });
   }
-  if (wantsClientSearch(query, canSearchClients, today)) {
-    groups.push(...clientGroups(clients, query));
-    const title = `Search clients for “${query}”`;
-    const detail = "See everything found on the Clients desk";
-    groups.push({
-      key: "search", label: null,
-      rows: [{ key: "search", title, detail, label: `${title}, ${detail}`, target: { kind: "href", href: searchHref(query), newTab: false } }],
-    });
-  }
-  return groups;
+  const searched = wantsClientSearch(query, canSearchClients, today);
+  const found = searched ? leadByBest(clientGroups(clients, query)) : [];
+  // A stable sort: on a tie a client leads, then the page's own findings, then pages.
+  const answers = [found, boardGroups, pageGroups]
+    .sort((a, b) => bestOf(rowsOf(b)) - bestOf(rowsOf(a)))
+    .flat();
+  const ordered = [...(date === null ? [] : [date]), ...answers];
+  const kept = input.held === null || input.held === undefined ? ordered : inHeldOrder(ordered, input.held);
+  if (!searched) return kept;
+  const title = `Search clients for “${query}”`;
+  const detail = "See everything found on the Clients desk";
+  return [...kept, {
+    key: "search", label: null,
+    rows: [{ key: "search", title, detail, label: `${title}, ${detail}`, score: SCORE.none, target: { kind: "href", href: searchHref(query), newTab: false } }],
+  }];
 }
 
 export function rowsOf(groups: readonly FindGroup[]): readonly FindRow[] {
   return groups.flatMap((group) => group.rows);
+}
+
+/** The best match of everything found, or null when nothing found answers the
+ *  words (the row that searches is a way on, never a match). */
+export function bestRow(groups: readonly FindGroup[]): FindRow | null {
+  return rowsOf(groups).reduce<FindRow | null>((best, row) => (row.score > (best?.score ?? SCORE.none) ? row : best), null);
 }
 
 /** The row Enter opens: the first, so the best finding is ready as it

@@ -160,7 +160,7 @@ describe("Find in the staff header", () => {
     expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
   });
 
-  it("lists the header's own pages before anything is typed, and opens a page by a team's word with Enter", () => {
+  it("lists the header's own pages before anything is typed, and opens a page by a team's word with Enter", async () => {
     renderShell();
     const find = openFind();
     const pages = within(find).getAllByRole("option").map((option) => option.getAttribute("aria-label")?.split(",")[0]);
@@ -170,8 +170,9 @@ describe("Find in the staff header", () => {
     expect(activeOption()).toBe("Pricing, page, Rates, and who changed them when");
     fireEvent.change(field(), { target: { value: "quotes" } });
     expect(activeOption()).toBe("Proposals, page, Proposals and their versions");
+    // A client could be called that, so Enter waits until the clients have answered.
     fireEvent.keyDown(field(), { key: "Enter" });
-    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull(); });
     expect(route()).toBe("/dashboard?view=proposals");
   });
 
@@ -265,7 +266,7 @@ describe("Find in the staff header", () => {
     renderShell();
     openFind();
     for (const value of ["h", "he", "hen", "henderson"]) fireEvent.change(field(), { target: { value } });
-    // Until the answer comes, Enter would take the person to the Clients desk.
+    // Until the answer comes only the row that searches is listed.
     expect(activeOption()).toBe("Search clients for “henderson”, See everything found on the Clients desk");
     await waitFor(() => { expect(mocks.search).toHaveBeenCalledTimes(1); });
     expect(mocks.search).toHaveBeenCalledWith("henderson");
@@ -327,6 +328,97 @@ describe("Find in the staff header", () => {
     expect(await screen.findByRole("option", { name: /^Ailsa Henderson/u })).toBeDefined();
     expect(mocks.search).toHaveBeenCalledTimes(2);
     expect(document.activeElement).toBe(field());
+  });
+
+  describe("Enter pressed before the clients have answered", () => {
+    const PRINGLE = "00000000-0000-4000-8000-000000009512";
+    const PRI: SearchResults = { ...NOTHING, peopleComplete: true, people: [{
+      ref: { kind: "contact", id: PRINGLE }, name: "Morag Pringle", email: "morag@example.test", phone: null, rank: 1,
+      records: [{ kind: "contact", id: PRINGLE }],
+    }] };
+    const WAITING = "Searching clients, then opening the best match…";
+
+    it("waits for them, says so, and then opens the best match, not the page listed meanwhile", async () => {
+      const answer = deferred<SearchResults>();
+      mocks.search.mockReturnValue(answer.promise);
+      renderShell();
+      openFind();
+      fireEvent.change(field(), { target: { value: "pri" } });
+      expect(activeOption()).toMatch(/^Pricing, page/u);
+      // Before the search has even been asked, and again while it is on its way.
+      fireEvent.keyDown(field(), { key: "Enter" });
+      expect(screen.getByText(WAITING)).toBeDefined();
+      await waitFor(() => { expect(mocks.search).toHaveBeenCalledTimes(1); });
+      fireEvent.keyDown(field(), { key: "Enter" });
+      expect(route()).toBe("/dashboard?view=enquiries");
+      expect(screen.getByText(WAITING)).toBeDefined();
+      await act(async () => { answer.resolve(PRI); await answer.promise; });
+      expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+      expect(route()).toBe(`/dashboard?view=search&q=pri&client=contact%3A${PRINGLE}`);
+      expect(mocks.search).toHaveBeenCalledTimes(1);
+    });
+
+    it("stays and says so when the clients cannot be searched, and opens the best match once a second try answers", async () => {
+      mocks.search.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(PRI);
+      renderShell();
+      openFind();
+      fireEvent.change(field(), { target: { value: "pri" } });
+      fireEvent.keyDown(field(), { key: "Enter" });
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Clients could not be searched. Nothing was opened.");
+      expect(screen.getByRole("dialog", { name: "Find" })).toBeDefined();
+      expect(route()).toBe("/dashboard?view=enquiries");
+      fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+      await waitFor(() => { expect(route()).toBe(`/dashboard?view=search&q=pri&client=contact%3A${PRINGLE}`); });
+    });
+
+    it("stays and says nobody was found when nothing matches", async () => {
+      renderShell();
+      openFind();
+      fireEvent.change(field(), { target: { value: "zzyzx" } });
+      fireEvent.keyDown(field(), { key: "Enter" });
+      expect(await screen.findByText("No clients found for “zzyzx”.")).toBeDefined();
+      expect(screen.queryByText(WAITING)).toBeNull();
+      expect(route()).toBe("/dashboard?view=enquiries");
+      // The row it now points to is the person's to open.
+      fireEvent.keyDown(field(), { key: "Enter" });
+      expect(route()).toBe("/dashboard?view=search&q=zzyzx");
+    });
+
+    it("forgets the Enter when the words change or the person moves to a row", async () => {
+      const first = deferred<SearchResults>();
+      mocks.search.mockReturnValueOnce(first.promise).mockResolvedValue(PRI);
+      renderShell();
+      openFind();
+      fireEvent.change(field(), { target: { value: "pri" } });
+      fireEvent.keyDown(field(), { key: "Enter" });
+      await waitFor(() => { expect(mocks.search).toHaveBeenCalledWith("pri"); });
+      fireEvent.change(field(), { target: { value: "prin" } });
+      expect(screen.queryByText(WAITING)).toBeNull();
+      await act(async () => { first.resolve(PRI); await first.promise; });
+      expect(await screen.findByRole("option", { name: /^Morag Pringle/u })).toBeDefined();
+      expect(route()).toBe("/dashboard?view=enquiries");
+
+      const third = deferred<SearchResults>();
+      mocks.search.mockReturnValue(third.promise);
+      fireEvent.change(field(), { target: { value: "pri" } });
+      fireEvent.keyDown(field(), { key: "Enter" });
+      fireEvent.keyDown(field(), { key: "ArrowDown" });
+      expect(screen.queryByText(WAITING)).toBeNull();
+      await waitFor(() => { expect(mocks.search).toHaveBeenCalledTimes(3); });
+      await act(async () => { third.resolve(PRI); await third.promise; });
+      expect(route()).toBe("/dashboard?view=enquiries");
+      // The row moved to is still the one Enter opens.
+      expect(activeOption()).toBe("Search clients for “pri”, See everything found on the Clients desk");
+    });
+
+    it("says when some rows may be one person, since not every link was followed", async () => {
+      mocks.search.mockResolvedValue({ ...PRI, peopleComplete: false });
+      renderShell();
+      openFind();
+      fireEvent.change(field(), { target: { value: "pringle" } });
+      expect(await screen.findByText("Some of these people may be one person: not every linked record was followed.")).toBeDefined();
+    });
   });
 
   it("opens a layout in the planner in a new tab, as the Clients desk does", async () => {
@@ -420,20 +512,20 @@ describe("Find in the staff header", () => {
     expect(route()).toBe("/dashboard?view=enquiries");
     await new Promise((resolve) => { setTimeout(resolve, 0); });
     fireEvent.keyDown(field(), { key: "Enter" });
-    expect(route()).toBe("/dashboard?view=proposals");
+    await waitFor(() => { expect(route()).toBe("/dashboard?view=proposals"); });
   });
 
-  it("opens the page already showing in place, so Back leaves it with one press", () => {
+  it("opens the page already showing in place, so Back leaves it with one press", async () => {
     renderShell();
     openFind();
     fireEvent.change(field(), { target: { value: "enquiries" } });
     fireEvent.keyDown(field(), { key: "Enter" });
-    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull(); });
     expect(screen.getByRole("status", { name: "Navigation" }).textContent).toBe("REPLACE");
     openFind();
     fireEvent.change(field(), { target: { value: "proposals" } });
     fireEvent.keyDown(field(), { key: "Enter" });
-    expect(screen.getByRole("status", { name: "Navigation" }).textContent).toBe("PUSH");
+    await waitFor(() => { expect(screen.getByRole("status", { name: "Navigation" }).textContent).toBe("PUSH"); });
   });
 
   it("never opens over a confirmation that asks first", () => {

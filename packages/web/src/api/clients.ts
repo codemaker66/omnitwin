@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ClientFileSchema, ClientRecordRefSchema, type ClientFile, type ClientRecordRef } from "@omnitwin/types";
 import { api } from "./client.js";
 
 // ---------------------------------------------------------------------------
@@ -88,6 +89,21 @@ const ProposalSearchResultSchema = z.object({
 });
 export type ProposalSearchResult = z.infer<typeof ProposalSearchResultSchema>;
 
+/** One human the words found, whichever of their records matched: a People
+ *  Book person, a signed-in account and a guest who enquired are one row. */
+const PersonSearchResultSchema = z.object({
+  /** The record their file opens from. */
+  ref: ClientRecordRefSchema,
+  name: z.string().nullable(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  /** Every record of theirs this reader may open. */
+  records: z.array(ClientRecordRefSchema),
+  /** 1 where a record holds the words as typed; less for a near spelling. */
+  rank: z.number(),
+});
+export type PersonSearchResult = z.infer<typeof PersonSearchResultSchema>;
+
 const SearchResultsSchema = z.object({
   users: z.array(ClientUserSchema),
   guestLeads: z.array(GuestLeadSchema),
@@ -96,6 +112,10 @@ const SearchResultsSchema = z.object({
   accounts: z.array(AccountSearchResultSchema).default([]),
   deals: z.array(DealSearchResultSchema).default([]),
   proposals: z.array(ProposalSearchResultSchema).default([]),
+  // Absent from an API from before it joined one human's records.
+  people: z.array(PersonSearchResultSchema).optional(),
+  /** False when the links ran past what one search follows, so two rows may be one person. */
+  peopleComplete: z.boolean().optional(),
 });
 export type SearchResults = z.infer<typeof SearchResultsSchema>;
 
@@ -216,6 +236,11 @@ const RecentEnquiryListSchema = z.array(RecentEnquirySchema);
 
 export async function searchClients(q: string): Promise<SearchResults> {
   return api.get(`/clients/search?q=${encodeURIComponent(q)}`, SearchResultsSchema);
+}
+
+/** One person's whole history at the venue, from any record that stands for them. */
+export async function getClientFile(ref: ClientRecordRef): Promise<ClientFile> {
+  return api.get(`/clients/file/${ref.kind}/${ref.id}`, ClientFileSchema);
 }
 
 export async function getClientProfile(userId: string): Promise<ClientProfile> {
