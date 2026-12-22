@@ -384,6 +384,15 @@ and conditional `test.skip` statuses remain pinned to their reviewed execution
 policy, and the final gate still requires every current case to execute with
 its expected status.
 
+**Re-pin of 22 December 2026.** On that day the owner approved the re-pin to
+`070510f8348b1a16a76e4d66942eebe08d7d805aa425f1825d3e935bc11c47c7`
+(T-971). In the two drag cases another page of the same browser now draws until
+the press, so that a wait in the gate machine's graphics driver is over before
+the measured drag begins. The cases also hold that the tour's first drag builds
+no shader program and uploads no texture. Every limit, fixture, size, case name
+and attachment is as it was. The grounds and the runs are in
+`docs/state/tasks/T-971-first-drag-stall.md`.
+
 The GPU profile is an observed reference workstation, not qualification of an
 iPhone, iPad, ordinary office PC, photographic reconstruction or aesthetic
 acceptance. Frame intervals measure renderer submissions and RAF, not physical
