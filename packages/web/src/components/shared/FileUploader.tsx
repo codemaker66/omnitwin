@@ -122,7 +122,7 @@ export function FileUploader({ context, contextId, onUploaded }: FileUploaderPro
       >
         <div style={{ fontSize: 24, marginBottom: 8 }}>&#128247;</div>
         <div>Click or drag photos here</div>
-        <div style={{ fontSize: 11, color: "rgba(246,241,232,0.48)", marginTop: 4 }}>JPEG, PNG, WebP</div>
+        <div style={{ fontSize: 12, color: "rgba(246,241,232,0.48)", marginTop: 4 }}>JPEG, PNG, WebP</div>
       </div>
       <input
         ref={inputRef}
