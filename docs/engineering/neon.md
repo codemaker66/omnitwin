@@ -25,6 +25,17 @@ rules come first:
 - **The connected Neon tools can change and delete things.** Looking at how a branch or a
   compute is set up is fine. Ask Blake before you create, change, restore or delete
   anything, and before you read or change stored data by hand.
+- **Deleting a branch or a snapshot is closed.** `.claude/settings.json` refuses both
+  tools, and `call_api`, which can send the same request. That closes every general
+  request to Neon, reads included, and it is meant: use the tool made for the job.
+- **A copy goes by an expiry date.** When you ask Blake for one, ask how long it is
+  needed, and set that date as soon as the copy is made (`expires_at`, on `update_branch`
+  or `create_snapshot`). Never later than 14 days after the moment whose data it holds (a
+  copy of today, 14 days from now; one restored to a week ago, 7): the privacy page
+  promises that what was deleted is gone from the backups by then. On its date Neon
+  deletes the copy for good. So nothing else gets one, except what a rescue leaves behind,
+  and only once the rescue is over ([disaster recovery](../operations/disaster-recovery.md)).
+  What has to go sooner, Blake deletes on Neon's site.
 - **A query on a timer keeps the database running all day.** One that asked every 15
   seconds never let it sleep, until the project reached its compute limit: on 18 October
   2026 the live site had no database for almost four hours. Read
