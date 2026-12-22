@@ -1,25 +1,25 @@
-import type { CSSProperties, ReactElement, ReactNode } from "react";
+import { useId, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import type { BoardSignal, BoardTask } from "./lib/day-board-signals.js";
 import {
   AlertTriangle, Bell, Check, Clock, DoorOpen, Hourglass, Link2, Radio, RotateCcw, Truck, UserCheck, Users, WifiOff, Wrench,
 } from "lucide-react";
 import { observationMeansOver } from "@omnitwin/types";
-import { formatWallTime } from "../diary/lib/board-time.js";
-import { roomPhoto } from "../../components/dashboard/enquiries/enquiry-room-photo.js";
-import { formatMinutes, runsForDays, type DayBoardIcon, type DayBoardSlot, type SlotAttention } from "./lib/day-board-state.js";
-import { gapGeometry, slabGeometry, type BoardWindow, type RulerTick, type Span } from "./lib/day-board-layout.js";
-import type { RoomDay } from "./lib/day-board-rooms.js";
+import { formatMinutes, type DayBoardIcon, type DayBoardSlot } from "./lib/day-board-state.js";
+import { thenLine, type RoomDay } from "./lib/day-board-rooms.js";
+import { dayBoardRoomPhoto } from "./lib/day-board-photo.js";
 import { crewWords, type TurnRoundCrew } from "./lib/turn-round-crew.js";
 import { useBreathPhase } from "./lib/use-board-clock.js";
 
 // ---------------------------------------------------------------------------
-// The rooms of the Day Board (concept C): one row per room on the ivory
-// sheet, its photograph and name, then its day in words — what finished
-// earlier, what the room is doing or will do first (the lead), what comes
-// next and what comes after — and a bar of the whole day under it with the
-// present marked. Every slot is one element, a "slab", whose verb carries its
-// state in words beside an icon and a tone (D3); a tap on it opens the slot.
-// On the wall nothing opens (D11): a slab there is a group, not a button.
+// The rooms of the Day Board (the sentence first, T-753): one card per room,
+// in the venue's order, two to a row on the office sheet. Each card has the
+// room pictured empty and its name; then the room as it is now, the lead
+// slab: the now line (the state's dot and its words) over the function, its
+// time and guests; why the room is at risk; what comes then; and All of
+// today, every other slot of the room one tap away. Every slot is one
+// element, a "slab", whose verb carries its state in words beside an icon
+// and a tone (D3); a tap on it opens the slot. On the wall nothing opens
+// (D11): a slab there is a group, not a button, and nothing folds.
 // ---------------------------------------------------------------------------
 
 const ICONS: Readonly<Record<DayBoardIcon, typeof Clock>> = {
@@ -41,57 +41,9 @@ export function StateIcon({ icon, size = 14 }: { readonly icon: DayBoardIcon; re
   return <Icon size={size} aria-hidden="true" />;
 }
 
-/** A fraction of the window as a CSS percentage, to two decimals. */
-export function percent(fraction: number): string {
-  return `${String(Math.round(fraction * 10_000) / 100)}%`;
-}
-
-function across(span: Span): CSSProperties {
-  return { left: percent(span.left), width: percent(span.width) };
-}
-
-/** The ring's words: who has it, or how many wait and for how long. */
-export function ringWords(slot: DayBoardSlot, nowMs: number): string | null {
-  const ring = slot.attention;
-  if (ring === null) return null;
-  if (ring.level === "owned") return ring.ownerName === null ? "In hand" : `${ring.ownerName} has this`;
-  const waiting = ring.waitingSinceMs === null ? "" : ` · waiting ${formatMinutes((nowMs - ring.waitingSinceMs) / 60_000)}`;
-  const head = ring.unownedCount === 1 ? "1 request" : `${String(ring.unownedCount)} requests`;
-  return `${ring.level === "urgent" ? "URGENT · " : ""}${head} · nobody has this${waiting}`;
-}
-
-/** The ring's words on the wall, read from across a corridor: "2 waiting ·
- *  30 min", "Urgent · 1 waiting · 8 min", or who has it. */
-export function wallRingWords(slot: DayBoardSlot, nowMs: number): string | null {
-  const ring = slot.attention;
-  if (ring === null) return null;
-  if (ring.level === "owned") return ring.ownerName === null ? "In hand" : `${ring.ownerName} has this`;
-  const waited = ring.waitingSinceMs === null ? "" : ` · ${formatMinutes((nowMs - ring.waitingSinceMs) / 60_000)}`;
-  return `${ring.level === "urgent" ? "Urgent · " : ""}${String(ring.unownedCount)} waiting${waited}`;
-}
-
-/** The copper ring on a slot with open requests. Its halo breathes while
- *  nobody owns the request and pulses while it is urgent; the words stay at
- *  full ink and carry the count themselves. Keyed by the parent to the
- *  newest request, so an arrival remounts it and its one stamp plays once. */
-function Ring({ ring, words, frozen }: {
-  readonly ring: SlotAttention;
-  readonly words: string;
-  readonly frozen: boolean;
-}): ReactElement {
-  const phase = useBreathPhase(`${ring.level}|${frozen ? "frozen" : "live"}`);
-  const Icon = ring.level === "owned" ? UserCheck : ring.level === "urgent" ? AlertTriangle : Bell;
-  return (
-    <span
-      className="dayboard-ring"
-      data-level={ring.level}
-      data-arrived={ring.arrived ? "true" : "false"}
-      style={{ "--lt-epoch-phase-ms": String(phase) } as CSSProperties}
-    >
-      <Icon size={13} aria-hidden="true" />
-      <span className="dayboard-ring-words">{words}</span>
-    </span>
-  );
+/** The id a room's card answers to, so the day's sentence can link to it. */
+export function roomAnchor(roomId: string): string {
+  return `dayboard-room-${roomId}`;
 }
 
 const DUTY_ICONS: Readonly<Record<BoardTask["tone"], typeof Clock>> = {
@@ -101,7 +53,53 @@ const DUTY_ICONS: Readonly<Record<BoardTask["tone"], typeof Clock>> = {
   phase: Clock,
 };
 
-export type SlabVariant = "lead" | "next" | "line";
+/** What the booking asks of the floor next, in its own colour and icon
+ *  whatever stronger thing has the edge. */
+function Duty({ task, wall }: { readonly task: BoardTask; readonly wall: boolean }): ReactElement {
+  const Icon = DUTY_ICONS[task.tone];
+  return <span className="dayboard-duty" data-duty={task.tone}><Icon size={wall ? 17 : 13} aria-hidden="true" />{task.words}</span>;
+}
+
+/** The edge a booking wears, under its words. A new number for `pulse` starts
+ *  its pulse afresh. */
+function Edge({ bookingId, pulse, onPulseEnd }: {
+  readonly bookingId: string;
+  readonly pulse: number | undefined;
+  readonly onPulseEnd: ((bookingId: string) => void) | undefined;
+}): ReactElement {
+  return (
+    <span
+      key={pulse ?? 0}
+      className="dayboard-signal"
+      data-pulse={pulse === undefined ? undefined : "true"}
+      onAnimationEnd={() => { onPulseEnd?.(bookingId); }}
+      aria-hidden="true"
+    />
+  );
+}
+
+/** A change nobody on the floor has acknowledged: a word in copper, never a
+ *  tint on the title. */
+function ChangedMark({ words, hidden = false }: { readonly words: string; readonly hidden?: boolean }): ReactElement {
+  return (
+    <span className="dayboard-slab-changed" aria-hidden={hidden ? "true" : undefined}>
+      <span className="dayboard-slab-changed-dot" />{words}
+    </span>
+  );
+}
+
+/** A function at risk whose reason the card does not give, in words. */
+function RiskMark({ words }: { readonly words: string }): ReactElement {
+  return <span className="dayboard-risk-mark"><AlertTriangle size={12} aria-hidden="true" />{words}</span>;
+}
+
+function changedWord(count: number): string {
+  return count === 1 ? "Changed" : `${String(count)} changes`;
+}
+
+/** The lead is what the room is doing now, or will do first; a line is a
+ *  slot named under All of today. */
+export type SlabVariant = "lead" | "line";
 
 /** What the room was last seen doing (S5), beside the schedule; not once the
  *  fact is a done or a cleaned, which the verb already says. */
@@ -129,8 +127,11 @@ export function turnRound(slot: DayBoardSlot, nowMs: number, crew: TurnRoundCrew
   return crew === null ? time : `${time} · ${crewWords(crew)}`;
 }
 
-/** One slot on its room: the state's dot, icon and verb, the title, and for
- *  the lead its facts, what was seen, why it is at risk and the ring. */
+/** One slot on its room. The lead: the now line (the state's dot, icon and
+ *  verb), the title, its facts and what it asks of the floor next, what was
+ *  seen and why it is at risk. A line: the title, its verb, and only what
+ *  that slot alone must say. A request on the slot is not drawn here: the
+ *  panel and the next action carry it. */
 export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, changed = 0, crew = null, above = null, signal, pulse, onPulseEnd }: {
   readonly slot: DayBoardSlot;
   /** What the booking asks of the floor now: its edge and its words. */
@@ -148,21 +149,15 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
   readonly changed?: number;
   /** Who is on setup for the turn-round before it, when the rota plans setup. */
   readonly crew?: TurnRoundCrew | null;
-  /** Why the slot before this one in its room is at risk, which a line
-   *  does not print again. */
+  /** A reason the room already shows above this line, which a line does not
+   *  print again. */
   readonly above?: string | null;
 }): ReactElement {
   // The breath samples its phase the moment it begins: a new motion, or a
   // freeze lifting, starts a new animation and a new sample (D3 law 1).
   const phase = useBreathPhase(`${slot.motion}|${frozen ? "frozen" : "live"}`);
-  // Its own colour and icon, whatever stronger thing has the edge.
   const task = signal?.task ?? null;
-  const DutyIcon = task === null ? null : DUTY_ICONS[task.tone];
-  const duty = task === null || DutyIcon === null ? null : (
-    <span className="dayboard-duty" data-duty={task.tone}><DutyIcon size={wall ? 17 : 13} aria-hidden="true" />{task.words}</span>
-  );
-  const ring = slot.attention;
-  const words = ringWords(slot, nowMs);
+  const duty = task === null ? null : <Duty task={task} wall={wall} />;
   const seen = seenLine(slot);
   // Spoken with the mark's own word in it ("Changed", "2 changes"), so the
   // name a voice user reads off the slab opens it (WCAG 2.5.3).
@@ -170,11 +165,9 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
   const linked = slot.linkedRooms.length > 0 ? `also ${slot.linkedRooms.join(", ")}` : null;
   const why = slot.exceptionDetail ?? slot.turnaroundWarning;
   // The wall reads room, title, state and time (D11): no turn-round, no
-  // facts seen, no other rooms named; the ring in its short words on what
-  // it shows, so a request nobody has still breathes there (D3). A slot
-  // named in passing on a line (Earlier, Later) says its turn-round only
-  // when that is short, so a short changeover is never only the red rule
-  // on the bar, which nothing reads aloud.
+  // facts seen, no other rooms named. A slot named in passing (All of
+  // today) says its turn-round only when that is short, so a short
+  // changeover is always said in words.
   const shortGap = slot.gapBefore?.short === true;
   const gap = wall || (variant === "line" && !shortGap) ? null : turnRound(slot, nowMs, crew);
   // On a line it says why only when it is at risk. A turnaround warning is
@@ -182,64 +175,46 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
   // after they end, so on a line it would speak of the wrong changeover, or
   // one already over; the opened slot gives it in full.
   const shownWhy = variant === "line" ? slot.exceptionDetail : why;
-  // Both slots of a pair held at risk carry its one reason, so a line under
-  // a slot that says it does not print it again.
+  // Both slots of a pair held at risk carry its one reason, so a line whose
+  // reason the room already shows above it does not print it again.
   const repeated = variant === "line" && shownWhy !== null && shownWhy === above;
   // A screen reader hears the slot by its label, which stands in for
   // everything inside it, so the label says every word the slot shows, and
-  // why it is at risk even where the slot above has said it on screen: it
+  // why it is at risk even where the room has said it above on screen: it
   // is heard one slot at a time.
   const spokenLinked = linked !== null && !wall ? `, ${linked}` : "";
-  const label = `${slot.title}, ${slotFacts(slot)}${spokenLinked}, ${slot.countdown}${words === null ? "" : `, ${words}`}${changedWords === null ? "" : `, ${changedWords}`}${gap === null ? "" : `, ${gap}`}${shownWhy === null ? "" : `, ${shownWhy}`}${seen === null ? "" : `, ${seen}`}`;
-  const spoken = task === null ? label : `${label}, ${task.words}`;
+  const label = `${slot.title}, ${slotFacts(slot)}${spokenLinked}, ${slot.countdown}${changedWords === null ? "" : `, ${changedWords}`}${gap === null ? "" : `, ${gap}`}${shownWhy === null ? "" : `, ${shownWhy}`}${seen === null || wall ? "" : `, ${seen}`}${task === null ? "" : `, ${task.words}`}`;
   const shownSeen = wall ? null : seen;
-  const shownWords = wall ? wallRingWords(slot, nowMs) : words;
-  const ringed = ring !== null && shownWords !== null
-    ? <Ring key={slot.requestSignal?.newestId ?? "steady"} ring={ring} words={shownWords} frozen={frozen} />
-    : null;
   const shared = {
     className: `dayboard-slab is-${variant} dayboard-tone-${slot.tone}${selected ? " is-selected" : ""}`,
     "data-state": slot.state,
     "data-signal": signal?.tone,
     "data-tone": slot.tone,
     "data-motion": slot.motion,
-    "data-attention": ring?.level ?? "none",
+    // What the board knows of the slot's requests, for whoever reads the
+    // page's structure; nothing is drawn for it on the card.
+    "data-attention": slot.attention?.level ?? "none",
     "data-booking": slot.bookingId,
     style: { "--lt-epoch-phase-ms": String(phase) } as CSSProperties,
   };
+  const edge = signal === undefined ? null : <Edge bookingId={slot.bookingId} pulse={pulse} onPulseEnd={onPulseEnd} />;
   const verb = (
     <span className="dayboard-verb">
-      {signal && (
-        <span
-          key={pulse ?? 0}
-          className="dayboard-signal"
-          data-pulse={pulse === undefined ? undefined : "true"}
-          onAnimationEnd={() => { onPulseEnd?.(slot.bookingId); }}
-          aria-hidden="true"
-        />
-      )}
       <span className="dayboard-dot" aria-hidden="true" />
-      <StateIcon icon={slot.icon} size={wall ? 17 : 14} />
+      <StateIcon icon={slot.icon} size={wall ? 18 : 14} />
       <span className="dayboard-verb-words">{slot.countdown}</span>
     </span>
   );
   const notes = gap !== null || shownSeen !== null
     ? (
       <span className="dayboard-slab-notes">
-        {gap !== null && <span className={`dayboard-gap-words${slot.gapBefore?.short === true ? " is-short" : ""}`}>{gap}</span>}
+        {gap !== null && <span className={`dayboard-gap-words${shortGap ? " is-short" : ""}`}>{gap}</span>}
         {shownSeen !== null && <span className="dayboard-slab-seen">{shownSeen}</span>}
       </span>
     )
     : null;
-  // A change nobody on the floor has acknowledged: a word in copper beside
-  // the title, never a tint on it. Its words are in the label.
-  const mark = changed === 0 ? null : (
-    <span className="dayboard-slab-changed" aria-hidden="true">
-      <span className="dayboard-slab-changed-dot" />{changed === 1 ? "Changed" : `${String(changed)} changes`}
-    </span>
-  );
-  // The ring comes after the words it belongs to, so a narrow row wraps the
-  // ring and never the state.
+  // Its words are in the label.
+  const mark = changed === 0 ? null : <ChangedMark words={changedWord(changed)} hidden />;
   const face = variant === "line"
     ? (
       <>
@@ -247,132 +222,77 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
         {mark}
         {verb}
         {duty}
-        {seen !== null && <span className="dayboard-slab-seen">{seen}</span>}
+        {shownSeen !== null && <span className="dayboard-slab-seen">{shownSeen}</span>}
         {gap !== null && <span className="dayboard-gap-words is-short">{gap}</span>}
-        {ringed}
         {shownWhy !== null && !repeated && <span className="dayboard-slab-why">{shownWhy}</span>}
       </>
     )
-    : variant === "next"
-      ? (
-        <>
-          <span className="dayboard-slab-head">
-            {verb}
-            <span className="dayboard-slab-title">{slot.title}</span>
-            {mark}
-            {duty}
-            {notes}
-            {ringed}
-          </span>
-          {shownWhy !== null && <span className="dayboard-slab-why">{shownWhy}</span>}
-        </>
-      )
-      : (
-        <>
-          <span className="dayboard-slab-head">
-            {verb}
-            <span className="dayboard-slab-title">{slot.title}</span>
-            {mark}
-          </span>
-          <span className="dayboard-slab-time">
-            <span>{slotFacts(slot)}</span>
-            {duty}
-            {linked !== null && !wall && <span className="dayboard-linked"><Link2 size={12} aria-hidden="true" />{linked}</span>}
-            {ringed}
-          </span>
-          {notes}
-          {shownWhy !== null && <span className="dayboard-slab-why">{shownWhy}</span>}
-        </>
-      );
-  if (wall) return <div {...shared} role="group" aria-label={spoken}>{face}</div>;
+    : (
+      <>
+        {verb}
+        <span className="dayboard-slab-head">
+          <span className="dayboard-slab-title">{slot.title}</span>
+          {mark}
+        </span>
+        <span className="dayboard-slab-time"><span>{slotFacts(slot)}</span>{duty}</span>
+        {linked !== null && !wall && <span className="dayboard-linked"><Link2 size={12} aria-hidden="true" />{linked}</span>}
+        {notes}
+        {shownWhy !== null && <span className="dayboard-slab-why">{shownWhy}</span>}
+      </>
+    );
+  if (wall) return <div {...shared} role="group" aria-label={label}>{edge}{face}</div>;
   return (
-    <button {...shared} type="button" aria-pressed={selected} aria-label={spoken} onClick={() => { onOpen(slot.bookingId); }}>
+    <button {...shared} type="button" aria-pressed={selected} aria-label={label} onClick={() => { onOpen(slot.bookingId); }}>
+      {edge}
       {face}
     </button>
   );
 }
 
-/** The whole day of one room as a bar: each slot from its setup to the end
- *  of its clear-down, the doors-to-end part solid; a short turn-round as a
- *  red rule; the present as a copper line. A picture of what the words above
- *  it say, so assistive technology is not read it twice. */
-function DayBar({ day, view, plaque, selectedId }: {
-  readonly day: RoomDay;
-  readonly view: BoardWindow;
-  readonly plaque: number | null;
-  readonly selectedId: string | null;
+/** What comes then, on the card's foot: "then 18:30 · Wedding dinner", with
+ *  what that function asks of the floor already, its change to read, and its
+ *  turn-round when that is short or has a crew. The wall says no turn-round. */
+function ThenLine({ words, slot, wall, atRisk, gap, changed, signal, pulse, onPulseEnd }: {
+  readonly words: string;
+  /** It is at risk, and the card gives another function's reason. */
+  readonly atRisk: boolean;
+  readonly slot: DayBoardSlot;
+  readonly wall: boolean;
+  readonly gap: string | null;
+  readonly changed: number;
+  readonly signal: BoardSignal | undefined;
+  readonly pulse: number | undefined;
+  readonly onPulseEnd: ((bookingId: string) => void) | undefined;
 }): ReactElement {
+  const task = signal?.task ?? null;
+  // Its state is not said here, so an edge for its state alone would be a
+  // colour with no words.
+  const edged = signal !== undefined && (task !== null || signal.tone === "changed" || signal.tone === "risk");
   return (
-    <span className="dayboard-bar" aria-hidden="true">
-      {day.slots.map((slot) => {
-        const geometry = slabGeometry(slot, view);
-        const width = geometry.slab.width > 0 ? geometry.slab.width : 1;
-        // From the booking the turn-round runs from, which its words measure,
-        // not the slot listed before (a talk inside an exhibition, an option
-        // beside another).
-        const from = day.slots.find((candidate) => candidate.bookingId === slot.previousBookingId);
-        const short = slot.gapBefore?.short === true ? gapGeometry(from, slot, view) : null;
-        return (
-          <span key={slot.bookingId} className="dayboard-bar-slot">
-            {short !== null && short.width > 0 && <span className="dayboard-bar-gap" style={across(short)} />}
-            <span
-              className="dayboard-seg"
-              data-tone={slot.tone}
-              data-kind={slot.kind}
-              data-days={runsForDays(slot.startsAtMs, slot.endsAtMs) ? "true" : undefined}
-              data-selected={slot.bookingId === selectedId ? "true" : "false"}
-              style={across(geometry.slab)}
-            >
-              <span className="dayboard-seg-setup" style={{ width: percent(geometry.setup.width / width) }} />
-              <span className="dayboard-seg-live" style={{ width: percent(geometry.live.width / width) }} />
-              <span className="dayboard-seg-clear" style={{ width: percent(geometry.clearDown.width / width) }} />
-            </span>
-          </span>
-        );
-      })}
-      {plaque !== null && <span className="dayboard-bar-now" style={{ left: percent(plaque) }} />}
-    </span>
+    <p className="dayboard-then" data-booking={slot.bookingId} data-signal={edged ? signal.tone : undefined}>
+      {edged && <Edge bookingId={slot.bookingId} pulse={pulse} onPulseEnd={onPulseEnd} />}
+      <span>{words}</span>
+      {atRisk && <RiskMark words="At risk" />}
+      {changed > 0 && <ChangedMark words={changedWord(changed)} />}
+      {task !== null && <Duty task={task} wall={wall} />}
+      {gap !== null && <span className={`dayboard-gap-words${slot.gapBefore?.short === true ? " is-short" : ""}`}>{gap}</span>}
+    </p>
   );
 }
 
-/** The hours across the rooms and the NOW plaque above them, aligned with
- *  every room's bar: the plaque on its own line, so the present never covers
- *  the hour it is nearest to. */
-export function Scale({ ticks, plaque, nowMs, timeZone }: {
-  readonly ticks: readonly RulerTick[];
-  readonly plaque: number | null;
-  readonly nowMs: number;
-  readonly timeZone: string;
-}): ReactElement {
-  return (
-    <div className="dayboard-scale" aria-hidden="true">
-      <span className="dayboard-scale-track">
-        {ticks.map((tick) => (
-          <span key={tick.ms} className={`dayboard-tick${tick.major ? " is-major" : ""}`} style={{ left: percent(tick.x) }}>
-            {tick.major && <span className="dayboard-tick-label">{tick.label}</span>}
-          </span>
-        ))}
-        {/* Near either end the plaque leans inward, so it never runs past
-            the sheet (a phone in the evening, a morning at the start). */}
-        {plaque !== null && (
-          <span className="dayboard-now" data-edge={plaque > 0.85 ? "end" : plaque < 0.15 ? "start" : "middle"} style={{ left: percent(plaque) }}>
-            <span className="dayboard-now-plaque">NOW<span className="dayboard-now-time">{formatWallTime(nowMs, timeZone)}</span></span>
-          </span>
-        )}
-      </span>
-    </div>
-  );
+/** What the fold hides, said on it in a few words and in full to a screen
+ *  reader. */
+interface FoldMark {
+  readonly key: string;
+  readonly face: ReactElement;
+  readonly spoken: string;
 }
 
-/** "4 bookings", or that nothing is booked. */
-function bookingCount(count: number): string {
-  if (count === 0) return "Nothing scheduled.";
-  return count === 1 ? "1 booking" : `${String(count)} bookings`;
-}
-
-/** One room: its photograph, its name and its day. `children` is the open
- *  slot, when it unfolds under its own room (the narrow desk and the phone). */
-export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpen, wall, frozen, changed, crew, signals, pulses, onPulseEnd, children }: {
+/** One room's card: its photograph, its name, the room as it is now, why it
+ *  is at risk, what comes then and All of today. `children` is the open
+ *  slot, when it unfolds under its own room (the narrow desk and the
+ *  phone). */
+export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, frozen, changed, crew, signals, pulses, onPulseEnd, children }: {
   readonly day: RoomDay;
   /** What each booking asks of the floor now, by booking. */
   readonly signals?: ReadonlyMap<string, BoardSignal> | undefined;
@@ -383,17 +303,20 @@ export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpe
   readonly changed?: ReadonlyMap<string, number>;
   /** Who is on setup for each turn-round, by the booking it leads to. */
   readonly crew?: ReadonlyMap<string, TurnRoundCrew>;
-  readonly view: BoardWindow;
-  readonly plaque: number | null;
   readonly nowMs: number;
+  readonly timeZone: string;
   readonly venueSlug: string | null;
+  /** The board shows today, so the fold says "All of today". */
+  readonly today: boolean;
   readonly selectedId: string | null;
   readonly onOpen: (bookingId: string) => void;
   readonly wall: boolean;
   readonly frozen: boolean;
   readonly children?: ReactNode;
 }): ReactElement {
-  const photo = venueSlug === null ? null : roomPhoto(venueSlug, day.room.slug);
+  const [unfolded, setUnfolded] = useState(false);
+  const listId = useId();
+  const photo = venueSlug === null ? null : dayBoardRoomPhoto(venueSlug, day.room.slug);
   const slab = (slot: DayBoardSlot, variant: SlabVariant, above: string | null = null): ReactElement => (
     <Slab
       key={slot.bookingId}
@@ -412,25 +335,53 @@ export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpe
       above={above}
     />
   );
-  // The wall reads the room, what it is doing and what is next (D11), with
-  // one line after the lead so six rooms fit a 720-line screen: the first
-  // thing also under way when there is one, else what comes next. The
-  // office and the phone show every line.
-  const earlier = wall ? [] : day.earlier;
-  const later = wall ? [] : day.later;
-  const alsoNow = wall ? day.alsoNow.slice(0, 1) : day.alsoNow;
-  const next = wall && day.alsoNow.length > 0 ? null : day.next;
-  // Why the slot before each later one is at risk: what Next says (its
-  // reason, or the Diary's advice), or a line's own reason, so a run of
-  // lines carrying one reason says it once.
-  const aboveLater = (index: number): string | null => {
-    const before = index === 0 ? next : later[index - 1] ?? null;
-    if (before === null) return null;
-    return index === 0 ? before.exceptionDetail ?? before.turnaroundWarning : before.exceptionDetail;
+  const then = thenLine(day, timeZone);
+  // Why the room is at risk, when what is at risk is not what it is doing
+  // now (the lead says its own why).
+  const risk = day.atRisk !== null && day.atRisk !== day.lead ? day.atRisk.exceptionDetail : null;
+  const folds = !wall && day.others.length > 0;
+  // A pair held at risk carries one reason on both of its slots, so a line
+  // under All of today does not print a reason the card already shows: the
+  // lead's own, the room's risk line, or a line's before it. Its label
+  // still says it, heard one slot at a time.
+  const leadWhy = day.lead === null ? null : day.lead.exceptionDetail ?? day.lead.turnaroundWarning;
+  const saidAbove = (index: number): string | null => {
+    const reason = day.others[index]?.exceptionDetail ?? null;
+    if (reason === null) return null;
+    const said = [leadWhy, risk, ...day.others.slice(0, index).map((slot) => slot.exceptionDetail)];
+    return said.includes(reason) ? reason : null;
   };
+  const next = day.next;
+  // The card's foot says the next function's turn-round when it is short or
+  // the rota has planned setup, as the wall never does.
+  const nextCrew = next === null ? null : crew?.get(next.bookingId) ?? null;
+  const nextGap = next === null || wall || (nextCrew === null && next.gapBefore?.short !== true) ? null : turnRound(next, nowMs, nextCrew);
+  // What a slot folded under All of today would say marks the fold, so the
+  // card never hides it; unfolded, the slabs say it themselves. What the next
+  // function would say is on the line beside the fold, and one function's
+  // reason for being at risk is on the card already.
+  // They count functions, not changes: two slots of one event share its changes.
+  const folded = folds ? day.others.filter((slot) => slot !== next) : [];
+  const foldedRisk = folded.filter((slot) => slot.state === "exception" && slot !== day.atRisk).length;
+  const foldedChanged = folded.filter((slot) => (changed?.get(slot.bookingId) ?? 0) > 0).length;
+  const foldedTask = folded.map((slot) => signals?.get(slot.bookingId)?.task ?? null).find((task) => task !== null) ?? null;
+  const foldWords = today ? "All of today" : "All of the day";
+  const marks: FoldMark[] = [];
+  if (!unfolded && foldedRisk > 0) {
+    const words = `${String(foldedRisk)} at risk`;
+    marks.push({ key: "risk", face: <RiskMark words={words} />, spoken: words });
+  }
+  if (!unfolded && foldedChanged > 0) {
+    const words = `${String(foldedChanged)} changed`;
+    marks.push({ key: "changed", face: <ChangedMark words={words} />, spoken: `${words}, ${foldedChanged === 1 ? "a function with a change to read" : "functions with changes to read"}` });
+  }
+  if (!unfolded && foldedTask !== null) marks.push({ key: "task", face: <Duty task={foldedTask} wall={false} />, spoken: foldedTask.words });
   return (
-    <li className="dayboard-room-item">
-      <section className="dayboard-room" aria-label={day.room.name} data-room={day.room.id} data-tone={day.tone}>
+    <li className="dayboard-room-item" id={roomAnchor(day.room.id)}>
+      {/* Out of the tab order but focusable, so a room the day's sentence
+          links to takes the keyboard and a screen reader there, not only
+          the eye. */}
+      <section className="dayboard-room" aria-label={day.room.name} data-room={day.room.id} data-tone={day.tone} tabIndex={wall ? undefined : -1}>
         {photo === null
           ? <span className="dayboard-room-photo is-blank" aria-hidden="true">{day.room.name.slice(0, 1)}</span>
           : (
@@ -438,7 +389,7 @@ export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpe
               className="dayboard-room-photo"
               src={photo.src}
               srcSet={photo.srcSet}
-              sizes={wall ? "136px" : "96px"}
+              sizes={wall ? "(min-width: 1600px) 420px, 26vw" : "(max-width: 760px) 64px, 116px"}
               alt=""
               loading="lazy"
               decoding="async"
@@ -446,40 +397,48 @@ export function RoomRow({ day, view, plaque, nowMs, venueSlug, selectedId, onOpe
             />
           )}
         <div className="dayboard-room-main">
-          <header className="dayboard-room-head">
-            <h2 className="dayboard-room-name">{day.room.name}</h2>
-            <p className="dayboard-room-count">{bookingCount(day.slots.length)}</p>
-          </header>
-          {/* Divisions, not paragraphs: on the wall a slot is a group. */}
-          {earlier.length > 0 && (
-            <div className="dayboard-line is-earlier">
-              <span className="dayboard-line-label">Earlier</span>
-              <span className="dayboard-line-items">{earlier.map((slot) => slab(slot, "line"))}</span>
+          <h2 className="dayboard-room-name">{day.room.name}</h2>
+          {day.lead === null
+            ? <p className="dayboard-now-free">{day.slots.length > 0 ? "Done for the day." : "Nothing scheduled."}</p>
+            : slab(day.lead, "lead")}
+          {risk !== null && <p className="dayboard-room-why">{risk}</p>}
+          {(then !== null || folds) && (
+            <div className="dayboard-room-foot">
+              {then !== null && next !== null && (
+                <ThenLine
+                  words={then}
+                  slot={next}
+                  wall={wall}
+                  atRisk={next.state === "exception" && next !== day.atRisk}
+                  gap={nextGap}
+                  changed={changed?.get(next.bookingId) ?? 0}
+                  signal={signals?.get(next.bookingId)}
+                  pulse={pulses?.get(next.bookingId)}
+                  onPulseEnd={onPulseEnd}
+                />
+              )}
+              {folds && (
+                <button
+                  type="button"
+                  className="dayboard-today-toggle"
+                  aria-expanded={unfolded}
+                  aria-controls={listId}
+                  aria-label={marks.length > 0 ? [foldWords, ...marks.map((one) => one.spoken)].join(", ") : undefined}
+                  onClick={() => { setUnfolded((open) => !open); }}
+                >
+                  {foldWords}
+                  {marks.map((one) => <span key={one.key} className="dayboard-fold-mark" aria-hidden="true">{one.face}</span>)}
+                </button>
+              )}
             </div>
           )}
-          {day.lead !== null && slab(day.lead, "lead")}
-          {day.lead === null && day.slots.length > 0 && <p className="dayboard-line is-free">Done for the day.</p>}
-          {/* What else the room is doing now: a talk inside a running
-              exhibition, a second option clearing down. */}
-          {alsoNow.length > 0 && (
-            <div className="dayboard-line is-next is-also">
-              <span className="dayboard-line-label">Also now</span>
-              <span className="dayboard-line-items">{alsoNow.map((slot) => slab(slot, "next"))}</span>
-            </div>
+          {/* Every other slot of the room, in time order; on paper it prints
+              whether or not it is unfolded. */}
+          {folds && (
+            <ul className="dayboard-today-list" id={listId} hidden={!unfolded}>
+              {day.others.map((slot, index) => <li key={slot.bookingId}>{slab(slot, "line", saidAbove(index))}</li>)}
+            </ul>
           )}
-          {next !== null && (
-            <div className="dayboard-line is-next">
-              <span className="dayboard-line-label">Next</span>
-              <span className="dayboard-line-items">{slab(next, "next")}</span>
-            </div>
-          )}
-          {later.length > 0 && (
-            <div className="dayboard-line is-later">
-              <span className="dayboard-line-label">Later</span>
-              <span className="dayboard-line-items">{later.map((slot, index) => slab(slot, "line", aboveLater(index)))}</span>
-            </div>
-          )}
-          {day.slots.length > 0 && <DayBar day={day} view={view} plaque={plaque} selectedId={selectedId} />}
         </div>
       </section>
       {children}
