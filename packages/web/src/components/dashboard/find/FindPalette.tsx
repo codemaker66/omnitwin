@@ -199,6 +199,8 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
   });
 
   const choose = (row: FindRow): void => {
+    // A row chosen, by key or by pointer, is what they want now: an Enter that waits is let go.
+    setWaitingFor(null);
     setCursor((current) => ({ key: row.key, moved: true, held: current.held ?? groups.map((group) => group.key) }));
   };
 
@@ -206,7 +208,6 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
     if (rows.length === 0) return;
     const index = rows.findIndex((row) => row.key === activeKey);
     const next = rows[Math.min(rows.length - 1, Math.max(0, index + step))];
-    setWaitingFor(null);
     if (next !== undefined) choose(next);
   };
 

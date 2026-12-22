@@ -13,7 +13,7 @@
 - **Enter in Find opens the best match.** The kind that holds the best match leads: a client whose own name begins as
   typed comes before a page whose name does. Pressed before the clients have answered, Enter waits, says so, and then
   opens the best match. If they cannot be searched it says nothing was opened and stays; a second try that answers
-  finishes it. Moving to a row, or typing on, lets the Enter go. On the Diary too, a booking already found on the board
+  finishes it. Moving to a row, by key or by pointer, or typing on, lets the Enter go. On the Diary too, a booking already found on the board
   opens once the clients have answered, since a client may be the better match.
 - **The client's page is one file**, read once from `GET /clients/file/:kind/:id`: every address and number, which records
   stand for them in plain words, what is still to come with the soonest first, then the history by year, newest first.

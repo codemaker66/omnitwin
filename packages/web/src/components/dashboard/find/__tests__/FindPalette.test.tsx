@@ -412,6 +412,24 @@ describe("Find in the staff header", () => {
       expect(activeOption()).toBe("Search clients for “pri”, See everything found on the Clients desk");
     });
 
+    it("forgets the Enter when the pointer moves to another row", async () => {
+      const clients = deferred<SearchResults>();
+      mocks.search.mockReturnValue(clients.promise);
+      renderShell();
+      openFind();
+      fireEvent.change(field(), { target: { value: "pri" } });
+      fireEvent.keyDown(field(), { key: "Enter" });
+      expect(await screen.findByText(WAITING)).toBeDefined();
+      await waitFor(() => { expect(mocks.search).toHaveBeenCalledWith("pri"); });
+      fireEvent.pointerMove(screen.getByRole("option", { name: /^Search clients for/u }));
+      expect(screen.queryByText(WAITING)).toBeNull();
+      await act(async () => { clients.resolve(PRI); await clients.promise; });
+      expect(await screen.findByRole("option", { name: /^Morag Pringle/u })).toBeDefined();
+      expect(route()).toBe("/dashboard?view=enquiries");
+      // The row the pointer is on is still the one Enter opens.
+      expect(activeOption()).toBe("Search clients for “pri”, See everything found on the Clients desk");
+    });
+
     it("says when some rows may be one person, since not every link was followed", async () => {
       mocks.search.mockResolvedValue({ ...PRI, peopleComplete: false });
       renderShell();
