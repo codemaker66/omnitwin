@@ -1,0 +1,52 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "planner-on-a-phone",
+     "run": "PART=1 SPECS=\"editor-mobile-shell public-config-flow\" bash .checks-lab/e2e.sh planner-on-a-phone"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "planner-by-hand",
+     "run": "PART=2 SPECS=\"editor-interactions accessibility-route-audit living-timetable-slot\" bash .checks-lab/e2e.sh planner-by-hand"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "every-button",
+     "run": "PART=3 SPECS=\"button-action-audit\" bash .checks-lab/e2e.sh every-button"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "planner-beside-it",
+     "run": "PART=4 SPECS=\"planner-submit planner-touch-arbiter plan-tool-pill planner-work-survives planner-held-notes plan-event-kind layout-live-coediting planner-guest-entry staff-review editor plan-room-resolve\" bash .checks-lab/e2e.sh planner-beside-it"
+    }
+   ]
+  }
+ }
+}
