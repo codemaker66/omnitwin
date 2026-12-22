@@ -64,6 +64,11 @@
      "run": "bash .checks-lab/slow-statements.sh on"
     },
     {
+     "name": "longer-limit",
+     "dir": ".",
+     "run": "bash .checks-lab/longer-limit.sh"
+    },
+    {
      "name": "new-cases-five-times",
      "tests": "new.txt",
      "pkg": "api",
@@ -71,8 +76,13 @@
      "busy": 3
     },
     {
-     "name": "importers-straight-after",
-     "tests": "importers-db.txt",
+     "name": "statistics-before",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh statistics \"$LAB_OUT/results-a.txt\""
+    },
+    {
+     "name": "the-erasure-file-straight-after",
+     "tests": "erasure.txt",
      "pkg": "api"
     },
     {
@@ -90,6 +100,11 @@
      "run": "bash .checks-lab/slow-statements.sh on"
     },
     {
+     "name": "longer-limit",
+     "dir": ".",
+     "run": "bash .checks-lab/longer-limit.sh"
+    },
+    {
      "name": "new-cases-five-times",
      "tests": "new.txt",
      "pkg": "api",
@@ -97,8 +112,13 @@
      "busy": 3
     },
     {
-     "name": "importers-straight-after",
-     "tests": "importers-db.txt",
+     "name": "statistics-before",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh statistics \"$LAB_OUT/results-b.txt\""
+    },
+    {
+     "name": "the-erasure-file-straight-after",
+     "tests": "erasure.txt",
      "pkg": "api"
     },
     {
@@ -116,6 +136,11 @@
      "run": "bash .checks-lab/slow-statements.sh on"
     },
     {
+     "name": "longer-limit",
+     "dir": ".",
+     "run": "bash .checks-lab/longer-limit.sh"
+    },
+    {
      "name": "new-cases-five-times",
      "tests": "new.txt",
      "pkg": "api",
@@ -123,8 +148,13 @@
      "busy": 3
     },
     {
-     "name": "importers-straight-after",
-     "tests": "importers-db.txt",
+     "name": "statistics-before",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh statistics \"$LAB_OUT/results-c.txt\""
+    },
+    {
+     "name": "the-erasure-file-straight-after",
+     "tests": "erasure.txt",
      "pkg": "api"
     },
     {
@@ -142,6 +172,11 @@
      "run": "bash .checks-lab/slow-statements.sh on"
     },
     {
+     "name": "longer-limit",
+     "dir": ".",
+     "run": "bash .checks-lab/longer-limit.sh"
+    },
+    {
      "name": "new-cases-five-times",
      "tests": "new.txt",
      "pkg": "api",
@@ -149,8 +184,13 @@
      "busy": 3
     },
     {
-     "name": "importers-straight-after",
-     "tests": "importers-db.txt",
+     "name": "statistics-before",
+     "dir": ".",
+     "run": "bash .checks-lab/slow-statements.sh statistics \"$LAB_OUT/results-d.txt\""
+    },
+    {
+     "name": "the-erasure-file-straight-after",
+     "tests": "erasure.txt",
      "pkg": "api"
     },
     {

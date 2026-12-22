@@ -1,5 +1,0 @@
-src/__tests__/correlated-subqueries-postgres.test.ts
-src/__tests__/people-routes-postgres.test.ts
-src/__tests__/people-erasure-postgres.test.ts
-src/__tests__/people-merge-postgres.test.ts
-src/__tests__/opportunity-merge-race-postgres.test.ts
