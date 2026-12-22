@@ -167,3 +167,71 @@ describe("a message whose answer was lost", () => {
     expect(box().value).toBe("");
   });
 });
+
+describe("a message typed over another that then fails", () => {
+  const SECOND = "We can do the Saturday after all.";
+  const NOT_CONFIRMED = `We could not confirm that this message was sent:\n“${FIRST}”\n`;
+  const SINCE = "What you have written since has not been sent.";
+  const REST = `If it arrived, it will show in this conversation. ${SINCE}`;
+  const said = (): string => screen.getByRole("alert").textContent ?? "";
+
+  it("is not taken for the one whose answer was lost: the sentence names that one, and each goes once", async () => {
+    answers = ["dropped"];
+    await openAtTheClient();
+    write(FIRST);
+    press();
+    write(SECOND);
+    await settle();
+    expect(box().value).toBe(SECOND);
+    expect(said()).toBe(`${NOT_CONFIRMED}${REST}`);
+    // Written over it again as it was, the first is still the one the server has.
+    write(FIRST);
+    expect(said()).toBe(UNCONFIRMED);
+    press();
+    await settle();
+    expect(stored.map((one) => one.body)).toEqual([FIRST]);
+    write(SECOND);
+    press();
+    await settle();
+    expect(stored.map((one) => one.body)).toEqual([FIRST, SECOND]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("is not taken for the one that was refused: the sentence names that one, with the reason", async () => {
+    answers = ["refused"];
+    await openAtTheClient();
+    write(FIRST);
+    press();
+    write(SECOND);
+    await settle();
+    expect(box().value).toBe(SECOND);
+    expect(said()).toBe(`This message was not sent:\n“${FIRST}”\n${CLOSED}. What you have written since has not been sent either.`);
+    // Beside the box it is said once, not aloud a second time.
+    expect(screen.getByRole("status").textContent).toBe("");
+    expect(stored).toEqual([]);
+    press();
+    await settle();
+    expect(stored.map((one) => one.body)).toEqual([SECOND]);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("is told apart from one that was refused after an answer was lost, and from one it was changed or added to afterwards", async () => {
+    answers = ["dropped", "refused"];
+    await openAtTheClient();
+    write(FIRST);
+    press();
+    await settle();
+    expect(said()).toBe(UNCONFIRMED);
+    // Changed or added to once it has failed, the box no longer holds "this" either.
+    for (const words of [SECOND, `${FIRST} Sunday is free.`]) {
+      write(words);
+      expect(said()).toBe(`${NOT_CONFIRMED}${REST}`);
+    }
+    write(FIRST);
+    press();
+    write(SECOND);
+    await settle();
+    expect(said()).toBe(`${NOT_CONFIRMED}The last try was refused: ${CLOSED}. If the one before it arrived, it will show in this conversation. ${SINCE}`);
+    expect(stored.map((one) => one.body)).toEqual([FIRST]);
+  });
+});

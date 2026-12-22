@@ -83,17 +83,13 @@ interface Box {
 }
 
 /** A send that did not land: refused, so it was not sent, or without an answer
- *  that says. */
-interface SendFailure {
-  readonly mark: "Not sent" | "Not confirmed";
-  readonly words: string;
-}
+ *  that says. `sent` is the message it speaks of, which the box may no longer
+ *  hold. */
+type SendFailure =
+  | { readonly mark: "Not sent"; readonly sent: string; readonly refusal: string }
+  | { readonly mark: "Not confirmed"; readonly sent: string; readonly refusal: string | null };
 
 const EMPTY_BOX: Box = { words: "", tried: null, sending: null, failure: null };
-const UNCONFIRMED: SendFailure = {
-  mark: "Not confirmed",
-  words: "We could not confirm that this was sent. Send it again: unchanged, it goes once.",
-};
 /** The boxes of one slot, by tab, kept for the person who writes in them. A
  *  message on its way counts as written: if it fails its words are put back. */
 const slotBoxes = unsentWords<ReadonlyMap<string, Box>>((boxes) =>
@@ -115,13 +111,35 @@ function messageFor(cause: unknown): string {
  *  refusal says so. A dropped connection, an answer that cannot be read and a
  *  fault of the server's leave it open, and so does a refusal that follows a
  *  try left open (`unsure`): it speaks of itself alone. */
-function failureOf(cause: unknown, asked: boolean, unsure: boolean): SendFailure {
+function failureOf(cause: unknown, asked: boolean, { words: sent, unsure }: { readonly words: string; readonly unsure: boolean }): SendFailure {
   const refused = cause instanceof ApiError && cause.status >= 400 && cause.status < 500;
-  if (asked && !refused) return UNCONFIRMED;
-  const words = messageFor(cause);
-  return unsure
-    ? { mark: "Not confirmed", words: `${words.replace(/[\s.]+$/u, "")}. This try was not sent; the one before it may have arrived.` }
-    : { mark: "Not sent", words };
+  if (asked && !refused) return { mark: "Not confirmed", sent, refusal: null };
+  return { mark: unsure ? "Not confirmed" : "Not sent", sent, refusal: messageFor(cause) };
+}
+
+function fullStop(words: string): string {
+  return `${words.replace(/[\s.]+$/u, "")}.`;
+}
+
+/** The sentence beside the box. The message that failed is "this" only while
+ *  the box holds it and nothing else. Once another is typed over it, or it is
+ *  changed, the sentence names it by its words, which may stand nowhere else
+ *  by then, and says that what the box holds has not been sent. */
+function failureSentence(failure: SendFailure, box: string): string {
+  const { sent } = failure;
+  if (box.trim() === sent) {
+    if (failure.refusal === null) return "We could not confirm that this was sent. Send it again: unchanged, it goes once.";
+    return failure.mark === "Not sent"
+      ? failure.refusal
+      : `${fullStop(failure.refusal)} This try was not sent; the one before it may have arrived.`;
+  }
+  if (failure.mark === "Not sent") {
+    return `This message was not sent:\n“${sent}”\n${fullStop(failure.refusal)} What you have written since has not been sent either.`;
+  }
+  const whether = failure.refusal === null
+    ? "If it arrived, it will show in this conversation."
+    : `The last try was refused: ${fullStop(failure.refusal)} If the one before it arrived, it will show in this conversation.`;
+  return `We could not confirm that this message was sent:\n“${sent}”\n${whether} What you have written since has not been sent.`;
 }
 
 /** The box as it is once its words are typed in. Emptied, with nothing on its
@@ -387,7 +405,7 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
         });
         changeBox(tabKey, landed);
       } catch (cause: unknown) {
-        const failure = failureOf(cause, asked, tried.unsure);
+        const failure = failureOf(cause, asked, tried);
         changeBox(tabKey, (current) => failed(current, failure));
         // Said only to the person who sent it, not to the next one signed in on the page.
         if (shown.current.person === person && shown.current.shownKey !== tabKey) setAnnouncement(`${failure.mark}: your message in “${label}”`);
@@ -514,7 +532,7 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
               {box.sending !== null ? "Sending…" : "Send"}
             </button>
           </div>
-          {box.failure !== null && <p className="vv-request-error" role="alert">{box.failure.words}</p>}
+          {box.failure !== null && <p className="vv-conversation-failure" role="alert">{failureSentence(box.failure, box.words)}</p>}
         </form>
       </div>
       <span className="vv-conversation-announcer" role="status" aria-live="polite">{announcement}</span>

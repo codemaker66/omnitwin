@@ -291,9 +291,10 @@ describe("each conversation of a slot keeps its own unsent words", () => {
   });
 
   it.each([
-    ["puts the words back when they were taken out while they travelled", "", NOTE],
-    ["leaves a new message begun in their place", "Doors at seven.", "Doors at seven."],
-  ])("when a send fails, %s", async (_name, meanwhile, left) => {
+    ["puts the words back when they were taken out while they travelled", "", NOTE, REFUSED.message],
+    ["leaves a new message begun in their place, and names the one it speaks of", "Doors at seven.", "Doors at seven.",
+      `This message was not sent:\n“${NOTE}”\n${REFUSED.message} What you have written since has not been sent either.`],
+  ])("when a send fails, %s", async (_name, meanwhile, left, sentence) => {
     const note = held();
     mocks.sendMessage.mockReturnValueOnce(note.promise);
     await openSlot();
@@ -302,7 +303,7 @@ describe("each conversation of a slot keeps its own unsent words", () => {
     write(floorBox(), meanwhile);
     await note.fail();
     expect(floorBox().value).toBe(left);
-    expect(screen.getByRole("alert").textContent).toBe(REFUSED.message);
+    expect(screen.getByRole("alert").textContent).toBe(sentence);
   });
 
   it("says a floor's first note was not sent when its thread could not be opened, whatever stopped it", async () => {
