@@ -29,7 +29,15 @@ import {
   type ResequenceResult,
 } from "./hold-hygiene.js";
 import { jointlyPromoted, writePromotionNotices, type HoldExit, type PromotionNotice } from "./hold-promotion.js";
-import { bindBookingToEvent, movePhasesWithBooking, syncEventStatus, syncEventStatuses, type BindTarget } from "./event-binding.js";
+import {
+  bindBookingToEvent,
+  followBookingToEvent,
+  lockEnquiryOfMovedBooking,
+  movePhasesWithBooking,
+  syncEventStatus,
+  syncEventStatuses,
+  type BindTarget,
+} from "./event-binding.js";
 import { lockLiveRoom } from "./room-liveness.js";
 import { recordBookingMove } from "./booking-move-feed.js";
 import { moveArrivalsWithBooking } from "./supplier-arrivals.js";
@@ -615,6 +623,12 @@ async function updateBookingLocked(
   // that a plain re-bind between the same two holds while it waits for the
   // higher (a deadlock, answered 500).
   if (next.eventId !== row.eventId) {
+    // Its enquiry before either event (lock order: bookings, the enquiry, the
+    // event), as every writer that takes an enquiry and then an event takes
+    // them: once the booking is written the move reads the enquiry's link
+    // (followBookingToEvent, below). Taken only then, the enquiry would be
+    // waited for with both events held, by a move such a writer waits for.
+    await lockEnquiryOfMovedBooking(conn, { enquiryId: row.enquiryId, fromEventId: row.eventId, toEventId: next.eventId });
     const touched = [row.eventId, next.eventId].filter((id): id is string => id !== null);
     await conn.select({ id: events.id }).from(events).where(inArray(events.id, touched)).orderBy(asc(events.id)).for("no key update");
   }
@@ -631,6 +645,14 @@ async function updateBookingLocked(
       code: "BOOKING_UPDATE_FAILED",
       error: "Failed to update booking",
     };
+  }
+  // A booking moved to the event its writer named takes its enquiry's link
+  // with it when it was the enquiry's last booking in the old event. The
+  // enquiry was locked above, after the booking and before the two events
+  // (lock order: bookings, the enquiry, the event); the link is read here
+  // under that lock, which this asks for again and already holds.
+  if (updated.eventId !== null && updated.eventId !== row.eventId) {
+    await followBookingToEvent(conn, { enquiryId: updated.enquiryId, fromEventId: row.eventId, toEventId: updated.eventId });
   }
   // A move reaches its event (release audit events-diary-1/-3): the event's
   // phases on the booking's day follow it, and the event's dates follow its
