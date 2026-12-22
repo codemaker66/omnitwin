@@ -115,6 +115,34 @@ describe("SaveErrorToast for a save refused over a note this browser is not show
   });
 });
 
+// A layout that has gone to the venue is locked there: a planner's save is
+// refused (409 CONFIG_LOCKED, packages/api middleware/require-editable-config)
+// while it is submitted, under review, approved or archived. The notice said
+// the server's words and offered Retry, which met the same refusal.
+describe("SaveErrorToast for a layout that has gone to the venue", () => {
+  const LOCKED = "Configuration is locked and cannot be edited while in review.";
+
+  it.each(["submitted", "under_review", "approved", "archived"] as const)("says so in words that are true while it is %s, where the changes are, and what to do; no Retry", (reviewStatus) => {
+    useEditorStore.setState({ configId: "plan", isDirty: true, reviewStatus, reviewLockRefused: true, saveError: LOCKED, saveErrorCode: "CONFIG_LOCKED" });
+    // Told apart from the change itself, whose own copy is asked for as it is made.
+    useEditorStore.setState({ keptOnDevice: true });
+    render(<SaveErrorToast message={LOCKED} isAuthenticated />);
+    expect(screen.getByRole("status").textContent).toContain(
+      "This layout has gone to the venue and is locked, so the changes on this screen are not saved. Your changes are kept on this device. To change the layout, ask the venue.",
+    );
+    expect(screen.getByRole("status").textContent).not.toMatch(/Configuration|Retry|will try again|review/u);
+    expect(screen.queryByRole("button", { name: /Retry/u })).toBeNull();
+    expect(screen.getByRole("button", { name: "Dismiss" })).toBeTruthy();
+  });
+
+  it("promises no copy on this device that is not there", () => {
+    useEditorStore.setState({ configId: "plan", isDirty: true, saveError: LOCKED, saveErrorCode: "CONFIG_LOCKED", keptOnDevice: false });
+    render(<SaveErrorToast message={LOCKED} isAuthenticated />);
+    expect(screen.getByRole("status").textContent).not.toContain("kept on this device");
+    expect(screen.getByRole("status").textContent).toContain("so the changes on this screen are not saved.");
+  });
+});
+
 describe("SaveErrorToast timeline isolation", () => {
   it("keeps the save warning intact and disables retry during preview", () => {
     const clearSaveError = vi.fn();

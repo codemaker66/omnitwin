@@ -20,6 +20,7 @@ import { useAuthStore } from "../stores/auth-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../lib/layout-timeline-preview-lock.js";
+import { CONFIG_LOCKED_CODE, lockedLayoutLine } from "../lib/editor-save-status.js";
 import { NOTE_HELD_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../lib/guest-plan-notes.js";
 import { BACK_INSIDE_LINE, PLACEMENT_OUT_OF_BOUNDS_CODE, endedOnce, outsideRoomLine, piecesOutsideRoom } from "../lib/outside-room-refusal.js";
 import { useSelectionStore } from "../stores/selection-store.js";
@@ -1286,6 +1287,8 @@ export function SaveErrorToast({
     editor.dismissRefusedClears();
     setPutAway(true);
   };
+  const locked = useEditorStore((s) => s.saveErrorCode === CONFIG_LOCKED_CODE);
+  const keptOnDevice = useEditorStore((s) => s.keptOnDevice);
   const refusedPiece = useEditorStore((s) => (s.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(s) : null));
   const heldNoteRefusal = refusedPiece === null ? message : `${refusedPiece}: ${message}`;
   // A save refused for a piece outside the room (422 PLACEMENT_OUT_OF_BOUNDS): which piece, by the API's
@@ -1317,14 +1320,15 @@ export function SaveErrorToast({
   const failure = outsideLine ?? (backInside
     ? BACK_INSIDE_LINE
     : `Couldn't save — ${endedOnce(message)} Your changes are held in this tab until they save: press Retry, or your next change will try again.`);
-  const body = refusedForHeldNote ? heldNoteRefusal : failure;
+  // A save the venue's review lock refused (409 CONFIG_LOCKED): the lock refuses the next one too, so no Retry.
+  const body = refusedForHeldNote ? heldNoteRefusal : locked ? lockedLayoutLine(keptOnDevice) : failure;
   if (putAway && refusedForHeldNote) return null;
   return (
     <div className="save-error" role="status" aria-live="polite">
       <span className="save-error__mark" aria-hidden="true">⚠</span>
       <span className="save-error__words">{body}</span>
       <span className="save-error__keys">
-        {refusedForHeldNote ? null : outsideLine !== null ? (
+        {refusedForHeldNote || locked ? null : outsideLine !== null ? (
           <button type="button" className="save-error__key is-first" onClick={showOutside}>Show</button>
         ) : (
           <button

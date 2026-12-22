@@ -203,6 +203,18 @@ function keptSentence(keptOnDevice: boolean): string {
   return keptOnDevice ? "Your changes are kept on this device." : "Your changes are kept in this tab until it closes.";
 }
 
+/** The API's code for a save the review lock refused. */
+export const CONFIG_LOCKED_CODE = "CONFIG_LOCKED";
+
+/**
+ * A save the review lock refused, in the planner's own words: the API's name
+ * its states. A layout is locked only by having been sent, and what is said
+ * here is as true of one approved or archived since as of one still waiting.
+ */
+export function lockedLayoutLine(keptOnDevice: boolean): string {
+  return `This layout has gone to the venue and is locked, so the changes on this screen are not saved. ${keptSentence(keptOnDevice)} To change the layout, ask the venue.`;
+}
+
 function state(partial: Partial<SlateSaveState> & Pick<SlateSaveState, "kind" | "status" | "mark">): SlateSaveState {
   return { detail: null, title: null, notice: null, sendWaits: false, lineAction: null, ...partial };
 }
