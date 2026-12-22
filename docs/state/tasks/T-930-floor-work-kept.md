@@ -1,4 +1,4 @@
-# T-930: work done on the floor is never lost without a word
+# T-930: work done on the floor is no longer lost without a word in the cases below
 
 - Status: built, brought up to date with master (59ab5b599); to be opened as a draft pull request, whose CI runs the
   full suites, typecheck and lint.
@@ -75,6 +75,19 @@ A device whose store never answers (22 December 2026):
   the person was told was not saved. A sheet or board left before it could say so leaves it for the next sync; a page
   closed before the device has answered loses it.
 - A device that answers within the second is used as before: the work is on it before it is sent, and is sent once.
+- Two presses of one issue end as one. The form can be pressed again while a report is on its way; the same words are the
+  same report, but each press asked the device for itself and knew nothing of the other. When the device answered one
+  and not the other, the board said both "saved on this device" and "could not be saved", and the issue it had kept was
+  left out of every sync while the board stayed open, or was cleared. Once a press has said the issue is saved on the
+  device, it is counted and the next sync sends it; a press whose wait ends after that says nothing. Until the server
+  has the issue, nothing is cleared from the device for one press while another is on its way, or once the issue is kept
+  there. An issue that one press has logged is cleared, whichever press wrote its row, and is not called saved on the
+  device by another.
+- An issue called not saved keeps its id while the form holds its words unchanged. When the server had taken it and only
+  the answer was lost, pressing again as asked logs it once.
+- A sync of the board waits ten seconds at the most for the device to say whether an issue still waits. An issue the
+  device does not answer for, or whose look-up fails, stays for the next sync, and this one goes on to the changes
+  behind it. Before, the first stopped every later sync of that board, and the second ended the one under way.
 
 ## Decisions
 
@@ -88,7 +101,8 @@ A device whose store never answers (22 December 2026):
 - The two limits are named once, in `lib/device-answer.ts`, and both pages use them. One second before sending: a
   healthy store answers in milliseconds. Ten seconds after the press when the send failed: the beat on which the board
   already says it tries again, so the person is still there to do the work again. The second try at an issue counts its
-  ten seconds from when it is made, since a send can take longer than that to fail.
+  ten seconds from when it is made, since a send can take longer than that to fail. The sync's look-up of an issue has the
+  longer limit too: an issue passed over waits for the next sync, which can be long in coming.
 
 ## Checked
 
@@ -119,14 +133,23 @@ A device whose store never answers (22 December 2026):
 - Both pages were driven in Chromium with a real store made to stay silent, the API answered by the test: work was sent
   about 1.0 s after the press, the person was told about 10.0 s after it when there was no connection, and nothing was
   left on the device, or sent again, once the store had answered.
-- On the code as it stands these passed locally: the board's case file (41) and existing suite (289), the event-day
+- The cases for two presses, the kept id and the sync's look-up: ten of the fifteen failed on the board as it was
+  before these three changes, each for the reason it names, and all pass with them. The other five hold before and
+  after: they pin what the changes must not undo.
+  In Chromium, with a real store: before, an issue the board had called saved on the device was gone from the form, the
+  device and the server, one already logged was then called saved on the device, one pressed again as asked stood twice
+  on the server, and an issue behind one whose look-up was silent or failed (the test made that one read do so) was not
+  sent. With the changes the first is counted and sent, the second stays logged, the third stands once, and the issue
+  behind is sent.
+- Nothing ran in Safari or on an iPad.
+- On the code as it stands these passed locally: the board's case file (56) and existing suite (289), the event-day
   queue (24) and keep-or-say-so (3) cases, the types build, the typecheck of types and web, and lint of the files
-  changed since the store that never answers. Before the board's last two fixes, which touch only the board and its
+  changed since the store that never answers. Before the board's last five fixes, which touch only the board and its
   queue, so did the sheet's case file (34), its offline-queue (23), main (36), scope-moved (21) and release (9) suites,
   the floor plan (7), the tick identity (2) and tick queue (28) cases and the Day Board's suite (161). The full suites
   are left to CI.
 - Planted faults (a small change to the fixed code that should bring each defect back, one per behaviour) are listed
-  in the pull request; apart from the two of the store that never answers and those of the board's last two fixes,
+  in the pull request; apart from the two of the store that never answers and those of the board's last five fixes,
   they have not been run yet.
 - Lint of the files the last change does not touch, and the typecheck of the web's browser specs, are left to the pull
   request's CI.
@@ -134,15 +157,18 @@ A device whose store never answers (22 December 2026):
 ## Open
 
 - On a device whose store never opens, the sheet still waits for the device's list of ticks before it reads the
-  server, so it stays on "Loading sheet…", as it did before this change. A replay, and a task status whose send
-  failed, wait for the store without an end in the same way. The first was seen in a browser; the others are read from
-  the code. Not built here.
+  server, so it stays on "Loading sheet…", as it did before this change. What a sync asks of the device on either page
+  (but for the board's look-up of an issue), and a task status whose send failed, wait for the store without an end in
+  the same way. The first was seen in a browser; the others are read from the code. Not built here.
 - A page closed, reloaded or discarded while the device's store is silent loses, without a word, a tick or an issue that
   has not reached the server: the write is asked for only once the database has opened, and a closed page's unfinished
   write is called off, so nothing is on the device. Read from the code and the IndexedDB specification. Not built here.
 - Another tab's sync that reads a late tick or issue in the millisecond or two between the device keeping it and its
   clearing can still send it, and one whose clearing fails stays on the device and is sent by the next sync. Read from
   the code. Not built here.
+- When the device kept one press of an issue and answers for the other only after a sync has sent it, that other press's
+  row is left, counted as waiting, and sent by the next sync under the same id: the server answers with the issue it
+  holds and writes nothing. Read from the code. Not built here.
 - An older offline tick replayed from one device can undo a colleague's later tick made on another: the server keeps
   the last write it hears for a row and has nothing to compare. Sending the state a tick was pressed against is not
   enough: a colleague who checks and then clears a row leaves it as it was, and the older tick would still land.

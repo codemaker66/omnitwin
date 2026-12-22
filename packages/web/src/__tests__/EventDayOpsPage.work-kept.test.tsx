@@ -17,7 +17,8 @@ import {
 } from "../test/device-store.js";
 
 // ---------------------------------------------------------------------------
-// The event-day board: work done on the floor is never lost without a word.
+// The event-day board: work done on the floor is no longer lost without a word
+// in the cases below.
 //
 // The board's real queue runs here over a stand-in device (test/device-store):
 // one that keeps what it is given, as a tablet's browser does, unless a case

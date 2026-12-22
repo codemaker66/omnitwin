@@ -6,11 +6,21 @@
 // keeps it (idb-cache.ts) can refuse a write, and the page then says so. It can
 // also never answer: a write that neither commits nor fails, a database that
 // never opens (a browser can start with its store hung). Work that waited for
-// that answer would never be sent, so every wait for the device ends here, at
-// one of two limits, each counted from the person's press (a second try at
-// keeping an issue, from when it is asked). What the device was asked is not
-// called off: if it answers later, what it kept is cleared by its own id,
-// unless it is still waiting to be sent.
+// that answer would never be sent. These waits end here, at one of two limits:
+//
+//   - a tap's on the sheet and an issue's on the board, before the send and
+//     after a send that failed, counted from the person's press;
+//   - the board's second try at keeping an issue, and the look-up by which its
+//     sync asks whether an issue still waits, counted from when each is asked;
+//   - the sheet's clearing of a tap the server has answered, and its look at
+//     what the row held before one that was refused, counted the same way.
+//
+// Others have no end: the sheet's reading of its queue as it opens or reads
+// the shared checks again, the rest of what a sync asks of the device on
+// either page, and the keeping of a task status that could not be sent.
+//
+// What the device was asked is not called off: if it answers later, what it
+// kept is cleared by its own id, unless it is still waiting to be sent.
 // ---------------------------------------------------------------------------
 
 /**
@@ -27,7 +37,8 @@ export const DEVICE_WAIT_BEFORE_SENDING_MS = 1_000;
  * keep it; but until this ends the page says only that it is saving, so it ends
  * while the person is still there to do it again. Ten seconds is the beat the
  * event-day board already gives them for what it cannot do yet ("Trying every
- * 10 seconds").
+ * 10 seconds"). The board's sync gives the device as long to say whether an
+ * issue still waits.
  */
 export const DEVICE_WAIT_AFTER_FAILED_SEND_MS = 10_000;
 
