@@ -106,7 +106,7 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    time does not cure (401, 403, 404, or an answer the page cannot read) is not tried
    again by itself, and holds back only what was known when its read was sent: news
    since then asks once. While live, a 409 rebases and retries once instead of
-   asking for a reload. The layout's save
+   asking which version goes on (planner-saving.md). The layout's save
    (`POST /configurations/:configId/objects/batch`, 120 a minute) and its whole read
    (`GET /configurations/:id`, 180 a minute, no HEAD) each have an allowance of
    their own per person, apart from the 100 a minute that most requests share. The
