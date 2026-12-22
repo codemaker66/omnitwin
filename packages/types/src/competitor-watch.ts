@@ -114,10 +114,11 @@ export const LISTING_SITE_HOSTS = [
   "theknot.com",
   "tripadvisor.com",
   "tripadvisor.co.uk",
-  "google.com",
-  "google.co.uk",
-  "bing.com",
 ] as const;
+
+/** Search engines' own pages, by exact host: a brochure on drive.google.com or
+ *  a venue's site on sites.google.com is not a search page. */
+export const SEARCH_PAGE_HOSTS = ["google.com", "google.co.uk", "bing.com"] as const;
 
 /** The host a person would recognise: lower case, without "www.". */
 export function siteHost(url: string): string | null {
@@ -133,7 +134,8 @@ export function siteHost(url: string): string | null {
 export function listingSiteOf(url: string): string | null {
   const host = siteHost(url);
   if (host === null) return null;
-  return LISTING_SITE_HOSTS.find((listing) => host === listing || host.endsWith(`.${listing}`)) ?? null;
+  return LISTING_SITE_HOSTS.find((listing) => host === listing || host.endsWith(`.${listing}`))
+    ?? SEARCH_PAGE_HOSTS.find((search) => host === search) ?? null;
 }
 
 /** Whether `url` is on the venue's website, or one of its subdomains. */
@@ -210,14 +212,28 @@ export interface FreshnessFields {
   readonly seenOn: string;
   readonly priceYear: number | null;
   readonly sourceGoneAt: string | null;
+  /** When it was recorded: which side of a change found the same day it is on. */
+  readonly capturedAt: string;
+}
+
+/** A change found on a competitor's page: the venue's date, and the moment. */
+export interface PageChange {
+  readonly on: string;
+  readonly at: string;
+}
+
+/** Whether a page changed after a figure on it was seen: on a later day, or
+ *  later the same day than the figure was recorded. */
+function changedSince(capture: FreshnessFields, change: PageChange): boolean {
+  return capture.seenOn < change.on || (capture.seenOn === change.on && Date.parse(capture.capturedAt) <= Date.parse(change.at));
 }
 
 /**
- * How far a capture can be relied on on `today` (both "YYYY-MM-DD").
- * `pageChangedOn` is the date the competitor's page was last found changed
- * and not yet answered (re-captured or dismissed), or null.
+ * How far a capture can be relied on on `today` ("YYYY-MM-DD", as `seenOn`).
+ * `pageChange` is when the competitor's page was last found changed and not
+ * yet answered (re-captured or dismissed), or null.
  */
-export function captureFreshness(capture: FreshnessFields, today: string, pageChangedOn: string | null): CaptureFreshness {
+export function captureFreshness(capture: FreshnessFields, today: string, pageChange: PageChange | null): CaptureFreshness {
   if (capture.sourceGoneAt !== null) return "source_gone";
   if (capture.priceYear === null) return "unverified";
   const seen = dayNumber(capture.seenOn);
@@ -225,7 +241,7 @@ export function captureFreshness(capture: FreshnessFields, today: string, pageCh
   if (seen === null || now === null) return "unverified";
   const age = now - seen;
   if (age > CAPTURE_STALE_AFTER_DAYS || capture.priceYear < Number(today.slice(0, 4))) return "stale";
-  if (age > CAPTURE_CURRENT_DAYS || (pageChangedOn !== null && capture.seenOn < pageChangedOn)) return "check_due";
+  if (age > CAPTURE_CURRENT_DAYS || (pageChange !== null && changedSince(capture, pageChange))) return "check_due";
   return "current";
 }
 

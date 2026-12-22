@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { z } from "zod";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import {
   InviteVenueTeamMemberSchema,
   UserRoleSchema,
@@ -26,7 +26,7 @@ import {
 } from "../services/workspace-invitations.js";
 import { isEmailDeliveryConfigured, sendEmail } from "../services/email.js";
 import { formatCalendarDay, venueTeamInvitation } from "../services/email-templates.js";
-import { removeVenueTeamMember } from "../services/venue-team-removal.js";
+import { MEMBER_REMOVED, removeVenueTeamMember } from "../services/venue-team-removal.js";
 
 // ---------------------------------------------------------------------------
 // The venue team (Plan 19 L1): a venue administrator sees who has access,
@@ -100,6 +100,32 @@ function toInvitation(row: InvitationRow, invitedByName: string | null): VenueTe
   };
 }
 
+/**
+ * When each of these people joined the venue, by the invitation that brought
+ * them: the first they accepted here since they were last taken off a team,
+ * so neither an account they already had nor a later change of role moves the
+ * day. Nobody without such an invitation is in the answer.
+ */
+async function joinedByInvitation(db: Database, venueId: string, userIds: readonly string[]): Promise<ReadonlyMap<string, Date>> {
+  const joined = new Map<string, Date>();
+  if (userIds.length === 0) return joined;
+  const accepted = await db.select({ userId: userInvitations.acceptedBy, at: userInvitations.acceptedAt }).from(userInvitations)
+    .where(and(
+      eq(userInvitations.venueId, venueId),
+      eq(userInvitations.status, "accepted"),
+      inArray(userInvitations.acceptedBy, [...userIds]),
+      notExists(db.select({ one: sql`1` }).from(generalAuditLog).where(and(
+        eq(generalAuditLog.action, MEMBER_REMOVED.action),
+        eq(generalAuditLog.targetType, MEMBER_REMOVED.targetType),
+        eq(generalAuditLog.targetId, sql`${userInvitations.acceptedBy}::text`),
+        gt(generalAuditLog.createdAt, userInvitations.acceptedAt),
+      ))),
+    ))
+    .orderBy(asc(userInvitations.acceptedAt));
+  for (const { userId, at } of accepted) if (userId !== null && at !== null && !joined.has(userId)) joined.set(userId, at);
+  return joined;
+}
+
 async function readTeam(db: Database, venueId: string, now: Date): Promise<VenueTeam> {
   const memberRows = await db.select({
     id: users.id,
@@ -107,15 +133,17 @@ async function readTeam(db: Database, venueId: string, now: Date): Promise<Venue
     name: users.name,
     email: users.email,
     role: users.role,
-    joinedAt: users.createdAt,
+    createdAt: users.createdAt,
   }).from(users)
     .where(and(eq(users.venueId, venueId), inArray(users.role, [...VENUE_TEAM_ROLES])))
     .orderBy(asc(users.name));
+  const joined = await joinedByInvitation(db, venueId, memberRows.map((row) => row.id));
   const rank = (role: string): number => VENUE_TEAM_ROLES.findIndex((teamRole) => teamRole === role);
   const members: VenueTeamMember[] = memberRows.flatMap((row) => {
     const role = UserRoleSchema.safeParse(row.role);
     return role.success ? [{
-      id: row.id, name: row.displayName ?? row.name, email: row.email, role: role.data, joinedAt: row.joinedAt.toISOString(),
+      id: row.id, name: row.displayName ?? row.name, email: row.email, role: role.data,
+      joinedAt: (joined.get(row.id) ?? row.createdAt).toISOString(),
     }] : [];
   }).sort((a, b) => rank(a.role) - rank(b.role));
 

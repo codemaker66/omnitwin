@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
 
@@ -103,6 +104,22 @@ describe("POST /venues/:venueId/spaces", () => {
       payload: { ...validBody, floorPlanOutline: [{ x: 0, y: 0 }, { x: 1, y: 0 }] },
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it("returns 400 for a room no layout could be frozen in: its address or its size", async () => {
+    const post = async (change: Record<string, unknown>): Promise<number> => (await server.inject({
+      method: "POST", url: `/venues/${VENUE_ID}/spaces`, headers: { authorization: `Bearer ${adminToken()}` }, payload: { ...validBody, ...change },
+    })).statusCode;
+    const box = (width: number, length: number) => [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: length }, { x: 0, y: length }];
+    for (const slug of ["grand--hall", "-grand", "grand-"]) expect(await post({ slug }), slug).toBe(400);
+    expect(await post({ floorPlanOutline: box(201, 10) })).toBe(400);
+    expect(await post({ floorPlanOutline: box(10, 201) })).toBe(400);
+    expect(await post({ floorPlanOutline: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 9, y: 0 }] })).toBe(400);
+    expect(await post({ slug: "grand-hall", floorPlanOutline: box(200, 200) })).not.toBe(400);
+    const patched = await server.inject({
+      method: "PATCH", url: `/venues/${VENUE_ID}/spaces/${randomUUID()}`, headers: { authorization: `Bearer ${adminToken()}` }, payload: { floorPlanOutline: box(201, 10) },
+    });
+    expect(patched.statusCode).toBe(400);
   });
 
   it("passes validation for admin (fails at DB)", async () => {

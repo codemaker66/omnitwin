@@ -9,6 +9,9 @@ import { plannerChairSlug } from "../lib/furniture-defaults.js";
 import { PLANNER_CHROME_STORAGE_KEY } from "../lib/planner-chrome-flag.js";
 import { EditorPage } from "../pages/EditorPage.js";
 import { useEditorStore, type EditorObject } from "../stores/editor-store.js";
+import { usePlacementNoticeStore } from "../stores/placement-notice-store.js";
+import { usePlacementStore } from "../stores/placement-store.js";
+import { createTableGroup } from "../lib/table-group.js";
 import { serveNotesAsTheApiDoes, type PlanOnServer } from "../test/guest-plan-api.js";
 
 // ---------------------------------------------------------------------------
@@ -95,6 +98,29 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   useEditorStore.getState().reset();
+});
+
+it("listens for removals in today's planner: one made through the store is said, as a receipt", async () => {
+  useEditorStore.setState({ isDirty: false, objects: [], baseObjects: [] });
+  render(
+    <MemoryRouter initialEntries={["/plan/cfg-1"]}>
+      <Routes><Route path="/plan/:code" element={<EditorPage />} /></Routes>
+    </MemoryRouter>,
+  );
+  await waitFor(() => { expect(screen.getByTestId("planner-cockpit")).toBeTruthy(); });
+  try {
+    const group = createTableGroup(ROUND, 0, 0, 0, 10);
+    act(() => {
+      usePlacementStore.setState({ placedItems: group });
+      // The scene's bridge is not mounted here. The words are those of the step it records for a removal, so the step
+      // is put where it records it, and the page's own hook is what is under test.
+      useEditorStore.setState({ history: { past: [{ label: "Remove", epoch: 1, seq: 1, added: [], updated: [], removed: group.map((piece, index) => ({ object: { id: piece.id } as EditorObject, index })), selectionBefore: [], selectionAfter: [] }], future: [] } });
+      usePlacementStore.getState().removeItems(new Set(group.map((piece) => piece.id)));
+    });
+    expect(usePlacementNoticeStore.getState().notice).toMatchObject({ text: "Removed 1 round table and 10 chairs", undo: true });
+  } finally {
+    usePlacementNoticeStore.getState().dismiss();
+  }
 });
 
 describe("the page's notice of a save refused over a held note", () => {

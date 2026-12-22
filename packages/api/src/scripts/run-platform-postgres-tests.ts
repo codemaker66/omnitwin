@@ -17,6 +17,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
+  // One person, one file: a user, a guest lead and a People Book person read as one history, each role its own share.
+  "src/__tests__/client-file-postgres.test.ts",
   // A guest lead is read only by the venue its name and phone were given to (audit enquiries-crm-4).
   "src/__tests__/guest-lead-tenancy-postgres.test.ts",
   // Per-row subqueries name the outer row by its table (utils/outer-column.ts).
@@ -72,6 +74,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/guest-save-pace-postgres.test.ts",
   // Who can find and read a guest's plan: code lookups, and notes kept to the browser that made it.
   "src/__tests__/guest-plan-privacy-postgres.test.ts",
+  // ...and opened with one read, GET /plans/:ref: every kind of reader at every kind of plan, against today's routes (T-925).
+  "src/__tests__/plan-load-postgres.test.ts",
   // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
   "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",
@@ -144,6 +148,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/event-architect-ops-review-postgres.test.ts",
   // A second compile of the same plan returns the event's pack: the floor keeps its ticks, suppliers hear of no change.
   "src/__tests__/ops-handoff-recompile-postgres.test.ts",
+  // ...and who may compile and read a pack: the venue's floor and a platform admin; the layout's owner, a pack bound to no event.
+  "src/__tests__/ops-handoff-access-postgres.test.ts",
   // A layout reached through a frozen phase plan: its event's ticks and times agree; an unrelated event gets neither.
   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
   // A 200-character account name on the floor: taps, requests and their steps, the handover picker and the request's thread keep 160, never refuse.
@@ -314,7 +320,10 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
       cwd: apiRoot, env, shell: false, windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
     });
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 5 * 60 * 1000);
+    // Eight minutes. On hosted runners this suite took 201 to 299 seconds while the limit here was
+    // 300, so a slow runner failed a change that had no failing test. The CI step round this script
+    // allows ten minutes, so the script still stops first and says why (T-989).
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 8 * 60 * 1000);
     const interrupt = () => { child.kill("SIGINT"); };
     const terminate = () => { child.kill("SIGTERM"); };
     process.once("SIGINT", interrupt);

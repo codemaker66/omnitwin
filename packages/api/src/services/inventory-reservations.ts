@@ -25,7 +25,9 @@ function authorize(actor: InventoryActor, venueId: string) {
   return { actor: normalized, venueId: scope };
 }
 
-function commitmentsFor(source: InventoryReservationSource): InventoryCommitment[] {
+/** The allocation a room's approved reservation holds: the approved release's
+ *  demands over its occupied window, while the room has active ink. */
+export function commitmentsFor(source: InventoryReservationSource): InventoryCommitment[] {
   const release = source.approvedRelease;
   // Authoritative active-ink removal deactivates current demand. A contradictory
   // cancelled event with active ink keeps its old allocation pending review.

@@ -201,6 +201,90 @@ describe("breaks within a shift", () => {
     expect(check(AILEEN, [five]).get(five.id)?.[0]?.message)
       .toBe("Aileen's set-up on Saturday runs 5 hours 20 minutes with a 20-minute break; as Aileen is under 18, 30 minutes are needed over 4 hours 30 minutes.");
   });
+
+  it("reads shifts that run on from each other as one stretch of work", () => {
+    const setUp = shift("2026-10-10", "09:00", "13:00");
+    const bar = shift("2026-10-10", "13:00", "17:00", { role: "bar" });
+    const found = check(MORAG, [setUp, bar]);
+    // Said once, on the shift that takes the stretch over the limit.
+    expect([...found.keys()]).toEqual([bar.id]);
+    expect(found.get(bar.id)).toEqual([{
+      code: "no_break", severity: "warning",
+      message: "Morag's shifts on Saturday run on from each other, 09:00 to 17:00, with no break; 20 minutes are needed over 6 hours.",
+      short: "No break; 20 min needed",
+    }]);
+    // At the limit is not over it.
+    const short = shift("2026-10-10", "13:00", "15:00", { role: "bar" });
+    expect([...check(MORAG, [setUp, short]).values()].flat()).toEqual([]);
+  });
+
+  it("is content with one long enough break in the stretch, or between two of its shifts", () => {
+    const rested = shift("2026-10-10", "09:00", "13:00", { breakMinutes: 20 });
+    const bar = shift("2026-10-10", "13:00", "17:00", { role: "bar" });
+    expect([...check(MORAG, [rested, bar]).values()].flat()).toEqual([]);
+    const restedLater = shift("2026-10-10", "13:00", "17:00", { role: "bar", breakMinutes: 20 });
+    expect([...check(MORAG, [shift("2026-10-10", "09:00", "13:00"), restedLater]).values()].flat()).toEqual([]);
+    const afterAGap = shift("2026-10-10", "13:20", "17:20", { role: "bar" });
+    expect([...check(MORAG, [shift("2026-10-10", "09:00", "13:00"), afterAGap]).values()].flat()).toEqual([]);
+  });
+
+  it("starts a new stretch after a gap as long as the break, and after a night", () => {
+    const early = shift("2026-10-10", "09:00", "11:00");
+    const setUp = shift("2026-10-10", "11:20", "15:00");
+    const bar = shift("2026-10-10", "15:00", "18:20", { role: "bar" });
+    expect(check(MORAG, [early, setUp, bar]).get(bar.id)?.map((finding) => finding.message))
+      .toEqual(["Morag's shifts on Saturday run on from each other, 11:20 to 18:20, with no break; 20 minutes are needed over 6 hours."]);
+    const sunday = [shift("2026-10-11", "09:00", "13:00"), shift("2026-10-11", "13:00", "16:00", { role: "bar" })];
+    expect([...check(MORAG, [early, ...sunday]).keys()]).toEqual([sunday[1]?.id]);
+  });
+
+  it("does not add up breaks that are each too short", () => {
+    const one = shift("2026-10-10", "09:00", "13:00", { breakMinutes: 10 });
+    const two = shift("2026-10-10", "13:15", "17:15", { role: "bar", breakMinutes: 10 });
+    expect(check(MORAG, [one, two]).get(two.id)).toEqual([{
+      code: "no_break", severity: "warning",
+      message: "Morag's shifts on Saturday run on from each other, 09:00 to 17:15, with no break longer than 15 minutes; 20 minutes are needed over 6 hours.",
+      short: "Break 15 min; 20 needed",
+    }]);
+  });
+
+  it("holds an under-18 to 30 minutes over four and a half hours across shifts, a stretch past midnight included for an adult", () => {
+    const morning = shift("2026-10-10", "09:00", "12:00");
+    const afternoon = shift("2026-10-10", "12:20", "15:20");
+    expect(check(AILEEN, [morning, afternoon]).get(afternoon.id)?.map((finding) => finding.message))
+      .toEqual(["Aileen's shifts on Saturday run on from each other, 09:00 to 15:20, with no break longer than 20 minutes; as Aileen is under 18, 30 minutes are needed over 4 hours 30 minutes."]);
+    const evening = shift("2026-10-10", "19:00", "00:00", { role: "bar" });
+    const lockUp = shift("2026-10-11", "00:00", "03:00");
+    expect(check(MORAG, [evening, lockUp]).get(lockUp.id)?.find((finding) => finding.code === "no_break")?.message)
+      .toBe("Morag's shifts on Saturday run on from each other, 19:00 to 03:00, with no break; 20 minutes are needed over 6 hours.");
+  });
+
+  it("speaks once for a stretch, and still for each shift too long on its own", () => {
+    const long = shift("2026-10-10", "08:00", "15:00");
+    const after = shift("2026-10-10", "15:00", "18:00", { role: "bar" });
+    const said = check(MORAG, [long, after]);
+    expect(codes(said.get(long.id))).toEqual(["no_break"]);
+    expect(said.has(after.id)).toBe(false);
+    const longToo = shift("2026-10-10", "15:00", "22:00", { role: "bar" });
+    const both = check(MORAG, [long, longToo]);
+    expect(both.get(longToo.id)?.map((finding) => finding.message))
+      .toEqual(["Morag's bar shift on Saturday runs 7 hours with no break; 20 minutes are needed over 6 hours."]);
+    // Three short ones: said on the second, which goes over, not again on the third.
+    const three = [shift("2026-10-10", "09:00", "13:00"), shift("2026-10-10", "13:00", "16:00"), shift("2026-10-10", "16:00", "18:00")];
+    expect([...check(MORAG, three).keys()]).toEqual([three[1]?.id]);
+  });
+
+  it("leaves a double booking to its own words, and counts its hours once", () => {
+    // Duty manager all morning, first-aid cover inside it, then the bar.
+    const duty = shift("2026-10-10", "09:00", "14:00", { role: "duty_manager" });
+    const cover = shift("2026-10-10", "10:00", "12:00", { role: "first_aid" });
+    const bar = shift("2026-10-10", "14:00", "15:00", { role: "bar" });
+    const six = check(MORAG, [duty, cover, bar]);
+    expect(codes(six.get(cover.id))).toEqual(["double_booked"]);
+    expect(six.has(bar.id)).toBe(false);
+    const later = shift("2026-10-10", "14:00", "16:00", { role: "bar" });
+    expect(codes(check(MORAG, [duty, cover, later]).get(later.id))).toEqual(["no_break"]);
+  });
 });
 
 describe("a day off in each week", () => {
@@ -274,6 +358,19 @@ describe("under-18s", () => {
     expect(rotaSaveBlocks(found)).toHaveLength(1);
     // An adult may work it.
     expect(codes(check(MORAG, [late]).get(late.id))).toEqual([]);
+  });
+
+  it("counts the hours after midnight as an adult's on the day they turn 18", () => {
+    const late = shift("2026-10-10", "20:00", "03:00", { breakMinutes: 30 });
+    const eve = check({ ...AILEEN, turns18On: "2026-10-11" }, [late]).get(late.id) ?? [];
+    expect(rotaSaveBlocks(eve)).toEqual([]);
+    // Still under 18 from 22:00 to midnight, and told so.
+    expect(codes(eve)).toEqual(["young_night"]);
+    const dayTooYoung = check({ ...AILEEN, turns18On: "2026-10-12" }, [late]).get(late.id) ?? [];
+    expect(rotaSaveBlocks(dayTooYoung)).toHaveLength(1);
+    // The small hours of the day before the birthday are still barred.
+    const early = shift("2026-10-10", "02:00", "05:00");
+    expect(rotaSaveBlocks(check({ ...AILEEN, turns18On: "2026-10-11" }, [early]).get(early.id) ?? [])).toHaveLength(1);
   });
 
   it("warns on work between 22:00 and 06:00", () => {
