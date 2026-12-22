@@ -566,12 +566,4 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
       expect(read.has(file), `${file} is outside the planner verdict roots`).toBe(true);
     }
   });
-
-  it("keeps the England and US egress arithmetic out of every planner surface", async () => {
-    const files = await readPlannerVerdictFiles();
-    const importers = files
-      .filter(({ text }) => /from\s+["'][^"']*\/egress\.js["']/u.test(text))
-      .map(({ file }) => file);
-    expect(importers).toEqual([]);
-  });
 });

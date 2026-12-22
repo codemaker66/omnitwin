@@ -29,7 +29,7 @@ structural, electrical, egress or occupancy question with "within", "fits",
 | Lighting rig | `stores/lighting-rig-store.ts` | Starts empty, so no fixture nobody added feeds Costs, Power or Rigging. |
 | Costs | `CostsLensPanel.tsx`, `stores/cost-store.ts` | Clients and visitors see "Ask us for a quote" with the plan's numbers in the drafted question, and no price. Staff keep the example scenario, marked as example rates. |
 | Tape measure (M) | `components/MeasurementTool.tsx`, `lib/measurement.ts` | Shows and speaks the length ("0.90m") and nothing else: no threshold, and the line, its ends and its label look the same at any length (the line in the T tape's dimension colour). It used to turn red under 1.05 m and say "narrower than the 1.05 m an exit route needs", England's figure; escape widths here are the venue's fire risk assessment's. |
-| Egress codes | `lib/egress.ts` (reference only), `types/src/solver/compliance.ts` | England's Approved Document B, the US NFPA 101 and an unverified BS 9999 table are not quoted on any planner surface; the solver's aisle and travel-distance messages name their planning setting, and its fire exit message does not (see Open). No planner surface imports `lib/egress.ts`. |
+| Egress codes | `types/src/solver/compliance.ts` | England's Approved Document B, the US NFPA 101 and an unverified BS 9999 table are not quoted on any planner surface; the solver's aisle and travel-distance messages name their planning setting, and its fire exit message does not (see Open). The web app holds no escape arithmetic of England's or the US's: `lib/egress.ts`, which nothing had imported since October 2026, was taken out in T-1007 and can still be read in the history. |
 
 ## Guards
 
@@ -39,10 +39,9 @@ structural, electrical, egress or occupancy question with "within", "fits",
   foreign code citation, or a width, gap, aisle, gangway or way out said to meet,
   pass, suffice for, be clear for or fall short of a need or a minimum ("meets fire
   exit clearance", "Gangway too narrow", "Fire exit: clear"), while the tested
-  instructions and pointers to the fire risk assessment pass; and it fails if
-  any planner surface imports `lib/egress.ts`. The word patterns are a net with
-  known misses, not a proof: "Escape route: 0.85 m (min 1.05 m)", "Exit route
-  width is fine" or "Aisle too tight — fails fire code" pass it, and an
+  instructions and pointers to the fire risk assessment pass. The word
+  patterns are a net with known misses, not a proof: "Escape route: 0.85 m (min
+  1.05 m)", "Exit route width is fine" or "Aisle too tight — fails fire code" pass it, and an
   instruction such as "Leave adequate clearance around the stage" would be
   refused. What the tape shows is held by its rendered case. The tape and its
   library are among the files the guard reads, and a case fails if either
