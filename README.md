@@ -59,9 +59,13 @@ pnpm install --frozen-lockfile
 pnpm --filter @omnitwin/web dev
 
 # API dev server       → http://localhost:3001
-cp packages/api/.env.example packages/api/.env  # then fill in real values
+cp -n packages/api/.env.example packages/api/.env  # then fill in real values
 pnpm --filter @omnitwin/api dev
 ```
+
+`cp -n` leaves a settings file that is already there alone. That one may name the live
+database: don't start the API on it, but point `DOTENV_CONFIG_PATH` at a settings file of
+your own.
 
 In a fresh checkout the API will refuse to boot until `DATABASE_URL` is set.
 In `NODE_ENV=production` it additionally requires `CLERK_SECRET_KEY` and

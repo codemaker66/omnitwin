@@ -20,7 +20,7 @@ A planning platform for event venues. Trades Hall in Glasgow is the first custom
 - Nothing in the product invents a fact about the venue, a price, a person or a result. What nobody has recorded is shown as not recorded, and what is recorded keeps its source. Only a mock-up has made-up details: your report lists them, and they never go live.
 - One venue must never see or change another's data. Check access on the server and validate what comes in. What is kept about people, and for how long, is a promise: don't widen it.
 - `packages/api/.env` names the live database and may hold the live keys for mail, storage and sign-in. The API, and many scripts beside it, take from it whatever you haven't set yourself, so another `DATABASE_URL` alone is not enough: start none of them unless `DOTENV_CONFIG_PATH` points at a settings file of your own. Test routes and queries with the suites and a throwaway database ([how](.claude/skills/verify/SKILL.md)): a mock doesn't prove a transaction, an access rule or a live service.
-- Ask Blake before anything that costs money, such as a rented GPU, and before you read or change the live database by hand.
+- Ask Blake before anything that costs money, such as a rented GPU or a new database branch on Neon ([the note](docs/engineering/neon.md)), and before you read or change the live database by hand.
 - Splats are drawn by native Three.js through a pinned and patched add-on. Read [the note](docs/engineering/native-splats.md) before you touch it.
 - The scans and photographs of the hall can't be taken again. Never change or delete an original.
 - TypeScript stays strict: no `any`, and nothing that pretends to work.

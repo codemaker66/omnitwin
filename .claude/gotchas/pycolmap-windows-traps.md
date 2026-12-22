@@ -77,8 +77,7 @@ perform database repairs and experiments on explicit disposable copies.
 8. **The machine's commit limit is 48 GB.** Four PyAV decoders, a package
    builder, a Ceres adjustment and a mesh check together exhausted it twice
    (`av.error.MemoryError: Cannot allocate memory`, numpy `_ArrayMemoryError`).
-   Run one heavy stage at a time (`D:\claude\colmap-gh\run_serial.sh`), three
-   decoder workers, and measure sharpness on a reduced copy.
+   Run one heavy stage at a time, three decoder workers, and measure sharpness on a reduced copy.
 
 9. **A camera you write yourself has no prior focal length, and then no
    fisheye pair verifies.** COLMAP's geometric verification uses a calibrated
