@@ -35,6 +35,16 @@ the fields first, and a later change keeps them.
   Room" for the Robert Adam Room as a guess.
 - A date with no year is the next such day on or after the venue's today, on the venue's own clock (`venues.timezone`;
   a stored zone that is not a real time zone is read on Glasgow's). The answer states the day it was read against.
+- A year said beside the date is the date's year: "14 June next year", "12 August in 2028", "August 2028, the 12th".
+  Said elsewhere in the sentence it is used as a guess ("next year for 100, thinking 14 June"). A year that cannot be
+  the event's, or that is not used for any other reason, makes the date a guess that says so.
+- "A week on Saturday" and "Saturday week" are the Saturday after the coming one; "two weeks on Friday", "a fortnight on
+  Saturday", "a week today" and "Friday next week" are read the same way. Asked on that very weekday, "a week on
+  Saturday" is a guess that names both days. Weeks that move nothing ("twice a week on Friday", "week commencing 3
+  May") make the date a guess that says they were not used.
+- A run of days keeps the first, as a guess that names the last or the others: "3rd to 5th May", "12-13 June", "28th to
+  2nd March" (28 February), "the 14th or 21st of March", "this Friday or Saturday".
+- One capitalised word after "call from" or "enquiry from" is a guess: it may be a company or a place.
 - It does not over-read: a phone number's digits are never a date or a guest count; "Mrs March" and "Ellen March" are
   names; a year is never a guest count and a guest count is never a year; a start time ("at 7", "7.30", "7 to 10 pm"),
   a price, nights and tables are not guests; a "40th birthday" or "25th wedding anniversary" is not a date and not a
@@ -60,13 +70,16 @@ call", J3.4). From the enquiry routes it will need:
 
 ## How it is checked
 
-- `packages/api/src/__tests__/enquiry-sentence.test.ts`: a table of 60 sentences as an office might type them, each
+- `packages/api/src/__tests__/enquiry-sentence.test.ts`: a table of 105 sentences as an office might type them, each
   with every field it must read; a field a row does not name must be read as nothing, so each row also says what must
-  not be read. Read against Monday 21 December 2026 with Trades Hall's four rooms. Ten rows are sentences an
+  not be read. Read against Monday 21 December 2026 with Trades Hall's four rooms; the rows about
+  years are asked on 1 February 2027 too, since in December "next year" and the next such day are the same, and two on
+  a Saturday. Ten rows are sentences an
   independent reading of an earlier version showed it reading wrongly (a hyphenated date taken as a phone number, a
   time taken as a date, a guest count taken as a year, tables and hours taken as guests, an abbreviation taken into a
   name, a name with letters beyond English cut short); each is now read right. Further cases: the words of each kind
-  of guess, the next-such-day rule on and either side of today, rooms only from the venue's own list, a 2,000-character
+  of guess, "a week on" and "two weeks from" each weekday asked on each day of a week, the next-such-day rule on and
+  either side of today, rooms only from the venue's own list, a 2,000-character
   sentence read in under a second, and the venue's today across midnight and summer time.
 - `packages/api/src/__tests__/enquiry-intake-postgres.test.ts`, on isolated PostgreSQL through the route: the reading
   for the venue's staff, against its own rooms and today, with the row counts unchanged and the route's connections
@@ -91,3 +104,6 @@ against the code, and an independent reading ran the reader on an earlier versio
 - Month-only dates ("sometime in June 2027"), spelt-out email addresses ("sarah at gmail dot com"), a name typed
   without a cue or in lower case, and a start time are not read; they come back as not understood.
 - Two rooms, two numbers or two dates in one sentence keep the first and say the other in the guess's reason.
+- Found by an independent reading on 22 December and left for a later change: "31 June" reads 31 as the guest count;
+  "120pax" and "120ish" are not read; a date written 2027-03-14 is not read; a guest count and an email address have no
+  upper limit of their own; "Mr Smith's daughter" keeps the 's; Hogmanay and other named days are not read.
