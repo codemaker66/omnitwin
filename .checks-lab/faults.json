@@ -1,0 +1,57 @@
+{
+ "older-terms-stored-in-silence": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "if (shown !== undefined && shown.version > body.data.basedOn) return { newer: shown.version };",
+  "to": "if (shown !== undefined && shown.version < 0) return { newer: shown.version };"
+ },
+ "terms-begun-from-none-never-refused": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "if (body.data.basedOn !== undefined) {",
+  "to": "if (body.data.basedOn !== undefined && body.data.basedOn > 0) {"
+ },
+ "only-terms-two-versions-behind-refused": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "shown.version > body.data.basedOn)",
+  "to": "shown.version > body.data.basedOn + 1)"
+ },
+ "terms-begun-from-the-latest-refused": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "shown.version > body.data.basedOn)",
+  "to": "shown.version >= body.data.basedOn)"
+ },
+ "terms-that-do-not-say-refused": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "if (body.data.basedOn !== undefined) {\n        const shown = latestDocument === null ? await latestShownContractVersion(tx, proposal.id) : latest;\n        if (shown !== undefined && shown.version > body.data.basedOn)",
+  "to": "{\n        const shown = latestDocument === null ? await latestShownContractVersion(tx, proposal.id) : latest;\n        if (shown !== undefined && shown.version > (body.data.basedOn ?? 0))"
+ },
+ "repeated-save-refused": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "sameContractContent(latestDocument, next)) return { row: latest, created: false };",
+  "to": "sameContractContent(latestDocument, next) && (body.data.basedOn ?? latest.version) === latest.version) return { row: latest, created: false };"
+ },
+ "damaged-version-counted": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "latestDocument === null ? await latestShownContractVersion(tx, proposal.id) : latest;",
+  "to": "latest;"
+ },
+ "damaged-version-hides-the-one-before": {
+  "file": "packages/api/src/services/contracts.ts",
+  "from": "return rows.find((row) => storedDocument(row) !== null);",
+  "to": "return rows.length > 0 && storedDocument(rows[0] as VersionRow) !== null ? rows[0] : undefined;"
+ },
+ "proposal-not-held-while-asked": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": ".where(eq(proposals.id, proposal.id)).limit(1).for(\"update\");\n      if (held?.status",
+  "to": "  .where(eq(proposals.id, proposal.id)).limit(1);\n      if (held?.status"
+ },
+ "part-of-a-version-accepted": {
+  "file": "packages/types/src/contracts.ts",
+  "from": "basedOn: z.number().int().nonnegative().optional(),",
+  "to": "basedOn: z.number().optional(),"
+ },
+ "asked-before-the-same-contract-answer": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "      if (latest !== undefined && latestDocument !== null && sameContractContent(latestDocument, next)) return { row: latest, created: false };\n      // Terms begun from an earlier version would put a colleague's newer ones aside unseen, and the client\n      // signs the latest alone. Asked under the proposal's hold, so two people pressing at once are told apart;\n      // and of the version staff are shown, so one whose document cannot be read stops nobody for good.\n      // Terms begun from a version above it (one that can no longer be read) are stored.\n      if (body.data.basedOn !== undefined) {\n        const shown = latestDocument === null ? await latestShownContractVersion(tx, proposal.id) : latest;\n        if (shown !== undefined && shown.version > body.data.basedOn) return { newer: shown.version };\n      }\n",
+  "to": "      // Terms begun from an earlier version would put a colleague's newer ones aside unseen, and the client\n      // signs the latest alone. Asked under the proposal's hold, so two people pressing at once are told apart;\n      // and of the version staff are shown, so one whose document cannot be read stops nobody for good.\n      // Terms begun from a version above it (one that can no longer be read) are stored.\n      if (body.data.basedOn !== undefined) {\n        const shown = latestDocument === null ? await latestShownContractVersion(tx, proposal.id) : latest;\n        if (shown !== undefined && shown.version > body.data.basedOn) return { newer: shown.version };\n      }\n      if (latest !== undefined && latestDocument !== null && sameContractContent(latestDocument, next)) return { row: latest, created: false };\n"
+ }
+}

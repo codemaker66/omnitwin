@@ -1,0 +1,2 @@
+Checks of one change (T-998): contract terms begun from an older version are refused, not stored in silence.
+The API's whole suite in the four shards CI uses, the platform gate on an empty database, the types suite, typecheck and lint of every package; the route's cases on the code before the change and on the change, repeated beside busy processes; and one decision changed at a time to see that a case notices. This copy keeps one workflow file as master has it: a measuring branch never carries a workflow that differs.

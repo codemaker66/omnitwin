@@ -1,0 +1,121 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-on-an-empty-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api test:platform-db"
+    },
+    {
+     "name": "types-whole-suite",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "route-cases-on-old-code",
+     "tests": "db.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "9a6b40d8974e480939b731bce64c9ba594cc5d07",
+      "paths": [
+       "packages/api/src/routes/contracts.ts",
+       "packages/api/src/services/contracts.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "route-cases",
+     "tests": "db.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-cases-under-load",
+     "tests": "db.txt",
+     "pkg": "api",
+     "times": 8,
+     "busy": 3
+    },
+    {
+     "name": "types-cases",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "types-fault",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs t"
+    }
+   ],
+   "faults": {
+    "against": "db.txt",
+    "pkg": "api",
+    "names": [
+     "older-terms-stored-in-silence",
+     "terms-begun-from-none-never-refused",
+     "only-terms-two-versions-behind-refused",
+     "terms-begun-from-the-latest-refused",
+     "terms-that-do-not-say-refused",
+     "repeated-save-refused",
+     "damaged-version-counted",
+     "damaged-version-hides-the-one-before",
+     "proposal-not-held-while-asked",
+     "asked-before-the-same-contract-answer"
+    ]
+   }
+  },
+  "t": {
+   "steps": [],
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "part-of-a-version-accepted"
+    ]
+   }
+  }
+ }
+}

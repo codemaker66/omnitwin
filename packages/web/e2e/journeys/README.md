@@ -104,5 +104,6 @@ description, with the old and new numbers and why, and is reviewed as a change t
 
 ## Saying a job passes
 
-Until the Journeys workflow is a required check, a pull request that says a job passes links the Journeys run on its
-own head commit: the run whose report shows that job as `pass`.
+Until the Journeys workflow is a required check, a pull request that says a job passes links the Journeys run for its
+head commit: the run whose report shows that job as `pass`. The run measures that commit joined with the branch it is
+for, as that was then, as CI does; its checkout step names both.
