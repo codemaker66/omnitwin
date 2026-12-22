@@ -228,6 +228,16 @@ describe("breaks within a shift", () => {
     expect([...check(MORAG, [shift("2026-10-10", "09:00", "13:00"), afterAGap]).values()].flat()).toEqual([]);
   });
 
+  it("starts a new stretch after a gap as long as the break, and after a night", () => {
+    const early = shift("2026-10-10", "09:00", "11:00");
+    const setUp = shift("2026-10-10", "11:20", "15:00");
+    const bar = shift("2026-10-10", "15:00", "18:20", { role: "bar" });
+    expect(check(MORAG, [early, setUp, bar]).get(bar.id)?.map((finding) => finding.message))
+      .toEqual(["Morag's shifts on Saturday run on from each other, 11:20 to 18:20, with no break; 20 minutes are needed over 6 hours."]);
+    const sunday = [shift("2026-10-11", "09:00", "13:00"), shift("2026-10-11", "13:00", "16:00", { role: "bar" })];
+    expect([...check(MORAG, [early, ...sunday]).keys()]).toEqual([sunday[1]?.id]);
+  });
+
   it("does not add up breaks that are each too short", () => {
     const one = shift("2026-10-10", "09:00", "13:00", { breakMinutes: 10 });
     const two = shift("2026-10-10", "13:15", "17:15", { role: "bar", breakMinutes: 10 });
