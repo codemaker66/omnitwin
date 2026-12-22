@@ -34,17 +34,24 @@ The rule: words a person has typed stay theirs, where they typed them, until the
   the page is open (`packages/web/src/lib/unsent-words.ts`). A slot closed and opened again has the words of every tab, their
   keys, and what became of their sends. The next person signed in on the page sees none of it and is told nothing of it. The
   browser asks before a reload while the person signed in has words there, or a message on its way.
+- **A message typed over another that then fails.** The sentence beside the box names the message it means by its words, for a
+  refusal and for an answer that was lost, and says that what the box holds has not been sent. While the box holds the message
+  that failed and nothing else, the sentence is part 1's.
 - **A client's request.** The form keeps its words, its room and its resend key when the schedule is read again, when the
   form is put away with "Not now", and when another person signs in and out again. A request changed on the page after its
   first send had arrived is said to be unsent, and is asked for as a second request only when pressed. A room no longer held
-  has to be chosen again: the request is never moved to another room by itself. The API's answer to a repeated request names
-  the room of the request it holds.
+  has to be chosen again, which a line of its own under the room says, aloud too: the request is never moved to another room
+  by itself. The API's answer to a repeated request names the room of the request it holds.
+- **A client's send that failed.** Only a refusal is said as one, in the house's words. After a dropped connection, an answer
+  that cannot be read or a fault of the server's, the page says that it cannot tell whether the house has the request, or
+  whether it was reopened. A refusal that follows such a try speaks of itself alone. Put away with "Not now", a request or a
+  reason still has the browser ask before a reload while it is on its way or nobody can tell; one never sent does not.
 - **The room suggested** is the one in use by the venue's clock, as soon as the page has read that clock; until then it goes
   by the phone's. It stays put once something is written beside it, whichever clock it came from.
 - **A withdrawn link** takes the event off the client's page the moment either of its reads is refused: its name, times,
   rooms, layouts, requests and messages. An older answer that lands late does not bring them back; "Refresh schedule" asks
-  again. What the client was writing stays on the page and cannot be sent. A hallkeeper keeps the schedule their role lets
-  them read.
+  again. What the client was writing stays on the page and cannot be sent, until a refresh is refused too: then the form goes
+  with the rest, and its words come back if the access does. A hallkeeper keeps the schedule their role lets them read.
 - **What the house has done with a request** is read from whichever is newer, the last step in its messages or the request
   itself, so an old "Elaine has this." no longer stands over a finished request.
 - **A finished request can be reopened** by the person who asked, with what is still needed. It is the same request, back on
@@ -71,12 +78,27 @@ No database change, no new dependency.
 
 ## Checked: part 2
 
-- Each behaviour's test is in the commit that makes it. What was run on the joined files is written here before the push.
+- 22 December, on the default branch at 5453c4600, with this change joined to it. The cases of the files it changes were run
+  twice: on that commit's own source files, then on this change.
+  - The slot's conversation and the "Now" pill (63 cases): 18 fail before. The client's page (48 cases): 34 fail before. The
+    setup task of more than 500 places: fails before. The cases that already passed guard the new code. One case more, for the
+    look of the sentence beside the box, was run on this change without that look, where it fails.
+  - After, with the neighbouring files: 140 cases in 11 files of the web app, 5 in the types and 10 in the API pass.
+  - All 32 cases of part 1 are kept and pass. One expects a new sentence: a message begun in place of one that then failed is
+    told which one the sentence speaks of.
+  - 73 planted faults, one at a time, each caught by a case that names it. Each source file was the same afterwards.
+  - The types build, the typecheck of the web app and of the API, and lint of the changed files.
+- In a browser, with stand-in answers from the server, at 390 and 1440 pixels: a room let go, a request and a reopening answered
+  by a bad gateway, a message typed over one whose answer was lost and over one that was refused, a long unbroken message, a
+  slot closed and opened again, and leaving the page with words in it. The first look found the sentence beside the box at 3.98
+  to 1, in the register's red on the slot's ground. It is now in ink, with that red on its edge, and a case holds it. The two
+  cases of `packages/web/e2e/living-timetable-slot.spec.ts` pass.
+- Not run here: the cases that need PostgreSQL (`packages/api/src/__tests__/requests-living-postgres.test.ts`, 14, one of them
+  new), the whole suites, this change together with what reached the default branch after 5453c4600, a real phone and a screen
+  reader.
 
 ## Open
 
-- A message typed over another while that one is on its way, which then fails: the sentence beside the box should name the
-  message it means.
 - The floor's own request form (`SlotRequests.tsx`, with `RequestsProvider.tsx` and `requests-context.ts`) still takes a
   correction for a resend: `ask` answers only whether it worked. It needs to answer with the request the house holds, and the
   form to compare it as the client's now does.
@@ -85,9 +107,12 @@ No database change, no new dependency.
 - Mission Control says "Live now" after its own reads have stopped, and goes on reading a finished mission and a hidden tab.
 - "Delivered" is recorded when the server builds the answer, not when the reader's screen has it. A reader who drops offline at
   that instant is still counted. It needs the reader's screen to confirm.
-- Some small pale text on the client's event page is below the contrast bar. T-982 works on those colours; this change does not
-  touch them.
+- Words that are edited while their message is on its way, and then put back as they were, stay in the box once it has landed,
+  as if they were another message.
 - Kept words live in the page's memory: they outlast a refresh of the data, not a reload. The browser asks first, except about a
-  request or a reason put away with "Not now". Signing out does not count them.
+  request or a reason that was put away with "Not now" and is neither on its way nor unconfirmed. Signing out does not count
+  them.
+- A message that fails once its slot was closed and opened again, while another tab is shown, is marked on its own tab but not
+  said aloud.
 - When a link is withdrawn while a client is writing why a finished request should be reopened, those words go off the page with
   the request. They come back if the access does.
