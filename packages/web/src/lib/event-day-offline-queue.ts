@@ -6,6 +6,7 @@ import type {
   UpdateOpsTaskStatusInput,
 } from "@omnitwin/types";
 import { openCache, type CacheHandle } from "./idb-cache.js";
+import { deviceStamp, issueOperationId, queuedIssueRow, type QueuedIssue } from "./event-day-kept.js";
 
 /** The most earlier-press keys a task's row keeps: the API's bound
  *  (MAX_EARLIER_PRESS_KEYS in @omnitwin/types), copied here rather than
@@ -66,6 +67,12 @@ export type QueuedEventDayOp =
      *  sent. A press put back in the queue keeps it; queuedAt is then when it
      *  was put back. Rows queued before rows carried this have none. */
     readonly pressedAt?: string;
+    /** When the row was queued, on a time that never runs backwards on this
+     *  device, in any of its tabs (deviceStamp): what a press landed on the
+     *  board is judged against, since the device's clock can step back
+     *  between two presses. Rows queued before rows carried this have none,
+     *  and are judged by queuedAt. */
+    readonly order?: string;
   } & Partial<QueueAuthor>)
   | ({
     readonly kind: "issue_create";
@@ -137,10 +144,6 @@ function taskKey(opsTaskId: string): string {
   return `task:${opsTaskId}`;
 }
 
-function issueKey(clientOperationId: string): string {
-  return `issue:${clientOperationId}`;
-}
-
 function observationKey(idempotencyKey: string): string {
   return `observation:${idempotencyKey}`;
 }
@@ -171,7 +174,21 @@ function queueCache(): CacheHandle<QueuedEventDayOp> {
   return cachedHandle;
 }
 
+/** What the queue says when the device cannot keep work for later: the
+ *  browser has no IndexedDB, so the queue would live in the page's memory and
+ *  go with the page. The board then says the change could not be saved on
+ *  this device; it never says it is saved there. */
+export const DEVICE_KEEPS_NOTHING = "This device has no storage that outlasts the page, so nothing can wait here to be sent.";
+
 export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
+  /** A task status or an issue is accepted only where it will still be there
+   *  after the page has gone: the board tells the person it is saved on this
+   *  device. (A fact about a room and a step on a request are the Day
+   *  Board's, and say what they say there.) */
+  function refuseUnlessKept(): void {
+    if (!handle.durable) throw new Error(DEVICE_KEEPS_NOTHING);
+  }
+
   async function list(): Promise<readonly QueuedEventDayOp[]> {
     const rows = await handle.list();
     return rows
@@ -222,6 +239,7 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
       author: QueueAuthor | null = null,
       pressedAt?: string,
     ): Promise<void> {
+      refuseUnlessKept();
       const key = taskKey(opsTaskId);
       const idempotencyKey = input.idempotencyKey ?? makeClientOperationId("task");
       await handle.upsert(key, (replaced): QueuedEventDayOp => {
@@ -233,6 +251,7 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
           opsTaskId,
           input: { ...pressed, idempotencyKey, ...(earlierPressKeys.length === 0 ? {} : { earlierPressKeys: [...earlierPressKeys] }) },
           queuedAt: new Date().toISOString(),
+          order: deviceStamp(),
           // The row is this press now, so its author and its time are this press's.
           ...authorFields(author),
           ...(pressedAt === undefined ? {} : { pressedAt }),
@@ -242,24 +261,20 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
 
     /** An issue, kept with the id it was logged under beside what is sent
      *  (issueId): a tablet may go back to a page from before issues carried
-     *  an id, and that page must still be able to send it. */
+     *  an id, and that page must still be able to send it. The row is the
+     *  one the board writes before it sends the issue (event-day-kept.ts),
+     *  so either replaces the other. Resolves the row written, which the
+     *  board clears if it lands only after the wait for it has ended. */
     async enqueueIssueCreate(
       eventId: string,
       report: CreateEventDayIssueInput,
       clientOperationId = makeClientOperationId("issue"),
       author: QueueAuthor | null = null,
-    ): Promise<void> {
-      const key = issueKey(clientOperationId);
-      const { id: issueId, ...input } = report;
-      await handle.put(key, {
-        kind: "issue_create",
-        queueKey: key,
-        eventId,
-        input,
-        ...(issueId === undefined ? {} : { issueId }),
-        queuedAt: new Date().toISOString(),
-        ...authorFields(author),
-      });
+    ): Promise<QueuedIssue> {
+      refuseUnlessKept();
+      const row = queuedIssueRow(eventId, report, clientOperationId, author);
+      await handle.put(row.queueKey, row);
+      return row;
     },
 
     /** A tap about the room (goal 19 S5). Keyed by the tap's own key, so the
@@ -334,12 +349,15 @@ export function enqueueEventDayTaskStatus(
   return defaultQueue.enqueueTaskStatus(opsTaskId, input, author, pressedAt);
 }
 
+/** An issue that carries its own id is kept under it: one row however often
+ *  it is written (before it is sent, after a failed send, a second press of
+ *  the same words). */
 export function enqueueEventDayIssueCreate(
   eventId: string,
   input: CreateEventDayIssueInput,
   author: QueueAuthor | null = null,
-): Promise<void> {
-  return defaultQueue.enqueueIssueCreate(eventId, input, undefined, author);
+): Promise<QueuedIssue> {
+  return defaultQueue.enqueueIssueCreate(eventId, input, input.id === undefined ? undefined : issueOperationId(input.id), author);
 }
 
 export function enqueueEventDayObservation(venueId: string, input: RecordObservation): Promise<void> {

@@ -1,0 +1,115 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "hallkeeper",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "event-day-offline",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/event-day-offline.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "ops-handoff-print",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/ops-handoff-print.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "button-action-audit",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "mission-control",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/mission-control.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "day-board",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/day-board.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "dashboard-state-visual-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/dashboard-state-visual-performance.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "operational-state-visual-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/operational-state-visual-performance.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "keyboard-focus-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/keyboard-focus-performance.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "sspp-hardening",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "accessibility-route-audit",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  }
+ }
+}

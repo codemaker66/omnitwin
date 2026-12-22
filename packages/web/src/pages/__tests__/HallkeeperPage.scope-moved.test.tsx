@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { ackProgress, listPendingProgress } from "../../lib/progress-sync-queue.js";
+import { emptyDeviceStores, failDeviceWrites } from "../../test/device-store.js";
 
 // ---------------------------------------------------------------------------
 // A setup sheet whose layout's events change while it is open.
@@ -24,10 +25,13 @@ import { ackProgress, listPendingProgress } from "../../lib/progress-sync-queue.
 // The "server" below keeps one set of ticked rows for each event and one for
 // none, and chooses between them as the API does (progressEventFor): from the
 // events going ahead, the event named if it is one of them, else the only
-// one, else none. The real page and the real offline queue run (in memory
-// under happy-dom, which has no IndexedDB).
+// one, else none. The real page and the real offline queue run, on a stand-in
+// device that keeps what it is given (test/device-store; happy-dom has no
+// IndexedDB, and the queue refuses a device that cannot keep a tick).
 // ---------------------------------------------------------------------------
 
+vi.mock("../../lib/idb-cache.js", async (importOriginal) =>
+  (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
 vi.mock("../../api/client.js", () => ({ getAuthToken: vi.fn().mockResolvedValue(null) }));
 vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({ HallkeeperStatusBanner: () => null }));
 vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
@@ -250,6 +254,7 @@ afterEach(async () => {
   cleanup();
   vi.unstubAllGlobals();
   for (const queued of await listPendingProgress()) await ackProgress(queued.configId, queued.rowKey, queued.eventId ?? null);
+  await emptyDeviceStores();
 });
 
 describe("a setup sheet whose layout's events change while it is open", () => {
@@ -596,7 +601,10 @@ describe("a setup sheet asks by its own address", () => {
 });
 
 describe("one layout open at two of its addresses", () => {
-  it("never sends a tick waiting at one address over a later untick on its way from there, when the sheet at the other address sends the queue", async () => {
+  /** A layout open with no event while its checks count on none: a tick on the round table waits on the device under that
+   *  address, and the untick made after it is on its way, its answer held back. `keepsTheUntick` is whether the device could
+   *  keep the untick, which it is asked to do before it is sent. */
+  async function anUntickOnItsWay(keepsTheUntick: boolean): Promise<{ readonly venue: Venue; readonly answer: () => Promise<void> }> {
     const venue = venueServer({ [EVENT_A]: "going ahead" });
     const device = tablet();
     await device.row(false);
@@ -610,14 +618,54 @@ describe("one layout open at two of its addresses", () => {
     fireEvent.click(await device.row(false));
     await screen.findByRole("status", { name: ONE_PENDING });
     await settle();
-    expect((await listPendingProgress()).map((op) => [op.eventId ?? null, op.desiredChecked])).toEqual([[null, true]]);
+    expect(await waitingWithNoEvent()).toEqual([true]);
 
     // It is back. The hallkeeper unticks the row: the server takes the untick, and its answer is still on its way.
     const answer = deferred<undefined>();
     venue.down = false;
     venue.holdAnswer = (call) => (call.checked === false ? answer.promise.then(() => undefined) : undefined);
+    failDeviceWrites(!keepsTheUntick);
     fireEvent.click(await device.row(true));
     await waitFor(() => { expect(venue.writes().at(-1)).toMatchObject({ asked: null, rowKey: ROW_KEY, checked: false }); });
+    failDeviceWrites(false);
+    return { venue, answer: async () => { await act(async () => { answer.resolve(undefined); await answer.promise; }); } };
+  }
+
+  /** What the device holds for the address with no event: whether each waiting change is a tick. */
+  async function waitingWithNoEvent(): Promise<readonly boolean[]> {
+    const waiting = await listPendingProgress();
+    expect(waiting.map((op) => op.eventId ?? null)).toEqual(waiting.map(() => null));
+    return waiting.map((op) => op.desiredChecked);
+  }
+
+  it("never sends a tick that waited at one address over a later untick on its way from there, when the sheet at the other address sends the queue", async () => {
+    const { venue, answer } = await anUntickOnItsWay(true);
+    // The untick took the waiting tick's place on the device before it was sent: the older word is nowhere.
+    expect(await waitingWithNoEvent()).toEqual([false]);
+    const callsBefore = venue.calls.length;
+    const writesBefore = venue.writes().length;
+
+    // In the same page they follow the link to the event's sheet, whose opening sends the device's queue. The untick is
+    // still being sent, so it is left to its own send: nothing is asked or sent for the address with no event.
+    fireEvent.click(await screen.findByRole("link", { name: OPEN_ITS_CHECKS }));
+    await waitFor(() => {
+      expect(venue.calls.slice(callsBefore).some((call) => call.method === "GET" && call.asked === EVENT_A)).toBe(true);
+    });
+    await settle();
+    expect(venue.calls.slice(callsBefore).filter((call) => call.asked === null)).toEqual([]);
+    expect(venue.writes().slice(writesBefore)).toEqual([]);
+
+    await answer();
+    await queueIsEmpty();
+    await settle();
+    expect(venue.writes().slice(writesBefore)).toEqual([]);
+    expect(venue.kept(null)).toEqual([]);
+  });
+
+  it("holds a tick waiting at one address behind a later untick the device could not keep, when the sheet at the other address sends the queue", async () => {
+    const { venue, answer } = await anUntickOnItsWay(false);
+    // The untick is on its way and nowhere on the device, which still holds the tick made before it.
+    expect(await waitingWithNoEvent()).toEqual([true]);
     const callsBefore = venue.calls.length;
     const writesBefore = venue.writes().length;
 
@@ -632,7 +680,7 @@ describe("one layout open at two of its addresses", () => {
     expect(venue.writes().slice(writesBefore)).toEqual([]);
 
     // The untick's answer comes back: it is the newer word, so the waiting tick is retired unsent.
-    await act(async () => { answer.resolve(undefined); await answer.promise; });
+    await answer();
     await queueIsEmpty();
     await settle();
     expect(venue.writes().slice(writesBefore)).toEqual([]);
