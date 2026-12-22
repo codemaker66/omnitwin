@@ -48,7 +48,7 @@ import { PaperCopyStamp, paperCopyLine, usePrintedAt } from "../components/hallk
 import { formatSheetTimes } from "../components/hallkeeper/sheet-facts.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
-import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS } from "../lib/device-answer.js";
+import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow } from "../lib/device-answer.js";
 import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
@@ -1012,8 +1012,9 @@ export function HallkeeperPage(): React.ReactElement {
     }).then(async (ended) => {
       if (ended) return;
       // The row's turn is over; the check stands, and the sheet says it is
-      // saving, until the device answers or the longer wait ends.
-      const device = await keptAfterAll;
+      // saving, until the device answers or the longer wait ends. A send that
+      // took longer than that to fail finds what the device has said since.
+      const device = await heardByNow(kept, keptAfterAll);
       const told = (!device.answered || device.value === null) && rollback();
       // Kept in the end, the tick waits there for the next sync, unless the
       // person was told it was not saved, or has tapped the row again since.

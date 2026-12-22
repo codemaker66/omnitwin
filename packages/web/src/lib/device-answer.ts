@@ -45,7 +45,8 @@ export const DEVICE_WAIT_AFTER_FAILED_SEND_MS = 10_000;
 /** What the device had said when a wait for it ended: its answer, or nothing. */
 export type DeviceAnswer<T> = { readonly answered: true; readonly value: T } | { readonly answered: false };
 
-/** Waits for what the device was asked, `ms` at the most. */
+/** Waits for what the device was asked, `ms` at the most. What it says after
+ *  that is not in the answer: `heardByNow` looks once more. */
 export async function answeredWithin<T>(asked: Promise<T>, ms: number): Promise<DeviceAnswer<T>> {
   let limit: ReturnType<typeof setTimeout> | undefined;
   const silence = new Promise<DeviceAnswer<T>>((resolve) => { limit = setTimeout(() => { resolve({ answered: false }); }, ms); });
@@ -54,4 +55,14 @@ export async function answeredWithin<T>(asked: Promise<T>, ms: number): Promise<
   } finally {
     clearTimeout(limit);
   }
+}
+
+/**
+ * What the device has said by now: by the end of a wait for it, or since. A
+ * send can take far longer to fail than the wait lasted, and work the device
+ * kept in between is kept: it is neither called unsaved nor cleared.
+ */
+export async function heardByNow<T>(asked: Promise<T>, waited: Promise<DeviceAnswer<T>>): Promise<DeviceAnswer<T>> {
+  const answer = await waited;
+  return answer.answered ? answer : answeredWithin(asked, 0);
 }

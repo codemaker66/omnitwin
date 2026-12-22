@@ -108,11 +108,14 @@ export async function keepIssueWhileSending(
 /** Clears an issue from the device, by its own id. The presses of one issue
  *  share one row, so whichever of them wrote the row that stands, it is this
  *  issue: whether it may go is for the board to say, which knows them all.
+ *  `mayGo` is asked as the row is deleted, in the same step of the store, and
+ *  not before: a device can carry out what it was asked long after, when a
+ *  later press of the issue already counts on the row.
  *  A store that cannot be reached leaves the row, which the next sync sends
  *  again under the issue's own id. */
-export async function letGoKeptIssue(issueId: string): Promise<void> {
+export async function letGoKeptIssue(issueId: string, mayGo: () => boolean): Promise<void> {
   try {
-    await queueStore().delete(issueQueueKey(issueOperationId(issueId)));
+    await queueStore().deleteIf(issueQueueKey(issueOperationId(issueId)), mayGo);
   } catch {
     // Left queued: sent again under its own id, and answered with the issue it made.
   }

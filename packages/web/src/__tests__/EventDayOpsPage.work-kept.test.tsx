@@ -13,7 +13,8 @@ import {
 import { keepIssueWhileSending } from "../lib/event-day-kept.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import {
-  answerFromDevice, deviceStoreRows, emptyDeviceStores, failDeviceWrites, failStoreWrites, failUnansweredDevice, setDeviceKeepsWork, silenceDevice,
+  answerFromDevice, answerOldestFromDevice, deviceStoreRows, emptyDeviceStores, failDeviceWrites, failStoreWrites, failUnansweredDevice,
+  setDeviceKeepsWork, silenceDevice,
 } from "../test/device-store.js";
 
 // ---------------------------------------------------------------------------
@@ -678,6 +679,27 @@ describe("an issue is sent though the device never answers for it", () => {
     expect(screen.getByText("1 pending sync")).toBeTruthy();
   });
 
+  it("says an issue is saved on this device when the device keeps it later than that, while the send is still out, and the send then fails", async () => {
+    const sending = deferred<EventDayIssue>();
+    api.createEventDayIssue.mockReturnValueOnce(sending.promise);
+    await openBoard();
+    silenceDevice("writes");
+    logIssue();
+    await pass(11_500);
+    expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
+    expect(stillSending()).toBe(true);
+
+    await answerFromDevice();
+    await pass(0);
+    await act(async () => { sending.reject(noConnection()); await Promise.resolve(); });
+    await pass(0);
+    expect(screen.getByText(ISSUE_SAVED_HERE)).toBeTruthy();
+    expect(screen.queryByText(ISSUE_NOT_SAVED_HERE)).toBeNull();
+    expect(formWords()).toEqual(["", ""]);
+    expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["issue_create"]);
+    expect(screen.getByText("1 pending sync")).toBeTruthy();
+  });
+
   it("does not say an issue could not be saved once a second press of the same words has logged it", async () => {
     api.createEventDayIssue.mockRejectedValueOnce(noConnection());
     api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
@@ -839,6 +861,57 @@ describe("an issue is sent though the device never answers for it", () => {
       expect(screen.getByText("Synced")).toBeTruthy();
     });
 
+    it("leaves nothing on the device when both presses were called not saved, though the device never answers for the second", async () => {
+      api.createEventDayIssue.mockRejectedValue(noConnection());
+      await openBoard();
+      silenceDevice("writes");
+      logIssue();
+      await pass(1_500);
+      pressAgain();
+      await pass(9_000);
+      expect(api.createEventDayIssue).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(ISSUE_NOT_SAVED_HERE)).toBeTruthy();
+      // The device answers for the first press alone, while the second still waits for it.
+      silenceDevice("nothing");
+      await answerOldestFromDevice();
+      await pass(0);
+      expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(1);
+
+      // The second press's wait ends too: nobody was told that the issue is saved.
+      await pass(1_500);
+      expect(stillSending()).toBe(false);
+      expect(screen.getByText(ISSUE_NOT_SAVED_HERE)).toBeTruthy();
+      expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
+      expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+      expect(screen.getByText("Synced")).toBeTruthy();
+      // Nor is what the device keeps for the second press after that.
+      await answerFromDevice();
+      await pass(0);
+      expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+    });
+
+    it("leaves nothing on the device, and counts nothing, when the first press was saved there and the second is logged though the device never answers for it", async () => {
+      const first = deferred<EventDayIssue>();
+      api.createEventDayIssue.mockReturnValueOnce(first.promise);
+      api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
+      await openBoard();
+      logIssue();
+      await pass(0);
+      silenceDevice("writes");
+      pressAgain();
+      silenceDevice("nothing");
+      await act(async () => { first.reject(noConnection()); await Promise.resolve(); });
+      await pass(0);
+      expect(screen.getByText(ISSUE_SAVED_HERE)).toBeTruthy();
+      expect(screen.getByText("1 pending sync")).toBeTruthy();
+
+      await pass(1_500);
+      expect(api.createEventDayIssue).toHaveBeenCalledTimes(2);
+      expect(screen.getByText(ISSUE_LOGGED)).toBeTruthy();
+      expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+      expect(screen.getByText("Synced")).toBeTruthy();
+    });
+
     it("never calls it not saved when the device failed to keep the first press, kept the second, and is silent when the first is tried once more", async () => {
       const first = deferred<EventDayIssue>();
       api.createEventDayIssue.mockReturnValueOnce(first.promise);
@@ -980,6 +1053,62 @@ describe("an issue is sent though the device never answers for it", () => {
       expect((await listPendingEventDayOps()).map((op) => op.kind)).toEqual(["issue_create"]);
     });
 
+    // A device can answer what it was asked later before what it was asked
+    // first (test/device-store): a clearing asked for one press may be carried
+    // out once the next press has said that the issue is saved here.
+    async function savedByTheNextPressBeforeTheClearing(): Promise<void> {
+      silenceDevice("nothing");
+      pressAgain();
+      await pass(0);
+      expect(screen.getByText(ISSUE_SAVED_HERE)).toBeTruthy();
+      expect(formWords()).toEqual(["", ""]);
+
+      await answerFromDevice();
+      await pass(0);
+      expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(1);
+      expect(screen.getByText("1 pending sync")).toBeTruthy();
+
+      const { id } = api.createEventDayIssue.mock.calls[0]?.[1] as CreateEventDayIssueInput;
+      api.createEventDayIssue.mockReset();
+      api.createEventDayIssue.mockResolvedValue(issueFixture("Lift unavailable", "Use the north stair."));
+      await comeOnline();
+      expect(api.createEventDayIssue).toHaveBeenCalledTimes(1);
+      expect(api.createEventDayIssue).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ id }));
+      expect(await deviceStoreRows(QUEUE_STORE)).toEqual([]);
+      expect(screen.getByText("Synced")).toBeTruthy();
+    }
+
+    it("leaves it on the device once the next press has saved it there, when what was to be cleared for the press called not saved is carried out only then", async () => {
+      api.createEventDayIssue.mockRejectedValue(noConnection());
+      await openBoard();
+      silenceDevice("writes");
+      logIssue();
+      await pass(11_500);
+      expect(screen.getByText(ISSUE_NOT_SAVED_HERE)).toBeTruthy();
+      // The device answers for that press, and is silent again when asked to clear it.
+      await answerOldestFromDevice();
+      await pass(0);
+      expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(1);
+      await savedByTheNextPressBeforeTheClearing();
+    });
+
+    it("leaves it on the device once the next press has saved it there, when what was to be cleared for a press the server refused is carried out only then", async () => {
+      const first = deferred<EventDayIssue>();
+      api.createEventDayIssue.mockReturnValueOnce(first.promise);
+      api.createEventDayIssue.mockRejectedValue(noConnection());
+      await openBoard();
+      logIssue();
+      await pass(0);
+      expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(1);
+      // The session has ended: the issue is refused, and the device is silent when asked to clear it.
+      silenceDevice("writes");
+      await act(async () => { first.reject(new ApiError(401, "Session expired", "UNAUTHORIZED")); await Promise.resolve(); });
+      await pass(0);
+      expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
+      expect(stillSending()).toBe(false);
+      await savedByTheNextPressBeforeTheClearing();
+    });
+
     it("gives the same words an id of their own once the form has held others", async () => {
       const held = serverWhoseFirstAnswerIsLost();
       await openBoard();
@@ -1023,6 +1152,58 @@ describe("an issue is sent though the device never answers for it", () => {
       expect(ids[2]).not.toBe(ids[0]);
       expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(2);
       expect(screen.getByText("2 pending sync")).toBeTruthy();
+    });
+
+    it.each([
+      ["logged", ISSUE_LOGGED, 0],
+      ["saved on this device", ISSUE_SAVED_HERE, 1],
+    ] as const)("gives the same words an id of their own when they are typed again after the issue was %s, though its first press is still on its way", async (_end, said, rowsOfTheFirst) => {
+      const first = deferred<EventDayIssue>();
+      const again = deferred<EventDayIssue>();
+      const issue = issueFixture("Lift unavailable", "Use the north stair.");
+      const ends = (press: typeof first): Promise<void> => act(async () => {
+        if (said === ISSUE_LOGGED) press.resolve(issue);
+        else press.reject(noConnection());
+        await Promise.resolve();
+      });
+      const ids = (): readonly (string | undefined)[] => api.createEventDayIssue.mock.calls.map((call) => (call[1] as CreateEventDayIssueInput).id);
+      const second = deferred<EventDayIssue>();
+      api.createEventDayIssue.mockReturnValueOnce(first.promise);
+      api.createEventDayIssue.mockReturnValueOnce(second.promise);
+      api.createEventDayIssue.mockReturnValueOnce(again.promise);
+      api.createEventDayIssue.mockResolvedValue(issue);
+      await openBoard();
+      logIssue();
+      pressAgain();
+      await pass(0);
+      await ends(second);
+      await pass(0);
+      expect(screen.getByText(said)).toBeTruthy();
+      expect(formWords()).toEqual(["", ""]);
+      expect(ids()[1]).toBe(ids()[0]);
+
+      // The lift stops again, and the same words are typed and pressed.
+      logIssue();
+      await pass(0);
+      expect(ids()).toHaveLength(3);
+      expect(ids()[2]).toMatch(UUID);
+      expect(ids()[2]).not.toBe(ids()[0]);
+
+      // The first press ends: the words in the form are the second report's, which
+      // keeps its id too.
+      await ends(first);
+      await pass(0);
+      expect(formWords()).toEqual(["Lift unavailable", "Use the north stair."]);
+      pressAgain();
+      await pass(0);
+      expect(ids()).toHaveLength(4);
+      expect(ids()[3]).toBe(ids()[2]);
+      expect(screen.getByText(ISSUE_LOGGED)).toBeTruthy();
+      expect(formWords()).toEqual(["", ""]);
+      await act(async () => { again.resolve(issue); await Promise.resolve(); });
+      await pass(0);
+      expect(await deviceStoreRows(QUEUE_STORE)).toHaveLength(rowsOfTheFirst);
+      expect(screen.getByText(rowsOfTheFirst === 0 ? "Synced" : "1 pending sync")).toBeTruthy();
     });
   });
 

@@ -1,7 +1,6 @@
 # T-930: work done on the floor is no longer lost without a word in the cases below
 
-- Status: built, brought up to date with master (59ab5b599); to be opened as a draft pull request, whose CI runs the
-  full suites, typecheck and lint.
+- Status: built and joined with master; its pull request's CI runs everything.
 - Impact: 4. Effort: 2 days. Dependencies: T-924 (the goal this slice belongs to), T-803 (staff's own words on the
   event-day board, whose rule for a queued row refused by an older API is kept as it stands).
 - Source: findings of the December 2026 review of the hallkeeper sheet and the event-day board's offline queues
@@ -70,6 +69,9 @@ A device whose store never answers (22 December 2026):
 - An issue has an id of its own in every browser. One without `crypto.randomUUID` (Safari and iPadOS before 15.4) made
   none, so the issue was not on the device before it was sent, and if the send failed on a silent device the form waited
   without an end.
+- What the device kept after its ten seconds and before the send failed is kept: a send can take a minute to fail, and
+  the page looks once more at what the device has said by then. An issue is said to be saved on the device, and a tick
+  waits, instead of being called not saved and cleared.
 - What the device keeps later is cleared by its own id when it lands, and a sync looks each tick and issue up again when
   its turn comes: one that was already waiting for the device neither sends again what the server took, nor sends what
   the person was told was not saved. A sheet or board left before it could say so leaves it for the next sync; a page
@@ -81,8 +83,12 @@ A device whose store never answers (22 December 2026):
   left out of every sync while the board stayed open, or was cleared. Once a press has said the issue is saved on the
   device, it is counted and the next sync sends it; a press whose wait ends after that says nothing. Until the server
   has the issue, nothing is cleared from the device for one press while another is on its way, or once the issue is kept
-  there. An issue that one press has logged is cleared, whichever press wrote its row, and is not called saved on the
+  there: that is asked as the row is deleted, in the same step of the store, so a clearing the device carries out late
+  does not take the row a later press counts on. When a press ends, a row another press left is cleared at once. An issue that one press has logged is cleared, whichever press wrote its row, and is not called saved on the
   device by another.
+- The same words typed again once a press of the first was logged or kept are an issue of their own, also while another
+  press of the first is still on its way, whose answer then leaves the form alone. Before, as in the version this
+  replaces, they went under the first one's id, and the server answered with the issue it held.
 - An issue called not saved keeps its id while the form holds its words unchanged. When the server had taken it and only
   the answer was lost, pressing again as asked logs it once.
 - A sync of the board waits ten seconds at the most for the device to say whether an issue still waits. An issue the
@@ -134,7 +140,7 @@ A device whose store never answers (22 December 2026):
   about 1.0 s after the press, the person was told about 10.0 s after it when there was no connection, and nothing was
   left on the device, or sent again, once the store had answered.
 - The cases for two presses, the kept id and the sync's look-up: ten of the fifteen failed on the board as it was
-  before these three changes, each for the reason it names, and all pass with them. The other five hold before and
+  before these three changes, and all pass with them. The other five hold before and
   after: they pin what the changes must not undo.
   In Chromium, with a real store: before, an issue the board had called saved on the device was gone from the form, the
   device and the server, one already logged was then called saved on the device, one pressed again as asked stood twice
@@ -166,6 +172,8 @@ A device whose store never answers (22 December 2026):
 - Another tab's sync that reads a late tick or issue in the millisecond or two between the device keeping it and its
   clearing can still send it, and one whose clearing fails stays on the device and is sent by the next sync. Read from
   the code. Not built here.
+- While one press of an issue is on its way, with the issue on the device, the board can say of another press that it could
+  not be saved there. The press on its way has the last word. Not built here.
 - When the device kept one press of an issue and answers for the other only after a sync has sent it, that other press's
   row is left, counted as waiting, and sent by the next sync under the same id: the server answers with the issue it
   holds and writes nothing. Read from the code. Not built here.
