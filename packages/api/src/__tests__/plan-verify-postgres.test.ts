@@ -265,11 +265,17 @@ describe.skipIf(target === undefined)("the nightly check of document plans on mi
         // The save holds the rows' table, so the check reads the plan and its document and then waits for the rows.
         await saving.query("BEGIN");
         await saving.query("LOCK TABLE placed_objects IN ACCESS EXCLUSIVE MODE");
+        const holder = (await saving.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
         const check = verifyPlanProjections(db);
-        const waiting = async (): Promise<number> => (await saving.query<{ n: number }>(
-          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid))")).rows[0]?.n ?? 0;
+        const state = { ended: false };
+        const ended = (): void => { state.ended = true; };
+        void check.then(ended, ended);
+        // Asked outside the save's transaction: inside one, PostgreSQL goes on showing the sessions it first saw there.
+        const waiting = async (): Promise<number> => (await pool.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1::int = ANY (pg_blocking_pids(pid))", [holder])).rows[0]?.n ?? 0;
         const until = Date.now() + 7_000;
         while (await waiting() === 0) {
+          if (state.ended) throw new Error(`The check ended without waiting for the rows: ${JSON.stringify(await check)}`);
           if (Date.now() > until) throw new Error("The check never waited for the rows");
           await new Promise((resolve) => { setTimeout(resolve, 20); });
         }
