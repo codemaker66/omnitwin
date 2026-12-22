@@ -27,10 +27,11 @@
 
 .vv-conversation-tab {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   min-height: 44px;
-  padding: 0 14px;
+  padding: 6px 14px;
   border: 1px solid var(--hk-line, #e4dcd0);
   border-radius: 999px;
   background: var(--hk-ivory-raised, #fffdf8);
