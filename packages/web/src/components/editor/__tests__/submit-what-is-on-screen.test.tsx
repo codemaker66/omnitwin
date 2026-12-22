@@ -46,9 +46,8 @@ const ROOM: Space = {
   widthM: "11.4", lengthM: "12.7", heightM: "5", floorPlanOutline: [],
 };
 
-/** What the send says when a save of this tab's has met a newer layout: while the save notice shows, and once it is put away. */
-const CHANGED_ELSEWHERE = "The layout has not gone to the venue: it was changed elsewhere. Use the save notice first, then send it again.";
-const CHANGED_ELSEWHERE_NOTICE_AWAY = "The layout has not gone to the venue: it was changed elsewhere, and cannot be sent until that is settled.";
+/** What the send says when a save of this tab's has met a newer layout, whether its notice shows or was put away. */
+const CHANGED_ELSEWHERE = "The layout has not gone to the venue: it was changed elsewhere. Choose which version to keep, then send it again.";
 
 interface Server {
   revision: number;
@@ -248,15 +247,15 @@ describe("a layout sent for approval", () => {
 });
 
 describe("a send that meets a newer layout saved elsewhere", () => {
-  it("sends nothing, points to the save notice while it shows, and asks for no save the clash would only refuse again", async () => {
+  it("sends nothing, points to the choice between the two, and asks for no save the clash would only refuse again", async () => {
     vi.mocked(configApi.authBatchSave).mockRejectedValue(newerLayoutRefusal(1, 2));
     await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(CHANGED_ELSEWHERE);
     expect(useEditorStore.getState().saveConflict).not.toBeNull();
     expect(useEditorStore.getState().saveError).not.toBeNull();
-    // The notice put away, the clash still stands: nothing is advised that could not be done.
-    useEditorStore.getState().clearSaveError();
+    // The choice put away, the clash still stands, and the words still point at it.
+    useEditorStore.getState().putConflictAway();
     expect(useEditorStore.getState().saveConflict).not.toBeNull();
-    await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(CHANGED_ELSEWHERE_NOTICE_AWAY);
+    await expect(submitConfigurationForReview(CONFIG_ID)).rejects.toThrow(CHANGED_ELSEWHERE);
     expect(vi.mocked(configApi.authBatchSave)).toHaveBeenCalledTimes(1);
     expect(mocks.submitForReview).not.toHaveBeenCalled();
   });
