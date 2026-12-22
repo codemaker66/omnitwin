@@ -14,13 +14,14 @@
 - **Enter in Find opens the best match.** The kind that holds the best match leads: a client whose own name begins as
   typed comes before a page whose name does. Pressed before the clients have answered, Enter waits, says so, and then
   opens the best match. If they cannot be searched it says nothing was opened and stays; a second try that answers
-  finishes it. Moving to a row, by key or by pointer, or typing on, lets the Enter go. On the Diary too, a booking already found on the board
-  opens once the clients have answered, since a client may be the better match.
+  finishes it. Moving to a row, by key or by pointer, or typing on, lets the Enter go. On the Diary too, a booking
+  already found on the board opens once the clients have answered, since a client may be the better match.
 - **The client's page is one file**, read once from `GET /clients/file/:kind/:id`: every address and number, which records
   stand for them in plain words, what is still to come with the soonest first, then the history by year, newest first.
   Each line is in the desks' own words and opens the desk that keeps the record.
 - **No stored code is shown.** Every kind, state and type the read can send is listed in `packages/types/src/client-file.ts`
-  (the API's types hold it to the list), and `client-file-format.test.ts` checks that the page has words for each. An
+  (the API's types hold each kind to it; the states and types come from the records' own shared lists, and a PostgreSQL
+  case checks one of each), and `client-file-format.test.ts` checks that the page has words for each. An
   enquiry's state and a proposal's status take theirs from the tables of the Enquiries and Clients desks, where the
   typecheck fails if one has none. A kind the page does not know yet is "Another record".
 - **It claims no more than it knows.** Its own words for: a history that is not whole; a file that could not be read, with
@@ -38,7 +39,7 @@
 - **An enquiry sent for nobody named, from an account or an inbox that two people share,** is now in that account's or
   that guest's own file, and in no one else's (`personOf` and `linkPeople` in `services/client-file.ts`).
 - The person in a file also carries every email and phone the People Book holds, their organisation and their role, and the
-  layouts their account saved. After those come the address and number on each of their enquiries, the newest first: a
+  layouts their account saved. The emails and phones end with those on each of their enquiries, the newest first: a
   returning guest's new number is on the enquiry alone. The address of an account two people share stays the account's
   (`givenOnEnquiries`). A platform administrator with no venue opens a person at the one venue that holds them;
   where two do, the API asks which and the page says so.
@@ -55,16 +56,21 @@
   answer. **It has not been run against the real API and PostgreSQL**: the Journeys workflow does that on this pull request,
   after the stack's own check of the same file.
 - Failing first: on the code before each change, 1 of 4 cases for the shared account, 17 of the cases for one row and
-  Enter, and all 13 for the page failed. All pass now.
-- 21 faults planted one at a time, nine of them in who may see or open what; each was caught by a named case, and each was
-  taken out again with the file's checksum the same.
-- Every web test file that uses the Clients desk, Find, the dashboard page or the staff header (31 files), and the guards for
-  colour, contrast, motion, size and wording; the API's tests that touch clients and need no database; the typecheck of
-  the API, the web app and the browser specs; lint on every file changed.
+  Enter, and all 13 for the page failed; and since, 4 for the enquiries in other people's files, 2 for what an enquiry
+  gives, 1 for what was won and 1 for the pointer. All pass now.
+- 26 faults planted one at a time, ten of them in who may see or open what; each was caught by a named case, and each was
+  taken out again with the file's checksum the same. With one status's words taken out of each of the two desks' tables,
+  the typecheck failed on both.
+- 43 web test files that use the Clients desk, Find, the Enquiries desk, the dashboard page or the staff header, the guards
+  for colour, contrast, motion, size and wording among them; the API's tests that touch clients and need no database; the
+  typecheck of the API, the web app and the browser specs; lint on every file changed. Two suites first ran out of their
+  setup time on a cold disk, and passed unchanged when run again.
 - `clients-desk.spec.ts` and `find-anything.spec.ts` in a real browser: 5 of 5, with their accessibility audits. No new
   browser case was added.
-- Looked at in a browser at 1440 and 390 px wide, in every state above, with long names and addresses, one line and two
-  hundred. Two hundred lines were laid out in about 30 ms on the build machine.
+- Looked at in a browser at 1440 and 390 px wide, with long names and addresses: the page whole, not whole, with one line,
+  two hundred lines and none, with enquiries in other people's files, and from an older API; as a hallkeeper and as sales;
+  opening, refused, failed, gone, signed out, joined to someone else, and on record at more than one venue; and Find
+  waiting, failed and found. Two hundred lines were laid out in under 40 ms on the build machine.
 
 ## Not run
 
