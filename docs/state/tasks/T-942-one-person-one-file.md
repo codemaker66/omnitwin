@@ -85,19 +85,20 @@
   touches. `client-search-postgres.test.ts`, `correlated-subqueries-postgres.test.ts`, eslint after its fixes and
   every check against the main branch were not run there: the pull request's CI runs them.
 - The shared account (22 December): the grouping is tested with no database in `client-file-links.test.ts`, with
-  the account's links read in four orders, beside a case each for an account that is one person's and for two people
-  not kept apart. Run while building: 1 of its 3 cases failed before the change (the account and the enquiry naming
-  nobody were in the first person's group) and 3 of 3 passed after it. The PostgreSQL case, "keeps two people who
-  sign in with one account, and whom the venue keeps apart, in two files without it" in
-  `client-file-postgres.test.ts`, failed before the change in a run of that file (1 failed, 13 passed: the first
-  person's file held the account). It was not run after the change, because the disposable database was not
-  running; the pull request's CI runs it. Three faults planted in the grouping were each caught by the first file:
-  never setting an account aside (its first case), setting aside whatever stands at a link not taken (its first and
-  third), and reading an account as shared whether or not its two people are kept apart (its second).
+  the account's three links read in each of their six orders, beside a case each for an account that is one
+  person's and for two people not kept apart. Run while building: 1 of its 3 cases failed before the change (the
+  account and the enquiry naming nobody were in the first person's group) and 3 of 3 passed after it. The
+  PostgreSQL case, "keeps two people who sign in with one account, and whom the venue keeps apart, in two files
+  without it" in `client-file-postgres.test.ts`, failed before the change in a run of that file (1 failed, 13
+  passed: the first person's file held the account). It was not run after the change, because the disposable
+  database was not running; the pull request's CI runs it. Three faults planted in the grouping were each caught
+  by the first file: never setting an account aside (its first case), setting aside whatever stands at a link not
+  taken (its first and third), and reading an account as shared whether or not its two people are kept apart (its
+  second).
 - The main branch was merged in on 22 December. One file was changed on both sides, the list of PostgreSQL suites:
   it keeps this change's suite, the plan-read suite the main branch added, and that branch's eight-minute limit.
   Run on the merged tree while building: `client-file-links.test.ts` 3 of 3, and eslint on the three files the
-  shared account changed, with no finding. The API typecheck there reported 81 errors, none in a file this change
+  shared account changed, which reported nothing. The API typecheck there reported 81 errors, none in a file this change
   touches: each is an export the shared types lacked, or follows from one, because the shared-types package linked
   into that tree was behind the main branch. The pull request's CI builds the types first, then runs the typecheck
   and every suite.

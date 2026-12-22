@@ -33,13 +33,14 @@ const FILED: LinkEdge[] = [
   [`enquiry:${ISLA_ENQUIRY}`, `contact:${ISLA}`, "enquiry-person"],
   [`enquiry:${TOM_ENQUIRY}`, `contact:${TOM}`, "enquiry-person"],
 ];
-/** All three sent from the one account. */
+/** All three sent from the one account, in every order its three links can be read. */
 const sentBy = (enquiryId: string): LinkEdge => [`enquiry:${enquiryId}`, `user:${ACCOUNT}`, "enquiry-user"];
+const ISLAS = sentBy(ISLA_ENQUIRY);
+const TOMS = sentBy(TOM_ENQUIRY);
+const NOBODYS = sentBy(UNNAMED_ENQUIRY);
 const ORDERS: readonly (readonly LinkEdge[])[] = [
-  [sentBy(ISLA_ENQUIRY), sentBy(TOM_ENQUIRY), sentBy(UNNAMED_ENQUIRY)],
-  [sentBy(TOM_ENQUIRY), sentBy(ISLA_ENQUIRY), sentBy(UNNAMED_ENQUIRY)],
-  [sentBy(UNNAMED_ENQUIRY), sentBy(TOM_ENQUIRY), sentBy(ISLA_ENQUIRY)],
-  [sentBy(UNNAMED_ENQUIRY), sentBy(ISLA_ENQUIRY), sentBy(TOM_ENQUIRY)],
+  [ISLAS, TOMS, NOBODYS], [ISLAS, NOBODYS, TOMS], [TOMS, ISLAS, NOBODYS],
+  [TOMS, NOBODYS, ISLAS], [NOBODYS, ISLAS, TOMS], [NOBODYS, TOMS, ISLAS],
 ];
 
 describe("the people the stored links make", () => {
