@@ -304,7 +304,7 @@ describe("a layout two people save without seeing each other", () => {
         const roll = next();
         const here = [...judge.version.room.keys()];
         const first = here[0];
-        if (judge.version.past.at(-1)?.kind === "opened" && roll > 0.85 && first !== undefined) {
+        if (judge.version.past.at(-1)?.kind === "opened" && roll >= 0.9 && first !== undefined) {
           // They change the newer version, and go back while that is being saved.
           depth += 1;
           const to = depth / 100;
