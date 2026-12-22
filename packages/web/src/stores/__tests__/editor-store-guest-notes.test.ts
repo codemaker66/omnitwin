@@ -1481,7 +1481,10 @@ describe("Keep mine, when the newer version has a piece holding a note this brow
     expect(pieceIds().filter((id) => id === B)).toHaveLength(1);
   });
 
-  it("keeps a piece the person brought back with Undo while a save was in flight once, as itself (delta review R7)", async () => {
+  it.each([
+    ["", false],
+    [", after a look at the newer version", true],
+  ])("keeps a piece the person brought back with Undo while a save was in flight once, as itself%s (delta review R7)", async (_when, looks) => {
     const server: PlanOnServer = { revision: 4, notes: new Map() };
     serveNotesAsTheApiDoes(server);
     await open(plan([placed(A), placed(B), placed(C, { displayLabel: "Table 9" }, 6)], false));
@@ -1505,6 +1508,12 @@ describe("Keep mine, when the newer version has a piece holding a note this brow
     answer();
     expect(await saving).toBe(false);
     expect(store().saveConflict?.currentRevision).toBe(server.revision);
+    if (looks) {
+      expect(await store().showTheirVersion(false)).toBe(true);
+      expect([...pieceIds()].sort()).toEqual([A, B, C].sort());
+      store().undo();
+      expect(store().saveConflict?.currentRevision).toBe(server.revision);
+    }
 
     const sentBefore = savesSent();
     expect(await store().keepMine(false)).toBe(true);
