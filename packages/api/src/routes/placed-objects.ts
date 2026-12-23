@@ -9,7 +9,7 @@ import { authenticate, type JwtUser } from "../middleware/auth.js";
 import {
   configLockedBody,
   editableAtWrite,
-  holdEditable,
+  holdEditableRowPlan,
   lockHolds,
   requireEditableConfig,
 } from "../middleware/require-editable-config.js";
@@ -37,6 +37,7 @@ import {
   loadRevisionChange,
   revisionConflictBody,
 } from "../lib/configuration-revision.js";
+import { PLAN_FORMAT_NEWER_REFUSAL, isRowPlanFormat, planFormatOf, rowPlanAtWrite } from "../lib/plan-format.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
@@ -115,6 +116,7 @@ const BatchBody = z.object({
 /** How a signed-in save ends. Only "saved" keeps anything it wrote. */
 type SignedInSaveOutcome =
   | { readonly status: "saved"; readonly objects: readonly PlacedObjectRow[]; readonly revision: number }
+  | { readonly status: "format-newer" }
   | { readonly status: "conflict"; readonly currentRevision: number }
   | { readonly status: "locked"; readonly reviewStatus: string }
   | { readonly status: "note-held" }
@@ -126,9 +128,9 @@ type SignedInSaveOutcome =
  * plan, read under a lock on the piece: a single-piece write settles the note
  * it reads here, and judges a move from the position it reads here, and no
  * other write may change either before this one lands. Runs after
- * holdEditable, which holds the layout's row, so the layout cannot stop being
- * a guest plan (a claim) meanwhile. The layout's row, then the piece: the
- * order every layout write takes them in.
+ * holdEditableRowPlan, which holds the layout's row, so the layout cannot stop
+ * being a guest plan (a claim) meanwhile. The layout's row, then the piece:
+ * the order every layout write takes them in.
  */
 async function pieceUnderLock(
   tx: Parameters<Parameters<Database["transaction"]>[0]>[0],
@@ -157,7 +159,7 @@ async function pieceUnderLock(
 // hundreds of KB that no object route needs.
 // ---------------------------------------------------------------------------
 
-type ConfigAccessRow = Pick<typeof configurations.$inferSelect, "userId" | "venueId" | "spaceId" | "revision" | "isPublicPreview">;
+type ConfigAccessRow = Pick<typeof configurations.$inferSelect, "userId" | "venueId" | "spaceId" | "revision" | "isPublicPreview" | "planFormat">;
 
 async function verifyConfigAccess(
   db: Database,
@@ -170,6 +172,7 @@ async function verifyConfigAccess(
     spaceId: configurations.spaceId,
     revision: configurations.revision,
     isPublicPreview: configurations.isPublicPreview,
+    planFormat: configurations.planFormat,
   })
     .from(configurations)
     .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
@@ -264,7 +267,7 @@ export async function placedObjectRoutes(
     }
 
     const created = await db.transaction(async (tx) => {
-      const lock = await holdEditable(tx, params.data.configId, request.user);
+      const lock = await holdEditableRowPlan(tx, params.data.configId, request.user);
       if (lock.status !== "editable") return lock;
       const [obj] = await tx.insert(placedObjects).values({
         configurationId: params.data.configId,
@@ -283,6 +286,7 @@ export async function placedObjectRoutes(
       return { status: "created" as const, obj };
     });
     if (created.status === "not_found") return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+    if (created.status === "format_newer") return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
     if (created.status === "locked") return reply.status(409).send(configLockedBody(created.reviewStatus));
 
     return reply.status(201).send({ data: created.obj });
@@ -341,7 +345,7 @@ export async function placedObjectRoutes(
     if (parsed.data.metadata !== undefined) updateData["metadata"] = parsed.data.metadata;
 
     const written = await db.transaction(async (tx) => {
-      const lock = await holdEditable(tx, params.data.configId, request.user);
+      const lock = await holdEditableRowPlan(tx, params.data.configId, request.user);
       if (lock.status !== "editable") return lock;
       const metadata = parsed.data.metadata;
       const settlesNote = metadata !== undefined && parsed.data.notesIncluded !== true;
@@ -378,6 +382,7 @@ export async function placedObjectRoutes(
       return { status: "updated" as const, updated };
     });
     if (written.status === "not_found") return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+    if (written.status === "format_newer") return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
     if (written.status === "locked") return reply.status(409).send(configLockedBody(written.reviewStatus));
     if (written.status === "piece-not-found") return reply.status(404).send({ error: "Placed object not found", code: "NOT_FOUND" });
     if (written.status === "out-of-bounds") return reply.status(422).send(placementOutOfBoundsBody(written.invalid));
@@ -412,7 +417,7 @@ export async function placedObjectRoutes(
     }
 
     const removed = await db.transaction(async (tx) => {
-      const lock = await holdEditable(tx, params.data.configId, request.user);
+      const lock = await holdEditableRowPlan(tx, params.data.configId, request.user);
       if (lock.status !== "editable") return lock;
       // A guest plan's piece that holds a note goes only with a removal that
       // says it was read with the notes; any other would take the note too.
@@ -424,6 +429,7 @@ export async function placedObjectRoutes(
       return { status: "deleted" as const };
     });
     if (removed.status === "not_found") return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+    if (removed.status === "format_newer") return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
     if (removed.status === "locked") return reply.status(409).send(configLockedBody(removed.reviewStatus));
     if (removed.status === "held-piece-omitted") return reply.status(409).send(HELD_PIECE_OMITTED_REFUSAL);
 
@@ -460,6 +466,12 @@ export async function placedObjectRoutes(
     if ("error" in result) {
       return reply.status(result.status).send({ error: result.error, code: result.code });
     }
+
+    // A plan kept as one document is not saved from here. Said before the
+    // revision, so nobody is offered a newer version to choose over a plan
+    // that cannot be saved from here either way. This answer is only the early
+    // one: the write below makes the test itself.
+    if (!isRowPlanFormat(result.config.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
 
     if (result.config.revision !== parsed.data.expectedRevision) {
       const change = await loadRevisionChange(db, params.data.configId, result.config.revision,
@@ -533,10 +545,14 @@ export async function placedObjectRoutes(
           eq(configurations.revision, parsed.data.expectedRevision),
           isNull(configurations.deletedAt),
           editableAtWrite(request.user, result.config.venueId),
+          rowPlanAtWrite(),
         ))
         .returning({ revision: configurations.revision, isPublicPreview: configurations.isPublicPreview });
 
       if (advanced === undefined) {
+        // A plan turned into a document plan since the check: named before
+        // the lock and the revision, as the check names it.
+        if (await planFormatOf(tx, configId) === 2) return { status: "format-newer" as const };
         const [current] = await tx.select({ revision: configurations.revision, reviewStatus: configurations.reviewStatus })
           .from(configurations)
           .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
@@ -600,6 +616,7 @@ export async function placedObjectRoutes(
     });
 
     if (saveResult.status === "retry") return reply.status(409).send(RETRY_ANSWER);
+    if (saveResult.status === "format-newer") return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
     if (saveResult.status === "locked") {
       return reply.status(409).send(configLockedBody(saveResult.reviewStatus));
     }
