@@ -35,7 +35,6 @@ describe("supplier coordination routes", () => {
   it("requires auth for internal supplier pack management", async () => {
     for (const [method, url] of [
       ["POST", "/supplier-coordination/packs"],
-      ["GET", `/supplier-coordination/packs/${SUPPLIER_PACK_ID}`],
       ["POST", `/supplier-coordination/packs/${SUPPLIER_PACK_ID}/share-token`],
       ["POST", `/supplier-coordination/packs/${SUPPLIER_PACK_ID}/revoke`],
       ["GET", `/supplier-coordination/events/${EVENT_ID}/passes`],
@@ -43,6 +42,16 @@ describe("supplier coordination routes", () => {
       const res = await server.inject({ method, url, payload: method !== "GET" ? {} : undefined });
       expect(res.statusCode).toBe(401);
     }
+  });
+
+  // It gave whoever may read the event, a hallkeeper included, every link's
+  // stored hash and every replier's email, and no screen asked for it. The
+  // event's passes (above) answer the same question with neither.
+  it("answers no read of a pack by its id", async () => {
+    expect(server.hasRoute({ method: "GET", url: "/supplier-coordination/packs/:id" })).toBe(false);
+    expect(server.hasRoute({ method: "GET", url: "/supplier-coordination/events/:eventId/passes" })).toBe(true);
+    const res = await server.inject({ method: "GET", url: `/supplier-coordination/packs/${SUPPLIER_PACK_ID}` });
+    expect(res.statusCode).toBe(404);
   });
 
   it("validates supplier pack creation before database work", async () => {
