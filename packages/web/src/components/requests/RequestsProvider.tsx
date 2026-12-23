@@ -446,7 +446,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     slot: { readonly bookingId: string; readonly eventId: string | null; readonly roomId: string },
     input: AskForSomething,
   ): Promise<AskAnswer> => {
-    if (venueId === null) return Promise.resolve({ made: null, unsure: false });
+    if (venueId === null) return Promise.resolve({ made: null, unsure: false, why: null });
     const key = input.idempotencyKey;
     setAskingKeys((current) => new Set(current).add(key));
     setFailure(null);
@@ -463,12 +463,13 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     })
       .then((made) => {
         merge(made, pressedAt, true);
-        return { made, unsure: false };
+        return { made, unsure: false, why: null };
       })
       .catch((cause: unknown) => {
         const unsure = saveMayHaveLanded(cause);
-        setFailure({ on: "ask", idempotencyKey: key, message: unsure ? ASK_NOT_CONFIRMED : messageFor(cause) });
-        return { made: null, unsure };
+        const why = unsure ? null : messageFor(cause);
+        setFailure({ on: "ask", idempotencyKey: key, message: why ?? ASK_NOT_CONFIRMED });
+        return { made: null, unsure, why };
       })
       .finally(() => {
         setAskingKeys((current) => {

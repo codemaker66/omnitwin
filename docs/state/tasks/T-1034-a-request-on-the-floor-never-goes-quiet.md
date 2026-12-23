@@ -47,6 +47,9 @@
 - **A correction is a request of its own.** Somebody whose request got no clear answer, or who changed it while it was on its
   way, is told which one the house has: "Your request for Chairs × 10 was sent, as it stood then. What you have changed here
   has not been sent." The house answers a second send with the first request, so the change used to be dropped without a word.
+- **A failure is said even when its form has gone.** "Not now", or closing the booking, puts the form away while its request
+  is still on its way. A refusal or a lost answer is then said over the page, to the person who asked and nobody else, until
+  they put it away: what was asked for, where, and why, or that nobody can tell. An answer closes only the form that sent it.
 
 ## How it is built
 

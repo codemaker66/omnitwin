@@ -152,10 +152,12 @@ export function mintRequestKey(): string {
 }
 
 /** What became of an ask: the request the house holds under its key, or none.
- *  `unsure` when no clear answer came, so the house may have it. */
+ *  `unsure` when no clear answer came, so the house may have it; `why` is the
+ *  reason it was refused, in the server's words, and none otherwise. */
 export interface AskAnswer {
   readonly made: VenueRequest | null;
   readonly unsure: boolean;
+  readonly why: string | null;
 }
 
 export const ASK_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether your request was sent. It is kept here; send it again as it is, and it will not be asked for twice.";
@@ -207,7 +209,7 @@ export const SLOT_REQUESTS_UNAVAILABLE: SlotRequestsApi = {
   requests: EMPTY,
   requestsFor: () => EMPTY,
   retry: () => Promise.resolve(),
-  ask: () => Promise.resolve({ made: null, unsure: false }),
+  ask: () => Promise.resolve({ made: null, unsure: false, why: null }),
   move: () => { /* no provider mounted — nothing to send */ },
   busyId: null,
   askingKeys: NONE_ASKING,

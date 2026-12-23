@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import {
   COUNTABLE_REQUEST_KINDS,
   REQUEST_KINDS,
@@ -21,9 +21,10 @@ import {
   type DayBoardSlotRequest,
 } from "../../pages/hallkeeper/lib/day-board-state.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { useToastStore } from "../../stores/toast-store.js";
 import { SlotConversation } from "../conversations/SlotConversation.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { ASK_NOT_CONFIRMED, mayTakeRequest, mintRequestKey, projectRequest, stepWords, useSlotRequests, type WaitingStep } from "./requests-context.js";
+import { ASK_NOT_CONFIRMED, mayTakeRequest, mintRequestKey, projectRequest, stepWords, useSlotRequests, type AskAnswer, type WaitingStep } from "./requests-context.js";
 import { useKeptFocus } from "./use-kept-focus.js";
 import "./slot-requests.css";
 
@@ -124,7 +125,7 @@ function handoverWords(request: VenueRequest, meId: string | null): string {
   return `${from} is handing this to ${to}.`;
 }
 
-function whatWasAsked(request: VenueRequest): string {
+function whatWasAsked(request: Pick<VenueRequest, "kind" | "quantity">): string {
   return request.quantity === null
     ? describeRequestKind(request.kind)
     : `${describeRequestKind(request.kind)} × ${String(request.quantity)}`;
@@ -326,6 +327,24 @@ function askedFor(draft: AskDraft): Pick<VenueRequest, "kind" | "urgency" | "qua
   };
 }
 
+/** A refusal after a try left open speaks of itself alone. */
+function afterATryLeftOpen(refusal: string): string {
+  return `${refusal.replace(/[\s.]+$/u, "")}. This try was not sent; the one before it may have been.`;
+}
+
+/**
+ * What became of an ask that did not end in a request, for the person who has
+ * put the form away since, or closed the booking it was on: with nothing said
+ * they would think the house had it. It names what was asked for and where.
+ */
+function leftBehindWords(asked: string, answer: AskAnswer, earlierLeftOpen: boolean): string {
+  if (answer.unsure) {
+    return `No clear answer came back to your request for ${asked}, so this page cannot tell whether it was sent. Look for it on the booking, and ask again if it is not there.`;
+  }
+  const why = answer.why ?? "";
+  return `Your request for ${asked} was not sent. ${earlierLeftOpen ? afterATryLeftOpen(why) : why}`.trim();
+}
+
 function Composer({ slot, firstChoiceRef, onClose }: {
   readonly slot: SlotRequestsProps;
   readonly firstChoiceRef: RefObject<HTMLButtonElement>;
@@ -351,10 +370,14 @@ function Composer({ slot, firstChoiceRef, onClose }: {
   };
   const { kind, urgency, quantity, detail } = draft;
   const countable = COUNTABLE_KINDS.includes(kind);
-  // A refusal that follows a try left open speaks of itself alone.
-  const said = changedSince ?? (failed !== null && unsure && failed !== ASK_NOT_CONFIRMED
-    ? `${failed.replace(/[\s.]+$/u, "")}. This try was not sent; the one before it may have been.`
-    : failed);
+  const said = changedSince ?? (failed !== null && unsure && failed !== ASK_NOT_CONFIRMED ? afterATryLeftOpen(failed) : failed);
+  // Whether this form is still there when its answer comes: "Not now" and
+  // closing the booking put it away, and a second one may be open by then.
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
 
   return (
     <form
@@ -366,8 +389,20 @@ function Composer({ slot, firstChoiceRef, onClose }: {
         // is seen, and closes only once it is made. A failure leaves it open,
         // with what was chosen and typed, saying why and ready to send again.
         setChangedSince(null);
-        void ask(slot, { ...askedFor(draft), idempotencyKey }).then((answer) => {
+        const asked = askedFor(draft);
+        const person = useAuthStore.getState().user?.id ?? null;
+        void ask(slot, { ...asked, idempotencyKey }).then((answer) => {
           const made = answer.made;
+          // An answer speaks to the form that sent it and to no other. With
+          // that form gone, a failure is said over the page, to the person
+          // who asked, until they put it away.
+          if (!onScreen.current) {
+            if (made === null) {
+              const what = `${whatWasAsked(asked)} (${slot.roomName})`;
+              useToastStore.getState().addToast(leftBehindWords(what, answer, unsure), "error", { stay: true, person });
+            }
+            return;
+          }
           if (made === null) {
             if (answer.unsure) setUnsure(true);
             return;

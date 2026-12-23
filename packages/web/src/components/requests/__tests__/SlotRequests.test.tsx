@@ -13,6 +13,8 @@ import {
 import type { RequestsLiveEvent } from "../../../lib/requests-live.js";
 import { __resetClockForTests, observeServerNow } from "../../../lib/clock-offset.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
+import { useToastStore } from "../../../stores/toast-store.js";
+import { ToastContainer } from "../../shared/ToastContainer.js";
 import { RequestsProvider } from "../RequestsProvider.js";
 import { SlotRequests } from "../SlotRequests.js";
 import { ASK_NOT_CONFIRMED } from "../requests-context.js";
@@ -658,6 +660,104 @@ describe("asking for something from a Day Board slot", () => {
     await within(hall).findByRole("alert");
     expect(within(saloon).queryByRole("alert")).toBeNull();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
+  describe("when the form that asked has gone by the time its answer comes", () => {
+    const CHAIRS_IN_THE_HALL = "Chairs × 10 (Grand Hall)";
+
+    function slowAnswer(): { readonly arrive: () => Promise<void>; readonly fail: (cause: unknown) => Promise<void> } {
+      let settle: { arrive: () => void; fail: (cause: unknown) => void } | null = null;
+      mocks.make.mockImplementationOnce((_venueId: string, input: CreateVenueRequest) => new Promise<VenueRequest>((resolve, reject) => {
+        settle = { arrive: () => { resolve(madeFrom(input, "00000000-0000-4000-8000-0000000000e1")); }, fail: reject };
+      }));
+      const landed = async (): Promise<void> => { await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }); };
+      return {
+        arrive: async () => { settle?.arrive(); await landed(); },
+        fail: async (cause) => { settle?.fail(cause); await landed(); },
+      };
+    }
+
+    function askForTenChairs(place: HTMLElement): void {
+      fireEvent.click(within(place).getByRole("button", { name: "Chairs" }));
+      fireEvent.change(within(place).getByRole("spinbutton", { name: "How many" }), { target: { value: "10" } });
+      fireEvent.click(within(place).getByRole("button", { name: "Send it" }));
+    }
+
+    function page(booking: ReactElement): ReactElement {
+      return <RequestsProvider>{booking}<ToastContainer /></RequestsProvider>;
+    }
+
+    afterEach(() => { useToastStore.setState({ toasts: [] }); });
+
+    it("closes no other form: one opened since keeps its words", async () => {
+      const first = slowAnswer();
+      renderBoard();
+      const hall = await openComposer(GRAND_HALL);
+      askForTenChairs(hall);
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      fireEvent.click(within(hall).getByRole("button", { name: "Ask for something" }));
+      fireEvent.change(within(hall).getByRole("textbox", { name: "Anything to add" }), { target: { value: "Two high chairs by the door" } });
+      await first.arrive();
+
+      expect(within(hall).getByRole<HTMLInputElement>("textbox", { name: "Anything to add" }).value).toBe("Two high chairs by the door");
+      expect(within(hall).queryByRole("alert")).toBeNull();
+      expect(await within(hall).findByText(/Chairs × 10/u)).toBeTruthy();
+    });
+
+    it("says over the page that nobody can tell, when the booking was closed and no answer came", async () => {
+      const first = slowAnswer();
+      const view = render(page(slot(GRAND_HALL)));
+      askForTenChairs(await openComposer(GRAND_HALL));
+      view.rerender(page(<p>The board</p>));
+      await first.fail(lostAnswer());
+
+      const said = `No clear answer came back to your request for ${CHAIRS_IN_THE_HALL}, so this page cannot tell whether it was sent. `
+        + "Look for it on the booking, and ask again if it is not there.";
+      expect(screen.getByText(said)).toBeTruthy();
+      expect(useToastStore.getState().toasts).toEqual([expect.objectContaining({ stays: true, person: hallkeeper.id })]);
+    });
+
+    it("says over the page why it was refused, after Not now", async () => {
+      const first = slowAnswer();
+      render(page(slot(GRAND_HALL)));
+      const hall = await openComposer(GRAND_HALL);
+      askForTenChairs(hall);
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      await first.fail(new ApiError(409, "This booking is in the Saloon now, so nothing was sent. Ask again from there.", "BOOKING_ROOM_CHANGED"));
+
+      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was not sent. This booking is in the Saloon now, so nothing was sent. Ask again from there.`)).toBeTruthy();
+    });
+
+    it("says of a refusal that the try before it may have been sent, when that one was left open", async () => {
+      mocks.make.mockRejectedValueOnce(lostAnswer());
+      render(page(slot(GRAND_HALL)));
+      const hall = await openComposer(GRAND_HALL);
+      askForTenChairs(hall);
+      await within(hall).findByRole("alert");
+      const second = slowAnswer();
+      fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
+      fireEvent.click(within(hall).getByRole("button", { name: "Not now" }));
+      await second.fail(new ApiError(403, "Requests are for the venue's own team.", "FORBIDDEN"));
+
+      expect(screen.getByText(`Your request for ${CHAIRS_IN_THE_HALL} was not sent. Requests are for the venue's own team. This try was not sent; the one before it may have been.`)).toBeTruthy();
+    });
+
+    it("says nothing over the page of a request that was made, nor to the next person on a shared tablet", async () => {
+      const first = slowAnswer();
+      const view = render(page(slot(GRAND_HALL)));
+      askForTenChairs(await openComposer(GRAND_HALL));
+      view.rerender(page(<p>The board</p>));
+      await first.arrive();
+      expect(useToastStore.getState().toasts).toEqual([]);
+
+      view.rerender(page(slot(GRAND_HALL)));
+      const second = slowAnswer();
+      askForTenChairs(await openComposer(GRAND_HALL));
+      view.rerender(page(<p>The board</p>));
+      act(() => { useAuthStore.getState().setUser({ ...hallkeeper, id: "00000000-0000-4000-8000-0000000000fe", name: "Graham" }); });
+      await second.fail(lostAnswer());
+      expect(useToastStore.getState().toasts).toEqual([]);
+    });
   });
 
   it("says Sending… only in the composer that is sending, and sends once however often it is pressed", async () => {
