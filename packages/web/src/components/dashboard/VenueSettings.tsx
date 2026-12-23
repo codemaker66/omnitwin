@@ -1,16 +1,23 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { AI_USAGE_READ_ROLES, FORWARD_BOOK_RECORD_ROLES } from "@omnitwin/types";
 import * as spacesApi from "../../api/spaces.js";
-import type { VenueDetail } from "../../api/spaces.js";
+import type { Venue, VenueFormValues } from "../../api/spaces.js";
 import { ApiError } from "../../api/client.js";
+import { useLatestRequest } from "../../hooks/use-latest-request.js";
 import { administersVenue, diaryVenueOf, hasRole } from "../../lib/role-capabilities.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { AIUsageSettings } from "./ai-usage/AIUsageSettings.js";
 import { ChangeoverSettings } from "./changeovers/ChangeoverSettings.js";
 import { ForwardBookSettings } from "./forward-book/ForwardBookSettings.js";
+import { SavedOrYours } from "./SavedOrYours.js";
 import { markInitials, markInk } from "./venue-mark.js";
+import {
+  afterSave, changedFields, meetStored, openVenueDesk, pickFields, settleField, storedValues, typedValues,
+  type VenueDesk, type VenueField, type VenueForm,
+} from "./venue-settings-form.js";
 import "./VenueSettings.css";
 
 type LoadState = "loading" | "loaded" | "error";
@@ -20,10 +27,15 @@ const DEFAULT_BRAND_COLOUR = "#c98a5b";
 const VENUE_DETAILS_SETTERS = "The venue's administrators, managers and office staff set these details.";
 const HEX_COLOUR_PATTERN = /^#[0-9a-fA-F]{6}$/u;
 
-function optionalText(value: string): string | null {
-  const trimmed = value.trim();
-  return trimmed.length === 0 ? null : trimmed;
-}
+const FIELD_LABELS: Readonly<Record<VenueField, string>> = {
+  name: "Venue name", address: "Address", brandColour: "Brand colour", logoUrl: "Logo link",
+};
+const NO_FORM: VenueForm = { name: "", address: "", brandColour: "", logoUrl: "" };
+
+const CHANGED_ELSEWHERE = "Someone changed these details while you had them open, so yours are not saved yet. Choose what each is to say, then save.";
+const CHANGED_AND_SHOWN = "Someone changed these details while you had them open. The boxes show what is saved now.";
+const NOT_THERE = "We could not confirm that save. The venue, read again just now, does not have your changes. They are still here: press Save changes again.";
+const NOT_KNOWN = "We cannot tell whether that was saved: no answer came, and the venue could not be read again. Your changes are still here. Pressing Save changes again is safe.";
 
 function validLogoUrl(value: string): boolean {
   const trimmed = value.trim();
@@ -34,20 +46,6 @@ function validLogoUrl(value: string): boolean {
   } catch {
     return false;
   }
-}
-
-function venueFormChanged(
-  venue: VenueDetail | null,
-  name: string,
-  address: string,
-  brandColour: string,
-  logoUrl: string,
-): boolean {
-  if (venue === null) return false;
-  return name.trim() !== venue.name ||
-    address.trim() !== venue.address ||
-    optionalText(brandColour) !== venue.brandColour ||
-    optionalText(logoUrl) !== venue.logoUrl;
 }
 
 export function VenueSettings(): ReactElement {
@@ -66,29 +64,37 @@ export function VenueSettings(): ReactElement {
   const editsVenue = administersVenue(user, venueId);
   const addToast = useToastStore((state) => state.addToast);
 
-  const [venue, setVenue] = useState<VenueDetail | null>(null);
+  // The venue as it is stored, what the boxes hold, and what waits to be settled.
+  const [desk, setDesk] = useState<VenueDesk | null>(null);
   const [loadState, setLoadState] = useState<LoadState>("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
-  const [brandColour, setBrandColour] = useState("");
-  const [logoUrl, setLogoUrl] = useState("");
+  const venue = desk?.venue ?? null;
+  const { name, address, brandColour, logoUrl } = desk?.form ?? NO_FORM;
+  const asked = desk?.asked ?? [];
+  const write = (field: VenueField, value: string): void => {
+    setDesk((held) => held === null ? null : { ...held, form: { ...held.form, [field]: value } });
+  };
 
-  const hydrateForm = useCallback((data: VenueDetail): void => {
-    setVenue(data);
-    setName(data.name);
-    setAddress(data.address);
-    setBrandColour(data.brandColour ?? "");
-    setLogoUrl(data.logoUrl ?? "");
-  }, []);
+  // An answer for a venue since left changes nothing on the page.
+  const loadRequest = useLatestRequest();
+  const saveRequest = useLatestRequest();
+  /** What was sent and never answered: it may be stored, or come to be. */
+  const unanswered = useRef<readonly Partial<VenueFormValues>[]>([]);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const settledHere = useRef(false);
 
   const loadVenue = useCallback(async (): Promise<void> => {
+    const isCurrent = loadRequest.begin();
+    saveRequest.invalidate();
+    unanswered.current = [];
+    setSaving(false);
     setSaveError(null);
     if (venueId === null) {
-      setVenue(null);
+      setDesk(null);
       setLoadState("loaded");
       setLoadError(null);
       return;
@@ -98,30 +104,39 @@ export function VenueSettings(): ReactElement {
     setLoadError(null);
     try {
       const data = await spacesApi.getVenue(venueId);
-      hydrateForm(data);
+      if (!isCurrent()) return;
+      setDesk(openVenueDesk(data));
       setLoadState("loaded");
     } catch (error: unknown) {
-      setVenue(null);
+      if (!isCurrent()) return;
+      setDesk(null);
       setLoadState("error");
       setLoadError(error instanceof Error ? error.message : "Venue settings could not be loaded.");
       addToast("Failed to load venue settings", "error");
     }
-  }, [addToast, hydrateForm, venueId]);
+  }, [addToast, loadRequest, saveRequest, venueId]);
 
   useEffect(() => {
     void loadVenue();
   }, [loadVenue]);
 
-  const isDirty = useMemo(
-    () => venueFormChanged(venue, name, address, brandColour, logoUrl),
-    [address, brandColour, logoUrl, name, venue],
-  );
+  // Once the last field is settled its buttons are gone: on to Save, or to
+  // the heading when nothing is left to save.
+  useEffect(() => {
+    if (!settledHere.current || asked.length > 0) return;
+    settledHere.current = false;
+    if (saveRef.current !== null && !saveRef.current.disabled) saveRef.current.focus();
+    else titleRef.current?.focus();
+  });
+
+  const isDirty = desk !== null && changedFields(desk).length > 0;
 
   const brandColourIsValid = brandColour.trim().length === 0 || HEX_COLOUR_PATTERN.test(brandColour.trim());
   const logoUrlIsValid = validLogoUrl(logoUrl);
   const canSave = venueId !== null &&
-    venue !== null &&
+    venue?.id === venueId &&
     !saving &&
+    asked.length === 0 &&
     isDirty &&
     name.trim().length > 0 &&
     address.trim().length > 0 &&
@@ -132,51 +147,83 @@ export function VenueSettings(): ReactElement {
 
   const handleReset = (): void => {
     if (venue === null) return;
-    hydrateForm(venue);
+    setDesk(openVenueDesk(venue));
     setSaveError(null);
   };
 
-  const handleSave = async (): Promise<void> => {
-    if (
-      venueId === null ||
-      venue === null ||
-      saving ||
-      !isDirty ||
-      name.trim().length === 0 ||
-      address.trim().length === 0 ||
-      !brandColourIsValid ||
-      !logoUrlIsValid
-    ) {
-      return;
+  /** Saves over what the form was showing. What stands there instead may be
+   *  this form's own earlier press, whose answer never came: that is nobody
+   *  else's change, so the save goes once more, over it. */
+  const sendChanges = async (changes: Partial<VenueFormValues>, shown: Partial<VenueFormValues>): Promise<Venue> => {
+    if (venueId === null) throw new Error("No venue to save.");
+    try {
+      return await spacesApi.updateVenue(venueId, { ...changes, expected: shown });
+    } catch (error: unknown) {
+      const now = spacesApi.venueFromRefusal(error);
+      const ownEarlier = now?.changed.every((field) => unanswered.current.some((sent) => sent[field] !== undefined && sent[field] === now[field])) ?? false;
+      if (now === null || !ownEarlier) throw error;
+      return await spacesApi.updateVenue(venueId, { ...changes, expected: { ...shown, ...pickFields(now, now.changed) } });
     }
+  };
+
+  const handleSave = async (): Promise<void> => {
+    if (desk === null || venueId === null || !canSave) return;
+
+    // Only what this person changed goes, with what the form showed for it:
+    // a field left alone is never written back over a colleague's newer one.
+    const pressed = desk.form;
+    const sending = changedFields(desk);
+    const changes = pickFields(typedValues(pressed), sending);
+    const shown = storedValues(desk.venue);
+    const isCurrent = saveRequest.begin();
+    const show = (change: (held: VenueDesk) => VenueDesk): void => {
+      if (isCurrent()) setDesk((held) => held === null ? null : change(held));
+    };
+    const say = (words: string): void => { if (isCurrent()) setSaveError(words); };
+    const saved = (stored: VenueFormValues): void => {
+      if (isCurrent()) unanswered.current = [];
+      show((held) => afterSave(held, stored, pressed));
+      addToast("Venue settings saved", "success");
+    };
 
     setSaving(true);
     setSaveError(null);
     try {
-      const updated = await spacesApi.updateVenue(venueId, {
-        name: name.trim(),
-        address: address.trim(),
-        brandColour: optionalText(brandColour),
-        logoUrl: optionalText(logoUrl),
-      });
-      hydrateForm({
-        ...venue,
-        name: updated.name,
-        address: updated.address,
-        brandColour: updated.brandColour,
-        logoUrl: updated.logoUrl,
-      });
-      addToast("Venue settings saved", "success");
+      saved(await sendChanges(changes, pickFields(shown, sending)));
     } catch (error: unknown) {
-      const message = error instanceof ApiError && error.status === 403
-        ? `${VENUE_DETAILS_SETTERS} Nothing has changed.`
-        : error instanceof Error ? error.message : "Venue settings could not be saved.";
-      setSaveError(message);
-      addToast("Failed to save venue settings", "error");
+      const changed = spacesApi.venueFromRefusal(error);
+      if (changed !== null) {
+        show((held) => meetStored(held, changed));
+        // Said in the question itself; this is for a box emptied of the change since.
+        say(CHANGED_AND_SHOWN);
+        addToast("Venue settings not saved yet: someone else changed them", "error");
+      } else if (saveMayHaveLanded(error)) {
+        if (isCurrent()) unanswered.current = [...unanswered.current, changes];
+        const now = await spacesApi.getVenue(venueId).catch(() => null);
+        if (now !== null && sending.every((field) => now[field] === changes[field])) {
+          saved(now);
+        } else {
+          if (now !== null) show((held) => meetStored(held, now));
+          say(now === null ? NOT_KNOWN : NOT_THERE);
+          addToast(now === null ? "Could not confirm whether the venue settings were saved" : "Venue settings not saved yet", "error");
+        }
+      } else {
+        say(error instanceof ApiError && error.status === 403
+          ? `${VENUE_DETAILS_SETTERS} Nothing has changed.`
+          : error instanceof Error ? error.message : "Venue settings could not be saved.");
+        addToast("Failed to save venue settings", "error");
+      }
     } finally {
-      setSaving(false);
+      if (isCurrent()) setSaving(false);
     }
   };
+
+  const fieldsToSettle = desk === null ? [] : asked.map((field) => ({
+    field,
+    label: FIELD_LABELS[field],
+    saved: desk.venue[field] ?? "Not set",
+    yours: typedValues(desk.form)[field] ?? "Not set",
+  }));
 
   if (loadState === "loading") {
     return (
@@ -218,7 +265,7 @@ export function VenueSettings(): ReactElement {
       <div className="venue-settings__sheet" data-register="ivory">
         <header className="venue-settings__head">
           <div>
-            <h2 id="venue-settings-title">Venue settings</h2>
+            <h2 id="venue-settings-title" ref={titleRef} tabIndex={-1}>Venue settings</h2>
             <p>The name and address people see across Venviewer.</p>
           </div>
           {editsVenue && (
@@ -265,7 +312,7 @@ export function VenueSettings(): ReactElement {
                 id="venue-settings-name"
                 type="text"
                 value={name}
-                onChange={(event) => { setName(event.target.value); }}
+                onChange={(event) => { write("name", event.target.value); }}
                 autoComplete="organization"
                 required
               />
@@ -277,7 +324,7 @@ export function VenueSettings(): ReactElement {
                 id="venue-settings-address"
                 type="text"
                 value={address}
-                onChange={(event) => { setAddress(event.target.value); }}
+                onChange={(event) => { write("address", event.target.value); }}
                 autoComplete="street-address"
                 required
               />
@@ -291,13 +338,13 @@ export function VenueSettings(): ReactElement {
                     aria-label="Pick a colour"
                     type="color"
                     value={markColour}
-                    onChange={(event) => { setBrandColour(event.target.value); }}
+                    onChange={(event) => { write("brandColour", event.target.value); }}
                   />
                   <input
                     id="venue-settings-brand-colour"
                     type="text"
                     value={brandColour}
-                    onChange={(event) => { setBrandColour(event.target.value); }}
+                    onChange={(event) => { write("brandColour", event.target.value); }}
                     placeholder={DEFAULT_BRAND_COLOUR}
                     maxLength={7}
                     aria-labelledby="venue-settings-brand-colour-label"
@@ -318,7 +365,7 @@ export function VenueSettings(): ReactElement {
                   id="venue-settings-logo-url"
                   type="url"
                   value={logoUrl}
-                  onChange={(event) => { setLogoUrl(event.target.value); }}
+                  onChange={(event) => { write("logoUrl", event.target.value); }}
                   aria-invalid={!logoUrlIsValid}
                   aria-describedby={logoUrlIsValid ? undefined : "venue-settings-logo-url-error"}
                 />
@@ -330,7 +377,17 @@ export function VenueSettings(): ReactElement {
               </label>
             </div>
 
-            {saveError !== null ? <p className="venue-settings__alert" role="alert">{saveError}</p> : null}
+            {fieldsToSettle.length > 0 ? (
+              <SavedOrYours
+                words={CHANGED_ELSEWHERE}
+                fields={fieldsToSettle}
+                onChoose={(field, choice) => {
+                  settledHere.current = true;
+                  setSaveError(null);
+                  setDesk((held) => held === null ? null : settleField(held, field, choice));
+                }}
+              />
+            ) : saveError !== null ? <p className="venue-settings__alert" role="alert">{saveError}</p> : null}
 
             <div className="venue-settings__actions">
               <button
@@ -341,7 +398,7 @@ export function VenueSettings(): ReactElement {
               >
                 Undo changes
               </button>
-              <button type="submit" className="venue-settings__primary" disabled={!canSave}>
+              <button ref={saveRef} type="submit" className="venue-settings__primary" disabled={!canSave}>
                 {saving ? <ActivityIndicator size={16} /> : null}
                 {saving ? "Saving" : "Save changes"}
               </button>
@@ -377,7 +434,8 @@ export function VenueSettings(): ReactElement {
         </div>
       </div>
 
-      <ChangeoverSettings venueId={venueId} canEdit={editsVenue} />
+      {/* The API gives the times to those who read the Diary, and to no one else. */}
+      {readsDiary && <ChangeoverSettings venueId={venueId} canEdit={editsVenue} />}
       {readsDiary && <ForwardBookSettings venueId={venueId} canRecord={recordsForwardBook} />}
       {readsAIUsage && <AIUsageSettings venueId={venueId} />}
     </section>
