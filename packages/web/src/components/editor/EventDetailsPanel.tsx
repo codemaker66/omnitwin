@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useEscapeToClose, useFocusTrap } from "../../lib/use-focus-trap.js";
 import type {
@@ -929,6 +929,15 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     setRemovals((all) => all.filter((one) => one !== removal));
     goToRef.current = [removal.what.kind === "section" ? `[data-part="${removal.section}"] [data-title]` : `[data-takes-off="${removalMark(removal.what)}"]`];
   };
+  // The second press of a double press on a section's Undo falls on whatever of the section came back there, a box to tick
+  // as well as a button: nothing of it takes that press.
+  const holdTheSecondPress = (event: MouseEvent): void => {
+    const last = pressedJustNow();
+    if (last === null || last.takenOff || last.what.kind !== "section") return;
+    if (!(event.target instanceof Element) || event.target.closest(`[data-part="${last.what.section}"]`) === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const updateDeadline = (index: number, patch: Partial<PhaseDeadline>): void => {
     setState((prev) => {
@@ -1188,7 +1197,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           </button>
         </header>
 
-        <div ref={formRef} style={{
+        <div ref={formRef} onClickCapture={holdTheSecondPress} style={{
           // It gives way before the footer does. What is hidden for the eye alone (vv-sr-only) is placed absolutely: without a
           // position of its own here it would reach past the sheet, and the whole sheet, its heading too, would scroll away.
           position: "relative", flex: "1 1000 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",

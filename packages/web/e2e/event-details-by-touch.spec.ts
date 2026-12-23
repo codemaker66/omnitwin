@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
-import { emptyDietarySummary, emptyEventInstructions } from "@omnitwin/types";
+import { emptyAccessibilityRequirements, emptyDietarySummary, emptyEventInstructions } from "@omnitwin/types";
 import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 import { PlannerSaveServer, SAVE_API, SAVE_GRAND_HALL, SAVE_VENUE, signInAs } from "./support/planner-save-server.js";
 
@@ -26,6 +26,7 @@ const HELD = {
   specialInstructions: "TEST ONLY board arriving at 18:45.",
   dayOfContact: { name: "TEST ONLY Contact", role: "Planner", phone: "", email: "" },
   phaseDeadlines: [{ phase: "furniture", deadline: "2026-12-12T12:00:00.000Z", reason: "TEST ONLY tables first" }],
+  accessibility: { ...emptyAccessibilityRequirements(), wheelchairSpaces: 2, hearingLoopRequired: true },
   dietary: { ...emptyDietarySummary(), vegan: 4, nutFree: 3 },
   doorSchedule: { entries: [SIDE_DOOR, { label: "Front door", events: [{ at: "2026-12-12T18:00:00.000Z", kind: "open", note: "" }] }] },
 };
@@ -101,7 +102,15 @@ test("on a phone every field of Event details can be read and tapped, and a door
   await expect(note).toHaveValue("TEST ONLY caterers");
   await expect(undo).toHaveCount(0);
 
-  // The contact goes and stays gone; the save carries both doors, is said to have landed, and leaves nothing to undo.
+  // Undo pressed twice too: the second press falls on whatever of the section stands there by then, here a box to tick.
+  const loop = sheet.getByRole("checkbox", { name: "Hearing loop required" });
+  await sheet.getByRole("button", { name: "Remove accessibility block", exact: true }).tap();
+  await expect(loop).toHaveCount(0);
+  await page.waitForTimeout(600);
+  await sheet.getByRole("button", { name: "Undo Accessibility removed." }).dblclick();
+  await expect(loop).toBeChecked();
+
+  // The contact goes and stays gone; the save carries both doors and the section as it was, is said to have landed, and leaves nothing to undo.
   await sheet.getByRole("button", { name: "Remove contact", exact: true }).tap();
   await expect(sheet.getByRole("button", { name: /^Undo/u })).toHaveCount(1);
   await sheet.getByRole("button", { name: "Save", exact: true }).tap();

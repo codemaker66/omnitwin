@@ -22,9 +22,13 @@
 - **Undo, where the thing stood.** What was taken off is said there ("Door removed: Side door.") with one button that puts
   it back as it was, in its place, whatever has been typed since; only a time half typed in it comes back empty, with its
   note. The keyboard goes to that button, back to the row once it stands again, and to the section's heading when a save
-  takes the button away. The second press of a double press does nothing: it falls on what the first one brought there. It is offered until a save lands, the sheet is closed, or "Use what is saved" brings in a
+  takes the button away. It is offered until a save lands, the sheet is closed, or "Use what is saved" brings in a
   colleague's list. A save that failed carries nothing off, and neither does a save already on its way when the thing went.
   An undo never writes over something new begun in the same place.
+- **Pressed twice.** The second press of a double press falls on what the first one brought there. For half a second it does
+  not take back what the first one did: not on the Undo that has just come, and not on what an Undo has just brought back,
+  a box to tick among it. A press on anything else counts, however soon. An "Add" button counts too: on a phone a double
+  tap on "Remove Martyn's Law block" opens that section again, empty, with the Undo still above it.
 - **Names.** Every field and button says what it belongs to: "Door 2, Side door, time 1, note". Sections are regions with
   their own headings.
 - **Rows keep their own place on the page** (`packages/web/src/lib/row-keys.ts`), so the keyboard and a date half typed stay

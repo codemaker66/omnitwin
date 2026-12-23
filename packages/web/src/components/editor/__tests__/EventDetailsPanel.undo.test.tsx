@@ -136,6 +136,26 @@ describe("what was taken off the event details", () => {
     expect(unchanged()).toBe(true);
   });
 
+  it("ticks and unticks nothing after a double press on Undo, whose second press lands on a box of what came back", async () => {
+    await openSheet();
+    const loop = (): HTMLInputElement => screen.getByRole<HTMLInputElement>("checkbox", { name: "Hearing loop required" });
+    const pressTheBox = (after: number): void => { clock += after; fireEvent.click(loop()); };
+    press("Remove accessibility block");
+    press("Undo Accessibility removed.");
+    pressTheBox(120);
+    expect(loop().checked).toBe(false);
+    expect(unchanged()).toBe(true);
+    pressTheBox(500);
+    expect(loop().checked).toBe(true);
+    expect(unchanged()).toBe(false);
+
+    // A box of another section is not what came back: it takes the press.
+    press("Remove dietary block");
+    press("Undo Dietary removed.");
+    pressTheBox(120);
+    expect(loop().checked).toBe(false);
+  });
+
   it("leaves the keyboard on its section when a save lands and takes the Undo it was on", async () => {
     await openSheet();
     press("Remove Door 1, Front door");

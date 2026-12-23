@@ -146,9 +146,8 @@ export function sectionOf(what: Removed): SectionKey {
   }
 }
 
-/** Whether `what` is this whole, or a part of it: a time is part of its door, and a door of the door schedule. */
+/** Whether `what` is this row, or a part of it: a time is part of its door. */
 export function isPartOf(what: Removed, whole: Removed): boolean {
-  if (whole.kind === "section") return sectionOf(what) === whole.section;
   return removalMark(what) === removalMark(whole) || removalMark(what).startsWith(`${removalMark(whole)}-`);
 }
 
