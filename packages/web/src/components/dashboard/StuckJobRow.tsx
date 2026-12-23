@@ -4,10 +4,11 @@ import { ActivityStatus } from "../shared/Activity.js";
 
 // ---------------------------------------------------------------------------
 // One job on Stuck work: its row, and under it the working state, the note
-// form and any refusal. The row owns its own note draft and its own focus, so
-// nothing another row does can touch what a person is typing here. The kind
-// is the row's header cell; each control is described by the row's kind and
-// venue and by what it will do, so no two rows' controls sound alike.
+// form and what is said of an action that was not done, or may not have
+// been. The row owns its own note draft and its own focus, so nothing another
+// row does can touch what a person is typing here. The kind is the row's
+// header cell; each control is described by the row's kind and venue and by
+// what it will do, so no two rows' controls sound alike.
 // ---------------------------------------------------------------------------
 
 export const STUCK_JOB_COLUMN_COUNT = 6;
@@ -39,7 +40,7 @@ interface StuckJobRowProps {
   readonly job: StuckJob;
   /** The action in flight on this job, if any. */
   readonly working: RowWork | undefined;
-  /** The server's words for the last action on this job that was refused. */
+  /** What is said of the last action on this job that was refused, or whose answer never said. */
   readonly failure: string | undefined;
   readonly refocus: RefocusRequest | undefined;
   /** Told when the request has been honoured or dropped, so it is never used twice. */
@@ -135,49 +136,51 @@ export function StuckJobRow({ job, working, failure, refocus, onRefocusHandled, 
       </tr>
       {(working !== undefined || editing || failure !== undefined) && (
         <tr ref={detailRow}>
-          <td colSpan={STUCK_JOB_COLUMN_COUNT}>
-            {working !== undefined && (
-              <ActivityStatus>{working === "retry" ? "Putting it back on the list…" : "Closing it…"}</ActivityStatus>
-            )}
-            {editing && (
-              <form
-                className="admin-panel-form-grid"
-                onSubmit={submitNote}
-                onKeyDown={(event: KeyboardEvent) => { if (event.key === "Escape" && working === undefined) cancelNote(); }}
-              >
-                <label className="admin-panel-field">
-                  <span>Note<span className="vv-sr-only"> for {job.kind}, {venueName}</span></span>
-                  <input ref={noteInput} type="text" value={note} maxLength={NOTE_MAX_LENGTH}
-                    aria-describedby={`${closeMeansId} ${hintId}`} disabled={working !== undefined}
-                    onChange={(event) => { setNote(event.target.value); }} />
-                </label>
-                {/* The panel's field notes: the page's reset leaves a bare paragraph no margin and a tight line. */}
-                <div>
-                  <p id={closeMeansId} className="admin-panel-field-note">
-                    Closing stops this job for good. It will not run again. Your note is kept with it.
-                  </p>
-                  <p id={hintId} className="admin-panel-field-note">
-                    {note.trim().length > 0 && !parsedNote.success
-                      ? "The note holds a character that cannot be stored."
-                      : `1 to ${String(NOTE_MAX_LENGTH)} characters.`}
-                  </p>
-                </div>
-                <div className="admin-panel-row-actions">
-                  <button type="submit" className="admin-panel-button admin-panel-button--primary"
-                    aria-describedby={`${kindId} ${venueId} ${closeMeansId}`}
-                    disabled={!parsedNote.success || working !== undefined}>
-                    Close the job
-                  </button>
-                  <button type="button" className="admin-panel-button admin-panel-button--secondary"
-                    disabled={working !== undefined} onClick={cancelNote}>
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            )}
-            {failure !== undefined && (
-              <div className="admin-panel-inline-error" role="alert"><span>{failure}</span></div>
-            )}
+          <td colSpan={STUCK_JOB_COLUMN_COUNT} className="admin-panel-row-detail">
+            <div>
+              {working !== undefined && (
+                <ActivityStatus>{working === "retry" ? "Putting it back on the list…" : "Closing it…"}</ActivityStatus>
+              )}
+              {editing && (
+                <form
+                  className="admin-panel-form-grid"
+                  onSubmit={submitNote}
+                  onKeyDown={(event: KeyboardEvent) => { if (event.key === "Escape" && working === undefined) cancelNote(); }}
+                >
+                  <label className="admin-panel-field">
+                    <span>Note<span className="vv-sr-only"> for {job.kind}, {venueName}</span></span>
+                    <input ref={noteInput} type="text" value={note} maxLength={NOTE_MAX_LENGTH}
+                      aria-describedby={`${closeMeansId} ${hintId}`} disabled={working !== undefined}
+                      onChange={(event) => { setNote(event.target.value); }} />
+                  </label>
+                  {/* The panel's field notes: the page's reset leaves a bare paragraph no margin and a tight line. */}
+                  <div>
+                    <p id={closeMeansId} className="admin-panel-field-note">
+                      Closing stops this job for good. It will not run again. Your note is kept with it.
+                    </p>
+                    <p id={hintId} className="admin-panel-field-note">
+                      {note.trim().length > 0 && !parsedNote.success
+                        ? "The note holds a character that cannot be stored."
+                        : `1 to ${String(NOTE_MAX_LENGTH)} characters.`}
+                    </p>
+                  </div>
+                  <div className="admin-panel-row-actions">
+                    <button type="submit" className="admin-panel-button admin-panel-button--primary"
+                      aria-describedby={`${kindId} ${venueId} ${closeMeansId}`}
+                      disabled={!parsedNote.success || working !== undefined}>
+                      Close the job
+                    </button>
+                    <button type="button" className="admin-panel-button admin-panel-button--secondary"
+                      disabled={working !== undefined} onClick={cancelNote}>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+              {failure !== undefined && (
+                <div className="admin-panel-inline-error" role="alert"><span>{failure}</span></div>
+              )}
+            </div>
           </td>
         </tr>
       )}
