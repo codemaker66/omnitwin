@@ -83,7 +83,7 @@ describe("GuestRows", () => {
     const list: GuestList = { ...seated, guests: seated.guests.map((guest) => ({ ...guest, photoId: uuid(501) })) };
     const onRemovePhoto = vi.fn<(guestId: string) => Promise<void>>().mockResolvedValue(undefined);
     const rows = (photoUrls: ReadonlyMap<string, string>) => (
-      <GuestRows
+      <Rows
         list={list}
         filter="all"
         moving={null}
