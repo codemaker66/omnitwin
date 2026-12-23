@@ -46,6 +46,18 @@ import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
 
 const IdParam = z.object({ id: z.uuid() });
 const TaskParam = z.object({ id: z.uuid(), taskId: z.uuid() });
+
+/** A deal's note as this route has always answered it, though the row now
+ *  holds more (migration activity_notes_anywhere). */
+const DEAL_NOTE = {
+  id: activities.id,
+  opportunityId: activities.opportunityId,
+  type: activities.type,
+  body: activities.body,
+  createdBy: activities.createdBy,
+  createdAt: activities.createdAt,
+} as const;
+
 const ListQuery = z.object({
   stage: z.enum(OPPORTUNITY_STAGES).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -370,7 +382,7 @@ export async function opportunityRoutes(
     const [opportunityActivities, tasks, linkedProposals, history, [contact], [source], [latestQuote]] = await Promise.all([
       // The newest hundred, answered oldest first: a long-running deal's
       // latest notes are the ones its timeline must never drop.
-      db.select()
+      db.select(DEAL_NOTE)
         .from(activities)
         .where(eq(activities.opportunityId, opportunity.id))
         .orderBy(desc(activities.createdAt), desc(activities.id))
@@ -712,11 +724,12 @@ export async function opportunityRoutes(
     if (!canManageCommercial(request.user, opportunity.venueId)) return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
 
     const [activity] = await db.insert(activities).values({
+      venueId: opportunity.venueId,
       opportunityId: params.data.id,
       type: parsed.data.type,
       body: parsed.data.body,
       createdBy: request.user.id,
-    }).returning();
+    }).returning(DEAL_NOTE);
     return reply.status(201).send({ data: activity });
   });
 

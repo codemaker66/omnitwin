@@ -91,6 +91,7 @@ import type {
   EventArchitectStrategy,
   LayoutValidatorRun,
   MergeUndoReport,
+  NoteDirection,
   PricingAssumptionInput,
   ProposalCommentAuthorType,
   ProposalVersionPayload,
@@ -1118,15 +1119,55 @@ export const opportunityStatusHistory = pgTable("opportunity_status_history", {
   index("opportunity_status_history_opportunity_idx").on(table.opportunityId),
 ]);
 
+// The venue's calls and notes (T-NNN): on a deal, as they have been since
+// 0034, or on a person, an organisation, an enquiry, an event or a booking,
+// or on several of them. What somebody writes goes in through
+// services/notes.ts. Every row names its venue and at least one thing it is on,
+// and each link is at that venue: by the composite keys below, and for a deal,
+// which has no key with its venue, by the service that holds it.
 export const activities = pgTable("activities", {
   id: uuid("id").primaryKey().defaultRandom(),
-  opportunityId: uuid("opportunity_id").notNull().references(() => opportunities.id, { onDelete: "cascade" }),
+  opportunityId: uuid("opportunity_id").references(() => opportunities.id, { onDelete: "cascade" }),
+  // ACTIVITY_TYPES in @omnitwin/types.
   type: varchar("type", { length: 30 }).notNull().default("note"),
   body: text("body").notNull(),
   createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  // Migration activity_notes_anywhere added the rest, so they come last. A
+  // trigger there fills the venue from the deal for an insert that leaves it
+  // out: the release before this one writes deal notes that way.
+  venueId: uuid("venue_id").notNull().references(() => venues.id),
+  contactId: uuid("contact_id"),
+  clientAccountId: uuid("client_account_id"),
+  enquiryId: uuid("enquiry_id"),
+  eventId: uuid("event_id"),
+  bookingId: uuid("booking_id"),
+  // A call they made to us, or one we made to them; null for everything else,
+  // and for a call kept before this was asked.
+  direction: varchar("direction", { length: 3 }).$type<NoteDirection>(),
+  // The press that wrote it, so that a second one finds it.
+  idempotencyKey: uuid("idempotency_key"),
 }, (table) => [
+  check(
+    "activities_linked_check",
+    sql`num_nonnulls(${table.opportunityId}, ${table.contactId}, ${table.clientAccountId}, ${table.enquiryId}, ${table.eventId}, ${table.bookingId}) > 0`,
+  ),
+  check("activities_direction_check", sql`${table.direction} IS NULL OR (${table.type} = 'call' AND ${table.direction} IN ('in', 'out'))`),
+  // That migration applies PostgreSQL's column-targeted `ON DELETE SET NULL
+  // (contact_id)`, and so on for each. Drizzle 0.45 cannot encode the target
+  // column list, so the migration is authoritative for that delete action.
+  foreignKey({ columns: [table.contactId, table.venueId], foreignColumns: [contacts.id, contacts.venueId], name: "activities_contact_venue_fk" }),
+  foreignKey({ columns: [table.clientAccountId, table.venueId], foreignColumns: [clientAccounts.id, clientAccounts.venueId], name: "activities_account_venue_fk" }),
+  foreignKey({ columns: [table.enquiryId, table.venueId], foreignColumns: [enquiries.id, enquiries.venueId], name: "activities_enquiry_venue_fk" }),
+  foreignKey({ columns: [table.eventId, table.venueId], foreignColumns: [events.id, events.venueId], name: "activities_event_venue_fk" }),
+  foreignKey({ columns: [table.bookingId, table.venueId], foreignColumns: [bookings.id, bookings.venueId], name: "activities_booking_venue_fk" }),
   index("activities_opportunity_created_idx").on(table.opportunityId, table.createdAt),
+  index("activities_contact_created_idx").on(table.contactId, table.createdAt).where(sql`${table.contactId} IS NOT NULL`),
+  index("activities_account_created_idx").on(table.clientAccountId, table.createdAt).where(sql`${table.clientAccountId} IS NOT NULL`),
+  index("activities_enquiry_created_idx").on(table.enquiryId, table.createdAt).where(sql`${table.enquiryId} IS NOT NULL`),
+  index("activities_event_created_idx").on(table.eventId, table.createdAt).where(sql`${table.eventId} IS NOT NULL`),
+  index("activities_booking_created_idx").on(table.bookingId, table.createdAt).where(sql`${table.bookingId} IS NOT NULL`),
+  uniqueIndex("activities_idempotency_idx").on(table.venueId, table.idempotencyKey),
 ]);
 
 export const followUpTasks = pgTable("follow_up_tasks", {

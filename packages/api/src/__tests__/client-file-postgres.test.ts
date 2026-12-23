@@ -153,7 +153,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       preferredDate: "2027-06-05", guestCount: 110, createdAt: new Date("2026-11-02T09:00:00.000Z"),
     }).returning({ id: schema.opportunities.id }), "deal").id;
     ids["note"] = only(await db.insert(schema.activities).values({
-      opportunityId: id("deal"), type: "call", body: "Rang about the menu\nSecond line kept out", createdAt: new Date("2026-11-03T09:00:00.000Z"),
+      venueId, opportunityId: id("deal"), type: "call", body: "Rang about the menu\nSecond line kept out", createdAt: new Date("2026-11-03T09:00:00.000Z"),
     }).returning({ id: schema.activities.id }), "note").id;
     ids["followUp"] = only(await db.insert(schema.followUpTasks).values({
       opportunityId: id("deal"), title: "Send the tasting dates", createdAt: new Date("2026-11-04T09:00:00.000Z"),
@@ -660,7 +660,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     const withHer = only(await db.insert(schema.opportunities).values({
       venueId: otherVenueId, title: "Harbourside banquet", primaryContactId: ours.person,
     }).returning({ id: schema.opportunities.id }), "another venue's deal with her").id;
-    const note = only(await db.insert(schema.activities).values({ opportunityId: withHer, type: "call", body: "Harbourside rang about parking" })
+    const note = only(await db.insert(schema.activities).values({ venueId: otherVenueId, opportunityId: withHer, type: "call", body: "Harbourside rang about parking" })
       .returning({ id: schema.activities.id }), "its note").id;
     const followUp = only(await db.insert(schema.followUpTasks).values({ opportunityId: withHer, title: "Send the Harbourside menu" })
       .returning({ id: schema.followUpTasks.id }), "its follow-up").id;
@@ -1110,7 +1110,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     const deal = only(await db.insert(schema.opportunities).values({
       venueId, title: "Strachan board dinner", primaryContactId: dana, sourceEnquiryId: asked,
     }).returning({ id: schema.opportunities.id }), "the deal").id;
-    const note = only(await db.insert(schema.activities).values({ opportunityId: deal, type: "call", body: "Dana confirmed the menu" })
+    const note = only(await db.insert(schema.activities).values({ venueId, opportunityId: deal, type: "call", body: "Dana confirmed the menu" })
       .returning({ id: schema.activities.id }), "note").id;
     const proposal = only(await db.insert(schema.proposals).values({
       venueId, opportunityId: deal, enquiryId: asked, title: "Strachan board dinner",

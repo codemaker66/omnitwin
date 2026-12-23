@@ -1925,7 +1925,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
 
     const dealId = await deal({ title: "Wedding — Isla Erasable", primaryContactId: person, sourceEnquiryId: asked });
     await f.pool.query("UPDATE opportunities SET next_action = 'Call Isla Erasable about the menus' WHERE id = $1", [dealId]);
-    await f.db.insert(schema.activities).values({ opportunityId: dealId, body: "Isla Erasable asked about the Saloon", createdBy: f.users.staff });
+    await f.db.insert(schema.activities).values({ venueId: f.venueId, opportunityId: dealId, body: "Isla Erasable asked about the Saloon", createdBy: f.users.staff });
     await f.db.insert(schema.opportunityStatusHistory).values({ opportunityId: dealId, fromStage: "proposal", toStage: "lost",
       changedBy: f.users.staff, note: "Isla Erasable chose another date" });
     // Her wedding layout names her as the day-of contact and in its notes, and
@@ -2258,7 +2258,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     // Old records the team is still working with: a note on their deal, a proposal sent last week.
     const working = await personWithEnquiry("Working", lapsedAt);
     const workingDeal = await deal({ primaryContactId: working.person, sourceEnquiryId: working.asked, at: lapsedAt });
-    await f.db.insert(schema.activities).values({ opportunityId: workingDeal, body: "TEST ONLY called yesterday", createdAt: freshAt });
+    await f.db.insert(schema.activities).values({ venueId: f.venueId, opportunityId: workingDeal, body: "TEST ONLY called yesterday", createdAt: freshAt });
     const proposed = await personWithEnquiry("Proposed", lapsedAt);
     await proposal({ enquiryId: proposed.asked, sentAt: freshAt, madeAt: lapsedAt });
     // Every other sign of contact keeps a person: a new enquiry linked to
