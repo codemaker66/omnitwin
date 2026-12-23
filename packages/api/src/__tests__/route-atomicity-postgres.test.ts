@@ -177,7 +177,11 @@ describe.skipIf(testUrl === undefined)("route atomicity on isolated PostgreSQL",
     await withBlocker(async (client) => {
       await client.query("SELECT id FROM configurations WHERE id = $1 FOR UPDATE", [CONFIG]);
       const responses = Promise.all([
-        save({ instructions: { specialInstructions: "Load in at 08:00" } }),
+        // As Event details saves: with the (empty) instructions its sheet opened with (T-935).
+        server.inject({
+          method: "PATCH", url: `/configurations/${CONFIG}`, headers: headers(),
+          payload: { metadata: { instructions: { specialInstructions: "Load in at 08:00" } }, instructionsBase: {} },
+        }).then((r) => r),
         save({ gangwayReview: review }),
       ]);
       await waitForBlockedQueries(2);

@@ -198,7 +198,7 @@
 .asset-status-grid dt {
   margin: 0 0 7px;
   color: #8f9aa0;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
   text-transform: uppercase;
@@ -228,7 +228,7 @@
   border: 1px solid rgba(201, 138, 91, 0.38);
   border-radius: 8px;
   color: #dca475;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -265,7 +265,7 @@
   border: 1px solid rgba(113, 211, 223, 0.32);
   border-radius: 8px;
   color: #a7edf4;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -347,7 +347,7 @@
   border: 1px solid rgba(201, 138, 91, 0.38);
   border-radius: 8px;
   color: #dca475;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 

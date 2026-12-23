@@ -92,8 +92,18 @@ describe("commercial spine schemas", () => {
     const patch = UpdateOpportunitySchema.parse({ title: "Reception Room dinner" });
     expect(patch).toEqual({ title: "Reception Room dinner" });
     expect("currency" in patch).toBe(false);
-    expect(UpdateOpportunitySchema.parse({ currency: "EUR" }).currency).toBe("EUR");
+    expect(UpdateOpportunitySchema.parse({ currency: "GBP" }).currency).toBe("GBP");
     expect(UpdateOpportunitySchema.safeParse({ currency: "EURO" }).success).toBe(false);
+  });
+
+  it("saves a deal in pounds only, and says why another currency is refused", () => {
+    const words = "Deals are in pounds (GBP). No other currency can be saved.";
+    const created = CreateOpportunitySchema.safeParse({ venueId: VENUE_ID, title: "Euro dinner", currency: "EUR" });
+    expect(created.success).toBe(false);
+    expect(created.error?.issues.map((issue) => issue.message)).toEqual([words]);
+    const changed = UpdateOpportunitySchema.safeParse({ currency: "EUR" });
+    expect(changed.success).toBe(false);
+    expect(changed.error?.issues.map((issue) => issue.message)).toEqual([words]);
   });
 
   it("stores proposal share tokens as hashes, not bearer tokens", () => {

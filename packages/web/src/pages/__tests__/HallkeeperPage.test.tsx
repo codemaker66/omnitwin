@@ -10,6 +10,10 @@ import {
   type QueuedProgressOp,
 } from "../../lib/progress-sync-queue.js";
 
+// A tap that cannot reach the server is queued only where the device keeps
+// it; happy-dom has no IndexedDB, so the page is given a stand-in that does.
+vi.mock("../../lib/idb-cache.js", async (importOriginal) =>
+  (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
 vi.mock("../../api/client.js", () => ({ getAuthToken: vi.fn().mockResolvedValue(null) }));
 vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({
   HallkeeperStatusBanner: () => null,
@@ -17,11 +21,17 @@ vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({
 vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
   useHallkeeperContext: () => ({ status: "idle", context: null, error: null, retry: vi.fn() }),
 }));
-vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
-  listPendingProgress: vi.fn().mockResolvedValue([]),
-  ackProgress: vi.fn().mockResolvedValue(undefined),
-}));
+vi.mock("../../lib/progress-sync-queue.js", async (importOriginal) => {
+  const ackProgress = vi.fn<(configId: string, rowKey: string, eventId: string | null) => Promise<void>>().mockResolvedValue(undefined);
+  return {
+    ...await importOriginal<typeof import("../../lib/progress-sync-queue.js")>(),
+    listPendingProgress: vi.fn().mockResolvedValue([]),
+    ackProgress,
+    // The sheet clears a tick only while its row still holds it. These cases
+    // keep their own queue, by key, so here a tick is cleared by its key.
+    ackProgressIf: vi.fn((op: QueuedProgressOp) => ackProgress(op.configId, op.rowKey, op.eventId ?? null).then(() => true)),
+  };
+});
 
 const CONFIG_A = "00000000-0000-4000-8000-000000000001";
 const CONFIG_B = "00000000-0000-4000-8000-000000000002";
@@ -37,6 +47,8 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  // What a device remembers of the scopes its sheets showed does not carry into the next case.
+  window.localStorage.clear();
 });
 
 function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void; readonly reject: (reason: Error) => void } {
@@ -164,6 +176,26 @@ describe("HallkeeperPage approved snapshot failures", () => {
     expect(download).not.toHaveBeenCalled();
     expect(screen.queryByText("PDF download started.")).toBeNull();
     expect(screen.getByRole("button", { name: "Download PDF" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  // A visitor's plan is read and saved over by whoever holds its id, and a
+  // downloaded file is forwarded: its name never carries the layout's id.
+  it("names the downloaded PDF without the layout's id", async () => {
+    const names: string[] = [];
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    vi.stubGlobal("fetch", vi.fn((input: string | URL | Request): Promise<Response> => {
+      const url = requestUrl(input);
+      if (url.includes("/sheet?")) return Promise.resolve(new Response("%PDF-1.7 fixture", { headers: { "Content-Type": "application/pdf" } }));
+      if (url.endsWith("/v2")) return Promise.resolve(jsonResponse(sheet(CONFIG_A, "Current dinner")));
+      return Promise.resolve(jsonResponse({ checked: {} }));
+    }));
+    mount();
+    await screen.findByText("Current dinner", { exact: true, selector: "p" });
+    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
+    await screen.findByText("PDF download started.");
+    expect(names).toEqual(["hallkeeper-sheet.pdf"]);
   });
 
   it("ignores an old PDF integrity failure after navigating A to B to A without retiring the new download", async () => {

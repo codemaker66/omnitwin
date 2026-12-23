@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Grand Hall · Venviewer</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./activity.css">
+<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./survey.css">
+<link rel="stylesheet" href="./motion.css">
+<link rel="stylesheet" href="./itinerary.css">
+<link rel="stylesheet" href="./city.css">
+<link rel="stylesheet" href="./nameCards.css">
+<link rel="stylesheet" href="./roomSelection.css">
+<link rel="stylesheet" href="./planForms.css">
+<link rel="stylesheet" href="./layoutPanel.css">
+<link rel="stylesheet" href="./servicePicker.css">
+<link rel="stylesheet" href="./roomGlide.css">
+<link rel="stylesheet" href="./balcony.css">
+<link rel="stylesheet" href="./guestFlow.css">
+<link rel="stylesheet" href="./arrivalActivity.css">
+<link rel="stylesheet" href="./floorSelection.css">
+<link rel="stylesheet" href="./walkTools.css">
+<link rel="stylesheet" href="./presentation.css">
+<link rel="modulepreload" href="./arrivalActivity.js">
+<link rel="preload" href="./assets/arrival-glass.webp" as="image">
+<link rel="modulepreload" href="./venueInfo.js">
+<link rel="modulepreload" href="./roomSelection.js">
+<link rel="modulepreload" href="./deskPlan.js">
+<link rel="modulepreload" href="./roomFacts.js">
+<link rel="preload" href="./fonts/Newsreader-DisplayLight.ttf" as="font" crossorigin>
+<link rel="preload" href="./fonts/Inter-Regular.ttf" as="font" crossorigin>
+</head>
+<body>
+<header>
+<div class="brand"><svg viewBox="0 0 44 41" aria-hidden="true" width="40" height="38" fill="none" stroke="currentColor" stroke-width="1.5">
+<path d="M2 38H42M4 35H40M6 32H38M7 31V18M10 31V18M16 31V18M19 31V18M25 31V18M28 31V18M34 31V18M37 31V18M5 17H39M3 14H41L22 2 3 14ZM12 11L22 5 32 11"/>
+</svg>VENVIEWER</div>
+<div id="venue">Trades Hall<span> Glasgow</span></div>
+<nav aria-label="Model views">
+<button data-view="room">Room</button>
+<button data-view="event">Event</button>
+<button data-view="building">Building</button>
+<button data-view="city">City</button>
+</nav>
+<button id="help" class="icon" data-i="help" title="Controls and model notes" aria-label="Controls and model notes"></button>
+<button id="browse" aria-expanded="false" aria-controls="rooms" class="dark" data-i="layers">Rooms</button>
+</header>
+<main>
+<canvas id="stage" aria-label="Trades Hall model. Click a lamp to switch and dim it or a curtain to open it. Click a Grand Hall table or chair to place cards. Drag empty Grand Hall floor to select furniture. In a room, use W A S D to pan, Q and E to turn, middle-drag to pan or right-drag to orbit. Use plus or minus to zoom and zero to fit." tabindex="0"></canvas>
+<span id="walkAim" aria-hidden="true"></span>
+<aside id="monitor" aria-label="Motion performance" hidden>
+ <div class="meterTop">Motion <span data-read="size"></span><button aria-label="Close performance monitor" id="hideMeter" type="button">×</button></div>
+ <strong data-read="status"></strong>
+ <svg viewBox="0 0 192 31" preserveAspectRatio="none" aria-hidden="true">
+  <path d="M0 12H192" stroke="#f1cb9a" stroke-dasharray="2 3"/><path data-read="trace"/>
+ </svg>
+ <div class="meterLine"><span>16.67 ms target</span><span data-read="tail"></span></div>
+ <dl><dt>CPU submit</dt><dd data-read="submit"></dd><dt>Frame p95</dt><dd data-read="interval"></dd>
+ <dt>Draws</dt><dd data-read="calls"></dd><dt>Triangles</dt><dd data-read="tri"></dd></dl>
+ <div data-read="cost"></div><div data-read="memory"></div>
+</aside>
+<div id="floorPick" hidden aria-hidden="true">
+  <svg width="100%" height="100%"><path id="pickBoundary"/><path id="pickMarks"/></svg>
+  <span id="pickCount" hidden></span>
+</div>
+<div id="placement" aria-hidden="true" hidden><svg width="100%" height="100%"><path id="tape"/></svg><i id="readout"><span id="distance"></span></i></div>
+<div id="imprint" aria-hidden="true"></div>
+<div id="itinerary" hidden></div>
+<section id="flowDock" hidden aria-label="Guest flow preview">
+ <div class="gf-line">
+   <button id="gfPlay" aria-label="Play guest flow" title="Play guest flow"></button>
+   <div class="gf-story">
+    <button id="gfPair" type="button" title="Edit connections"></button>
+    <div id="gfDetail"></div>
+   </div>
+   <button id="gfAll" title="Show all times" aria-label="Show all times"></button>
+   <button id="gfEdit" type="button">Edit flow</button>
+   <button id="gfClose" type="button" aria-label="Hide guest flow" title="Hide guest flow">×</button>
+ </div>
+ <div class="gf-scrub">
+  <span id="gfBegin"></span>
+  <div class="gf-track"><div id="gfTicks"></div><input id="gfTime" type="range" step="any" aria-label="Preview guest movements at a time"></div>
+  <span id="gfFinish"></span>
+ </div>
+</section>
+<div id="pins"></div><div id="hint" aria-hidden="true" hidden></div>
+<div id="caption">
+<div id="kicker">First floor</div>
+<h1 id="heading">Grand Hall</h1>
+</div>
+<div id="topTools">
+<div id="actions">
+<button id="inside" data-i="walk" class="dark" aria-label="Step inside" title="Step inside · Walk and arrange furniture" hidden></button>
+<button id="photograph" data-i="eye" hidden>Survey</button>
+<button id="layOut" data-i="layers" hidden>Lay out</button>
+<button id="plan" data-i="plan">2D plan</button>
+<button id="orbit" data-i="play" hidden>Orbit</button>
+<button id="present" data-i="present">Present</button>
+</div>
+<button id="clock" aria-expanded="false" aria-controls="dayPanel" title="Event light and curtains"></button>
+</div>
+<aside id="dayPanel" hidden aria-label="Event lighting">
+ <div class="dayTitle">
+   <div><span class="tiny" id="clockZone">Glasgow</span><h2 id="lightName">Daylight</h2></div>
+   <button id="shutPanel" aria-label="Close lighting" class="icon" data-i="close"></button>
+ </div>
+ <nav id="lightTabs" aria-label="Lighting controls">
+   <button id="dayTab" aria-pressed="true" aria-controls="dayPage">Daylight</button>
+   <button id="lampsTab" aria-pressed="false" aria-controls="lampsPage">Lights</button>
+   <button id="cuesTab" aria-pressed="false" aria-controls="cuesPage">Stages</button>
+   <button id="lookTab" aria-pressed="false" aria-controls="lookPage">Studio</button>
+ </nav>
+ <div id="dayPage" class="dayContent">
+  <div class="when">
+    <label>Event date<input id="eventDate" type="date" min="2000-01-01" max="2099-12-31" required></label>
+    <label>Local time<input id="eventClock" type="time" required></label>
+  </div>
+  <div id="clockWarning" role="alert" hidden></div>
+  <div id="fold" hidden><button>First · BST</button><button>Second · GMT</button></div>
+  <div id="dial">
+   <input type="range" min="0" max="1439" step="1" id="minute" aria-label="Preview time">
+   <div class="dawnset"><span>Sunrise <strong id="sunrise"></strong></span><span>Sunset <strong id="sunset"></strong></span></div>
+  </div>
+  <div id="moments">
+   <button id="noon">Midday</button><button id="honey">Golden hour</button><button id="night">Night</button>
+  </div>
+  <div id="scheduleTime" hidden><button id="recall"></button><button id="applyTime">Set event time</button></div>
+  <section id="drapes" hidden>
+   <div class="dayTitle"><h3 id="treatment">Curtains</h3><small id="foldCount"></small></div>
+   <div id="bays"></div>
+   <div class="both"><button id="openAll">Open all</button><button id="closeAll">Close all</button></div>
+   <label class="pullMode">Window motion<select id="clothMotion">
+     <option value="natural">Natural</option><option value="gentle">Gentle</option><option value="instant">Instant</option>
+    </select></label>
+    <small id="curtainHelp">Tap the fabric or glass. Tap again to reverse.</small>
+  </section>
+  <label class="field weather">Outdoor preview<select id="skyChoice">
+   <option value="clear">Clear sky</option><option value="broken">Passing clouds</option><option value="grey">Overcast</option><option value="mist">Mist</option><option value="rain">Rain</option><option value="snow">Snow</option>
+  </select></label>
+  <span class="announce" role="status" id="dayNotice"></span>
+ </div>
+ <div id="lampsPage" class="dayContent" hidden>
+  <div class="dayTitle"><h3 id="roomLights"></h3><small id="onCount"></small></div>
+  <div id="roomSlider"></div>
+  <div id="votiveField" hidden>
+   <label class="field weather">Candle flicker
+    <select id="candleMotion" aria-describedby="candleNote">
+     <option value="auto" id="candleAuto">Auto</option>
+     <option value="gentle">Gentle</option>
+     <option value="off">Steady</option>
+    </select>
+   </label>
+   <small id="candleNote">After dusk, step inside or zoom in on a dinner table. Auto follows your motion settings.</small>
+  </div>
+  <div id="groups"></div>
+  <button id="pendantSight" aria-pressed="true" hidden></button>
+  <div id="channels"></div>
+  <small class="skyNote">Select a fitting in the room or use its dimmer here.</small>
+ </div>
+ <div id="lookPage" class="dayContent" hidden>
+  <div class="dayTitle"><h3>Camera</h3><button id="neutral">Reset camera</button></div>
+  <div id="looks"><button data-look="natural" aria-pressed="true">Natural</button><button data-look="filmic" aria-pressed="false">AgX</button><button data-look="chrome" aria-pressed="false">ACES</button></div>
+  <label class="field">Meter light automatically<input id="meter" type="checkbox" checked></label>
+  <div id="grade"></div>
+  <section id="guestLens">
+   <label class="field">Lens<select id="focal"><option value="0">Use viewpoint</option><option>18 mm</option><option>24 mm</option><option>35 mm</option><option>50 mm</option><option>70 mm</option><option>85 mm</option></select></label>
+   <label class="field">Aperture<select id="iris"><option value="-1">Use viewpoint</option><option value="0">Deep focus</option><option value="1.4">ƒ / 1.4</option><option value="2.8">ƒ / 2.8</option><option value="4">ƒ / 4</option><option value="8">ƒ / 8</option></select></label>
+   <div id="focalPlane"></div>
+  </section>
+  <small id="lensHelp">Step inside the Grand Hall to set the lens and focus.</small>
+  <section id="rehearsal">
+   <div class="dayTitle"><h3>Rehearsal</h3></div>
+   <label class="field" id="walkChoice">Show staff rehearsal<input id="staff" type="checkbox"></label>
+   <label class="field">Animate weather<input id="breeze" type="checkbox" checked></label>
+   <label class="field">Room sound<input id="listen" type="checkbox"></label>
+   <div id="audioMix" hidden><div id="gainRange"></div>
+    <label class="field">Musical accompaniment<input id="score" type="checkbox"></label>
+   </div>
+   <small id="stageHint" role="status"></small>
+  </section>
+ </div>
+ <div id="cuesPage" class="dayContent" hidden>
+  <div class="dayTitle"><h3>Event stages</h3><button id="cueTime"></button></div>
+  <p class="cueIntro" id="cueIntro">Save this time, the lights and all curtains across the building.</p>
+  <form id="saveCue">
+   <label for="cueName">Stage name</label>
+   <input id="cueName" required maxlength="80" autocomplete="off" placeholder="e.g. Dinner">
+   <div class="both"><button class="dark" id="newCue" type="submit">Save stage</button><button id="updateCue" type="button" hidden>Update</button></div>
+  </form>
+  <div class="cueTitle"><span>Saved stages</span><span id="cueCount"></span></div>
+  <div id="cueList"></div>
+  <small id="storageNote" class="skyNote"></small>
+ </div>
+</aside>
+<div id="lightHalo" hidden aria-hidden="true"></div>
+<section id="lightDock" hidden aria-label="Selected light">
+ <div id="solo"></div>
+ <button id="moreLights" title="All lights" aria-label="All lights" data-i="mixer"></button>
+ <button id="hideDock" title="Close dimmer" aria-label="Close dimmer" data-i="close"></button>
+</section>
+<div id="tools">
+<button class="icon" data-i="plus" id="near" title="Zoom in" aria-label="Zoom in"></button>
+<button class="icon" data-i="minus" id="far" title="Zoom out" aria-label="Zoom out"></button>
+<button class="icon" data-i="fit" id="home" title="Fit view" aria-label="Fit view"></button>
+<button class="icon" data-i="turn" id="flip" title="See opposite wall" aria-label="See opposite wall"></button>
+<button class="icon" data-i="motion" id="build" title="Replay assembly" aria-label="Replay assembly"></button>
+<button class="icon" id="selectPieces" data-i="marquee" title="Select furniture · M" aria-label="Select furniture" aria-keyshortcuts="M" aria-pressed="false" hidden></button>
+<button class="icon" data-i="chair" id="linen" title="Show furniture" aria-label="Show furniture" aria-pressed="true"></button>
+</div>
+<div id="instructions" hidden></div>
+<div id="pickHint" hidden role="status">Drag across the floor or tap pieces to select</div>
+<div id="table" role="group" aria-label="Selected furniture" hidden>
+<div id="warning" hidden><span id="door" role="status"></span><button id="clear">Move it clear</button></div>
+<div><button id="tableno" aria-live="polite" aria-atomic="true"></button><small id="coord"></small></div>
+<button id="stackPieces" hidden>Stack</button>
+<button id="stackTen" title="Add matching chairs until this stack holds ten" hidden>Stack to 10</button>
+<button id="splitPiece" title="Move the top piece onto nearby clear floor" hidden>Take one off</button>
+<button id="wholeStage" title="Select every platform touching this stage and its lectern" hidden>Select stage</button>
+<button id="matchPieces" hidden>All chairs</button>
+<button id="joinPieces" data-i="link" aria-keyshortcuts="Control+g Meta+g" hidden>Group</button>
+<button id="lineUp" data-i="lineUp" title="Align centres along the row" hidden>Line up</button>
+<button id="cards" aria-label="Edit name cards">Name cards</button><button id="seat">Seat a party</button><button data-i="turn" id="rotate">Rotate</button><button id="undo" data-i="undo">Undo</button>
+<button id="restore" aria-label="Restore original table positions" title="Restore original table positions" class="icon" data-i="motion"></button>
+<button id="deselect" class="dark">Done</button>
+</div>
+<button id="pathButton" hidden aria-pressed="false" aria-controls="itinerary"><svg width="21" height="18" viewBox="0 0 24 20" stroke="currentColor" stroke-width="1.5" fill="none" aria-hidden="true"><circle cx="5" cy="5" r="3"/><circle cx="19" cy="15" r="3"/><path d="M8 5h9a3 3 0 0 1 0 6H7a2.5 2.5 0 0 0 0 5h5"/></svg>Event sequence</button>
+<button id="venueSpot" aria-label="Enter Trades Hall" hidden>Trades Hall</button>
+<div id="cityDesk" hidden>
+ <div class="cityRibbon" role="group" aria-label="Glasgow viewpoints">
+  <button data-city="district">District</button>
+  <button data-city="facade" title="View the front of Trades Hall from above">Façade</button>
+  <button data-city="arrival" title="Glassford Street entrance">Doorstep</button>
+  <button data-city="deliveries" title="Rear entrance on Virginia Place">Deliveries</button>
+  <button data-city="hall" title="Fly through the front doors" aria-label="Enter Trades Hall">Enter<span> Trades Hall</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h15m-6-6 6 6-6 6"/></svg></button>
+  <button id="mapKey" data-i="layers" aria-expanded="false" aria-controls="mapSheet">Layers</button>
+ </div>
+ <section id="mapSheet" aria-label="City layers" hidden>
+  <div><h2>City layers</h2><button id="closeMap" class="icon" aria-label="Close layers" data-i="close"></button></div>
+  <div class="sectionViews" role="group" aria-label="Room cutaways">
+   <button data-city="south" aria-describedby="southSide">South side</button>
+   <button data-city="north" aria-describedby="northSide">North side</button>
+  </div>
+  <p class="sectionGuide"><span id="southSide">Saloon<br>Robert Adam</span><span id="northSide">Grand Hall<br>Reception</span></p>
+  <p class="sectionHelp">Select a room to open its plan.</p>
+  <label><input type="checkbox" data-layer="reception" checked>Runner &amp; welcome sign</label>
+  <label><input type="checkbox" data-layer="streets" checked>Roads &amp; paving</label>
+  <label><input type="checkbox" data-layer="town" checked>Neighbouring buildings</label>
+  <label><input type="checkbox" data-layer="skyline" checked>Glasgow skyline</label>
+  <label><input type="checkbox" data-layer="lanterns" checked>Street lights</label>
+  <label><input type="checkbox" data-layer="cutaway" checked>Lower buildings in front</label>
+  <p>Doorstep looks onto Glassford Street. Deliveries shows the rear entrance on Virginia Place.</p>
+  <details id="mapSources"><summary>Map sources &amp; scale</summary>
+   <p class="map-scale">At camera focus <span id="scaleBar"></span></p>
+   <p>Contains LiDAR data © Crown copyright Scottish Government and Fugro (2020). Street lighting © Glasgow City Council. Contains OS data © Crown copyright and database right 2026. Contains public sector information licensed under the Open Government Licence v3.0.</p>
+   <p>Road edges, façades, terrain and lights are approximations. Entrance styling is illustrative. Confirm access on site.</p>
+  </details>
+ </section>
+</div>
+<div id="walkTools" hidden>
+ <svg class="wi-outline" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+  <path vector-effect="non-scaling-stroke"></path>
+  <path class="wi-sides" vector-effect="non-scaling-stroke"></path>
+  <path class="wi-joint" vector-effect="non-scaling-stroke"></path>
+ </svg>
+ <button class="wi-open" aria-controls="wiDialog" aria-haspopup="dialog" aria-keyshortcuts="E">
+  <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M5 14V6a7 4 0 0 1 14 0v8M4 18v4m16-4v4M4 14h16a2 2 0 0 1 0 4H4a2 2 0 0 1 0-4Z"/></svg>
+  Furniture <kbd>E</kbd>
+ </button>
+ <div class="wi-prompt" role="status" hidden><button class="wi-sit" aria-keyshortcuts="F"></button><span></span></div>
+ <section class="wi-tray" aria-label="Furniture tools" hidden>
+  <div class="wi-guide"><strong></strong><span>Right-click to place · Left-click to remove · F to sit</span><small></small></div>
+  <div class="wi-row">
+   <div class="wi-slots" role="group" aria-label="Furniture shortcuts"></div>
+   <div class="wi-actions">
+    <button class="wi-rotate" title="Rotate 45°" aria-keyshortcuts="R">Rotate <kbd>R</kbd></button>
+    <button class="wi-undo" aria-keyshortcuts="Control+Z" title="Undo last furniture change">Undo</button>
+    <button class="wi-done">Done</button>
+   </div>
+  </div>
+ </section>
+ <dialog id="wiDialog" aria-labelledby="wiTitle">
+  <article>
+   <div class="wi-title"><h2 id="wiTitle">Furniture</h2><button class="wi-close" aria-label="Close inventory">×</button></div>
+   <p>Right-click to place. Aim at a platform edge to join, or its centre to stack. Right-click a matching loose chair to add one, or press T to stack to 10. Left-click removes one piece.</p>
+   <input type="search" placeholder="Search furniture" aria-label="Search furniture" autocomplete="off">
+   <div class="wi-filters" role="group" aria-label="Categories"></div>
+   <div class="wi-grid"></div>
+   <p class="wi-empty" hidden>No matches. Try a different name or category.</p>
+   <div class="wi-keys">1–9 or wheel to switch · R to rotate · T to stack 10 matching chairs · F to sit or stand · Space to jump · Esc to release the mouse</div>
+  </article>
+ </dialog>
+</div>
+<div id="exposure" hidden>
+ <button id="surveyLink" hidden>Survey</button>
+ <button id="light" aria-controls="dayPanel" aria-expanded="false">Lighting</button>
+ <button id="rayTrace" hidden aria-haspopup="dialog">Ray trace</button>
+ <button id="capture" data-i="save" title="Save a 3840 × 2160 PNG">Save 4K</button>
+</div>
+<div id="sights" hidden>
+ <div class="film-title"><small>TRADES HALL GLASGOW</small><strong>Grand Hall</strong></div>
+ <button id="rehearse" aria-pressed="false">Rehearse</button>
+ <div class="shots" role="group" aria-label="Grand Hall viewpoints">
+  <button data-shot="handover" id="handover" hidden>Follow staff</button>
+  <button data-shot="aisle">Aisle</button><button data-shot="corner">Room</button>
+  <button data-shot="supper">At the table</button><button data-shot="fireplace">Fireplace</button>
+  <button data-shot="entry">Entrance</button><button data-shot="dome">Dome</button>
+  <button data-shot="balcony">Balcony</button>
+ </div>
+ <div id="balconyControls" role="group" aria-label="Glassford Street balcony" hidden>
+  <button id="balconyAction">Open balcony</button>
+  <button id="balconyStep" hidden>Step outside</button>
+ </div>
+ <section id="playhead" aria-label="Staff rehearsal" hidden>
+  <div id="playLine">
+   <button id="castPlay">Play</button>
+   <span id="cueLabel"></span>
+   <input aria-label="Rehearsal time" id="playTime" type="range" min="0" max="24" step="0.01" value="0">
+   <span id="playReadout"></span>
+   <select aria-label="Playback speed" id="playRate"><option value=".5">½×</option><option value="1" selected>1×</option><option value="1.5">1½×</option></select>
+   <span class="announce" id="castChange" role="status"></span>
+   <button id="swapRoles" aria-label="Swap staff roles" aria-pressed="false" title="Swap staff roles"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16l-4-4M20 17H4l4 4"/></svg><span>Swap roles</span></button>
+  </div>
+  <div class="beats" role="group" aria-label="Jump to a moment">
+   <button data-beat="welcome">Welcome</button><button data-beat="reply">Reply</button><button data-beat="turn">Turn</button><button data-beat="walk">Walk</button><button data-beat="return">Return</button>
+  </div>
+  <div id="noLane" role="status" hidden>Move a table to clear the central aisle.</div>
+ </section>
+ <button id="reveal" title="Hide controls" aria-label="Hide controls" data-i="fit"></button>
+</div>
+<button hidden id="return" data-i="back">Back to planning</button>
+<div id="showControls" role="group" aria-label="Room presentation" hidden>
+ <button id="againDeal" data-i="motion">Replay</button>
+ <button id="showWalk" data-i="walk" aria-label="Step inside" title="Step inside · Walk and arrange furniture"></button>
+ <button id="hideShow" data-i="fit" aria-label="Hide controls" title="Hide controls (H)"></button>
+</div>
+<button id="skipDeal" hidden>Skip</button>
+<section id="tour" aria-label="Inside Trades Hall" hidden>
+ <canvas id="lens" tabindex="0" aria-label="View from a survey station. Drag or use arrows to look around. Scroll to change magnification. Page up and page down switch rooms."></canvas>
+ <button id="exitTour" data-i="back">Back to planning</button>
+ <div id="tourActions"><button id="toModel">Dinner layout</button><button id="tourExport" data-i="save">Save 4K</button></div>
+ <div id="tourRail">
+  <button class="icon" id="prevRoom" data-i="back" aria-label="Previous room"></button>
+  <label id="chooser"><small id="observation"></small>
+   <select id="stationRoom" aria-label="Choose a room"></select>
+  </label>
+  <button class="icon" id="nextRoom" data-i="arrow" aria-label="Next room"></button>
+  <div id="stationViews" role="group" aria-label="Survey viewpoints"></div>
+  <button class="icon" id="resetTour" data-i="turn" aria-label="Reset viewpoint" title="Reset viewpoint"></button>
+  <button class="icon" id="hideTour" data-i="fit" aria-label="Hide controls" title="Hide controls"></button>
+ </div>
+</section>
+<div id="toast" hidden role="status"></div>
+<div id="busy" data-opening><span class="vv-activity-status vv-activity-status--panel" role="status" aria-live="polite" aria-atomic="true"><svg class="vv-activity-indicator" data-activity-indicator="particles" viewBox="0 0 64 64" width="56" height="56" style="width:56px;height:56px" aria-hidden="true" focusable="false"><g transform="translate(32 32)"><circle cx="0" cy="0" r="1.15" class="vv-activity-particle vv-activity-particle--accent" style="--vv-sphere-a:translate(4.52px, 23.57px) scale(1.00);--vv-sphere-b:translate(-2.65px, 23.57px) scale(1.05);--vv-sphere-c:translate(-1.40px, 23.57px) scale(0.94);--vv-ring:translate(25.00px, 0.00px) scale(1.00);--vv-helix:translate(-1.34px, 24.55px) scale(1.35);--vv-depth:0.60"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-5.71px, 22.71px) scale(1.08);--vv-sphere-b:translate(-0.88px, 22.71px) scale(0.89);--vv-sphere-c:translate(6.74px, 22.71px) scale(1.06);--vv-ring:translate(24.84px, 1.12px) scale(1.03);--vv-helix:translate(-3.96px, 23.66px) scale(1.33);--vv-depth:0.67"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(0.87px, 21.86px) scale(0.86);--vv-sphere-b:translate(7.48px, 21.86px) scale(1.09);--vv-sphere-c:translate(-9.66px, 21.86px) scale(1.03);--vv-ring:translate(24.37px, 2.23px) scale(1.06);--vv-helix:translate(-6.38px, 22.77px) scale(1.30);--vv-depth:0.48"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(7.07px, 21.00px) scale(1.13);--vv-sphere-b:translate(-11.62px, 21.00px) scale(1.00);--vv-sphere-c:translate(6.58px, 21.00px) scale(0.86);--vv-ring:translate(23.60px, 3.30px) scale(1.08);--vv-helix:translate(-8.49px, 21.88px) scale(1.25);--vv-depth:0.72"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-12.85px, 20.14px) scale(0.97);--vv-sphere-b:translate(9.39px, 20.14px) scale(0.87);--vv-sphere-c:translate(1.81px, 20.14px) scale(1.19);--vv-ring:translate(22.52px, 4.34px) scale(1.11);--vv-helix:translate(-10.16px, 20.98px) scale(1.19);--vv-depth:0.57"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(12.05px, 19.29px) scale(0.89);--vv-sphere-b:translate(-0.88px, 19.29px) scale(1.21);--vv-sphere-c:translate(-11.02px, 19.29px) scale(0.87);--vv-ring:translate(21.17px, 5.32px) scale(1.13);--vv-helix:translate(-11.33px, 20.09px) scale(1.12);--vv-depth:0.50"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-3.99px, 18.43px) scale(1.22);--vv-sphere-b:translate(-9.67px, 18.43px) scale(0.83);--vv-sphere-c:translate(15.35px, 18.43px) scale(0.99);--vv-ring:translate(19.55px, 6.23px) scale(1.16);--vv-helix:translate(-11.92px, 19.20px) scale(1.04);--vv-depth:0.79"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-7.53px, 17.57px) scale(0.79);--vv-sphere-b:translate(16.17px, 17.57px) scale(1.04);--vv-sphere-c:translate(-11.47px, 17.57px) scale(1.17);--vv-ring:translate(17.68px, 7.07px) scale(1.18);--vv-helix:translate(-11.92px, 18.30px) scale(0.96);--vv-depth:0.42"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(16.18px, 16.71px) scale(1.09);--vv-sphere-b:translate(-14.29px, 16.71px) scale(1.14);--vv-sphere-c:translate(0.62px, 16.71px) scale(0.75);--vv-ring:translate(15.59px, 7.82px) scale(1.20);--vv-helix:translate(-11.33px, 17.41px) scale(0.88);--vv-depth:0.67"></circle><circle cx="0" cy="0" r="1.15" class="vv-activity-particle vv-activity-particle--accent" style="--vv-sphere-a:translate(-16.65px, 15.86px) scale(1.10);--vv-sphere-b:translate(4.23px, 15.86px) scale(0.74);--vv-sphere-c:translate(11.68px, 15.86px) scale(1.20);--vv-ring:translate(13.30px, 8.47px) scale(1.21);--vv-helix:translate(-10.16px, 16.52px) scale(0.81);--vv-depth:0.69"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(7.94px, 15.00px) scale(0.75);--vv-sphere-b:translate(9.06px, 15.00px) scale(1.24);--vv-sphere-c:translate(-18.59px, 15.00px) scale(0.97);--vv-ring:translate(10.85px, 9.01px) scale(1.23);--vv-helix:translate(-8.49px, 15.63px) scale(0.75);--vv-depth:0.39"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(5.80px, 14.14px) scale(1.27);--vv-sphere-b:translate(-18.38px, 14.14px) scale(0.91);--vv-sphere-c:translate(15.80px, 14.14px) scale(0.84);--vv-ring:translate(8.26px, 9.44px) scale(1.24);--vv-helix:translate(-6.38px, 14.73px) scale(0.70);--vv-depth:0.83"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-17.29px, 13.29px) scale(0.85);--vv-sphere-b:translate(18.27px, 13.29px) scale(0.88);--vv-sphere-c:translate(-4.19px, 13.29px) scale(1.29);--vv-ring:translate(5.56px, 9.75px) scale(1.24);--vv-helix:translate(-3.96px, 13.84px) scale(0.67);--vv-depth:0.47"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(20.05px, 12.43px) scale(0.94);--vv-sphere-b:translate(-8.22px, 12.43px) scale(1.27);--vv-sphere-c:translate(-10.39px, 12.43px) scale(0.74);--vv-ring:translate(2.80px, 9.94px) scale(1.25);--vv-helix:translate(-1.34px, 12.95px) scale(0.65);--vv-depth:0.54"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-12.09px, 11.57px) scale(1.25);--vv-sphere-b:translate(-6.81px, 11.57px) scale(0.71);--vv-sphere-c:translate(20.10px, 11.57px) scale(1.09);--vv-ring:translate(0.00px, 10.00px) scale(1.25);--vv-helix:translate(1.34px, 12.05px) scale(0.65);--vv-depth:0.82"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-2.76px, 10.71px) scale(0.69);--vv-sphere-b:translate(18.85px, 10.71px) scale(1.15);--vv-sphere-c:translate(-19.40px, 10.71px) scale(1.13);--vv-ring:translate(-2.80px, 9.94px) scale(1.25);--vv-helix:translate(3.96px, 11.16px) scale(0.67);--vv-depth:0.33"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(16.73px, 9.86px) scale(1.21);--vv-sphere-b:translate(-21.24px, 9.86px) scale(1.08);--vv-sphere-c:translate(8.24px, 9.86px) scale(0.70);--vv-ring:translate(-5.56px, 9.75px) scale(1.24);--vv-helix:translate(6.38px, 10.27px) scale(0.70);--vv-depth:0.78"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-22.23px, 9.00px) scale(1.01);--vv-sphere-b:translate(12.32px, 9.00px) scale(0.73);--vv-sphere-c:translate(7.74px, 9.00px) scale(1.30);--vv-ring:translate(-8.26px, 9.44px) scale(1.24);--vv-helix:translate(8.49px, 9.38px) scale(0.75);--vv-depth:0.61"></circle><circle cx="0" cy="0" r="1.15" class="vv-activity-particle vv-activity-particle--accent" style="--vv-sphere-a:translate(16.00px, 8.14px) scale(0.77);--vv-sphere-b:translate(3.48px, 8.14px) scale(1.33);--vv-sphere-c:translate(-20.09px, 8.14px) scale(0.85);--vv-ring:translate(-10.85px, 9.01px) scale(1.23);--vv-helix:translate(10.16px, 8.48px) scale(0.81);--vv-depth:0.40"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-1.06px, 7.29px) scale(1.33);--vv-sphere-b:translate(-17.86px, 7.29px) scale(0.79);--vv-sphere-c:translate(22.05px, 7.29px) scale(0.91);--vv-ring:translate(-13.30px, 8.47px) scale(1.21);--vv-helix:translate(11.33px, 7.59px) scale(0.88);--vv-depth:0.89"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-14.82px, 6.43px) scale(0.74);--vv-sphere-b:translate(23.07px, 6.43px) scale(0.98);--vv-sphere-c:translate(-12.31px, 6.43px) scale(1.29);--vv-ring:translate(-15.59px, 7.82px) scale(1.20);--vv-helix:translate(11.92px, 6.70px) scale(0.96);--vv-depth:0.38"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(23.14px, 5.57px) scale(1.05);--vv-sphere-b:translate(-16.12px, 5.57px) scale(1.25);--vv-sphere-c:translate(-4.19px, 5.57px) scale(0.67);--vv-ring:translate(-17.68px, 7.07px) scale(1.18);--vv-helix:translate(11.92px, 5.80px) scale(1.04);--vv-depth:0.64"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-19.32px, 4.71px) scale(1.20);--vv-sphere-b:translate(0.48px, 4.71px) scale(0.66);--vv-sphere-c:translate(18.75px, 4.71px) scale(1.21);--vv-ring:translate(-19.55px, 6.23px) scale(1.16);--vv-helix:translate(11.33px, 4.91px) scale(1.12);--vv-depth:0.77"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(5.20px, 3.86px) scale(0.66);--vv-sphere-b:translate(15.64px, 3.86px) scale(1.26);--vv-sphere-c:translate(-23.59px, 3.86px) scale(1.03);--vv-ring:translate(-21.17px, 5.32px) scale(1.13);--vv-helix:translate(10.16px, 4.02px) scale(1.19);--vv-depth:0.31"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(11.84px, 3.00px) scale(1.30);--vv-sphere-b:translate(-23.67px, 3.00px) scale(0.96);--vv-sphere-c:translate(15.99px, 3.00px) scale(0.74);--vv-ring:translate(-22.52px, 4.34px) scale(1.11);--vv-helix:translate(8.49px, 3.13px) scale(1.25);--vv-depth:0.86"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-22.77px, 2.14px) scale(0.89);--vv-sphere-b:translate(19.26px, 2.14px) scale(0.79);--vv-sphere-c:translate(0.13px, 2.14px) scale(1.35);--vv-ring:translate(-23.60px, 3.30px) scale(1.08);--vv-helix:translate(6.38px, 2.23px) scale(1.30);--vv-depth:0.51"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(21.76px, 1.29px) scale(0.85);--vv-sphere-b:translate(-4.66px, 1.29px) scale(1.34);--vv-sphere-c:translate(-16.28px, 1.29px) scale(0.74);--vv-ring:translate(-24.37px, 2.23px) scale(1.06);--vv-helix:translate(3.96px, 1.34px) scale(1.33);--vv-depth:0.47"></circle><circle cx="0" cy="0" r="1.15" class="vv-activity-particle vv-activity-particle--accent" style="--vv-sphere-a:translate(-9.26px, 0.43px) scale(1.32);--vv-sphere-b:translate(-12.46px, 0.43px) scale(0.70);--vv-sphere-c:translate(23.92px, 0.43px) scale(1.03);--vv-ring:translate(-24.84px, 1.12px) scale(1.03);--vv-helix:translate(1.34px, 0.45px) scale(1.35);--vv-depth:0.88"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-8.12px, -0.43px) scale(0.67);--vv-sphere-b:translate(23.04px, -0.43px) scale(1.10);--vv-sphere-c:translate(-18.97px, -0.43px) scale(1.21);--vv-ring:translate(-25.00px, 0.00px) scale(1.00);--vv-helix:translate(-1.34px, -0.45px) scale(1.35);--vv-depth:0.32"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(21.21px, -1.29px) scale(1.16);--vv-sphere-b:translate(-21.49px, -1.29px) scale(1.15);--vv-sphere-c:translate(4.05px, -1.29px) scale(0.66);--vv-ring:translate(-24.84px, -1.12px) scale(0.97);--vv-helix:translate(-3.96px, -1.34px) scale(1.33);--vv-depth:0.74"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-23.11px, -2.14px) scale(1.09);--vv-sphere-b:translate(8.66px, -2.14px) scale(0.68);--vv-sphere-c:translate(12.94px, -2.14px) scale(1.29);--vv-ring:translate(-24.37px, -2.23px) scale(0.94);--vv-helix:translate(-6.38px, -2.23px) scale(1.30);--vv-depth:0.68"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(12.88px, -3.00px) scale(0.71);--vv-sphere-b:translate(8.63px, -3.00px) scale(1.32);--vv-sphere-c:translate(-23.03px, -3.00px) scale(0.91);--vv-ring:translate(-23.60px, -3.30px) scale(0.92);--vv-helix:translate(-8.49px, -3.13px) scale(1.25);--vv-depth:0.35"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(4.01px, -3.86px) scale(1.34);--vv-sphere-b:translate(-21.25px, -3.86px) scale(0.85);--vv-sphere-c:translate(20.96px, -3.86px) scale(0.84);--vv-ring:translate(-22.52px, -4.34px) scale(0.89);--vv-helix:translate(-10.16px, -4.02px) scale(1.19);--vv-depth:0.89"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-18.61px, -4.71px) scale(0.79);--vv-sphere-b:translate(22.59px, -4.71px) scale(0.90);--vv-sphere-c:translate(-7.95px, -4.71px) scale(1.32);--vv-ring:translate(-21.17px, -5.32px) scale(0.87);--vv-helix:translate(-11.33px, -4.91px) scale(1.12);--vv-depth:0.42"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(23.26px, -5.57px) scale(0.97);--vv-sphere-b:translate(-12.12px, -5.57px) scale(1.29);--vv-sphere-c:translate(-9.02px, -5.57px) scale(0.69);--vv-ring:translate(-19.55px, -6.23px) scale(0.84);--vv-helix:translate(-11.92px, -5.80px) scale(1.04);--vv-depth:0.58"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-15.70px, -6.43px) scale(1.25);--vv-sphere-b:translate(-4.50px, -6.43px) scale(0.67);--vv-sphere-c:translate(21.00px, -6.43px) scale(1.14);--vv-ring:translate(-17.68px, -7.07px) scale(0.82);--vv-helix:translate(-11.92px, -6.70px) scale(0.96);--vv-depth:0.81"></circle><circle cx="0" cy="0" r="1.15" class="vv-activity-particle vv-activity-particle--accent" style="--vv-sphere-a:translate(0.11px, -7.29px) scale(0.67);--vv-sphere-b:translate(18.43px, -7.29px) scale(1.20);--vv-sphere-c:translate(-21.78px, -7.29px) scale(1.10);--vv-ring:translate(-15.59px, -7.82px) scale(0.80);--vv-helix:translate(-11.33px, -7.59px) scale(0.88);--vv-depth:0.31"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(15.17px, -8.14px) scale(1.24);--vv-sphere-b:translate(-22.44px, -8.14px) scale(1.04);--vv-sphere-c:translate(11.22px, -8.14px) scale(0.71);--vv-ring:translate(-13.30px, -8.47px) scale(0.79);--vv-helix:translate(-10.16px, -8.48px) scale(0.81);--vv-depth:0.81"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-22.15px, -9.00px) scale(0.97);--vv-sphere-b:translate(14.68px, -9.00px) scale(0.76);--vv-sphere-c:translate(4.89px, -9.00px) scale(1.32);--vv-ring:translate(-10.85px, -9.01px) scale(0.77);--vv-helix:translate(-8.49px, -9.38px) scale(0.75);--vv-depth:0.57"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(17.43px, -9.86px) scale(0.81);--vv-sphere-b:translate(0.46px, -9.86px) scale(1.32);--vv-sphere-c:translate(-17.97px, -9.86px) scale(0.82);--vv-ring:translate(-8.26px, -9.44px) scale(0.76);--vv-helix:translate(-6.38px, -10.27px) scale(0.70);--vv-depth:0.43"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-3.84px, -10.71px) scale(1.31);--vv-sphere-b:translate(-14.83px, -10.71px) scale(0.77);--vv-sphere-c:translate(21.28px, -10.71px) scale(0.96);--vv-ring:translate(-5.56px, -9.75px) scale(0.76);--vv-helix:translate(-3.96px, -11.16px) scale(0.67);--vv-depth:0.86"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-11.20px, -11.57px) scale(0.74);--vv-sphere-b:translate(20.98px, -11.57px) scale(1.02);--vv-sphere-c:translate(-13.46px, -11.57px) scale(1.24);--vv-ring:translate(-2.80px, -9.94px) scale(0.75);--vv-helix:translate(-1.34px, -12.05px) scale(0.65);--vv-depth:0.38"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(19.80px, -12.43px) scale(1.08);--vv-sphere-b:translate(-16.03px, -12.43px) scale(1.19);--vv-sphere-c:translate(-0.96px, -12.43px) scale(0.70);--vv-ring:translate(-0.00px, -10.00px) scale(0.75);--vv-helix:translate(1.34px, -12.95px) scale(0.65);--vv-depth:0.67"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-17.78px, -13.29px) scale(1.13);--vv-sphere-b:translate(3.07px, -13.29px) scale(0.71);--vv-sphere-c:translate(14.17px, -13.29px) scale(1.21);--vv-ring:translate(2.80px, -9.94px) scale(0.75);--vv-helix:translate(3.96px, -13.84px) scale(0.67);--vv-depth:0.71"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(6.74px, -14.14px) scale(0.73);--vv-sphere-b:translate(10.75px, -14.14px) scale(1.24);--vv-sphere-c:translate(-19.37px, -14.14px) scale(0.99);--vv-ring:translate(5.56px, -9.75px) scale(0.76);--vv-helix:translate(6.38px, -14.73px) scale(0.70);--vv-depth:0.37"></circle><circle cx="0" cy="0" r="1.15" class="vv-activity-particle vv-activity-particle--accent" style="--vv-sphere-a:translate(7.06px, -15.00px) scale(1.25);--vv-sphere-b:translate(-18.19px, -15.00px) scale(0.93);--vv-sphere-c:translate(14.32px, -15.00px) scale(0.82);--vv-ring:translate(8.26px, -9.44px) scale(0.76);--vv-helix:translate(8.49px, -15.63px) scale(0.75);--vv-depth:0.82"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-16.28px, -15.86px) scale(0.89);--vv-sphere-b:translate(15.81px, -15.86px) scale(0.87);--vv-sphere-c:translate(-2.31px, -15.86px) scale(1.26);--vv-ring:translate(10.85px, -9.01px) scale(0.77);--vv-helix:translate(10.16px, -16.52px) scale(0.81);--vv-depth:0.50"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(16.46px, -16.71px) scale(0.93);--vv-sphere-b:translate(-5.57px, -16.71px) scale(1.24);--vv-sphere-c:translate(-9.91px, -16.71px) scale(0.79);--vv-ring:translate(13.30px, -8.47px) scale(0.79);--vv-helix:translate(11.33px, -17.41px) scale(0.88);--vv-depth:0.54"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-8.27px, -17.57px) scale(1.21);--vv-sphere-b:translate(-6.55px, -17.57px) scale(0.78);--vv-sphere-c:translate(15.97px, -17.57px) scale(1.05);--vv-ring:translate(15.59px, -7.82px) scale(0.80);--vv-helix:translate(11.92px, -18.30px) scale(0.96);--vv-depth:0.78"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-3.23px, -18.43px) scale(0.78);--vv-sphere-b:translate(14.06px, -18.43px) scale(1.09);--vv-sphere-c:translate(-13.30px, -18.43px) scale(1.11);--vv-ring:translate(17.68px, -7.07px) scale(0.82);--vv-helix:translate(11.92px, -19.20px) scale(1.04);--vv-depth:0.41"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(11.65px, -19.29px) scale(1.12);--vv-sphere-b:translate(-13.54px, -19.29px) scale(1.07);--vv-sphere-c:translate(4.27px, -19.29px) scale(0.80);--vv-ring:translate(19.55px, -6.23px) scale(0.84);--vv-helix:translate(11.33px, -20.09px) scale(1.12);--vv-depth:0.70"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(-12.95px, -20.14px) scale(1.02);--vv-sphere-b:translate(6.31px, -20.14px) scale(0.83);--vv-sphere-c:translate(5.54px, -20.14px) scale(1.17);--vv-ring:translate(21.17px, -5.32px) scale(0.87);--vv-helix:translate(10.16px, -20.98px) scale(1.19);--vv-depth:0.62"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(7.53px, -21.00px) scale(0.87);--vv-sphere-b:translate(2.73px, -21.00px) scale(1.16);--vv-sphere-c:translate(-10.74px, -21.00px) scale(0.94);--vv-ring:translate(22.52px, -4.34px) scale(0.89);--vv-helix:translate(8.49px, -21.88px) scale(1.25);--vv-depth:0.49"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(0.36px, -21.86px) scale(1.14);--vv-sphere-b:translate(-8.23px, -21.86px) scale(0.92);--vv-sphere-c:translate(9.31px, -21.86px) scale(0.95);--vv-ring:translate(23.60px, -3.30px) scale(0.92);--vv-helix:translate(6.38px, -22.77px) scale(1.30);--vv-depth:0.72"></circle><circle cx="0" cy="0" r="1.15" class="vv-activity-particle vv-activity-particle--accent" style="--vv-sphere-a:translate(-5.44px, -22.71px) scale(0.92);--vv-sphere-b:translate(7.66px, -22.71px) scale(0.98);--vv-sphere-c:translate(-3.57px, -22.71px) scale(1.10);--vv-ring:translate(24.37px, -2.23px) scale(0.94);--vv-helix:translate(3.96px, -23.66px) scale(1.33);--vv-depth:0.53"></circle><circle cx="0" cy="0" r="0.85" class="vv-activity-particle" style="--vv-sphere-a:translate(4.51px, -23.57px) scale(1.00);--vv-sphere-b:translate(-2.84px, -23.57px) scale(1.05);--vv-sphere-c:translate(-1.17px, -23.57px) scale(0.94);--vv-ring:translate(24.84px, -1.12px) scale(0.97);--vv-helix:translate(1.34px, -24.55px) scale(1.35);--vv-depth:0.60"></circle></g></svg><span class="vv-activity-status__content"><span class="opening-venue" aria-hidden="true">Trades Hall</span><span id=":R0:" class="vv-activity-status__label">Preparing the model…</span></span></span>
+<div class="opening-light" aria-hidden="true"></div>
+</div>
+</main>
+<footer>
+<div id="stops"></div>
+<button id="guestFlow" hidden aria-pressed="false" aria-controls="flowDock" title="Guest flow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="4" cy="12" r="2"/><circle cx="20" cy="5" r="2"/><circle cx="20" cy="19" r="2"/><path d="M6 12C13 12 11 5 18 5M6 12C13 12 11 19 18 19"/></svg><span>Guest flow</span></button>
+<button id="eventTimes" data-i="day" hidden>Schedule</button>
+<button id="stageList" aria-controls="dayPanel" data-i="cues"><span id="stageLabel">Stages</span></button>
+<button id="edit" data-i="edit">Edit event</button>
+</footer>
+<aside id="rooms" aria-label="Rooms" hidden>
+<div class="head"><h2>Rooms</h2><button data-i="close" id="close" class="icon" title="Close rooms" aria-label="Close rooms"></button></div>
+<div class="tabset"><button id="inspect">Explore</button><button id="schedule">Schedule</button></div>
+<button id="chooseMore" data-i="layers">Choose rooms</button>
+<div id="choices"></div>
+<div id="end"><button class="dark" id="show"></button></div>
+</aside>
+<dialog id="flowEditor" aria-labelledby="gfHeading">
+ <form id="gfForm">
+  <div class="gf-top"><div><div class="gf-eyebrow">Event rooms</div><h2 id="gfHeading">Guest flow</h2></div>
+   <button type="button" id="gfCancel" aria-label="Close without saving">×</button>
+  </div>
+  <div class="gf-scroll">
+   <div class="gf-origin"><label>Start in<select id="gfSource"></select></label><label>Guests in the group<input id="gfSize" type="number" min="1" max="999999" step="1" placeholder="Use percentages"></label></div>
+   <p id="gfHelp">Set the direction and timing of each move. Simultaneous routes share the available group. Gallery paths are indicative.</p>
+   <div id="gfRows"></div>
+   <button type="button" id="gfAdd">＋ Add connection</button>
+  </div>
+  <div id="gfError" role="alert" hidden></div>
+  <div class="gf-save"><button type="button" id="gfReset">Use schedule</button><button type="submit" id="gfSave">Save guest flow</button></div>
+ </form>
+</dialog>
+<dialog id="guide" aria-labelledby="controlTitle">
+<div class="head"><div><small>Trades Hall Glasgow</small><h2 id="controlTitle">Controls</h2></div><button id="exit" aria-label="Close" data-i="close" class="icon" autofocus></button></div>
+<div class="controlTabs"><button aria-pressed="true" aria-controls="feelPanel">Movement</button><button aria-pressed="false" aria-controls="reference">How to use</button></div>
+<section id="feelPanel">
+<fieldset id="sensitivity">
+<legend>Model camera</legend>
+<div id="profiles">
+<label><input type="radio" name="response" value="exact"><span><svg viewBox="0 0 80 32" aria-hidden="true"><path d="M2 29H12V4H78"/></svg>Precise</span></label>
+<label><input type="radio" name="response" value="balanced" checked><span><svg viewBox="0 0 80 32" aria-hidden="true"><path d="M2 29H12C22 29 19 4 42 4H78"/></svg>Balanced</span></label>
+<label><input type="radio" name="response" value="cinema"><span><svg viewBox="0 0 80 32" aria-hidden="true"><path d="M2 29H8C31 29 36 4 75 4H78"/></svg>Cinematic</span></label>
+</div>
+<p id="responseHint" role="status"></p><button id="inheritMotion" hidden>Use device motion settings</button>
+</fieldset>
+<div class="switches">
+<label><span>Align tables in 3D<small>Hold Alt as you drag for free placement.</small></span><input type="checkbox" id="magnet" checked></label>
+<label><span>Pan at room edges<small>After clicking the model, rest the pointer at an edge to move the view.</small></span><input type="checkbox" id="edgePan" checked></label>
+<label><span>Assembly impact<small>A small camera shake when the model settles.</small></span><input type="checkbox" id="impact"></label>
+<label id="controllerRow"><span>Game controller<small id="controllerHelp"></small></span><input type="checkbox" id="controller"></label>
+<label><span>Performance monitor<small>Show live motion timings with Alt + P.</small></span><input type="checkbox" id="showMeter"></label>
+<label id="rumbleRow"><span>Haptic feedback<small id="rumbleHelp"></small></span><input type="checkbox" id="rumble"></label>
+</div>
+<div class="motionTail"><button id="motion" data-i="motion"></button><button id="useFeel" class="dark">Done</button></div>
+</section>
+<section id="reference" hidden>
+<h3>Room camera</h3>
+<p>Pan with W, A, S and D or the middle mouse button. Hold Shift to move faster. With nothing selected, the arrow keys also pan. Rest the pointer at a room edge to keep moving. Switch this off in Controls.</p>
+<p>Right-drag or hold Alt and move the mouse to orbit. Hold Q or E to turn, or press [ and ] for 45° steps. Scroll towards the point you want to see. Backspace resets the angle, then fits the room on the next press. Press 0 to fit immediately.</p>
+<p>Drag the background to turn the model. Pinch to zoom. With a controller enabled, use the right stick to look around, the triggers to zoom and A or Cross to fit.</p>
+<p id="hardware" hidden>This browser is drawing the Hall in software. For fluid movement and the finest detail, open this review in a browser with hardware acceleration. Save 4K still creates a full-size image.</p>
+<h3>Light and windows</h3><p>Tap a chandelier or wall light to switch it. Use the dimmer that appears to set its brightness. Choose Lights on the clock panel to adjust an entire room, or Stages to save a named lighting and curtain setting for the whole building. Choosing a stage restores its date and time in your current view. The itinerary and fixed survey views remain separate.</p><p>Choose the clock to set the event date and preview the light in Glasgow. Drag the time bar or choose a moment. Choose Add to event to schedule this room, or Set event time to update an existing stop. Select the room in the event strip to recall it. When the clocks go back, you can choose either occurrence of the repeated hour.</p>
+<p>Tap curtains or blinds to move them, then tap the uncovered glass to draw them again. In the time panel, choose Natural, Gentle or Instant for window motion. These controls work independently of automatic camera movement. Survey photographs and fixed scan views stay as captured. Lighting in the model estimates a clear sky and uses illustrative interior lamps. Weather, actual lamp settings and measured illuminance may differ.</p>
+<h3>From the street to the table</h3><p>Choose City for District, Trades Hall and Arrival views. Use Layers for the skyline, streets, lighting, foreground, runner and welcome sign. Click the main door to enter the foyer. Click the stonework to see the floors. In Building, Event sequence places your event times on the rooms. Select a time to open the room with its lighting. The lines show the running order, not a walking route.</p>
+<h3>Explore the building</h3><p>Step inside to see the venue at fixed survey stations. Drag or use arrows to look around, pinch or scroll to zoom and use Page Up or Page Down to change rooms. Press H to hide controls. Some directions are restricted where the capture is incomplete or private. Survey views show the venue as captured, independent of your layout.</p>
+<h3>Guest flow</h3><p>Choose at least two event rooms. In Event, gold trails show the planned connections. Edit flow sets the starting room, time and group for each move. Play the preview or drag the time marker to see room counts. Choose All times for the complete plan. Paths illustrate transfers and do not assess access or safety.</p>
+<h3>Present a room</h3><p>Present reveals the current layout. In the Grand Hall the camera follows the furniture as it appears. Skip finishes the reveal. Use Replay to see it again, H to hide or show the controls, or Escape to return to planning. With reduced motion, choose Play reveal to watch once.</p>
+<h3>Walk in the Grand Hall</h3><p>Choose the walking person to step inside or scroll all the way in. Click open space to capture the mouse, then move it to look around. Press Escape to release it. If capture is unavailable, drag to look.</p>
+<p>Walk with W, A, S and D. Double-tap W and hold it to sprint, or press left Ctrl while moving forward. Hold left Shift to sneak. Press Space to jump or hold it to keep jumping. During staff rehearsal, Space controls playback while the pointer is free.</p>
+<p>With the mouse captured, aim at a fixture or place setting and right-click to use it. From the scroll-in view, scroll out to rise back to the plan. In Step inside, scroll or pinch to change the lens. Pick a viewpoint or press 0 to reset. H hides the controls. With the pointer free, Escape takes you back. Save 4K renders a widescreen PNG without controls.</p>
+<h3>At the tables</h3>
+<p>Drag across empty Grand Hall floor to select furniture. On a touchscreen, choose Select furniture first. Tap pieces to add or remove them in this mode. Shift-click, Ctrl-click or ⌘-click also toggles a piece. Hold Ctrl or ⌘ while dragging to extend a selection. Right-drag to orbit over the floor.</p>
+<p>Drag a selected piece to move the whole selection. Line up straightens a row. Group keeps pieces together in this 3D planner. Ungroup leaves each table with its own seats and name cards. Press Ctrl or ⌘ with G to group, add Shift to ungroup, or use Z with Ctrl or ⌘ to undo. Press M to toggle selection mode.</p>
+<p>Click a Grand Hall table or chair to place name cards or seat a party. Cards stay on this browser. Drag furniture to move it with its grouped seats. Drag the background right to turn left. Shift-drag empty space to pan the model. Double-click the table, or select its number in the toolbar, to inspect the place settings. With the model focused, press 1–9 to select an item, then use the arrows to move it by 5 cm or R to rotate it. Escape cancels a drag. Press it again to clear your selection. Hold Alt while dragging for free placement. The shaded area marks a doorway that must stay clear, including space for grouped chairs. Releasing there returns the item to its starting position. For an older draft, choose Move it clear or drag the item to another free spot.</p>
+<p>Choose Lay out to set the room for your guests. Present follows the current furniture. The 2D plan in this browser shares the saved Grand Hall layout. Place cards are available on compatible eight-seat rounds. Door suggestions use the sample venue’s planning rules. This private study doesn’t change a live booking.</p>
+<h3>Furniture at eye level</h3><p>In the Grand Hall, choose Step inside. Aim at a chair and press F to sit. F or a movement key stands you up. Walk with WASD and press Space to jump. Open Furniture with E or select a numbered slot to start editing. Switch with the wheel or 1–9, rotate with R, then right-click to place at the outline. Left-click removes the piece you aim at. Undo with Ctrl+Z. Esc releases mouse look. Choose Done to return to the viewpoints.</p>
+<h3>Studio</h3><p>Choose a weather preview under Daylight. The forecast is illustrative. A saved stage includes this choice. Studio controls the camera and sound independently. For the Grand Hall, Step inside adds lens and focus settings. Select Rehearse to follow the team. Pause or drag the time slider to inspect a pose, then choose Ray trace to photograph it. Room sound starts muted. The survey photographs stay as captured.</p>
+<h3>Reading the model</h3>
+<p>Rooms follow measured footprints. Finishes and furnishings are reconstructed. Building separates floors for clarity. The city uses simplified laser survey data. Check clearances at the venue.</p>
+<p><a href="./positions.html" style="text-decoration:underline;padding:0">Compare all three floor plans ↗</a></p>
+</section>
+</dialog>
+<dialog id="rt" aria-labelledby="rtTitle">
+ <div class="rt-head"><span id="rtLocation"></span><button id="rtClose" aria-label="Close render" title="Close" data-i="close"></button></div>
+ <div class="rt-content">
+ <h2 id="rtTitle">Ray trace</h2>
+ <div id="rtOptions">
+  <div id="rtFraming" hidden>
+   <div>Framing<select id="rtLens" aria-label="Framing">
+    <option value="">Current view</option><option value="perlage">Crystal</option><option value="linen4">Linen &amp; china</option>
+    <option value="petal">Garden roses</option><option value="rake4">Oak &amp; brass</option>
+   </select></div>
+   <div>Place<select id="rtTable" aria-label="Table for close-up" disabled></select></div>
+  </div>
+  <p id="rtExplain">Trace light through this room, including reflections and the shadows cast by glass.</p>
+  <fieldset><legend>Choose a finish</legend>
+   <label><input type="radio" name="rtTier" value="proof" checked><b>Preview</b><span>1280 × 720</span><small>Check lighting and framing</small></label>
+   <label><input type="radio" name="rtTier" value="full"><b>4K</b><span>3840 × 2160</span><small>For presentations</small></label>
+   <label><input type="radio" name="rtTier" value="fine"><b>Fine 4K</b><span>3840 × 2160</span><small>More samples for fine detail</small></label>
+  </fieldset>
+  <p class="rt-info">Blender renders locally with its own white balance, metering and AgX colour. A photograph holds the current staff pose. Animated weather particles stay in the live view.</p>
+  <button id="rtStart" class="dark">Render preview</button>
+ </div>
+ <div id="rtProgress" hidden><div id="rtActivity"></div><progress aria-label="Light samples"></progress><button id="rtCancel">Cancel render</button></div>
+ <div id="rtError" hidden><p role="alert"></p><button id="rtRetry" class="dark">Return to settings</button></div>
+ <div id="rtPhoto" hidden>
+   <div class="rt-frame" tabindex="0" aria-label="Rendered photograph"><img alt="" id="rtImage"></div>
+   <div class="rt-footer"><small id="rtResult"></small><button id="rtZoom" aria-pressed="false">Actual size</button><button id="rtAgain">Render again</button><a id="rtSave" download>Save PNG</a></div>
+ </div>
+ </div>
+</dialog>
+<script type="module" src="./entry.js"></script>
+</body></html>

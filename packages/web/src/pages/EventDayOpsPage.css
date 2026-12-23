@@ -10,7 +10,7 @@
 .event-day-page h2 { font-family: var(--hk-serif); font-weight: 500; line-height: 1.2; }
 
 /* Live poll stamp and issue lifecycle (Ship Friday line 21). */
-.event-day-live { color: var(--hk-ink-faint); font-size: 0.72rem; }
+.event-day-live { color: var(--hk-ink-faint); font-size: 0.75rem; }
 
 .event-day-issue-list {
   display: grid;
@@ -38,15 +38,15 @@
 .event-day-issue-list li > div:first-child { min-width: 0; }
 .event-day-issue-list h3, .event-day-issue-list p { overflow-wrap: anywhere; }
 .event-day-issue-list span {
-  color: var(--hk-copper);
-  font-size: 0.6875rem;
+  color: var(--hk-copper-ink);
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 .event-day-issue-list h3 { font-size: 0.95rem; margin: 6px 0 4px; }
 .event-day-issue-list p { color: var(--hk-ink-dim); font-size: 0.82rem; margin: 0; }
-.event-day-issue-list small { color: var(--hk-ink-faint); display: block; font-size: 0.7rem; margin-top: 6px; }
+.event-day-issue-list small { color: var(--hk-ink-faint); display: block; font-size: 0.75rem; margin-top: 6px; }
 /* A resolved issue waits apart until someone closes it: a quiet heading and a
    neutral edge, its words at full strength. */
 .event-day-issue-group {
@@ -89,7 +89,7 @@
 }
 .event-day-handoff-notes span {
   color: var(--hk-ink-faint);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -120,7 +120,7 @@
 .event-day-kicker {
   margin: 0 0 8px;
   color: var(--hk-forest);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0;
   text-transform: uppercase;
@@ -303,7 +303,7 @@
 .event-day-task span,
 .event-day-arrivals span {
   color: var(--hk-forest);
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -387,7 +387,7 @@
 
 .event-day-change-feed span {
   color: #4c554a;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -480,7 +480,7 @@
 
 .event-day-change-grid h3 {
   color: #5c6659;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   margin: 0;
   text-transform: uppercase;
 }

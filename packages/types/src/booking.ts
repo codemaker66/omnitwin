@@ -335,7 +335,8 @@ export type Booking = z.infer<typeof BookingSchema>;
 // it under the booking's row lock: a field stored as neither what the person
 // saw nor what they are setting has been changed by someone else since, and
 // the whole write is refused with the booking as it stands. Two people
-// changing two different fields both still save.
+// changing two different fields both still save. A booking's two hours are
+// judged as one thing (BOOKING_HOUR_FIELDS).
 // Optional throughout: a page from before this says nothing of what it saw
 // and is judged as before.
 // ---------------------------------------------------------------------------
@@ -387,6 +388,12 @@ export type BookingSeen = z.infer<typeof BookingSeenSchema>;
  *  hold that stood where it was shown). */
 export const BOOKING_STANDING_SEEN_FIELDS = ["state", "spaceId", "eventId", "startsAt", "endsAt"] as const satisfies readonly BookingSeenField[];
 
+/** A booking's start and end: one evening, judged as one thing. A start that
+ *  already is what a move sets says nothing while the end is not: a colleague
+ *  who made 18:00 to 22:00 start at 19:00 made it an hour shorter, and a move
+ *  of the whole evening to 19:00 to 23:00 would undo that unseen (T-1000). */
+export const BOOKING_HOUR_FIELDS = ["startsAt", "endsAt"] as const satisfies readonly BookingSeenField[];
+
 const INSTANT_SEEN_FIELDS: ReadonlySet<BookingSeenField> = new Set<BookingSeenField>([
   "startsAt",
   "endsAt",
@@ -409,20 +416,24 @@ function sameSeenValue(field: BookingSeenField, left: BookingSeenValue, right: B
 
 /** The fields named in `seen` whose value in `stored` is neither what the
  *  person saw nor what `setting` gives them: someone else has changed them
- *  since. Empty when the write may go ahead. The API applies it under the
- *  booking's row lock; a page applies it to a booking it reads afterwards. */
+ *  since. An hour changed since is let through only when the write would leave
+ *  both hours exactly as they are stored (the same write sent twice, or the
+ *  very move a colleague made); an hour it does not set stays as stored.
+ *  Empty when the write may go ahead. The API applies it under the booking's
+ *  row lock; a page applies it to a booking it reads afterwards. */
 export function bookingFieldsChangedSinceSeen(
   stored: Pick<Booking, BookingSeenField>,
   seen: BookingSeen,
   setting: Readonly<Partial<Record<BookingSeenField, BookingSeenValue>>>,
 ): BookingSeenField[] {
+  const leavesAsStored = (field: BookingSeenField): boolean =>
+    setting[field] === undefined || sameSeenValue(field, stored[field], setting[field]);
+  const leavesBothHours = BOOKING_HOUR_FIELDS.every(leavesAsStored);
   return BOOKING_SEEN_FIELDS.filter((field) => {
     const saw = seen[field];
-    if (saw === undefined) return false;
-    const now = stored[field];
-    if (sameSeenValue(field, now, saw)) return false;
-    const set = setting[field];
-    return set === undefined || !sameSeenValue(field, now, set);
+    if (saw === undefined || sameSeenValue(field, stored[field], saw)) return false;
+    if (setting[field] === undefined) return true;
+    return field === "startsAt" || field === "endsAt" ? !leavesBothHours : !leavesAsStored(field);
   });
 }
 

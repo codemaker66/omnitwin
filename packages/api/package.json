@@ -14,6 +14,7 @@
     "test:platform-db": "tsx src/scripts/run-platform-postgres-tests.ts",
     "test:event-access-db": "tsx src/scripts/run-event-access-postgres-tests.ts",
     "test:integration-db": "tsx src/scripts/run-integration-postgres-tests.ts",
+    "journeys:stack": "tsx src/scripts/journeys-stack.ts",
     "test:watch": "vitest watch --exclude src/__tests__/integration.test.ts",
     "lint": "eslint src/",
     "clean": "rm -rf dist",

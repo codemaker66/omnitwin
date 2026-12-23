@@ -1,0 +1,19 @@
+{
+  "about": "A plan nobody has put anything in yet.",
+  "room": {"venueSlug":"trades-hall-glasgow","spaceSlug":"grand-hall"},
+  "plan": {"name":"Untitled Layout","guestCount":0},
+  "rows": [],
+  "document": {
+    "schema": "plan-document.v1",
+    "frame": "real_m_v1",
+    "room": {
+      "pieces": [],
+      "tableSets": null
+    },
+    "rigidGroups": null,
+    "counts": { "plannedGuests": null },
+    "brief": null
+  },
+  "carried": [],
+  "unfit": []
+}

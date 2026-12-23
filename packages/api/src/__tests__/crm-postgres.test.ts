@@ -719,6 +719,24 @@ describe.skipIf(testUrl === undefined)("CRM pipeline on isolated PostgreSQL", ()
     expect(value.data.totalMinor).toBe(full.data.pipelineValueMinor);
   });
 
+  it("never adds a deal held in another currency to the pound figures", async () => {
+    // A row written outside the desk, in euros. The figures are labelled
+    // pounds, so it is in none of them; its stage still counts it.
+    await pool.query(
+      `INSERT INTO opportunities (id, venue_id, title, stage, estimated_value_minor, currency, next_action, created_at, updated_at)
+       VALUES ($1, $2, 'Euro deal', 'qualified', 700000, 'EUR', 'Follow up', now(), now())`,
+      [opportunityId(20), VENUE],
+    );
+    const board = await pipeline();
+    expect(board.data.currency).toBe("GBP");
+    expect(board.data.pipelineValueMinor).toBe(1_000_000);
+    expect(board.data.stageValues["qualified"]).toBe(1_000_000);
+    expect(board.data.stageCounts["qualified"]).toBe(5);
+    const valueRes = await server.inject({ method: "GET", url: "/crm/pipeline/value", headers: headers("staff") });
+    expect(valueRes.statusCode, valueRes.body).toBe(200);
+    expect((JSON.parse(valueRes.body) as { data: { totalMinor: number } }).data.totalMinor).toBe(1_000_000);
+  });
+
   it("totals a pipeline past a 32-bit sum instead of failing", async () => {
     // Each opportunity fits in its integer column, but a venue's open pipeline
     // is their sum: three at £10,000,000 are 3,000,000,000 minor units, past

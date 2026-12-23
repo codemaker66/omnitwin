@@ -65,16 +65,35 @@ async function appliedCount(pool: Queryable): Promise<number> {
   }
 }
 
+/** Reads what a migration says in a NOTICE, by its message only. The spine's
+ *  migration says there whether the release ran its join of old records or
+ *  left it to the nightly run (a count, never a record's text). */
+export type NoticeReader = (message: string) => void;
+
+/** The fixed start of the three NOTICE lines the spine's join of old records raises in its migration. */
+const JOIN_NOTICE_PREFIX = "spine_join_old_records: ";
+
+/** What of a migration's NOTICEs reaches the deployment log: the spine's join's lines only, recognised by
+ *  their fixed start, so no later migration can put text there by raising a notice. */
+export function deployLogNotice(message: string, write: (line: string) => void): void {
+  if (message.startsWith(JOIN_NOTICE_PREFIX)) write(JSON.stringify({ status: "notice", message }));
+}
+
 /** Apply every journal entry the database has not recorded, with the driver
  *  the API itself would use for this URL. Idempotent: a second run applies
  *  nothing and reports the same counts. */
-export async function migratePending(databaseUrl: string): Promise<MigrationOutcome> {
+export async function migratePending(databaseUrl: string, onNotice?: NoticeReader): Promise<MigrationOutcome> {
   const journalText = await readFile(resolve(MIGRATIONS_FOLDER, "meta/_journal.json"), "utf8");
   const journal = JournalSchema.parse(JSON.parse(journalText));
   const local = journal.entries.length;
 
   if (isLocalDatabaseUrl(databaseUrl)) {
     const pool = new PgPool({ connectionString: databaseUrl });
+    if (onNotice !== undefined) {
+      pool.on("connect", (client) => {
+        client.on("notice", (notice) => { onNotice(notice.message ?? ""); });
+      });
+    }
     try {
       const appliedBefore = await appliedCount(pool);
       await pgMigrate(pgDrizzle(pool), { migrationsFolder: MIGRATIONS_FOLDER });
@@ -85,6 +104,11 @@ export async function migratePending(databaseUrl: string): Promise<MigrationOutc
   }
 
   const pool = new NeonPool({ connectionString: databaseUrl });
+  if (onNotice !== undefined) {
+    pool.on("connect", (client) => {
+      client.on("notice", (notice) => { onNotice(notice.message ?? ""); });
+    });
+  }
   try {
     const appliedBefore = await appliedCount(pool);
     await neonMigrate(neonDrizzle(pool), { migrationsFolder: MIGRATIONS_FOLDER });
@@ -113,7 +137,9 @@ async function main(): Promise<void> {
     throw new MigrationError("DATABASE_URL is required to migrate before the deployment goes live.");
   }
   runTailGate();
-  const outcome = await migratePending(databaseUrl);
+  const outcome = await migratePending(databaseUrl, (message) => {
+    deployLogNotice(message, (line) => { process.stdout.write(`${line}\n`); });
+  });
   if (outcome.appliedAfter !== outcome.local) {
     throw new MigrationError(`The ledger holds ${String(outcome.appliedAfter)} migrations; the journal has ${String(outcome.local)}.`);
   }

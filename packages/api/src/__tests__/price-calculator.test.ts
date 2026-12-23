@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { PriceEstimateResponseSchema } from "@omnitwin/types";
 import {
   applicableRules,
   calculatePrice,
@@ -219,7 +220,7 @@ describe("calculatePrice", () => {
     expect(result.total).toBe(0.3);
   });
 
-  it("rounds a fractional modified total to exact pence (half-even)", () => {
+  it("rounds the raised price a head to the penny, a tie to the even penny, before it multiplies by the guests", () => {
     const result = calculatePrice({
       rules: [makeRule({
         name: "Per Guest", type: "per_head", amount: 12.5,
@@ -228,9 +229,182 @@ describe("calculatePrice", () => {
       // 2026-03-21 is a Saturday.
       spaceId: SPACE_ID, eventDate: "2026-03-21", startTime: "10:00", endTime: "18:00", guestCount: 17,
     });
-    expect(result.subtotal).toBe(212.5); // £12.50 × 17, exact
-    // £212.50 × 1.25 = £265.625 → 26562.5 pence → half-even → 26562 → £265.62.
-    expect(result.total).toBe(265.62);
+    expect(result.subtotal).toBe(212.5); // £12.50 × 17, before the uplift
+    // £12.50 × 1.25 = 1,562.5p a head → the even penny, 1,562p → × 17 = £265.54,
+    // the figure the proposal's price list gives (not £265.625 rounded once).
+    expect(result.lineItems).toEqual([{ ruleName: "Per Guest", description: "17 guests × £15.62/head", amount: 265.54 }]);
+    expect(result.total).toBe(265.54);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A day or month uplift raises its own rate's line only, as the proposal's
+// price list applies it: never the other rates, and never by the order the
+// rates are listed in. price-parity.test.ts holds the table both read.
+// ---------------------------------------------------------------------------
+
+describe("calculatePrice — an uplift raises its own rate only", () => {
+  // Saturday 5 June 2027.
+  const saturday = "2027-06-05";
+  const price = (rules: PricingRuleInput[], guestCount = 120) => calculatePrice({
+    rules, spaceId: SPACE_ID, eventDate: saturday, startTime: "10:00", endTime: "14:00", guestCount,
+  });
+
+  it("hall hire of £2,400 at 25% more on Saturdays and dinner at £65 a head for 120 come to £10,800", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 2400, dayOfWeekModifiers: { saturday: 1.25 } });
+    const dinner = makeRule({ name: "Dinner", type: "per_head", amount: 65 });
+    for (const result of [price([hire, dinner]), price([dinner, hire])]) {
+      expect(result.total).toBe(10_800);
+      expect(result.lineItems).toContainEqual({ ruleName: "Hall hire", description: "Flat rate", amount: 3000 });
+      expect(result.lineItems).toContainEqual({ ruleName: "Dinner", description: "120 guests × £65/head", amount: 7800 });
+      // What the rates come to before any uplift, and the one uplift, named for its rate.
+      expect(result.subtotal).toBe(10_200);
+      expect(result.modifiers).toEqual([{ name: "Hall hire: saturday surcharge", multiplier: 1.25 }]);
+    }
+  });
+
+  it("leaves a rate with no uplift as it is beside one that has", () => {
+    const evening = makeRule({ name: "Evening", type: "flat_rate", amount: 1500, dayOfWeekModifiers: { saturday: 1.2 } });
+    const cleaning = makeRule({ name: "Cleaning", type: "flat_rate", amount: 150 });
+    expect(price([evening, cleaning]).total).toBe(1950);
+    expect(price([cleaning, evening]).total).toBe(1950);
+  });
+
+  it("raises two rates each by its own uplift, whichever is listed first", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 1000, dayOfWeekModifiers: { saturday: 1.2 } });
+    const bar = makeRule({ name: "Bar", type: "flat_rate", amount: 200, dayOfWeekModifiers: { saturday: 1.5 } });
+    for (const result of [price([hire, bar]), price([bar, hire])]) {
+      expect(result.lineItems).toContainEqual({ ruleName: "Hall hire", description: "Flat rate", amount: 1200 });
+      expect(result.lineItems).toContainEqual({ ruleName: "Bar", description: "Flat rate", amount: 300 });
+      expect(result.total).toBe(1500);
+      expect([...result.modifiers].sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+        { name: "Bar: saturday surcharge", multiplier: 1.5 },
+        { name: "Hall hire: saturday surcharge", multiplier: 1.2 },
+      ]);
+    }
+  });
+
+  it("adds its lines up to the total, each line at what it costs on the date", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 333.33, dayOfWeekModifiers: { saturday: 1.25 }, seasonalModifiers: { june: 1.1 } });
+    const staff = makeRule({ name: "Staff", type: "per_hour", amount: 18.33, dayOfWeekModifiers: { saturday: 1.5 } });
+    const dinner = makeRule({ name: "Dinner", type: "per_head", amount: 65.55, seasonalModifiers: { june: 1.1 } });
+    const result = price([hire, staff, dinner]);
+    // 33,333p × 1.375 = 45,832.875p → £458.33; 1,833p × 1.5 = 2,749.5p → 2,750p an hour; 6,555p × 1.1 → 7,211p a head.
+    expect(result.lineItems).toEqual([
+      { ruleName: "Hall hire", description: "Flat rate", amount: 458.33 },
+      { ruleName: "Staff", description: "4h × £27.5/h", amount: 110 },
+      { ruleName: "Dinner", description: "120 guests × £72.11/head", amount: 8653.2 },
+    ]);
+    expect(Math.round(result.total * 100)).toBe(45_833 + 11_000 + 865_320);
+    expect(Math.round(result.subtotal * 100)).toBe(33_333 + 7_332 + 786_600);
+    expect(result.modifiers).toEqual([
+      { name: "Hall hire: saturday surcharge", multiplier: 1.25 },
+      { name: "Hall hire: june seasonal", multiplier: 1.1 },
+      { name: "Staff: saturday surcharge", multiplier: 1.5 },
+      { name: "Dinner: june seasonal", multiplier: 1.1 },
+    ]);
+  });
+
+  it("takes no uplift from a rate that does not hold: another room's, another date's, or outside its hours", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 1000 });
+    const uplift = { dayOfWeekModifiers: { saturday: 2 }, seasonalModifiers: { june: 2 } };
+    const otherRoom = makeRule({ name: "Other room", type: "flat_rate", amount: 500, spaceId: "s2", ...uplift });
+    const lastYear = makeRule({ name: "Last year", type: "flat_rate", amount: 500, validTo: "2026-12-31", ...uplift });
+    const evening = makeRule({ name: "Evening", type: "flat_rate", amount: 500, appliesFrom: "19:00", appliesUntil: "23:00", ...uplift });
+    const result = price([otherRoom, lastYear, evening, hire]);
+    expect(result.lineItems).toEqual([{ ruleName: "Hall hire", description: "Flat rate", amount: 1000 }]);
+    expect(result.modifiers).toEqual([]);
+    expect(result.total).toBe(1000);
+  });
+
+  it("names a lower price on a day a reduction, not a surcharge", () => {
+    const technician = makeRule({ name: "Technician", type: "per_hour", amount: 18.33, dayOfWeekModifiers: { tuesday: 0.8 } });
+    // Tuesday 8 June 2027: 1,833p × 0.8 = 1,466.4p → 1,466p an hour, × 4 hours.
+    const result = calculatePrice({
+      rules: [technician], spaceId: SPACE_ID, eventDate: "2027-06-08", startTime: "10:00", endTime: "14:00", guestCount: 80,
+    });
+    expect(result.modifiers).toEqual([{ name: "Technician: tuesday reduction", multiplier: 0.8 }]);
+    expect(result.total).toBe(58.64);
+  });
+
+  it("an uplift for another day or month, or of exactly 1, changes nothing and is not listed", () => {
+    const hire = makeRule({
+      name: "Hall hire", type: "flat_rate", amount: 1000,
+      dayOfWeekModifiers: { sunday: 1.5, saturday: 1 }, seasonalModifiers: { december: 1.3, june: 1 },
+    });
+    const result = price([hire]);
+    expect(result.modifiers).toEqual([]);
+    expect(result.total).toBe(1000);
+  });
+
+  it("charges a rate that comes to something only once raised: 1p an hour for half an hour, doubled on Saturdays, is 1p", () => {
+    const attendant = makeRule({ name: "Attendant", type: "per_hour", amount: 0.01, dayOfWeekModifiers: { saturday: 2 } });
+    const halfHour = (eventDate: string) => calculatePrice({
+      rules: [attendant], spaceId: SPACE_ID, eventDate, startTime: "10:00", endTime: "10:30", guestCount: 120,
+    });
+    const raised = halfHour(saturday);
+    expect(raised.lineItems).toEqual([{ ruleName: "Attendant", description: "0.5h × £0.02/h", amount: 0.01 }]);
+    expect(raised.modifiers).toEqual([{ name: "Attendant: saturday surcharge", multiplier: 2 }]);
+    expect(raised.subtotal).toBe(0);
+    expect(raised.total).toBe(0.01);
+    // Tuesday 8 June, no uplift: half a penny goes to the even penny, nothing, and earns no line.
+    const plain = halfHour("2027-06-08");
+    expect(plain.lineItems).toEqual([]);
+    expect(plain.modifiers).toEqual([]);
+    expect(plain.total).toBe(0);
+  });
+
+  it("a rate a dated rate has taken the place of takes its uplift with it", () => {
+    const everyday = makeRule({
+      name: "Evening", type: "flat_rate", amount: 1500, spaceId: SPACE_ID, appliesFrom: "10:00", appliesUntil: "14:00",
+      dayOfWeekModifiers: { saturday: 1.2 },
+    });
+    const dated = makeRule({
+      name: "Evening (5 June)", type: "flat_rate", amount: 1800, spaceId: SPACE_ID, appliesFrom: "10:00", appliesUntil: "14:00",
+      validFrom: saturday, validTo: saturday,
+    });
+    const result = price([everyday, dated]);
+    expect(result.lineItems).toEqual([{ ruleName: "Evening (5 June)", description: "Flat rate", amount: 1800 }]);
+    expect(result.modifiers).toEqual([]);
+    expect(result.total).toBe(1800);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A price the proposal's price list cannot read (ten million pounds or more:
+// it reads seven figures of pounds) is offered by neither. A rate is saved at
+// no more than £1,000,000, its tiers too, so only a price stored before that
+// limit can be one.
+// ---------------------------------------------------------------------------
+
+describe("calculatePrice — a price the proposal's price list cannot read", () => {
+  // Tuesday 8 June 2027: none of these rates carries an uplift for it.
+  const price = (rules: PricingRuleInput[]) => calculatePrice({
+    rules, spaceId: SPACE_ID, eventDate: "2027-06-08", startTime: "10:00", endTime: "14:00", guestCount: 80,
+  });
+  const cleaning = makeRule({ name: "Cleaning", type: "flat_rate", amount: 150 });
+
+  it("charges no rate held at ten million pounds or more, by its own price or its tier's, as the list offers none", () => {
+    const tiers = [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 10_000_000 }];
+    const result = price([
+      makeRule({ name: "Room hire by size", type: "tiered", amount: 0, tiers }),
+      makeRule({ name: "Old hire", type: "flat_rate", amount: 12_345_678 }),
+      makeRule({ name: "Old dinner", type: "per_head", amount: 10_000_000 }),
+      cleaning,
+    ]);
+    expect(result.lineItems).toEqual([{ ruleName: "Cleaning", description: "Flat rate", amount: 150 }]);
+    expect(result.subtotal).toBe(150);
+    expect(result.total).toBe(150);
+  });
+
+  it("still charges the most the list reads, £9,999,999.99", () => {
+    const tiers = [{ upTo: 100, amount: 9_999_999.99 }];
+    const result = price([makeRule({ name: "Room hire by size", type: "tiered", amount: 0, tiers }), cleaning]);
+    expect(result.lineItems).toEqual([
+      { ruleName: "Room hire by size", description: "Tiered (up to 100 guests)", amount: 9_999_999.99 },
+      { ruleName: "Cleaning", description: "Flat rate", amount: 150 },
+    ]);
+    expect(result.total).toBe(10_000_149.99);
   });
 });
 
@@ -420,6 +594,95 @@ describe("calculatePrice — windows", () => {
     expect(windowHolds(evening, "19:00", "00:30")).toBe(false);
     expect(windowHolds(evening, "19:00", "19:00")).toBe(false);
     expect(applicableRules(grandHall, "19:00", "23:00").map((rule) => rule.amount)).toEqual([1500]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// One currency. An estimate is a pound figure, as the proposal's price list
+// is: a rate held in another currency is never added to it and never names
+// it, whatever the order the rates arrive in. The estimate says which rates
+// it left out.
+// ---------------------------------------------------------------------------
+
+describe("calculatePrice — one currency", () => {
+  const OTHER_ROOM = "s2";
+  const saturday = "2026-10-24";
+  const price = (rules: PricingRuleInput[], guestCount = 10) => calculatePrice({
+    rules, spaceId: SPACE_ID, eventDate: saturday, startTime: "19:00", endTime: "23:00", guestCount,
+  });
+  const bothOrders = (rules: PricingRuleInput[]) => [price(rules), price([...rules].reverse())];
+
+  it("takes its currency from no other room's rate, in either order", () => {
+    const otherRoomsEuroRate = makeRule({ name: "Saloon hire", type: "flat_rate", amount: 900, currency: "EUR", spaceId: OTHER_ROOM });
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 500, spaceId: SPACE_ID });
+    for (const result of bothOrders([otherRoomsEuroRate, hire])) {
+      expect(result.currency).toBe("GBP");
+      expect(result.total).toBe(500);
+      // Another room's rate was never this room's to charge, so it is not "left out".
+      expect(result.otherCurrencyRates).toEqual([]);
+    }
+  });
+
+  it("never adds a rate in another currency to a pound figure, in either order, and names it", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 100, spaceId: SPACE_ID });
+    const euroDinner = makeRule({ name: "Dinner", type: "per_head", amount: 50, currency: "EUR", spaceId: SPACE_ID });
+    for (const result of bothOrders([hire, euroDinner])) {
+      expect(result.currency).toBe("GBP");
+      expect(result.lineItems).toEqual([{ ruleName: "Hall hire", description: "Flat rate", amount: 100 }]);
+      expect(result.subtotal).toBe(100);
+      expect(result.total).toBe(100);
+      expect(result.otherCurrencyRates).toEqual([{ ruleName: "Dinner", currency: "EUR" }]);
+    }
+  });
+
+  it("takes no day or month uplift from a rate it does not charge", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 100, spaceId: SPACE_ID });
+    const euroDinner = makeRule({
+      name: "Dinner", type: "per_head", amount: 50, currency: "EUR", spaceId: SPACE_ID,
+      dayOfWeekModifiers: { saturday: 1.5 }, seasonalModifiers: { october: 2 },
+    });
+    for (const result of bothOrders([hire, euroDinner])) {
+      expect(result.modifiers).toEqual([]);
+      expect(result.total).toBe(100);
+    }
+  });
+
+  it("is a pound figure of nothing when every rate that holds is in another currency", () => {
+    const euroHire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 100, currency: "EUR", spaceId: SPACE_ID });
+    const result = price([euroHire]);
+    expect(result).toEqual({
+      lineItems: [], subtotal: 0, modifiers: [], total: 0, currency: "GBP",
+      otherCurrencyRates: [{ ruleName: "Hall hire", currency: "EUR" }],
+    });
+  });
+
+  it("lets a dated rate in another currency still take the everyday rate's place, as the price list does, and charges neither", () => {
+    const everyday = makeRule({
+      name: "Hall — Evening", type: "flat_rate", amount: 1500, spaceId: SPACE_ID, appliesFrom: "19:00", appliesUntil: "00:30",
+    });
+    const euroDated = makeRule({
+      name: "Hall — Evening (24 Oct)", type: "flat_rate", amount: 1800, currency: "EUR", spaceId: SPACE_ID,
+      appliesFrom: "19:00", appliesUntil: "00:30", validFrom: saturday, validTo: saturday,
+    });
+    for (const result of bothOrders([everyday, euroDated])) {
+      expect(result.lineItems).toEqual([]);
+      expect(result.total).toBe(0);
+      expect(result.otherCurrencyRates).toEqual([{ ruleName: "Hall — Evening (24 Oct)", currency: "EUR" }]);
+    }
+  });
+
+  it("says nothing was left out when every rate is in pounds", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 100, spaceId: SPACE_ID });
+    expect(price([hire]).otherCurrencyRates).toEqual([]);
+    expect(price([]).currency).toBe("GBP");
+  });
+
+  it("answers the shared estimate contract, whose figures are in pounds only, with nothing lost in the reading", () => {
+    const hire = makeRule({ name: "Hall hire", type: "flat_rate", amount: 100, spaceId: SPACE_ID });
+    const euroDinner = makeRule({ name: "Dinner", type: "per_head", amount: 50, currency: "EUR", spaceId: SPACE_ID });
+    for (const result of bothOrders([euroDinner, hire])) {
+      expect(PriceEstimateResponseSchema.parse(result)).toEqual(result);
+    }
   });
 });
 

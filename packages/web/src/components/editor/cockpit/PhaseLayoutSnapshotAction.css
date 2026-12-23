@@ -24,7 +24,7 @@
   transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
 }
 
-.phase-layout-freeze-action__button:hover:not(:disabled) {
+.phase-layout-freeze-action__button:hover:not(:disabled):not([aria-disabled="true"]) {
   border-color: color-mix(in srgb, var(--house-accent-copper, #c98a5b) 76%, transparent);
   background: color-mix(in srgb, var(--house-accent-copper, #c98a5b) 18%, var(--house-bg-1, #131110));
 }
@@ -34,7 +34,9 @@
   outline-offset: var(--vv-focus-ring-offset);
 }
 
-.phase-layout-freeze-action__button:disabled {
+/* Working or frozen, the button takes no press but keeps the keyboard; it looks
+   as a switched-off one did. */
+.phase-layout-freeze-action__button:is(:disabled, [aria-disabled="true"]) {
   border-color: var(--house-hairline, rgba(245, 240, 232, 0.08));
   color: var(--house-text-3, rgba(244, 239, 230, 0.38));
   cursor: wait;

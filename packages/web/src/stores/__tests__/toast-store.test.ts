@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { useToastStore } from "../toast-store.js";
+import { noticesBelongTo, useToastStore } from "../toast-store.js";
 
 beforeEach(() => {
   useToastStore.setState({ toasts: [] });
+  // Somebody is signed in: a notice that names no person is kept for nobody otherwise.
+  noticesBelongTo("u1");
   vi.useFakeTimers();
 });
 
@@ -83,6 +85,15 @@ describe("toast-store", () => {
     // Second toast auto-removes at t=6000
     vi.advanceTimersByTime(2000);
     expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it("keeps no notice that names no person while nobody is signed in, and keeps it once somebody is", () => {
+    noticesBelongTo(null);
+    useToastStore.getState().addToast("Failed to load enquiries", "error");
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+    noticesBelongTo("u1");
+    useToastStore.getState().addToast("Failed to load enquiries", "error");
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual(["Failed to load enquiries"]);
   });
 
   it("each toast gets a unique id", () => {

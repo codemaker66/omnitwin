@@ -350,7 +350,10 @@ export async function onboardingRoutes(
       const [project] = await tx.update(onboardingProjects).set({
         ...parsed.data,
         updatedAt: now,
-        completedAt: parsed.data.status === "ready" ? now : undefined,
+        // When it became ready: a later edit of a ready project keeps the time.
+        completedAt: parsed.data.status === "ready"
+          ? sql`case when ${onboardingProjects.status} = 'ready' then coalesce(${onboardingProjects.completedAt}, ${now.toISOString()}::timestamptz) else ${now.toISOString()}::timestamptz end`
+          : undefined,
       }).where(eq(onboardingProjects.id, params.data.projectId)).returning();
       if (project === undefined) return null;
 

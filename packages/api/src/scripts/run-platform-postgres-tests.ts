@@ -9,6 +9,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { z } from "zod";
+import { parseShard, type Shard } from "./check-required-postgres-suites.js";
 
 const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
@@ -17,6 +18,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
+  // One person, one file: a user, a guest lead and a People Book person read as one history, each role its own share.
+  "src/__tests__/client-file-postgres.test.ts",
   // A guest lead is read only by the venue its name and phone were given to (audit enquiries-crm-4).
   "src/__tests__/guest-lead-tenancy-postgres.test.ts",
   // Per-row subqueries name the outer row by its table (utils/outer-column.ts).
@@ -29,6 +32,18 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/hold-promotion-postgres.test.ts",
   // The bind (migration 0090): zero holds or inks without an event.
   "src/__tests__/booking-event-bind-postgres.test.ts",
+  // The spine's links migration (`*_event_spine_links`), on a database of its own: venue-pinned keys, a link moved never emptied, one open deal per event.
+  "src/__tests__/event-spine-links-schema-postgres.test.ts",
+  // ...and its join of old records, run by the migrator over rows written before it: never a guess, and repeatable.
+  // It takes about 113 s on GitHub, where a file joins this list only under ten: the one exception, off the list once
+  // the join has run live (T-704).
+  "src/__tests__/event-spine-links-migration-postgres.test.ts",
+  // ...and the bind: a hold joins its enquiry's own event first and keeps the enquiry's link in step.
+  "src/__tests__/event-spine-bind-postgres.test.ts",
+  // ...and the count: records without their event, nine numbers that must read zero.
+  "src/__tests__/event-spine-invariant-postgres.test.ts",
+  // ...and the operator's read the nightly run and a run by hand make: the join, both counts, one line of JSON.
+  "src/__tests__/event-rules-check-postgres.test.ts",
   "src/__tests__/enquiry-bookings-postgres.test.ts",
   // A booking stored with an empty title keeps its venue's Diary range readable (API-9).
   "src/__tests__/calendar-untitled-booking-postgres.test.ts",
@@ -48,6 +63,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/db-client-local.test.ts",
   "src/__tests__/sheet-snapshot-retention-postgres.test.ts",
   "src/__tests__/dietary-retention-postgres.test.ts",
+  // The note-keeping pass and the plan it takes notes from: what it holds of the plan's own row, and a save that meets it.
+  "src/__tests__/piece-note-removals-postgres.test.ts",
+  // An erasure and the plans that name the person: a plan kept as one document beside a plan kept as rows, and what a save that meets it is told.
+  "src/__tests__/erasure-plan-document-postgres.test.ts",
   "src/__tests__/remembered-dietary-notes-postgres.test.ts",
   "src/__tests__/quote-permissions-postgres.test.ts",
   "src/__tests__/proposal-permissions-postgres.test.ts",
@@ -56,6 +75,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // A long proposal thread reaches the desk with its newest messages (audit contract-n-4).
   "src/__tests__/proposal-conversation-postgres.test.ts",
   "src/__tests__/placed-object-batch-postgres.test.ts",
+  // A layout's saves and its whole read each have an allowance of their own, through the whole app and the real limiter.
+  "src/__tests__/layout-traffic-limits-postgres.test.ts",
   // A piece is judged against its room's floor when new or moved, on every write path; never when re-sent where it stands (T-773).
   "src/__tests__/placement-floor-postgres.test.ts",
   // The review loop: a layout sent back, declined or withdrawn goes to the venue again; a stale move writes nothing.
@@ -72,6 +93,21 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/guest-save-pace-postgres.test.ts",
   // Who can find and read a guest's plan: code lookups, and notes kept to the browser that made it.
   "src/__tests__/guest-plan-privacy-postgres.test.ts",
+  // ...and opened with one read, GET /plans/:ref: every kind of reader at every kind of plan, against today's routes (T-925).
+  "src/__tests__/plan-load-postgres.test.ts",
+  // Saving a plan document while saving is closed: refused after every check, stored, charged and announced nowhere (T-926).
+  "src/__tests__/plan-closed-postgres.test.ts",
+  // Where a plan stands, held to what the load tells the same reader of the same plan (T-926).
+  "src/__tests__/plan-state-postgres.test.ts",
+  // A plan kept as one document has its rows written only by its declared writers, and a row plan's as before (T-926).
+  "src/__tests__/plan-rows-guard-postgres.test.ts",
+  // The older write routes refuse a plan kept as one document in the write itself, and save a row plan exactly as before (T-926).
+  "src/__tests__/older-routes-refuse-postgres.test.ts",
+  "src/__tests__/older-routes-held-postgres.test.ts",
+  // Their answers of a plan's own row send the keys they sent before the row had more (T-926).
+  "src/__tests__/older-routes-answers-postgres.test.ts",
+  // The nightly check of a document plan's rows against its stored document counts and names, and changes no plan (T-926).
+  "src/__tests__/plan-verify-postgres.test.ts",
   // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
   "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",
@@ -112,6 +148,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-merge-postgres.test.ts",
   // Erasing a person: every copy at the venue, the merged records, the booking a venue keeps.
   "src/__tests__/people-erasure-postgres.test.ts",
+  // ...and the events the spine's links tie to them, on a database of its own (the join runs there): their own, and near another live person's.
+  "src/__tests__/people-erasure-spine-links-postgres.test.ts",
   // Deal writes during a merge or undo: never to the closed record, no deadlock, RETRY on a lock conflict.
   "src/__tests__/opportunity-merge-race-postgres.test.ts",
   // Two stage moves of one deal at once: one stands, the other writes nothing (audit dash-commercial-6).
@@ -144,11 +182,36 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/event-architect-ops-review-postgres.test.ts",
   // A second compile of the same plan returns the event's pack: the floor keeps its ticks, suppliers hear of no change.
   "src/__tests__/ops-handoff-recompile-postgres.test.ts",
+  // ...and who may compile and read a pack: the venue's floor and a platform admin; the layout's owner, a pack bound to no event.
+  "src/__tests__/ops-handoff-access-postgres.test.ts",
   // A layout reached through a frozen phase plan: its event's ticks and times agree; an unrelated event gets neither.
   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
   // A 200-character account name on the floor: taps, requests and their steps, the handover picker and the request's thread keep 160, never refuse.
   "src/__tests__/floor-long-names-postgres.test.ts",
+  // A marked test venue beside an ordinary one: in no public list, its business in no platform admin's list or figure, its email to one address, its mark never changed.
+  "src/__tests__/test-venue-postgres.test.ts",
 ] as const;
+
+/**
+ * The files one shard of the gate runs. They are dealt out in turn, down the list: loading the app costs a file
+ * more than its tests do, so shards of equal count take about as long as each other, and files that stand together in
+ * the list, each building a database of its own, are shared out. A file added to the list falls in a shard by itself.
+ */
+export function platformFilesInShard(shard: Shard | null, files: readonly string[] = PLATFORM_POSTGRES_TEST_FILES): readonly string[] {
+  return shard === null ? files : files.filter((_, index) => index % shard.count === shard.index - 1);
+}
+
+/**
+ * The gate's own arguments: none for every file, or `--shard 1/2` for one of the jobs CI deals them out to, each
+ * with a PostgreSQL server of its own. Anything else is refused, so that a mistyped shard never runs as something else.
+ */
+export function platformShardFromArguments(argv: readonly string[]): Shard | null {
+  if (argv.length === 0) return null;
+  const shard = argv.length === 2 && argv[0] === "--shard" ? parseShard(argv[1] ?? "") : null;
+  if (shard === null) throw new Error("Usage: run-platform-postgres-tests.ts [--shard <index>/<count>]");
+  if (shard.count > PLATFORM_POSTGRES_TEST_FILES.length) throw new Error("There are more shards than platform test files");
+  return shard;
+}
 
 /**
  * The venue-slug enquiry test's own database on the platform test cluster. It
@@ -283,11 +346,11 @@ function normalizedPath(path: string): string {
   return process.platform === "win32" ? absolute.toLowerCase() : absolute;
 }
 
-async function requireCompleteTestReport(reportPath: string) {
+export async function requireCompleteTestReport(reportPath: string, files: readonly string[]) {
   const parsed = ReportSchema.safeParse(JSON.parse(await readFile(reportPath, "utf8")));
   if (!parsed.success) throw new Error("Platform PostgreSQL report contains failed, skipped, missing or invalid test results");
   const report = parsed.data;
-  const expectedFiles = new Set(PLATFORM_POSTGRES_TEST_FILES.map(file => normalizedPath(join(apiRoot, file))));
+  const expectedFiles = new Set(files.map(file => normalizedPath(join(apiRoot, file))));
   const actualFiles = new Set(report.testResults.map(result => normalizedPath(result.name)));
   const assertions = report.testResults.reduce((sum, file) => sum + file.assertionResults.length, 0);
   if (report.testResults.length !== expectedFiles.size || actualFiles.size !== expectedFiles.size
@@ -299,7 +362,7 @@ async function requireCompleteTestReport(reportPath: string) {
     passed: report.numPassedTests, skipped: 0 };
 }
 
-function runVitest(target: string, outputFile: string): Promise<{ code: number | null; signal: NodeJS.Signals | null; timedOut: boolean }> {
+function runVitest(target: string, outputFile: string, files: readonly string[]): Promise<{ code: number | null; signal: NodeJS.Signals | null; timedOut: boolean }> {
   const require = createRequire(import.meta.url);
   const cli = join(dirname(require.resolve("vitest/package.json")), "vitest.mjs");
   // No shell and no inherited generic database target. Tests get only their
@@ -309,12 +372,16 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
   env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"] = target;
   env["VENVIEWER_PUBLIC_ENQUIRY_TEST_DATABASE_URL"] = publicEnquiryTestDatabaseUrl(target);
   return new Promise((resolveExit, reject) => {
-    const child = spawn(process.execPath, [cli, "run", ...PLATFORM_POSTGRES_TEST_FILES,
+    const child = spawn(process.execPath, [cli, "run", ...files,
       "--reporter=default", "--reporter=json", `--outputFile=${outputFile}`], {
       cwd: apiRoot, env, shell: false, windowsHide: true, stdio: ["ignore", "inherit", "inherit"],
     });
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 5 * 60 * 1000);
+    // Eight minutes. On hosted runners the whole list took 201 to 299 seconds in one run while the
+    // limit here was 300, so a slow runner failed a change that had no failing test (T-989). CI now
+    // runs it in two shards of about half that (T-807). The CI step round this script allows ten
+    // minutes, so the script still stops first and says why.
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 8 * 60 * 1000);
     const interrupt = () => { child.kill("SIGINT"); };
     const terminate = () => { child.kill("SIGTERM"); };
     process.once("SIGINT", interrupt);
@@ -329,26 +396,27 @@ function runVitest(target: string, outputFile: string): Promise<{ code: number |
   });
 }
 
-export async function runPlatformPostgresTests(): Promise<void> {
+export async function runPlatformPostgresTests(shard: Shard | null = null): Promise<void> {
+  const files = platformFilesInShard(shard);
   // Reject missing or unsafe configuration before pool construction or DDL.
   const target = requirePlatformTestDatabaseUrl(process.env["VENVIEWER_PLATFORM_TEST_DATABASE_URL"]);
   const outputDirectory = join(apiRoot, ".test-results/platform-db", `${String(Date.now())}-${randomUUID()}`);
   await mkdir(outputDirectory, { recursive: true });
   const receipt: Record<string, unknown> = { startedAt: new Date().toISOString(), status: "running", stage: "migration",
-    requiredFiles: PLATFORM_POSTGRES_TEST_FILES };
+    shard, requiredFiles: files };
   try {
-    await Promise.all(PLATFORM_POSTGRES_TEST_FILES.map(file => access(join(apiRoot, file))));
+    await Promise.all(files.map(file => access(join(apiRoot, file))));
     receipt["migration"] = await qualifyMigrations(target);
     await writeFile(join(outputDirectory, "migration.json"), `${JSON.stringify(receipt["migration"], null, 2)}\n`);
     receipt["publicEnquiryDatabase"] = await ensurePublicEnquiryDatabase(target);
     receipt["stage"] = "tests";
     const reportPath = join(outputDirectory, "vitest.json");
-    const execution = await runVitest(target, reportPath);
+    const execution = await runVitest(target, reportPath, files);
     receipt["execution"] = execution;
     if (execution.code !== 0 || execution.signal !== null || execution.timedOut) {
       throw new Error(`Platform Vitest run failed (exit ${String(execution.code)}, signal ${String(execution.signal)}, timeout ${String(execution.timedOut)})`);
     }
-    receipt["tests"] = await requireCompleteTestReport(reportPath);
+    receipt["tests"] = await requireCompleteTestReport(reportPath, files);
     receipt["status"] = "passed";
   } catch (error) {
     receipt["status"] = "failed";
@@ -365,7 +433,7 @@ export async function runPlatformPostgresTests(): Promise<void> {
 
 const entry = process.argv[1];
 if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
-  void runPlatformPostgresTests().catch((error: unknown) => {
+  void (async () => { await runPlatformPostgresTests(platformShardFromArguments(process.argv.slice(2))); })().catch((error: unknown) => {
     // eslint-disable-next-line no-console -- deliberate failure output for the required CI command
     console.error(error instanceof Error ? error.message : "Platform PostgreSQL gate failed");
     process.exitCode = 1;

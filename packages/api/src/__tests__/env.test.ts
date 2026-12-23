@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { validateEnv, EnvSchema } from "../env.js";
 import { monthlyAllowanceMicroUsd } from "../services/ai-usage.js";
 
@@ -483,6 +483,20 @@ describe("non-production environments are permissive", () => {
       NODE_ENV: "test",
       DATABASE_URL: "postgresql://user:pass@host/db",
     })).not.toThrow();
+  });
+
+  it("refuses test mode, where a caller is whoever they say, beside live keys, a hosted database or on a deployed server", () => {
+    const test = { NODE_ENV: "test", DATABASE_URL: "postgresql://user:pass@host/db" };
+    expect(() => validateEnv({ ...test, CLERK_SECRET_KEY: "sk_test_x" })).not.toThrow();
+    expect(() => validateEnv({ ...test, CLERK_SECRET_KEY: "sk_live_x" })).toThrow(/beside live sign-in keys/u);
+    expect(() => validateEnv({ ...test, DATABASE_URL: "postgresql://ep-quiet-hall-123.eu-west-2.aws.neon.tech/db" })).toThrow(/beside the hosted database/u);
+    vi.stubEnv("RAILWAY_ENVIRONMENT_NAME", "production");
+    try {
+      expect(() => validateEnv(test)).toThrow(/on a deployed server/u);
+      expect(() => validateEnv({ DATABASE_URL: test.DATABASE_URL })).not.toThrow();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("default NODE_ENV is development (no Clerk required)", () => {

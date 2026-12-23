@@ -149,6 +149,31 @@ describe("the request card on the paper arrangement", () => {
   });
 });
 
+describe("the “Now” pill on a request", () => {
+  it("keeps its word at AA on its own ground", () => {
+    const tokens = registerTokens();
+    const slab = css("src/components/requests/slot-requests.css");
+    const ink = colourOf(colourRule(slab, ".vv-request-urgent"), tokens);
+    // Small bold type is normal-size text: the 4.5:1 bar.
+    expect(contrast(ink, colourOf(backgroundRule(slab, ".vv-request-urgent"), tokens))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+// Beside a message that did not go stands what became of it, and the message
+// itself by its words, on the slot's own ground.
+describe("the sentence beside a message that did not go", () => {
+  it("keeps its words at AA and its edge at 3:1 on every slot ground", () => {
+    const tokens = registerTokens();
+    const sheet = css("src/components/conversations/slot-conversation.css");
+    const ink = colourOf(colourRule(sheet, ".vv-conversation-failure"), tokens);
+    const edge = colourOf(/\.vv-conversation-failure\s*\{[^}]*border-left\s*:\s*3px solid ([^;]+);/u.exec(sheet)?.[1] ?? "", tokens);
+    for (const [ground, colour] of slotGrounds()) {
+      expect(contrast(ink, colour), `the words on ${ground}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(edge, colour), `the edge on ${ground}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+});
+
 // The copper audience badge (D6) on the slot's conversation: its words are
 // the deeper copper on the raised ivory, so 12 px bold clears AA, and its
 // edge clears 3:1 as a boundary.

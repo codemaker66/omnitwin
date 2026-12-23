@@ -21,9 +21,9 @@ import type { EventBriefRoom } from "../services/event-brief-draft.js";
 export const EVAL_TODAY = new Date("2026-10-08T09:00:00.000Z");
 
 export const EVAL_ROOMS = {
-  grandHall: { venueName: "Trades Hall Glasgow", spaceName: "Grand Hall", widthM: 21, lengthM: 10.5, heightM: 7 },
-  saloon: { venueName: "Trades Hall Glasgow", spaceName: "Saloon", widthM: 12, lengthM: 7, heightM: 5.4 },
-  receptionRoom: { venueName: "Trades Hall Glasgow", spaceName: "Reception Room", widthM: 13.4, lengthM: 11.2, heightM: 3.2 },
+  grandHall: { venueName: "Trades Hall Glasgow", spaceName: "Grand Hall", widthM: 21, lengthM: 10.5, heightM: 7, timeZone: "Europe/London" },
+  saloon: { venueName: "Trades Hall Glasgow", spaceName: "Saloon", widthM: 12, lengthM: 7, heightM: 5.4, timeZone: "Europe/London" },
+  receptionRoom: { venueName: "Trades Hall Glasgow", spaceName: "Reception Room", widthM: 13.4, lengthM: 11.2, heightM: 3.2, timeZone: "Europe/London" },
 } as const satisfies Record<string, EventBriefRoom>;
 
 export type EventBriefAssumedField = "guestCount" | "budgetLimitMinor" | "preferredDate" | "startTime" | "endTime" | "layoutStyle";

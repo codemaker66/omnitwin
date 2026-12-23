@@ -16,6 +16,8 @@ export interface PushRegistrationLike {
     getSubscription(): Promise<PushSubscriptionLike | null>;
     subscribe(options: PushSubscriptionOptionsInit): Promise<PushSubscriptionLike>;
   };
+  /** The alerts this worker still shows; the browser's own registration has it. */
+  getNotifications?(): Promise<readonly { close(): void }[]>;
 }
 
 /** The browser's push surface, narrowed so tests can stand one in; the real

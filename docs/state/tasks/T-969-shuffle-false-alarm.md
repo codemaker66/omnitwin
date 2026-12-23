@@ -1,6 +1,6 @@
 # T-969: the shuffle test fails by chance no more than once in ten million runs, and still catches a biased shuffle
 
-- Status: in review, in the pull request that adds this file.
+- Status: done. [#695](https://github.com/codemaker66/omnitwin/pull/695) merged on 21 December 2026 (master 275132518).
 - Impact: 2. Effort: half a day. Dependencies: none.
 - Source: `packages/api/src/__tests__/web-vitals-postgres.test.ts`, "leaves four given rows side by side among forty no more often than chance does", failed #686's run 50714574546 with "expected 150 to be less than 150". It held where one row landed, over 4,000 shuffles, strictly between 50 and 150 in each of 40 places.
 - Terms: the bounds come from a stated family-wise false-alarm rate no worse than one in ten million, computed exactly; planted biased shuffles, among them the off-by-one that never leaves a row in place and the naive swap-with-any, each still fail it every time; a bound is never widened to the value seen.

@@ -16,7 +16,7 @@ Rebuild furniture placement as the planner's heart under the Sublime (goals/01):
 
 - The surface is rebuilt; the state, the commands, the undo, the action log, the coordinate space, the spring core and the Spark host are kept. New components live under packages/web/src/floor/ (Floor/House vocabulary for new modules; existing cockpit names stay; no mass renames).
 - Motion is generated from canonical planner state through a deterministic layout diff and a choreography graph (vision §30). Intermediate transforms are presentation state; a saved position never carries an animation frame.
-- Springs with mass, from goal 01 §5; emil-design-eng read before touching motion. Routine edits never move the camera. Reduced motion keeps every function.
+- Springs with mass, from goal 01 §5; "How things move" in `.claude/conventions/product-experience.md` read before touching motion. Routine edits never move the camera. Reduced motion keeps every function.
 - Real furniture comes from goal 08 F5 (one chair, one table) with footprints from HUMAN.md 2; until then the current meshes carry the measured footprints.
 - The catalogue item is the existing furniture schema in packages/types/src/furniture.ts, extended (footprint, identity, quantity, storage, seat count, AV class), never forked.
 - Identical source, target, version and seed give identical playback; the motion lab tests that.

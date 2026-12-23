@@ -26,8 +26,15 @@ export interface CaptureOptions {
   readonly width?: number;
   /** Height in pixels (default 1600). */
   readonly height?: number;
-  /** Padding around room bounds in world units (default 2). */
+  /** Padding around room bounds in world units (default 3). */
   readonly padding?: number;
+  /**
+   * The middle of the room's bounds, render space, where the camera looks
+   * down (default the origin). A room whose walls are not the rectangle of its
+   * size centred on the origin (the Robert Adam Room runs from z = -3.7 to
+   * +9.0) is framed on its own middle: lib/room-floor floorCentre.
+   */
+  readonly centre?: { readonly x: number; readonly z: number };
   /** Background colour (default white). */
   readonly background?: string;
   /** Image type (default PNG). */
@@ -49,6 +56,9 @@ export const THUMBNAIL_MAX_LENGTH = 270_000;
 export const PLAN_THUMBNAIL: CaptureOptions = {
   width: 800, height: 533, type: "image/jpeg", quality: 0.85, maxLength: THUMBNAIL_MAX_LENGTH,
 };
+
+/** Where a room with no floor of its own is centred: its walls are the rectangle of its size about the origin. */
+const ROOM_ORIGIN = { x: 0, z: 0 } as const;
 
 /** Lower JPEG qualities tried, in turn, for an image over its `maxLength`. */
 const FALLBACK_QUALITIES = [0.75, 0.65, 0.55] as const;
@@ -77,13 +87,15 @@ export async function captureOrthographic(
     type = "image/png",
     quality = 0.85,
     maxLength,
+    centre = ROOM_ORIGIN,
   } = options;
   const renderer = nativeRendererForScene(scene);
   if (renderer === null || !Number.isInteger(width) || !Number.isInteger(height)
     || width <= 0 || height <= 0 || width > 8192 || height > 8192
     || !Number.isFinite(roomWidthRender) || roomWidthRender <= 0
     || !Number.isFinite(roomLengthRender) || roomLengthRender <= 0
-    || !Number.isFinite(padding) || padding < 0) return null;
+    || !Number.isFinite(padding) || padding < 0
+    || !Number.isFinite(centre.x) || !Number.isFinite(centre.z)) return null;
   const renderTarget = new RenderTarget(width, height, {
     type: UnsignedByteType,
     colorSpace: SRGBColorSpace,
@@ -124,8 +136,9 @@ export async function captureOrthographic(
       camHalfL, -camHalfL,   // top, bottom (Z axis: negative = front)
       0.1, 200,
     );
-    camera.position.set(0, 50, 0); // high above
-    camera.lookAt(0, 0, 0);
+    // High above the middle of the room's bounds, looking straight down.
+    camera.position.set(centre.x, 50, centre.z);
+    camera.lookAt(centre.x, 0, centre.z);
     camera.updateProjectionMatrix();
 
     const previousTarget = renderer.getRenderTarget();

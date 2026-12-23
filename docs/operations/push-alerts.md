@@ -35,5 +35,7 @@ Every subscription is a row in `push_subscriptions` (who, which venue, which
 kind of device). Every attempt to tell a device is a row in `push_sends` with
 the push service's answer. A device whose push service answers 404 or 410 is
 disabled, not deleted, and is never tried again until it subscribes afresh.
+At a marked [test venue](../engineering/test-venue.md) nothing is pushed: the
+attempt is recorded as `not_sent`.
 Nothing in a notice changes a request, a time, a layout or stock; a tap opens
 the Day Board or the event page.

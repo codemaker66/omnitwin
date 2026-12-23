@@ -7,9 +7,11 @@ import {
   type ThreadAudience,
   type VenueRequest,
 } from "@omnitwin/types";
+import { ApiError } from "../../api/client.js";
 import { listMessages, listThreads, markReceipt, openThread, sendMessage } from "../../api/conversations.js";
 import { useConversationLive, type ConversationLiveEvent } from "../../hooks/use-conversation-live.js";
 import { subscribeRequestsLive } from "../../lib/requests-live.js";
+import { unsentWords, useUnsentWords } from "../../lib/unsent-words.js";
 import { VENUE_TIME_ZONE, formatWallTime } from "../../pages/diary/lib/board-time.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { mintRequestKey } from "../requests/requests-context.js";
@@ -26,12 +28,22 @@ import "./slot-conversation.css";
 // client-facing thread wears the copper "Client can read this" badge on its
 // tab, its header and its composer, so nobody types a private note into it.
 //
+// Each tab has its own box. The words in it, the key they are sent with and
+// what became of the last send belong to the tab they were typed in and to the
+// person who typed them (lib/unsent-words.ts), and are there when that person
+// comes back to it, the slot closed and opened again included. A send that
+// lands takes out only what it carried, from the tab it was sent from.
+//
 // Honest, never fabricated: a tick on a message of your own comes from the
 // receipts the server recorded ("Seen by Elaine 14:02"); everybody else's
-// messages carry none. A send mints one key per draft, so pressing Send again
-// after a failure replays the same message rather than making a second. Live
+// messages carry none. A key belongs to the words it was first sent with, so
+// pressing Send again after a failure replays the same message rather than
+// making a second, and other words are another message. "Not sent" is said only
+// of what was refused: an answer that was lost says it cannot tell. Live
 // frames nudge the open thread to fetch forward from its cursor; a reconnect
 // waits for caughtUp and then refetches, as every surface on the socket does.
+// A read that failed says so, and an empty conversation is only ever called
+// empty once it has been read.
 // ---------------------------------------------------------------------------
 
 export interface SlotConversationProps {
@@ -57,6 +69,32 @@ interface Tab {
   readonly thread: Thread | null;
 }
 
+/** What one tab's box holds. */
+interface Box {
+  readonly words: string;
+  /** What was last sent from here and has not landed, with the key it went
+   *  under: the same words sent again are the same message. `unsure` once a
+   *  try of it was left without an answer, so it may have arrived. */
+  readonly tried: { readonly words: string; readonly key: string; readonly unsure: boolean } | null;
+  /** The words on their way, and whether the box still begins with them: once
+   *  they are changed there, it holds a new message. */
+  readonly sending: { readonly words: string; readonly intact: boolean } | null;
+  readonly failure: SendFailure | null;
+}
+
+/** A send that did not land: refused, so it was not sent, or without an answer
+ *  that says. `sent` is the message it speaks of, which the box may no longer
+ *  hold. */
+type SendFailure =
+  | { readonly mark: "Not sent"; readonly sent: string; readonly refusal: string }
+  | { readonly mark: "Not confirmed"; readonly sent: string; readonly refusal: string | null };
+
+const EMPTY_BOX: Box = { words: "", tried: null, sending: null, failure: null };
+/** The boxes of one slot, by tab, kept for the person who writes in them. A
+ *  message on its way counts as written: if it fails its words are put back. */
+const slotBoxes = unsentWords<ReadonlyMap<string, Box>>((boxes) =>
+  [...boxes.values()].some((box) => box.words.trim() !== "" || box.sending !== null));
+const NO_BOXES: ReadonlyMap<string, Box> = new Map();
 const FLOOR_KEY = "floor";
 const PAGE_LIMIT = 200;
 /** Messages this device has already told the server it read or noted, so a
@@ -66,6 +104,69 @@ const noted = new Set<string>();
 
 function messageFor(cause: unknown): string {
   return cause instanceof Error && cause.message !== "" ? cause.message : "That could not be sent — try again in a moment.";
+}
+
+/** What a failed send may say. `asked` is whether the message itself had gone
+ *  to the server: before that nothing can have been sent, and after it only a
+ *  refusal says so. A dropped connection, an answer that cannot be read and a
+ *  fault of the server's leave it open, and so does a refusal that follows a
+ *  try left open (`unsure`): it speaks of itself alone. */
+function failureOf(cause: unknown, asked: boolean, { words: sent, unsure }: { readonly words: string; readonly unsure: boolean }): SendFailure {
+  const refused = cause instanceof ApiError && cause.status >= 400 && cause.status < 500;
+  if (asked && !refused) return { mark: "Not confirmed", sent, refusal: null };
+  return { mark: unsure ? "Not confirmed" : "Not sent", sent, refusal: messageFor(cause) };
+}
+
+function fullStop(words: string): string {
+  return `${words.replace(/[\s.]+$/u, "")}.`;
+}
+
+/** The sentence beside the box. The message that failed is "this" only while
+ *  the box holds it and nothing else. Once another is typed over it, or it is
+ *  changed, the sentence names it by its words, which may stand nowhere else
+ *  by then, and says that what the box holds has not been sent. */
+function failureSentence(failure: SendFailure, box: string): string {
+  const { sent } = failure;
+  if (box.trim() === sent) {
+    if (failure.refusal === null) return "We could not confirm that this was sent. Send it again: unchanged, it goes once.";
+    return failure.mark === "Not sent"
+      ? failure.refusal
+      : `${fullStop(failure.refusal)} This try was not sent; the one before it may have arrived.`;
+  }
+  if (failure.mark === "Not sent") {
+    return `This message was not sent:\n“${sent}”\n${fullStop(failure.refusal)} What you have written since has not been sent either.`;
+  }
+  const whether = failure.refusal === null
+    ? "If it arrived, it will show in this conversation."
+    : `The last try was refused: ${fullStop(failure.refusal)} If the one before it arrived, it will show in this conversation.`;
+  return `We could not confirm that this message was sent:\n“${sent}”\n${whether} What you have written since has not been sent.`;
+}
+
+/** The box as it is once its words are typed in. Emptied, with nothing on its
+ *  way, it is a new one. */
+function typed(box: Box, words: string): Box {
+  const { sending } = box;
+  if (sending === null && words.trim() === "") return { ...EMPTY_BOX, words };
+  return { ...box, words, sending: sending === null ? null : { ...sending, intact: sending.intact && words.trimStart().startsWith(sending.words) } };
+}
+
+/** The box once what was sent has landed: the words typed after it stay, and
+ *  so does a new message begun in its place. */
+function landed({ words, sending }: Box): Box {
+  if (sending === null || !sending.intact) return { ...EMPTY_BOX, words };
+  const after = words.trimStart().slice(sending.words.length);
+  // Letters straight after them make another word of the last one, so the whole is new.
+  return { ...EMPTY_BOX, words: /^\S/u.test(after) ? words : after.trimStart() };
+}
+
+/** The box once what was sent has failed. Words taken out of it meanwhile are
+ *  put back, unless others were begun. */
+function failed({ words, tried, sending }: Box, failure: SendFailure): Box {
+  return {
+    words: words.trim() === "" && sending !== null ? sending.words : words,
+    tried: tried === null ? null : { ...tried, unsure: failure.mark === "Not confirmed" },
+    sending: null, failure,
+  };
 }
 
 function whatWasAsked(request: VenueRequest): string {
@@ -123,15 +224,12 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   const meId = user?.id ?? null;
 
   const [threads, setThreads] = useState<readonly Thread[] | null>(null);
-  const [threadsError, setThreadsError] = useState<string | null>(null);
+  const [threadsNotRead, setThreadsNotRead] = useState(false);
   const [selectedKey, setSelectedKey] = useState(FLOOR_KEY);
   const [pages, setPages] = useState<ReadonlyMap<string, ThreadPage>>(() => new Map());
-  const [loadingThreadId, setLoadingThreadId] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  // One key per draft: a resend after a failure is the same message.
-  const [draftKey, setDraftKey] = useState(mintRequestKey);
-  const [sending, setSending] = useState(false);
-  const [sendError, setSendError] = useState<string | null>(null);
+  /** Threads whose last read failed: what is shown of them may be behind. */
+  const [notRead, setNotRead] = useState<ReadonlySet<string>>(() => new Set());
+  const [retrying, setRetrying] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [notedIds, setNotedIds] = useState<ReadonlySet<string>>(() => new Set(noted));
   const pagesRef = useRef(pages);
@@ -139,13 +237,23 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
 
   // --- the threads of this slot -------------------------------------------
   const requestKey = requests.map((request) => request.threadId ?? "").join("|");
-  const loadThreads = useCallback((): void => {
+  const latestList = useRef(0);
+  const loadThreads = useCallback(async (): Promise<void> => {
     if (venueId === null) return;
-    void listThreads(venueId, { bookingId })
-      .then((rows) => { setThreads(rows); setThreadsError(null); })
-      .catch((cause: unknown) => { setThreadsError(messageFor(cause)); setThreads((current) => current ?? []); });
+    latestList.current += 1;
+    const mine = latestList.current;
+    try {
+      const rows = await listThreads(venueId, { bookingId });
+      if (mine !== latestList.current) return;
+      setThreads(rows);
+      setThreadsNotRead(false);
+    } catch {
+      if (mine !== latestList.current) return;
+      setThreadsNotRead(true);
+      setThreads((current) => current ?? []);
+    }
   }, [venueId, bookingId]);
-  useEffect(() => { loadThreads(); }, [loadThreads, requestKey]);
+  useEffect(() => { void loadThreads(); }, [loadThreads, requestKey]);
 
   const tabs = useMemo<readonly Tab[]>(() => {
     const rows = threads ?? [];
@@ -167,56 +275,84 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
   }, [threads, requests]);
 
   const selected = tabs.find((tab) => tab.key === selectedKey) ?? tabs[0] ?? null;
+  // The box goes with the tab SHOWN, which is the floor's when the thread that
+  // was chosen has left the list.
+  const shownKey = selected?.key ?? FLOOR_KEY;
+  const person = meId ?? "";
+  const boxes = useUnsentWords(slotBoxes, person, bookingId) ?? NO_BOXES;
+  const box = boxes.get(shownKey) ?? EMPTY_BOX;
+  /** Changes a box of this person's in this slot, whatever the page shows by then. */
+  const changeBox = useCallback((tabKey: string, next: (current: Box) => Box): void => {
+    slotBoxes.change(person, bookingId, (current) => new Map(current ?? NO_BOXES).set(tabKey, next(current?.get(tabKey) ?? EMPTY_BOX)));
+  }, [person, bookingId]);
+  /** Whose box is on the page, and which tab's. */
+  const shown = useRef({ person, shownKey });
+  shown.current = { person, shownKey };
   const selectedThreadId = selected?.thread?.id ?? null;
   const page = selectedThreadId === null ? undefined : pages.get(selectedThreadId);
 
   // --- messages, from the cursor -------------------------------------------
-  const fetchThread = useCallback((threadId: string, replace: boolean): void => {
-    const after = replace ? 0 : pagesRef.current.get(threadId)?.cursor ?? 0;
-    if (replace || after === 0) setLoadingThreadId((current) => current ?? threadId);
-    void listMessages(threadId, { after, limit: PAGE_LIMIT })
-      .then((fresh) => {
-        const before = pagesRef.current.get(threadId);
-        const known = new Set(before?.messages.map((message) => message.id) ?? []);
+  /** A thread a live message has just told this screen of. */
+  const arrivedThread = useRef<string | null>(null);
+  const fetchThread = useCallback(async (threadId: string, replace: boolean): Promise<void> => {
+    // What was already written when a thread is opened is there to read, not news.
+    const history = pagesRef.current.get(threadId) === undefined && arrivedThread.current !== threadId;
+    arrivedThread.current = null;
+    let after = replace ? 0 : pagesRef.current.get(threadId)?.cursor ?? 0;
+    let whole = replace;
+    let more: boolean;
+    try {
+      do {
+        const fresh = await listMessages(threadId, { after, limit: PAGE_LIMIT });
+        const known = new Set(pagesRef.current.get(threadId)?.messages.map((message) => message.id) ?? []);
         const newcomer = fresh.messages.find((message) => !known.has(message.id) && message.authorUserId !== meId && message.kind !== "system");
-        if (newcomer !== undefined && before !== undefined) setAnnouncement(`New message from ${newcomer.authorName}`);
-        setPages((current) => {
-          const next = new Map(current);
-          next.set(threadId, mergePage(current.get(threadId), { messages: fresh.messages, cursor: fresh.cursor }, replace));
-          return next;
-        });
-      })
-      .catch(() => {
-        // The thread keeps what it had; the next nudge or reopen asks again.
-      })
-      .finally(() => { setLoadingThreadId((current) => (current === threadId ? null : current)); });
+        if (newcomer !== undefined && !history) setAnnouncement(`New message from ${newcomer.authorName}`);
+        const replacing = whole;
+        setPages((current) => new Map(current).set(threadId, mergePage(current.get(threadId), { messages: fresh.messages, cursor: fresh.cursor }, replacing)));
+        // A full page is not the end of the thread: its newest is further on.
+        more = fresh.messages.length >= PAGE_LIMIT && fresh.cursor > after;
+        after = fresh.cursor;
+        whole = false;
+      } while (more);
+      setNotRead((current) => new Set([...current].filter((id) => id !== threadId)));
+    } catch {
+      // The thread keeps what it had, and says that it may be behind.
+      setNotRead((current) => new Set(current).add(threadId));
+    }
   }, [meId]);
 
   useEffect(() => {
     if (selectedThreadId === null) return;
-    fetchThread(selectedThreadId, pagesRef.current.get(selectedThreadId) === undefined);
+    void fetchThread(selectedThreadId, pagesRef.current.get(selectedThreadId) === undefined);
   }, [selectedThreadId, fetchThread]);
 
-  // Live: a message in the open thread fetches forward; caughtUp after a
+  // Live: a message in the open thread fetches forward, and one in a thread of
+  // this slot that is not here yet (a colleague's first note, a conversation
+  // the office has just opened) reads the slot's threads; caughtUp after a
   // reconnect refetches it and the thread list; a request step (a system
   // line the request wrote) nudges the request's own thread.
   const selectedRequestId = selected?.thread?.requestId ?? null;
   const onLive = useCallback((event: ConversationLiveEvent): void => {
     if (event.kind === "message") {
-      if (selectedThreadId !== null && event.event.threadId === selectedThreadId) fetchThread(selectedThreadId, false);
+      const { threadId, bookingId: about } = event.event;
+      if (threadId === selectedThreadId) void fetchThread(threadId, false);
+      else if (about === bookingId && !(threads ?? []).some((row) => row.id === threadId)) {
+        arrivedThread.current = threadId;
+        void loadThreads();
+      }
       return;
     }
     if (event.kind === "caughtUp") {
-      loadThreads();
-      if (selectedThreadId !== null) fetchThread(selectedThreadId, true);
+      void loadThreads();
+      if (selectedThreadId !== null) void fetchThread(selectedThreadId, true);
     }
-  }, [selectedThreadId, fetchThread, loadThreads]);
+  }, [selectedThreadId, fetchThread, loadThreads, bookingId, threads]);
   useConversationLive(venueId !== null, onLive);
   useEffect(() => {
     if (venueId === null) return;
     return subscribeRequestsLive((event) => {
       if (event.kind !== "request" || event.venueId !== venueId) return;
-      if (selectedThreadId !== null && selectedRequestId !== null && event.requestId === selectedRequestId) fetchThread(selectedThreadId, false);
+      if (selectedThreadId !== null && selectedRequestId !== null && event.requestId === selectedRequestId) void fetchThread(selectedThreadId, false);
     });
   }, [venueId, selectedThreadId, selectedRequestId, fetchThread]);
 
@@ -242,12 +378,14 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
 
   // --- sending ------------------------------------------------------------
   const submit = useCallback((): void => {
-    if (selected === null || venueId === null || sending) return;
-    const body = draft.trim();
+    if (selected === null || venueId === null || box.sending !== null) return;
+    const body = box.words.trim();
     if (body === "") return;
-    setSending(true);
-    setSendError(null);
+    const { key: tabKey, label } = selected;
+    const tried = box.tried?.words === body ? box.tried : { words: body, key: mintRequestKey(), unsure: false };
+    changeBox(tabKey, (current) => ({ ...current, tried, sending: { words: body, intact: true }, failure: null }));
     void (async () => {
+      let asked = false;
       try {
         let thread = selected.thread;
         if (thread === null) {
@@ -256,36 +394,38 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
           thread = await openThread(venueId, { audience: "staff-private", subject: "booking", bookingId });
           const opened = thread;
           setThreads((current) => (current ?? []).some((row) => row.id === opened.id) ? current : [...(current ?? []), opened]);
-          setSelectedKey(FLOOR_KEY);
         }
-        const message = await sendMessage(thread.id, { body, idempotencyKey: draftKey });
+        asked = true;
+        const message = await sendMessage(thread.id, { body, idempotencyKey: tried.key });
         const threadId = thread.id;
         setPages((current) => {
           const next = new Map(current);
           next.set(threadId, withSent(current.get(threadId), message));
           return next;
         });
-        setDraft("");
-        setDraftKey(mintRequestKey());
+        changeBox(tabKey, landed);
       } catch (cause: unknown) {
-        setSendError(messageFor(cause));
-      } finally {
-        setSending(false);
+        const failure = failureOf(cause, asked, tried);
+        changeBox(tabKey, (current) => failed(current, failure));
+        // Said only to the person who sent it, not to the next one signed in on the page.
+        if (shown.current.person === person && shown.current.shownKey !== tabKey) setAnnouncement(`${failure.mark}: your message in “${label}”`);
       }
     })();
-  }, [selected, venueId, sending, draft, draftKey, bookingId]);
+  }, [selected, venueId, box, changeBox, bookingId, person]);
 
   if (venueId === null || selected === null) return null;
   const clientFacing = selected.audience === "client-facing";
   const composerLabel = clientFacing ? "Reply to the client" : "Note to the floor";
-  const loading = threads === null || (selectedThreadId !== null && loadingThreadId === selectedThreadId && page === undefined);
+  const behind = threadsNotRead || (selectedThreadId !== null && notRead.has(selectedThreadId));
+  const loading = threads === null || (selectedThreadId !== null && page === undefined && !behind);
   const panelId = `vv-conversation-panel-${bookingId}`;
 
   return (
     <div className="vv-conversation" data-audience={selected.audience}>
       <div className="vv-conversation-tabs" role="tablist" aria-label={`Conversations for ${roomName}`}>
-        {tabs.map((tab) => (
-          <button
+        {tabs.map((tab) => {
+          const failure = tab.key === selected.key ? null : boxes.get(tab.key)?.failure ?? null;
+          return <button
             key={tab.key}
             type="button"
             role="tab"
@@ -294,19 +434,44 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
             aria-selected={tab.key === selected.key}
             aria-controls={panelId}
             data-audience={tab.audience}
-            onClick={() => { setSelectedKey(tab.key); setSendError(null); }}
+            onClick={() => { setSelectedKey(tab.key); }}
           >
             {tab.label}
+            {failure !== null && <span className="vv-conversation-tab-unsent">{failure.mark}</span>}
             {tab.audience === "client-facing" && <span className="vv-thread-badge">Client can read this</span>}
-          </button>
-        ))}
+          </button>;
+        })}
       </div>
 
       <div id={panelId} role="tabpanel" aria-labelledby={`vv-conversation-tab-${bookingId}-${selected.key}`} className="vv-conversation-panel">
-        {threadsError !== null && <p className="vv-conversation-note" role="alert">{threadsError}</p>}
+        {behind && (
+          <div className="vv-conversation-actions">
+            <p className="vv-conversation-note" role="alert">
+              {page === undefined || page.messages.length === 0
+                ? "This conversation could not be read just now."
+                : "This conversation could not be read just now, so what is here may be out of date."}
+            </p>
+            <button
+              type="button"
+              className="vv-request-action"
+              disabled={retrying}
+              aria-busy={retrying}
+              onClick={() => {
+                setRetrying(true);
+                void Promise.all([
+                  threadsNotRead ? loadThreads() : undefined,
+                  selectedThreadId === null ? undefined : fetchThread(selectedThreadId, page === undefined),
+                ]).finally(() => { setRetrying(false); });
+              }}
+            >
+              {retrying ? <ActivityIndicator size={16} /> : null}
+              {retrying ? "Reading…" : "Try again"}
+            </button>
+          </div>
+        )}
         {loading ? (
           <ActivityStatus>Opening the conversation…</ActivityStatus>
-        ) : page === undefined || page.messages.length === 0 ? (
+        ) : page === undefined || page.messages.length === 0 ? !behind && (
           <p className="vv-conversation-note">
             {selected.thread === null
               ? "No notes yet. The first one opens the floor’s thread for this slot."
@@ -345,22 +510,29 @@ export function SlotConversation({ bookingId, roomName, requests }: SlotConversa
           <label className="vv-conversation-field">
             {composerLabel}
             <textarea
-              value={draft}
+              // A box of its own for each tab and person: undo never brings back another's words.
+              key={`${person}/${selected.key}`}
+              value={box.words}
               maxLength={MESSAGE_BODY_MAX}
               rows={2}
-              onChange={(event) => { setDraft(event.target.value); }}
+              onChange={(event) => {
+                const words = event.target.value;
+                changeBox(selected.key, (current) => typed(current, words));
+                // Writing here chooses this tab, so a thread that comes back to the list never takes its place.
+                setSelectedKey(selected.key);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); submit(); }
               }}
             />
           </label>
           <div className="vv-conversation-actions">
-            <button type="submit" className="vv-request-action vv-request-action--take" disabled={sending || draft.trim() === ""} aria-busy={sending}>
-              {sending ? <ActivityIndicator size={16} /> : null}
-              {sending ? "Sending…" : "Send"}
+            <button type="submit" className="vv-request-action vv-request-action--take" disabled={box.sending !== null || box.words.trim() === ""} aria-busy={box.sending !== null}>
+              {box.sending !== null ? <ActivityIndicator size={16} /> : null}
+              {box.sending !== null ? "Sending…" : "Send"}
             </button>
           </div>
-          {sendError !== null && !sending && <p className="vv-request-error" role="alert">{sendError}</p>}
+          {box.failure !== null && <p className="vv-conversation-failure" role="alert">{failureSentence(box.failure, box.words)}</p>}
         </form>
       </div>
       <span className="vv-conversation-announcer" role="status" aria-live="polite">{announcement}</span>

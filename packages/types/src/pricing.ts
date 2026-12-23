@@ -53,6 +53,25 @@ const MAX_PRICE = 1_000_000;
 const MAX_HOURS = 168; // one week
 const MAX_GUESTS = 10_000;
 
+// What a refused rule is told. The Pricing desk shows a refusal's words as
+// they come, so each is plain and says the limit.
+const countWords = new Intl.NumberFormat("en-GB");
+const PRICE_TOO_HIGH = `A price can be at most £${countWords.format(MAX_PRICE)}.`;
+const LEAST_HOURS_TOO_HIGH = `The least hours a rate charges for can be at most ${countWords.format(MAX_HOURS)}, one week.`;
+const LEAST_GUESTS_TOO_HIGH = `The least guests a rate charges for can be at most ${countWords.format(MAX_GUESTS)}.`;
+const POUNDS_ONLY = "Prices are in pounds (GBP). No other currency can be saved.";
+const WHOLE_PENCE = "A price is in pounds and pence: at most two figures after the point.";
+
+/** Whether an amount is whole pence. The amount column keeps two places
+ *  after the point, so £1.125 would be kept as £1.13, a price nobody set. */
+function isWholePence(amount: number): boolean {
+  return Number(amount.toFixed(2)) === amount;
+}
+
+/** A price as a rule is saved with it, the rule's own amount or a tier's:
+ *  whole pence, and no more than the most a price can be. */
+export const SavedPriceSchema = z.number().nonnegative().max(MAX_PRICE, PRICE_TOO_HIGH).refine(isWholePence, WHOLE_PENCE);
+
 /** Date string in YYYY-MM-DD format. */
 const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
 
@@ -80,17 +99,24 @@ export type PricingRule = z.infer<typeof PricingRuleSchema>;
 
 // ---------------------------------------------------------------------------
 // Create Pricing Rule — input for POST /venues/:venueId/pricing
+//
+// What a rule may be saved with. The API's rule routes are built on this
+// schema (routes/pricing-rules.ts), so these are the limits enforced: an
+// amount, least hours and least guests no greater than their columns hold
+// (numeric(10,2) and integer; the price list reads an amount of up to seven
+// digits of pounds) and in whole pence, a tier's price held to the same, and
+// pounds only, as every estimate and quote is.
 // ---------------------------------------------------------------------------
 
 export const CreatePricingRuleSchema = z.object({
   spaceId: z.uuid().nullable().optional(),
   name: z.string().trim().min(1).max(200),
   type: PricingTypeSchema,
-  amount: z.number().nonnegative(),
-  currency: CurrencySchema.default("GBP"),
-  minHours: z.number().int().positive().nullable().optional(),
-  minGuests: z.number().int().positive().nullable().optional(),
-  tiers: z.array(TierSchema).nullable().optional(),
+  amount: SavedPriceSchema,
+  currency: z.enum(SUPPORTED_CURRENCIES, { error: POUNDS_ONLY }).default("GBP"),
+  minHours: z.number().int().positive().max(MAX_HOURS, LEAST_HOURS_TOO_HIGH).nullable().optional(),
+  minGuests: z.number().int().positive().max(MAX_GUESTS, LEAST_GUESTS_TOO_HIGH).nullable().optional(),
+  tiers: z.array(TierSchema.extend({ amount: SavedPriceSchema })).nullable().optional(),
   dayOfWeekModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
   seasonalModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
   validFrom: DateStringSchema.nullable().optional(),
@@ -136,12 +162,25 @@ export const ModifierSchema = z.object({
 
 export type Modifier = z.infer<typeof ModifierSchema>;
 
+/** A rate that holds for the booking and is not in the figure, because it is
+ *  held in another currency: unlike currencies are never added together. */
+export const OtherCurrencyRateSchema = z.object({
+  ruleName: z.string().min(1),
+  currency: z.string().length(3),
+});
+
+export type OtherCurrencyRate = z.infer<typeof OtherCurrencyRateSchema>;
+
 export const PriceEstimateResponseSchema = z.object({
   lineItems: z.array(LineItemSchema),
   subtotal: z.number().nonnegative(),
   modifiers: z.array(ModifierSchema),
   total: z.number().nonnegative(),
+  /** The one currency of every line, the subtotal and the total. */
   currency: CurrencySchema,
+  /** The rates left out of the figure for being held in another currency.
+   *  An answer from before this field was sent has none. */
+  otherCurrencyRates: z.array(OtherCurrencyRateSchema).optional(),
 });
 
 export type PriceEstimateResponse = z.infer<typeof PriceEstimateResponseSchema>;

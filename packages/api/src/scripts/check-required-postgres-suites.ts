@@ -34,14 +34,17 @@ import { z } from "zod";
 
 export const REQUIRED_POSTGRES_TEST_FILES = [
   // VENVIEWER_ROUTE_TEST_DATABASE_URL (venviewer_route_atomicity_test)
+  "src/__tests__/cleanup-orphaned-files-postgres.test.ts",
   "src/__tests__/client-home-postgres.test.ts",
   "src/__tests__/competitor-watch-postgres.test.ts",
   "src/__tests__/crm-postgres.test.ts",
   "src/__tests__/deal-stage-from-proposal-postgres.test.ts",
   "src/__tests__/enquiries-acknowledgement-postgres.test.ts",
   "src/__tests__/enquiry-files-postgres.test.ts",
+  "src/__tests__/enquiry-intake-postgres.test.ts",
   "src/__tests__/enquiry-source-migration-postgres.test.ts",
   "src/__tests__/enquiry-summary-draft-postgres.test.ts",
+  "src/__tests__/event-details-concurrent-save-postgres.test.ts",
   "src/__tests__/opportunities-postgres.test.ts",
   "src/__tests__/people-book-migration-postgres.test.ts",
   "src/__tests__/preview-sweep-postgres.test.ts",

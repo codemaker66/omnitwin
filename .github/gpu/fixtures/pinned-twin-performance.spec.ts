@@ -67,7 +67,10 @@ declare global {
     __twinRenderProbe?: {
       arm: () => void;
       finish: () => RenderSample;
+      held: () => RendererHoldings;
     };
+    /** In the page that keeps the driver at work, and nowhere else. */
+    __driverWarmUp?: { on: boolean; frames: number };
   }
 }
 
@@ -89,6 +92,19 @@ interface RenderSample {
   readonly drawingBuffer: readonly [number, number];
   readonly contextLost: boolean;
   readonly canvasReplaced: boolean;
+}
+
+/** What the tour's renderer has built and uploaded so far. */
+interface RendererHoldings {
+  readonly programs: number;
+  readonly geometries: number;
+  readonly textures: number;
+}
+
+/** A page that draws beside the tour until it is told to stop. */
+interface DriverWarmUp {
+  readonly stop: () => Promise<void>;
+  readonly close: () => Promise<void>;
 }
 
 const MANIFEST_ROUTE = "**/twin/trades-hall/manifest.json";
@@ -317,6 +333,27 @@ const ORBIT_P95_FRAME_BUDGET_MS = envNumber("TWIN_ORBIT_P95_MS", 20);
 const ORBIT_MAX_SUSTAINED_STALL = envNumber("TWIN_ORBIT_MAX_SUSTAINED_STALL", 1);
 
 const ORBIT_SAMPLE_MS = 1200;
+
+/**
+ * The fewest frames the other page must have drawn when a measured drag starts: one second at 60 Hz.
+ *
+ * WHY ANOTHER PAGE DRAWS AT ALL. The measured drag used to begin with a stall that is the gate machine's and
+ * not the tour's. Traces put the whole of it in the browser's GPU process, waiting, with nothing computed: no
+ * shader was compiled, no other traced thread was busy and the page ran no script. It came with blur and
+ * without, and with the product of 13 November as with this one. The same browser on Windows, on the same
+ * card, did not stall: 12 ms at worst over seven cold launches of the live tour, pano and dollhouse.
+ *
+ * MEASURED on 21 December 2026, this file's five cases in order, a fresh browser each run. The longest frame
+ * of the pano drag was 180, 207 and 374 ms in three runs without the other page, one of which failed, and 18
+ * to 42 ms in six with it. In the dollhouse it was 117 to 207 ms without and 25 to 100 with: shorter, not
+ * gone. No limit in this file is changed. The record is docs/state/tasks/T-971-first-drag-stall.md.
+ *
+ * WHY NOT DRAW THE TOUR ITSELF. That could pay for a fault in the tour's own first drag and hide it. The other
+ * page shares nothing with the tour but the browser, and it stops before the press, so the tour's first drag
+ * is still the one that is measured. The drag cases also hold that this drag builds no program and uploads no
+ * texture, and in the pano no geometry either, which does not depend on the machine.
+ */
+const WARM_UP_FRAMES = 60;
 /** Two 60 Hz frames. One late frame is a hiccup; a run of them is a stutter. */
 const DROPPED_FRAME_MS = 33.4;
 
@@ -480,15 +517,25 @@ async function installRenderProbe(page: Page): Promise<void> {
       cancelAnimationFrame(active.rafId);
     }, true);
 
+    const observed = (): { canvas: HTMLCanvasElement; renderer: WebGLRenderer } => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".vv-twin-viewer canvas");
+      const matches = [...renderers].filter((renderer) => renderer.domElement === canvas);
+      const renderer = matches[0];
+      if (canvas === null || matches.length !== 1 || renderer === undefined) {
+        throw new Error("Exactly one observed Twin WebGLRenderer is required");
+      }
+      return { canvas, renderer };
+    };
+
     window.__twinRenderProbe = {
+      held: () => {
+        const { info } = observed().renderer;
+        if (info.programs === null) throw new Error("The renderer does not count its programs");
+        return { programs: info.programs.length, geometries: info.memory.geometries, textures: info.memory.textures };
+      },
       arm: () => {
         if (recording !== null) throw new Error("Render probe is already armed");
-        const canvas = document.querySelector<HTMLCanvasElement>(".vv-twin-viewer canvas");
-        const matches = [...renderers].filter((renderer) => renderer.domElement === canvas);
-        const renderer = matches[0];
-        if (canvas === null || matches.length !== 1 || renderer === undefined) {
-          throw new Error("Exactly one observed Twin WebGLRenderer is required");
-        }
+        const { canvas, renderer } = observed();
         if (!renderer.info.autoReset) {
           throw new Error("Render probe requires per-render draw counters, not cumulative multipass counters");
         }
@@ -573,6 +620,55 @@ test.beforeEach(async ({ page }) => {
     }
   });
 });
+
+/** Opens a page that draws as a drag does, on a canvas the viewport's size. `stop` draws one more frame and ends it. */
+async function keepTheDriverAtWork(page: Page): Promise<DriverWarmUp> {
+  const other = await page.context().newPage();
+  await other.setContent("<style>html,body{margin:0}canvas{display:block;width:100vw;height:100vh}</style><canvas></canvas>");
+  await other.evaluate(() => {
+    const canvas = document.querySelector("canvas");
+    if (canvas === null) throw new Error("The warm-up page has no canvas");
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" });
+    if (gl === null) throw new Error("The warm-up page has no WebGL2 context");
+    const state = { on: true, frames: 0 };
+    window.__driverWarmUp = state;
+    const draw = (): void => {
+      if (!state.on) return;
+      for (const shade of [0.2, 0.4]) {
+        gl.clearColor(shade, (state.frames % 60) / 60, 0.5, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
+      state.frames += 1;
+      requestAnimationFrame(draw);
+    };
+    requestAnimationFrame(draw);
+  });
+  await page.bringToFront();
+  return {
+    stop: async () => {
+      const frames = await other.evaluate(async () => {
+        const state = window.__driverWarmUp;
+        if (state === undefined) throw new Error("The warm-up page is not drawing");
+        // Its own loop asked for this frame first, so that frame is drawn when this is called back.
+        await new Promise<void>((drawn) => { requestAnimationFrame(() => { drawn(); }); });
+        state.on = false;
+        return state.frames;
+      });
+      expect(frames, "the other page must have been drawing before the press").toBeGreaterThanOrEqual(WARM_UP_FRAMES);
+    },
+    close: async () => { await other.close(); },
+  };
+}
+
+/** Asked before and after the measured drag, whose first look must not have to build or upload what the arrival should have. */
+async function rendererHoldings(page: Page): Promise<RendererHoldings> {
+  return page.evaluate(() => {
+    if (window.__twinRenderProbe === undefined) throw new Error("Three render probe is absent");
+    return window.__twinRenderProbe.held();
+  });
+}
 
 async function openTour(page: Page, url: string): Promise<void> {
   await page.goto(url);
@@ -703,7 +799,7 @@ function quarters(times: readonly number[], start: number, duration: number): nu
   return counts;
 }
 
-async function measureDragFrames(page: Page): Promise<DragMeasurement> {
+async function measureDragFrames(page: Page, beforeThePress: () => Promise<void>): Promise<DragMeasurement> {
   const canvas = page.locator(".vv-twin-viewer canvas");
   const box = await canvas.boundingBox();
   if (box === null) throw new Error("The Twin canvas is not visible");
@@ -717,6 +813,7 @@ async function measureDragFrames(page: Page): Promise<DragMeasurement> {
     if (window.__twinRenderProbe === undefined) throw new Error("Three render probe is absent");
     window.__twinRenderProbe.arm();
   });
+  await beforeThePress();
   try {
     await page.mouse.down();
     const deadline = performance.now() + ORBIT_SAMPLE_MS;
@@ -792,16 +889,21 @@ function assertActiveRenderSample(measured: DragMeasurement): void {
 }
 
 test("looking around the pano holds its frame pacing", async ({ page }, testInfo) => {
+  const driver = await keepTheDriverAtWork(page);
   await openTour(page, `/tour?node=${ENTRY_ID}`);
   await page.waitForLoadState("networkidle");
 
-  const measured = await measureDragFrames(page);
+  const before = await rendererHoldings(page);
+  const measured = await measureDragFrames(page, driver.stop);
+  const after = await rendererHoldings(page);
+  await driver.close();
   await testInfo.attach("walk-look-frames.json", {
     body: JSON.stringify(measured, null, 2),
     contentType: "application/json",
   });
 
   assertActiveRenderSample(measured);
+  expect(after, "the first drag must build no program or geometry and upload no texture").toEqual(before);
   expect(measured.frameCount, "the drag must actually produce frames to measure").toBeGreaterThan(
     20,
   );
@@ -816,16 +918,22 @@ test("looking around the pano holds its frame pacing", async ({ page }, testInfo
 });
 
 test("orbiting the dollhouse holds its frame pacing", async ({ page }, testInfo) => {
+  const driver = await keepTheDriverAtWork(page);
   await openTour(page, `/tour?node=${ENTRY_ID}&mode=dollhouse`);
   await page.waitForLoadState("networkidle");
 
-  const measured = await measureDragFrames(page);
+  const before = await rendererHoldings(page);
+  const measured = await measureDragFrames(page, driver.stop);
+  const after = await rendererHoldings(page);
+  await driver.close();
   await testInfo.attach("orbit-frames.json", {
     body: JSON.stringify(measured, null, 2),
     contentType: "application/json",
   });
 
   assertActiveRenderSample(measured);
+  // Two more pieces of the model come into view as it turns, so the geometries may grow here.
+  expect({ ...after, geometries: before.geometries }, "the first drag must build no program and upload no texture").toEqual(before);
   expect(measured.frameCount, "the orbit must actually produce frames to measure").toBeGreaterThan(
     20,
   );

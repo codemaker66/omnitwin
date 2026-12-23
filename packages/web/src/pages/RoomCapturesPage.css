@@ -88,14 +88,14 @@
 }
 
 .captures__roomName { font-size: 0.94rem; font-weight: 550; }
-.captures__roomMeta { font-size: 0.74rem; color: #838a94; }
+.captures__roomMeta { font-size: 0.75rem; color: #838a94; }
 
 .captures__badge {
   align-self: flex-start;
   margin-top: 0.15rem;
   padding: 0.1rem 0.4rem;
   border-radius: 4px;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   letter-spacing: 0.02em;
 }
 

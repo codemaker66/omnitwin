@@ -521,6 +521,39 @@ describe("sendEmail — retry behaviour", () => {
     expect(sentEvent?.obj["providerMessageId"]).toBe("msg-42");
   });
 
+  it("asks before each retry whether the email is still to go, and stops, recorded as failed, when it is not", async () => {
+    // A failure the provider may recover from, then one it would have taken.
+    resendSendMock
+      .mockResolvedValueOnce({ error: { statusCode: 503, message: "busy" } })
+      .mockResolvedValueOnce({ data: { id: "msg-too-late" }, error: null });
+    const db = makeFakeDb();
+    const logger = makeCaptureLogger();
+    // The recipient stopped being the one to tell during the pause.
+    const stillWanted = vi.fn<() => Promise<boolean>>().mockResolvedValue(false);
+    const ok = await sendEmail(basePayload, {
+      db: db as never, idempotencyKey: "k-no-longer", logger, sleep: () => Promise.resolve(), stillWanted,
+    });
+
+    expect(ok).toBe(false);
+    expect(stillWanted).toHaveBeenCalledTimes(1);
+    expect(resendSendMock).toHaveBeenCalledTimes(1);
+    expect(db.rows[0]?.status).toBe("failed");
+  });
+
+  it("goes on retrying while the email is still to go", async () => {
+    resendSendMock
+      .mockResolvedValueOnce({ error: { statusCode: 503, message: "busy" } })
+      .mockResolvedValueOnce({ data: { id: "msg-wanted" }, error: null });
+    const db = makeFakeDb();
+    const stillWanted = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+    const ok = await sendEmail(basePayload, {
+      db: db as never, idempotencyKey: "k-still-wanted", logger: makeCaptureLogger(), sleep: () => Promise.resolve(), stillWanted,
+    });
+    expect(ok).toBe(true);
+    expect(resendSendMock).toHaveBeenCalledTimes(2);
+    expect(db.rows[0]).toMatchObject({ status: "sent", providerMessageId: "msg-wanted" });
+  });
+
   it("does NOT retry a 4xx permanent failure — one attempt, row marked failed", async () => {
     resendSendMock.mockResolvedValueOnce({
       error: { statusCode: 400, message: "invalid address" },

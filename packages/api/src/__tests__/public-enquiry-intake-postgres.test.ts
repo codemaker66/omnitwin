@@ -336,6 +336,15 @@ describe.skipIf(target === undefined)("the public enquiry route on the migrated 
     expect(rows).toEqual([{ name: email.slice(0, 200), email, guest_email: email, guest_name: null, person: email.slice(0, 200) }]);
   });
 
+  it("keeps every character of a name the column holds, however the letters are stored", async () => {
+    // 200 characters, 50 of them stored as two: a cut by units would lose 25.
+    const name = `TEST ONLY ${"a".repeat(140)}${"\u{1F339}".repeat(50)}`;
+    const enquiryId = idOf(await enquire({ venueSlug: liveVenue, source: "website", email: `test-only-letters-${run}@example.test`, name, eventType: "wedding" }), "enquiryId");
+    const { rows } = await pool.query<{ name: string; guest_name: string | null; person: string | null }>(
+      "SELECT e.name, e.guest_name, c.name AS person FROM enquiries e LEFT JOIN contacts c ON c.id = e.contact_id WHERE e.id = $1", [enquiryId]);
+    expect(rows).toEqual([{ name, guest_name: name, person: name }]);
+  });
+
   it("refuses an event date no calendar has before anything is written, and keeps a real one", async () => {
     const email = `test-only-dates-${run}@example.test`;
     const refused: Record<string, number> = {};

@@ -61,10 +61,23 @@ export function useSignOutLayouts(person: string | null, onStay: () => void): {
       if (active === null || active === document.body || active.closest("[hidden]") !== null) onStay();
     });
   };
+  const discard = (now: Asking): void => {
+    // Layouts kept since the question was asked (in another tab of this
+    // person's) were not in it: ask again, with them counted, before any goes.
+    const layouts = countPlannerDraftsOf(now.person);
+    if (layouts > now.layouts) {
+      setAsking({ ...now, layouts });
+      return;
+    }
+    setAsking(null);
+    purgePlannerDraftsOf(now.person);
+    forgetRecordedWork();
+    now.signOut();
+  };
   const question = asking === null ? null : createPortal(
     <ConfirmModal title="Sign out with layout changes not saved?" message={unsavedLayouts(asking.layouts)} confirmLabel="Discard and sign out"
       onCancel={stay}
-      onConfirm={() => { setAsking(null); purgePlannerDraftsOf(asking.person); forgetRecordedWork(); asking.signOut(); }} />,
+      onConfirm={() => { discard(asking); }} />,
     document.body,
   );
   return { askFirst, question };

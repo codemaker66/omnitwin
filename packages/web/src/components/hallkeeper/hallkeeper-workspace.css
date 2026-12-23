@@ -821,6 +821,10 @@
   font-size: 13px;
   margin: 5px 0;
 }
+/* A bare <small> is five sixths of the 12px around it. */
+.hkf-ops-tasks small {
+  font-size: 12px;
+}
 .hkf-ops-tasks p {
   white-space: pre-wrap;
   font-size: 12px;
@@ -1219,13 +1223,14 @@ a.hkf-keep-action {
     gap: 6px;
     margin-bottom: 13px;
   }
+  /* Each step is as wide as its word needs: "Handback" is longer than a sixth. */
   .hkf-stages {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(6, auto);
     gap: 3px;
     margin-bottom: 17px;
   }
   .hkf-stage {
-    padding: 9px 5px;
+    padding: 9px 4px;
   }
   .hkf-stage-index {
     font-size: 12px;
@@ -1325,6 +1330,11 @@ a.hkf-keep-action {
   }
   .hkf-task-list:empty {
     min-height: 160px;
+  }
+}
+@media (max-width: 350px) {
+  .hkf-stages {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media print {

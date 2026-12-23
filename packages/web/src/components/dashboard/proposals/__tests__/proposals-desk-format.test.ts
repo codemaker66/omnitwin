@@ -5,7 +5,7 @@ import {
   composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
   linkVersionWords, recordsShown, savedLayoutWords,
   listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
-  takenChanges, aiWordsWatch,
+  takenChanges, aiWordsWatch, noteWithGuidance,
 } from "../proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -515,5 +515,35 @@ describe("the contract and the deposit, and what keeps a proposal accepted", () 
     expect(dueStillStanding(due, 3, null, { due: null, read: 3, latest: 2 }, 2)).toEqual({ deposit: null, contract: null });
     // Version 1 refused; version 2 prepared since and signed by the client: nothing is owed.
     expect(dueStillStanding(due, 3, null, { due: null, read: 3, latest: 2 }, 1)).toEqual({ deposit: null, contract: null });
+  });
+});
+
+describe("putting the venue's capacity guidance into the note", () => {
+  const GUIDANCE = "The venue publishes 180 for dinner in the Grand Hall. Final numbers are confirmed by the venue team.";
+
+  it("fills an empty note with the guidance", () => {
+    expect(noteWithGuidance("", GUIDANCE)).toEqual({ ok: true, note: GUIDANCE });
+    expect(noteWithGuidance("   ", GUIDANCE)).toEqual({ ok: true, note: GUIDANCE });
+  });
+
+  it("keeps what the booker wrote and puts the guidance after it, once", () => {
+    const typed = "Dinner for 160 with a dance floor, confirmed by Jo.";
+    const once = noteWithGuidance(`${typed}  `, GUIDANCE);
+    expect(once).toEqual({ ok: true, note: `${typed} ${GUIDANCE}` });
+    // A second press with the same guidance adds nothing more.
+    expect(once.ok && noteWithGuidance(once.note, GUIDANCE)).toEqual({ ok: true, note: `${typed} ${GUIDANCE}` });
+  });
+
+  it("puts nothing in an empty note that the guidance alone would overfill", () => {
+    expect(noteWithGuidance("", "z".repeat(501))).toEqual({ ok: false, problem: "Nothing was put in: the note holds 500 characters, and the guidance comes to 501." });
+  });
+
+  it("changes nothing, and says why, when the words and the guidance would not fit in the note", () => {
+    const typed = "x".repeat(450);
+    const answer = noteWithGuidance(typed, GUIDANCE);
+    expect(answer.ok).toBe(false);
+    expect(answer.ok ? "" : answer.problem).toBe(
+      `Nothing was put in: the note holds 500 characters, and the guidance after the words already there would come to ${String(451 + GUIDANCE.length)}. Shorten the note first.`,
+    );
   });
 });

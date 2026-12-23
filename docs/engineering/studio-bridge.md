@@ -1,12 +1,12 @@
 # The bridge contract: Trades Hall Studio and the Venviewer platform
 
-**Status: draft 1, for review by Studio's builder.** 19 December 2026. Task [T-923](../state/tasks/T-923-the-platform-on-studio.md), [goal 22](../../goals/22-the-platform-on-studio.md). It replaces draft 0. Nothing in it is built. What a person can do in the planner, capability by capability, is in [the parity table](studio-parity.md).
+**Status: draft 2, for review by Studio's builder.** 21 December 2026. Task [T-923](../state/tasks/T-923-the-platform-on-studio.md), [goal 22](../../goals/22-the-platform-on-studio.md). It replaces draft 1. Changed since draft 1: Studio's builder's answers of 20 and 21 December 2026, and a review of slice S1 read against Studio's code, are written in, and so is slice S1's reading as it is built. None of the platform's side is on master yet: slice S1 is built and under review. Studio's builder reports some asks of 8.2, or parts of them, built on its own branches; the platform relies on none of them yet. Studio's builder has not yet agreed this draft's wording, and no write opens before it has (8.5). What a person can do in the planner, capability by capability, is in [the parity table](studio-parity.md).
 
 This document is written for a public repository. It says what each side guarantees. It holds no venue record and no person's details.
 
-Written against the platform at commit `eb49e9138` and Studio's code build `84096cc4`, the start of the hash over Studio's 259 code files. Studio is cited by module and function, never by line. When that build changes, the Studio rows of section 11 are checked again before anything new rests on them.
+Written against the platform at commit `eb49e9138` and Studio's code build `84096cc4`, the start of the hash over Studio's 259 code files: the build Studio is imported at. Studio's builder works on its own branches from that import and names each later build by its hash. The Studio rows of section 11 hold for `84096cc4`; they are checked again at the build Studio's builder names as current before anything new rests on them. Studio is cited by module and function, never by line.
 
-Marks. READ: read in source for this document. RUN: Studio's own functions, imported unchanged into Node and run on made-up plans for this document. REPORTED: read by an earlier reader of this slice and not read again. INFERRED: reasoned, with the test that settles it. "(E7)" points to row E7 of section 11.
+Marks. READ: read in source for this document. RUN: Studio's own functions, imported unchanged into Node and run on made-up plans for this document. REPORTED: read by an earlier reader of this slice and not read again. STATED: said by Studio's builder of its own code, and not read for this document. INFERRED: reasoned, with the test that settles it. "(E7)" points to row E7 of section 11.
 
 | Word | Meaning |
 |---|---|
@@ -17,7 +17,7 @@ Marks. READ: read in source for this document. RUN: Studio's own functions, impo
 | working copy | Studio's own records, in the place its modules read them. |
 | older planner | The planner the platform serves today. |
 | unanswered save | A save this device sent and has had no answer to, because the connection, the server or the page stopped first. It may have landed. |
-| Studio's builder | Whoever changes Studio's own modules. Nothing in 8.2 merges before they have agreed it. |
+| Studio's builder | Whoever builds Studio's own modules. One owns the plan modules and the entry; the scene is shared, function by function, with whoever owns the rendering. They build every ask of 8.2 themselves, against the bridge's interface and fixtures (8.6). |
 | set aside | Kept on this device, dated and restorable, for 30 days, at most ten for a plan, in the browser's larger store, and read back before anything is replaced. Never holds a guest's name. |
 
 ## 0. The design on one page
@@ -35,7 +35,7 @@ Marks. READ: read in source for this document. RUN: Studio's own functions, impo
 | Identity | A piece has one id, made on the device. The client never says whether it is new. | The server can account for every piece it is sent. |
 | The older planner | It opens a document plan and cannot change it. The refusal is part of the write itself (8.1). | It does not know the new fields. |
 | Studio's source | In this repository, as a package, imported unchanged. Photographs and films are served from hosting and not committed. All venue material may be served publicly. Decided by the founder on 19 December 2026. | The bridge can use Studio's own functions instead of copies of them (8.3). |
-| Order of work | The platform side and the bridge go ahead. Changes inside Studio are prepared apart and merge only when Studio's builder has agreed them. | Nothing in Studio changes without its builder. |
+| Order of work | The platform side and the bridge go ahead. Studio's builder makes every change inside Studio itself, against the bridge's interface and fixtures (8.6). This goal writes no Studio patch. Nothing of Studio's reaches master before its exact tree has been reviewed. | Studio's builder builds Studio's side (20 December 2026). Nothing in Studio changes without its builder. |
 
 ### 0.2 Where each fact has its one home
 
@@ -74,7 +74,7 @@ Marks. READ: read in source for this document. RUN: Studio's own functions, impo
 4. No merging of layouts in version 1. A clash is settled by the person: keep mine, or show the other.
 5. A newer version enters a running Studio by a reload, which costs a few seconds and Studio's undo history.
 6. The schema is strict. A field Studio starts storing before the contract names it stops the save, with the work kept on the device, until the contract is revised.
-7. Two losses remain, both bounded: changes not yet sent, on a device whose stored data is cleared while the planner is closed (row 23); and changes not yet sent from an older planner somewhere else when the plan is adopted (row 76).
+7. Among the losses that remain, each bounded, are: changes not yet sent, on a device whose stored data is cleared while the planner is closed (row 23); changes not yet sent from an older planner somewhere else when the plan is adopted (row 76); and changes not yet sent, kept only in a tab's memory because the device would not store them, when that tab closes (4.1, row 24).
 
 ## 1. The document
 
@@ -121,7 +121,7 @@ Field names are Studio's own. A key Studio may leave out is optional here, and a
 | `rotationX`, `rotationZ` | radians, magnitude under 1,000. Studio needs exactly 0. | the columns |
 | `scale` | 0 to 100; a new piece is above 0 | held to 0.001 to 99.999 |
 | `sortOrder` | integer from 0, optional. Kept and never used: the order of `pieces` is the order. | not written; `sort_order` is the running position |
-| `groupId` | 1 to 120 characters with no space and no `@`, or null, optional. Ties a chair to a dining table. Both sides make it from a UUID, and the bound means it can hold no person's name or address. | `metadata.groupId` |
+| `groupId` | 1 to 120 characters with no white space and no `@`, or null, optional. Ties a chair to a dining table. Both sides make it from a UUID, and the bound keeps out an address and a name written with a space. A row plan's group of any other text travels under an opaque id made from it (1.8), so chairs stay with their table; the stored text never travels, though a short one can be found from its id (1.8). | `metadata.groupId` |
 | `clothed` | boolean or null, optional | `metadata.clothed`; a null is left out, as today's read of the rows expects |
 | `clothStyle` | `"white"`, `"black"` or null, optional | `metadata.clothStyle` |
 | `tableSetting` | null, `"dinner"`, or `"service-0"` to `"service-63"`, optional. Kept exactly. | `metadata.tableSetting`: `"dinner"` for `"dinner"` and for a service with plates, else null. `metadata.serviceToken`: the exact token, for a `service-` token only. |
@@ -154,9 +154,9 @@ Neither is written to the rows.
 | `date` | `YYYY-MM-DD` or `""` | `plan.date` |
 | `guests` | `""` or `"1"` to `"999999"`, the text Studio holds | `plan.guests` |
 | `exclusive` | boolean | `plan.exclusive` |
-| `draftId` | 36 characters of lower-case hex and dashes, or `"legacy"`. Not an identity. | `plan.draftId` |
+| `draftId` | 36 characters of lower-case hex and dashes, or `"legacy"`. Not an identity on the platform, and never a reason to open a plan. Studio keys some of its own device records by it; under the bridge they are kept inside the plan's scope (3.6). | `plan.draftId` |
 | `schedule` | up to 80 activities, in Studio's order | `plan.entries` |
-| `schedule[].key` | UUID, optional until Studio writes it (A13) | new |
+| `schedule[].key` | UUID, required, each once in the schedule (A13) | `key`, optional, on Studio's own branches only (STATED) |
 | `schedule[].room` | one of Studio's ten room keys; six map to a space by slug | `id` |
 | `schedule[].use` | text up to 30 | `use` |
 | `schedule[].time`, `setup`, `finish` | `HH:MM` or `""`, the venue's wall time | the same |
@@ -173,7 +173,8 @@ The brief is stored with the plan its holder has. It is not a platform event: th
 
 | Studio's record or field | Where it lives |
 |---|---|
-| The room's `rev`, `when` and `selected`; the previous layout; undo records | The device. A change to these alone is not unsent work. |
+| The room's `rev`, `when` and `selected`; the previous layout | The device. A change to these alone is not unsent work. |
+| Undo records, the room's and the event's, and the room's three earlier layouts | The device, in this tab only, under the plan's scope. Never sent. |
 | The event's `stops` | Nowhere. Studio rebuilds it from the plan and does not read it when a plan is there (E37), so the bridge fills it the same way. |
 | The event's `linen` and `reduced` | The device: one person's view and motion choices. |
 | Team notes, notes on single activities, table names | The device (ruling 3). |
@@ -183,32 +184,43 @@ The brief is stored with the plan its holder has. It is not a platform event: th
 | The sample-list marker | The device. The bridge sets it, so no sample list is made for a real plan. |
 | Lighting, cues, motion, sound, first visit, edge pan, movement | The device. |
 | A stack's height, a table's seats, `isStudioDefault` | Nowhere. Studio works them out as it reads. |
+| The set-ups for each activity | The device, under the plan's scope. Never sent. Studio keeps no guest's name, label or contact detail in them (STATED). |
+| The stall board: trading names, requests and arrival marks, by table | The device, under the plan's scope, until its own day. Never sent. |
+| A trial's ticket and a visit's ticket | The device, in this tab only. Never sent, and not used on a bridged plan until it is scoped to that plan. |
+| Studio's own local events, and the chooser between them | The device, outside any plan's scope. Never sent, and never a way to open a plan on the server (3.8). |
+| A lock on a piece, `locked` | Not in version 1. Studio's room reads one (`chairLayout.js` `protectedRows`, `layoutChange.js` `customFurniture`) and no module of the room sets one (READ); the bundled 2D editor carries one on its own items (REPORTED), and is not offered on a bridged plan (A8). No writer of the platform stores one and no reader of the platform reads one, so a row's `metadata.locked` is no lock a planner set: it stays in `carried` with other services' keys. A record that holds one is not composed into a document. Carrying it would be a change of shape (1.10, item 7), agreed first. |
 
 ### 1.8 A document derived from rows
 
-`documentFromRows(rows, configuration)` is pure and used for every row plan. It never fails for a stored plan.
+`documentFromRows(rows, planId)` is pure and used for every row plan. It never fails for a stored plan. The plan's id is what an opaque group id is made with.
 
 | Row | Document |
 |---|---|
-| rows in order of `sort_order`, then id | `room.pieces` in that order, each with its `sortOrder` |
+| rows in order of `sort_order`; among rows of one `sort_order`, those whose `displayLabel` is only the word Table and a number, in any case, first, by that number; then id | `room.pieces` in that order, each with its `sortOrder` |
 | numeric columns | numbers |
 | known metadata keys, `displayLabel` | the fields of 1.3 |
+| a numeric column that is not a number, or is past its bound (only a hand puts one there) | 0, or 1 for a scale. The stored value stays on its row. |
+| `metadata.groupId` that is text the schema cannot hold: white space, an `@`, empty, longer than 120, or not well formed | The group is kept: every piece of it gets one opaque id, `planOpaqueGroupId(planId, text)`. It is `g-` and the first 32 hex digits, in lower case, of the SHA-256 of the UTF-8 bytes of three lines joined by one line feed, with none after the last: `venviewer.plan-group.v1`; the plan's id in lower case; and the text, as stored and with no Unicode normalisation, as ECMAScript's `JSON.stringify` writes it: between double quotes, with a quote, a backslash, a character below U+0020 and a lone surrogate escaped, and every other character, outside ASCII too, as it is. For the plan `c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18` and the text `top table` it is `g-1e8f2b477e35e52892a53267e1bf5c2f`. The older planner moves a table and its chairs together by any text, and Studio seats a chair at the nearest dining table of its group, so dropping it would part chairs from their tables. The id is the same on every read of the plan and differs from plan to plan, so plans cannot be matched by it. It holds none of the text, but it is not secret: whoever holds the plan's id can hash texts and compare, at least about 300,000 tries a second on one ordinary processor thread (measured with Node's own SHA-256), and far more on a graphics card, so a short or common text, a name among them, can be found from it. That exposes nothing new: every reader who is given the id can already read the text through today's routes (E1, E2). Two texts of one plan share an id only if 128 bits of SHA-256 collide. The text stays in `carried`. |
 | a note the schema cannot hold, too long or not text | It stays on its row and goes nowhere else. That one piece is marked `noteHeld` for every reader. No other piece is affected. |
 | a stored key called `noteHeld`, `serviceToken`, `stackBaseId` or `stackLevel` | Nothing: ignored. On a row plan these are nobody's words. The piece gets no mark from it, and the key is not in `carried`, where it would pass for the projection's own. |
-| any other key, and a known key other than `notes` whose value does not fit | `carried` |
+| any other key, and a known key other than `notes` whose value does not fit (a `groupId` of text as well, beside its opaque id) | `carried` |
 | nothing | `tableSets`, `rigidGroups`, `plannedGuests` and `brief` are null. The stored `guest_count` stays where it is and travels as `plan.guestCount`, so it never stands in front of a number the organiser types later. |
+
+Every value of the document's own fields that it does not carry as it is stored is named in the answer, piece by piece (`decisions`, 3.4): `number-replaced`, `group-opaque`, `kept-on-server` (with the document's name for the field, `details` when a row's details are not a record) and `note-unreadable` (only to a reader who is shown notes), by the piece's id and the field, never by the value. Another service's key is that service's, and is neither named nor reported. What the first save does with a group's stored text is open (10).
+
+The older planner stores a piece placed in its 3D room at `sort_order` 0 (E45), so in a row plan many pieces may tie. Studio numbers the dining tables in piece order (E44). The older planner writes "Table N" on a dining table only while its table numbers are on, and they are off unless a device asks for its newer frame (E42), so a table placed in its default frame is stored with no label. Tied pieces that wear such a label go by its number, and two that wear the same number go by id; tied pieces with none go by id. So when every dining table of a plan has one `sort_order` and they wear Table 1 to N, each number once, they keep their numbers when Studio first saves the plan. Otherwise (no label, a number missing or worn twice, or a table of a later `sort_order` wearing a lower number) Studio numbers them in this order (1.9), and a different `sort_order` still comes first. How many row plans tie, and how many wear such labels, is not known: no stored plan was read (E45). This order does not settle how an older plan keeps the numbers its organiser saw. Revised on 21 December 2026 from "then id", before any digest of a row plan is stored (S2), since the order is in every digest.
 
 ### 1.9 The projection, and facts beside the document
 
-`projectPlanDocument(stored)` is pure: one row for each piece and member in a depth-first walk, with the running position as `sort_order`. Row metadata is the piece's `carried` keys with the keys of 1.3 and 1.4 over them. The writer adds the note. Rows go through the existing batch writer, so each keeps its coordinate write token and today's rounding (E8). Which pieces are dining tables, and the 65 table setting tokens, are constants in `packages/types`, held equal to Studio's `catalogue` and `settingTokens` by a test that imports them.
+`projectPlanDocument(stored)` is pure: one row for each piece and member in a depth-first walk, with the running position as `sort_order`. Row metadata is the piece's `carried` keys with the keys of 1.3 and 1.4 over them; an opaque group id is written to a row only as section 10 allows. The writer adds the note. Rows go through the existing batch writer, so each keeps its coordinate write token and today's rounding (E8). Which pieces are dining tables, and the 65 table setting tokens, are constants in `packages/types`, held equal to Studio's `catalogue` and `settingTokens` by a test that imports them.
 
-**What a table is called.** One function, `tableLabel`, for the projection and for the facts of 6.4. Studio numbers the dining tables from 1 in piece order and reads no label (E44). The older planner writes "Table N" on every dining table by itself (E42), so a label of that form is a number and not a person's words.
+**What a table is called.** One function, `tableLabel`, for the projection and for the facts of 6.4. Studio numbers the dining tables from 1 in piece order and reads no label to number them (E44). The older planner writes "Table N" on a dining table itself while its table numbers are on (E42), so a label of that form is taken for a number and not a person's words.
 
 - A dining table with no label, or with one that is only the word Table and a number, in any case, is written with its number in Studio.
 - Any other label is a person's words and is written as it is.
 - On a piece that is not a dining table, a label that is only the word Table and a number is written unless a dining table or an earlier piece has that number.
 
-So no two rows carry one number, and today's sheet prints the number the organiser sees. The document keeps every label as it was given. When the first save in Studio would change the number an older plan's table wears, one line says so before it.
+So no two rows carry one number, and today's sheet prints the number the organiser sees. The document keeps every label as it was given. How an older plan keeps the numbers its organiser saw, and when the person is shown a number that would change, is open (10). No write opens until a difference between those numbers and Studio's is detected before display or guest matching (8.5).
 
 A document save also keeps these true, in the same transaction:
 
@@ -228,7 +240,7 @@ A document save also keeps these true, in the same transaction:
 4. Cross checks: ids unique; a member matches its base; a room key belongs to the venue.
 5. Not checked by the server, because the rule is Studio's or not yet decided: door spaces, chair stock, stack heights, seats at a table.
 6. A stored value the schema cannot hold never stops a load (1.8). The 1,000 is a rule for saving: a row plan that already holds more is loaded whole, to look at.
-7. Every change of shape is a new schema name with a pure upgrade function. A bridge that meets a document it cannot read opens the plan to look at, says the planner needs reloading, and never saves.
+7. Every change of shape is a new schema name with a pure upgrade function. A bridge that meets a document it cannot read opens the plan to look at, says the planner needs reloading, and never saves. For that the answer is read in two steps (`readPlanLoadResponse`): the envelope, whole or refused, and then the document on its own, so a document of a later shape leaves the plan, its access and its revision readable.
 
 ### 1.11 The tests that show nothing is dropped
 
@@ -238,7 +250,7 @@ A document save also keeps these true, in the same transaction:
 - T4, canaries: marker texts planted in every held field, every device field and an unknown field of every record reach no request body, address or header.
 - T5, Studio's own reader: `decode`, imported from Studio's package, accepts every room record the bridge places, and `cleanPlan` leaves every placed brief as it is.
 - T6, opening changes nothing: for every fixture, open, change nothing, close. Only reads are sent and a row plan stays a row plan.
-- T7, texts: the schema is walked, and every text in it is either on the list of 4.6 or of a form that can hold no person's name: an id, a fixed word, a number, a date or a time.
+- T7, texts: the schema is walked, and every text in it is either on the list of 4.6 or of a form that can hold no person's name: an id, a fixed word, a number, a date or a time. An opaque group id (1.8) counts as such an id only once it is made with a key only the server holds (10).
 - T8, removals: over generated sequences of two devices of one person, a colleague, the retention pass, an erasure, copied pieces and lost answers, no removed word is stored again unless the person was asked and kept it, and no other text the person wrote changes.
 
 Fixtures are plans made with Studio's own layout generator and by hand, with invented content: furniture and counts. No photograph, film or survey image is committed.
@@ -251,7 +263,7 @@ Fixtures are plans made with Studio's own layout generator and by hand, with inv
 | When it becomes the server's | At the first accepted save that contains it, once. Under the plan's lock the writer names every piece to the row writer as an identity. One that is a row of this plan is that row. One that is no row is inserted under that id. One that is another plan's row refuses the whole save, 409 `PIECE_IDENTITY_TAKEN`, and nothing is stored. The save's answer therefore speaks for every piece sent. |
 | A stack member | Keeps its own id when stacked, split off and projected. Levels added by "stack one more" get new ids from Studio. |
 | A replaced layout | Every piece and table set has a new id: to the server, all the old ones removed and new ones added in one save. |
-| An activity | Its `key`, once Studio writes it. Until then its place in the list. |
+| An activity | Its `key`, a UUID Studio makes and keeps through every edit, undo and merge, and through a move to another room. Never its place in the list: a brief with an activity that has no key, or two activities with one key, is not placed or stored. |
 | A `local-` id | The bundled 2D editor can make one. The document refuses it. It can enter only with a device draft brought into a plan. |
 | A device draft brought into a plan | Every piece, member and table set gets a new UUID through one map, applied to every record that names an id, the device's own cards included. The draft itself stays. |
 | An id refused as taken | Renewed before Studio next starts, in every record that names it, each write read back. If one write fails, nothing is changed. |
@@ -270,6 +282,8 @@ GET /plans/:ref
   ?snapshot=<version>    a frozen version (slice S3)
   ?view=approved         the latest approved frozen version (slice S5)
 ```
+
+No other query is taken. A request that holds any other key, or `view` with any other value, is refused, 400 `VALIDATION_ERROR`, before the sign-in or the plan is read, the same for every plan and none. A key this server does not name is never answered as if it were not there, so a later bridge's question is never given the live plan by a server that cannot answer it. The bridge builds the request from the reference alone and puts no part of its page's own path or query in it. Were the page's query passed on, it would be refused: Studio's names a tab `view`, and carries a quality, a trial, a guest count, a draft and more (READ, `app.js`, `roomSelection.js`), so that would be refused on every page, at once.
 
 Route names here are proposals; the behaviour is the contract. One route serves row plans and document plans, before and after a claim. The bridge never chooses between a public and a signed-in route.
 
@@ -298,7 +312,7 @@ The venue's floor is admin, manager, staff and hallkeeper, at the plan's venue.
 | Signed in | 403 `PLAN_NOT_YOURS` |
 | Not signed in | 404 `PLAN_NOT_FOUND`, as today's public read answers. The words say both things this can mean, with "Sign in" (3.4) |
 | Anyone, at no such plan, or one deleted or swept | 404 `PLAN_NOT_FOUND` |
-| A bad reference; too many requests | 400; 429 |
+| A bad reference, or a query the address does not name (3.1); too many requests | 400; 429 |
 
 A reader's class, `as`, is the first of these that fits: `venue` or `platform`, `owner`, `maker` (a public preview, with its claim secret), `link` (a public preview, for anybody else, signed in or not).
 
@@ -309,6 +323,7 @@ A reader's class, `as`, is the first of these that fits: `venue` or `platform`, 
 | The plan's name, code, revision and review status; the venue; the room and its outline | yes | yes | yes | yes | yes |
 | Pieces, stacks, table services, labels, table sets, rigid groups, planned guests | yes | yes | yes | yes | yes |
 | Notes on pieces | yes | a mark in place of each | yes | yes | yes |
+| What the document does not carry as stored (`decisions`, 3.4) | yes | yes, but this answer never says that a note could not be read | yes | yes | yes |
 | The brief (from S3) | yes | withheld | yes | yes | yes |
 | The venue's note with a review, such as what it asks to change | yes | no | yes | yes | yes |
 | Frozen versions (from S3) | yes | no | yes | yes | yes |
@@ -340,18 +355,22 @@ Who may change it: a plan is editable in the review states it is editable in tod
   limits:  { pieces: 1000, bodyBytes, schemas: ["plan-document.v1"] },
   document: PlanDocumentV1,
   digest:  "<64 hex>",
+  decisions: { id, kind, field }[],    // 1.8
   guests:  null,                       // section 7, from S6
   serverNow
 } }
 ```
 
 - **The answer is one picture.** The plan, its pieces or its document, its review, its version numbers and, from S6, its cards are read in one read-only, repeatable-read transaction, so `revision`, `removals`, `document` and `digest` always belong together. A save that lands during a load is wholly in the answer or wholly out of it. A test commits a save between a load's first read and its last.
-- `format` is 1 for a row plan and 2 for a document plan. `removals` is the count of 4.6, for both kinds. It is 0 until the first S2 release begins to count, and the count begins at 1, so a copy read before then is never taken for a current one.
-- `access.mode` is `edit` exactly when a save from this caller would be accepted now. The bridge never finds out what a person may do by trying it. A row plan that could not be adopted now (8.5) is `view`, with `saving-not-open` or `room-not-furnished`. In S1 every plan is `view`.
+- `format` is 1 for a row plan and 2 for a document plan. A document plan's document is read from where it is stored, in the same transaction, with each note from its piece's row; it is never worked out from the plan's rows. `removals` is the count of 4.6, for both kinds. It is 0 until the first S2 release begins to count, and the count begins at 1, so a copy read before then is never taken for a current one.
+- `access.mode` is `edit` exactly when a save from this caller would be accepted now. The bridge never finds out what a person may do by trying it. A row plan that could not be adopted now is `view`: by 8.5, with `saving-not-open` or `room-not-furnished`; for a stored number the read had to replace (4.3, step 5), with a reason not yet named (10). In S1 every plan is `view`.
 - `viewReason` is the first of these that holds: `snapshot`; the review state, as `sent`, `in-review`, `approved` or `archived`; `room-not-furnished`; `saving-not-open`.
+- Whether Studio furnishes the room is read from the venue's and the room's slugs, never from `viewReason`, which names only the first reason that holds.
 - `can.send` is null and `can.claim` false until slice S3 brings them.
-- The room and the venue are given even when they have since been taken out of use, because their plans still open.
+- The room and the venue are given even when they have since been taken out of use, because their plans still open. They are given as they are kept now, to every reader who may open the plan, a reader by link too.
+- A stored value that no writer makes and the answer cannot carry (a room's outline of fewer than three points, a room's measure that is not a number, a plan whose room is another venue's) is the server's failure: 500 `{ error, code }`, with the room named in the error log. It is never a 400, which would tell the person their request was wrong.
 - `withheld` names the sections this class of reader is not shown, whether or not the plan holds them. From S1 it is `["notes", "brief"]` for `link` and empty for the others.
+- `decisions` names every value of the document's own fields that it does not carry as it is stored (1.8), in the order of the pieces: `{ id, kind: "number-replaced", field }` with `field` one of the seven numeric fields; `{ id, kind: "group-opaque", field: "groupId" }`; `{ id, kind: "kept-on-server", field }` with `field` one of `sortOrder`, `groupId`, `clothed`, `clothStyle`, `tableSetting`, `chairStyle`, `centerpiece`, `label` or `details`; `{ id, kind: "note-unreadable", field: "notes" }`. Never a value. This answer gives a reader who is not shown notes no `note-unreadable`: to them the note is withheld either way. A plan with a decision is answered as any other; what the bridge makes of one is its own (a plan whose numbers were replaced is not as stored, and such a row plan is not adopted, 4.3 step 5). Empty for a plan read as it is stored.
 - The revision is in the body. The `ETag` header is not used: the cross-origin policy does not expose it (E24).
 
 Every refusal is `{ error, code }`. The bridge reports a failed load as `{ kind, code, message }` with `kind` one of `offline`, `not-found`, `sign-in-or-not-found`, `not-yours`, `signed-out`, `server`, `unsupported`.
@@ -362,7 +381,7 @@ A frozen version that is not there, or not shown to this reader, is 404 `SNAPSHO
 
 ### 3.5 Before Studio starts
 
-1. The page's first module is a boot module (A1). No Studio module reads a plan record before the bridge releases the start.
+1. The page's first module is a boot module (A1). It stands in front of both of Studio's entries. No Studio module reads a plan record, or the event, before the bridge releases the start.
 2. The bridge works out the person and the reference, sends the one request with a limit of ten seconds, the wait for a token included, and decides between the server's copy and a device copy (3.8). Past the limit the server counts as not answering. While the sign-in library cannot say who is signed in, the person is the last one it named on this device who has not signed out since, or nobody.
 3. It writes the records Studio will read (3.7), each read back and compared.
 4. Only then is Studio's entry module imported.
@@ -371,7 +390,7 @@ If the load fails and the device holds no copy, Studio is not started on a guess
 
 ### 3.6 Studio's working copy
 
-Studio's builder chooses between two, and the contract holds under both. **Option K**, recommended: Studio's own device records, under a scope. **Option M**: a store in memory that the bridge fills.
+Studio's builder chose **Option K** (21 December 2026): Studio's own device records, under a scope. **Option M**, a store in memory that the bridge fills, is kept below for the record.
 
 | Concern | Option K | Option M |
 |---|---|---|
@@ -379,17 +398,14 @@ Studio's builder chooses between two, and the contract holds under both. **Optio
 | A reload, a crash, a start with no network | The work is still there. | Lost, unless the bridge writes a journal at each commit, which is a device record again. |
 | The 3D page and the 2D page | Share the records, as today. | Each page load is filled again. |
 | Two tabs on one plan | One working copy. Studio's own checks for another tab keep working. One tab sends, under a browser lock. | Each tab is a client of its own. The second meets "Changed elsewhere". |
-| A shared computer | Records stay under that person's scope until sign-out or their age. Nobody else is shown them. | Nothing stays. |
-| The device refuses to store | Falls back to memory for the session, and says so. | The same. |
+| A shared computer | Records stay under that person's scope until sign-out or their age. Nothing of them is read under another scope, the no-account scope included, before or after sign-out. | Nothing stays. |
+| The device refuses to store | Falls back to memory for this tab only, and says so. | The same. |
 
 The scope has four parts: the person (the signed-in user's id, or a fixed word for no account), the venue, the event and the layout. In version 1 the event is the plan that holds the brief, so one person and one plan have one working copy.
 
-Under K the records are reached through one small store with the three calls Studio already makes on the browser's storage (`getItem`, `setItem`, `removeItem`), which fails the same way, raises its own change event, and can refuse a write that must not happen. Two ways lead to it:
+Under K the records are reached only through one synchronous store that the bridge hands Studio before its entry loads (A2). It reads, writes and removes one record, lists the records present, and commits a change to several records whole or not at all. A write the store refuses throws; it refuses one while the plan is view only (A7), and one made against held pieces that a later load has replaced (3.7). Another tab's change is announced. The store tells the bridge of each committed change, once (A5). Nothing stands in front of the browser's storage. Undo records are kept in the tab, under the scope, and are never sent.
 
-- Studio's modules call the store (A2).
-- The bridge stands in front of the browser's storage on Studio's pages, for Studio's own plan keys only, and passes every other key through. No Studio module changes, since none takes hold of the storage as it loads (E33). That every browser engine allows a page to do this is INFERRED; a check in the three engines settles it.
-
-The second way is how the bridge is tested on the unchanged import. No bridged Studio is shown to anyone outside the team before the asks marked S1, and A6, A7 and A8, are agreed and merged. Without A7 a plan that cannot be saved would still offer its tools. Without A8 the bundled 2D editor could put `local-` ids into the room, which the document refuses, and saving would stop.
+No bridged Studio is shown to anyone outside the team before A1 to A4, A6 to A8, A21 and A22 stand on the build Studio's builder names as current. Without A7 a plan that cannot be saved would still offer its tools. Without A8 the bundled 2D editor could put `local-` ids into the room, which the document refuses, and saving would stop.
 
 ### 3.7 What the bridge writes into Studio's records
 
@@ -399,11 +415,12 @@ The second way is how the bridge is tested on the unchanged import. No bridged S
 
 | Record | Written as |
 |---|---|
-| Room | `{ objects, groups, rev, when, selected }`: numbers as in the document; `groups` left out when the document has null; `when` the server's save time; `selected` kept from the device when that piece still exists. |
+| Room | `{ objects, groups, rev, when, selected }`: numbers as in the document; `groups` left out when the document has null, and the document's list otherwise, an empty one included; `when` the server's save time; `selected` kept from the device when that piece still exists. No mark of a held note is put on any object, and no held piece is given a note. |
+| The held pieces | Beside the records, by id, with a token that only a fresh load sets. |
 | Rigid groups | `{ version: 1, current, prior }`, or no record when the document has null. |
 | Event (from S3) | `{ plan, stops, linen, reduced }`: `stops` from Studio's `uniqueStops`; `linen`, `reduced` and held fields from the device's own earlier record. |
 | Planned guests; sample-list marker | `{ n }`; `true` |
-| Cards, guest list, undo records, lighting | Not written, not moved, not read for sending, until S6 for the cards. |
+| Cards, guest list, undo records, lighting | Not written, not moved, not read for sending, until S6 for the cards. Apart from renewing ids wherever a record names them (section 2, 4.5), the tab's undo records are emptied when ids are renewed (4.5) or words are removed (4.6). |
 | The bridge's own record | Of the base: its revision, digest, `withheld` and `removals`, the listed texts of 4.6 by id and, from S6, its cards. Of each unanswered save: its id, its digest, and the same texts and cards as it carried them. Where the work is kept. What is set aside, each version with such a record of its own. Which words are in doubt (4.6). |
 
 Once there is unsent work, the base's words and cards are nowhere else on the device, and 4.6, 7.4 and 7.6 compare with them. In the record they follow the same rules of removal, sign-out and age as the working copy does.
@@ -415,28 +432,28 @@ A copy is clean when no save of it is unanswered and the digest of the document 
 | Device | Server | What happens |
 |---|---|---|
 | Nothing for this scope | 200 | The server's plan is placed. Saved. |
-| Clean | the same revision and digest | Studio starts on it. Nothing is written. |
+| Clean | the same revision and digest | Studio starts on it. Only the held pieces are written: the server's set replaces the device's. |
 | Clean | anything else | Replaced by the server's copy. If the copy was this device's own last save, it is set aside first, and a line says so. |
 | Any copy | `removals` has moved | 4.6 first, then the rows here. |
 | Unsent work, a save unanswered | 200 | That save is settled first (4.4), then the rows below. A copy that equals its base shows no line about restored changes. |
 | Unsent work | the revision it descends from | The device's work opens. "Restored changes from 14:05 on this device." Saving. The line offers "Open the saved version", which sets the work aside. |
-| Unsent work | newer, with the same digest as the work | The work is already there. The revision is adopted. Saved. |
+| Unsent work | newer, with the same digest as the work | The work is already there. The revision is adopted with the server's held pieces, which are given to Studio before anything is sent. Saved. |
 | Unsent work | newer, with another digest | The device's work opens as Changed elsewhere, with its choice. |
 | Records with no base recorded | 200 | Judged by digest: the same as the server's is adopted, anything else is Changed elsewhere. Never replaced unasked. |
 | Unsent work | locked; 404; 403 | The work is kept. Rows 55, 57 and 58. A copy that equals the server's version has nothing to keep, and opens as that version. |
 | A copy | no answer | Opens from the device. Offline, with "Not checked against Venviewer since 14:05." |
 | Nothing | no answer | Studio is not started. |
-| Studio's records under its present, unscoped keys | any | Never read as this plan, altered or deleted. Offered as a choice: open this plan, or open the draft kept on this device, which is Studio with no bridge. From S3 a third choice saves the draft as a new plan. |
+| Studio's own records outside the scope: its present, unscoped keys and each local event of its own | any | Never read as this plan, altered or deleted. Offered as a choice: open this plan, or open the draft kept on this device, which is Studio with no bridge. From S3 a third choice saves the draft as a new plan. |
 | A draft the older planner kept for this plan | any | Left where it is. "This device holds changes made in the earlier planner", with a link that opens them there. While the plan is still a row plan, the first change here asks first, because after it those changes can no longer be saved there. |
 | Work in another person's scope | any | Never shown to this person, never touched. |
 
 ### 3.9 An empty plan, and what the room cannot show
 
-**Empty opens empty.** Studio writes sample tables only when the room record is missing. Given a record with no pieces it returns an empty layout and writes nothing (RUN). So for a plan with no pieces the bridge writes `{"objects":[],"groups":[],"rev":2,"when":…,"selected":null}` and the sample-list marker, and reads both back, before Studio starts. If that cannot be verified, Studio is not started. The first browser check of S1 sees an empty plan on screen with no table and no sample record.
+**Empty opens empty.** Studio writes sample tables only when the room record is missing. Given a record with no pieces it returns an empty layout and writes nothing (RUN). So for a plan with no pieces the bridge writes `{"objects":[],"rev":2,"when":…,"selected":null}`, with `groups` as 3.7 says: left out when the document's `tableSets` is null, as for every row plan, and `[]` when it is `[]`, so the two stay apart. Studio reads `groups` as a list that may be absent (READ, `room.groups?.`); that a record with no `groups` opens empty is for the first browser check below. The bridge writes the sample-list marker, and reads both back, before Studio starts. If that cannot be verified, Studio is not started. The first browser check of S1 sees an empty plan on screen with no table and no sample record.
 
 **A piece the room cannot show.** Studio refuses a whole room for one piece it does not allow. At load the bridge gives each piece, with its stack, to Studio's own `decode`, imported from its package, then the whole record. A piece refused alone is held aside, and so is a stack tied to a dining table, the one fault only the whole can show. What is held aside stays in the server's document and is not placed. Such a plan opens to look at, and the person is told how many pieces this room cannot show yet and that they are kept. The lasting fix is A10.
 
-**Drawn as stored.** A plan from the server is drawn as it is stored. Studio can move the chairs of an older theatre clear of the main doors as it reads them. On a bridged plan that is offered as an edit the person makes, never done on reading, and never on a plan that cannot be edited (A4). Until that is agreed, the bridge asks Studio's `theatreRoom` whether it would move anything, and a plan it would move opens to look at, with a line that says so. None of the 725 layouts Studio's generator can make today is moved, as made or rounded to a millimetre (RUN).
+**Drawn as stored.** A plan from the server is drawn as it is stored. Studio can move the chairs of an older theatre clear of the main doors as it reads them. On a bridged plan no read applies that correction: not the room's, the miniature's, a preview's or a restore's. It is offered as an edit the person makes, only where the plan can be edited (A4). Loading makes no group record by which the plan would be taken for one of Studio's older kits.
 
 A plan in a room Studio does not furnish opens in the older planner (ruling 6), and the save route never adopts it (8.5).
 
@@ -450,15 +467,15 @@ GET /plans/:id/state  ->  { revision, removals, notesRemovedAt, reviewStatus,
 
 Read when the page becomes visible, when the connection returns, before a send, and once a minute while the page is visible and Saved. It is the one mechanism for all four users. The layout socket can be added later as a faster signal for staff.
 
-A newer version comes in by itself only while this device holds nothing unsent, and by the third row of 3.8. Otherwise it is a clash and the person chooses. It comes in by a reload, when Studio says that no gesture is under way (A5). Until Studio can say so, one line offers it and the person presses.
+A newer version comes in by itself only while this device holds nothing unsent, and by the third row of 3.8. Otherwise it is a clash and the person chooses. It comes in by a reload, when Studio's busy signal says nothing is under way (A5). Until Studio gives one signal that covers gestures, pieces in hand, forms, previews, undo, staging, uploads and pending writes, one line offers it and the person presses.
 
 ## 4. The save
 
 ### 4.1 Composing
 
-The bridge learns that Studio has committed (the store's setter, or A5), waits for the quiet interval, reads the records and builds the document field by field from an allow list. It never copies an object, so nothing rides along. A record that cannot be read is a fault, not an edit: an unreadable room is never sent as an empty plan. One save is in flight at a time, and only the latest complete layout is ever sent.
+The bridge learns of a change from the store, once for each committed transaction, never for one that failed or was rolled back, and never for a part of one (A5). A room edit with its groups, a chair count change with its cards and list, either restore, and a change to the running order each count as one. It waits for the quiet interval, reads the records and builds the document field by field from an allow list. It never copies an object, so nothing rides along. A record that cannot be read is a fault, not an edit: an unreadable room is never sent as an empty plan. One save is in flight at a time, and only the latest complete layout is ever sent.
 
-A save goes one and a half seconds after the last commit, and no later than five seconds after the first unsent one. Studio can write three records for one gesture, so they are read for sending only after the quiet interval. What keeps work when a page closes is the device copy, not a last request.
+A save goes one and a half seconds after the last such notice, and no later than five seconds after the first unsent one. What keeps work when a page closes is the device copy, once the device has given it back, not a last request. Under the memory fallback work lasts only as long as the tab, and the person is told before they leave it.
 
 ### 4.2 The request
 
@@ -480,15 +497,15 @@ PUT /plans/:id/document
     Idempotency-Replay: true | false
 ```
 
-The save id is a UUID worked out from the plan's id, `expectedRevision`, `digest` and `withheld`, by the name-based method the catalogue's ids use. `withheld` is in it because the same pieces mean two things: read with the notes, a piece without one has had it cleared; read without them, it keeps the one it has. One save has a random id instead (version 4), kept in the bridge's record before it is sent: that of a copy read without notes that carries one. An id worked out from such a note would let a stranger test a guess at it. The header and the replay answer are the house convention for a keyed write (E24). The answer carries no pieces, because every identity is the device's own. Its `digest` is that of the saved version as this caller is given it. `currentRevision` is where the plan stands now; on a replay it can be later than `revision`.
+The save id is a UUID worked out from the plan's id, `expectedRevision`, `digest` and `withheld`, by the name-based method the catalogue's ids use (E46). `withheld` is in it because the same pieces mean two things: read with the notes, a piece without one has had it cleared; read without them, it keeps the one it has. One save has a random id instead (version 4), kept in the bridge's record before it is sent: that of a copy read without notes that carries one. An id worked out from such a note would let a stranger test a guess at it. The header and the replay answer are the house convention for a keyed write (E24). The answer carries no pieces, because every identity is the device's own. Its `digest` is that of the saved version as this caller is given it. `currentRevision` is where the plan stands now; on a replay it can be later than `revision`.
 
 ### 4.3 The server's order of work
 
 1. Request limits and size: the general limit, or at once the smaller one when no token is sent. 429, 413.
-2. Shape. A body nested deeper than the schema is refused before the schema reads it. 400 `VALIDATION_ERROR`, 422 `PLAN_DOCUMENT_INVALID` with each path and rule; 422 `FIELD_HELD` for a field 1.7 keeps on the device; 400 `DIGEST_MISMATCH` when the digest or the save id is not that of the document received.
+2. Shape. The bridge sends only a complete document: every piece of the plan, stack members counted towards the 1,000. A plan the device could read only in part is never sent. A body nested deeper than the schema is refused before the schema reads it. 400 `VALIDATION_ERROR`, 422 `PLAN_DOCUMENT_INVALID` with each path and rule; 422 `FIELD_HELD` for a field 1.7 keeps on the device; 400 `DIGEST_MISMATCH` when the digest or the save id is not that of the document received.
 3. The plan and the caller, by the rules of 3.2. 401, 403, 404. Then what depends on the caller's class: the smaller limit for `maker` and `link`, 413; a brief from a caller it is withheld from, 422 `FIELD_HELD`.
 4. **Replay.** A recorded save id answers 200 with that save's revision. If its id was worked out from a document with notes, only a caller who is shown notes gets the replay, or is told by a conflict where that save landed.
-5. For a row plan, that it may be adopted (8.5), named first so that nobody is offered a choice that cannot work: 409 `SAVING_NOT_OPEN`, 409 `ROOM_NOT_FURNISHED`. Then the review lock, the revision, the catalogue ids, and that new or moved top-level pieces stand on the floor by today's rule (E9). 409 `CONFIG_LOCKED`, 409 `REVISION_CONFLICT`, 422 `ASSET_NOT_FOUND`, 422 `PLACEMENT_OUT_OF_BOUNDS`.
+5. For a row plan, that it may be adopted (8.5), named first so that nobody is offered a choice that cannot work: 409 `SAVING_NOT_OPEN`, 409 `ROOM_NOT_FURNISHED`. Then the review lock, the revision, the catalogue ids, and that new or moved top-level pieces stand on the floor by today's rule (E9), unchanged: the tolerance Studio's reader takes for a stored centre (A10) is for reading, never for placing. A row plan for which the read had to replace a stored number (1.8) is not adopted; the code of that refusal is not yet named (10). 409 `CONFIG_LOCKED`, 409 `REVISION_CONFLICT`, 422 `ASSET_NOT_FOUND`, 422 `PLACEMENT_OUT_OF_BOUNDS`.
 6. For `maker` and `link`, signed in or not, the allowance in bytes of the address they save from. It goes by class because today's route for saving a public preview charges every caller it admits (E7). Charged here, as today: a save refused before this step costs nothing, and one refused in step 7 has been charged. 429, with the seconds to wait in its body (4.5).
 7. One transaction, undone whole by any refusal:
    1. Hold the plan's row FOR UPDATE before reading anything. The note-retention pass, an erasure, a claim, a submit, a write by an older route and another save each wait for this save, or it for them, so no note is read before a removal and written back after it (E7, E12).
@@ -504,7 +521,7 @@ The save id is a UUID worked out from the plan's id, `expectedRevision`, `digest
 
 The same document against the same revision has the same save id, so step 4 answers with the first result. While the page is open the bridge repeats the same request until it is answered, and only then sends what the person has done since.
 
-A page that closes first leaves the save unanswered, and the bridge's record keeps its id, digest, texts and cards (3.7). The document that was sent is gone, and the person may have undone the change in it. So at the next opening the save is settled before the copy is judged:
+A page that closes first leaves the save unanswered, and the bridge's record keeps its id, digest, texts and cards (3.7), when that record was read back after it was written. Under the memory fallback nothing survives the tab, and the person was told so. The document that was sent is gone, and the person may have undone the change in it. So at the next opening the save is settled before the copy is judged:
 
 1. The server's digest is that of an unanswered save. It landed, and it is what stands. It becomes the base, no choice is shown, and the device's work is sent on top of it when it differs.
 2. Otherwise the device's work is sent against the revision those saves were sent against, with their ids in `previousSaveIds`, even when it equals the base. Accepted, it settles them: they all named that revision, so none can land any more.
@@ -516,7 +533,7 @@ No save is ever left unanswered behind the word Saved. A bridge that has lost it
 
 ### 4.5 Every refusal, and what the person sees
 
-In every row the work stays in the working copy. Wording is a proposal for the founder to judge from frames.
+In every row the work stays in the working copy, and the words say where it is: "kept on this device" only after the device has given it back, "kept in this tab" under the memory fallback. A refusal never resumes sending under a scope other than the one the work was made in. Wording is a proposal for the founder to judge from frames.
 
 | Answer | The bridge | The person sees |
 |---|---|---|
@@ -532,25 +549,25 @@ In every row the work stays in the working copy. Wording is a proposal for the f
 | 409 `REVISION_CONFLICT`, with `currentRevision`, `changedAt`, `previousSaveLanded`, and who when this caller may be told | Loads the newer version once. The same digest: adopts it. This device's own unanswered save, still current: 4.4, with no choice. | Changed elsewhere, with the choice |
 | 409 `WORDS_REMOVED`, with `removals` and `notesRemovedAt` | 4.6 | Saving, then one line. With words in doubt, Not saved: kept on this device, and the question |
 | 409 `CONFIG_LOCKED` | Stops. The plan becomes look only. | Row 55 |
-| 409 `PIECE_IDENTITY_TAKEN` | Renews the named ids before Studio next starts (section 2) | Not saved: kept on this device. Try again, which restarts the room |
+| 409 `PIECE_IDENTITY_TAKEN` | Renews the named ids before Studio next starts, in every record that names them; the tab's undo records, which name them too, are emptied (section 2) | Not saved: kept on this device. Try again, which restarts the room |
 | 409 `NOTE_HELD`, `HELD_PIECE_OMITTED` | Should not occur: the bridge refuses first. Stops. | Not saved. "A piece with a note that cannot be shown here was removed. Put it back to save." |
 | 422 `PLACEMENT_OUT_OF_BOUNDS` | Stops until the plan changes | Not saved. "3 pieces are outside the room as Venviewer has it. Move them in to save." The pieces are named. |
-| 413, or over 1,000 pieces or the request limit | Should not occur: the device checks first. There is no partial save, because a part would remove the rest. | Not saved: kept on this device. "This plan has 1,012 pieces. Venviewer keeps up to 1,000. Remove 12 to save." |
+| 413, or over 1,000 pieces or the request limit | Should not occur: Studio checks on every path that adds a piece, stack members counted, and the bridge checks again before sending. There is no partial save, because a part would remove the rest. | Not saved: kept on this device. "This plan has 1,012 pieces. Venviewer keeps up to 1,000. Remove 12 to save." |
 | 400 `DIGEST_MISMATCH` | The request was altered on the way. Sent once more, then as the next row. | Saving |
 | Any other 400, 422 `PLAN_DOCUMENT_INVALID`, `FIELD_HELD`, `ASSET_NOT_FOUND`; or a field this contract does not name | Should not occur: the device checks first. Stops. Reports the failing paths, never their values. | Not saved: kept on this device. "This plan could not be saved as it is. Nothing is lost." |
 | 409 `PLAN_FORMAT_NEWER`, on the older routes only | n/a | In the older planner, the server's own sentence, which its pages show as it stands (E29): "This plan was last saved in the new planner. Open it there to change it." |
 
-"Keep it as a new plan" arrives with saving, in S2. Wherever this contract names it, it is offered only when it would work: in a room Studio furnishes, and when `GET /plans/new` has just said that a new plan can be made and saved. Otherwise the words say only that the work is kept on this device. The device writes the copy under a new plan's scope first, with every id renewed, then makes the plan, then saves.
+"Keep it as a new plan" arrives with saving, in S2. Wherever this contract names it, it is offered only when it would work: in a room Studio furnishes, and when `GET /plans/new` has just said that a new plan can be made and saved. Otherwise the words say only that the work is kept on this device. The device writes the copy under a new plan's scope first, with every id renewed, then makes the plan, then saves. The original plan's working copy is left as it was until the server has confirmed the new plan and its first save.
 
 ### 4.6 Words a reader is not shown, and words removed
 
 **The server goes by what the caller may read now, not by what the request says.** `withheld` in a save can only add to that: it says the copy was read without a section, so a copy kept on a device and sent later by someone better placed still changes nothing it never held.
 
 - Notes withheld. Today's rule, by piece id, across pieces and stack members (E11): a piece sent without a note keeps the one it has; changing a note that was not shown refuses the save; so does leaving out a piece that holds one. From S8 such a reader can write a note on a piece that has none. It is sent once. The answer's `digest` has no note in it, the bridge takes that as its base, and from then on it composes the piece without the note, which the server keeps. How the same person goes on changing it, as today's rule allows, is settled in S8.
-- Notes shown, and the copy read with them. Taken as sent. A piece marked `noteHeld` only because the schema cannot hold its note keeps that note unless the save gives it a new one, and may be removed.
+- Notes shown, and the copy read with them. Taken as sent. A piece marked `noteHeld` only because the schema cannot hold its note keeps that note unless the save gives it a new one, and the server's rule lets it be removed; Studio's builder has undertaken that Studio will remove no held piece meanwhile, in work not yet installed (A22), and whether the server refuses its omission too is open (10).
 - The brief withheld. The stored brief stays. A brief in the document refuses the save with 422 `FIELD_HELD`.
 
-Studio's room writes an empty note on each new piece and reads none. It keeps a note and a label it is given through every in-place edit (E35). Writing a note arrives with the 2D editor built from source.
+Studio's room writes an empty note on each new piece. At its later builds it reads notes and labels only to count them for the replacement warning (A11, E44); under A22 it counts a held note from the held pieces (3.7), never from its words. It keeps a note and a label it is given through every in-place edit (E35). Writing a note arrives with the 2D editor built from source.
 
 **Words removed for privacy stay removed.** `configurations.removals` counts the times words were taken out of any copy the platform keeps of a plan: its pieces, its document, its history, a sheet. The note-retention pass advances it, and so does an erasure, each in its own transaction under the plan's lock. Neither moves the revision or `updated_at`, so nobody is told of a change nobody made and no keeping period starts again. The count is on every plan's own row, a row plan's too, from the first S2 release. So a removal is still seen after a colleague's save or an adoption has moved the revision.
 
@@ -560,20 +577,20 @@ A save names the value its copy was read at. If the count has moved, nothing is 
 
 **An old text** is a listed text of the base, or of an unanswered save that landed. What a save that did not land carried was never on the server. None has landed while the plan's revision is the one it named. Otherwise the bridge asks first, by step 2 of 4.4, with every listed text left out: that save names an old revision and can only be refused.
 
-Whenever the bridge learns that the count has moved, from a load, a state read, a conflict or that refusal, it goes through the working copy and each version set aside, each by its own record (3.7), before anything else. `notesRemovedAt` is the count at which the pass last ran.
+Whenever the bridge learns that the count has moved, from a load, a state read, a conflict or that refusal, it goes through the working copy and each version set aside, each by its own record (3.7), and empties the tab's undo records, before anything else. `notesRemovedAt` is the count at which the pass last ran.
 
 1. If the pass has run since the copy was read, every old note goes, and every copy of one under another id. If that was the only move, from a count of 1 or more, no name was erased and no text but the notes is looked at.
 2. Where the server has an old text with "Erased" in place of some of its words, those words become "Erased" wherever the device holds them. The rest of each text stays.
 3. No other text is changed. Some are in doubt, because an erasure cannot be told there from a colleague's change: any other old text that can have been erased and that the server has nowhere; a text the person has changed since, when it still shares a word with an old text that went by step 1 or is in doubt; and the texts of a save the server cannot speak for. Words in doubt are not sent. When they would be, the person is shown them once, with the pieces that hold them, and says whether they stay or go. Words that stay are the person's own from then on.
 4. Where a text goes, the server's text for that place stands, if it has one. The record is rewritten to match. The work is then sent, and one line names the pieces that changed.
 
-**The listed texts** are all those in the document that can hold a person's name, because an erasure takes a name out wherever it stands (E14): the `notes`, `label`, `chairStyle` and `centerpiece` of a piece or a stack member and, from S3, `brief.title` and the `use` of each activity, by its `key` or, without one, its place. The list, and the word an erasure leaves, are constants in `packages/types`, used by the bridge and by the erasure, and T7 fails for a text field nobody has placed. Guests' cards have a guard of their own (7.6).
+**The listed texts** are all those in the document that can hold a person's name, because an erasure takes a name out wherever it stands (E14): the `notes`, `label`, `chairStyle` and `centerpiece` of a piece or a stack member and, from S3, `brief.title` and the `use` of each activity, by its `key`. The list, and the word an erasure leaves, are constants in `packages/types`, used by the bridge and by the erasure, and T7 fails for a text field nobody has placed. Guests' cards have a guard of their own (7.6).
 
 ### 4.7 What is never sent
 
 The records and fields 1.7 keeps on the device, and:
 
-- a picture of the room that shows a name card's words. Studio paints names into the room (E36), so a picture made for the platform is drawn with blank cards (A17). Pictures without names may go;
+- a picture of the room that shows any guest's words. Studio paints names into the room (E36), so a picture made for the platform is drawn with no card name, table name or label, overlay or picker text; the room is put back afterwards, on failure too; and a test with marker names checks the picture and every field sent with it (A17). Pictures without them may go;
 - the `noteHeld` mark, and `carried`, which no device has;
 - the claim secret anywhere but in its own header, and anything about a plan in an address beyond its id or code;
 - the values of a document that failed validation. Only the paths are reported.
@@ -601,11 +618,12 @@ Events: `commit`; `due`, the quiet interval has passed; `ok(r)`, 200, new or rep
 
 | From | Event | To | What happens |
 |---|---|---|---|
-| Opening | loaded, nothing unsent | Saved | |
+| Opening | loaded, nothing unsent | Saved, or View only when the load says so | Straight from Opening, never through an editable moment. |
 | Opening | loaded, unsent work | Saving, or Changed elsewhere | By 3.8. |
 | Opening | no answer | Offline, or Opening failed | From the device copy when there is one. Otherwise Studio is not started. |
+| Opening | the load fails, no device copy | Opening failed | Studio is not started and no sample is drawn (A1, A3). |
 | Saved | `commit` | Saving | Shown at once. |
-| Saved | `newer`, `removed` | Saved | Brought in by 3.10, at a moment Studio allows, never in the middle of a gesture. One line says so. |
+| Saved | `newer`, `removed` | Saved | Brought in by 3.10 only when the person presses, until Studio's one busy signal exists (A5); then at a moment it allows. One line says so. |
 | Saved | `locked` | View only | One line says why. |
 | Saving | `commit` | Saving | The interval restarts, within the five seconds. |
 | Saving | `due` | Saving, or `refused` | Compose and validate. Record the save id, then send. |
@@ -619,21 +637,21 @@ Events: `commit`; `due`, the quiet interval has passed; `ok(r)`, 200, new or rep
 | Offline | `commit` | Offline, or Saving | For a `refused` cause the change may clear it: validate again. |
 | Offline | `online`, `retry`, sign-in, words in doubt settled | Saving | The unanswered request first, if there is one. For `signed-out` the library is asked again. After sign-in the scope moves first if the plan was claimed (row 60). |
 | Offline | "Keep it as a new plan" | Opening, then Saving | 4.5. |
-| Changed elsewhere | `commit` | Changed elsewhere | The person may keep working. Nothing is sent. |
+| Changed elsewhere | `commit` | Changed elsewhere | The person may keep working, unless the cause is a lock or a send: then the plan is look only, and the controls, the store and the server all refuse a change. Nothing is sent. |
 | Changed elsewhere | `mine` | Saving | The other version is set aside on this device. The work is sent against the revision the person was shown. |
 | Changed elsewhere | `theirs` | Opening, then Saved or View only | The person's version is set aside and read back. Only then is the other written and the page reloaded. "Your version from 14:05 is kept on this device until 18 January." Restore |
 | Changed elsewhere | `conflict` again, `newer` | Changed elsewhere | The choice is shown again against the newest. "Keep mine" never saves over a version the person has not been shown. |
 | Changed elsewhere, cause sent | the plan is withdrawn, where they may | Saving | Sent against the current revision. |
 | View only | the lock lifts | Saved | After a reload. |
-| any | the person changes | Opening | The device copy is made safe first, then the planner reloads under the new scope. |
-| any | the bridge's own record is missing, or the room's counter is 1 | Opening | Nothing is sent. The plan is loaded again. |
+| any | the person changes | Opening | The device copy is made safe first, read back under its own scope, then the planner reloads under the new scope; nothing of the first scope is read under the new one. |
+| any | the bridge's own record is missing, the room's record is gone, or the room's counter is 1 | Opening | Nothing is sent and nothing is seeded. The plan is loaded again. |
 
 No transition discards unsent work, none leads from Changed elsewhere to Saved without sending the work or setting it aside, and none leads to Saved while a save is unanswered.
 
 ### 5.3 Words that must stay true
 
 - **"Saved on this device"** appears only while that is the whole truth: Studio with no bridge, and records this contract keeps on the device and nowhere else. For anything the bridge carries, the four states speak.
-- **"Saved"** speaks for what the server holds. While any record of the plan is on the device only, a standing line names it: "Guest names stay on this device", and before S3 "Event details stay on this device". The bridge's status carries the list, so a screen cannot forget it.
+- **"Saved"** speaks for what the server holds. While any record of the plan is on the device only, a standing line names each kind the person has used: "Guest names stay on this device"; team notes, activity notes and table names (ruling 3); and before S3 "Event details stay on this device". Help, menu, status and the notice about guests change together (A6). The bridge's status carries the list, so a screen cannot forget it.
 - Studio's fixed lines about where work is kept are replaced, for a bridged plan, by the bridge's status (A6).
 - New states follow the shared activity convention. The founder judges their look from real frames.
 
@@ -784,9 +802,9 @@ Before the first save of a card in a plan, the bridge says four things: what is 
 
 ### 8.1 On the platform
 
-**Types**, in `packages/types`: `plan-document` (both forms, limits, digests); `plan-envelope` (load, state, save, codes); `plan-rows` (`documentFromRows` in S1, `projectPlanDocument` and `tableLabel` in S2); the listed texts of 4.6 and the word an erasure leaves; the table setting tokens and dining tables; the room keys against space slugs, with the rooms Studio furnishes; `plan-snapshot` (S3) and its facts (S5); `plan-guests` (S6).
+**Types**, in `packages/types`, which exports every source file it holds (E47): `plan-document` (both forms, limits, digests); `plan-envelope` (load, state, save, codes); `plan-rows` (`documentFromRows` in S1, `projectPlanDocument` and `tableLabel` in S2); the listed texts of 4.6 and the word an erasure leaves; the table setting tokens and dining tables; the room keys against space slugs, with the rooms Studio furnishes; `plan-snapshot` (S3) and its facts (S5); `plan-guests` (S6).
 
-**The bridge**: a new package, built to one module that Studio's pages load before their entry.
+**The bridge**: a new package, built to one module that Studio's pages load before their entry and before anything reads a plan record or the event (A1). It hands Studio the store of 3.6, gives each load's access, held pieces and decisions, and is written against an interface and conformance fixtures for Studio's builder (8.6).
 
 **Routes**, in `packages/api`:
 
@@ -795,7 +813,7 @@ Before the first save of a card in a plan, the bridge says four things: what is 
 | `GET /plans/:ref`, sign-in optional. The resolver's route takes the shared limiter and answers as before. Every 429 carries its seconds in `details`. | S1 |
 | `GET /plans/:id/state` | S2 |
 | `PUT /plans/:id/document`, closed at first, answering 409 `SAVING_NOT_OPEN`, then open as 8.5 says | S2 |
-| `POST /plans`: `{ id, venueSlug, spaceSlug }`. It makes a document plan with an empty document, at revision 1, and answers with the revision and digest. With a token the plan is owned; without one it is a public preview, and the device sends the claim secret it made in its header. The same request again answers with the same plan; an id that is anyone else's is 409 `PLAN_ID_TAKEN`, and the device makes a new one. The secret has 16 to 256 characters, as today. Limited as making a plan is today. Refused while the save route is closed, 409 `SAVING_NOT_OPEN`, and for a room Studio does not furnish, 409 `ROOM_NOT_FURNISHED`. | S2 |
+| `POST /plans`: `{ id, venueSlug, spaceSlug }`. It makes a document plan with an empty document, at revision 1, and answers with the revision and digest. With a token the plan is owned; without one it is a public preview, and the device sends the claim secret it made in its header. The same request again answers with the same plan; an id that is anyone else's is 409 `PLAN_ID_TAKEN`, and the device makes a new one. The secret has 16 to 256 characters, as today. Limited as making a plan is today. Refused while the save route is closed, 409 `SAVING_NOT_OPEN`, and for a room Studio does not furnish, 409 `ROOM_NOT_FURNISHED`. It is called only to make a separate plan under a separate scope; the device's existing working copy is not touched until the answer confirms the new plan (A14). | S2 |
 | `GET /plans/new`, for anyone: `{ data: { open } }`, true while `POST /plans` and the save route are open | S2 |
 | `revision`, `digest` and the key on both sends; `?snapshot=` | S3 |
 | `?view=approved` | S5 |
@@ -838,36 +856,38 @@ An early answer may stand beside it for speed, and nothing relies on one. The fo
 
 Every table that points at a plan has ON DELETE CASCADE and is listed as the plan's own piece in the sweep's key test (E15).
 
-**Settings**: Studio's pages are served from the web application's origin, where the sign-in and the claim secrets are, or from one the API's allowed-origins list names.
+**Settings**: Studio's pages are served from the web application's origin, where the sign-in and the claim secrets are, or from one the API's allowed-origins list names, with every asset at the relative path it has today, subject to the hosting rights check. On a bridged plan the bundled 2D editor is reachable by no link or direct entry until S8 (A8).
 
 ### 8.2 Asked of Studio's builder
 
-Each is a seam, not a design. Each is prepared apart from the unchanged import and merges only when it has been agreed.
+Each is a seam, not a design, built by Studio's builder against the interface of 8.6 and checked by the conformance fixtures. The platform relies on one only from the build Studio's builder names as carrying it. "Agreed" is the day Studio's builder agreed the ask, not the day it was built.
 
-| # | Slice | Ask |
-|---|---|---|
-| A1 | S1 | **A start gate.** The 3D page and the 2D page load one boot module first. When a bridge is present it waits for the plan, then imports the entry. If the bridge reports a failure, Studio shows its reason and starts on nothing else. Today the entry reads the event record at once (E38). |
-| A2 | S1 | **One door for plan records**: the choice of 3.6. |
-| A3 | S1 | **No sample data in a bridged plan.** The bridge always places a record, so the sample is never reached; a switch makes that certain. |
-| A4 | S1 | **Drawn as stored.** The older theatre's correction becomes an action on a bridged plan. |
-| A5 | S2 | **Tell the bridge after each successful commit**, where records are not reached through the store: one call, with the kind of record. It returns nothing and never throws. And one flag that says whether a gesture is under way, so that a reload never lands in the middle of one. |
-| A6 | S2 | **Words from the bridge's status**, wherever Studio says where work is kept. |
-| A7 | S2 | **View only**: the editing tools are not offered, with one plain line saying why. |
-| A8 | S2 | **The 2D editor is not offered on a bridged plan** until it is built from source (E39), and "Reset demo" never is. |
-| A9 | S2 | **Two stack cases.** A replacement keeps a previewed stack whole, and "Restore previous layout" notices a change to a stack. |
-| A10 | S2 | **One piece must not hide a plan.** `decode` says which piece it refused and why, and accepts the stored floor's bounds. |
-| A11 | S2 | **A replacement says first** when it removes pieces that carry notes or labels. |
-| A12 | before S3 | **The motion choice and the furniture toggle** leave the event record. |
-| A13 | S3 | **A key for each activity**, a UUID that `cleanPlan` keeps. |
-| A14 | S3 | **"New event"** asks the bridge for a new plan. |
-| A15 | S4 | **Table sets for a plan that has none**, which the chair count change needs (E35). |
-| A16 | S6 | **A place without a name**: a taken seat is shown and protected without its name, and cards without a seat are not dropped. |
-| A17 | S6 | **True words about names**, and a way to draw the room with blank cards for a picture. |
-| A18 | S5 | **Clockwise seat order**: the function that works it out is exported. |
-| A19 | S8 | **The 2D editor from source**: plain UUIDs, the store, and a page that can reach the API. |
-| A20 | later | **A newer version without a reload.** |
+| # | Slice | Ask | Agreed |
+|---|---|---|---|
+| A1 | S1 | **A start gate.** The 3D page and the 2D page load one boot module first. It stands in front of both entries, and in front of the arrival module's read of the event. When a bridge is present it waits for the plan, then imports the entry. If the bridge reports a failure, Studio shows its reason and starts on nothing else. Today the entry reads the event record at once (E38). | 20 December 2026; widened 21 December |
+| A2 | S1 | **One door for plan records**: the store of 3.6. | 20 December 2026; widened 21 December |
+| A3 | S1 | **No sample data in a bridged plan.** The bridge always places a record, so the sample is never reached; a switch makes that certain. | 20 December 2026 |
+| A4 | S1 | **Drawn as stored.** On a bridged plan no read, preview or restore applies the former-theatre correction; it is an action an editor takes. | 20 December 2026; widened 21 December |
+| A5 | S2 | **One logical change is one transaction of the store**, which is its own notice to the bridge; Studio tells the bridge nothing more. And one busy signal, true during a gesture, a piece in hand, an open form, a preview, an undo, staging, an upload or a pending write, so that a reload never lands in the middle of one. | 21 December 2026 |
+| A6 | S2 | **Words from the bridge's status**, wherever Studio says where work is kept. | 21 December 2026 |
+| A7 | S2 | **View only**: every control that writes a plan record is withheld or disabled, with one plain line saying why: Lay out, Replace draft, Tidy rows, guest cards, settings, the walk tools, scheduling and undo among them. The store refuses a write while the plan is view only, and the server refuses the save. | 20 December 2026; widened 21 December |
+| A8 | S2 | **The 2D editor is not offered on a bridged plan**, by no link or direct entry, until it is built from source (E39), and "Reset demo" never is. | 20 December 2026; widened 21 December |
+| A9 | S2 | **Two stack cases.** A replacement keeps a previewed stack whole, and "Restore previous layout" notices a change to a stack. | 20 December 2026 |
+| A10 | S2 | **One piece must not hide a plan.** `decode` says which piece it refused and why, reads a stored centre within 10.571 by 5.296 m without widening placement, and never yields a partial layout. Every path that adds a piece refuses past 1,000, stack members counted. | 21 December 2026 |
+| A11 | S2 | **A replacement says first**, in counts only, when it removes pieces or stack members that carry a note, a label or a held note, or seats that hold cards or assigned guests. It never removes a held piece (A22). | 21 December 2026 |
+| A12 | before S3 | **The motion choice and the furniture toggle** leave the event record. | 21 December 2026 |
+| A13 | S3 | **A key for each activity**, a UUID that `cleanPlan`, adding, reordering, undo, presets and merging all keep, through a move to another room too. Studio's own record may hold an activity without one; the document may not: a brief is placed or stored only when every activity has a key, never by its place in the list. | 21 December 2026 |
+| A14 | S3 | **"New event"** asks the bridge for a new plan under a new scope. The current event's records are left as they are until the server has confirmed the new plan. | 21 December 2026 |
+| A15 | S4 | **Table sets for a plan that has none**, which the chair count change needs (E35). Studio derives them, the table first, by the nearest-seat rule `decode` uses, with a check for an ambiguous chair before any edit. The bridge never writes table sets it was not given. | 21 December 2026 |
+| A16 | S6 | **A place without a name**: a taken seat is shown and protected without its name, and cards without a seat are not dropped. | 21 December 2026 |
+| A17 | S6 | **True words about names**, and a way to draw the room with no guest's words in it for a picture, put back afterwards even on failure (4.7). | 21 December 2026 |
+| A18 | S5 | **Clockwise seat order**: `seatOrder` is shown to agree with `resolveSeats`, yaw and odd counts included, and one of the two is kept. | 21 December 2026 |
+| A19 | S8 | **The 2D editor from source**: plain UUIDs, the store, and a page that can reach the API. No source exists today: the editor is made by patching a pinned bundle with Studio's modules (E39). | not yet |
+| A20 | later | **A newer version without a reload.** | not yet |
+| A21 | S1 | **The miniature and the invitation draw the accepted layout**, chairs and stack members included; an empty, refused or failed room never reaches a sample. | 21 December 2026 |
+| A22 | S2 | **Held pieces stay in the render model**: counted by A11 without their words, protected from removal and replacement, and never copied to a new id. | 21 December 2026 |
 
-Not asked: any change to rendering, camera, motion, geometry, seating logic, undo or presentation.
+Not asked, beyond what the asks above name: any other change to rendering, camera, motion, geometry, seating logic, undo or presentation.
 
 ### 8.3 Where Studio's own code replaces a copy
 
@@ -878,17 +898,16 @@ Studio's package is imported unchanged, so these are used as they are. Each load
 | `decode`, `catalogue` (`plan-link.js`) | Testing each piece and record before placing it (3.9); seats and dining tables in the facts (6.4); T5; the constants of 1.9 |
 | `settingTokens`, `optionsFor` (`tableService.js`) | A table's service in the facts; the constants of 1.9 |
 | `cleanPlan`, `uniqueStops` (`deskPlan.js`) | Checking a brief before it is placed; filling `stops` |
-| `theatreRoom` (`plan-link.js`) | Asking whether Studio would move anything (3.9). In the browser only: it reads the rigid groups record. |
 | `snapshotFrom` (`plan-link.js`), `generateRoom` (`roomPlans.js`) | Making fixtures |
 
-Clockwise seat order is inside `nameCardStore.js` and not exported, so it waits for A18. `packages/types` imports nothing from Studio; the bridge and the API do.
+Clockwise seat order is exported as `seatOrder` (`chairLayout.js`); the facts use it once a test shows it agrees with `resolveSeats` (A18). `packages/types` imports nothing from Studio; the bridge and the API do.
 
 ### 8.4 The slices
 
 | Slice | What lands | What a person sees |
 |---|---|---|
 | S1, reading | Types: the document, the envelope, `documentFromRows`, the digest. `GET /plans/:ref`. The bridge's reading half. Fixtures. No table, no migration, no write route. The load is proven in CI on PostgreSQL for every class of plan and reader in 3.2 and 3.3, a plan released by a departed account included, and with a save landing in the middle of a load; and on the deployed API, read only, with three identities. | Nobody outside the team sees a bridged Studio yet. |
-| S2, saving | The first and second releases of 8.5, then adoption. `POST /plans`, `GET /plans/new` and "Keep it as a new plan". A5 to A11. | The four states. |
+| S2, saving | The first and second releases of 8.5, then adoption. `POST /plans`, `GET /plans/new` and "Keep it as a new plan". A5 to A11, A22. | The four states. |
 | S3, the organiser's path | The brief. Both sends, frozen versions with their document. The privacy page says that an event's name, date and schedule are kept with its plan, before they are. A12 to A14. | Send, and see what was sent. |
 | S4, S5, the venue and the sheet | Facts, `?view=approved`. A15, A18. | The same plan in the same room for staff; the approved room for the hallkeeper. |
 | S6, names | Section 7. A16, A17. | Cards follow the owner to another device. |
@@ -899,6 +918,8 @@ Clockwise seat order is inside `nameCardStore.js` and not exported, so it waits 
 
 A deploy migrates inside the new image before traffic switches, and the earlier container serves until the new one is ready. An image whose list of migrations is shorter than the database's is refused (E16).
 
+**The guard on opening.** No write opens (the save route, `POST /plans`, adoption for named plans or for all) until Studio's builder has agreed the revised sections and these stand on the build it names as current: A1 to A11, A21 and A22; stacks compared by ordered member ids under each base; the 1,000 counted on every path that adds a piece; table memberships carried or refused, never dropped; and a difference between an older plan's table numbers and Studio's detected before display or guest matching.
+
 1. **S1.** The load derives a document from any plan's rows. Nothing stored changes.
 2. **S2, first release.** Its migration and the refusals of 8.1, in one commit, with the save route and `POST /plans` closed. With it come the erasure and retention changes, which need its columns and its table, the verifier and the inventory test. The count of removals starts here, on every plan. No document plan can exist: the database admits no `plan_format` but 1.
 3. **S2, second release.** A migration that admits 2, in the commit that opens the save route and `POST /plans`, after the first release is confirmed serving. Adoption stays closed (step 4). From then on three locks hold, so that no image that can be deployed writes a document plan's rows by an older path:
@@ -906,21 +927,23 @@ A deploy migrates inside the new image before traffic switches, and the earlier 
    - a guard in the database (E17) refuses any insert, change or deletion of a document plan's rows, unless the transaction has declared itself as one of three: the document writer, the note-retention pass or the erasure service. The last two change in the first release anyway, to advance `removals`. A plan's own deletion takes its rows with it and passes. A test on PostgreSQL shows each;
    - the deploy-flow document gains a standing rule: never roll the API back past this release, by the provider's own rollback or otherwise.
 4. **Adoption** happens at a row plan's first accepted save through the bridge, in that save's transaction. After it only Studio can change the plan, and anyone who may change the plan can cause it, so it has a switch of its own, apart from the route's, with three positions: closed; open for plans named in the setting, which is how the team tries it; open.
-   - It opens to all only when the bridged planner is what everyone who can open a plan in a furnished room is given, with the asks of 3.6 and A9 merged.
+   - It opens to all only when the bridged planner is what everyone who can open a plan in a furnished room is given, and the guard on opening above holds.
    - Until then a save of any other row plan is refused, 409 `SAVING_NOT_OPEN`, and the plan stays as it is, for the older planner to change.
    - A plan in a room Studio does not furnish is never adopted, whatever the switch says: 409 `ROOM_NOT_FURNISHED`. The older planner is the only one that opens it.
    - A plan made in Studio needs no adoption: it is a document plan from the start, and no older planner holds work in it. The save route's own switch decides whether it can be made and saved, whatever this one says.
    - Both are judged again under the plan's lock. A plan nobody edits in Studio stays a row plan. There is no way back for a plan except by hand, from its adoption entry.
-5. **Backing out.** Before step 4 nothing has changed for any plan but the team's own. After it there are two switches, and they do different things. Closing adoption stops new adoptions; every document plan goes on being saved in Studio, and new ones can be made there. Closing the save route, or taking the bridged planner away, leaves every document plan look only in both planners, for everyone, with unsent work kept on its device and no new plan to keep it as, until it opens again. So adoption is closed first, and the route only for a fault in the writer itself.
-6. **Cut-over, S9.** For each remaining row plan, on a copy of production first: derive its document, store it, set the format. **No row is rewritten**, so a frozen phase's evidence still matches, the plan's "last changed" does not move and no keeping period starts again (E13, E19). The verifier treats four differences as equal until the plan's next save: the numbers of an unchanged order, a null `clothed`, a scale of 0, and a table whose row wears no number or an earlier one. A plan that differs in anything else, or whose room Studio does not furnish (ruling 6), is listed and left as a row plan for a person to look at. The older write routes are retired when the list is empty.
+5. **Backing out.** Before step 4 no row plan has changed; document plans made since step 3 exist and stay document plans. After it there are two switches, and they do different things. Closing adoption stops new adoptions; every document plan goes on being saved in Studio, and new ones can be made there. Closing the save route, or taking the bridged planner away, leaves every document plan look only in both planners, for everyone, with unsent work kept where the bridge last read it back and no new plan to keep it as, until it opens again. So adoption is closed first, and the route only for a fault in the writer itself.
+6. **Cut-over, S9.** For each remaining row plan, on a copy of production first: derive its document, store it (an opaque group id only as section 10 allows), set the format. **No row is rewritten**, so a frozen phase's evidence still matches, the plan's "last changed" does not move and no keeping period starts again (E13, E19). The verifier treats three differences as equal until the plan's next save: the numbers of an unchanged order, a null `clothed`, and a table whose row wears no number or an earlier one. A plan that Studio's own `decode` refuses whole, a scale of 0 included, is not converted. Equal projections do not prove that Studio draws the plan as it stood, so each converted plan is also run through `decode`. A plan that differs in anything else, or whose room Studio does not furnish (ruling 6), is listed and left as a row plan for a person to look at. The older write routes are retired when the list is empty.
 
 A data migration that changes pieces is a writer like any other: it changes the documents in the same file, or the guard refuses it.
 
 ### 8.6 The bridge's surface towards Studio
 
+This is draft 1's surface. It does not yet carry the held pieces and decisions that 8.1 says the bridge gives; the interface that replaces it is still to be agreed with Studio's builder (10).
+
 ```
 open({ ref })      -> { scope, store, access, limits, choice?, failure? }   // before Studio starts
-committed(kind)                                                              // Studio to bridge, A5
+committed(kind)                                                              // the store to the bridge, once a transaction, A5
 status             // observable: { state, cause, since, keptOn, deviceOnly, actions, send }
 choose(action)     // "mine" | "theirs" | "restore" | "open-device-draft" | "keep-as-new-plan" | "words-stay" | "words-go" | ...
 flush()            -> outcome                                                // before a send or leaving
@@ -948,10 +971,10 @@ A row's number is its name: a row added later takes the next free number and sta
 | 10 | The plan holds a piece the room cannot show | Held aside, and kept on the server. | View only, with the count |
 | 11 | A plan in a room Studio does not furnish | Opens in the older planner. A save sent for it all the same is refused, and the plan is not adopted. | n/a |
 | 12 | The document is a newer schema than the bridge knows | Nothing is sent. | View only: "Reload to continue" |
-| 13 | Studio would draw the plan differently from what is stored | Asked of Studio's own function before it starts. | View only, with a line, until A4 |
+| 13 | Studio would draw the plan differently from what is stored | Studio applies no correction on reading a bridged plan (A4). Where the plan can be edited, the correction is offered as an edit. | Saved, or View only by 3.4 |
 | 14 | Studio's own draft from before the bridge is on the device | Untouched. Offered as a choice. | Opening, with a choice |
 | 15 | The older planner left a draft of this plan on this device | Untouched, and said. The first change to a row plan asks first. | Saved, with one line |
-| 16 | A sample room appears while the plan is open | Never sent: its counter is 1. The plan is loaded again. | Saved |
+| 16 | A room record with counter 1 appears while the plan is open | Never sent. Nothing is seeded; the plan is loaded again. | Saved |
 | 94 | A row plan is opened in Studio while adoption is closed to it | To look at. A save sent all the same is refused, and the older planner can still change the plan. | View only |
 | 96 | A save lands in the middle of a load, on a row plan and on a document plan | The load is the version before it or the version after it, never one's revision with the other's pieces. | Saved, or Changed elsewhere for a true reason |
 
@@ -1087,14 +1110,23 @@ A row's number is its name: a row added later takes the next free number and sta
 | 7 | The words of a refused save, of the notice and of the standing lines, from frames. | As written here. |
 | 8 | How long are guests' names and needs kept with a plan that has no date at all? The decision says 30 days after the event. Needed before the privacy page of S6 is written. | 90 days after the cards last changed (7.5). |
 
-**With Studio's builder.** The working copy and the way to it (3.6), and every row of 8.2.
+**With Studio's builder.** The store's interface (3.6), and the wording of every row of 8.2. Also:
+
+- The interface that replaces the surface of 8.6.
+- How an older plan keeps the table numbers its organiser saw, and when the person is shown a number that would change (1.8, 1.9). A design has been proposed and waits for Studio's builder. The guard on opening (8.5) holds meanwhile.
+- Whether a piece held only because the schema cannot hold its note may be removed through the bridge (4.6). Studio's builder has undertaken that Studio will remove none meanwhile, in work not yet installed (A22).
+
+**Open for S2.** None of these is built.
+
+- What the first save writes for a piece whose group travelled under an opaque id (1.8). An opaque id made from a person's words has to go when those words are erased, since they can be found from it (1.8), yet the erasure finds a name by its letters (E14) and would not find it in the id. So no copy the server keeps (the document, the rows, a history entry, a frozen version) stores such an id until it is made with a key only the server holds, or until the erasure can find and replace it. Until the save is built, nothing on the server writes one.
+- Whether the device's working copy and the versions set aside (3.7, 3.8) may keep an opaque group id, which the bridge places so that chairs stay with their tables (1.8), and what the device's pass after an erasure (4.6) does with one when the words it was made from are erased.
+- A row plan for which the read had to replace a stored number is not adopted (4.3, step 5). The code of that refusal, its row in 4.5 and the `viewReason` its load gives (3.4) are not yet named.
 
 **Settled here, to be measured.**
 
 | Decision | Measured in |
 |---|---|
 | 1,000 pieces on the document route. A save at that size is measured under load, with the row guard in place; if it misses its budget the limit drops and row 37 covers more plans. | S2 |
-| An older plan's tables take Studio's numbers at its first save in Studio, and the person is told before it (1.9). | S2 |
 | One history entry for each accepted save. Thinned to hourly after a day if the size calls for it. | S2 |
 | Set-aside versions on the device, 30 days and ten a plan. | S2 |
 | Event details the platform keeps in the plan's metadata stay there in version 1, outside the revision, as today. | S4 |
@@ -1102,12 +1134,12 @@ A row's number is its name: a row added later takes the next free number and sta
 
 ## 11. Evidence
 
-The platform, at `eb49e9138`. READ unless marked. Paths without a package are in `packages/api/src`.
+The platform, at `eb49e9138`; rows E42 and E45 to E47 at `a973ecb5f`. READ unless marked. Paths without a package are in `packages/api/src`.
 
 | # | Fact | Where |
 |---|---|---|
-| E1 | Every public route to a plan asks for the public-preview flag. The claim secret widens what is read. | `routes/public-configs.ts:126-149, 392-399, 473-486, 656-690`; `services/plan-view-links.ts:71-81` |
-| E2 | Who may open a plan when signed in; the venue's floor | `utils/query.ts:29-75`; `routes/configurations.ts:151-178` |
+| E1 | Every public route to a plan asks for the public-preview flag. The claim secret widens what is read. The public read gives every piece's details but its note. | `routes/public-configs.ts:126-149, 392-399, 473-486, 656-690`; `services/plan-view-links.ts:71-81` |
+| E2 | Who may open a plan when signed in; the venue's floor. The signed-in read gives every piece's details whole | `utils/query.ts:29-75`; `routes/configurations.ts:151-178` |
 | E3 | A plan whose owner's account has gone has no owner, is not a public preview, and is its venue's | `services/offboarding.ts:31-61` |
 | E4 | The code resolver: public, thirty a minute | `routes/layouts.ts:36-53`; `services/layout-resolver.ts:69-100` |
 | E5 | How callers are counted; the limiter in memory makes a store for each route, whatever group the routes name; a request one limiter has counted is let through by the next. One shared limiter at `onRequest` refuses the fourth of four across two routes, and as a pre-handler refuses none (RUN, with a limit of three) | `index.ts:236-275`; `middleware/rate-limit-identity.ts`; `@fastify/rate-limit` 10.2.1, `index.js` and `store/LocalStore.js` |
@@ -1140,8 +1172,11 @@ The platform, at `eb49e9138`. READ unless marked. Paths without a package are in
 | E32 | What the privacy page says now about allergy notes | `packages/web/src/pages/LegalPage.tsx:138-141, 316-319, 583-587` |
 | E40 | The web application's token getter gives null for every cause: nobody signed in, or any error the sign-in library throws. A request then goes with no token. The library itself waits until it has loaded, however long, and then gives null when it holds no session (READ). With the browser offline and its token, good for a minute, run out, it throws its offline error after about 15 seconds of its own tries (its documentation; not run) | `packages/web/src/api/client.ts:41-49, 123-139`; `packages/web/src/components/auth/ClerkAuthBridge.tsx:31-60`; `@clerk/react` 6.11.0, `createGetToken`, `clerkLoaded` and `ClerkOfflineError` |
 | E41 | What today's sign-in check refuses: 401 for the token; 403 for no email address, one not verified, or no account here | `middleware/auth.ts:390-475`; `middleware/auth-email.ts:10-60`; `middleware/clerk-email.ts:100-125` |
-| E42 | The older planner labels every dining table it places with the lowest free "Table N"; the sheet prints a piece's label as it stands | `packages/web/src/lib/placement.ts:795-828`; `packages/web/src/lib/floor-names.ts:69-100`; `services/hallkeeper-sheet-v2-data.ts:200-213` |
+| E42 | The older planner labels a dining table it places with the lowest free "Table N" only while its `tableNumbers` feature is on; it is off by default, and only the newer frame (`?chrome=hud`, kept on the device that asked) turns it on. Otherwise a table is stored with no label, and the number shown on it is worked out from the floor each time and not stored. The sheet prints a piece's label as it stands | `packages/web/src/lib/placement.ts:795-828`; `packages/web/src/lib/planner-features.ts` (`tableNumbers`); `packages/web/src/stores/placement-store.ts` (`withTableNumbers`); `packages/web/src/components/planner-hud/HudFrame.tsx`; `packages/web/src/lib/floor-names.ts:8-23, 69-100`; `services/hallkeeper-sheet-v2-data.ts:200-213` |
 | E43 | What an error answer carries: `error`, `code` and `details`, and nothing else | `middleware/error-normalizer.ts:73-78, 152-190`; `index.ts:276-284`; `routes/public-configs.ts:452-459` |
+| E45 | A piece placed in the older planner's 3D room reaches the save at sort order 0, and the save and the batch writer store it as sent. How many stored plans tie is INFERRED: no stored plan was read. | `packages/web/src/components/editor/EditorBridge.tsx`: `placedItemToEditor`; `packages/web/src/stores/editor-store.ts`: `editorToBatch`; `lib/placed-object-batch.ts` |
+| E46 | The types package holds no function that makes a name-based id. The catalogue's ids were made by one, UUID version 5 of each slug, and are kept as literals | `packages/types/src/asset-catalogue.ts:1-25`; a search of `packages/types/src` |
+| E47 | The types package exports every source file by a wildcard | `packages/types/package.json`, the `"./*"` export |
 
 Studio, by module and function, at code build `84096cc4`.
 
@@ -1150,8 +1185,8 @@ Studio, by module and function, at code build `84096cc4`.
 | E33 | Only a missing room record is seeded, with counter 1. An empty one opens empty and nothing is written. A commit compares the stored text, writes and reads back. No module takes hold of the storage as it loads. | `plan-link.js`: `readHall`, `seedHall`, `currentRoom`, `saveHall`, `prepareHallPieces`, `prepareService` | RUN, READ |
 | E34 | What refuses a whole room: an unknown catalogue id, a tilt, a scale of 0 or less or above 100, a height above 10, a place beyond Studio's hall bounds, a colour or token it does not know, a stacked chair at a table. Notes, labels and unknown fields are accepted. A stack holds complete rows. The yaw turns as the platform's does. | `plan-link.js`: `readPiece`, `decode`; `stacks.js`: `matching`, `stackIssue`, `offset` | RUN, READ |
 | E35 | A chair count change is refused with no table set list or an empty one. Every in-place edit keeps fields it does not know. A replacement builds each row afresh. | `chairLayout.js`: `reflowChairs`; `plan-link.js`: `snapshotFrom`; `layoutChange.js`: `replacement`, `previous` | RUN, READ |
-| E36 | Cards: versions 1 and 2, the needs' fields, 30 and 90 days, taken from the guest list's date. Names are painted into the room. Clockwise order is worked out in a function that is not exported. | `nameCardStore.js`: `snapshot`, `saveNames`, `resolveSeats`, `expiry`; `tableCards.js` | READ |
+| E36 | Cards: versions 1 and 2, the needs' fields, 30 and 90 days, taken from the guest list's date. Names are painted into the room. Clockwise order is worked out in `resolveSeats`, and also in `seatOrder`, which `chairLayout.js` exports. | `nameCardStore.js`: `snapshot`, `saveNames`, `resolveSeats`, `expiry`; `tableCards.js`; `chairLayout.js`: `seatOrder` | READ; `seatOrder` REPORTED and STATED |
 | E37 | The event record; `cleanPlan` keeps a fixed set of fields; `stops` is read only when there is no plan | `deskPlan.js`: `cleanPlan`, `readEvent`, `storePlan`, `uniqueStops`; `guestFlowPlan.js`: `cleanFlow` | RUN, READ |
 | E38 | The entry module imports the arrival module first, which reads the event record | `entry.js`, `arrivalActivity.js` | READ |
-| E39 | The bundled 2D editor: `local-` ids, sample rooms and a sample guest list, a fall back to memory, no connection allowed, not built from this repository | the 2D editor's page and bundle | REPORTED |
-| E44 | A table's number is its place among the dining tables in the order of the room's pieces, from 1. No module of the room reads a piece's label. | `nameCardStore.js`: `resolveSeats`; `nameCards.js`: `tableLabel`; a search of every module | READ |
+| E39 | The bundled 2D editor: `local-` ids, sample rooms and a sample guest list, a fall back to memory, no connection allowed: its page allows none, and its bundle holds a dormant helper that sends a POST. It is built from no source: a builder outside the package patches a pinned bundle with Studio's modules | the 2D editor's page and bundle | REPORTED, STATED |
+| E44 | A table's number is its place among the dining tables in the order of the room's pieces, from 1. No module of the room reads a piece's label to name or number a table. At Studio's later builds the replacement warning counts labels and notes (A11). | `nameCardStore.js`: `resolveSeats`; `nameCards.js`: `tableLabel`; a search of every module; `layoutChange.js`: `impact` | READ; the last sentence STATED |
