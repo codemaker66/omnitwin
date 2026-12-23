@@ -189,6 +189,52 @@ describe.skipIf(testUrl === undefined)("what a send and an acceptance record, on
     expect(await row()).toMatchObject({ status: "declined", sent_version: 1 });
   });
 
+  it("records the client's answer only against the version their link shows, and writes nothing when another has been sent since", async () => {
+    const answer = (status: string, version: number, note?: string) => server.inject({
+      method: "POST", url: `/proposals/${PROPOSAL}/transition`, headers, payload: { status, version, ...(note === undefined ? {} : { note }) },
+    });
+    const history = async (): Promise<readonly { to_status: string; note: string | null }[]> => (await pool.query<{ to_status: string; note: string | null }>(
+      "SELECT to_status, note FROM proposal_status_history WHERE proposal_id = $1 ORDER BY created_at", [PROPOSAL])).rows;
+    expect(await makeLink()).toBe(201);
+    // The booker reads version 1 out over the phone; a colleague sends version 2 meanwhile.
+    await saveVersion(2);
+    expect(await makeLink()).toBe(201);
+    const before = await history();
+    for (const status of ["accepted", "declined", "changes_requested"]) {
+      const late = await answer(status, 1);
+      expect(late.statusCode, late.body).toBe(409);
+      expect(late.json<{ code: string }>().code).toBe("PROPOSAL_VERSION_CHANGED");
+    }
+    expect(await row()).toEqual({ status: "sent", sent_version: 2, accepted_name: null });
+    expect(await history()).toEqual(before);
+
+    // A version saved but not sent is not what the client has read either.
+    await saveVersion(3);
+    expect((await answer("accepted", 3)).statusCode).toBe(409);
+    expect((await row()).status).toBe("sent");
+
+    // The one their link shows is taken, with how the answer came kept beside it.
+    const taken = await answer("accepted", 2, "Told us by phone.");
+    expect(taken.statusCode, taken.body).toBe(200);
+    expect(await row()).toMatchObject({ status: "accepted", sent_version: 2 });
+    expect((await history()).at(-1)).toEqual({ to_status: "accepted", note: "Told us by phone." });
+  });
+
+  it("makes no short share code for a proposal that has none, by link or by moving it to sent", async () => {
+    const code = async (): Promise<string | null | undefined> => (await pool.query<{ share_code: string | null }>(
+      "SELECT share_code FROM proposals WHERE id = $1", [PROPOSAL])).rows[0]?.share_code;
+    await pool.query("UPDATE proposals SET share_code = NULL WHERE id = $1", [PROPOSAL]);
+    expect(await move("sent")).toBe(200);
+    expect(await code()).toBeNull();
+    expect(await makeLink()).toBe(201);
+    expect(await code()).toBeNull();
+
+    // One made before stays, so an old address still opens until it retires.
+    await pool.query("UPDATE proposals SET share_code = $2 WHERE id = $1", [PROPOSAL, SHARE_CODE]);
+    expect(await makeLink()).toBe(201);
+    expect(await code()).toBe(SHARE_CODE);
+  });
+
   it("records no version for an answer given on a proposal with none saved", async () => {
     // A venue administrator may move a proposal anywhere, even one with
     // nothing written yet.

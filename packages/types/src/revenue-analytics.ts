@@ -5,7 +5,7 @@ import { ConfigurationIdSchema } from "./configuration.js";
 import { SpaceIdSchema } from "./space.js";
 import { UserIdSchema } from "./user.js";
 import { CurrencySchema } from "./pricing.js";
-import { AggregateMinorUnitAmountSchema, QuoteIdSchema, MinorUnitAmountSchema } from "./proposal.js";
+import { AggregateMinorUnitAmountSchema, QuoteIdSchema, MinorUnitAmountSchema, findUnsupportedProposalClaim } from "./proposal.js";
 
 // ---------------------------------------------------------------------------
 // Revenue and Executive Analytics v0
@@ -62,19 +62,10 @@ export const AnalyticsSnapshotTypeSchema = z.enum(ANALYTICS_SNAPSHOT_TYPES);
 export type AnalyticsSnapshotType = z.infer<typeof AnalyticsSnapshotTypeSchema>;
 
 const PercentSchema = z.number().int().min(0).max(100);
-const SafeCommercialTextSchema = z.string().trim().min(1).max(500).refine((value) => {
-  const lower = value.toLowerCase();
-  return ![
-    "fire approved",
-    "certified safe",
-    "legally compliant",
-    "survey-grade",
-    "approved for occupancy",
-    "guaranteed accessible",
-    "production ready",
-    "photoreal digital twin",
-  ].some((phrase) => lower.includes(phrase));
-}, "Unsupported certainty wording is not allowed in revenue analytics text");
+const SafeCommercialTextSchema = z.string().trim().min(1).max(500).refine(
+  (value) => findUnsupportedProposalClaim(value) === null,
+  "Unsupported certainty wording is not allowed in revenue analytics text",
+);
 
 export const PricingAssumptionInputSchema = z.object({
   key: z.string().trim().min(1).max(120),

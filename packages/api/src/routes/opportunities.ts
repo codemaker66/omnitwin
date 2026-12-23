@@ -39,7 +39,7 @@ import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.
 import { paginate } from "../utils/pagination.js";
 import { canManageCommercial } from "../utils/query.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
-import { nextActionForStage } from "../services/deal-next-action.js";
+import { followUpTitle, nextActionForStage } from "../services/deal-next-action.js";
 import {
   EVENT_HAS_OPEN_DEAL,
   EventHasOpenDeal,
@@ -330,7 +330,9 @@ export async function opportunityRoutes(
       });
       if (!linked.ok) throw new EventHasOpenDeal(linked.dealId);
       joining.eventId = linked.eventId;
-      const nextAction = parsed.data.nextAction ?? nextActionForStage("new");
+      // Nothing given, or only spaces: what is owed on a new deal.
+      const given = parsed.data.nextAction ?? "";
+      const nextAction = given === "" ? nextActionForStage("new") : given;
       const [opportunity] = await tx.insert(opportunities).values({
         id: dealId,
         venueId: parsed.data.venueId,
@@ -362,7 +364,7 @@ export async function opportunityRoutes(
       const [task] = await tx.insert(followUpTasks).values({
         opportunityId: opportunity.id,
         assignedTo: request.user.id,
-        title: nextAction,
+        title: followUpTitle(nextAction),
         dueAt: isoToDate(parsed.data.nextActionDueAt),
         status: "open",
       }).returning();
