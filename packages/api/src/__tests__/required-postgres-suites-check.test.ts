@@ -14,7 +14,7 @@ import {
   startedWithThisFile,
 } from "../scripts/check-required-postgres-suites.js";
 import { EVENT_ACCESS_POSTGRES_TEST_FILES } from "../scripts/run-event-access-postgres-tests.js";
-import { PLATFORM_POSTGRES_TEST_FILES } from "../scripts/run-platform-postgres-tests.js";
+import { PLATFORM_POSTGRES_TEST_FILES, POSTGRES_TEST_FILES_RUN_BY_HAND } from "../scripts/run-platform-postgres-tests.js";
 
 const apiRoot = resolve(import.meta.dirname, "../..");
 const required: readonly string[] = REQUIRED_POSTGRES_TEST_FILES;
@@ -65,7 +65,19 @@ describe("the PostgreSQL suites CI's API step must run", () => {
     expect(skipping.length).toBeGreaterThan(required.length);
     // The integration suite has a gate of its own (run-integration-postgres-tests.ts).
     const run = new Set<string>([...required, ...PLATFORM_POSTGRES_TEST_FILES, ...EVENT_ACCESS_POSTGRES_TEST_FILES, "src/__tests__/integration.test.ts"]);
-    expect(skipping.filter((file) => !run.has(file))).toEqual([]);
+    const byHand = POSTGRES_TEST_FILES_RUN_BY_HAND.map((suite) => suite.file);
+    expect(skipping.filter((file) => !run.has(file)).sort()).toEqual([...byHand].sort());
+  });
+
+  it("leaves a suite to be run by hand only while no later migration redefines what it tests", async () => {
+    const folder = resolve(apiRoot, "drizzle");
+    const migrations = await Promise.all((await readdir(folder)).filter((name) => name.endsWith(".sql"))
+      .map(async (name) => ({ name, sql: await readFile(join(folder, name), "utf8") })));
+    for (const { file, tests } of POSTGRES_TEST_FILES_RUN_BY_HAND) {
+      const defines = new RegExp(`\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:"?public"?\\.)?"?${tests.sqlFunction}"?\\s*\\(`, "iu");
+      const defining = migrations.filter(({ sql }) => defines.test(sql)).map(({ name }) => name.replace(/^\d+/u, ""));
+      expect(defining, `${file} must run in the gate again`).toEqual([`${tests.definedIn}.sql`]);
+    }
   });
 
   it("keeps the /health/ready refusal and the push suites on the list", () => {

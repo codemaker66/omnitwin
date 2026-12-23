@@ -1,9 +1,10 @@
 # T-704: the spine: proposals, deals and enquiries point at their event
 
-- Status: in progress. Stage 1, part one is live:
+- Status: in progress. Stage 1 is live: part one is
   [#436](https://github.com/codemaker66/omnitwin/pull/436), with its design and plan notes (once
-  [#465](https://github.com/codemaker66/omnitwin/pull/465)) folded in. Part two is
-  [#468](https://github.com/codemaker66/omnitwin/pull/468), built and in review.
+  [#465](https://github.com/codemaker66/omnitwin/pull/465)) folded in, and part two is
+  [#468](https://github.com/codemaker66/omnitwin/pull/468), live since 23 December 2026. The change after them (below) is
+  built and in review.
 - Dependencies: T-665.
 - [The design](../../superpowers/specs/2026-11-13-the-spine-design.md), approved on 13 November 2026, and
   [the plan of stage 1](../../superpowers/plans/2026-11-14-the-spine-links.md), each with dated amendments that say
@@ -66,7 +67,19 @@
   of its own when the proposal's holds a booking or a client that names no enquiry, unless it was made for that proposal;
   and a proposal being made or edited that meets a lock conflict answers RETRY.
 
-## Before part two merges
+## The change after part two
+
+- The bell tells the team about a proposal when a client acts: they accept, ask for changes or write a comment. The
+  team's own saves ring nobody. Blake chose this on 23 December 2026. The event's change list keeps every entry, and the
+  hallkeeper of a plan already handed over is still told of a change to it, and still acknowledges it.
+- An event made for a hold from an enquiry records the enquiry it was made for, as the other writers' events do. When a
+  deal or a proposal is given to another client, or a date is moved to another event, whose it was is kept, as ids only.
+  An erasure and an edit of an enquiry's name read the first; an erasure reads the second. No migration.
+- The migration suite is off the database gate's list and is run by hand; the list's guard names it, and fails once a
+  later migration redefines the join. The two suites that compare the writers with the join run 462 and 439 cases in the
+  gate, where they ran 2,793 and 904; `SPINE_PARITY=full` runs every combination of both.
+
+## Before part two merged
 
 - It has a migration, 0118, straight after 0117, so it lands by hand, with nothing else merging until its release is
   live and read.
@@ -88,15 +101,12 @@
 
 - A client's whole history (`services/client-file.ts`) finds events through deals, bookings and layouts, not yet through
   the three links, so an event the join made for an enquiry with none of those is missing from that page. Whose event it
-  is, when another person's deal points at it, is settled in the same change.
+  is, when another person's deal points at it, is settled in the same change. T-1023 takes this one.
 - T-763: the 24-month pass's reading and its step agree in every case.
-- The migration suite may leave the gate's list now that the join has run live, and be run by hand. The list's own guard
-  (`required-postgres-suites-check.test.ts`) first needs a way to name a suite that is.
 - An event a proposal leaves when its deal or enquiry is changed is kept, with nothing pointing at it. The later stage
   that merges and splits events should offer to tidy it away.
 - Who sees a proposal's changes on its event: they are in the event's change list for whoever reads the event, the
-  hallkeepers among them, and each save by the team now puts a notice in the whole team's bell, where a proposal with no
-  plan had none. Settle which of the two should be quieter.
+  hallkeepers among them. The bell half is settled (above); who reads the list is not yet.
 - Client links made one after another from a plan with no event: each is a sent proposal of its own, and each gets an
   event of its own, from the join as from the writer. Linking the plan to the event its first link makes would let the
   later ones follow it; the join and the writer change together.

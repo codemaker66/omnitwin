@@ -41,6 +41,7 @@ import {
 import { lockLiveRoom } from "./room-liveness.js";
 import { recordBookingMove } from "./booking-move-feed.js";
 import { moveArrivalsWithBooking } from "./supplier-arrivals.js";
+import { keepWhoseItWas } from "./records-given-on.js";
 
 // ---------------------------------------------------------------------------
 // Booking mutation cores (T-537; Canon §9) — extracted VERBATIM from the
@@ -653,6 +654,10 @@ async function updateBookingLocked(
   // under that lock, which this asks for again and already holds.
   if (updated.eventId !== null && updated.eventId !== row.eventId) {
     await followBookingToEvent(conn, { enquiryId: updated.enquiryId, fromEventId: row.eventId, toEventId: updated.eventId });
+  }
+  // Whose date the event it left held is kept, for an erasure to find it by.
+  if (row.eventId !== null && updated.eventId !== row.eventId) {
+    await keepWhoseItWas(conn, { venueId: row.venueId, kind: "event", id: row.eventId, from: { enquiryId: row.enquiryId }, actorUserId: actor.id });
   }
   // A move reaches its event (release audit events-diary-1/-3): the event's
   // phases on the booking's day follow it, and the event's dates follow its

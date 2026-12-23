@@ -94,6 +94,11 @@ enquiry first (the join's step 1), then the proposal (step 3).
   hallkeepers among them, and a draft made from a plan alone is announced nowhere
   until it is sent. With no event, a client's answer still reaches the venue's
   commercial team; either way the notice is marked the same.
+- The bell rings when a client acts: they accept, ask for changes or write a
+  comment. What the team does to a proposal is kept in the event's change list, for
+  the same readers, and rings nobody, except the hallkeeper of a plan already handed
+  over, who has to acknowledge a change to it (`noticeRoles` of
+  `recordEventPlanChange`: which of a change's audience the bell rings for).
 - A proposal being made or edited that PostgreSQL ends for a lock conflict is answered
   409 `RETRY`, as a deal's write is: nothing of it is kept, and the same request may
   then succeed.
@@ -605,6 +610,17 @@ join has no name to copy back.
 - The events of a proposal the person only answered on (someone else's proposal they
   commented on or accepted for) are near them: their names leave those events, and
   those events' bookings, as they leave the proposal's title.
+- What was theirs once is near them too. When a deal or a proposal is given to
+  another client (its enquiry, deal or contact changed), or a date is moved out of
+  the event it was in, whose it was is kept in `general_audit_log`
+  (`record.given_on`; `services/records-given-on.ts`), in the same transaction and as
+  ids only: the record's, the enquiry's and the person's. The erasure reads it
+  (`findGivenOn`) and takes the person's names out of that deal or proposal, every
+  proposal under such a deal, their events and layouts, and the event the date left.
+  It stays the other client's: it never keeps the person, what is done with it now is
+  no contact with them (`givenOn`, which `lastInTouch` leaves out, as the pass's
+  reading does), and one given back is theirs again. One given on while the erasure
+  waits answers RETRY.
 - When the 24-month pass keeps a person for a booking and removes their enquiries
   that never became one, nothing of theirs is reworded. What was copied from a
   removed enquiry leaves the events made from it (by the join: a made row in force,
@@ -714,7 +730,9 @@ client (none when the name it is titled by is an email address or the enquiry's 
 address); and a deal's own event (`eventOfItsOwn`, `services/event-links.ts`), named
 by the deal, with the enquiry's name as its client; and a proposal's own event
 (`ensureProposalEvent`, `services/proposal-event.ts`), named by the proposal, the same
-way. The join keeps its record of what it made in `event_link_joins`; a live writer's record is on the event itself
+way; and the event of a hold or a booking made from an enquiry with none
+(`bindBookingToEvent`), named by the booking's title, with the enquiry's name as its
+client. The join keeps its record of what it made in `event_link_joins`; a live writer's record is on the event itself
 (migration `*_event_made_for`):
 
 - `events.made_for_kind` (`enquiry`, `opportunity` or `proposal`) and
@@ -725,7 +743,9 @@ way. The join keeps its record of what it made in `event_link_joins`; a live wri
 - Written in the one INSERT that makes the event (`createEventFor`, given `madeFor`
   in its seed): an event made for an enquiry, alone or with its new deal, records the
   enquiry; a deal's own event records the deal, whose id the route chooses before
-  the event and inserts the deal with; a proposal's own event records the proposal. A booking's event (the bind), an event staff
+  the event and inserts the deal with; a proposal's own event records the proposal; an
+  event the bind makes for a booking of an enquiry records the enquiry, whether or not
+  the enquiry takes it. An event made for a booking of no enquiry, an event staff
   make, the seed's and the join's record nothing there.
 - **One definition** reads both records: `eventsMadeFor` (`services/events-made-for.ts`)
   answers "the events made for these records": the event's own record, or an
@@ -1113,7 +1133,9 @@ the erasure, which deletes the enquiries.
 - `packages/types/src/__tests__/event-spine.test.ts`: the definition, rule by rule.
 - `packages/api/src/__tests__/event-spine-links-schema-postgres.test.ts`: the
   venue-pinned keys, a link moved never emptied, one open deal per event.
-- `packages/api/src/__tests__/event-spine-links-migration-postgres.test.ts`: the
+- `packages/api/src/__tests__/event-spine-links-migration-postgres.test.ts`, run by
+  hand and in no gate (`POSTGRES_TEST_FILES_RUN_BY_HAND`, whose guard fails once a later
+  migration redefines the join, until the suite is back in the gate): the
   migration run by the real migrator over rows written before it, the join's paths
   and kinds of doubt, a replay that changes nothing, and the undo; rings of enquiries
   that wait on each other's deals, in the orders of age that Order and age names, and
@@ -1189,6 +1211,11 @@ the erasure, which deletes the enquiries.
   padded, long to the cut, blank, holding an address, starting with a dash) the
   writers make is recognised by the writers' form, name and client, against names
   and clients written out in the case for the fixed kinds.
+- `packages/api/src/__tests__/people-erasure-given-on-postgres.test.ts`: the same for
+  what was a person's once, by the routes staff use: a deal, a proposal and a date's
+  event given on lose the name and stay the other client's; they neither keep the
+  person nor count as contact; only ids are kept of whose they were; and an edit of an
+  enquiry's name reaches the event its first hold was given.
 - `packages/api/src/__tests__/enquiry-name-writers-guard.test.ts`: every production
   write to the enquiries table that it can read (an update builder on the table, or
   SQL text that updates it) either cannot write its name or carries the join's
@@ -1209,18 +1236,19 @@ the erasure, which deletes the enquiries.
   CHECK refuses a kind without an id, an id without a kind and an unknown kind.
   Run again, it changes nothing.
 - `packages/api/src/__tests__/event-spine-writers-postgres.test.ts` (beside its
-  other cases): each live writer records what it made the event for, and an event
-  the bind (for a hold from an enquiry, or of none), staff or the join make records
-  nothing; an older deal whose own question was resolved waits for the event again,
+  other cases): each live writer records what it made the event for, the bind for a
+  hold from an enquiry among them, and an event the bind makes for a hold of no
+  enquiry, staff or the join make records nothing; an older deal whose own question was resolved waits for the event again,
   and of two older deals waiting the oldest is named.
 
 - `packages/api/src/__tests__/event-spine-reach-parity-postgres.test.ts`: an enquiry's
-  and a deal's writers beside the join, on every combination of what an enquiry
-  reaches: never a step the join would not take.
+  and a deal's writers beside the join, on what an enquiry reaches: never a step the
+  join would not take. The gate runs a selection of 462 cases; `SPINE_PARITY=full`
+  runs all 2,793 combinations, which a change to the rule asks for.
 - `packages/api/src/__tests__/event-spine-proposal-parity-postgres.test.ts`: a
   proposal's writer beside the join in the same way, over its status, enquiry, deal,
   deposit request, plan and what else of the enquiry's reaches. The gate runs a
-  selection; `SPINE_PROPOSAL_PARITY=full` runs all 34,080 combinations (about
+  selection of 439 cases; `SPINE_PARITY=full` runs all 34,080 combinations (about
   fifteen minutes), which a change to the rule asks for. The writer leaves a proposal
   to the join in two named kinds of case only.
 - `packages/api/src/__tests__/event-spine-proposal-writers-postgres.test.ts`: a
@@ -1231,7 +1259,7 @@ the erasure, which deletes the enquiries.
   moved is in `deposits-postgres.test.ts`.
 
 Each spine suite makes and drops a database of its own on the platform test
-cluster; the platform gate (`test:platform-db`) names them all.
+cluster; the platform gate (`test:platform-db`) names them all but the one run by hand.
 
 ## Not in this slice
 
