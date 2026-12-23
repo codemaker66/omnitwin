@@ -191,8 +191,9 @@ await photograph(async (session) => {
         const told = page.locator(".fr-enq-sent, .fr-enq-problem-send, .fr-enquire [role=alert]").first();
         await told.waitFor({ state: "visible", timeout: 20000 });
         await page.waitForTimeout(400);
-        const facts = { said: oneLine(await told.innerText()), keyboard: await focusNow(page) };
+        const facts = { said: oneLine(await told.innerText()), keyboard: await focusNow(page), sendCorner: (await send.count()) === 0 ? null : await send.evaluate((node) => getComputedStyle(node).borderTopLeftRadius) };
         await take(`enquiry-${name}-${size}`, facts, told);
+        if (after && name !== "unreadable" && facts.sendCorner !== "999px") throw new Error(`Send's corner is ${String(facts.sendCorner)}`);
         if (after && (name === "unreadable" ? !facts.said.startsWith(said) : facts.said !== said)) throw new Error(`the guest is told: ${facts.said}`);
         if (after && name !== "unreadable" && !facts.keyboard.startsWith("button \"Send enquiry\"")) throw new Error(`the keyboard is on ${facts.keyboard}`);
       });
@@ -257,7 +258,7 @@ await photograph(async (session) => {
       await field.fill(address);
       await page.getByRole("button", { name: "Save changes" }).click();
       const status = page.locator(".venue-settings__status");
-      await page.waitForFunction(() => /^Saved$/u.test(document.querySelector(".venue-settings__status")?.textContent?.trim() ?? "") || document.querySelector(".venue-settings [role=alert]") !== null, null, { timeout: 20000 });
+      await page.waitForFunction(() => /^Saved$/u.test(document.querySelector(".venue-settings__status")?.textContent?.trim() ?? "") || document.querySelector(".venue-settings__form [role=alert]") !== null, null, { timeout: 20000 });
       await page.waitForTimeout(400);
       const facts = { said: oneLine(await status.innerText()), alerts: (await page.locator(".venue-settings__form [role=alert]").allInnerTexts()).map(oneLine), address: await field.inputValue() };
       await take(`settings-${size}`, facts, status);
@@ -265,7 +266,8 @@ await photograph(async (session) => {
     });
 
     // A wedding of 600 at rounds in the Guests lens, as venue staff see it: the count and the question to the venue.
-    const planner = { as: "staff", device: device === "desk-1366" ? null : device, viewport: [1366, 641] };
+    const planner = { as: "staff", device: device === "desk-1366" ? null : device, viewport: [1366, 641],
+      answers: { "GET /configurations/*/review/history": { json: { data: { configurationId: PLAN, entries: [] } } } } };
     await session.open({ name: `guests-600-${size}`, ...planner, objects: roundsOfTen(18, PLAN) }, async (shot) => {
       const { page } = shot;
       const panel = await openGuests(page, device);

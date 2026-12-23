@@ -407,6 +407,13 @@
   text-decoration: none;
   transition: transform 140ms var(--fr-ease), background-color 180ms var(--fr-ease);
 }
+/* The page's focus outline squares the corners of what it is drawn round. Send
+   keeps the keyboard after a failure, so it keeps its shape under the outline
+   too, and so does Copy beside it. */
+.fr-cta:focus-visible,
+.fr-enq-copy:focus-visible {
+  border-radius: 999px;
+}
 /* Not while Send is busy: it keeps the keyboard then, only said to take no
    press (aria-disabled), and a press it does not take is not drawn. */
 .fr-cta:active:not([aria-disabled="true"]) {

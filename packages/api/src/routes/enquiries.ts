@@ -120,6 +120,12 @@ type CustomerEnquiry = Omit<EnquiryRow, (typeof VENUE_ONLY_FIELDS)[number]>;
 
 const WITHHELD_FIELDS: ReadonlySet<string> = new Set(VENUE_ONLY_FIELDS);
 
+/** Whether someone reads an enquiry as the venue that answers it (its team,
+ *  or a Venviewer admin), rather than as the customer who sent it. */
+function readsAsTheVenue(user: JwtUser, venueId: string): boolean {
+  return isPlatformAdmin(user) || canManageVenue(user, venueId) || canManageCommercial(user, venueId);
+}
+
 /**
  * An enquiry as its reader may see it. When and how the venue first replied,
  * and where the person was found, are the venue's own measurements (migration
@@ -128,8 +134,21 @@ const WITHHELD_FIELDS: ReadonlySet<string> = new Set(VENUE_ONLY_FIELDS);
  * customer reads it without them.
  */
 function asSeenBy(user: JwtUser, row: EnquiryRow): EnquiryRow | CustomerEnquiry {
-  if (isPlatformAdmin(user) || canManageVenue(user, row.venueId) || canManageCommercial(user, row.venueId)) return row;
+  if (readsAsTheVenue(user, row.venueId)) return row;
   return Object.fromEntries(Object.entries(row).filter(([field]) => !WITHHELD_FIELDS.has(field))) as CustomerEnquiry;
+}
+
+type EnquiryMove = typeof enquiryStatusHistory.$inferSelect;
+
+/**
+ * An enquiry's moves as their reader may see them. The desk tells the team
+ * that only they see a note, so the enquiry's customer reads every move and
+ * none of the team's notes, but for the two they already have: a note on
+ * declining it, which was emailed to them, and one they wrote themselves.
+ */
+function movesAsSeenBy(user: JwtUser, venueId: string, moves: readonly EnquiryMove[]): readonly EnquiryMove[] {
+  if (readsAsTheVenue(user, venueId)) return moves;
+  return moves.map((move) => move.toStatus === "rejected" || move.changedBy === user.id ? move : { ...move, note: null });
 }
 
 /** An edit's columns, as set() writes them. A name among them is text: the
@@ -788,7 +807,7 @@ export async function enquiryRoutes(
       .where(eq(enquiryStatusHistory.enquiryId, params.data.id))
       .orderBy(enquiryStatusHistory.createdAt);
 
-    return { data: history };
+    return { data: movesAsSeenBy(request.user, enquiry.venueId, history) };
   });
 
   // GET /enquiries/:id/quote — calculate price for an enquiry

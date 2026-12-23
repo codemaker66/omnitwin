@@ -239,14 +239,13 @@
 .issue-pass-part input { accent-color: var(--house-forest); flex: 0 0 auto; height: 22px; margin: 1px 0 0; width: 22px; }
 .issue-pass-part-text { display: grid; gap: 3px; min-width: 0; }
 .issue-pass-part-text strong { font-size: 0.98rem; overflow-wrap: anywhere; }
+/* Never cut short: all of it goes on the pass, so all of it is read here. */
 .issue-pass-part-detail {
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
   color: var(--reg-text-2);
-  display: -webkit-box;
   font-size: 0.88rem;
   line-height: 1.45;
-  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 .issue-pass-part-meta { color: var(--reg-text-2); font-size: 0.8rem; font-weight: 600; }
 
