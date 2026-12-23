@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import { Pool } from "pg";
@@ -8,11 +9,18 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE,
   CanonicalJsonValueSchema,
+  CanonicalLayoutSnapshotV0Schema,
+  EVENT_ARCHITECT_OPS_EVIDENCE_KINDS,
+  EventArchitectCandidateSelectionSchema,
+  EventArchitectOpsReviewGateSchema,
+  EventArchitectRequestSchema,
+  EventArchitectRunSchema,
   FreezePhaseLayoutSnapshotResponseSchema,
   LAYOUT_VALIDATOR_DIGEST,
+  LayoutValidatorContextSchema,
   LayoutValidatorRunSchema,
+  PersistedEventArchitectRunSchema,
   RoomLayoutTimelineResponseSchema,
   canonicalLayoutSnapshotDigest,
   deterministicEventArchitectUuid,
@@ -21,31 +29,37 @@ import {
   stableCanonicalJson,
   type FloorPlanPoint,
   type FreezePhaseLayoutSnapshotResponse,
+  type InventoryActor,
   type LayoutSnapshotVenueRuntimeReference,
+  type LayoutValidatorRuleId,
   type LayoutValidatorRun,
   type LayoutValidatorWitness,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
+import { eventArchitectRoutes } from "../routes/event-architect.js";
 import { phaseLayoutSnapshotRoutes } from "../routes/phase-layout-snapshots.js";
 import { roomLayoutTimelineRoutes } from "../routes/room-layout-timeline.js";
-import { loadInventorySources } from "../services/inventory-reservation-source.js";
+import { approveInventoryReservation, assessVenueInventory } from "../services/inventory-reservations.js";
 import { planningValidatorContext } from "../services/layout-planning-policy.js";
 import { phaseLayoutSnapshotAppendId, verifiedLayoutProofDigest } from "../services/phase-layout-snapshot.js";
 import { buildSavedLayoutSnapshot } from "../services/saved-layout-evidence.js";
 
 // ---------------------------------------------------------------------------
-// The seat check at a phase freeze, once a plan can hold a stack of chairs.
+// The layout check at a phase freeze, once a plan can hold a stack of chairs,
+// and with a slanted piece measured as it stands.
 //
 // From the second release of saving, a stack is stored as rows: the base, and
 // one row for each member at the base's spot with metadata.stackBaseId and
-// metadata.stackLevel (docs/engineering/studio-bridge.md 1.4). They are stock,
-// not seats (8.1). The seat check's rule moved to version 2 for it, and the
-// validator's own version did not move: a layout's evidence made before the
-// change is made again at its next freeze, never refused, and each layout
-// frozen before the change gets one more frozen row there, once. The room's
-// timeline on the calendar states the same seats of what was frozen.
+// metadata.stackLevel (docs/engineering/studio-bridge.md 1.4). A stacked chair
+// is stock, not a seat (8.1). The two geometry rules measured a slanted piece
+// as its mirror image (T-1027). All three rules moved to version 2 together,
+// and the validator's own version did not move: a layout's evidence made
+// before the change is made again at its next freeze, not refused, and a phase
+// frozen before the change gets one more frozen row there, once, for the three
+// rules together. The room's timeline on the calendar states the same seats of
+// what was frozen.
 //
 // Through the real freeze and timeline routes on the migrated disposable platform database.
 // Never reads DATABASE_URL or an env file.
@@ -61,32 +75,55 @@ if (target !== undefined) {
   }
 }
 
-/** The validator before stacks: its digest, and its proof of the shared fixture (packages/types' stacks test). */
-const DIGEST_BEFORE_STACKS = "6788018575372b584b2b72f6b3da9c2ac0d901e10414192f63d35d783fb4a5a2";
-const FIXTURE_PROOF_BEFORE_STACKS = "68e25996c1a911d29a42b78b0581dd1de09f34978bcd8633c828d6870654f7b7";
+/** The check's digest while every rule was at version 1. */
+const DIGEST_AT_VERSION_1 = "6788018575372b584b2b72f6b3da9c2ac0d901e10414192f63d35d783fb4a5a2";
 const WITNESS_DOMAIN_PREFIX = "venviewer.layout-witness.v0\n";
 const PROOF_DOMAIN_PREFIX = "venviewer.layout-proof.v0\n";
+/** The three rules that went to version 2 together. */
+const MOVED: readonly LayoutValidatorRuleId[] = ["layout.footprint_containment", "layout.primary_furniture_clearance", "layout.seating_provision"];
 
-const OUTLINE: FloorPlanPoint[] = [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }];
+/** A Saturday that is still to come: stock is approved for days ahead only. */
+const DAY = "2031-03-08";
+/** A hall with one corner cut off by a slanted wall. */
+const OUTLINE: FloorPlanPoint[] = [{ x: 3, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }, { x: 0, y: 3 }];
 const FreezeEnvelopeSchema = z.object({ data: FreezePhaseLayoutSnapshotResponseSchema }).strict();
 const TimelineEnvelopeSchema = z.object({ data: RoomLayoutTimelineResponseSchema }).strict();
 
+const RunEnvelopeSchema = z.object({ data: PersistedEventArchitectRunSchema }).strict();
+const SelectionEnvelopeSchema = z.object({ data: EventArchitectCandidateSelectionSchema }).strict();
+const ReviewEnvelopeSchema = z.object({ data: EventArchitectOpsReviewGateSchema }).strict();
+
+/** A run stored before the change, as fixed text (packages/types/src/__tests__/stored-runs/README.md). */
+function storedBefore(name: "layout-check" | "event-architect-run"): Record<string, unknown> {
+  return z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(resolve("../types/src/__tests__/stored-runs", `${name}-version-1.json`), "utf8")));
+}
+
+/** What a rule said before the change, where it says something else now. */
+type Said = Partial<Record<LayoutValidatorRuleId, Pick<LayoutValidatorWitness, "status" | "messageKey" | "messageArgs" | "facts" | "affectedObjectIds" | "reviewGate">>>;
+
 /**
- * A run of today's validator as the validator before stacks wrote it, for a
- * layout without a stack: the seat check at version 1, that validator's
- * version and digest, and the digests that follow from them.
+ * A run of today's check as the check before the change wrote it: each rule at
+ * version 1 with what it said then, that check's digest, and the digests that
+ * follow from them. Held to a stored run by the first case.
  */
-function asWrittenBeforeStacks(run: LayoutValidatorRun): LayoutValidatorRun {
-  const witnesses = run.witnesses.map((witness) => {
-    if (witness.ruleId !== "layout.seating_provision") return witness;
-    const { witnessId: _today, ...body } = { ...witness, ruleVersion: "1" };
+function asWrittenBefore(today: LayoutValidatorRun, said: Said): LayoutValidatorRun {
+  const witnesses = today.witnesses.map((witness) => {
+    const { witnessId: _today, ...body } = { ...witness, ...said[witness.ruleId], ruleVersion: "1" };
     const witnessId = sha256Hex(`${WITNESS_DOMAIN_PREFIX}${stableCanonicalJson(CanonicalJsonValueSchema.parse(body))}`);
     return { witnessId, ...body };
   });
-  const { proofDigest: _today, ...rest } = run;
-  const body = { ...rest, validatorVersion: "0.1.0", validatorDigest: DIGEST_BEFORE_STACKS, witnesses };
+  const answered = (status: LayoutValidatorWitness["status"]): number => witnesses.filter((witness) => witness.status === status).length;
+  const { proofDigest: _today, ...rest } = today;
+  const body = {
+    ...rest, validatorDigest: DIGEST_AT_VERSION_1, witnesses,
+    summary: { ...rest.summary, pass: answered("pass"), warn: answered("warn"), fail: answered("fail") },
+  };
   const proofDigest = sha256Hex(`${PROOF_DOMAIN_PREFIX}${stableCanonicalJson(CanonicalJsonValueSchema.parse(body))}`);
-  return { ...body, proofDigest } as LayoutValidatorRun;
+  return LayoutValidatorRunSchema.parse({ ...body, proofDigest });
+}
+
+function answers(run: LayoutValidatorRun): Record<string, readonly [version: string, status: string]> {
+  return Object.fromEntries(run.witnesses.map((witness) => [witness.ruleId, [witness.ruleVersion, witness.status] as const]));
 }
 
 function seating(run: LayoutValidatorRun): LayoutValidatorWitness {
@@ -95,7 +132,7 @@ function seating(run: LayoutValidatorRun): LayoutValidatorWitness {
   return found;
 }
 
-describe.skipIf(target === undefined)("the seat check at a phase freeze leaves stacks out, on disposable PostgreSQL", () => {
+describe.skipIf(target === undefined)("the layout check at a phase freeze, on disposable PostgreSQL", () => {
   let pool: Pool;
   let db: Database;
   let server: FastifyInstance;
@@ -121,39 +158,45 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
     readonly roomId: string;
     readonly roomSlug: string;
     readonly staff: JwtUser;
-    readonly chairAssetId: string;
-    readonly tableAssetId: string;
+    readonly manager: InventoryActor;
+    readonly assetIds: Readonly<Record<Piece["kind"], string>>;
     readonly eventId: string;
   }
 
   interface Piece {
     readonly id?: string;
-    readonly kind: "chair" | "table";
+    readonly kind: "chair" | "table" | "trestle";
     readonly x: number;
     readonly z: number;
+    readonly rotationY?: number;
     readonly metadata?: Record<string, string | number>;
   }
 
-  /** A venue of its own with one room, a member of staff, a one-seat chair, a ten-seat table and an event. */
+  /** A venue of its own with one room, a member of staff, a manager, a chair, two tables and an event booked in the room. */
   async function hall(): Promise<Hall> {
-    const venueId = randomUUID(); const roomId = randomUUID(); const staffId = randomUUID();
-    const chairAssetId = randomUUID(); const tableAssetId = randomUUID(); const eventId = randomUUID();
+    const venueId = randomUUID(); const roomId = randomUUID(); const staffId = randomUUID(); const managerId = randomUUID(); const eventId = randomUUID();
+    const assetIds = { chair: randomUUID(), table: randomUUID(), trestle: randomUUID() };
     const venueSlug = `seat-check-${venueId}`; const roomSlug = `hall-${roomId}`;
     await db.insert(schema.venues).values({ id: venueId, name: "TEST ONLY seat check venue", slug: venueSlug, address: "Disposable fixture" });
     await db.insert(schema.spaces).values({ id: roomId, venueId, name: "TEST ONLY hall", slug: roomSlug, widthM: "21.00", lengthM: "10.50", heightM: "7.00", floorPlanOutline: OUTLINE });
-    await db.insert(schema.users).values({ id: staffId, venueId, name: "TEST ONLY staff", email: `${staffId}@seat-check.invalid`, role: "staff", platformRole: "none" });
+    await db.insert(schema.users).values([
+      { id: staffId, venueId, name: "TEST ONLY staff", email: `${staffId}@seat-check.invalid`, role: "staff", platformRole: "none" },
+      { id: managerId, venueId, name: "TEST ONLY manager", email: `${managerId}@seat-check.invalid`, role: "manager", platformRole: "none" },
+    ]);
     await db.insert(schema.assetDefinitions).values([
-      { id: chairAssetId, name: "TEST ONLY chair", category: "chair", widthM: "0.450", depthM: "0.450", heightM: "0.900", seatCount: 1, collisionType: "box" },
-      { id: tableAssetId, name: "TEST ONLY round table", category: "table", widthM: "1.800", depthM: "1.800", heightM: "0.750", seatCount: 10, collisionType: "cylinder" },
+      { id: assetIds.chair, name: "TEST ONLY chair", category: "chair", widthM: "0.450", depthM: "0.450", heightM: "0.900", seatCount: 1, collisionType: "box" },
+      { id: assetIds.table, name: "TEST ONLY round table", category: "table", widthM: "1.800", depthM: "1.800", heightM: "0.750", seatCount: 10, collisionType: "cylinder" },
+      { id: assetIds.trestle, name: "TEST ONLY trestle", category: "table", widthM: "1.830", depthM: "0.760", heightM: "0.750", seatCount: 6, collisionType: "box" },
     ]);
     await db.insert(schema.events).values({ id: eventId, venueId, createdBy: staffId, name: "TEST ONLY dinner" });
+    await db.insert(schema.bookings).values({ venueId, spaceId: roomId, eventId, kind: "ink", title: "TEST ONLY dinner", startsAt: new Date(`${DAY}T17:00:00.000Z`), endsAt: new Date(`${DAY}T23:00:00.000Z`) });
     const staff: JwtUser = { id: staffId, email: `${staffId}@seat-check.invalid`, name: "TEST ONLY staff", role: "staff", platformRole: "none", venueId };
-    return { venueId, venueSlug, roomId, roomSlug, staff, chairAssetId, tableAssetId, eventId };
+    return { venueId, venueSlug, roomId, roomSlug, staff, manager: { userId: managerId, venueId, role: "manager" }, assetIds, eventId };
   }
 
   async function phase(h: Hall, name: string, sortOrder: number): Promise<string> {
     const id = randomUUID();
-    await db.insert(schema.eventPhases).values({ id, eventId: h.eventId, spaceId: h.roomId, name, sortOrder, startsAt: new Date("2027-03-06T18:00:00.000Z"), durationMinutes: 120 });
+    await db.insert(schema.eventPhases).values({ id, eventId: h.eventId, spaceId: h.roomId, name, sortOrder, startsAt: new Date(`${DAY}T18:00:00.000Z`), durationMinutes: 120 });
     return id;
   }
 
@@ -162,8 +205,8 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
     const configurationId = randomUUID();
     await db.insert(schema.configurations).values({ id: configurationId, venueId: h.venueId, spaceId: h.roomId, userId: h.staff.id, name: "TEST ONLY dinner layout", slug: `seat-check-${configurationId}`, layoutStyle: "dinner-rounds", visibility: "private", guestCount });
     await db.insert(schema.placedObjects).values(pieces.map((item, index) => ({
-      id: item.id ?? randomUUID(), configurationId, assetDefinitionId: item.kind === "chair" ? h.chairAssetId : h.tableAssetId,
-      positionX: item.x.toFixed(3), positionY: "0.000", positionZ: item.z.toFixed(3), sortOrder: index,
+      id: item.id ?? randomUUID(), configurationId, assetDefinitionId: h.assetIds[item.kind],
+      positionX: item.x.toFixed(3), positionY: "0.000", positionZ: item.z.toFixed(3), rotationY: String(item.rotationY ?? 0), sortOrder: index,
       metadata: item.metadata ?? null, coordinateSpace: "real_m_v1" as const, coordinateWriteToken: randomUUID(),
     })));
     return configurationId;
@@ -206,11 +249,12 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
 
   /**
    * The evidence of a layout, a run of it and the phase's frozen row, as a
-   * freeze left them: "today" as this code's freeze does, "before stacks" as
-   * the freeze before this change did. Built by the freeze's own code from the
-   * stored rows, the room as stored and today's planning policy.
+   * freeze left them: "today" as this code's freeze does, or as the freeze
+   * before this change did, with what its rules said then. Built by the
+   * freeze's own code from the stored rows, the room as stored and today's
+   * planning policy.
    */
-  async function frozenEarlier(h: Hall, phaseId: string, configurationId: string, made: "today" | "before stacks") {
+  async function frozenEarlier(h: Hall, phaseId: string, configurationId: string, made: "today" | Said) {
     const [configuration] = await db.select().from(schema.configurations).where(eq(schema.configurations.id, configurationId));
     if (configuration === undefined) throw new Error("no layout");
     const rows = await db.select({
@@ -239,7 +283,7 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
     const createdAt = new Date(Date.now() - 60_000);
     const payload = buildSavedLayoutSnapshot({ configuration, persistedObjects, room, previous: null, snapshotCreatedAt: createdAt.toISOString() });
     const today = runLayoutValidator(payload, planningValidatorContext());
-    const run = made === "today" ? today : asWrittenBeforeStacks(today);
+    const run = made === "today" ? today : asWrittenBefore(today, made);
     const snapshotDigest = canonicalLayoutSnapshotDigest(payload);
     const canonicalId = deterministicEventArchitectUuid(`saved-layout-evidence:${snapshotDigest}`);
     await db.insert(schema.canonicalLayoutSnapshots).values({
@@ -264,6 +308,31 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
   const TABLE_AND_THREE_CHAIRS = (): Piece[] => [
     { kind: "table", x: 6, z: 5 }, { kind: "chair", x: 4.8, z: 5 }, { kind: "chair", x: 7.2, z: 5 }, { kind: "chair", x: 6, z: 6.2 },
   ];
+
+  /** Two trestles at 45 degrees with 0.43 m between them, one with a corner through the slanted wall, and three chairs. */
+  function slantedTrestles(): { readonly ids: Readonly<Record<"near" | "beside" | "atTheWall", string>>; readonly pieces: Piece[]; readonly saidBefore: Said } {
+    const ids = { near: randomUUID(), beside: randomUUID(), atTheWall: randomUUID() };
+    const pair = [ids.near, ids.beside].sort();
+    return {
+      ids,
+      pieces: [
+        { id: ids.near, kind: "trestle", x: 6, z: 5, rotationY: 0.7854 }, { id: ids.beside, kind: "trestle", x: 7.6, z: 3.4, rotationY: 0.7854 },
+        { id: ids.atTheWall, kind: "trestle", x: 1.924, z: 1.924, rotationY: -0.7854 },
+        { kind: "chair", x: 12, z: 6 }, { kind: "chair", x: 13, z: 6 }, { kind: "chair", x: 14, z: 6 },
+      ],
+      // Measured as their mirror image the two stood 1.5 m apart and the third inside the room: both rules passed.
+      saidBefore: {
+        "layout.footprint_containment": {
+          status: "pass", messageKey: "layout_footprints_inside_room", messageArgs: { outsideCount: 0 }, affectedObjectIds: [], reviewGate: null,
+          facts: { checkedObjectCount: 6, outsideObjectCount: 0, outsideObjectIds: [], containmentToleranceM: 0.01, footprintMethod: "oriented_bounding_box" },
+        },
+        "layout.primary_furniture_clearance": {
+          status: "pass", messageKey: "layout_primary_clearance_met", messageArgs: { measuredM: 1.502742, requiredM: 1.2 }, affectedObjectIds: pair, reviewGate: null,
+          facts: { primaryObjectCount: 3, checkedPairCount: 3, measuredM: 1.502742, requiredM: 1.2, warningBoundaryM: 1.4, shortfallM: 0, closestObjectIds: pair },
+        },
+      },
+    };
+  }
 
   it("a frozen layout's seat check leaves its stack of ten chairs out of the seats", async () => {
     const h = await hall();
@@ -306,7 +375,7 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
     }
 
     const response = await server.inject({
-      method: "GET", url: `/calendar/layout-timeline?venueId=${h.venueId}&spaceId=${h.roomId}&scope=day&anchorDate=2027-03-06`,
+      method: "GET", url: `/calendar/layout-timeline?venueId=${h.venueId}&spaceId=${h.roomId}&scope=day&anchorDate=${DAY}`,
       headers: { authorization: `Bearer ${JSON.stringify(h.staff)}` },
     });
     expect(response.statusCode, response.body).toBe(200);
@@ -318,15 +387,16 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
   });
 
   it("a proof made before the change is made again at the layout's next freeze, not refused, and one made today is kept", async () => {
-    // The earlier proof written here is the one the validator before stacks wrote: pinned on the shared fixture.
-    const fixtureContext = {
-      policyBundleId: CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.policyBundle.policyBundleId,
-      policyBundleDigest: CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.policyBundle.policyBundleDigest,
-      policyBundleVersion: CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.policyBundle.policyBundleVersion,
-      minPrimaryFurnitureClearanceM: 1, clearanceWarningMarginM: 0.2, pricing: null,
-    };
-    expect(asWrittenBeforeStacks(runLayoutValidator(CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, fixtureContext)).proofDigest)
-      .toBe(FIXTURE_PROOF_BEFORE_STACKS);
+    // The earlier proofs written here are what the check before the change wrote: today's run of the stored layout,
+    // with what the stored run says, is the stored run to the letter.
+    const stored = storedBefore("layout-check");
+    const storedRun = LayoutValidatorRunSchema.parse(stored["run"]);
+    const todaysRun = runLayoutValidator(CanonicalLayoutSnapshotV0Schema.parse(stored["snapshot"]), LayoutValidatorContextSchema.parse(stored["context"]));
+    const storedSaid: Said = Object.fromEntries(storedRun.witnesses.filter((witness) => MOVED.includes(witness.ruleId)).map((
+      { ruleId, status, messageKey, messageArgs, facts, affectedObjectIds, reviewGate },
+    ) => [ruleId, { status, messageKey, messageArgs, facts, affectedObjectIds, reviewGate }]));
+    expect(todaysRun).not.toEqual(stored["run"]);
+    expect(asWrittenBefore(todaysRun, storedSaid)).toEqual(stored["run"]);
 
     const h = await hall();
     // The control: evidence made by today's freeze is the layout's evidence still.
@@ -341,8 +411,8 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
     // The same layout, with evidence the freeze before this change made.
     const earlierPhase = await phase(h, "TEST ONLY earlier", 2);
     const earlierLayout = await layout(h, 3, TABLE_AND_THREE_CHAIRS());
-    const earlier = await frozenEarlier(h, earlierPhase, earlierLayout, "before stacks");
-    expect(earlier.run.validatorDigest).toBe(DIGEST_BEFORE_STACKS);
+    const earlier = await frozenEarlier(h, earlierPhase, earlierLayout, {});
+    expect(earlier.run.validatorDigest).toBe(DIGEST_AT_VERSION_1);
     const before = await evidenceOf(earlierLayout);
     const beforeRows = await frozenRowsOf(earlierPhase);
 
@@ -352,13 +422,13 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
     expect(next.data.canonicalSnapshotId).not.toBe(earlier.canonicalId);
     const rebuilt = await runOf(next.data.canonicalSnapshotId);
     expect(rebuilt.validatorDigest).toBe(LAYOUT_VALIDATOR_DIGEST);
-    expect(rebuilt.validatorDigest).not.toBe(DIGEST_BEFORE_STACKS);
+    expect(rebuilt.validatorDigest).not.toBe(DIGEST_AT_VERSION_1);
     expect(rebuilt.validatorVersion).toBe("0.1.0");
-    expect(seating(rebuilt).ruleVersion).toBe("2");
-    // No stack: the check says what it said.
-    const { status, messageKey, messageArgs, facts } = seating(earlier.run);
-    expect(seating(rebuilt)).toMatchObject({ status, messageKey, messageArgs, facts });
-    expect(facts).toEqual({ guestCount: 3, seatsProvided: 3, deficit: 0, basis: "chair_objects", basisObjectCount: 3 });
+    // No stack and nothing slanted: the check says what it said, under the new versions.
+    const saying = (run: LayoutValidatorRun) => run.witnesses.map(({ ruleId, status, messageKey, messageArgs, facts }) => ({ ruleId, status, messageKey, messageArgs, facts }));
+    expect(saying(rebuilt)).toEqual(saying(earlier.run));
+    expect(rebuilt.witnesses.filter((witness) => witness.ruleVersion === "2").map((witness) => witness.ruleId)).toEqual(MOVED);
+    expect(seating(rebuilt).facts).toEqual({ guestCount: 3, seatsProvided: 3, deficit: 0, basis: "chair_objects", basisObjectCount: 3 });
 
     // What was frozen before stays as it was, and still proves itself.
     const after = await evidenceOf(earlierLayout);
@@ -372,41 +442,181 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
     )).toBe(earlier.run.proofDigest);
   });
 
-  it("an unchanged layout frozen before the change is superseded once at its next freeze, and is then current", async () => {
+  it("three rules moving together cost a phase frozen before one frozen row and its event one more approval of the stock", async () => {
     const h = await hall();
     const dinner = await phase(h, "TEST ONLY dinner", 1);
-    const dancing = await phase(h, "TEST ONLY dancing", 2);
-    const configurationId = await layout(h, 3, TABLE_AND_THREE_CHAIRS());
-    const earlier = await frozenEarlier(h, dinner, configurationId, "before stacks");
-    // What an approval of the event's stock is compared with: it holds the newest frozen row of each phase and its proof.
-    const stockEvidence = async (): Promise<string> => {
-      const { sources } = await loadInventorySources(db, h.venueId, { startsAt: "2027-03-06T17:00:00.000Z", endsAt: "2027-03-06T21:00:00.000Z" });
-      expect(sources.map((source) => source.eventId)).toEqual([h.eventId]);
-      return sources[0]?.sourceDigest ?? "";
+    const { ids, pieces, saidBefore } = slantedTrestles();
+    const configurationId = await layout(h, 3, pieces);
+    const earlier = await frozenEarlier(h, dinner, configurationId, saidBefore);
+    expect(answers(earlier.run)).toMatchObject({
+      "layout.footprint_containment": ["1", "pass"], "layout.primary_furniture_clearance": ["1", "pass"], "layout.seating_provision": ["1", "pass"],
+    });
+
+    // The stock page's own reading and the manager's own approval.
+    const stock = async () => {
+      const { data } = await assessVenueInventory(db, h.manager, h.venueId, { startsAt: `${DAY}T17:00:00.000Z`, endsAt: `${DAY}T23:00:00.000Z` });
+      expect(data.sources.map((source) => source.eventId)).toEqual([h.eventId]);
+      const [source] = data.sources;
+      if (source === undefined) throw new Error("no stock for the event");
+      return { data, source };
     };
-    const stockBefore = await stockEvidence();
+    const approve = async (): Promise<number> => {
+      const { data, source } = await stock();
+      const { data: approved } = await approveInventoryReservation(db, h.manager, h.venueId, {
+        commandId: randomUUID(), eventId: h.eventId, spaceId: h.roomId, window: data.window, expectedSourceDigest: source.sourceDigest,
+        expectedAssessmentDigest: data.assessmentDigest, reason: "TEST ONLY stock looked at", occupiedWindowConfirmed: true,
+      });
+      return approved.release.revision;
+    };
+    expect(await approve()).toBe(1);
+    expect((await stock()).source.state).toBe("approved");
 
     const first = await freeze(h, dinner, configurationId);
     expect(first.status).toBe(201);
     expect(first.data).toMatchObject({ outcome: "created", supersedesSnapshotId: earlier.snapshotId });
-    // So an approval given before that freeze reads "Source changed — review required" after it, once.
-    const stockAfter = await stockEvidence();
-    expect(stockAfter).not.toBe(stockBefore);
+    const rebuilt = await runOf(first.data.canonicalSnapshotId);
+    expect(answers(rebuilt)).toEqual({
+      "layout.budget": ["1", "not_checked"], "layout.snapshot_identity": ["1", "pass"], "layout.seating_provision": ["2", "pass"],
+      "layout.footprint_containment": ["2", "fail"], "layout.primary_furniture_clearance": ["2", "fail"],
+    });
+    expect(rebuilt.witnesses.find((witness) => witness.ruleId === "layout.footprint_containment")?.affectedObjectIds).toEqual([ids.atTheWall]);
+    expect(rebuilt.witnesses.find((witness) => witness.ruleId === "layout.primary_furniture_clearance")?.facts)
+      .toMatchObject({ measuredM: 0.432742, requiredM: 1.2, closestObjectIds: [ids.near, ids.beside].sort() });
+    // The approval given before that freeze reads "Source changed — review required" after it; the demand is what it was.
+    const { source } = await stock();
+    expect(source.state).toBe("stale");
+    expect(source.demands).toEqual(source.approvedRelease?.demands);
+    expect(await approve()).toBe(2);
 
+    // Once: the next freeze changes nothing, and the second approval stands.
     const second = await freeze(h, dinner, configurationId);
-    expect(await stockEvidence()).toBe(stockAfter);
     expect(second.status).toBe(200);
     expect(second.data).toMatchObject({ outcome: "already_current", snapshotId: first.data.snapshotId, canonicalSnapshotId: first.data.canonicalSnapshotId });
+    expect((await stock()).source).toMatchObject({ state: "approved", releaseRevision: 2 });
+    expect((await frozenRowsOf(dinner)).map((row) => row.id).sort()).toEqual([earlier.snapshotId, first.data.snapshotId].sort());
 
     // Another phase of the same layout takes the evidence made once, and makes none of its own.
+    const dancing = await phase(h, "TEST ONLY dancing", 2);
     const other = await freeze(h, dancing, configurationId);
     expect(other.status).toBe(201);
     expect(other.data).toMatchObject({ outcome: "created", supersedesSnapshotId: null, canonicalSnapshotId: first.data.canonicalSnapshotId });
-
     const evidence = await evidenceOf(configurationId);
     expect(evidence.canonical).toHaveLength(2);
     expect(evidence.runs).toHaveLength(2);
-    expect((await frozenRowsOf(dinner)).map((row) => row.id).sort()).toEqual([earlier.snapshotId, first.data.snapshotId].sort());
     expect(await frozenRowsOf(dancing)).toHaveLength(1);
+  });
+
+  it("an Event Architect run made before the change opens, is chosen, reviewed and frozen", async () => {
+    const stored = storedBefore("event-architect-run");
+    const request = EventArchitectRequestSchema.parse(stored["request"]);
+    const run = EventArchitectRunSchema.parse(stored["run"]);
+    const chosen = run.candidates.find((candidate) => candidate.strategy === "balanced");
+    if (chosen === undefined) throw new Error("the stored run has no balanced option");
+    const idempotencyKey = "stored-before-version-2";
+    // The stored run keeps its own ids, so all of this is taken back at the end: the file can run again on one database.
+    const undo = new Error("take it all back");
+    try {
+      await db.transaction(async (tx) => {
+        const { room } = request;
+        const at = new Date(request.snapshotCreatedAt);
+        const eventId = randomUUID(); const phaseId = randomUUID();
+        await tx.insert(schema.venues).values({ id: room.venueId, name: "TEST ONLY venue", slug: room.venueSlug, address: "Disposable fixture" });
+        await tx.insert(schema.spaces).values({
+          id: room.spaceId, venueId: room.venueId, name: room.spaceName, slug: room.spaceSlug, floorPlanOutline: room.floorPlanOutline,
+          widthM: String(room.spaceDimensions.width), lengthM: String(room.spaceDimensions.length), heightM: String(room.spaceDimensions.height),
+        });
+        const staffId = z.uuid().parse(request.createdBy);
+        const staff: JwtUser = { id: staffId, email: `${staffId}@seat-check.invalid`, name: "TEST ONLY staff", role: "staff", platformRole: "none", venueId: room.venueId };
+        await tx.insert(schema.users).values({ id: staff.id, venueId: room.venueId, name: "TEST ONLY staff", email: staff.email, role: "staff", platformRole: "none" });
+        const assets = new Map(run.candidates.flatMap((candidate) => candidate.snapshot.objects.map((object) => [object.assetDefinition.assetDefinitionId, object.assetDefinition])));
+        await tx.insert(schema.assetDefinitions).values([...assets].map(([id, asset]) => ({
+          id, name: `TEST ONLY ${asset.category}`, category: asset.category, widthM: String(asset.widthM), depthM: String(asset.depthM), heightM: String(asset.heightM),
+          seatCount: asset.seatCount, collisionType: asset.collisionType,
+        }))).onConflictDoNothing();
+        await tx.insert(schema.events).values({ id: eventId, venueId: room.venueId, createdBy: staff.id, name: "TEST ONLY dinner" });
+        await tx.insert(schema.eventPhases).values({ id: phaseId, eventId, spaceId: room.spaceId, name: "TEST ONLY dinner", sortOrder: 1, startsAt: new Date(`${DAY}T18:00:00.000Z`), durationMinutes: 120 });
+
+        // What POST /event-architect/runs stores (services/event-architect.ts), with the run as it was written.
+        await tx.insert(schema.eventArchitectRuns).values({
+          id: run.runId, venueId: room.venueId, spaceId: room.spaceId, createdBy: staff.id, idempotencyKey, requestDigest: run.requestDigest,
+          engineVersion: run.engineVersion, engineDigest: run.engineDigest, requestPayload: request, runPayload: run, createdAt: at,
+        });
+        const { snapshot, validation } = chosen;
+        const snapshotId = deterministicEventArchitectUuid(`canonical-snapshot:${chosen.snapshotDigest}`);
+        const validationRunId = deterministicEventArchitectUuid(`layout-validation:${validation.proofDigest}`);
+        await tx.insert(schema.configurations).values({
+          id: snapshot.configurationId, spaceId: room.spaceId, venueId: room.venueId, userId: staff.id, name: snapshot.layoutName, slug: `stored-before-${snapshot.configurationId}`,
+          layoutStyle: snapshot.layoutStyle, guestCount: snapshot.guestCount, visibility: "private", createdAt: at, updatedAt: at,
+        });
+        await tx.insert(schema.placedObjects).values(snapshot.objects.map((object) => ({
+          id: object.objectId, configurationId: snapshot.configurationId, assetDefinitionId: object.assetDefinition.assetDefinitionId,
+          positionX: String(object.position.x), positionY: String(object.position.y), positionZ: String(object.position.z),
+          rotationX: String(object.rotation.x), rotationY: String(object.rotation.y), rotationZ: String(object.rotation.z), scale: String(object.scale), sortOrder: object.sortOrder,
+          metadata: { ...(object.metadata ?? {}), groupId: object.groupId, eventArchitectCandidateId: chosen.candidateId },
+          coordinateSpace: "real_m_v1" as const, coordinateWriteToken: randomUUID(),
+        })));
+        await tx.insert(schema.canonicalLayoutSnapshots).values({
+          id: snapshotId, configurationId: snapshot.configurationId, venueId: room.venueId, spaceId: room.spaceId, schemaVersion: snapshot.schemaVersion,
+          snapshotDigest: chosen.snapshotDigest, sourceKind: "event_architect_candidate", payload: snapshot, createdBy: staff.id, createdAt: at,
+        });
+        await tx.insert(schema.layoutValidationRuns).values({
+          id: validationRunId, snapshotId, snapshotDigest: chosen.snapshotDigest, validatorVersion: validation.validatorVersion, validatorDigest: validation.validatorDigest,
+          contextDigest: validation.contextDigest, proofDigest: validation.proofDigest, payload: validation, createdAt: at,
+        });
+        await tx.insert(schema.eventArchitectCandidates).values({
+          id: chosen.candidateId, runId: run.runId, rank: chosen.rank, strategy: chosen.strategy, configurationId: snapshot.configurationId, snapshotId, validationRunId,
+          snapshotDigest: chosen.snapshotDigest, proofDigest: validation.proofDigest, payload: chosen, createdAt: at,
+        });
+
+        const app = Fastify();
+        try {
+          await app.register(eventArchitectRoutes, { db: tx, prefix: "/event-architect" });
+          await app.register(phaseLayoutSnapshotRoutes, { db: tx, prefix: "/events" });
+          const send = async (method: "GET" | "POST", url: string, status: number, payload?: Record<string, unknown>): Promise<unknown> => {
+            const response = await app.inject({ method, url, headers: { authorization: `Bearer ${JSON.stringify(staff)}` }, ...(payload === undefined ? {} : { payload }) });
+            expect(response.statusCode, `${method} ${url}: ${response.body.slice(0, 800)}`).toBe(status);
+            return response.json();
+          };
+
+          // It opens as it was written, and the same request sent again is answered with it, not with a new one.
+          expect(RunEnvelopeSchema.parse(await send("GET", `/event-architect/runs/${run.runId}`, 200)).data.run).toEqual(stored["run"]);
+          const again = await send("POST", "/event-architect/runs", 201, { venueId: room.venueId, spaceId: room.spaceId, idempotencyKey, brief: request.brief });
+          expect(RunEnvelopeSchema.parse(again).data.run).toEqual(stored["run"]);
+
+          const selection = SelectionEnvelopeSchema.parse(await send("POST", `/event-architect/candidates/${chosen.candidateId}/select`, 200, {
+            idempotencyKey: "choose-the-stored-one", expectedRequestDigest: run.requestDigest,
+          })).data;
+          expect(selection).toMatchObject({ configurationId: snapshot.configurationId, snapshotDigest: chosen.snapshotDigest, proofDigest: validation.proofDigest });
+          const reviewed = { status: "approved", blockingForOpsCompilation: false };
+          expect(ReviewEnvelopeSchema.parse(await send("POST", `/event-architect/candidates/${chosen.candidateId}/ops-review`, 201, {
+            idempotencyKey: "review-the-stored-one", expectedRequestDigest: run.requestDigest, expectedSnapshotDigest: chosen.snapshotDigest,
+            expectedProofDigest: validation.proofDigest, expectedGuestFlowArtifactHash: chosen.guestFlowEvidence.artifactHash, decision: "approved",
+            note: "TEST ONLY doors and routes walked", validUntil: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+            witnesses: EVENT_ARCHITECT_OPS_EVIDENCE_KINDS.map((kind) => ({ kind, sourceReference: "TEST ONLY walk", contentDigest: sha256Hex(kind), observedAt: at.toISOString() })),
+          })).data).toMatchObject(reviewed);
+
+          // Its freeze makes the evidence again, once, over the pieces as they were stored.
+          const freezeIt = async (status: number) => FreezeEnvelopeSchema.parse(await send("POST", `/events/${eventId}/phases/${phaseId}/layout-snapshots`, status, { configurationId: snapshot.configurationId })).data;
+          const frozen = await freezeIt(201);
+          expect(frozen.outcome).toBe("created");
+          expect(frozen.canonicalSnapshotId).not.toBe(snapshotId);
+          const [proof] = await tx.select().from(schema.layoutValidationRuns).where(eq(schema.layoutValidationRuns.snapshotId, frozen.canonicalSnapshotId));
+          const checked = LayoutValidatorRunSchema.parse(proof?.payload);
+          expect(checked.validatorDigest).toBe(LAYOUT_VALIDATOR_DIGEST);
+          expect(checked.witnesses.map((witness) => [witness.ruleId, witness.status])).toEqual(validation.witnesses.map((witness) => [witness.ruleId, witness.status]));
+          const [evidence] = await tx.select().from(schema.canonicalLayoutSnapshots).where(eq(schema.canonicalLayoutSnapshots.id, frozen.canonicalSnapshotId));
+          expect(CanonicalLayoutSnapshotV0Schema.parse(evidence?.payload).objects.map(({ objectId, position, rotation }) => ({ objectId, position, rotation })))
+            .toEqual(snapshot.objects.map(({ objectId, position, rotation }) => ({ objectId, position, rotation })));
+          expect(await freezeIt(200)).toMatchObject({ outcome: "already_current", snapshotId: frozen.snapshotId, canonicalSnapshotId: frozen.canonicalSnapshotId });
+          // The review stands, and the stored run reads as before but for the choice.
+          expect(ReviewEnvelopeSchema.parse(await send("GET", `/event-architect/candidates/${chosen.candidateId}/ops-review`, 200)).data).toMatchObject(reviewed);
+          const last = RunEnvelopeSchema.parse(await send("GET", `/event-architect/runs/${run.runId}`, 200)).data;
+          expect(last).toMatchObject({ selectedCandidateId: chosen.candidateId, selectedProofDigest: validation.proofDigest });
+          expect(last.run).toEqual(stored["run"]);
+        } finally { await app.close(); }
+        throw undo;
+      });
+    } catch (error) { if (error !== undo) throw error; }
+    expect(await db.select().from(schema.eventArchitectRuns).where(eq(schema.eventArchitectRuns.id, run.runId))).toHaveLength(0);
   });
 });

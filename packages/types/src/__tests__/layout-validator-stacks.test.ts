@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE,
-  CanonicalJsonValueSchema,
-  sha256Hex,
-  stableCanonicalJson,
   type CanonicalJsonValue,
   type CanonicalLayoutSnapshotV0,
   type LayoutSnapshotPlacedObject,
@@ -19,18 +16,14 @@ import type {
 } from "../layout-validator.js";
 
 // The seat check at a phase freeze, once a plan can hold a stack of chairs.
-// A stacked piece is stock, not a seat (docs/engineering/studio-bridge.md,
+// A stacked chair is stock, not a seat (docs/engineering/studio-bridge.md,
 // 8.1). The rule moved to version 2; the validator's own version did not.
+// layout-validator-turns.test.ts reads a run stored before, as fixed text.
 
-/** The validator as it was before stacks: its digest, and its proof of the fixture under BASE_CONTEXT. */
-const DIGEST_BEFORE_STACKS = "6788018575372b584b2b72f6b3da9c2ac0d901e10414192f63d35d783fb4a5a2";
-const FIXTURE_PROOF_BEFORE_STACKS = "68e25996c1a911d29a42b78b0581dd1de09f34978bcd8633c828d6870654f7b7";
-const FIXTURE_SEATING_WITNESS_BEFORE_STACKS = "a7e4a63b225592826309bdee76fea0accd7d2805304473d943f87a487c017d7b";
+/** The check's digest while every rule was at version 1. */
+const DIGEST_AT_VERSION_1 = "6788018575372b584b2b72f6b3da9c2ac0d901e10414192f63d35d783fb4a5a2";
 /** Today's: a change to any rule's version or derivation moves it, and that is a decision. */
-const DIGEST_WITH_STACKS = "1c72c92fc9c69d944b3b91c6d7bd2cdc4be603ccf981f0d5e06ffa62b3734cac";
-
-const WITNESS_DOMAIN_PREFIX = "venviewer.layout-witness.v0\n";
-const PROOF_DOMAIN_PREFIX = "venviewer.layout-proof.v0\n";
+const DIGEST_TODAY = "37f40718af08834aa5b0dfa7ef5e8148e6dfbe696d43be3fb1386fd7f4e26023";
 
 const BASE_CONTEXT: LayoutValidatorContext = {
   policyBundleId: CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.policyBundle.policyBundleId,
@@ -119,24 +112,6 @@ function seatFactsBeforeStacks(snapshot: CanonicalLayoutSnapshotV0) {
   };
 }
 
-/**
- * A run of today's validator as the validator before stacks wrote it, for a
- * layout without a stack: the same witnesses but the seat check's version,
- * that validator's digest, and the digests that follow from them.
- */
-function asWrittenBeforeStacks(run: LayoutValidatorRun): LayoutValidatorRun {
-  const witnesses = run.witnesses.map((witness) => {
-    if (witness.ruleId !== "layout.seating_provision") return witness;
-    const { witnessId: _today, ...body } = { ...witness, ruleVersion: "1" };
-    const witnessId = sha256Hex(`${WITNESS_DOMAIN_PREFIX}${stableCanonicalJson(CanonicalJsonValueSchema.parse(body))}`);
-    return { witnessId, ...body };
-  });
-  const { proofDigest: _today, ...rest } = run;
-  const body = { ...rest, validatorVersion: "0.1.0", validatorDigest: DIGEST_BEFORE_STACKS, witnesses };
-  const proofDigest = sha256Hex(`${PROOF_DOMAIN_PREFIX}${stableCanonicalJson(CanonicalJsonValueSchema.parse(body))}`);
-  return { ...body, proofDigest } as LayoutValidatorRun;
-}
-
 /** Mulberry32: the same layouts on every run and every machine. */
 function generator(seed: number): () => number {
   let state = seed >>> 0;
@@ -149,21 +124,25 @@ function generator(seed: number): () => number {
   };
 }
 
-describe("the seat check leaves stacked pieces out", () => {
-  it("is the seat check's version 2 under the validator's own version 0.1.0, with the digest pinned", () => {
+describe("the seat check leaves stacked chairs out", () => {
+  it("the seat check and the two geometry rules are at version 2 under the validator's own version 0.1.0, with the digest pinned", () => {
     expect(validator.LAYOUT_VALIDATOR_VERSION).toBe("0.1.0");
-    expect(validator.LAYOUT_VALIDATOR_DIGEST).toBe(DIGEST_WITH_STACKS);
-    expect(validator.LAYOUT_VALIDATOR_DIGEST).not.toBe(DIGEST_BEFORE_STACKS);
+    expect(validator.LAYOUT_VALIDATOR_DIGEST).toBe(DIGEST_TODAY);
+    expect(validator.LAYOUT_VALIDATOR_DIGEST).not.toBe(DIGEST_AT_VERSION_1);
     const run = validator.runLayoutValidator(CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, BASE_CONTEXT);
     expect(run.validatorVersion).toBe("0.1.0");
-    expect(run.validatorDigest).toBe(DIGEST_WITH_STACKS);
+    expect(run.validatorDigest).toBe(DIGEST_TODAY);
     expect(run.witnesses.map((witness) => [witness.ruleId, witness.ruleVersion])).toEqual([
       ["layout.budget", "1"],
-      ["layout.footprint_containment", "1"],
-      ["layout.primary_furniture_clearance", "1"],
+      ["layout.footprint_containment", "2"],
+      ["layout.primary_furniture_clearance", "2"],
       ["layout.seating_provision", "2"],
       ["layout.snapshot_identity", "1"],
     ]);
+    // The clearance rule answers in two ways, and says its version in both: this layout has one primary piece, and the next has two.
+    expect(run.witnesses.find((witness) => witness.ruleId === "layout.primary_furniture_clearance")?.status).toBe("inapplicable");
+    const two = validator.runLayoutValidator(layout([piece(1, TABLE, null, 4, 4), piece(2, TABLE, null, 9, 4)], 0), BASE_CONTEXT);
+    expect(two.witnesses.find((witness) => witness.ruleId === "layout.primary_furniture_clearance")).toMatchObject({ status: "pass", ruleVersion: "2" });
   });
 
   it("ten stacked chairs seat nobody: they are ten pieces of stock", () => {
@@ -180,7 +159,7 @@ describe("the seat check leaves stacked pieces out", () => {
     expect([...snapshots.layoutStackedObjectIds(ten)].sort()).toEqual(ten.map((object) => object.objectId).sort());
   });
 
-  it("a base with members is stock, and the same chair alone is a seat", () => {
+  it("a chair with others stacked on it is stock, and the same chair alone is a seat", () => {
     const [base, member] = stack(20, 2);
     if (base === undefined || member === undefined) throw new Error("no stack");
     expect(seatCheck([base, member], 1).facts).toMatchObject({ seatsProvided: 0, basisObjectCount: 0, stackedObjectCount: 2 });
@@ -210,6 +189,24 @@ describe("the seat check leaves stacked pieces out", () => {
       basis: "chair_objects", basisObjectCount: 6, stackedObjectCount: 4,
     });
     expect([...snapshots.layoutStackedObjectIds([...four, ...loose])].sort()).toEqual(four.map((object) => object.objectId).sort());
+  });
+
+  it("a stage two platforms high stands in use beside the chairs, and the seats are the chairs'", () => {
+    // Platforms are stacked as chairs are, to raise a stage: the stage is no stock, and no seat either.
+    const PLATFORM = { ...TABLE, category: "stage" as const, widthM: 2, depthM: 1, heightM: 0.4, seatCount: null, collisionType: "box" as const };
+    const stage = [...stack(80, 2, PLATFORM), ...stack(85, 2, PLATFORM)];
+    const chairs = [piece(90, CHAIR), piece(91, CHAIR), piece(92, CHAIR)];
+    const beside = seatCheck([...stage, ...chairs], 3);
+    expect(beside.status).toBe("pass");
+    expect(beside.messageArgs).toEqual({ guestCount: 3, seatsProvided: 3, deficit: 0 });
+    // What the check says of the seats is what it says of the same chairs with no stage at all.
+    const { stackedObjectCount, ...seats } = beside.facts;
+    expect(seats).toEqual(seatCheck(chairs, 3).facts);
+    expect(stackedObjectCount).toBe(4);
+    // Every platform of the stage is still checked as a piece that stands in the room.
+    const whole = validator.runLayoutValidator(layout([...stage, ...chairs], 3), BASE_CONTEXT);
+    expect(whole.witnesses.find((witness) => witness.ruleId === "layout.footprint_containment")?.facts).toMatchObject({ checkedObjectCount: 7 });
+    expect(whole.witnesses.find((witness) => witness.ruleId === "layout.primary_furniture_clearance")?.facts).toMatchObject({ primaryObjectCount: 4 });
   });
 
   it("a room of tables whose only chairs are stacked is seated by its tables, and stacked tables seat nobody", () => {
@@ -254,21 +251,5 @@ describe("the seat check leaves stacked pieces out", () => {
       compared += 1;
     }
     expect(compared).toBe(400);
-  });
-
-  it("a proof written before stacks still reads, and today's run of the same layout differs from it only in the seat check's version", () => {
-    const today = validator.runLayoutValidator(CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, BASE_CONTEXT);
-    expect(today.validatorDigest).not.toBe(DIGEST_BEFORE_STACKS);
-    expect(seating(today).ruleVersion).toBe("2");
-    expect(today.proofDigest).not.toBe(FIXTURE_PROOF_BEFORE_STACKS);
-
-    // Byte for byte what the validator before stacks froze for this layout: its proof digest covers every witness.
-    const before = asWrittenBeforeStacks(today);
-    expect(before.proofDigest).toBe(FIXTURE_PROOF_BEFORE_STACKS);
-    expect(seating(before).witnessId).toBe(FIXTURE_SEATING_WITNESS_BEFORE_STACKS);
-    // A stored proof of that day is read, not refused: same schema, same validator version.
-    expect(validator.LayoutValidatorRunSchema.parse(before)).toEqual(before);
-    expect(today.witnesses.filter((witness) => witness.ruleId !== "layout.seating_provision"))
-      .toEqual(before.witnesses.filter((witness) => witness.ruleId !== "layout.seating_provision"));
   });
 });

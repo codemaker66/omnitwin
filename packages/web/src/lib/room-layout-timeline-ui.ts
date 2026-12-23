@@ -206,7 +206,7 @@ export function layoutMetricsFromSnapshot(
   snapshot: CanonicalLayoutSnapshotV0,
 ): LayoutTimelineMetrics {
   const objects = snapshot.objects;
-  // Seats are counted over the pieces in use: a stored stack is stock (studio-bridge.md 8.1). Pieces and tables count it.
+  // Seats leave the stacks out: a stacked chair is stock (studio-bridge.md 8.1). Pieces, tables and stages count them.
   const stacked = layoutStackedObjectIds(objects);
   const inUse = objects.filter((object) => !stacked.has(object.objectId));
   const chairs = inUse.filter((object) => object.assetDefinition.category === "chair");

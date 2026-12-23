@@ -337,7 +337,7 @@ export const RoomLayoutTimelineFrameSchema = z.object({
       });
     }
   } else {
-    // The pieces in use: a stored stack is stock and seats nobody. The API works the figure out by the same function.
+    // Without the stacks: a stacked chair is stock and seats nobody. The API works the figure out by the same function.
     const stacked = layoutStackedObjectIds(frame.keyframe.payload.objects);
     const objects = frame.keyframe.payload.objects.filter((object) => !stacked.has(object.objectId));
     const chairs = objects.filter((object) => object.assetDefinition.category === "chair");

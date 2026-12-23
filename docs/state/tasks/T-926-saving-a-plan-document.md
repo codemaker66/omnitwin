@@ -1,8 +1,9 @@
 # T-926: a plan is saved as one document
 
 - Status: the first of the releases below, with saving closed, is on master (#744), and so is the second (T-993, #751).
-  In review, in the pull request that adds that section: stored chairs are no seats. The figures of each (the checks, their
-  counts and their times) are in its own pull request's description.
+  In review, in the pull request that adds that section: stored chairs are no seats, together with
+  [T-1027](T-1027-a-slanted-piece-as-it-stands.md), a second fault in the same check. The figures of each (the checks,
+  their counts and their times) are in its own pull request's description.
 - Impact: 5. Effort: 8 days for this release. Dependencies: T-925 (a plan opened with one read, on master), T-923 (the
   platform on the Studio planner), of which this is the second slice's platform side.
 - Source: slice S2 of [the contract](../../engineering/studio-bridge.md), sections 3.10, 4 and 8. The first release
@@ -159,24 +160,29 @@ before. The setup sheet and the stock figures still count ten: they count pieces
 
 Nothing in Venviewer stores a stack until saving plan documents opens, so nobody using it has met this fault.
 
-**What somebody does see.** Take a phase that was frozen before this change and whose layout has not changed since. The next
-time somebody presses "Freeze current saved plan" for it, its frozen history gains one more entry with the same seats, and
-the planner says "Frozen layout saved." where it would have said "This frozen layout is already current." The press after
-that says it is current. If the event's stock was approved before the first of those presses, the stock page then says
-"Source changed — review required" and the approval has to be given again. A layout nobody freezes again is left as it is.
+**What somebody does see**, once for this and T-1027 together. Take a phase that was frozen before this change and whose
+layout has not changed since. The next time somebody presses "Freeze current saved plan" for it, its frozen history
+gains one more entry with the same seats, and the planner says "Frozen layout saved." where it would have said "This
+frozen layout is already current." The press after that says it is current. If the event's stock was approved before the
+first of those presses, the stock page then says "Source changed — review required" and the approval has to be given
+again. A layout nobody freezes again is left as it is.
 
 **How it is built.**
 
-- One function, `layoutStackedObjectIds` (`packages/types/src/canonical-layout-snapshot.ts`), names the pieces of a layout
-  that stand in a stack: each piece whose `metadata.stackBaseId` names another piece of the same layout, and each piece so
-  named. The seat check (`layout-validator.ts`), the timeline's figure (`services/room-layout-timeline.ts`), the schema of
-  the timeline's answer (`packages/types/src/room-layout-timeline.ts`) and the planner's own reading of a frozen layout
+- One function, `layoutStackedObjectIds` (`packages/types/src/canonical-layout-snapshot.ts`), names the pieces of a
+  layout that stand in a stack: each piece whose `metadata.stackBaseId` names another piece of the same layout, and each
+  piece so named. A stacked chair is stock. A stacked platform is not: Studio builds a raised stage that way, and it is
+  in use. The seats are counted from chairs and tables, so a stage changes them neither way. The seat check
+  (`layout-validator.ts`), the timeline's figure (`services/room-layout-timeline.ts`), the schema of the timeline's
+  answer (`packages/types/src/room-layout-timeline.ts`) and the planner's own reading of a frozen layout
   (`packages/web/src/lib/room-layout-timeline-ui.ts`, whose seats no page draws) all use it.
 - The schema works the timeline's figure out again and refuses an answer that differs. So the two change together: with
   one of them alone, a single layout with a stack would have closed the whole room's timeline.
 - A frozen proof says how many pieces it left out (`stackedObjectCount`), only where there is a stack.
-- The seat check's own rule is version 2. `LAYOUT_VALIDATOR_VERSION` stays `0.1.0`, so every stored proof still reads and
-  still proves itself; the validator's digest moves, and that is what makes a layout's proof again once, at its next freeze.
+- The seat check's own rule is version 2, and with T-1027 so are the check's two rules of geometry.
+  `LAYOUT_VALIDATOR_VERSION` stays `0.1.0`, so every stored proof still reads and still proves itself. The validator's
+  digest moves, and that is what makes a layout's proof again once, at its next freeze. It moves once for all three rules,
+  so the cost is one frozen row for a phase and one approval of the stock for an event, not three.
 - No migration, and no stored row is changed.
 
 **Decisions**, 23 December 2026.
@@ -191,16 +197,18 @@ that says it is current. If the event's stock was approved before the first of t
 **How it is proven.**
 
 - `layout-validator-stacks.test.ts`: the seat check with a stack, with a base and its members, with loose chairs beside
-  them, with tables; 400 generated layouts without a stack, which answer as before; and the proof the validator wrote for
-  the shared fixture before this change, made again byte for byte from today's run by changing only the rule's version and
-  the digest.
+  them, with tables, and with a stage two platforms high beside the chairs; 400 generated layouts without a stack, whose
+  seats are counted as before.
+- `phase-layout-snapshot-service.test.ts`: a proof that the check wrote before this change, kept as fixed text in
+  `packages/types/src/__tests__/stored-runs`, still reads and still proves itself, and is refused once a word of it is
+  altered.
 - `packages/types/src/__tests__/room-layout-timeline.test.ts`: the answer's schema takes the right figure for a layout with
   a stack and refuses the old one.
 - `room-layout-timeline-service.test.ts`: for the same layouts the timeline's figure, the schema and the seat check agree.
 - `seat-check-stacks-postgres.test.ts`, in the platform's own gate, through the freeze route and the timeline route: a day
   whose layouts hold stacks opens and says the seats the check counted; a proof made before this change is made again and
-  not refused; an unchanged layout gains one frozen row, once, and the evidence a stock approval is compared with moves
-  that once and then stands.
+  not refused; an unchanged layout gains one frozen row, once, for the three rules together, and its event's stock is
+  approved once more and then stays approved.
 - `room-layout-timeline-ui.test.ts`: the planner's reading counts a stack among the pieces and not among the seats.
 
 **Left as it is, for whoever owns it.**

@@ -2639,6 +2639,8 @@ export {
 export * from "./twin.js";
 export * from "./event-mission-control.js";
 export * from "./capture-intake.js";
+// Where a turned piece's corners stand on the floor (T-1027): one rule, for the check, the Event Architect and the sheet.
+export * from "./turned-footprint.js";
 export * from "./layout-validator.js";
 export * from "./event-architect.js";
 export * from "./event-architect-ops-reviewers.js";

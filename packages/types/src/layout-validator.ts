@@ -27,6 +27,7 @@ import {
   ReviewGateRequiredDataCategorySchema,
   ReviewGateReviewerRoleSchema,
 } from "./review-gate.js";
+import { layoutObjectCorners } from "./turned-footprint.js";
 
 export const LAYOUT_VALIDATOR_SCHEMA_VERSION = "venviewer.layout-validator.v0";
 export const LAYOUT_VALIDATOR_VERSION = "0.1.0";
@@ -148,21 +149,27 @@ interface WitnessInput {
 }
 
 /**
- * Version 2 of the seat check leaves the pieces stored in a stack out of the
- * seats (layoutStackedObjectIds). Only this rule's version moves, never
+ * When a rule answers differently, its own version moves and never
  * LAYOUT_VALIDATOR_VERSION: a stored run of another validator version no
  * longer parses and its layout's freeze is refused, while a run of another
  * digest is simply made again at the layout's next freeze.
+ *
+ * Version 2 of the seat check leaves the pieces stored in a stack out of the
+ * seats (layoutStackedObjectIds). Version 2 of the two geometry rules measures
+ * a slanted piece as it stands (layoutObjectCorners); version 1 measured its
+ * mirror image.
  */
 const SEATING_PROVISION_RULE_VERSION = "2";
+const FOOTPRINT_CONTAINMENT_RULE_VERSION = "2";
+const PRIMARY_CLEARANCE_RULE_VERSION = "2";
 
 const VALIDATOR_DEFINITION: CanonicalJsonValue = {
   version: LAYOUT_VALIDATOR_VERSION,
   rules: [
     { id: "layout.snapshot_identity", version: "1", derivation: "layout.snapshot.digest" },
-    { id: "layout.footprint_containment", version: "1", derivation: "layout.geometry.obb_polygon" },
+    { id: "layout.footprint_containment", version: FOOTPRINT_CONTAINMENT_RULE_VERSION, derivation: "layout.geometry.obb_polygon" },
     { id: "layout.seating_provision", version: SEATING_PROVISION_RULE_VERSION, derivation: "layout.seating.chair_first_sum" },
-    { id: "layout.primary_furniture_clearance", version: "1", derivation: "layout.geometry.convex_distance" },
+    { id: "layout.primary_furniture_clearance", version: PRIMARY_CLEARANCE_RULE_VERSION, derivation: "layout.geometry.convex_distance" },
     { id: "layout.budget", version: "1", derivation: "layout.money.minor_units" },
   ],
 };
@@ -174,24 +181,6 @@ export const LAYOUT_VALIDATOR_DIGEST = sha256Hex(
 function roundMetres(value: number): number {
   const factor = 10 ** METRE_ROUNDING_DECIMALS;
   return Math.round(value * factor) / factor;
-}
-
-function objectFootprint(object: LayoutSnapshotPlacedObject): readonly Point2[] {
-  const halfWidth = (object.assetDefinition.widthM * object.scale) / 2;
-  const halfDepth = (object.assetDefinition.depthM * object.scale) / 2;
-  const cosine = Math.cos(object.rotation.y);
-  const sine = Math.sin(object.rotation.y);
-  const localCorners: readonly Point2[] = [
-    { x: -halfWidth, y: -halfDepth },
-    { x: halfWidth, y: -halfDepth },
-    { x: halfWidth, y: halfDepth },
-    { x: -halfWidth, y: halfDepth },
-  ];
-
-  return localCorners.map((corner) => ({
-    x: object.position.x + corner.x * cosine - corner.y * sine,
-    y: object.position.z + corner.x * sine + corner.y * cosine,
-  }));
 }
 
 function distanceSquared(left: Point2, right: Point2): number {
@@ -349,11 +338,11 @@ function containmentWitness(
   const outline = snapshot.venueRuntime.floorPlanOutline;
   const toleranceM = snapshot.tolerancePolicy.floorContainmentToleranceM;
   const outside = snapshot.objects.filter((object) =>
-    objectFootprint(object).some((corner) => !pointInPolygon(corner, outline, toleranceM))
+    layoutObjectCorners(object).some((corner) => !pointInPolygon(corner, outline, toleranceM))
   );
   return makeWitness({
     ruleId: "layout.footprint_containment",
-    ruleVersion: "1",
+    ruleVersion: FOOTPRINT_CONTAINMENT_RULE_VERSION,
     claimFamily: "operational_setup",
     status: outside.length === 0 ? "pass" : "fail",
     messageKey: outside.length === 0
@@ -428,7 +417,7 @@ function clearanceWitness(
   if (objects.length < 2) {
     return makeWitness({
       ruleId: "layout.primary_furniture_clearance",
-      ruleVersion: "1",
+      ruleVersion: PRIMARY_CLEARANCE_RULE_VERSION,
       claimFamily: "operational_setup",
       status: "inapplicable",
       messageKey: "layout_primary_clearance_inapplicable",
@@ -453,7 +442,7 @@ function clearanceWitness(
       const right = objects[rightIndex];
       if (right === undefined) continue;
       checkedPairCount += 1;
-      const distanceM = polygonDistance(objectFootprint(left), objectFootprint(right));
+      const distanceM = polygonDistance(layoutObjectCorners(left), layoutObjectCorners(right));
       if (distanceM < minimumM) {
         minimumM = distanceM;
         minimumPair = [left, right];
@@ -468,7 +457,7 @@ function clearanceWitness(
   const affectedObjectIds = minimumPair === null ? [] : minimumPair.map((object) => object.objectId);
   return makeWitness({
     ruleId: "layout.primary_furniture_clearance",
-    ruleVersion: "1",
+    ruleVersion: PRIMARY_CLEARANCE_RULE_VERSION,
     claimFamily: "operational_setup",
     status,
     messageKey: status === "fail"
