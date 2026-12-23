@@ -87,7 +87,7 @@ import { NEW_DEADLINE, NEW_DOOR, NEW_DOOR_EVENT, draftNotes, whySaveWaits, witho
 import { NO_WHOLE_TIME, isWholeTime, venueClockOf } from "../../lib/event-details-times.js";
 import { deadlineName, doorName, doorTimeName } from "../../lib/event-details-names.js";
 import { DIETARY_FIELDS } from "../../lib/event-details-dietary-total.js";
-import { MOST_DEADLINES, MOST_DOORS, MOST_DOOR_TIMES, lastRemoved, removalMark, takeOff, type Removal, type Removed } from "../../lib/event-details-undo.js";
+import { MOST_DEADLINES, MOST_DOORS, MOST_DOOR_TIMES, isPartOf, lastRemoved, removalMark, sectionOf, takeOff, type Removal, type Removed } from "../../lib/event-details-undo.js";
 import { useRowKeys } from "../../lib/row-keys.js";
 import { hidesWhatWasSent, unreadOutcome, unreadToReplace, unreadWords } from "../../lib/event-details-unread.js";
 import {
@@ -232,10 +232,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const [landed, setLanded] = useState<EventInstructions | null>(null);
   // What was taken off this sheet since its last save, each to be put back as it was (T-1029).
   const [removals, setRemovals] = useState<readonly Removal[]>([]);
-  // When something was last taken off, or put back. The second press of a double press lands on the button that stands
-  // there now, which does the opposite: it is not taken for a press of its own.
-  const pressedRef = useRef<{ readonly did: "takeOff" | "putBack"; readonly at: number } | null>(null);
-  const isASecondPress = (undoes: "takeOff" | "putBack"): boolean => pressedRef.current?.did === undoes && performance.now() - pressedRef.current.at < DOUBLE_PRESS_MS;
+  // When something was last taken off, or put back, and what. The second press of a double press lands on what stands there
+  // now, and is not taken for a press of its own: after a removal on an Undo, and after an Undo on the thing that came
+  // back, or a part of it. A press on anything else is meant, however soon it comes.
+  const pressedRef = useRef<{ readonly takenOff: boolean; readonly what: Removed; readonly at: number } | null>(null);
+  const pressedJustNow = (): typeof pressedRef.current => (pressedRef.current !== null && performance.now() - pressedRef.current.at < DOUBLE_PRESS_MS ? pressedRef.current : null);
   // Where the keyboard goes when what it was on has just gone from the page: the first of these that is in the form.
   const goToRef = useRef<readonly string[]>([]);
   useLayoutEffect(() => {
@@ -909,19 +910,21 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // Taken off in one press, and put back in one (T-1029). The button pressed goes with what it takes off, so the keyboard
   // goes to the way back: Undo, or the Add button of a section that had nothing in it.
   const remove = (what: Removed): void => {
-    const after = state === null || isASecondPress("putBack") ? null : takeOff(state, what);
+    const last = pressedJustNow();
+    const isASecondPress = last !== null && !last.takenOff && isPartOf(what, last.what);
+    const after = state === null || isASecondPress ? null : takeOff(state, what);
     if (after === null) return;
-    pressedRef.current = { did: "takeOff", at: performance.now() };
+    pressedRef.current = { takenOff: true, what, at: performance.now() };
     const { draft, removal } = after;
     setState(draft);
     if (removal !== null) setRemovals((all) => [...all, removal]);
-    const section = what.kind === "section" ? what.section : what.kind === "deadline" ? "phaseDeadlines" : "doorSchedule";
-    goToRef.current = [`[data-part="${section}"] ${removal === null ? "[data-adds]" : "[data-puts-back]"}`];
+    goToRef.current = [`[data-part="${sectionOf(what)}"] ${removal === null ? "[data-adds]" : "[data-puts-back]"}`];
   };
   const putBack = (removal: Removal): void => {
-    const draft = state === null || isASecondPress("takeOff") ? null : removal.putBack(state);
+    const isASecondPress = pressedJustNow()?.takenOff === true;
+    const draft = state === null || isASecondPress ? null : removal.putBack(state);
     if (draft === null) return;
-    pressedRef.current = { did: "putBack", at: performance.now() };
+    pressedRef.current = { takenOff: false, what: removal.what, at: performance.now() };
     setState(draft);
     setRemovals((all) => all.filter((one) => one !== removal));
     goToRef.current = [removal.what.kind === "section" ? `[data-part="${removal.section}"] [data-title]` : `[data-takes-off="${removalMark(removal.what)}"]`];

@@ -112,6 +112,30 @@ describe("what was taken off the event details", () => {
     expect(undos()).toEqual(["Door removed: Front door."]);
   });
 
+  it("takes a press on anything else for a press of its own, however soon it comes after an Undo", async () => {
+    await openSheet();
+    press("Remove Door 1, Front door");
+    press("Undo Door removed: Front door.");
+    press("Remove contact", 120);
+    expect(undos()).toEqual(["Day-of contact removed."]);
+    press("Undo Day-of contact removed.");
+    press("Remove Door 2, Side door", 120);
+    expect(undos()).toEqual(["Door removed: Side door."]);
+  });
+
+  it("keeps all of what came back after a double press on Undo, whose second press lands on a part of it", async () => {
+    await openSheet();
+    press("Remove door schedule");
+    press("Undo Door schedule removed.");
+    press("Remove Door 1, Front door", 120);
+    expect(undos()).toEqual([]);
+    press("Remove Door 1, Front door");
+    press("Undo Door removed: Front door.");
+    press("Remove Door 1, Front door, time 1", 120);
+    expect(undos()).toEqual([]);
+    expect(unchanged()).toBe(true);
+  });
+
   it("leaves the keyboard on its section when a save lands and takes the Undo it was on", async () => {
     await openSheet();
     press("Remove Door 1, Front door");

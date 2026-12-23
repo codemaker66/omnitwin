@@ -136,6 +136,22 @@ export function lastRemoved(removals: readonly Removal[], section: SectionKey, d
   return last === undefined || last.putBack(draft) === null ? null : last;
 }
 
+/** The section a removable thing is in, or is. */
+export function sectionOf(what: Removed): SectionKey {
+  switch (what.kind) {
+    case "section": return what.section;
+    case "deadline": return "phaseDeadlines";
+    case "door":
+    case "doorTime": return "doorSchedule";
+  }
+}
+
+/** Whether `what` is this whole, or a part of it: a time is part of its door, and a door of the door schedule. */
+export function isPartOf(what: Removed, whole: Removed): boolean {
+  if (whole.kind === "section") return sectionOf(what) === whole.section;
+  return removalMark(what) === removalMark(whole) || removalMark(what).startsWith(`${removalMark(whole)}-`);
+}
+
 /** Where a removable thing stands on the page, as it is marked there: the keyboard goes to it once it is put back. */
 export function removalMark(what: Removed): string {
   switch (what.kind) {
