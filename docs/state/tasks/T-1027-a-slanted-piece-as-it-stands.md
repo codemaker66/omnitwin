@@ -82,7 +82,8 @@ refused, warned about or held up anywhere it was not before.
 
 - `turned-footprint.test.ts` and `layout-validator-turns.test.ts`: the pair in the table fails and its mirror image
   passes; a trestle across a slanted wall is outside and one along it inside; at the four quarter turns the gap is what
-  it was; and over many turns the answers are those of an independent turn, written out in the test.
+  it was, to a hundredth of a millimetre (a turn is stored to five decimals); and over many turns the answers are those
+  of an independent turn, written out in the test.
 - `turned-corners.test.ts` in the web app: the same function against three.js itself at each degree of four full turns.
 - `event-architect-engine.test.ts`: for 1 to 10 guests each chair's front is to its table; in two rooms with a slanted
   wall the options hold the table that fits and leave out the one that does not; a comparison stored before the change
