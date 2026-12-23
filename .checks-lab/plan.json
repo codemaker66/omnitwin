@@ -1,0 +1,330 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/public-config-flow.spec.ts src/api/__tests__/spaces-shared-lists.test.ts src/api/client.ts src/api/spaces.ts src/api/turnaround-rules.ts src/components/dashboard/AdminPanel.tsx src/components/dashboard/PolygonEditor.tsx src/components/dashboard/SavedOrYours.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/__tests__/PolygonEditor.test.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/registry-lost-answer.test.ts src/components/dashboard/__tests__/venue-settings-form.test.ts src/components/dashboard/changeovers/ChangeoverSettings.tsx src/components/dashboard/changeovers/__tests__/ChangeoverSettings.test.tsx src/components/dashboard/forward-book/ForwardBookSettings.tsx src/components/dashboard/forward-book/__tests__/ForwardBookSettings.test.tsx src/components/dashboard/forward-book/__tests__/forward-book-format.test.ts src/components/dashboard/forward-book/forward-book-format.ts src/components/dashboard/registry-lost-answer.ts src/components/dashboard/venue-settings-form.ts src/lib/__tests__/saved-or-yours.test.ts src/lib/may-have-landed.ts src/lib/saved-or-yours.ts src/lib/unheard-save.ts"
+    },
+    {
+     "name": "faults-in-the-floor-plan-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-1-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=1/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-2-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=2/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "whole-web-suite-half-1",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    },
+    {
+     "name": "whole-web-suite-half-2",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-3-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=3/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-6-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=6/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 4,
+     "busy": 3
+    },
+    {
+     "name": "faults-in-the-settings-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "faults-in-the-two-sections-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-4-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=4/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-5-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=5/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-settings.spec.ts packages/web/e2e/look-settings.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-settings.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "the-buttons",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts -g \"admin|venue settings\" --reporter=list --retries=0 --repeat-each=3"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "faults-in-the-registry-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures || { sleep 20; E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures; }"
+    },
+    {
+     "name": "cases-other-jobs-run",
+     "dir": ".",
+     "run": "{ cat .github/gpu/gpu-tests.txt; echo; cat .github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt && wc -l /tmp/not-cpu-tests.txt"
+    },
+    {
+     "name": "browser-share-7-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=7/8 --update-snapshots=none --reporter=list"
+    },
+    {
+     "name": "browser-share-8-of-8",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 PWTEST_SHARD_WEIGHTS=117:20:37:67:31:49:97:27 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test --test-list-invert=/tmp/not-cpu-tests.txt --shard=8/8 --update-snapshots=none --reporter=list"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "drawing.txt",
+    "pkg": "web",
+    "names": [
+     "a-finger-needs-a-mouses-aim",
+     "taking-a-corner-adds-one",
+     "a-finger-on-a-corner-scrolls-the-page",
+     "a-held-finger-removes-the-corner",
+     "a-typed-distance-does-nothing",
+     "half-a-distance-stays-on-the-drawing",
+     "a-comma-is-no-distance",
+     "a-tap-moves-the-corner",
+     "the-corner-jumps-under-the-finger",
+     "a-second-finger-moves-the-corner",
+     "the-lines-cross-in-the-middle",
+     "a-zero-off-the-drawing-is-not-said",
+     "a-keypad-without-a-minus",
+     "what-is-no-distance-goes-unsaid",
+     "what-is-no-distance-leaves-its-box",
+     "it-is-said-while-it-is-typed",
+     "the-save-is-not-told",
+     "a-later-corner-loses-what-was-typed",
+     "a-removed-corner-hands-its-words-on",
+     "what-was-typed-outlives-the-hand",
+     "what-was-typed-outlives-the-plan",
+     "an-empty-box-goes-unsaid",
+     "a-press-at-once-loses-the-keyboard",
+     "the-last-wall-is-missing",
+     "a-new-corner-goes-to-the-end",
+     "a-new-corner-does-not-take-the-keyboard",
+     "removing-a-corner-drops-the-keyboard",
+     "delete-goes-below-three",
+     "a-drag-leaves-noise-in-the-figures"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "sections.txt",
+    "pkg": "web",
+    "names": [
+     "a-press-at-once-loses-the-row",
+     "a-colleagues-time-is-not-shown",
+     "a-time-gone-is-not-said",
+     "a-changed-time-is-removed",
+     "a-time-added-is-not-believed",
+     "a-colleagues-new-time-is-this-one",
+     "a-late-answer-reaches-another-venue",
+     "another-row-saves-meanwhile",
+     "another-row-is-removed-meanwhile",
+     "a-row-is-checked-against-the-newer-time",
+     "a-removal-is-checked-against-the-newer-time",
+     "an-answer-closes-another-row",
+     "its-own-late-save-is-somebody-elses",
+     "a-colleagues-time-is-its-own-for-ever",
+     "the-keyboard-is-taken-from-what-is-typed",
+     "the-keyboard-goes-nowhere",
+     "another-persons-check-is-this-one",
+     "a-check-not-there-is-kept",
+     "what-is-not-known-is-hidden",
+     "a-new-check-since-is-not-said",
+     "every-venue-is-answered-for",
+     "a-check-shows-dates-nowhere",
+     "hiding-promises-what-was-never-shown"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "settings.txt",
+    "pkg": "web",
+    "names": [
+     "every-box-is-sent",
+     "a-save-does-not-say-what-it-saw",
+     "a-refusal-asks-nothing",
+     "a-save-goes-before-the-choice",
+     "a-lost-answer-is-a-refusal",
+     "a-save-read-back-is-not-believed",
+     "its-own-earlier-save-is-a-colleagues",
+     "a-colleagues-change-is-its-own",
+     "what-is-not-known-is-not-there",
+     "a-venue-since-left-is-shown",
+     "the-keyboard-is-dropped-after-the-choice",
+     "the-question-does-not-take-the-keyboard",
+     "words-typed-meanwhile-go",
+     "a-colleagues-words-come-back-unasked",
+     "its-own-words-are-asked-about",
+     "a-second-read-forgets-the-question",
+     "the-saved-one-is-not-put-in",
+     "an-untouched-box-keeps-the-old-words",
+     "nothing-is-ever-asked",
+     "the-same-words-are-asked-about"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "registry.txt",
+    "pkg": "web",
+    "names": [
+     "a-venue-made-is-not-found",
+     "a-colleagues-venue-is-this-one",
+     "its-own-venue-is-a-slug-taken",
+     "a-space-of-another-height-is-this-one",
+     "a-space-save-does-not-say-what-it-saw",
+     "a-space-changed-elsewhere-asks-nothing",
+     "a-space-is-saved-before-the-choice",
+     "no-change-can-be-saved",
+     "its-own-earlier-space-save-is-a-colleagues",
+     "a-space-save-read-back-is-not-believed",
+     "a-space-gone-under-the-form-is-a-failure",
+     "a-refused-space-is-told-in-passing",
+     "a-refused-space-is-told-to-whoever-is-there",
+     "a-refused-venue-is-told-in-passing",
+     "a-space-deleted-already-is-a-failure",
+     "a-venue-deleted-already-is-a-failure",
+     "left-before-the-answer-hears-nothing",
+     "what-was-lost-goes-by-in-passing",
+     "a-space-is-made-with-half-a-plan",
+     "a-space-is-saved-with-half-a-plan",
+     "a-stray-click-loses-what-was-typed",
+     "a-colleagues-change-goes-unsaid-once-left",
+     "an-unknown-save-goes-unsaid-once-left",
+     "a-space-gone-is-not-seen",
+     "a-space-brought-back-is-not-seen",
+     "the-last-corner-is-left-out",
+     "only-twenty-venues-are-read",
+     "a-short-list-passes-for-the-whole",
+     "an-empty-page-is-a-failure"
+    ]
+   }
+  }
+ }
+}
