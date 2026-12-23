@@ -153,6 +153,36 @@ describe.skipIf(target === undefined)("deleting a Clerk account offboards its pe
     return Object.fromEntries(rows.map((row) => [row.id, row.status]));
   }
 
+  it("the allergy notes the account remembered end with it, and nobody else's do", async () => {
+    const venue = await venueWithEvent();
+    const { venueId: secondVenueId } = await venueWithEvent();
+    const leaving = await person(null, "client");
+    const staying = await person(null, "client");
+    const consent = { consentWording: "TEST ONLY consent", consentedAt: new Date(at("09:00")) };
+    const earlier = new Date(at("10:00"));
+    await db.insert(schema.rememberedDietaryNotes).values([
+      { userId: leaving.id, venueId: venue.venueId, note: "TEST ONLY: one coeliac at the top table", ...consent },
+      { userId: leaving.id, venueId: secondVenueId, note: "TEST ONLY: no nuts", ...consent },
+      { userId: leaving.id, venueId: secondVenueId, note: null, removedAt: earlier, removedBy: "client", ...consent },
+      { userId: staying.id, venueId: venue.venueId, note: "TEST ONLY: two vegans", ...consent },
+    ]);
+
+    await deleteAccount(leaving.clerkId);
+
+    const kept = async (userId: string) => db.select({ venueId: schema.rememberedDietaryNotes.venueId, note: schema.rememberedDietaryNotes.note,
+      removedBy: schema.rememberedDietaryNotes.removedBy, removedAt: schema.rememberedDietaryNotes.removedAt,
+      consentWording: schema.rememberedDietaryNotes.consentWording })
+      .from(schema.rememberedDietaryNotes).where(eq(schema.rememberedDietaryNotes.userId, userId));
+    const left = await kept(leaving.id);
+    // The words are gone; that consent was given, and when it ended, stays on the record.
+    expect(left.map((row) => [row.note, row.removedBy, row.consentWording])).toEqual(expect.arrayContaining([
+      [null, "retention", consent.consentWording], [null, "retention", consent.consentWording], [null, "client", consent.consentWording]]));
+    expect(left).toHaveLength(3);
+    expect(left.find((row) => row.removedBy === "client")?.removedAt).toEqual(earlier);
+    expect(left.every((row) => row.removedAt !== null)).toBe(true);
+    expect((await kept(staying.id)).map((row) => row.note)).toEqual(["TEST ONLY: two vegans"]);
+  });
+
   it("the deleted account's person leaves the venue, and only a new invitation brings a venue role back", async () => {
     const venue = await venueWithEvent();
     const manager = await person(venue.venueId, "manager", "operator");

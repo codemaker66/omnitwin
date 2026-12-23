@@ -7,7 +7,7 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
       "paths": [
        "packages/web/e2e/planner-work-survives.spec.ts",
        "packages/web/e2e/support/vite-source-modules.d.ts",
@@ -34,7 +34,7 @@
      "tests": "mend.txt",
      "workers": 2,
      "old": {
-      "commit": "680b85a7eaa7fbd544df210296eb83daef85b1b0",
+      "commit": "506c4db43a30a788fe2430a2e1645f381d35a20d",
       "paths": [
        "packages/web/src/stores/editor-store.ts"
       ]
@@ -67,19 +67,50 @@
      "run": "node ../../.checks-lab/walk-all.mjs 600"
     },
     {
+     "name": "every-made-up-session-on-the-store-before-the-mend",
+     "dir": "packages/web",
+     "run": "node ../../.checks-lab/walk-all.mjs 600",
+     "old": {
+      "commit": "506c4db43a30a788fe2430a2e1645f381d35a20d",
+      "paths": [
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
      "name": "package-scope",
      "dir": ".",
-     "run": "node --test .github/scripts/package-scope.test.mjs"
+     "run": "node --test .github/scripts/package-scope.test.mjs .github/scripts/record-only-scope.test.mjs"
     },
     {
      "name": "browser-count",
      "dir": ".",
-     "run": "node --test .github/gpu/reconcile-browser.test.mjs"
+     "run": "node --test .github/gpu/*.test.mjs"
     },
     {
      "name": "guards",
      "tests": "guards.txt",
      "workers": 4
+    },
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "the-two-new-browser-cases",
+     "run": "PART=1 SPECS=\"planner-work-survives\" bash .checks-lab/e2e.sh the-two-new-browser-cases -g \"(only Keep mine replaces it|opened again asks once more)$\""
+    },
+    {
+     "name": "specs-this-change-may-reach",
+     "run": "PART=1 SPECS=\"planner-work-survives planner-held-notes public-config-flow planner-submit button-action-audit clients-desk diary-timetable enquiries-diary-answer mission-control staff-review planner-turned-pieces\" bash .checks-lab/e2e.sh specs-this-change-may-reach"
+    },
+    {
+     "name": "under-load",
+     "tests": "own.txt",
+     "workers": 4,
+     "times": 10,
+     "busy": 3
     }
    ],
    "faults": {
@@ -94,7 +125,14 @@
      "undo-under-a-save",
      "older-revision-kept",
      "choice-left-standing",
-     "nested-version-forgotten"
+     "nested-version-forgotten",
+     "clean-version-counted-as-work",
+     "search-stops-at-the-top",
+     "search-goes-past-work-on-a-newer-one",
+     "keeping-it-as-it-is-taken-for-a-change",
+     "work-on-theirs-not-kept-here",
+     "a-mark-once-made-stands",
+     "a-step-taken-back-is-no-work"
     ]
    }
   },
@@ -150,6 +188,15 @@
      "set-aside-copy-kept-as-if-mine-was-chosen",
      "set-aside-version-lost-unsaid",
      "set-aside-copy-written-again",
+     "search-stops-at-the-top",
+     "keeping-it-as-it-is-taken-for-a-change",
+     "a-press-writes-the-copy-again",
+     "a-lifted-table-counted-as-work",
+     "it-waits-again-and-is-not-written-here",
+     "only-an-empty-timeline-comes-to-nothing",
+     "a-piece-under-another-id-taken-for-a-change",
+     "one-piece-counted-twice",
+     "a-returned-piece-compared-to-the-last-bit",
      "work-held-by-the-lock-not-sent",
      "any-status-asks-for-a-save",
      "lock-lifted-clears-another-reason",
@@ -173,15 +220,6 @@
    }
   },
   "3": {
-   "steps": [
-    {
-     "name": "under-load",
-     "tests": "own.txt",
-     "workers": 4,
-     "times": 10,
-     "busy": 3
-    }
-   ],
    "faults": {
     "against": "named.txt",
     "workers": 4,
@@ -225,6 +263,15 @@
      "kept-as-if-mine-was-chosen",
      "work-on-theirs-asked-about",
      "set-aside-version-not-written-as-the-page-goes",
+     "clean-version-counted-as-work",
+     "search-goes-past-work-on-a-newer-one",
+     "version-beneath-not-written-again",
+     "a-copy-never-made-said-to-stand",
+     "a-mark-once-made-stands",
+     "a-step-taken-back-is-no-work",
+     "only-the-same-layout-comes-to-nothing",
+     "one-table-more-overlooked",
+     "a-change-no-step-holds-comes-to-nothing",
      "lock-words-outlive-the-lock",
      "lock-lifted-saves-under-the-choice",
      "lock-lifted-by-any-status",
@@ -257,7 +304,7 @@
      "name": "loss-on-masters-sources",
      "run": "cp .checks-lab/save-clash-loss.spec.ts packages/web/e2e/save-clash-loss.spec.ts; PART=4 SPECS=\"save-clash-loss\" bash .checks-lab/e2e.sh loss-on-master; s=$?; rm -f packages/web/e2e/save-clash-loss.spec.ts; exit $s",
      "old": {
-      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
       "paths": [
        "packages/web/e2e/planner-work-survives.spec.ts",
        "packages/web/e2e/support/vite-source-modules.d.ts",
@@ -284,10 +331,10 @@
      "run": "cp .checks-lab/save-clash-loss.spec.ts packages/web/e2e/save-clash-loss.spec.ts; PART=4 SPECS=\"save-clash-loss\" bash .checks-lab/e2e.sh loss-on-the-change; s=$?; rm -f packages/web/e2e/save-clash-loss.spec.ts; exit $s"
     },
     {
-     "name": "browser-case-on-the-store-before-the-last-mend",
-     "run": "PART=4 SPECS=\"planner-work-survives\" bash .checks-lab/e2e.sh browser-case-on-the-store-before-the-last-mend -g \"only Keep mine replaces it\"",
+     "name": "behind-on-the-store-before-the-mend",
+     "run": "cp .checks-lab/save-clash-behind.spec.ts packages/web/e2e/save-clash-behind.spec.ts; PART=4 SPECS=\"save-clash-behind\" bash .checks-lab/e2e.sh behind-on-the-store-before-the-mend; s=$?; rm -f packages/web/e2e/save-clash-behind.spec.ts; exit $s",
      "old": {
-      "commit": "680b85a7eaa7fbd544df210296eb83daef85b1b0",
+      "commit": "506c4db43a30a788fe2430a2e1645f381d35a20d",
       "paths": [
        "packages/web/src/stores/editor-store.ts"
       ]
@@ -295,16 +342,16 @@
      "expect": "fail"
     },
     {
-     "name": "planner-in-a-browser",
-     "run": "PART=4 SPECS=\"planner-work-survives planner-held-notes public-config-flow planner-submit\" bash .checks-lab/e2e.sh planner-in-a-browser"
-    },
-    {
-     "name": "new-browser-case-beside-busy-processes",
-     "run": "PART=4 BUSY=3 SPECS=\"planner-work-survives\" bash .checks-lab/e2e.sh new-case-under-load -g \"only Keep mine replaces it\" --repeat-each=10"
+     "name": "behind-on-the-change",
+     "run": "cp .checks-lab/save-clash-behind.spec.ts packages/web/e2e/save-clash-behind.spec.ts; PART=4 SPECS=\"save-clash-behind\" bash .checks-lab/e2e.sh behind-on-the-change; s=$?; rm -f packages/web/e2e/save-clash-behind.spec.ts; exit $s"
     },
     {
      "name": "style-faults",
      "run": "PART=4 bash .checks-lab/css-faults.sh"
+    },
+    {
+     "name": "the-two-new-cases-beside-busy-processes",
+     "run": "PART=4 BUSY=3 SPECS=\"planner-work-survives\" bash .checks-lab/e2e.sh the-two-new-cases-beside-busy-processes -g \"(only Keep mine replaces it|opened again asks once more)$\" --repeat-each=10"
     }
    ]
   }

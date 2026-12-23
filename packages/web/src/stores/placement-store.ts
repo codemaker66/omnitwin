@@ -56,7 +56,7 @@ import { useRoomDimensionsStore } from "./room-dimensions-store.js";
 import { useCatalogueStore } from "./catalogue-store.js";
 import { createGhostWorld, judgeGhost, refusalChip } from "../lib/ghost-truth.js";
 import { snapToFurnitureAlignment } from "../lib/snap-guide.js";
-import { chairBrushOnFloor, computeChairBrushSummary, type ChairBrushOnFloor, type ChairBrushPoint } from "../lib/chair-brush.js";
+import { chairBrushToSet, type ChairBrushToSet } from "../lib/chair-brush.js";
 import {
   canApplyTableLinenToItem,
   isDiningTableItem,
@@ -530,27 +530,41 @@ function standsWhereHanded(): boolean {
   return useRoomDimensionsStore.getState().dimensions.floor !== undefined;
 }
 
+/** A brush in the open room as letting go sets it down, and the doors whose clear space it leaves empty. */
+export interface ChairBrushInRoom extends ChairBrushToSet {
+  /** The doors a chair of the brush would have stood in front of: those chairs are not among `chairs`. */
+  readonly doorsKept: ReadonlySet<DoorClearSpace>;
+}
+
+const NO_DOORS_KEPT: ReadonlySet<DoorClearSpace> = new Set();
+
 /**
- * The chairs a brush between two floor points sets in the open room when it
- * carries its own floor (lib/chair-brush chairBrushOnFloor): its ends on the
- * grid while the grid is on, and only the chairs that stand wholly on the
- * floor. Null in a room with no floor, where the brush is filled and shown as
- * it always was. placeChairBrush sets exactly these and the brush's preview
- * draws exactly these (components/PlacementGhost), so the two cannot differ.
- * No room with a floor of its own has a door's clear space recorded; were one
- * to, the set-down would still leave it empty, as in the Grand Hall.
+ * The chairs a brush between two floor points sets in the open room
+ * (lib/chair-brush chairBrushToSet): its ends on the grid while the grid is
+ * on, no chair through the wall of a room that carries its own floor, and none
+ * in a door's clear space. placeChairBrush sets exactly these and the brush's
+ * preview draws exactly these (components/PlacementGhost), in every room, so
+ * the two cannot differ.
  */
-export function chairBrushOnRoomFloor(
+export function chairBrushInRoom(
   chair: CatalogueItem,
   startX: number,
   startZ: number,
   endX: number,
   endZ: number,
   rotationY: number,
-): ChairBrushOnFloor | null {
-  const floor = useRoomDimensionsStore.getState().dimensions.floor;
-  if (floor === undefined) return null;
-  return chairBrushOnFloor(chair, startX, startZ, endX, endZ, rotationY, floor, usePlacementStore.getState().snapEnabled);
+): ChairBrushInRoom {
+  const { floor } = useRoomDimensionsStore.getState().dimensions;
+  const brush = chairBrushToSet(chair, startX, startZ, endX, endZ, rotationY, floor, usePlacementStore.getState().snapEnabled);
+  const { spaces } = useDoorClearSpaceStore.getState();
+  if (spaces.length === 0) return { ...brush, doorsKept: NO_DOORS_KEPT };
+  const doorsKept = new Set<DoorClearSpace>();
+  const chairs = brush.chairs.filter((point) => {
+    const doors = doorsBlockedBy(createPlacedItem(chair.id, point.x, point.z, point.rotationY), spaces);
+    for (const door of doors) doorsKept.add(door);
+    return doors.length === 0;
+  });
+  return { brushing: brush.brushing, chairs, doorsKept };
 }
 
 export const usePlacementStore = create<PlacementState>()((set, get) => ({
@@ -621,28 +635,16 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     const catalogueItem = getCatalogueItem(catalogueItemId);
     if (catalogueItem === undefined || catalogueItem.category !== "chair") return [];
 
-    // On a room's own floor: the chairs of the brush that stand wholly on it, as its preview showed them.
-    const onFloor = chairBrushOnRoomFloor(catalogueItem, startX, startZ, endX, endZ, rotationY);
-    let points: readonly ChairBrushPoint[];
-    if (onFloor !== null) {
-      if (!onFloor.brushing) return [];
-      points = onFloor.chairs;
-    } else {
-      const start = state.snapEnabled ? snapPositionToGrid(startX, startZ) : [startX, 0, startZ] as const;
-      const end = state.snapEnabled ? snapPositionToGrid(endX, endZ) : [endX, 0, endZ] as const;
-      const summary = computeChairBrushSummary(
-        catalogueItem,
-        start[0],
-        start[2],
-        end[0],
-        end[2],
-        rotationY,
-      );
-      if (summary.points.length <= 1) return [];
-      points = summary.points;
+    // The chairs its preview showed: a row brushed across a doorway leaves the door's clear space empty.
+    const { brushing, chairs, doorsKept } = chairBrushInRoom(catalogueItem, startX, startZ, endX, endZ, rotationY);
+    if (!brushing) return [];
+    const { spaces } = useDoorClearSpaceStore.getState();
+    if (chairs.length === 0) {
+      if (doorsKept.size > 0) postPlacementNotice(keptClearLine(spaces.filter((space) => doorsKept.has(space))));
+      return [];
     }
 
-    const newItems = points.map((point) => {
+    const newItems = chairs.map((point) => {
       const surfaceY = candidateSurfaceHeight(
         catalogueItemId,
         point.x,
@@ -652,23 +654,11 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
       );
       return createPlacedItem(catalogueItemId, point.x, point.z, point.rotationY, null, surfaceY);
     });
-    // A row brushed across a doorway leaves the door's clear space empty.
-    const spaces = useDoorClearSpaceStore.getState().spaces;
-    const doorsKept = new Set<DoorClearSpace>();
-    const clearItems = newItems.filter((item) => {
-      const doors = doorsBlockedBy(item, spaces);
-      for (const door of doors) doorsKept.add(door);
-      return doors.length === 0;
-    });
-    if (clearItems.length === 0) {
-      if (doorsKept.size > 0) postPlacementNotice(keptClearLine(spaces.filter((space) => doorsKept.has(space))));
-      return [];
-    }
-    const next = [...state.placedItems, ...clearItems];
+    const next = [...state.placedItems, ...newItems];
     if (refusedByStore(state.placedItems, next)) return [];
     set({ placedItems: next });
     if (doorsKept.size > 0) postPlacementNotice(keptClearLine(spaces.filter((space) => doorsKept.has(space))));
-    const ids = clearItems.map((item) => item.id);
+    const ids = newItems.map((item) => item.id);
     announcePlaced(ids);
     return ids;
   },

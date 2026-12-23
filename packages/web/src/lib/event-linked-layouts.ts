@@ -14,6 +14,8 @@ export interface LinkedLayoutChoice {
 
 export interface EventLinkedLayouts {
   readonly eventName: string;
+  /** The room the link names, by its id: null where it names none. */
+  readonly roomId: string | null;
   readonly roomName: string | null;
   readonly layouts: readonly LinkedLayoutChoice[];
   readonly unavailableCount: number;
@@ -134,6 +136,7 @@ export async function resolveEventLinkedLayouts(input: {
     const roomIds = new Set(rooms.map((room) => room.id));
     return {
       eventName: eventDisplayName(schedule.event, schedule.venue.timezone),
+      roomId: requestedRoom?.id ?? null,
       roomName: requestedRoom?.name ?? null,
       layouts: schedule.layouts.filter((layout) => roomIds.has(layout.space.id) && (requestedRoom === undefined || layout.space.id === requestedRoom.id))
         .map((layout) => ({ configurationId: layout.id, name: layout.name, spaceName: layout.space.name })),
@@ -184,5 +187,5 @@ export async function resolveEventLinkedLayouts(input: {
   }
   // An event stored without a name is called by its occasion and the venue's day.
   const eventName = eventDisplayName(graph.event, venue.timezone ?? VENUE_TIME_ZONE);
-  return { eventName, roomName: requestedRoom?.name ?? null, layouts, unavailableCount };
+  return { eventName, roomId: requestedRoom?.id ?? null, roomName: requestedRoom?.name ?? null, layouts, unavailableCount };
 }

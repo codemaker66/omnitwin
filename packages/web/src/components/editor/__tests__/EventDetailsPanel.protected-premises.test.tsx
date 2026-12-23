@@ -95,7 +95,8 @@ describe("Martyn's Law readiness in event details", () => {
     expect(lastSentInstructions()["protectedPremises"]).toEqual({
       dutyLead: { name: "Sarah Kerr" },
       procedures: { evacuation: { briefed: true }, lockdown: { briefed: false } },
-      briefingAt: new Date("2026-06-15T17:30").toISOString(),
+      // Half past five by the venue's clock, which keeps summer time then.
+      briefingAt: "2026-06-15T16:30:00.000Z",
     });
   });
 

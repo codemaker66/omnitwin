@@ -5,6 +5,8 @@ import { isDiningTableItem } from "./furniture-semantics.js";
 import {
   createPlacementOverlapIndex,
   placementBody,
+  placementIntrusion,
+  widenedBody,
   type PlacedItem,
   type PlacementBody,
   type PlacementOverlapIndex,
@@ -117,10 +119,6 @@ interface Violation {
 
 const NO_EXCLUSIONS: ReadonlySet<string> = new Set();
 
-function inflate(body: PlacementBody, margin: number): PlacementBody {
-  return margin === 0 ? body : { ...body, halfW: body.halfW + margin, halfD: body.halfD + margin };
-}
-
 function shifted(body: PlacementBody, dx: number, dz: number): PlacementBody {
   return dx === 0 && dz === 0 ? body : { ...body, x: body.x + dx, z: body.z + dz };
 }
@@ -132,7 +130,7 @@ function ghostBodies(stamp: readonly PlacedItem[], margin: number): readonly Gho
     if (!isSceneFurniturePlacement(piece)) continue;
     const item = getCatalogueItem(piece.catalogueItemId);
     if (item === undefined || isTableDressingApplicatorSlug(item.slug)) continue;
-    bodies.push({ body: inflate(placementBody(piece.x, piece.z, item, piece.rotationY, piece.y, piece.scale), margin) });
+    bodies.push({ body: widenedBody(placementBody(piece.x, piece.z, item, piece.rotationY, piece.y, piece.scale), margin) });
   }
   return bodies;
 }
@@ -169,17 +167,12 @@ function violationsAt(bodies: readonly GhostBody[], world: GhostWorld, excludeId
     const body = shifted(unshifted, dx, dz);
     wallViolations(body, world.room, found);
     for (const hit of world.index.overlapping(body, excludeIds)) {
-      const other = hit.body;
-      const padding = body.stage && other.stage ? -0.05 : 0;
-      const gapX = body.x - other.x;
-      const gapZ = body.z - other.z;
-      const intoX = body.halfW + other.halfW + padding - Math.abs(gapX);
-      const intoZ = body.halfD + other.halfD + padding - Math.abs(gapZ);
+      const { depth, alongX, alongZ } = placementIntrusion(body, hit.body);
       found.push({
         kind: "overlap",
         obstacleId: hit.id,
-        depth: Math.min(intoX, intoZ),
-        escapes: [{ axis: "x", amount: signOf(gapX) * intoX }, { axis: "z", amount: signOf(gapZ) * intoZ }],
+        depth,
+        escapes: [{ axis: "x", amount: alongX }, { axis: "z", amount: alongZ }],
       });
     }
   }

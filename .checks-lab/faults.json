@@ -351,12 +351,12 @@
  },
  "device-copy-written-over": {
   "file": "packages/web/src/stores/editor-store.ts",
-  "from": "  const standsAsWritten = ownVersionWaiting(next) !== null && ",
+  "from": "  const standsAsWritten = !waitsAgain && ownVersionWaiting(next) !== null && ",
   "to": "  const standsAsWritten = false && "
  },
  "work-on-theirs-not-kept-here": {
   "file": "packages/web/src/stores/editor-store.ts",
-  "from": "  if (aside !== null && next.isDirty) aside.workedOn = true;\n",
+  "from": "  if (aside !== null) aside.workedOn = true;\n",
   "to": ""
  },
  "leaving-says-nothing-is-lost": {
@@ -396,8 +396,98 @@
  },
  "set-aside-copy-written-again": {
   "file": "packages/web/src/stores/editor-store.ts",
-  "from": "  if (!state.isDirty && state.keptOnDevice) return;\n",
+  "from": "  if (waitingCopyStands(state)) return;\n",
   "to": ""
+ },
+ "clean-version-counted-as-work": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  return aside === null || aside.workedOn || !aside.holdsWork ? null : aside;",
+  "to": "  return aside === null || aside.workedOn ? null : aside;"
+ },
+ "search-stops-at-the-top": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  while (aside !== null && !aside.workedOn && aside.before !== null && !aside.before.workedOn) aside = aside.before;\n",
+  "to": ""
+ },
+ "search-goes-past-work-on-a-newer-one": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "aside.before !== null && !aside.before.workedOn) aside = aside.before;",
+  "to": "aside.before !== null) aside = aside.before;"
+ },
+ "keeping-it-as-it-is-taken-for-a-change": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  const standsAsWritten = !waitsAgain && ownVersionWaiting(next) !== null && ",
+  "to": "  const top = setAsideFor(next);\n  if (top !== null && next.isDirty) top.workedOn = true;\n  const standsAsWritten = !waitsAgain && ownVersionWaiting(next) !== null && "
+ },
+ "version-beneath-not-written-again": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  if (aside.workedOn && ownVersionWaiting(back) !== null) useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(back) });\n",
+  "to": "  void back;\n"
+ },
+ "a-press-writes-the-copy-again": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "      if (!waitingCopyStands(get())) set({ keptOnDevice: keepWorkOnDevice(get()) });",
+  "to": "      set({ keptOnDevice: keepWorkOnDevice(get()) });"
+ },
+ "a-copy-never-made-said-to-stand": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  return state.keptOnDevice && ownVersionWaiting(state) !== null;",
+  "to": "  return ownVersionWaiting(state) !== null;"
+ },
+ "a-lifted-table-counted-as-work": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "        holdsWork: isDirty && changedBetween(baseObjects, objects).size > 0,",
+  "to": "        holdsWork: isDirty,"
+ },
+ "a-mark-once-made-stands": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  const waitsAgain = documentChanged && aside !== null && aside.workedOn && standsAsOpened(aside, next);",
+  "to": "  const waitsAgain = false as boolean && aside !== null;"
+ },
+ "it-waits-again-and-is-not-written-here": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  const standsAsWritten = !waitsAgain && ",
+  "to": "  const standsAsWritten = "
+ },
+ "a-step-taken-back-is-no-work": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  noteWorkedOn();\n  return {",
+  "to": "  return {"
+ },
+ "only-an-empty-timeline-comes-to-nothing": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "\n    || standTheSame(aside.opened, state.objects);",
+  "to": ";"
+ },
+ "only-the-same-layout-comes-to-nothing": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  return (!aside.stepsGone && state.history.past.at(-1)?.seq === aside.step.seq)\n    || standTheSame",
+  "to": "  return standTheSame"
+ },
+ "a-piece-under-another-id-taken-for-a-change": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    || standTheSame(aside.opened, state.objects);",
+  "to": "    || changedBetween(aside.opened, state.objects).size === 0;"
+ },
+ "one-table-more-overlooked": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  if (before.length !== after.length) return false;\n",
+  "to": ""
+ },
+ "one-piece-counted-twice": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    if (at !== -1) left.splice(at, 1);\n",
+  "to": ""
+ },
+ "a-change-no-step-holds-comes-to-nothing": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  return (!aside.stepsGone && state.history",
+  "to": "  return (state.history"
+ },
+ "a-returned-piece-compared-to-the-last-bit": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    || standTheSame(aside.opened, state.objects);",
+  "to": "    || JSON.stringify(aside.opened) === JSON.stringify(state.objects);"
  },
  "lock-words-outlive-the-lock": {
   "file": "packages/web/src/stores/editor-store.ts",

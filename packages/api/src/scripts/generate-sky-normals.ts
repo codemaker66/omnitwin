@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
 import { TRADES_HALL_SITE, haversineDistanceM, type GeoPoint } from "../lib/venue-site.js";
 import { SkyNormalsFileSchema, type SkyNormalsFile, type SkyNormalsMonth } from "../services/sky/normals.js";
 import { Hdf5File, type Hdf5Dataset, type Hdf5Group } from "./sky-normals/hdf5.js";
@@ -537,22 +539,27 @@ export function defaultOutputPath(cell: CellReport): string {
   return resolve(here, "../services/sky/normals", `haduk-grid-1km-1991-2020-e${String(cell.centreEastingM)}-n${String(cell.centreNorthingM)}.json`);
 }
 
-function argument(argv: readonly string[], name: string): string | undefined {
-  const index = argv.indexOf(name);
-  return index >= 0 ? argv[index + 1] : undefined;
+/** The command's options. An option it does not know, or one without its value, is refused before anything is read. */
+export function parseSkyNormalsArguments(argv: readonly string[]): { readonly inputs: string; readonly site: GeoPoint; readonly out: string | undefined } {
+  const { values } = parseArgs({
+    args: [...argv],
+    options: { inputs: { type: "string" }, latitude: { type: "string" }, longitude: { type: "string" }, out: { type: "string" } },
+  });
+  const { inputs, latitude, longitude, out } = values;
+  if (inputs === undefined || inputs.trim() === "") fail("Usage: sky:normals -- --inputs <directory> [--latitude=<deg> --longitude=<deg>] [--out <file>]");
+  if (out?.trim() === "") fail("--out needs a file name");
+  const degrees = (text: string | undefined): number => (text === undefined || text.trim() === "" ? Number.NaN : Number(text));
+  const site: GeoPoint = latitude === undefined && longitude === undefined
+    ? TRADES_HALL_SITE
+    : { latitude: degrees(latitude), longitude: degrees(longitude) };
+  if (!Number.isFinite(site.latitude) || !Number.isFinite(site.longitude)) fail("--latitude and --longitude must both be numbers");
+  return { inputs, site, out };
 }
 
 async function main(argv: readonly string[]): Promise<void> {
-  const inputs = argument(argv, "--inputs");
-  if (inputs === undefined) fail("Usage: sky:normals -- --inputs <directory> [--latitude <deg> --longitude <deg>] [--out <file>]");
-  const latitude = argument(argv, "--latitude");
-  const longitude = argument(argv, "--longitude");
-  const site: GeoPoint = latitude === undefined && longitude === undefined
-    ? TRADES_HALL_SITE
-    : { latitude: Number(latitude), longitude: Number(longitude) };
-  if (!Number.isFinite(site.latitude) || !Number.isFinite(site.longitude)) fail("--latitude and --longitude must be numbers");
+  const { inputs, site, out: chosen } = parseSkyNormalsArguments(argv);
   const generated = await generateSkyNormals(resolve(inputs), site, new Date());
-  const out = resolve(argument(argv, "--out") ?? defaultOutputPath(generated.cell));
+  const out = resolve(chosen ?? defaultOutputPath(generated.cell));
   await mkdir(dirname(out), { recursive: true });
   await writeFile(out, `${JSON.stringify(generated.file, null, 2)}\n`, "utf8");
   const c = generated.cell;
@@ -576,8 +583,8 @@ async function main(argv: readonly string[]): Promise<void> {
   process.stdout.write(`${lines.join("\n")}\n`);
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main(process.argv.slice(2)).catch((error: unknown) => {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
+  main(operatorArguments(process.argv)).catch((error: unknown) => {
     process.stderr.write(`${error instanceof Error ? `${error.name}: ${error.message}` : "generation failed"}\n`);
     process.exitCode = 1;
   });

@@ -149,6 +149,9 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
   notices and the name typed to accept, without their name and address;
 - a deal made from their enquiry that another live person leads stays that person's, with its proposals, comments,
   acceptance and share links: only their name leaves it;
+- a deal or a proposal of theirs given to another client since stays that client's, and so do the proposals under such a
+  deal; the event a date of theirs was moved out of stays as it is. Only their name leaves these. They are found by the
+  ids kept when each was given on (`general_audit_log`, `record.given_on`, with no names);
 - their full name and addresses, wherever they appear as whole words in the text the venue keeps: deal titles, next
   actions and stage notes, activity notes, Diary bookings and their events (name, client name, notes, phase notes),
   a supplier's contact and the office's note on those bookings (the supplier's name and the door's marks stay), proposal titles and the versions sent (title and message; another person's proposal with a contract or deposit
@@ -190,8 +193,9 @@ now reads; a client's copy is left out, because their link is revoked or what th
 written before the erasure takes the proposal is found by it. A client's answer on someone else's proposal that
 commits after the erasure's reads counts as made after the erasure.
 
-A booking written from one of their enquiries, or onto one of their events, between the erasure's reads and its
-locks makes the erasure answer `RETRY` itself (nothing is half-done; try again).
+A booking written from one of their enquiries, or onto one of their events, or a deal or proposal made for them or
+given to someone else, between the erasure's reads and its locks makes the erasure answer `RETRY` itself (nothing is
+half-done; try again).
 
 These can still meet the erasure in a circle, a real deadlock that PostgreSQL ends by rolling one side back: two
 erasures of one household's members at the same moment (erase household members one after the other); the demo
@@ -221,7 +225,9 @@ Then erase by hand what the booking or the contract does not need (section 3).
 
 **Still by hand after the route:** an account (step 3's last item); email receipts sent to their address that are
 not about one of their enquiries (`email_sends` by recipient: a planner account's review emails, for example);
-`quotes` and `follow_up_tasks` text; a phone number of theirs typed into free text, such as a supplier arrival's
+`quotes` and `follow_up_tasks` text; a saved layout with their name in its own (`configurations.name`) that is tied to
+no enquiry, proposal or event, such as one started from an event's link that was never linked to the event (T-960), or a
+plan somebody named by hand; a phone number of theirs typed into free text, such as a supplier arrival's
 contact or note (the route takes out names and addresses, not numbers); their name typed into an arrival on their
 bookings as the supplier, what they do or the door (the bride's mother, who is the client, bringing the favours in
 herself, entered as "Morag Smith (bride's family)"): the route takes names out of an arrival's contact and note only.

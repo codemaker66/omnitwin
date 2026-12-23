@@ -42,6 +42,7 @@ src/components/__tests__/SelectionSystem.test.ts
 src/components/dashboard/inventory/__tests__/InventoryPicture.test.tsx
 src/components/dashboard/pricing/__tests__/pricing-desk-namespace.test.ts
 src/components/dashboard/proposals/__tests__/price-list-parity.test.ts
+src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx
 src/components/editor/__tests__/review-move-refusal.test.ts
 src/components/editor/cockpit/__tests__/CockpitNavRail.lenses.test.tsx
 src/components/editor/cockpit/__tests__/CostsLensPanel.test.tsx
@@ -96,6 +97,7 @@ src/floor/assembly/__tests__/AssemblyReplay.test.tsx
 src/floor/assembly/__tests__/accio-every-piece.test.ts
 src/floor/assembly/__tests__/accio.test.ts
 src/lib/__tests__/diary-room-photos.test.ts
+src/lib/__tests__/event-layout-starts.test.ts
 src/lib/__tests__/film-toe-graph.test.ts
 src/lib/__tests__/glass-structure.test.ts
 src/lib/__tests__/grand-hall-placement-baseline.test.ts

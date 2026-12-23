@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { CANONICAL_ASSETS } from "@omnitwin/types";
+import { Object3D, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { BlueprintPage } from "../pages/BlueprintPage.js";
 import { MobilePlannerTopBar } from "../components/editor/MobilePlannerTopBar.js";
@@ -53,6 +54,46 @@ function furnishedHall(): EditorObject[] {
 function guestDisplay(): string | null | undefined {
   return screen.getByLabelText("Increase guest count").parentElement?.querySelector("span")?.textContent;
 }
+
+// A slanted table was drawn as its mirror image (T-1027). The truth is three.js's own turn of the piece in the room,
+// seen from above; the drawing is read back from the page's own rect and its transform.
+describe("BlueprintFromStore turned pieces", () => {
+  it.each([-75, -45, -30, -15, 0, 15, 30, 45, 60, 90, 180])("draws a table turned %i degrees the way it stands in the room", (degrees) => {
+    const rotationY = (degrees * Math.PI) / 180;
+    const table = { ...object("table", "trestle-6ft", null), rotationY };
+    useEditorStore.getState().replaceObjectsFromScene([table]);
+    const { container } = render(<BlueprintPage source="editor-store" />);
+
+    const rects = [...container.querySelectorAll(".bp-furn > rect")];
+    expect(rects).toHaveLength(1);
+    const rect = rects[0];
+    const group = rect?.parentElement;
+    if (rect === undefined || group === null || group === undefined) throw new Error("The table was not drawn");
+    const read = (name: string): number => Number(rect.getAttribute(name));
+    const turn = /^rotate\((\S+) (\S+) (\S+)\)$/u.exec(group.getAttribute("transform") ?? "rotate(0 0 0)");
+    if (turn === null) throw new Error("The table's turn could not be read");
+    const angle = (Number(turn[1]) * Math.PI) / 180;
+    // The rect's far corner from its middle, turned as SVG turns it.
+    const halfW = read("width") / 2;
+    const halfH = read("height") / 2;
+    if (degrees !== 0) {
+      expect(Number(turn[2])).toBeCloseTo(read("x") + halfW, 6);
+      expect(Number(turn[3])).toBeCloseTo(read("y") + halfH, 6);
+    }
+    const drawn = {
+      x: halfW * Math.cos(angle) - halfH * Math.sin(angle),
+      y: halfW * Math.sin(angle) + halfH * Math.cos(angle),
+    };
+
+    const piece = new Object3D();
+    piece.rotation.set(0, rotationY, 0);
+    piece.updateMatrixWorld();
+    const stands = new Vector3(halfW, 0, halfH).applyMatrix4(piece.matrixWorld);
+    expect(halfW).toBeGreaterThan(halfH);
+    expect(drawn.x).toBeCloseTo(stands.x, 6);
+    expect(drawn.y).toBeCloseTo(stands.z, 6);
+  });
+});
 
 describe("BlueprintFromStore save status", () => {
   it("renders room divider and servery labels as equipment footprints", () => {
