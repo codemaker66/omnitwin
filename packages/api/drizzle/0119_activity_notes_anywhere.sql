@@ -45,12 +45,21 @@
 -- (drizzle-orm's migrator), so each lock is held until that whole batch
 -- commits: SHARE ROW EXCLUSIVE on the seven tables the new keys point at
 -- (they are read, and not written) and ACCESS EXCLUSIVE on activities. They
--- are taken here together, the people first and the notes last, in the order
--- the API's everyday writes take them, so that such a write and the migration
--- do not each wait for the other. An erasure and a step of the 24-month pass
--- change the notes before some of the rest, so one of those can: PostgreSQL
--- then rolls one side back, which is an erasure answered RETRY or a deploy
--- that failed, and nothing is lost. Do not release while either is running.
+-- are taken here together, the people first and the notes last, before
+-- anything is changed. The order does not rule out a deadlock, and no order
+-- would: the API's writes do not all take these tables in one order (a new
+-- Diary booking writes events and then bookings, a changed one bookings and
+-- then events). A request already part-way through these tables in another
+-- order when the release begins can hold one the statement waits for and then
+-- ask for one it has taken: a guest's enquiry (enquiries, then contacts), a
+-- new deal (events, then opportunities), a new Diary booking, and an erasure
+-- or a step of the 24-month pass, which change the notes before some of the
+-- rest. PostgreSQL ends that by stopping one of the two. If it stops the
+-- request, that request fails once: a deal or an erasure is answered RETRY, a
+-- booking fails, and a guest's enquiry is kept with no person. If it stops the
+-- release, its transaction has changed nothing, as when the lock limit below
+-- stops it: run the release again. Do not release while an erasure or that
+-- pass is running.
 -- The table is small (what staff typed on deals), so its one UPDATE, the
 -- checks' scans and the indexes are short.
 --
