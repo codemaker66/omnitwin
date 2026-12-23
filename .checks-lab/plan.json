@@ -1,0 +1,61 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-the-api",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/api typecheck"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "account-on-old-code",
+     "tests": "account.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "paths": [
+       "packages/api/src/routes/webhooks.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "account-cases",
+     "tests": "account.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "account-under-load",
+     "tests": "account.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "account.txt",
+    "pkg": "api",
+    "names": [
+     "every-accounts-notes-end",
+     "an-ended-note-is-ended-again",
+     "the-words-stay-in-the-ended-note",
+     "the-account-keeps-its-notes"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ]
+  }
+ }
+}

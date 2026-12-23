@@ -1,0 +1,22 @@
+{
+ "every-accounts-notes-end": {
+  "file": "packages/api/src/services/dietary-memory.ts",
+  "from": ".where(and(eq(rememberedDietaryNotes.userId, userId), isNull(rememberedDietaryNotes.removedAt))));",
+  "to": ".where(isNull(rememberedDietaryNotes.removedAt)));"
+ },
+ "an-ended-note-is-ended-again": {
+  "file": "packages/api/src/services/dietary-memory.ts",
+  "from": ".where(and(eq(rememberedDietaryNotes.userId, userId), isNull(rememberedDietaryNotes.removedAt))));",
+  "to": ".where(eq(rememberedDietaryNotes.userId, userId)));"
+ },
+ "the-words-stay-in-the-ended-note": {
+  "file": "packages/api/src/services/dietary-memory.ts",
+  "from": ".set({ note: null, removedAt: endedAt, removedBy: \"retention\" })",
+  "to": ".set({ removedAt: endedAt, removedBy: \"retention\" })"
+ },
+ "the-account-keeps-its-notes": {
+  "file": "packages/api/src/routes/webhooks.ts",
+  "from": "  await endRememberedNotesWithAccount(tx, row.id, updatedAt);\n",
+  "to": "  void endRememberedNotesWithAccount;\n"
+ }
+}
