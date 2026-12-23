@@ -112,6 +112,8 @@ export interface SlateConflict {
   readonly changedAt: Date | null;
   /** What their version changed against the one this tab started from. */
   readonly theirChange: LayoutChangeSummary | null;
+  /** Where the person asked to go ("the Saloon"), which this choice has to come before; null when nothing waits on it. */
+  readonly switchWaits?: string | null;
 }
 
 export interface SlateSaveInput {
@@ -203,19 +205,39 @@ function keptSentence(keptOnDevice: boolean): string {
   return keptOnDevice ? "Your changes are kept on this device." : "Your changes are kept in this tab until it closes.";
 }
 
+/** The API's code for a save the review lock refused. */
+export const CONFIG_LOCKED_CODE = "CONFIG_LOCKED";
+
+/**
+ * A save the review lock refused, in the planner's own words: the API's name
+ * its states. A layout is locked only by having been sent, and what is said
+ * here is as true of one approved or archived since as of one still waiting.
+ */
+export function lockedLayoutLine(keptOnDevice: boolean): string {
+  return `This layout has gone to the venue and is locked, so the changes on this screen are not saved. ${keptSentence(keptOnDevice)} To change the layout, ask the venue.`;
+}
+
 function state(partial: Partial<SlateSaveState> & Pick<SlateSaveState, "kind" | "status" | "mark">): SlateSaveState {
   return { detail: null, title: null, notice: null, sendWaits: false, lineAction: null, ...partial };
 }
 
-const BOTH_KEPT = "Whichever you keep, the other stays in History.";
+/**
+ * What each choice does, whoever made the newer version. No screen opens an
+ * earlier version, so neither is said to be kept; and the way back from
+ * looking lasts as long as the layout is open on this page (editor-store
+ * SetAsideVersion), which is said before the press.
+ */
+const LOOK_FIRST = "Look at that version first if you like: until you leave this layout, Undo brings yours back. Keeping yours replaces that version.";
+const LOOK_FIRST_BOTH_YOURS = "Look at that version first if you like: until you leave this layout, Undo brings this one back. Keeping this one replaces that version.";
 
-function conflictNotice(conflict: SlateConflict, timeZone: string): SlateNotice {
+/** The choice a save clash leaves to the person, in the words every chrome uses. */
+export function conflictNotice(conflict: SlateConflict, timeZone: string = DEFAULT_VENUE_TIME_ZONE): SlateNotice {
   const at = conflict.changedAt === null ? "" : ` at ${clockTime(conflict.changedAt, timeZone)}`;
   const change = conflict.theirChange === null ? null : describeLayoutChange(conflict.theirChange);
   if (conflict.byYou) {
     return {
-      heading: `You changed this layout in another tab${at}.`,
-      body: change === null ? BOTH_KEPT : `That tab ${change}. ${BOTH_KEPT}`,
+      heading: `You changed this layout in another tab or on another device${at}.`,
+      body: change === null ? LOOK_FIRST_BOTH_YOURS : `There you ${change}. ${LOOK_FIRST_BOTH_YOURS}`,
       actions: [{ id: "show-theirs", label: "Show that version" }, { id: "keep-mine", label: "Keep this one" }],
     };
   }
@@ -223,13 +245,13 @@ function conflictNotice(conflict: SlateConflict, timeZone: string): SlateNotice 
   if (name.length === 0) {
     return {
       heading: `This layout was changed elsewhere${at}.`,
-      body: change === null ? BOTH_KEPT : `The newer version ${change}. ${BOTH_KEPT}`,
+      body: change === null ? LOOK_FIRST : `The newer version ${change}. ${LOOK_FIRST}`,
       actions: [{ id: "show-theirs", label: "Show the newer version" }, { id: "keep-mine", label: "Keep mine" }],
     };
   }
   return {
     heading: `${name} changed this layout${at}.`,
-    body: change === null ? BOTH_KEPT : `${name} ${change}. ${BOTH_KEPT}`,
+    body: change === null ? LOOK_FIRST : `${name} ${change}. ${LOOK_FIRST}`,
     actions: [{ id: "show-theirs", label: `Show ${name}'s version` }, { id: "keep-mine", label: "Keep mine" }],
   };
 }
@@ -269,7 +291,9 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
     });
   }
   if (input.conflict !== null) {
-    const choice = conflictNotice(input.conflict, timeZone);
+    const waits = input.conflict.switchWaits ?? null;
+    const asked = conflictNotice(input.conflict, timeZone);
+    const choice = waits === null ? asked : { ...asked, body: `Choose a version first, then open ${waits}. ${asked.body}` };
     return state({
       kind: "changed-elsewhere",
       status: "Not saved",
@@ -399,6 +423,8 @@ export interface LeftBehindInput {
   /** The changes are kept on this device; false: lost; null: every one reached the server. */
   readonly kept: boolean | null;
   readonly savesOnReturn: boolean;
+  /** Not kept is only what was changed on a newer version; the person's own is on this device. */
+  readonly ownVersionKept?: boolean;
   /** A refused clear's sentence, carried from that layout until the person dismisses it (store LeftBehindWork). */
   readonly notRemoved?: string;
 }
@@ -421,6 +447,9 @@ export function layoutNamed(roomName: string | null): string | null {
 function leftBehindChanges(input: LeftBehindInput): string | null {
   if (input.kept === null) return null;
   const layout = layoutNamed(input.roomName) ?? "that layout";
+  if (input.ownVersionKept === true) {
+    return `Your version of ${layout} is kept on this device. What you changed on the newer version did not reach Venviewer, and this browser could not keep it.`;
+  }
   if (!input.kept) return `Your changes to ${layout} did not reach Venviewer, and this browser could not keep them.`;
   return input.savesOnReturn
     ? `Your changes to ${layout} are kept on this device and save when you open it again.`
@@ -434,11 +463,29 @@ export interface HeldLayoutChange {
   readonly actions: readonly SlateAction<"try-again" | "leave-anyway">[];
 }
 
+/** What is unsaved as a room or layout switch waits for it. */
+export interface UnsavedHere {
+  /** The person's own version, set aside for a newer one, is on this device all the same. */
+  readonly ownVersionKept: boolean;
+  /** Nothing of it is in the version that is open, so no save can send it: Undo leads back to it. */
+  readonly beneath: boolean;
+}
+
 /** `destination` as said in a sentence: "the Saloon", "Drinks reception". */
-export function heldLayoutChange(destination: string): HeldLayoutChange {
+export function heldLayoutChange(destination: string, { ownVersionKept, beneath }: UnsavedHere): HeldLayoutChange {
+  if (beneath) {
+    const where = ownVersionKept ? "Your version is kept on this device, and this browser cannot keep both" : "This browser cannot keep it on this device";
+    return {
+      heading: ownVersionKept ? "What you changed on a newer version has not reached Venviewer yet." : "Your version of this layout has not reached Venviewer yet.",
+      body: `${where}, so ${destination} waits. To save it, press Undo until it is back, then choose Keep mine.`,
+      actions: [{ id: "leave-anyway", label: `Open ${destination} without it` }],
+    };
+  }
   return {
-    heading: "Your changes to this layout have not reached Venviewer yet.",
-    body: `This browser cannot keep them on this device, so ${destination} waits until they are saved.`,
+    heading: ownVersionKept ? "What you changed on the newer version has not reached Venviewer yet." : "Your changes to this layout have not reached Venviewer yet.",
+    body: ownVersionKept
+      ? `Your version is kept on this device. This browser cannot keep both, so ${destination} waits until the changes are saved.`
+      : `This browser cannot keep them on this device, so ${destination} waits until they are saved.`,
     actions: [{ id: "try-again", label: "Try again" }, { id: "leave-anyway", label: `Open ${destination} without them` }],
   };
 }
@@ -467,8 +514,8 @@ export function leftBehindIsAlert(input: LeftBehindInput): boolean {
 }
 
 export interface SlateAsideInput {
-  /** Where a held switch was going ("the Saloon"), or null. */
-  readonly held: string | null;
+  /** Where a held switch was going ("the Saloon"), and what it waits for; or null. */
+  readonly held: { readonly destination: string } & UnsavedHere | null;
   readonly leftBehind: LeftBehindInput | null;
   readonly restored: RestoreReceiptInput | null;
 }
@@ -476,7 +523,7 @@ export interface SlateAsideInput {
 /** First match wins: the held switch, the note about a layout left behind, the receipt. */
 export function slateAside(input: SlateAsideInput): SlateAside | null {
   if (input.held !== null) {
-    const held = heldLayoutChange(input.held);
+    const held = heldLayoutChange(input.held.destination, input.held);
     return { heading: held.heading, body: held.body, actions: held.actions, urgent: true, alert: true };
   }
   if (input.leftBehind !== null) {

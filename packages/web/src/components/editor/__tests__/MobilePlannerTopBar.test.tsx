@@ -89,6 +89,25 @@ describe("MobilePlannerTopBar activity", () => {
     expect(region.textContent).toBe("");
   });
 
+  // The same holds of a save clash: its notice comes into the page already holding its words.
+  it("says a save clash in that region for as long as the choice waits, and again when it comes back", () => {
+    const clash = {
+      expectedRevision: 2, currentRevision: 3, message: "Layout changed on the server. Reload before saving again.",
+      changedBy: { userId: "user-colleague", name: "TEST ONLY Colleague" }, changedAt: new Date("2026-10-20T20:58:00.000Z"), byYou: false, theirChange: null,
+    };
+    render(<MobilePlannerTopBar mode="3d" onModeChange={vi.fn()} />);
+    const region = screen.getByTestId("mobile-planner-save-refusal");
+    act(() => { useEditorStore.setState({ isDirty: true, saveConflict: clash, saveError: "This layout changed in another tab.", saveErrorCode: "REVISION_CONFLICT" }); });
+    expect(screen.getByTestId("mobile-planner-save-refusal")).toBe(region);
+    expect(region.textContent).toBe("TEST ONLY Colleague changed this layout at 21:58.");
+
+    // Their version is open, and nothing waits; Undo brings the choice back.
+    act(() => { useEditorStore.setState({ isDirty: false, saveConflict: null, saveError: null, saveErrorCode: null }); });
+    expect(region.textContent).toBe("");
+    act(() => { useEditorStore.setState({ isDirty: true, saveConflict: { ...clash, changedBy: null, changedAt: null }, saveErrorCode: "REVISION_CONFLICT" }); });
+    expect(region.textContent).toBe("This layout was changed elsewhere.");
+  });
+
   // A refused clear of a note leaves nothing unsaved while its notice stands,
   // and the saves made since land (ruling R1(b) on #388): the bar never says
   // the layout saved until the person dismisses it (delta review at 33a8e0ad, T3).
@@ -169,8 +188,8 @@ describe("MobilePlannerTopBar send during a room timeline preview", () => {
 });
 
 describe("MobilePlannerTopBar when the layout is not ready to send", () => {
-  // The phone's bar stands in a planner that shows its save notice, which is what settles a clash.
-  it("points to the save notice when a clash stopped it", async () => {
+  // The phone's bar stands in a planner whose notice asks which version goes on, which is what settles a clash.
+  it("points to the choice between versions when a clash stopped it", async () => {
     mocks.prepare.mockImplementationOnce(() => {
       useEditorStore.setState({
         saveConflict: { expectedRevision: 2, currentRevision: 3, message: "Layout changed on the server. Reload before saving again.", changedBy: null, changedAt: null, byYou: false, theirChange: null },
@@ -180,7 +199,7 @@ describe("MobilePlannerTopBar when the layout is not ready to send", () => {
     });
     render(<MobilePlannerTopBar mode="3d" onModeChange={vi.fn()} />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" })); await Promise.resolve(); });
-    expect(screen.getByRole("alert").textContent).toBe("Not sent: this layout was changed in another tab. Use the save notice first, then send again.");
+    expect(screen.getByRole("alert").textContent).toBe("Not sent: this layout was changed in another tab. Choose which version to keep, then send again.");
   });
 
   it("says under its buttons why the layout did not go, and opens the form once it can", async () => {
