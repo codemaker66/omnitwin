@@ -17,7 +17,8 @@
   The dark margin closes it only for a press that began and ended there. "1e2" guests is sent as 100. After a send, focus and the spoken
   line go to the outcome, Escape closes it, and the address named is the one the enquiry was sent with.
 - **While an enquiry is on its way** the form stays open, for 35 seconds at most, as the planner's does. Then it is given back and says
-  that nobody can tell whether it arrived. An answer that comes later is still shown, or said when the form is next opened.
+  that nobody can tell whether it arrived. An answer that comes later is still shown, or said when the form is next opened. When the
+  guest has sent again by then, the form waits for the later answer, and says above it that the earlier one arrived.
 - **Reduced motion.** The gold dot in the dollhouse keeps still, and the view comes to rest.
 
 ## Held by

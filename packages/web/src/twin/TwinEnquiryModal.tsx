@@ -73,8 +73,8 @@ const UNANSWERED_WORDS =
   "We have not heard back, so your enquiry may or may not have arrived. Nothing you typed is lost. "
   + "Check your connection and send it again, and the team may then get it twice.";
 
-/** Said by the next form to open when the answer came after the form that sent
- *  the enquiry was closed. */
+/** Said when an enquiry arrives after the form that sent it was closed, by the
+ *  next one to open; or while a later send holds that form, by the form itself. */
 const ARRIVED_BEFORE_WORDS =
   "The enquiry you sent before has arrived, and the events team will reply to the address you gave. "
   + "Sending now sends another.";
@@ -92,10 +92,10 @@ export interface TwinEnquiryModalProps {
   readonly draft?: TwinEnquiryDraft;
   /** Told each change to what the guest has typed, until a send succeeds. */
   readonly onDraftChange?: (draft: TwinEnquiryDraft) => void;
-  /** The enquiry reached the venue: what was sent, and whether this form is
-   *  still open to say so. */
+  /** The enquiry reached the venue: what was sent, and whether this form says
+   *  so. It does not once it is closed, or once a later send holds it. */
   readonly onSent?: (sent: TwinEnquiryDraft, saidHere: boolean) => void;
-  /** An enquiry arrived after its form was closed, so this one says it. */
+  /** An enquiry arrived that no form has said, so this one says it. */
   readonly arrivedBefore?: boolean;
 }
 
@@ -121,9 +121,8 @@ export function TwinEnquiryModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   /** The address the venue has, as it was sent: the field can still be edited
-   *  while a send is on its way, and the receipt must not name that edit. Of
-   *  two sends that arrive, the one made later is named. */
-  const [sentTo, setSentTo] = useState({ address: "", send: 0 });
+   *  while a send is on its way, and the receipt must not name that edit. */
+  const [sentTo, setSentTo] = useState("");
   /** Counts Sends; the alert below is a new one each Send (review of #405, F1). */
   const [sends, setSends] = useState(0);
   /** Counts the sends that gave the form back without the sent screen. */
@@ -142,7 +141,8 @@ export function TwinEnquiryModal({
   const errorRef = useRef<HTMLDivElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
   /** The number of the latest send: an earlier one's answer, come late, never
-   *  gives back a form that a later one holds. */
+   *  gives back a form that a later one holds, nor turns it into the sent
+   *  screen, which would hide what becomes of the later one. */
   const latestSend = useRef(0);
   const onScreen = useRef(true);
   const trapRef = useFocusTrap<HTMLDivElement>();
@@ -268,7 +268,11 @@ export function TwinEnquiryModal({
         ...readHiddenTrap(),
       })
         .then(() => {
-          setSentTo((shown) => (shown.send > thisSend ? shown : { address, send: thisSend }));
+          if (latestSend.current !== thisSend) {
+            onSent?.(asSent, false);
+            return;
+          }
+          setSentTo(address);
           setSubmitted(true);
           setIsSubmitting(false);
           onSent?.(asSent, onScreen.current);
@@ -327,7 +331,7 @@ export function TwinEnquiryModal({
   // where they will reply. An earlier enquiry's late arrival is said there too,
   // over the open form.
   const outcome = submitted
-    ? `${twinEnquireSuccessBody(venueName)} ${sentTo.address}`
+    ? `${twinEnquireSuccessBody(venueName)} ${sentTo}`
     : arrivedBefore ? ARRIVED_BEFORE_WORDS : "";
 
   return (
@@ -367,7 +371,7 @@ export function TwinEnquiryModal({
               {TWIN_ENQUIRE_SUCCESS_TITLE}
             </h2>
             <p className="vv-twin-enq-sub">{twinEnquireSuccessBody(venueName)}</p>
-            <p className="vv-twin-enq-email">{sentTo.address}</p>
+            <p className="vv-twin-enq-email">{sentTo}</p>
             <button type="button" className="vv-twin-enq-submit" onClick={close}>
               {TWIN_ENQUIRE_DONE}
             </button>

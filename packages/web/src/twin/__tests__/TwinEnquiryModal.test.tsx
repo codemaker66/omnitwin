@@ -656,6 +656,31 @@ describe("TwinEnquiryModal — a send with no answer", () => {
     expect(screen.getByRole("button", { name: /sending/i })).toBeTruthy();
   });
 
+  // The guest put the count right and sent again: "Enquiry sent" over that one
+  // would say it had arrived, and nothing would say it when it had not.
+  it("leaves the form to a later send when an earlier one arrives, and says what the later one came to", async () => {
+    const onSent = vi.fn();
+    render(<TwinEnquiryModal venueName="Trades Hall Glasgow" onClose={vi.fn()} onSent={onSent} />);
+    const guests = screen.getByRole<HTMLInputElement>("spinbutton", { name: "Guests" });
+    fireEvent.change(guests, { target: { value: "120" } });
+    send("guest@example.com");
+    wait(35_000);
+    fireEvent.change(guests, { target: { value: "140" } });
+    send("guest@example.com");
+    await answer(0, (request) => { request.arrive(); });
+
+    expect(screen.queryByRole("heading", { name: "Enquiry sent" })).toBeNull();
+    expect(screen.getByRole("button", { name: /sending/i })).toBeTruthy();
+    // Told to the page around it as an arrival this form has not said.
+    expect(onSent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guestCount: "120" }), false);
+
+    await answer(1, (request) => { request.fail(new ApiError(429, "Too many enquiries", "RATE_LIMITED")); });
+    expect(screen.queryByRole("heading", { name: "Enquiry sent" })).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+    expect(guests.value).toBe("140");
+    expect(onSent).toHaveBeenCalledTimes(1);
+  });
+
   it("names the later of two sends that both arrive, whichever answer comes last", async () => {
     renderModal();
     send("first@example.com");

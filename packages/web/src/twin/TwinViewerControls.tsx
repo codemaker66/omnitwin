@@ -108,7 +108,8 @@ export function TwinViewerControls({
   // What the guest has typed, held here so closing the form keeps it until a
   // send succeeds. Memory only, never storage (enquiry-draft.ts).
   const [enquiryDraft, setEnquiryDraft] = useState<TwinEnquiryDraft>(EMPTY_TWIN_ENQUIRY_DRAFT);
-  /** An enquiry arrived after its form was closed, so the next form says it. */
+  /** An enquiry arrived that no form has said, so the form open now, or the
+   *  next one, says it. */
   const [arrivedUnsaid, setArrivedUnsaid] = useState(false);
   const revertTimer = useRef<number | null>(null);
 
