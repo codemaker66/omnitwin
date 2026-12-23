@@ -1149,8 +1149,8 @@ export const opportunityStatusHistory = pgTable("opportunity_status_history", {
 // 0034, or on a person, an organisation, an enquiry, an event or a booking,
 // or on several of them. What somebody writes goes in through
 // services/notes.ts. Every row names its venue and at least one thing it is on,
-// and each link is at that venue: by the composite keys below, and for a deal,
-// which has no key with its venue, by the service that holds it.
+// and each link is at that venue, by the composite keys below. A deal's notes go
+// with the deal; any other thing that is deleted leaves the note its other links.
 export const activities = pgTable("activities", {
   id: uuid("id").primaryKey().defaultRandom(),
   opportunityId: uuid("opportunity_id").references(() => opportunities.id, { onDelete: "cascade" }),
@@ -1179,9 +1179,10 @@ export const activities = pgTable("activities", {
     sql`num_nonnulls(${table.opportunityId}, ${table.contactId}, ${table.clientAccountId}, ${table.enquiryId}, ${table.eventId}, ${table.bookingId}) > 0`,
   ),
   check("activities_direction_check", sql`${table.direction} IS NULL OR (${table.type} = 'call' AND ${table.direction} IN ('in', 'out'))`),
-  // That migration applies PostgreSQL's column-targeted `ON DELETE SET NULL
-  // (contact_id)`, and so on for each. Drizzle 0.45 cannot encode the target
-  // column list, so the migration is authoritative for that delete action.
+  foreignKey({ columns: [table.opportunityId, table.venueId], foreignColumns: [opportunities.id, opportunities.venueId], name: "activities_opportunity_venue_fk" }).onDelete("cascade"),
+  // For the rest that migration applies PostgreSQL's column-targeted `ON DELETE
+  // SET NULL (contact_id)`, and so on for each. Drizzle 0.45 cannot encode the
+  // target column list, so the migration is authoritative for that delete action.
   foreignKey({ columns: [table.contactId, table.venueId], foreignColumns: [contacts.id, contacts.venueId], name: "activities_contact_venue_fk" }),
   foreignKey({ columns: [table.clientAccountId, table.venueId], foreignColumns: [clientAccounts.id, clientAccounts.venueId], name: "activities_account_venue_fk" }),
   foreignKey({ columns: [table.enquiryId, table.venueId], foreignColumns: [enquiries.id, enquiries.venueId], name: "activities_enquiry_venue_fk" }),

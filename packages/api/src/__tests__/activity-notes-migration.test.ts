@@ -24,13 +24,15 @@ const written = async (): Promise<string[]> =>
 
 /** What the table held before this migration. */
 const BEFORE = ["id", "opportunity_id", "type", "body", "created_by", "created_at"];
-/** The records a note can be on besides a deal, with the key that holds each to the note's venue. */
+/** The records a note can be on, with the key that holds each to the note's venue, and what the note does when one is
+ *  deleted: a deal takes its notes, any other is let go of alone. */
 const LINKS = [
-  ["activities_contact_venue_fk", "contact_id", "contacts"],
-  ["activities_account_venue_fk", "client_account_id", "client_accounts"],
-  ["activities_enquiry_venue_fk", "enquiry_id", "enquiries"],
-  ["activities_event_venue_fk", "event_id", "events"],
-  ["activities_booking_venue_fk", "booking_id", "bookings"],
+  ["activities_opportunity_venue_fk", "opportunity_id", "opportunities", "CASCADE"],
+  ["activities_contact_venue_fk", "contact_id", "contacts", 'SET NULL ("contact_id")'],
+  ["activities_account_venue_fk", "client_account_id", "client_accounts", 'SET NULL ("client_account_id")'],
+  ["activities_enquiry_venue_fk", "enquiry_id", "enquiries", 'SET NULL ("enquiry_id")'],
+  ["activities_event_venue_fk", "event_id", "events", 'SET NULL ("event_id")'],
+  ["activities_booking_venue_fk", "booking_id", "bookings", 'SET NULL ("booking_id")'],
 ] as const;
 
 describe("migration activity_notes_anywhere", () => {
@@ -56,15 +58,16 @@ describe("migration activity_notes_anywhere", () => {
     expect(statements.findIndex((statement) => statement.includes("SET NOT NULL"))).toBeGreaterThan(fill);
   });
 
-  it("holds each link to the note's own venue, and lets go of a deleted record alone", async () => {
+  it("holds each link to the note's own venue, lets go of a deleted record alone, and lets a deal take its notes", async () => {
     const statements = (await written()).join(" ");
     const keys = getTableConfig(activities).foreignKeys.filter((key) => key.reference().columns.length > 1);
     expect(keys.map((key) => key.getName()).sort()).toEqual(LINKS.map(([name]) => name).sort());
-    for (const [name, column, table] of LINKS) {
+    for (const [name, column, table, gone] of LINKS) {
       expect(statements).toContain(
-        `ADD CONSTRAINT "${name}" FOREIGN KEY ("${column}", "venue_id") REFERENCES "${table}"("id", "venue_id") ON DELETE SET NULL ("${column}")`,
+        `ADD CONSTRAINT "${name}" FOREIGN KEY ("${column}", "venue_id") REFERENCES "${table}"("id", "venue_id") ON DELETE ${gone}, ADD`,
       );
     }
+    expect(keys.find((key) => key.getName() === "activities_opportunity_venue_fk")?.onDelete).toBe("cascade");
     expect(statements).toContain('FOREIGN KEY ("venue_id") REFERENCES "venues"("id")');
   });
 
@@ -86,13 +89,14 @@ describe("migration activity_notes_anywhere", () => {
     }
   });
 
-  it("takes its locks at once, the people first and the notes last, and waits a bounded time for them", async () => {
+  it("takes its locks at once, on every table a key points at, the people first and the notes last, and waits a bounded time for them", async () => {
     const statements = await written();
     expect(statements.slice(0, 3)).toEqual([
       "SET LOCAL lock_timeout = '5s';",
-      'LOCK TABLE "contacts", "client_accounts", "enquiries", "bookings", "events", "venues" IN SHARE ROW EXCLUSIVE MODE;',
+      'LOCK TABLE "contacts", "bookings", "enquiries", "opportunities", "events", "client_accounts", "venues" IN SHARE ROW EXCLUSIVE MODE;',
       'LOCK TABLE "activities" IN ACCESS EXCLUSIVE MODE;',
     ]);
+    for (const [, , table] of LINKS) expect(statements[1], table).toContain(`"${table}"`);
     expect(statements.at(-1)).toBe("SET LOCAL lock_timeout TO DEFAULT;");
   });
 });

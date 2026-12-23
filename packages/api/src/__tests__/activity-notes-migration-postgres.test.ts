@@ -30,7 +30,7 @@ if (testUrl !== undefined) {
   }
 }
 
-/** The tables a note's keys point at, with the pair each is found by. */
+/** The tables a note's new links point at, with the pair each is found by. The deals have theirs since 0117. */
 const PARENTS = ["contacts", "client_accounts", "enquiries", "bookings", "events"] as const;
 const LINKS = [
   ["contact_id", "contacts", "activities_contact_venue_fk"],
@@ -40,11 +40,12 @@ const LINKS = [
   ["booking_id", "bookings", "activities_booking_venue_fk"],
 ] as const;
 
-/** The table as 0034 made it, the release before this migration, and what it needs around it. */
+/** The table as 0034 made it, as it stands before this migration, and what it needs around it. */
 const LEGACY = `
 CREATE TABLE venues (id uuid PRIMARY KEY);
 CREATE TABLE users (id uuid PRIMARY KEY);
-CREATE TABLE opportunities (id uuid PRIMARY KEY, venue_id uuid NOT NULL REFERENCES venues(id), title text NOT NULL);
+CREATE TABLE opportunities (id uuid PRIMARY KEY, venue_id uuid NOT NULL REFERENCES venues(id), title text NOT NULL,
+  CONSTRAINT opportunities_id_venue_unique UNIQUE (id, venue_id));
 ${PARENTS.map((table) => `CREATE TABLE ${table} (id uuid PRIMARY KEY, venue_id uuid NOT NULL REFERENCES venues(id), CONSTRAINT ${table}_id_venue_unique UNIQUE (id, venue_id));`).join("\n")}
 CREATE TABLE activities (
   "id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
@@ -180,6 +181,8 @@ describe.skipIf(testUrl === undefined)("migration activity_notes_anywhere on a t
 
   it("refuses a note on nothing, and a link to another venue's record", async () => {
     await expect(write({ venue_id: here })).rejects.toMatchObject({ code: "23514", constraint: "activities_linked_check" });
+    await expect(write({ venue_id: here, opportunity_id: otherDeal })).rejects.toMatchObject({ code: "23503", constraint: "activities_opportunity_venue_fk" });
+    await expect(write({ venue_id: here, opportunity_id: deal })).resolves.toMatch(/^[0-9a-f-]{36}$/u);
     for (const [column, table, key] of LINKS) {
       await expect(write({ venue_id: here, [column]: records[table].elsewhere }), column).rejects.toMatchObject({ code: "23503", constraint: key });
       await expect(write({ venue_id: here, [column]: records[table].here }), column).resolves.toMatch(/^[0-9a-f-]{36}$/u);

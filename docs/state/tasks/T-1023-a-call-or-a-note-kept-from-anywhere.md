@@ -42,8 +42,9 @@
 
 The deals' `activities` was widened; there is no second table, so nothing written before is left behind and nothing
 reads two places. It gains its venue, five more things a note can be on, a call's direction and the press's key. The
-database itself refuses a note on nothing, a note on another venue's person, organisation, enquiry, event or booking
-(a deal's venue is checked by the API), and a direction on anything but a call.
+database itself refuses a note on nothing, a note on another venue's person, organisation, enquiry, deal, event or
+booking, and a direction on anything but a call. A deal's notes still go with the deal; any other thing that is deleted
+leaves the note its other links.
 
 The migration (`activity_notes_anywhere`) gives today's notes the venue of their deal and changes nothing else in them.
 It gives up, changing nothing, if it cannot have the table within five seconds. The API that is live while it runs

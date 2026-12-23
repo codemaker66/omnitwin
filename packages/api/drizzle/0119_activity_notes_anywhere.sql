@@ -18,8 +18,13 @@
 --                      do; the last link of all cannot be lost
 --                      (activities_linked_check), so whatever deletes a record
 --                      says first what becomes of a note that is on nothing
---                      else. opportunity_id keeps its own rule: a deal's notes
---                      go with the deal.
+--                      else.
+--   opportunity_id     the deal, as before, and now held to the note's venue
+--                      too, by the pair of id and venue a deal has had since
+--                      0117. Its rule stays its own: a deal's notes go with
+--                      the deal. The key it had stands beside the new one,
+--                      since dropping it would lock the deals against every
+--                      reader and change nothing.
 --   direction          who rang whom, on a call.
 --   idempotency_key    the press that wrote it, so a second one finds it. It
 --                      takes the shape supplier arrivals gave theirs.
@@ -32,24 +37,33 @@
 --
 -- The release before this one goes on serving until the new one is up, and it
 -- writes a deal's note without a venue. The trigger at the end gives such a
--- row its deal's venue, so that note is kept rather than refused. A row that
--- is on no deal and names no venue is refused by the column.
+-- row its deal's venue, so that note is kept rather than refused, and holds
+-- to the deal's new key as today's rows do, whose venue was read from the same
+-- deal. A row that is on no deal and names no venue is refused by the column.
 --
 -- Locks. The deploy applies every pending migration in ONE transaction
 -- (drizzle-orm's migrator), so each lock is held until that whole batch
--- commits: SHARE ROW EXCLUSIVE on the six tables the new keys point at (they
--- are read, and not written) and ACCESS EXCLUSIVE on activities. They are
--- taken here together, the people first and the notes last, in the order the
--- API's own writes take them, so the migration never waits on a write that
--- waits on it. The table is small (what staff typed on deals), so its one
--- UPDATE, the checks' scans and the indexes are short. Each statement waits
--- at most five seconds for a lock it cannot have and then fails the deploy,
--- leaving the database as it was. The limit is reset at the file's end.
+-- commits: SHARE ROW EXCLUSIVE on the seven tables the new keys point at
+-- (they are read, and not written) and ACCESS EXCLUSIVE on activities. They
+-- are taken here together, the people first and the notes last, in the order
+-- the API's everyday writes take them, so that such a write and the migration
+-- do not each wait for the other. An erasure and a step of the 24-month pass
+-- change the notes before some of the rest, so one of those can: PostgreSQL
+-- then rolls one side back, which is an erasure answered RETRY or a deploy
+-- that failed, and nothing is lost. Do not release while either is running.
+-- The table is small (what staff typed on deals), so its one UPDATE, the
+-- checks' scans and the indexes are short.
+--
+-- The five seconds below are for each lock, not for each statement: the one
+-- LOCK TABLE over seven tables can wait that long for each of them, while
+-- writes to those it already has wait behind it. A lock it cannot have in
+-- that time fails the deploy, leaving the database as it was. The limit is
+-- reset at the file's end.
 --
 -- Like the migrations before it, this file is applied once, by the ledger.
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
-LOCK TABLE "contacts", "client_accounts", "enquiries", "bookings", "events", "venues" IN SHARE ROW EXCLUSIVE MODE;
+LOCK TABLE "contacts", "bookings", "enquiries", "opportunities", "events", "client_accounts", "venues" IN SHARE ROW EXCLUSIVE MODE;
 --> statement-breakpoint
 LOCK TABLE "activities" IN ACCESS EXCLUSIVE MODE;
 --> statement-breakpoint
@@ -72,6 +86,7 @@ ALTER TABLE "activities"
   ALTER COLUMN "venue_id" SET NOT NULL,
   ALTER COLUMN "opportunity_id" DROP NOT NULL,
   ADD CONSTRAINT "activities_venue_id_venues_id_fk" FOREIGN KEY ("venue_id") REFERENCES "venues"("id"),
+  ADD CONSTRAINT "activities_opportunity_venue_fk" FOREIGN KEY ("opportunity_id", "venue_id") REFERENCES "opportunities"("id", "venue_id") ON DELETE CASCADE,
   ADD CONSTRAINT "activities_contact_venue_fk" FOREIGN KEY ("contact_id", "venue_id") REFERENCES "contacts"("id", "venue_id") ON DELETE SET NULL ("contact_id"),
   ADD CONSTRAINT "activities_account_venue_fk" FOREIGN KEY ("client_account_id", "venue_id") REFERENCES "client_accounts"("id", "venue_id") ON DELETE SET NULL ("client_account_id"),
   ADD CONSTRAINT "activities_enquiry_venue_fk" FOREIGN KEY ("enquiry_id", "venue_id") REFERENCES "enquiries"("id", "venue_id") ON DELETE SET NULL ("enquiry_id"),
