@@ -117,8 +117,8 @@ Hosted run 51258689419 holds the tests and twelve pictures. The other pictures a
   cases pass, and three of `public-config-flow` skip themselves. No browser case is new.
 - Lint of the changed files, both web typechecks and the scope rule's own test are clean.
 - On our own computer: the files again with React's scheduler held back by 15 ms, so that a case that looks too early fails.
-  On `a641f8879`, `scripts/check.sh`: its lint and typechecks pass, and its related tests ran out of the time it gives them
-  and are left to CI (the hosted run above has them).
+  And `scripts/check.sh` on the code of `b46f091ca`: its lint and typechecks pass, and its related tests ran out of the time
+  it gives them and are left to CI (the hosted run above has them).
 - Pictures from a production build in Chromium, against a stand-in API held in memory, by made-up people: the event link
   at 1366 by 641 and on a phone of 390 by 844, with every way a start can stop (a start still waiting for its answer at 1366
   only), and the Share lens at 1366 and 980 wide. In them the keyboard is where the screen says to go on, a browser signed
