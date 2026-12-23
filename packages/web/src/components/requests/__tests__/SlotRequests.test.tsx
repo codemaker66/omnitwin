@@ -408,6 +408,21 @@ describe("answers that arrive out of order", () => {
     expect(within(hall).getByText("Two jugs of water")).toBeTruthy();
   });
 
+  it("shows a request just made though a list without it landed while its answer was on its way", async () => {
+    mocks.list.mockResolvedValue([tables]);
+    renderBoard();
+    const hall = await openComposer(GRAND_HALL);
+    const answer = held<VenueRequest>();
+    mocks.make.mockReturnValueOnce(answer.promise);
+    fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
+    await hear(CHANGED);
+    expect(mocks.list).toHaveBeenCalledTimes(2);
+    // It is not in that list for being made after it was read, not for being finished; and the read that would tell is lost.
+    mocks.list.mockRejectedValue(new Error("Network error — check your connection"));
+    await answer.land(venueRequest({ id: "00000000-0000-4000-8000-0000000000d3", bookingId: GRAND_HALL.bookingId, detail: "Two jugs of water" }));
+    expect(within(hall).getByText("Two jugs of water")).toBeTruthy();
+  });
+
   it("leaves a colleague's later step on the card when this press's own answer comes after it", async () => {
     const sent = chairs({ state: "sent", ownerUserId: null, ownerName: null });
     mocks.list.mockResolvedValueOnce([sent]);
@@ -418,6 +433,8 @@ describe("answers that arrive out of order", () => {
     fireEvent.click(await within(hall).findByRole("button", { name: "Seen" }));
     mocks.list.mockResolvedValue([{ ...sent, state: "accepted", ownerUserId: GRAHAM.id, ownerName: "Graham", updatedAt: "2026-09-26T10:03:00.000Z" }]);
     await hear(CHANGED);
+    // The read that would tell is itself lost: nothing but the rule stands between.
+    mocks.list.mockRejectedValue(new Error("Network error — check your connection"));
     await answer.land({ ...sent, state: "acknowledged", updatedAt: "2026-09-26T10:02:00.000Z" });
     expect(within(hall).getByText(/· Graham$/u)).toBeTruthy();
     expect(within(hall).queryByRole("button", { name: "I’ll do it" })).toBeNull();

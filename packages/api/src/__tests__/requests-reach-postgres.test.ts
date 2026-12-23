@@ -305,6 +305,23 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     expect(await rowOf(second)).toMatchObject({ state: "handed-over", handoverToUserId: f.people.manager.id });
   });
 
+  it("does not hand over what a colleague has taken while a manager's shift was being handed over", async () => {
+    const f = await fixture();
+    const [first, second] = [await ask(f), await ask(f, { kind: "cleaning" })];
+    // A manager may hand on anybody's request, so "only its owner may" does not stop this one.
+    for (const id of [first, second]) await step(f.people.manager, id, { to: "accepted" });
+    let handing: Promise<unknown> = Promise.resolve();
+    await holding(async (holder) => {
+      await holder.query("SELECT id FROM requests WHERE id = $1 FOR UPDATE", [first]);
+      handing = handoverShiftCore(db, f.people.manager, f.venueId, f.people.staff.id);
+      await waitingOnLocks();
+      // Handed to Elaine on another phone and taken by her: accepted, as it was read, and no longer the manager's.
+      await pool.query("UPDATE requests SET owner_user_id = $2, owner_name = 'Elaine', accepted_at = now() WHERE id = $1", [second, f.people.hallkeeper.id]);
+    });
+    expect(await handing).toMatchObject({ ok: true, refused: 1, handedOver: [{ id: first, handoverToUserId: f.people.staff.id }] });
+    expect(await rowOf(second)).toMatchObject({ state: "accepted", ownerUserId: f.people.hallkeeper.id, handoverToUserId: null });
+  });
+
   // --- Where it is sent ----------------------------------------------------------
 
   it("sends nothing to a room the booking has left, and says where it is now", async () => {
@@ -550,5 +567,8 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     expect(pushed).toEqual([{ endpoint: elaine, title: "Asked for again: Chairs × 6 · Grand Hall", body: "Fiona reopened this, Grand Hall." }]);
     await reopen(f.people.hallkeeper);
     expect(pushed.slice(1)).toEqual([{ endpoint: fiona, title: "Asked for again: Chairs × 6 · Grand Hall", body: "Elaine reopened this, Grand Hall." }]);
+    // A phone that has rung for one reopening rings for the next.
+    await reopen(f.people.staff);
+    expect(pushed.slice(2).map((ring) => ring.endpoint)).toEqual([elaine]);
   });
 });

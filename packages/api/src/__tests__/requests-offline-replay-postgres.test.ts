@@ -5,13 +5,20 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { and, eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { STAFF_AUDIENCE_ROLES, type RequestTransition, type VenueRequest } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { requestRoutes } from "../routes/requests.js";
 import { insertBoundBookings } from "../services/event-binding.js";
 import { createRequestCore, type RequestActor } from "../services/requests.js";
 import { subscribe } from "../observability/event-bus.js";
+import { pushForRequestReopened } from "../services/push-triggers.js";
+
+// The phones themselves are not rung here: what is asked is whether they are told.
+vi.mock("../services/push-triggers.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/push-triggers.js")>()),
+  pushForRequestReopened: vi.fn(() => Promise.resolve([])),
+}));
 
 // L9 — a request step pressed with no connection, replayed later by the
 // event-day offline queue through PATCH /requests/:id with the key it was
@@ -309,8 +316,10 @@ describe.skipIf(target === undefined)("offline request steps replayed on migrate
     }
   });
 
-  it("tells the floor's inbox once when a request is reopened, pressed now or kept and sent later, and of no other step (T-1034)", async () => {
+  it("tells the floor's inbox and its phones once when a request is reopened, pressed now or kept and sent later, and of no other step (T-1034)", async () => {
     const f = await fixture();
+    const phonesTold = (): string[] => vi.mocked(pushForRequestReopened).mock.calls
+      .filter(([, request]) => request.id === f.requestId).map(([, request, by]) => `${request.state} by ${by.name}`);
     const told: { readonly title: string; readonly audienceRoles: readonly string[]; readonly recipientUserIds: readonly string[]; readonly notificationIds: readonly string[]; readonly severity: string }[] = [];
     const unsubscribe = subscribe("notification.created", {
       name: `t1034-reopened-${randomUUID()}`,
@@ -323,14 +332,17 @@ describe.skipIf(target === undefined)("offline request steps replayed on migrate
     try {
       expect((await step(f.elaine, f.requestId, { to: "resolved", outcome: "done" }, null)).statusCode).toBe(200);
       expect(await heard()).toBe(0);
+      expect(phonesTold()).toEqual([]);
       expect((await step(f.fiona, f.requestId, { to: "reopened", note: "Two are broken." }, null)).statusCode).toBe(200);
       expect(await heard()).toBe(1);
+      expect(phonesTold()).toEqual(["reopened by Fiona"]);
       expect((await step(f.elaine, f.requestId, { to: "resolved", outcome: "done" }, randomUUID())).statusCode).toBe(200);
       const key = randomUUID();
       for (let sent = 0; sent < 2; sent += 1) {
         expect((await step(f.fiona, f.requestId, { to: "reopened", note: "Still two." }, key)).statusCode).toBe(200);
       }
       expect(await heard()).toBe(2);
+      expect(phonesTold()).toEqual(["reopened by Fiona", "reopened by Fiona"]);
       const inbox = await db.select({ id: schema.eventPlanNotifications.id, title: schema.eventPlanNotifications.title })
         .from(schema.eventPlanNotifications).where(eq(schema.eventPlanNotifications.venueId, f.venueId));
       const again = inbox.filter((notice) => notice.title.startsWith("Asked for again")).map((notice) => notice.id);
