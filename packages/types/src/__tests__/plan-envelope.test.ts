@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { planDocumentDigest } from "../plan-document.js";
-import { PlanEnvelopeV1Schema, PlanLoadResponseSchema, readPlanLoadResponse, type PlanEnvelopeV1 } from "../plan-envelope.js";
+import {
+  PLAN_LOAD_REFUSAL_CODES,
+  PlanEnvelopeV1Schema,
+  PlanLoadRefusalCodeSchema,
+  PlanLoadResponseSchema,
+  readPlanLoadResponse,
+  type PlanEnvelopeV1,
+} from "../plan-envelope.js";
 import { STUDIO_FURNISHED_ROOMS, studioFurnishes } from "../plan-rooms.js";
 import { planFixture } from "./plan-fixtures/read.js";
 
@@ -93,6 +100,18 @@ describe("the answer to opening a plan", () => {
     ["a report of a piece by no id", { ...ENVELOPE, decisions: [{ id: "piece 4", kind: "kept-on-server", field: "label" }] }],
   ])("is refused with %s", (_what, wrong) => {
     expect(PlanEnvelopeV1Schema.safeParse(wrong).success).toBe(false);
+  });
+});
+
+describe("the refusals of a load", () => {
+  it("name every refusal of the sign-in itself, and the two that speak of the plan", () => {
+    // The three beside SIGN_IN_ENDED are today's sign-in check's own codes (the API's auth-email.ts and auth.ts). A client that did
+    // not know them could take a person's 403 for a plan that is not theirs.
+    expect([...PLAN_LOAD_REFUSAL_CODES].sort()).toEqual([
+      "EMAIL_REQUIRED", "EMAIL_UNVERIFIED", "INVITATION_REQUIRED", "PLAN_NOT_FOUND", "PLAN_NOT_YOURS", "SIGN_IN_ENDED",
+    ]);
+    for (const code of PLAN_LOAD_REFUSAL_CODES) expect(PlanLoadRefusalCodeSchema.parse(code)).toBe(code);
+    expect(PlanLoadRefusalCodeSchema.safeParse("NOT_FOUND").success).toBe(false);
   });
 });
 
