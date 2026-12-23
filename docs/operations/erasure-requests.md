@@ -190,8 +190,9 @@ now reads; a client's copy is left out, because their link is revoked or what th
 written before the erasure takes the proposal is found by it. A client's answer on someone else's proposal that
 commits after the erasure's reads counts as made after the erasure.
 
-A booking written from one of their enquiries, or onto one of their events, between the erasure's reads and its
-locks makes the erasure answer `RETRY` itself (nothing is half-done; try again).
+A booking written from one of their enquiries, or onto one of their events, or a deal or proposal made for them or
+given to someone else, between the erasure's reads and its locks makes the erasure answer `RETRY` itself (nothing is
+half-done; try again).
 
 These can still meet the erasure in a circle, a real deadlock that PostgreSQL ends by rolling one side back: two
 erasures of one household's members at the same moment (erase household members one after the other); the demo
@@ -221,7 +222,9 @@ Then erase by hand what the booking or the contract does not need (section 3).
 
 **Still by hand after the route:** an account (step 3's last item); email receipts sent to their address that are
 not about one of their enquiries (`email_sends` by recipient: a planner account's review emails, for example);
-`quotes` and `follow_up_tasks` text; a phone number of theirs typed into free text, such as a supplier arrival's
+`quotes` and `follow_up_tasks` text; a saved layout with their name in its own (`configurations.name`) that is tied to
+no enquiry, proposal or event, such as one started from an event's link that was never linked to the event (T-960), or a
+plan somebody named by hand; a phone number of theirs typed into free text, such as a supplier arrival's
 contact or note (the route takes out names and addresses, not numbers); their name typed into an arrival on their
 bookings as the supplier, what they do or the door (the bride's mother, who is the client, bringing the favours in
 herself, entered as "Morag Smith (bride's family)"): the route takes names out of an arrival's contact and note only.
