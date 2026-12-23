@@ -75,9 +75,10 @@ const UNANSWERED_WORDS =
   + "Check your connection and send it again, and the team may then get it twice.";
 
 /** Said when an enquiry arrives after the form that sent it was closed, by the
- *  next one to open; or while a later send holds that form, by the form itself. */
+ *  next one to open; or while a later send holds that form, by the form itself.
+ *  "An enquiry", so that it is never read as the answer to that later one. */
 const ARRIVED_BEFORE_WORDS =
-  "The enquiry you sent before has arrived, and the events team will reply to the address you gave. "
+  "An enquiry you sent before has arrived, and the events team will reply to the address you gave. "
   + "Sending now sends another.";
 
 /** Said by the next form to open when a refusal came after the form that sent

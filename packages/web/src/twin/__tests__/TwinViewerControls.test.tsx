@@ -229,7 +229,7 @@ describe("TwinViewerControls — what the guest typed", () => {
     }
 
     const ARRIVED =
-      "The enquiry you sent before has arrived, and the events team will reply to the address you gave. Sending now sends another.";
+      "An enquiry you sent before has arrived, and the events team will reply to the address you gave. Sending now sends another.";
 
     it("says so at the next opening, which starts empty, when the form was closed before it came", async () => {
       renderControls();
@@ -256,6 +256,29 @@ describe("TwinViewerControls — what the guest typed", () => {
       await theAnswerComes();
       expect(screen.getByRole("status").textContent).toBe(ARRIVED);
       expect(typedMessage(), "the form open now is left as it is").toBe(MESSAGE);
+    });
+
+    // At the next opening the sentence would be read as the answer to the later
+    // enquiry, which was refused.
+    it("lets go of an earlier arrival with the form that said it, so nobody takes it for the later enquiry", async () => {
+      renderControls();
+      const enquire = await openForm();
+      const guests = (): HTMLInputElement => screen.getByRole<HTMLInputElement>("spinbutton", { name: "Guests" });
+      fireEvent.change(guests(), { target: { value: "120" } });
+      sendAndWait();
+      const theFirstArrives = arrive;
+      fireEvent.change(guests(), { target: { value: "140" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      await theAnswerComes(theFirstArrives);
+      expect(screen.getByRole("status").textContent).toBe(ARRIVED);
+      await theAnswerComes(refuse);
+      expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(enquire);
+      expect(guests().value).toBe("140");
+      expect(screen.getByRole("status").textContent).toBe("");
+      expect(screen.queryByText(ARRIVED)).toBeNull();
     });
 
     const REFUSED = "An enquiry you sent before did not reach the events team: Too many enquiries";

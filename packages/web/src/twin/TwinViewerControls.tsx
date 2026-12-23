@@ -111,8 +111,9 @@ export function TwinViewerControls({
   const [enquiryDraft, setEnquiryDraft] = useState<TwinEnquiryDraft>(EMPTY_TWIN_ENQUIRY_DRAFT);
   /** When the form was put away; null while it is open, and before the first time. */
   const enquiryPutAwayAt = useRef<number | null>(null);
-  /** An enquiry arrived that no form has said, so the form open now, or the
-   *  next one, says it. */
+  /** An enquiry arrived that no form has said: the form open now, or the next
+   *  one, says it, and then it is let go. Said again later, it would be read as
+   *  the answer to whatever was sent since. */
   const [arrivedUnsaid, setArrivedUnsaid] = useState(false);
   /** Why the latest send was refused, when that came after its form was closed:
    *  the form open now, or the next one, says it, and then it is let go. */
@@ -190,6 +191,7 @@ export function TwinViewerControls({
           }}
           onClose={() => {
             enquiryPutAwayAt.current = Date.now();
+            setArrivedUnsaid(false);
             setRefusedUnsaid(null);
             setEnquireOpen(false);
           }}
