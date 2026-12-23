@@ -72,6 +72,22 @@ describe("room layout timeline UI model", () => {
     });
   });
 
+  it("counts a stack of stored chairs among the pieces and never among the seats", () => {
+    const { objects } = CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE;
+    const chair = objects.find((object) => object.assetDefinition.category === "chair");
+    const table = objects.find((object) => object.assetDefinition.category === "table");
+    if (chair === undefined || table === undefined) throw new Error("Canonical fixture must contain a chair and a table");
+    const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const tenStacked = (piece: typeof chair) => Array.from({ length: 10 }, (_, level) => ({
+      ...piece, objectId: id(level), metadata: level === 0 ? null : { stackBaseId: id(0), stackLevel: level },
+    }));
+    const read = (layout: typeof objects) => layoutMetricsFromSnapshot({ ...CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, objects: layout });
+    expect(read([...objects, ...tenStacked(chair)])).toMatchObject({ objects: 12, tables: 1, seats: 1 });
+    // Only the chairs are stored: the table in use seats the room, and stored tables add no seat to it.
+    expect(read([table, ...tenStacked(chair)])).toMatchObject({ objects: 11, tables: 1, seats: 10 });
+    expect(read([table, ...tenStacked(table)])).toMatchObject({ objects: 11, tables: 11, seats: 10 });
+  });
+
   it("does not claim a zero bar count when the canonical payload has no bar identity witness", () => {
     expect(layoutMetricsFromSnapshot(CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE).bars).toBeNull();
   });

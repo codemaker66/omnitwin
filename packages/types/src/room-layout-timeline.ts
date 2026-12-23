@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CanonicalLayoutSnapshotV0Schema } from "./canonical-layout-snapshot.js";
+import { CanonicalLayoutSnapshotV0Schema, layoutStackedObjectIds } from "./canonical-layout-snapshot.js";
 import { ConfigurationIdSchema } from "./configuration.js";
 import {
   EventIdSchema,
@@ -337,7 +337,9 @@ export const RoomLayoutTimelineFrameSchema = z.object({
       });
     }
   } else {
-    const objects = frame.keyframe.payload.objects;
+    // Without the stacks: a stacked chair is stock and seats nobody. The API works the figure out by the same function.
+    const stacked = layoutStackedObjectIds(frame.keyframe.payload.objects);
+    const objects = frame.keyframe.payload.objects.filter((object) => !stacked.has(object.objectId));
     const chairs = objects.filter((object) => object.assetDefinition.category === "chair");
     const tables = objects.filter((object) => object.assetDefinition.category === "table");
     const complete = (candidates: typeof objects): boolean => candidates.length > 0

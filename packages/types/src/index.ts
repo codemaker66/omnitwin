@@ -545,6 +545,7 @@ export {
   LayoutSnapshotPolicyBundleReferenceSchema,
   LayoutSnapshotGeneratorProvenanceSchema,
   CanonicalLayoutSnapshotV0Schema,
+  layoutStackedObjectIds,
   normalizeCanonicalLayoutSnapshot,
   stableCanonicalJson,
   canonicalLayoutSnapshotJson,
@@ -1218,6 +1219,7 @@ export {
   PROPOSAL_LAYOUT_ITEM_SHAPES,
   ProposalLayoutItemShapeSchema,
   MAX_PROPOSAL_LAYOUT_ITEMS,
+  MAX_PROPOSAL_ROOM_OUTLINE_POINTS,
   ProposalLayoutItemSchema,
   ProposalLayoutSnapshotSchema,
   ProposalFactsSchema,
@@ -2651,6 +2653,8 @@ export {
 export * from "./twin.js";
 export * from "./event-mission-control.js";
 export * from "./capture-intake.js";
+// Where a turned piece's corners stand on the floor (T-1027): one rule, for the check, the Event Architect and the sheet.
+export * from "./turned-footprint.js";
 export * from "./layout-validator.js";
 export * from "./event-architect.js";
 export * from "./event-architect-ops-reviewers.js";

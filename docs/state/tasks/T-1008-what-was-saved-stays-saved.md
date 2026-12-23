@@ -28,5 +28,5 @@
 
 - An evidence pack made from a newer sheet does not close the reviews of the one before: that needs a rule in the database.
 - No page asks for a pack or decides a review yet; the pages that show the summary read the same answer as before.
-- The frozen event plan and the plan generator look for the room's package by the venue's slug too. They belong together,
-  and to the work on how a plan is stored (T-923).
+- The frozen event plan and the plan generator looked for the room's package by the venue's slug too. They belong together,
+  and to the work on how a plan is stored: T-926 changed both.

@@ -374,6 +374,7 @@ export const ProposalLayoutItemShapeSchema = z.enum(PROPOSAL_LAYOUT_ITEM_SHAPES)
 export type ProposalLayoutItemShape = z.infer<typeof ProposalLayoutItemShapeSchema>;
 
 export const MAX_PROPOSAL_LAYOUT_ITEMS = 800;
+export const MAX_PROPOSAL_ROOM_OUTLINE_POINTS = 200;
 
 export const ProposalLayoutItemSchema = z.object({
   shape: ProposalLayoutItemShapeSchema,
@@ -392,6 +393,15 @@ export const ProposalLayoutSnapshotSchema = z.object({
   roomWidthM: z.number().positive(),
   roomLengthM: z.number().positive(),
   items: z.array(ProposalLayoutItemSchema).max(MAX_PROPOSAL_LAYOUT_ITEMS),
+  /** The room's own corners in order, from its floor plan, relative to the
+   *  room origin. Absent from a version saved before it was kept, and from a
+   *  room with more corners than this holds: its drawing is then the box the
+   *  room fits in, and the page says so. */
+  outline: z.array(z.object({ xM: z.number().nonnegative(), zM: z.number().nonnegative() })).min(3).max(MAX_PROPOSAL_ROOM_OUTLINE_POINTS).optional(),
+  /** How many pieces of the layout are past the most a drawing holds. Set, to
+   *  nought or more, on every full drawing; absent from a full drawing saved
+   *  before it was counted, which may leave pieces out without saying so. */
+  itemsOmitted: z.number().int().nonnegative().optional(),
   /** Set on a version saved for a room whose size no client-facing surface
    *  states (isTradesHallRoomSizeWithheld: the Trades Hall Reception Room,
    *  from 5 December 2026). The drawing keeps its scale; its description gives
