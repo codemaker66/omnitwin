@@ -33,6 +33,8 @@ export interface RequestWords {
   readonly quantity: string | null;
   /** Null while it is the one the form opened with. */
   readonly reason: string | null;
+  /** The earlier request it is being made afresh from, whose reason the form opens with. */
+  readonly again: InventoryRemedy | null;
 }
 
 export type KeptDecision =
@@ -80,7 +82,7 @@ export function typedFor(venueId: string, action: InventoryPendingAction): KeptD
     case "prepare": {
       const { assetDefinitionId, window, kind, quantity, reason } = action.input;
       return { form: "request", record: requestRecord(venueId, assetDefinitionId), words: { venueId, assetDefinitionId,
-        name: action.title.replace(`${requestKindName(kind)} · `, ""), window, kind, quantity: String(quantity), reason } };
+        name: action.title.replace(`${requestKindName(kind)} · `, ""), window, kind, quantity: String(quantity), reason, again: null } };
     }
     case "approve": return null;
   }

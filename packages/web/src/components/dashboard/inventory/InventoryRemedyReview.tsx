@@ -23,21 +23,23 @@ export function InventoryRemedyForm({ item, assessment, busy, again = null, onAc
   readonly onAction: (action: InventoryPendingAction) => void; readonly onClose: () => void;
 }): ReactElement {
   const shortage = shortageOf(item);
-  const opensWith: RequestWords = { venueId: assessment.venueId, assetDefinitionId: item.assetDefinitionId, name: item.name, window: assessment.window,
-    kind: shortage > 0 && again?.kind !== "stock_inspection" ? "hire_request" : "stock_inspection", quantity: null, reason: null };
   const [words, keep] = useDeskWords("request", requestRecord(assessment.venueId, item.assetDefinitionId));
+  /** Taken up again later, the words themselves know which one they were begun from. */
+  const earlier = again ?? words?.again ?? null;
+  const opensWith: RequestWords = { venueId: assessment.venueId, assetDefinitionId: item.assetDefinitionId, name: item.name, window: assessment.window,
+    kind: shortage > 0 && earlier?.kind !== "stock_inspection" ? "hire_request" : "stock_inspection", quantity: null, reason: null, again: earlier };
   const { kind, window: begunFor } = words ?? opensWith;
   const quantity = words?.quantity ?? (shortage > 0 ? String(shortage) : "");
-  const reason = words?.reason ?? again?.reason ?? "";
+  const reason = words?.reason ?? earlier?.reason ?? "";
   const noHire = kind === "hire_request" && shortage === 0;
   const change = (part: Partial<Pick<RequestWords, "kind" | "quantity" | "reason">>): void => {
-    const next = { ...(words ?? opensWith), ...part };
+    const next = { ...(words ?? opensWith), again: earlier, ...part };
     keep(next.kind === opensWith.kind && next.quantity === null && next.reason === null ? null : next);
     setError(null);
   };
   const setKind = (value: RequestKind): void => { change({ kind: value }); };
   const setQuantity = (value: string): void => { change({ quantity: value === (shortage > 0 ? String(shortage) : "") ? null : value }); };
-  const setReason = (value: string): void => { change({ reason: value === (again?.reason ?? "") ? null : value }); };
+  const setReason = (value: string): void => { change({ reason: value === (earlier?.reason ?? "") ? null : value }); };
   const [error, setError] = useState<string | null>(null);
   const shortageId = useId();
   return <form onSubmit={(event) => {

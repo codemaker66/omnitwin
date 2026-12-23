@@ -3,7 +3,8 @@ import type { PromotionDraft as PromotionDraftData } from "@omnitwin/types";
 import { getPromotionDraft } from "../../api/diary.js";
 import { ApiError } from "../../api/client.js";
 import { ActivityStatus } from "../shared/Activity.js";
-import { useDeskWords, type DeskWords } from "./desk-words.js";
+import { useAuthStore } from "../../stores/auth-store.js";
+import { amendWords, useDeskWords, type DeskWords } from "./desk-words.js";
 
 // ---------------------------------------------------------------------------
 // The drafted email for a hold that has become 1st option (Blake, 26 Sep:
@@ -43,6 +44,7 @@ export interface PromotionDraftProps {
 
 export function PromotionDraft({ bookingId }: PromotionDraftProps): ReactElement {
   const [state, setState] = useState<DraftState>({ kind: "loading" });
+  const person = useAuthStore((store) => store.user?.id ?? "");
   const [words, keepWords] = useDeskWords("email", bookingId);
   // Words the draft was put back over, to bring back with one press.
   const [putAway, setPutAway] = useState<DeskWords["email"] | null>(null);
@@ -101,8 +103,11 @@ export function PromotionDraft({ bookingId }: PromotionDraftProps): ReactElement
     setPutAway(null);
     keepWords(next === draft.body ? null : { from: words?.from ?? draft, body: next, taken: false });
   };
-  /** These words are in the person's own hands now: a reload no longer loses them. */
-  const taken = (): void => { if (words !== null) keepWords({ ...words, taken: true }); };
+  /** These words are in the person's own hands now: a reload no longer loses
+   *  them. Any typed since they were handed over are not, and stay as they are. */
+  const taken = (): void => {
+    amendWords(person, "email", bookingId, (kept) => kept.body === body ? { ...kept, taken: true } : kept);
+  };
   const copy = (): void => {
     const text = `${draft.subject}\n\n${body}`;
     try {

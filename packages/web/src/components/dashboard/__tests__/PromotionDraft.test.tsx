@@ -259,6 +259,27 @@ describe("the words a person has changed in the drafted email", () => {
     }
   });
 
+  it("keep the letters typed while the clipboard is still taking the ones before them", async () => {
+    mocks.list.mockResolvedValue([notice()]);
+    mocks.draft.mockResolvedValue(DRAFT);
+    let took: () => void = () => undefined;
+    const writeText = vi.fn(() => new Promise<void>((resolve) => { took = resolve; }));
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    try {
+      renderCenter();
+      const body = await writeOwnWords();
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+      fireEvent.change(body, { target: { value: "My own words, and a nut allergy" } });
+      await act(async () => { took(); await Promise.resolve(); });
+      await screen.findByText("Copied.");
+      expect(body.value).toBe("My own words, and a nut allergy");
+      // The clipboard has the older ones, so these are not in the person's own hands yet.
+      expect(hasUnsavedWords(sales.id, "email", HOLD)).toBe(true);
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("go only by a press that says so when the notification is marked read, and not when that fails", async () => {
     mocks.list.mockResolvedValue([notice()]);
     mocks.draft.mockResolvedValue(DRAFT);

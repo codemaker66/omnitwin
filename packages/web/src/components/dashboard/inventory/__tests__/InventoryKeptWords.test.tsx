@@ -323,4 +323,21 @@ describe("an internal request", () => {
     press("Cancel");
     expect(screen.queryByText("Not recorded yet:")).toBeNull();
   });
+
+  it("made afresh from another has that one's reason again when it is taken up later, and still follows it", async () => {
+    const old = { ...demandRemedy, check: "stale" as const, reason: "Cover the dinner" };
+    mocks.assess.mockResolvedValue({ ...short(20), remedies: [old] });
+    mocks.remedy.mockResolvedValue(old);
+    show();
+    await open("Review internal request · Chiavari chair");
+    await open("Prepare fresh request");
+    type("Requested quantity", "24");
+    press("Close review dialog");
+    press("Hire request · Chiavari chair");
+    expect(field("Requested quantity")).toBe("24");
+    expect(field("Reason for request")).toBe("Cover the dinner");
+    // Put back to what it opened with, nothing is left to record.
+    type("Requested quantity", "20");
+    expect(unsavedWordsNamed(actorId)).toEqual([]);
+  });
 });
