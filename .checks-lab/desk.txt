@@ -1,0 +1,5 @@
+src/components/guest-list/__tests__/GuestPaste.test.tsx
+src/components/guest-list/__tests__/GuestRows.test.tsx
+src/components/guest-list/__tests__/GuestTables.test.tsx
+src/pages/__tests__/GuestListPage.test.tsx
+src/pages/__tests__/GuestPaperPage.test.tsx
