@@ -36,8 +36,9 @@
   cursor: not-allowed;
 }
 
+/* The distances count from these: three to one against the drawing and the room on it. */
 .polygon-editor__axis {
-  stroke: rgba(246, 241, 232, 0.18);
+  stroke: rgba(246, 241, 232, 0.42);
   stroke-dasharray: 3 3;
 }
 
