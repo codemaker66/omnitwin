@@ -15,20 +15,11 @@ import {
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../components/shared/EnquiryTrap.js";
 import { submitGuestEnquiry } from "../api/configurations.js";
-import { enquiryFailureWords, enquiryWasRefused } from "../api/enquiry-limit-words.js";
+import { enquiryFailureWords } from "../api/enquiry-limit-words.js";
 import { useFocusTrap } from "../lib/use-focus-trap.js";
 import { isValidEmail } from "../lib/email-validation.js";
 import { guestToday } from "../lib/guest-today.js";
 import { messageLengthProblem } from "../lib/enquiry-message-length.js";
-import {
-  forgetTwinDraftIfSent,
-  readTwinDraft,
-  storeTwinDraft,
-  twinSendGoesOut,
-  twinSendRefused,
-  twinSendsUnanswered,
-  type TwinEnquiryDraft,
-} from "./twin-enquiry-draft.js";
 import {
   TWIN_ENQUIRE_CLOSE,
   TWIN_ENQUIRE_CTA,
@@ -54,8 +45,6 @@ import {
 // persisted lead, not a mailto). Deliberately self-contained rather than forking
 // the planner's GuestEnquiryModal, which is coupled to placement/room stores the
 // twin does not have. Focus-trapped, Escape/overlay to close, email required.
-// What the guest types is kept for the tab until it is sent, so closing the
-// form, to wait out a refusal or by a stray click, loses none of it.
 // -----------------------------------------------------------------------------
 
 export interface TwinEnquiryModalProps {
@@ -67,17 +56,14 @@ export function TwinEnquiryModal({
   venueName,
   onClose,
 }: TwinEnquiryModalProps): ReactElement {
-  const [draft] = useState(readTwinDraft);
-  const [email, setEmail] = useState(draft.email);
-  const [phone, setPhone] = useState(draft.phone);
-  const [name, setName] = useState(draft.name);
-  const [eventDate, setEventDate] = useState(draft.eventDate);
-  const [eventType, setEventType] = useState(draft.eventType);
-  const [guestCount, setGuestCount] = useState(draft.guestCount);
-  const [message, setMessage] = useState(draft.message);
-  // A form opened again after a send with no answer says so first: with the
-  // draft back in its fields it would read as never sent.
-  const [error, setError] = useState<string | null>(() => (twinSendsUnanswered() > 0 ? TWIN_ENQUIRE_UNANSWERED : null));
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [name, setName] = useState("");
+  const [eventDate, setEventDate] = useState("");
+  const [eventType, setEventType] = useState("");
+  const [guestCount, setGuestCount] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [emailTouched, setEmailTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -96,19 +82,8 @@ export function TwinEnquiryModal({
   const messageProblemRef = useRef<HTMLParagraphElement>(null);
   const dateRef = useRef<HTMLInputElement>(null);
   const trapRef = useFocusTrap<HTMLDivElement>();
-  // The hidden field no person reaches, and how long the form is open. A form
-  // that opens with what this guest typed before in this tab (a kept draft,
-  // perhaps after waiting out a refusal) may rightly be sent at once, so it
-  // sends no time, as the planner's does; the hidden field is sent all the same.
-  const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap(
-    Object.values(draft).every((value) => value === ""),
-  );
-
-  // Each change is kept for this tab until the enquiry is sent (twin-enquiry-draft.ts).
-  useEffect(() => {
-    if (submitted) return;
-    storeTwinDraft({ email, phone, name, eventDate, eventType, guestCount, message });
-  }, [submitted, email, phone, name, eventDate, eventType, guestCount, message]);
+  /** The hidden field no person reaches, and how long the form is open. */
+  const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap();
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -158,8 +133,6 @@ export function TwinEnquiryModal({
           ? parsedGuests
           : undefined;
       setIsSubmitting(true);
-      const sending: TwinEnquiryDraft = { email, phone, name, eventDate, eventType, guestCount, message };
-      twinSendGoesOut();
       void submitGuestEnquiry({
         // The DATABASE slug, never the twin manifest's asset slug — the two
         // namespaces differ and the asset slug 404s. See TRADES_HALL_ASSET_SLUG.
@@ -174,10 +147,7 @@ export function TwinEnquiryModal({
         ...readHiddenTrap(),
       })
         .then(() => {
-          // What was sent is let go; anything typed since, here or in the form
-          // opened again meanwhile, is kept.
-          forgetTwinDraftIfSent(sending);
-          setSentTo(sending.email.trim());
+          setSentTo(email.trim());
           setSubmitted(true);
         })
         .catch((err: unknown) => {
@@ -185,7 +155,6 @@ export function TwinEnquiryModal({
           // and a send with no answer that it may have arrived; every word is
           // the form's own, never the API's or the client's ("Validation
           // failed", "Network error").
-          if (enquiryWasRefused(err)) twinSendRefused();
           setError(enquiryFailureWords(err, { refused: TWIN_ENQUIRE_GENERIC_ERROR, unanswered: TWIN_ENQUIRE_UNANSWERED }));
         })
         .finally(() => {
@@ -244,7 +213,6 @@ export function TwinEnquiryModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="vv-twin-enq-title"
-      aria-describedby={error !== null && sends === 0 ? "vv-twin-enq-problem" : undefined}
       tabIndex={-1}
       onClick={onClose}
     >
@@ -272,10 +240,9 @@ export function TwinEnquiryModal({
 
         {/* What Send found, spoken even when focus does not move (Enter in
             the email field). A new alert each Send, so the same problem
-            found again is heard again (review of #405, F1). What the form
-            opened with is read as the dialog's description instead. */}
+            found again is heard again (review of #405, F1). */}
         {error !== null && (
-          <div key={sends} id="vv-twin-enq-problem" role={sends === 0 ? undefined : "alert"} className="vv-twin-enq-error">
+          <div key={sends} role="alert" className="vv-twin-enq-error">
             {error}
           </div>
         )}

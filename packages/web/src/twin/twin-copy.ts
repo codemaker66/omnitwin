@@ -165,9 +165,9 @@ export const TWIN_ENQUIRE_TRUST =
 export const TWIN_ENQUIRE_EMAIL_INVALID =
   "Enter a valid email address.";
 export const TWIN_ENQUIRE_GENERIC_ERROR = "Something went wrong — please try again.";
-/** Said of a Send with no answer, which may have arrived, beside the form and again when it is next opened. */
+/** Said beside Send of one with no answer, which may have arrived. */
 export const TWIN_ENQUIRE_UNANSWERED =
-  "We have not heard back, so your enquiry may or may not have arrived. Nothing you typed is lost. "
+  "We have not heard back, so your enquiry may or may not have arrived. What you typed is still in the form. "
   + "Check your connection and send it again, and the team may then get it twice.";
 export const TWIN_ENQUIRE_CLOSE = "Close";
 export const TWIN_ENQUIRE_DONE = "Back to the walkthrough";

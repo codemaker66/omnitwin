@@ -40,8 +40,6 @@ function renderModal(): void {
 
 describe("TwinEnquiryModal", () => {
   beforeEach(() => {
-    // Each case starts from an empty form: what one types is kept for the tab (twin-enquiry-draft.ts).
-    sessionStorage.clear();
     submitMock.mockReset();
     submitMock.mockResolvedValue({ enquiryId: "e1", message: "ok" });
   });
@@ -308,7 +306,7 @@ describe("TwinEnquiryModal", () => {
     });
   });
 
-  it("says when a refused guest can send again, and keeps what they typed when the form is closed and opened again, until it is sent (T-963)", async () => {
+  it("says when a refused guest can send again, with what they typed still in the form, and sends it then (T-963)", async () => {
     const words = "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes.";
     submitMock.mockReset();
     // The route's refusal: its details name the limit and the wait; its message is never shown.
@@ -322,33 +320,48 @@ describe("TwinEnquiryModal", () => {
     fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
     expect((await screen.findByRole("alert")).textContent).toBe(words);
 
-    const typed = (): Record<string, string> => ({
-      email: screen.getByLabelText<HTMLInputElement>(/^email/i).value,
-      name: screen.getByLabelText<HTMLInputElement>("Your name").value,
-      guests: screen.getByLabelText<HTMLInputElement>("Guests").value,
-      message: screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" }).value,
-    });
-    const asTyped = { email: "guest@example.test", name: "Morag", guests: "120", message: "Ceilidh after dinner." };
-    expect(typed()).toEqual(asTyped);
+    expect(screen.getByLabelText<HTMLInputElement>(/^email/i).value).toBe("guest@example.test");
+    expect(screen.getByLabelText<HTMLInputElement>("Your name").value).toBe("Morag");
+    expect(screen.getByLabelText<HTMLInputElement>("Guests").value).toBe("120");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" }).value).toBe("Ceilidh after dinner.");
 
-    // Closed to wait, and opened again: it is all still there.
-    cleanup();
-    renderModal();
-    expect(typed()).toEqual(asTyped);
-
-    // Sent at once from what was kept: no time is sent, so the hidden trap's
-    // shortest time cannot hold back its emails; the hidden field still is.
-    // Sent, the draft is let go: the next form starts empty.
     submitMock.mockResolvedValueOnce({ enquiryId: "e2", message: "ok" });
     fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
     await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(2); });
-    const resent: unknown = submitMock.mock.calls[1]?.[0];
-    expect(resent).toMatchObject({ email: "guest@example.test", message: "Ceilidh after dinner.", trap: "" });
-    expect(resent).not.toHaveProperty("openMs");
-    await screen.findByText("guest@example.test");
-    cleanup();
-    renderModal();
-    expect(typed()).toEqual({ email: "", name: "", guests: "", message: "" });
+    expect(submitMock.mock.calls[1]?.[0]).toMatchObject({ email: "guest@example.test", name: "Morag", guestCount: 120, message: "Ceilidh after dinner." });
+    expect(await screen.findByText("guest@example.test")).toBeDefined();
+  });
+
+  it("writes nothing a guest types into the browser's storage, whatever becomes of the send (T-963)", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    try {
+      // The spy sees both storages here; without this, "not called" could mean "not watched".
+      sessionStorage.setItem("probe", "1");
+      localStorage.setItem("probe", "1");
+      expect(setItem).toHaveBeenCalledTimes(2);
+      setItem.mockClear();
+
+      submitMock.mockReset();
+      submitMock.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+        { limit: "email", max: 10, retryAfterSeconds: 60 }));
+      submitMock.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      submitMock.mockResolvedValueOnce({ enquiryId: "e3", message: "ok" });
+      renderModal();
+      fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+      fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Morag" } });
+      for (const said of [/You can send it again in a minute/u, /may or may not have arrived/u]) {
+        fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+        expect(await screen.findByText(said)).toBeDefined();
+        await waitFor(() => { expect(screen.queryByRole("button", { name: /sending/i })).toBeNull(); });
+      }
+      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+      expect(await screen.findByText("guest@example.test")).toBeDefined();
+      expect(setItem).not.toHaveBeenCalled();
+    } finally {
+      setItem.mockRestore();
+      sessionStorage.removeItem("probe");
+      localStorage.removeItem("probe");
+    }
   });
 
   it("names on its thank-you the address the enquiry went to, whatever the field holds by then (T-963)", async () => {
@@ -363,28 +376,6 @@ describe("TwinEnquiryModal", () => {
     await act(async () => { answer({ enquiryId: "e4", message: "ok" }); await Promise.resolve(); });
     expect(await screen.findByText("guest@example.test")).toBeDefined();
     expect(screen.queryByText("someone-else@example.test")).toBeNull();
-  });
-
-  it("keeps what was typed in a form opened again while an earlier send was on its way (T-963)", async () => {
-    let answer: (value: unknown) => void = () => undefined;
-    submitMock.mockReset();
-    submitMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
-    renderModal();
-    const message = (): HTMLTextAreaElement => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" });
-    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
-    fireEvent.change(message(), { target: { value: "Ceilidh after dinner." } });
-    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
-    await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(1); });
-
-    // Closed while it is on its way, opened again, and a second thought typed.
-    cleanup();
-    renderModal();
-    fireEvent.change(message(), { target: { value: "Ceilidh after dinner, and a piper." } });
-    await act(async () => { answer({ enquiryId: "e3", message: "ok" }); await Promise.resolve(); });
-
-    cleanup();
-    renderModal();
-    expect(message().value).toBe("Ceilidh after dinner, and a piper.");
   });
 
   it("says a refusal that is not the route's limit in its own words, and a send with no answer as one that may have arrived, never in the API's or the client's (T-963)", async () => {
@@ -407,71 +398,6 @@ describe("TwinEnquiryModal", () => {
     }
     expect(submitMock).toHaveBeenCalledTimes(failures.length);
     expect(screen.getByLabelText<HTMLInputElement>(/^email/i).value).toBe("guest@example.test");
-  });
-
-  // The draft comes back with the form, so without these words a form opened
-  // again after a lost answer would read as one never sent, and sending it
-  // would be a second enquiry the guest did not know of.
-  describe("a form opened again after a send with no answer (T-963)", () => {
-    const emailField = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(/^email/i);
-    const describedBy = (): string => (screen.getByRole("dialog").getAttribute("aria-describedby") ?? "").split(" ")
-      .map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
-    async function sendAndFail(failure: Error): Promise<void> {
-      submitMock.mockRejectedValueOnce(failure);
-      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
-      await screen.findByRole("alert");
-      await waitFor(() => { expect(screen.queryByRole("button", { name: /sending/i })).toBeNull(); });
-    }
-    function openAgain(): void {
-      cleanup();
-      renderModal();
-    }
-    const lost = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
-    const refused = new ApiError(400, "Validation failed", "VALIDATION_ERROR", []);
-
-    beforeEach(() => {
-      submitMock.mockReset();
-      renderModal();
-      fireEvent.change(emailField(), { target: { value: "guest@example.test" } });
-    });
-
-    it("says first that it may have arrived, and what sending again would do, with the draft in its fields", async () => {
-      await sendAndFail(lost);
-      expect(screen.getByRole("alert").textContent).toBe(TWIN_ENQUIRE_UNANSWERED);
-      openAgain();
-      expect(emailField().value).toBe("guest@example.test");
-      expect(screen.getByText(TWIN_ENQUIRE_UNANSWERED)).toBeTruthy();
-      expect(describedBy(), "heard as the form opens").toBe(TWIN_ENQUIRE_UNANSWERED);
-      expect(screen.queryByRole("alert"), "and so not an alert as well").toBeNull();
-    });
-
-    it("says so too when the form was closed while the enquiry was on its way", async () => {
-      submitMock.mockReturnValueOnce(new Promise(() => undefined));
-      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
-      await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(1); });
-      openAgain();
-      expect(screen.getByText(TWIN_ENQUIRE_UNANSWERED)).toBeTruthy();
-    });
-
-    it("says nothing of a send that was refused: it never reached the venue", async () => {
-      await sendAndFail(refused);
-      openAgain();
-      expect(screen.queryByText(TWIN_ENQUIRE_UNANSWERED)).toBeNull();
-      expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBeNull();
-    });
-
-    it("still says it after a later send is refused, and no more once one has arrived", async () => {
-      await sendAndFail(lost);
-      await sendAndFail(refused);
-      openAgain();
-      expect(screen.getByText(TWIN_ENQUIRE_UNANSWERED), "the first may still have arrived").toBeTruthy();
-      submitMock.mockResolvedValueOnce({ enquiryId: "e9", message: "ok" });
-      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
-      await screen.findByText("guest@example.test");
-      openAgain();
-      expect(screen.queryByText(TWIN_ENQUIRE_UNANSWERED)).toBeNull();
-      expect(emailField().value).toBe("");
-    });
   });
 
   it("shows work during submission and removes it on failure", async () => {
