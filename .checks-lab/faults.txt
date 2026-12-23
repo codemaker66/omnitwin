@@ -1,0 +1,5 @@
+src/__tests__/App.command-deck.test.tsx
+src/components/proposal/__tests__/ProposalLayoutVisual.test.tsx
+src/stores/__tests__/bookmark-store-navigation.test.ts
+src/__tests__/house-tokens.test.ts
+src/__tests__/public-claim-guard.test.ts

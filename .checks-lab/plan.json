@@ -1,0 +1,280 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "drawing-cases-on-old-code",
+     "tests": "fails-on-old-drawing.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
+      "paths": [
+       "packages/web/src/App.css",
+       "packages/web/src/App.tsx",
+       "packages/web/src/components/GrandHallRoom.tsx",
+       "packages/web/src/components/WallTogglePanel.tsx",
+       "packages/web/src/components/proposal/ProposalDocument.tsx",
+       "packages/web/src/components/proposal/ProposalLayoutVisual.tsx",
+       "packages/web/src/components/rooms/RoomSplatScene.tsx",
+       "packages/web/src/lib/clearance-ring.ts",
+       "packages/web/src/lib/seating-counts.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "small-text-guard-on-old-code",
+     "tests": "fails-on-old-text-sizes.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
+      "paths": [
+       "packages/web/src/App.css",
+       "packages/web/src/App.tsx",
+       "packages/web/src/components/GrandHallRoom.tsx",
+       "packages/web/src/components/WallTogglePanel.tsx",
+       "packages/web/src/components/proposal/ProposalDocument.tsx",
+       "packages/web/src/components/proposal/ProposalLayoutVisual.tsx",
+       "packages/web/src/components/rooms/RoomSplatScene.tsx",
+       "packages/web/src/lib/clearance-ring.ts",
+       "packages/web/src/lib/seating-counts.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "changed-cases",
+     "tests": "cases.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "new-cases-under-load",
+     "tests": "new.txt",
+     "pkg": "web",
+     "times": 8,
+     "busy": 3
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ],
+   "faults": {
+    "against": "faults.txt",
+    "names": [
+     "drawing-tables-in-the-dark-colour",
+     "drawing-room-nearly-clear",
+     "drawing-rooms-outline-in-copper",
+     "drawing-other-pieces-outlined-in-the-old-grey",
+     "deck-on-a-phone-and-a-tablet",
+     "deck-gone-from-the-laptop-with-the-panel",
+     "deck-over-a-preview-of-the-timeline",
+     "deck-without-its-laptop-form",
+     "small-words-in-the-wall-file",
+     "walls-changed-without-a-new-picture",
+     "a-view-asked-for-is-lost",
+     "another-countrys-code-on-the-guests-lens"
+    ],
+    "pkg": "web"
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "editor-interactions",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-interactions.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "editor",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "planner-work-survives",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/planner-work-survives.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "planner-submit",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/planner-submit.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "planner-touch-arbiter",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/planner-touch-arbiter.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "planner-arrival-curtain",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/planner-arrival-curtain.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "planner-chrome-v2-clear",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/planner-chrome-v2-clear.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "editor-mobile-shell",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "grand-assembly",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/grand-assembly.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "public-config-flow",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "public-acquisition-visual-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-acquisition-visual-performance.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "front-door-responsive",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/front-door-responsive.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "staff-shell",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/staff-shell.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "trades-hall-visual",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/trades-hall-visual.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "enquiries-list-paging",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-list-paging.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "living-timetable-slot",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/living-timetable-slot.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "built-site-before-and-after",
+     "dir": ".",
+     "run": "bash .checks-lab/two-builds.sh 579ce1d6147c4b36ae48fda9aab049819a56bfda"
+    },
+    {
+     "name": "cases-on-old-code",
+     "dir": ".",
+     "run": "bash .checks-lab/on-old-code.sh 579ce1d6147c4b36ae48fda9aab049819a56bfda 'bash \"$LAB_FILES/cases-on-old-code.sh\"'"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "captures-staged",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 pnpm run e2e:stage-captures"
+    },
+    {
+     "name": "plan-room-resolve",
+     "dir": "packages/web",
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/plan-room-resolve.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "button-action-audit",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "sspp-hardening",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/sspp-hardening.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "hallkeeper",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/hallkeeper.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "proposals-desk",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "proposal-share-link",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposal-share-link.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "guest-list-portraits",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/guest-list-portraits.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "twin-tour",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/twin-tour.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "twin-visual",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/twin-visual.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "dashboard-state-visual-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/dashboard-state-visual-performance.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "keyboard-focus-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/keyboard-focus-performance.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "ops-handoff-print",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/ops-handoff-print.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    }
+   ]
+  }
+ }
+}

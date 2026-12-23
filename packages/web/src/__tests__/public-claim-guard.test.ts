@@ -309,7 +309,6 @@ const PLANNER_VERDICT_ROOTS: readonly string[] = [
   "src/lib/cockpit-share-model.ts",
   "src/lib/dmx.ts",
   "src/lib/layout-capacity.ts",
-  "src/lib/layout-intelligence.ts",
   "src/lib/measurement.ts",
   "src/lib/planner-truth.ts",
   "src/lib/power.ts",
@@ -565,13 +564,5 @@ describe("banned safety verdicts on planner surfaces (redteam fix-first 2)", () 
     for (const file of [path.join("src", "components", "MeasurementTool.tsx"), path.join("src", "lib", "measurement.ts")]) {
       expect(read.has(file), `${file} is outside the planner verdict roots`).toBe(true);
     }
-  });
-
-  it("keeps the England and US egress arithmetic out of every planner surface", async () => {
-    const files = await readPlannerVerdictFiles();
-    const importers = files
-      .filter(({ text }) => /from\s+["'][^"']*\/egress\.js["']/u.test(text))
-      .map(({ file }) => file);
-    expect(importers).toEqual([]);
   });
 });

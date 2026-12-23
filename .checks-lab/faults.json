@@ -1,0 +1,14 @@
+{
+  "drawing-tables-in-the-dark-colour": { "file": "packages/web/src/components/proposal/ProposalLayoutVisual.tsx", "from": "  table: \"#f3dcc9\",", "to": "  table: \"rgba(201, 138, 91, 0.55)\"," },
+  "drawing-room-nearly-clear": { "file": "packages/web/src/components/proposal/ProposalLayoutVisual.tsx", "from": "        fill=\"#ffffff\"", "to": "        fill=\"rgba(255, 255, 255, 0.02)\"" },
+  "drawing-rooms-outline-in-copper": { "file": "packages/web/src/components/proposal/ProposalLayoutVisual.tsx", "from": "        stroke=\"#55655c\"", "to": "        stroke=\"rgba(201, 138, 91, 0.45)\"" },
+  "drawing-other-pieces-outlined-in-the-old-grey": { "file": "packages/web/src/components/proposal/ProposalLayoutVisual.tsx", "from": "  other: \"#747f6f\",", "to": "  other: \"#888888\"," },
+  "deck-on-a-phone-and-a-tablet": { "file": "packages/web/src/App.tsx", "from": "{!timelinePreviewActive && !mobileChrome && <PlannerCommandDeck", "to": "{!timelinePreviewActive && <PlannerCommandDeck" },
+  "deck-gone-from-the-laptop-with-the-panel": { "file": "packages/web/src/App.tsx", "from": "{!timelinePreviewActive && !mobileChrome && <PlannerCommandDeck", "to": "{!timelinePreviewActive && !mobileChrome && !compactDesktop && <PlannerCommandDeck" },
+  "deck-over-a-preview-of-the-timeline": { "file": "packages/web/src/App.tsx", "from": "{!timelinePreviewActive && !mobileChrome && <PlannerCommandDeck", "to": "{!mobileChrome && <PlannerCommandDeck" },
+  "deck-without-its-laptop-form": { "file": "packages/web/src/App.tsx", "from": "<PlannerCommandDeck compact={compactDesktop} />", "to": "<PlannerCommandDeck />" },
+  "small-words-in-the-wall-file": { "file": "packages/web/src/components/WallTogglePanel.tsx", "from": "export function InvalidateOnToggle(): null {", "to": "export const smallWords = { fontSize: 11 };\nexport function InvalidateOnToggle(): null {" },
+  "walls-changed-without-a-new-picture": { "file": "packages/web/src/components/WallTogglePanel.tsx", "from": "  }, [wallOpacity, invalidate]);", "to": "  }, [invalidate]);" },
+  "a-view-asked-for-is-lost": { "file": "packages/web/src/stores/bookmark-store.ts", "from": "    set({ pendingNavigationId: bookmarkId });", "to": "    set({ pendingNavigationId: null });" },
+  "another-countrys-code-on-the-guests-lens": { "file": "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx", "from": "Clear the floor to lay out a fresh room.</p>", "to": "Clear the floor to lay out a fresh room (NFPA 101).</p>" }
+}

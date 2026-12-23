@@ -646,14 +646,13 @@ const TYPE_FLOOR_EXEMPT: readonly RegExp[] = [
 const REM_FLOOR_HANDOFF: Readonly<Record<string, string>> = {};
 
 /**
- * T-635: Lane 1 raised these two planner labels to 11px, but both files
- * import three, so the change is GPU-scoped and travels with the 3D batch.
+ * T-635: Lane 1 raised this planner label to 11px, but its file imports
+ * three, so the change is GPU-scoped and travels with the 3D batch.
  * Frozen like GOLD_HANDOFF: any other sub-floor size fails, and the batch
  * landing makes this list wrong and fails too.
  */
 const PX_FLOOR_HANDOFF: readonly string[] = [
   "components/TapeMeasure.tsx:52 inline fontSize 10px",
-  "components/WallTogglePanel.tsx:107 inline fontSize 10px",
   // The setup sheet's printed rows, on paper only (see PAGE_FLOOR_HANDOFF).
   "pages/hallkeeper-sheet.css:40 font-size 10px",
   "pages/hallkeeper-sheet.css:45 font-size 10px",
@@ -673,9 +672,9 @@ const TYPE_FLOOR_PX = 11;
  */
 const PAGE_TYPE_FLOOR_PX = 12;
 const NOT_A_PAGE: readonly RegExp[] = [
-  /^App\.css$/, // the planner's own header, deck and HUD
+  /^App\.css$/, // the planner's own header and deck
   /^components[\\/](?:editor|planner-chrome|planner-hud|truth|evidence)[\\/]/,
-  /^components[\\/](?:BookmarkPanel|CameraReferenceComposer|CatalogueDrawer|CirculationOverlay|MeasurementOverlay|PlacementHint|SectionSlider|TapeMeasure|WallTogglePanel)\.tsx$/,
+  /^components[\\/](?:CameraReferenceComposer|CirculationOverlay|MeasurementOverlay|PlacementHint|SectionSlider|TapeMeasure)\.tsx$/,
   /^components[\\/]shared[\\/](?:FloatingWidgetFrame|RouteArrival)\.css$/,
   /^pages[\\/](?:BlueprintPage\.tsx|EvidenceChipFixturePage\.css|RoomWalkPage\.css|RoomShowcasePage\.css|TradesHallVisualPage\.css)$/,
   /^pages[\\/](?:landing|living-hall)[\\/]/,

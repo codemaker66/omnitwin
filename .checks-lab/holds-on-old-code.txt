@@ -1,0 +1,7 @@
+src/__tests__/App.command-deck.test.tsx
+src/stores/__tests__/bookmark-store-navigation.test.ts
+src/__tests__/public-claim-guard.test.ts
+src/__tests__/sspp-performance-budget.test.ts
+src/__tests__/auth-components.test.ts
+src/__tests__/dashboard.test.ts
+src/components/editor/cockpit/__tests__/banned-verdicts.test.tsx
