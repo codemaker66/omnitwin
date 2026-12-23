@@ -250,6 +250,7 @@
   display: inline-flex;
   font-weight: 600;
   gap: 8px;
+  justify-content: center;
 }
 
 /* A press that is not possible now (nothing typed, nobody chosen, one on its way) keeps
