@@ -15,9 +15,9 @@
   The next person signed in never sees them. The desks: the rota (shifts, staff records, leave), enquiries (the note for
   a decision), prices and the competitor set (rates, venues, figures with their screenshot), stock (reservation decisions
   and requests), a client's setup review and billing record, and the drafted email for a hold that is now 1st option.
-- **What is kept is what changed, not a copy of the form** (`record-changes.ts`). A colleague's newer value shows in every
-  field the person left alone. Where both changed the same field, both are shown whole, and theirs is replaced only by a
-  press made knowing it.
+- **What is kept is what changed, not a copy of the form** (`record-changes.ts`). A colleague's newer value shows in
+  every field the person left alone. Where both changed the same field, both are shown whole, and theirs is replaced
+  only by a press made knowing it. For a rate this holds once the price list has been read again.
 - **A save that nobody answered is called neither saved nor failed.** On the rota the shift's own week, read again, says
   whether it was added or the change was made. Until then it cannot be added a second time, whichever week is on screen,
   and the form says why. One just like it that may be another, a colleague's or an older one in a week that was not on
@@ -49,5 +49,6 @@
 - The words live in the page. Closing the browser, after its question, loses them.
 - Adding a person, leave, a rate or a figure twice after a lost answer is warned of, not prevented. So is a shift whose
   own week, read again, holds one just like it that may be another.
+- A rate that a colleague has changed since the price list was last read is still replaced unseen, as before.
 - A client email changed on one device, whose notification is then read on another, cannot be reached from a page that
   never listed that notification.
