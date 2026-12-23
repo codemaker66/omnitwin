@@ -219,6 +219,10 @@ describe("the client's contract", () => {
     render(<ClientContract token={TOKEN} />);
     await screen.findByTestId("contract-sign");
     expect(onPaper()).toEqual(["Not signed when this page last read it, on 27 October 2026 at 14:05."]);
+    // Printed later, it is still what the page read at 14:05.
+    readAt("2026-10-27T16:40:00.000Z");
+    fireEvent.change(screen.getByLabelText("Your full name"), { target: { value: "Ada" } });
+    expect(onPaper()).toEqual(["Not signed when this page last read it, on 27 October 2026 at 14:05."]);
     await signWith();
     await screen.findByTestId("contract-check-again");
     expect(onPaper()).toEqual(["When this was printed, the page could not tell whether this contract had been signed."]);

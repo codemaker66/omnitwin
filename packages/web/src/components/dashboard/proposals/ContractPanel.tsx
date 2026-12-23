@@ -195,17 +195,13 @@ function ContractBody({ proposal, view, stale, readOnly, onChanged, onOutOfDate 
           onUnheard={async (sent) => {
             setEditing(true);
             await onOutOfDate();
-            // The same terms sent twice are looked for from the first press.
-            setUnheard((current) => {
-              const first = current.find((earlier) => earlier.terms === sent.terms) ?? sent;
-              return [...current.filter((earlier) => earlier !== first), first];
-            });
+            setUnheard((current) => [...current.filter((earlier) => earlier.terms !== sent.terms), sent]);
             setAsked(sent.terms);
           }}
           onPressed={() => { setAsked(null); setLanded(null); }}
           onDone={(made) => { setUnheard([]); setEditing(false); onChanged(made); }}
-          // The form stays open over the version found, a colleague's first one included, while it holds words of the person's own.
-          onNewer={() => { if (recallTerms(person, proposal.id) !== null) setEditing(true); void onOutOfDate(); }}
+          // The form stays open over the version found, a colleague's first one included.
+          onNewer={() => { setEditing(true); void onOutOfDate(); }}
           onCancel={latest === null ? null : () => { rememberTerms(person, proposal.id, null); setAsked(null); setEditing(false); }} />
       ) : (
         <div className="enq-actions">

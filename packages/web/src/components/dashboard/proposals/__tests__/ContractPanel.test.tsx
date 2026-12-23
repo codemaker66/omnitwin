@@ -454,6 +454,20 @@ describe("a save whose answer was lost", () => {
     expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 35%.");
   });
 
+  it("is still looked for after other words were sent and went unanswered too, which stay in the form", async () => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(view([MADE, VERSION]));
+    mockPrepare.mockRejectedValue(new Error("offline"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await save("1. Deposit 30%.");
+    await waitFor(() => { expect(alerts()).toEqual([STALE, CANNOT_TELL]); });
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 35%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect((await screen.findByTestId("contract-landed")).textContent).toBe("No answer came back, but the terms you sent are on record as version 2.");
+    const terms = screen.getByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 35%.");
+    expect(alerts()).toContain("No answer came back, and no new version has these terms. Please save them again.");
+  });
+
   it("is no longer spoken of once the person keeps the version on record", async () => {
     mockGet.mockResolvedValue(view([VERSION]));
     mockPrepare.mockRejectedValue(new Error("offline"));
