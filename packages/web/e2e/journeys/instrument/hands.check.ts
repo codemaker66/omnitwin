@@ -314,6 +314,56 @@ test.describe("a redirect is checked before the browser follows it", () => {
   });
 });
 
+test.describe("answers still on their way", () => {
+  // A real server at HOME again: the answers a journey can end on are the ones fetched, not those given from a string.
+  let server: Server;
+  /** Asks eight at a time, again as each is answered, and says how many were. */
+  const ASKING = `<!doctype html><meta charset="utf-8"><title>Always asking</title><p id="said">0</p>
+    <script>
+      const said = document.getElementById("said");
+      const ask = () => fetch("/again", { cache: "no-store" }).then((answer) => answer.text()).then(() => { said.textContent = String(Number(said.textContent) + 1); return ask(); });
+      for (let each = 0; each < 8; each += 1) void ask();
+    </script>`;
+  const BROKEN = `<!doctype html><meta charset="utf-8"><title>Broken off</title><p id="said"></p>
+    <script>fetch("/broken").then((answer) => answer.text()).then(() => "answered", () => "failed").then((words) => { document.getElementById("said").textContent = words; });</script>`;
+
+  test.beforeAll(async () => {
+    server = createServer((request, response) => {
+      const path = request.url ?? "/";
+      if (path === "/broken") {
+        response.writeHead(200, { "content-type": "text/plain", "content-length": "4000" });
+        response.write("half of it", () => { response.destroy(); });
+        return;
+      }
+      response.writeHead(200, { "content-type": path === "/again" ? "text/plain" : "text/html; charset=utf-8" });
+      response.end(path === "/again" ? "x".repeat(20_000) : path === "/breaks-off" ? BROKEN : ASKING);
+    });
+    await new Promise<void>((listening) => { server.listen(Number(new URL(HOME).port), "127.0.0.1", listening); });
+  });
+
+  test.afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((closed) => { server.close(() => { closed(); }); });
+  });
+
+  test("a journey that ends while its page is still asking is not failed for an answer it can no longer read", async ({ browser }) => {
+    // Twenty endings: which answer is on its way as the context closes is chance.
+    for (let ending = 0; ending < 20; ending += 1) {
+      const context = await browser.newContext({ serviceWorkers: "block" });
+      await countHands(context, HOME);
+      const page = await context.newPage();
+      await page.goto(`${HOME}/always-asking`);
+      await expect(page.locator("#said")).not.toHaveText("0");
+      await context.close();
+    }
+  });
+
+  test("an answer that breaks off in the middle of a journey is still a failed request for the page", async ({ page }) => {
+    await page.goto(`${HOME}/breaks-off`);
+    await expect(page.locator("#said")).toHaveText("failed");
+  });
+});
+
 test.describe("planted faults: the instrument can fail", () => {
   test("a count inside its target passes, is attached to the case and is written to the report as a pass", async ({ context, page }, testInfo) => {
     await open(context, page, BUTTON);

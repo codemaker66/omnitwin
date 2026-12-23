@@ -10,6 +10,7 @@
  * word ever carries guest text.
  */
 
+import { nameAndAfter } from "./after-a-name.js";
 import { SEATS_MAX, SEATS_MIN, type TableShape } from "./model.js";
 
 // ---------------------------------------------------------------------------
@@ -30,9 +31,11 @@ function firstInitial(word: string): string {
 /**
  * Given & family words in display order: handles "Fraser, Ailsa Jean" as
  * given ["Ailsa", "Jean"], family ["Fraser"], and "Ailsa Jean Fraser" as
- * given ["Ailsa", "Jean"], family ["Fraser"].
+ * given ["Ailsa", "Jean"], family ["Fraser"]. What follows a surname ("OBE",
+ * "(plus one)") is neither.
  */
-function splitDisplayName(name: string): { readonly given: readonly string[]; readonly family: readonly string[] } {
+function splitDisplayName(asWritten: string): { readonly given: readonly string[]; readonly family: readonly string[] } {
+  const { name } = nameAndAfter(asWritten);
   const parts = name.split(",");
   if (parts.length === 2) {
     const family = wordsOf(parts[0] ?? "");

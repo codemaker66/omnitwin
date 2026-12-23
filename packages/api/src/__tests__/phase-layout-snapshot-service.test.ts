@@ -1,6 +1,12 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE,
+  CanonicalLayoutSnapshotV0Schema,
+  LAYOUT_VALIDATOR_DIGEST,
+  LayoutValidatorRunSchema,
   canonicalLayoutSnapshotDigest,
   runLayoutValidator,
 } from "@omnitwin/types";
@@ -8,7 +14,9 @@ import {
   PhaseLayoutSnapshotConflictError,
   nextPhaseLayoutSnapshotFrozenAt,
   phaseLayoutSnapshotAppendId,
+  verifiedLayoutProofDigest,
   verifyFreezablePhaseLayoutSnapshot,
+  verifyProof,
   type PhaseLayoutSnapshotConflictCode,
   type VerifyFreezablePhaseLayoutSnapshotInput,
 } from "../services/phase-layout-snapshot.js";
@@ -270,6 +278,32 @@ describe("verifyFreezablePhaseLayoutSnapshot", () => {
         payload: { ...PROOF, proofDigest: "0".repeat(64) },
       },
     }, "CONFIGURATION_PROOF_INVALID");
+  });
+});
+
+// Fixed text, written by the check before its seat rule and its two geometry rules went to version 2
+// (packages/types/src/__tests__/stored-runs/README.md). What was frozen on it is held by these two functions.
+describe("a proof stored before the check's rules moved", () => {
+  const stored = z.object({ snapshot: CanonicalLayoutSnapshotV0Schema, run: z.unknown() }).loose()
+    .parse(JSON.parse(readFileSync(resolve("../types/src/__tests__/stored-runs", "layout-check-version-1.json"), "utf8")));
+  const digest = canonicalLayoutSnapshotDigest(stored.snapshot);
+  // Read inside each case, so that a check which no longer reads the text fails the case by name.
+  const storedProof = () => {
+    const run = LayoutValidatorRunSchema.parse(stored.run);
+    return { run, proof: { snapshotId: CANONICAL_ID, snapshotDigest: digest, proofDigest: run.proofDigest, payload: stored.run } };
+  };
+
+  it("still proves itself, though today's check would write another", () => {
+    const { run, proof } = storedProof();
+    expect(run.validatorDigest).not.toBe(LAYOUT_VALIDATOR_DIGEST);
+    expect(verifiedLayoutProofDigest(proof, CANONICAL_ID, digest)).toBe(run.proofDigest);
+    expect(verifyProof(proof, CANONICAL_ID, digest)).toBe(run.proofDigest);
+  });
+
+  it("is refused once a word of it is changed", () => {
+    const { run, proof } = storedProof();
+    const altered = { ...run, witnesses: run.witnesses.map((witness) => ({ ...witness, ruleVersion: "2" })) };
+    expect(verifiedLayoutProofDigest({ ...proof, payload: altered }, CANONICAL_ID, digest)).toBeNull();
   });
 });
 

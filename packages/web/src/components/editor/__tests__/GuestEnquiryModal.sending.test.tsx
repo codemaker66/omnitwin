@@ -9,8 +9,8 @@ import type { VenueDetail } from "../../../api/spaces.js";
 // the one they typed, the sent screen is what was sent, the next person in the
 // tab is shown nothing that went with an enquiry that has arrived (what was
 // changed after its Send is an unsent draft, and is kept), a refusal is said
-// in the form's own words with the hourly limit's wait where it is given, the
-// keyboard stays where it is while the enquiry is on its way, and a Send with no
+// in the form's own words with the wait of the limit it met where it is given
+// (each limit's words are in GuestEnquiryModal.refusal.test.tsx), the keyboard stays where it is while the enquiry is on its way, and a Send with no
 // answer is never repeated without saying that the first may have arrived. That
 // an enquiry from a plan has arrived is a standing fact: the state table below
 // holds every sentence the form says of each Send, before an arrival and after.
@@ -52,13 +52,14 @@ const UNANSWERED = "We have not heard back, so your layout may or may not have a
 
 // ---------------------------------------------------------------------------
 // The enquiry route's own answers (packages/api src/routes/public-enquiries.ts,
-// and its hourly limit in src/index.ts, whose body the error normaliser passes
-// on as { error, code }), made into errors by the app's own client, as the form
-// meets them in a browser.
+// and its limits' in src/services/enquiry-limits.ts, whose body the error
+// normaliser passes on whole), made into errors by the app's own client, as the
+// form meets them in a browser.
 // ---------------------------------------------------------------------------
 
 const API_SERVER = resolve(import.meta.dirname, "../../../../../api/src/index.ts");
 const API_ENQUIRY_ROUTE = resolve(import.meta.dirname, "../../../../../api/src/routes/public-enquiries.ts");
+const API_ENQUIRY_LIMITS = resolve(import.meta.dirname, "../../../../../api/src/services/enquiry-limits.ts");
 /** What the route says, read from its source, so a change there shows here. */
 const ROUTE_SAYS = {
   configuration: '{ error: "Configuration not found", code: "NOT_FOUND" }',
@@ -72,7 +73,12 @@ function validationBody(fields: Record<string, unknown>): unknown {
   return JSON.parse(JSON.stringify({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues })) as unknown;
 }
 const BODIES = {
+  // A limit's refusal that does not say which it was or how long it lasts, as this route answered before it had three.
   limit: { error: "Too many requests — please slow down.", code: "RATE_LIMITED" },
+  network: {
+    error: "Many enquiries have been sent from this network in the last hour. You can send yours in 12 minutes.",
+    code: "RATE_LIMITED", details: { limit: "network", max: 60, retryAfterSeconds: 720 },
+  },
   configuration: { error: "Configuration not found", code: "NOT_FOUND" },
   venue: { error: "Venue not found", code: "NOT_FOUND" },
   eventDate: validationBody({ eventDate: "2027-02-30" }),
@@ -95,12 +101,14 @@ async function answered(status: number, body: unknown): Promise<unknown> {
   throw new Error("the client took a refusal for an answer");
 }
 const LIMITED = await answered(429, BODIES.limit);
-/** The hourly limit's refusal as the enquiry-limits change will send it, with the wait in its details. */
-const LIMITED_FOR_12_MINUTES = await answered(429, { ...BODIES.limit, details: { retryAfterSeconds: 720 } });
-/** The limit's sentence: counted by connection, so it never says the person sent too many. */
-const limitWords = (when: string): string => "Enquiries from this connection have reached the hourly limit. Nothing you typed is lost. "
+const LIMITED_FOR_12_MINUTES = await answered(429, BODIES.network);
+/** The network's limit, said beside the Send it refused, and later of one sent before. It never says the person sent too many. */
+const networkWords = (when: string): string => "Many enquiries have been sent from this network in the last hour. Nothing you typed is lost. "
   + `You can send it again ${when}, or ring the venue.`;
-const LIMIT_WORDS = limitWords("when the limit clears, at most an hour from now");
+const networkWordsBefore = (when: string): string => "Many enquiries had been sent from the same network in an hour. Nothing you typed is lost. "
+  + `You can send it again ${when}, or ring the venue.`;
+/** A limit that gives neither its name nor its wait: no wait is claimed. */
+const LIMIT_WORDS = "A limit on enquiries was reached. Nothing you typed is lost. Send it again later, or ring the venue.";
 const LIMITED_NOW = `Your layout was not sent. ${LIMIT_WORDS}`;
 const REFUSED_BEFORE = `The layout you sent before did not reach the venue. ${LIMIT_WORDS}`;
 
@@ -614,16 +622,20 @@ describe("who is told is said before Send", () => {
 describe("a refusal is said in the form's own words, never the API's", () => {
   it("names the route's answers as its source gives them", () => {
     const route = readFileSync(API_ENQUIRY_ROUTE, "utf8").replace(/\r\n/gu, "\n");
-    const server = readFileSync(API_SERVER, "utf8").replace(/\r\n/gu, "\n");
+    const limits = readFileSync(API_ENQUIRY_LIMITS, "utf8").replace(/\r\n/gu, "\n");
     expect(route).toContain(ROUTE_SAYS.configuration);
     expect(route).toContain(ROUTE_SAYS.venue);
     expect(route).toContain(ROUTE_SAYS.validation);
-    expect(route).toContain('config: { rateLimit: { max: 10, timeWindow: "1 hour" } }');
-    expect(server).toContain(`error: "${BODIES.limit.error}",\n      code: "RATE_LIMITED",`);
+    // Each limit's refusal, before the body is read and after, is this one body.
+    expect(route).toContain('enquiryRefusalBody("network", hour) : enquiryRefusalBody("posts", minute)');
+    expect(route).toContain("enquiryRefusalBody(taken.limit, taken.retryAfterSeconds)");
+    expect(limits).toContain('code: "RATE_LIMITED",\n    details: { limit, max: LIMIT_MAX[limit], retryAfterSeconds },');
+    expect(limits).toContain('export type EnquiryLimitMet = EnquirySender["kind"] | "network" | "posts";');
   });
 
   it.each([
-    ["the hourly limit", 429, BODIES.limit, LIMITED_NOW],
+    ["a limit it does not name", 429, BODIES.limit, LIMITED_NOW],
+    ["the network's limit, with its wait", 429, BODIES.network, `Your layout was not sent. ${networkWords("in 12 minutes")}`],
     ["a date the route cannot take", 400, BODIES.eventDate, "Your layout was not sent. The venue's system could not take the event date. Check it and send again."],
     ["a name and a date the route cannot take", 400, BODIES.nameAndDate, "Your layout was not sent. The venue's system could not take the name and the event date. Check them and send again."],
     ["a plan the route takes no enquiries for", 404, BODIES.configuration, "Your layout was not sent. The venue is not taking enquiries for this plan. Ring the venue."],
@@ -1263,8 +1275,8 @@ const TOP = [ARRIVED_NOTICE];
 const REFUSALS = [
   ["for a field", await answered(400, BODIES.eventDate), "The venue's system could not take the event date. Check it and send again."],
   ["for the plan", await answered(404, BODIES.configuration), "The venue is not taking enquiries for this plan. Ring the venue."],
-  ["for the hourly limit, with no wait given", LIMITED, LIMIT_WORDS],
-  ["for the hourly limit, with its wait", LIMITED_FOR_12_MINUTES, limitWords("in about 12 minutes")],
+  ["for a limit, with no wait given", LIMITED, LIMIT_WORDS],
+  ["for the network's limit, with its wait", LIMITED_FOR_12_MINUTES, networkWords("in 12 minutes")],
   ["for anything else", await answered(400, BODIES.unreadable), "The venue's system did not accept it. Ring the venue."],
 ] as const;
 
@@ -1533,7 +1545,7 @@ describe("another enquiry with no answer, once one from the plan has arrived", (
   });
 });
 
-describe("the hourly limit's wait, as its refusal states it", () => {
+describe("a limit's wait, as its refusal states it", () => {
   async function refusedWith(refusal: unknown): Promise<string> {
     await open();
     type(email(), GUEST);
@@ -1543,36 +1555,37 @@ describe("the hourly limit's wait, as its refusal states it", () => {
   }
 
   it.each([
-    ["twelve minutes", 720, "in about 12 minutes"],
-    ["a minute", 60, "in about a minute"],
-    ["a second over a minute, rounded up", 61, "in about 2 minutes"],
-    ["a second", 1, "in about a minute"],
-    ["a part of a second", 0.5, "in about a minute"],
-    ["the hour itself", 3600, "in about 60 minutes"],
+    ["twelve minutes", 720, "in 12 minutes"],
+    ["a minute", 60, "in a minute"],
+    ["a second over a minute, rounded up", 61, "in 2 minutes"],
+    ["a second", 1, "in a minute"],
+    ["the hour itself", 3600, "in an hour"],
   ])("says %s as the wait, never sooner", async (_case, seconds, when) => {
-    const said = await refusedWith(await answered(429, { ...BODIES.limit, details: { retryAfterSeconds: seconds } }));
-    expect(said).toBe(`Your layout was not sent. ${limitWords(when)}`);
+    const said = await refusedWith(await answered(429, { ...BODIES.network, details: { ...BODIES.network.details, retryAfterSeconds: seconds } }));
+    expect(said).toBe(`Your layout was not sent. ${networkWords(when)}`);
     expect(said).not.toMatch(/too many|you have sent/iu);
   });
 
   it.each([
     ["no details", BODIES.limit],
-    ["details without a wait", { ...BODIES.limit, details: {} }],
-    ["the wait as words", { ...BODIES.limit, details: { retryAfterSeconds: "720" } }],
-    ["no wait at all", { ...BODIES.limit, details: { retryAfterSeconds: 0 } }],
-    ["a wait below nothing", { ...BODIES.limit, details: { retryAfterSeconds: -5 } }],
-    ["a wait longer than the hour", { ...BODIES.limit, details: { retryAfterSeconds: 3601 } }],
+    ["a wait with no limit named", { ...BODIES.limit, details: { retryAfterSeconds: 720 } }],
+    ["a limit this form does not know", { ...BODIES.limit, details: { ...BODIES.network.details, limit: "venue" } }],
+    ["details without a wait", { ...BODIES.limit, details: { limit: "network", max: 60 } }],
+    ["the wait as words", { ...BODIES.limit, details: { ...BODIES.network.details, retryAfterSeconds: "720" } }],
+    ["no wait at all", { ...BODIES.limit, details: { ...BODIES.network.details, retryAfterSeconds: 0 } }],
+    ["a wait below nothing", { ...BODIES.limit, details: { ...BODIES.network.details, retryAfterSeconds: -5 } }],
+    ["a wait longer than the hour", { ...BODIES.limit, details: { ...BODIES.network.details, retryAfterSeconds: 3601 } }],
     ["details that are a list", { ...BODIES.limit, details: [720] }],
-  ])("keeps to \"at most an hour from now\" for %s", async (_case, body) => {
+  ])("claims no wait for %s", async (_case, body) => {
     expect(await refusedWith(await answered(429, body))).toBe(LIMITED_NOW);
   });
 
-  it.each([["not a number", Number.NaN], ["without end", Number.POSITIVE_INFINITY]])("keeps to \"at most an hour from now\" for a wait %s", async (_case, seconds) => {
-    expect(await refusedWith(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED", { retryAfterSeconds: seconds }))).toBe(LIMITED_NOW);
+  it.each([["not a number", Number.NaN], ["without end", Number.POSITIVE_INFINITY]])("claims no wait for one that is %s", async (_case, seconds) => {
+    expect(await refusedWith(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED", { ...BODIES.network.details, retryAfterSeconds: seconds }))).toBe(LIMITED_NOW);
   });
 
   // Kept for the next opening, the wait is said as it stands then: counted down, never from the moment of the refusal.
-  it("says a wait kept for the next opening as it stands then, and the most it can be once it has run out", async () => {
+  it("says a wait kept for the next opening as it stands then, and that it can be sent now once it has run out", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-21T15:00:00Z"));
     await open();
@@ -1582,11 +1595,11 @@ describe("the hourly limit's wait, as its refusal states it", () => {
     await nthSend(0).fail(LIMITED_FOR_12_MINUTES);
     vi.setSystemTime(new Date("2026-12-21T15:05:00Z"));
     await open();
-    expect(screen.getByTestId("enquiry-before").textContent).toBe(`${LEAD.before} ${limitWords("in about 7 minutes")}`);
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(`${LEAD.before} ${networkWordsBefore("in 7 minutes")}`);
     cleanup();
     vi.setSystemTime(new Date("2026-12-21T15:13:00Z"));
     await open();
-    expect(screen.getByTestId("enquiry-before").textContent).toBe(REFUSED_BEFORE);
+    expect(screen.getByTestId("enquiry-before").textContent).toBe(`${LEAD.before} ${networkWordsBefore("now")}`);
   });
 });
 

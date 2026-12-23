@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE,
+  RoomLayoutTimelineResponseSchema,
   canonicalLayoutSnapshotDigest,
   runLayoutValidator,
+  type LayoutSnapshotPlacedObject,
 } from "@omnitwin/types";
 import {
   deriveRoomLayoutTimelineGuestsFigure,
@@ -406,6 +408,68 @@ describe("room timeline figures", () => {
     expect(deriveRoomLayoutTimelineSeatedCapacity(incomplete)).toEqual({
       state: "unavailable",
       reason: "capacity_evidence_incomplete",
+    });
+  });
+
+  describe("seated capacity where a layout holds a stack", () => {
+    const chair = PAYLOAD.objects.find((object) => object.assetDefinition.category === "chair");
+    const table = PAYLOAD.objects.find((object) => object.assetDefinition.category === "table");
+    if (chair === undefined || table === undefined) throw new Error("The fixture has a chair and a table.");
+    const pieceId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    const pieces = (piece: LayoutSnapshotPlacedObject, from: number, count: number) => Array.from({ length: count }, (_, index) => (
+      { ...piece, objectId: pieceId(from + index), metadata: null }));
+    /** Pieces on one spot as saving writes them: the base, and each other one naming it. */
+    const stack = (piece: LayoutSnapshotPlacedObject, from: number, count: number) => pieces(piece, from, count).map((one, level) => (
+      level === 0 ? one : { ...one, metadata: { stackBaseId: pieceId(from), stackLevel: level } }));
+    const frozen = (objects: readonly LayoutSnapshotPlacedObject[]) => {
+      const payload = { ...PAYLOAD, objects: [...objects] };
+      const proof = runLayoutValidator(payload, {
+        policyBundleId: payload.policyBundle.policyBundleId, policyBundleDigest: payload.policyBundle.policyBundleDigest,
+        policyBundleVersion: payload.policyBundle.policyBundleVersion, minPrimaryFurnitureClearanceM: 1, clearanceWarningMarginM: 0.2, pricing: null,
+      });
+      const digest = canonicalLayoutSnapshotDigest(payload);
+      const keyframe = resolve([candidate("77777777-7777-4777-8777-777777777792", {
+        payload, snapshotHash: digest, objectCount: objects.length, canonicalPayload: payload, canonicalSnapshotDigest: digest,
+        proofSnapshotDigest: digest, proofDigest: proof.proofDigest, proofRowDigest: proof.proofDigest, proofPayload: proof,
+      })]);
+      if (keyframe.state !== "available") throw new Error(`Expected test keyframe: ${JSON.stringify(keyframe)}`);
+      const seating = proof.witnesses.find((witness) => witness.ruleId === "layout.seating_provision");
+      return { keyframe, seatsChecked: seating?.messageArgs["seatsProvided"] };
+    };
+    /** The room's answer with this one frame, read as the route reads it before it answers. */
+    const answer = (keyframe: ReturnType<typeof frozen>["keyframe"]) => RoomLayoutTimelineResponseSchema.safeParse({
+      venueId: VENUE_ID, spaceId: SPACE_ID, timeZone: "Europe/London", from: "2026-10-25T00:00:00.000Z", to: "2026-10-26T00:00:00.000Z",
+      range: { scope: "day", anchorDate: "2026-10-25", from: "2026-10-25T00:00:00.000Z", to: "2026-10-26T00:00:00.000Z" },
+      frames: [{
+        id: PHASE_ID, kind: "phase", eventId: "55555555-5555-4555-8555-555555555555", eventName: "Dinner", eventType: "dinner",
+        eventStatus: "confirmed", eventGuestCount: PAYLOAD.guestCount, phaseId: PHASE_ID, phaseName: "Dinner service", templateKey: "dinner",
+        sortOrder: 1, startsAt: "2026-10-25T18:00:00.000Z", endsAt: "2026-10-25T20:00:00.000Z", guestCount: PAYLOAD.guestCount,
+        opsTasksCount: 0, reviewGatesCount: 0, densityStatus: "not_checked", densityLabel: "Density not checked",
+        staffConflictsStatus: "not_checked", staffConflictsLabel: "Staff conflicts not checked",
+        figures: {
+          guests: deriveRoomLayoutTimelineGuestsFigure({ keyframe, phaseGuestCount: PAYLOAD.guestCount, eventGuestCount: PAYLOAD.guestCount }),
+          seatedCapacity: deriveRoomLayoutTimelineSeatedCapacity(keyframe),
+          staffing: { state: "not_checked", value: null, source: "phase_staff_conflicts", staffConflictsStatus: "not_checked", staffConflictsLabel: "Staff conflicts not checked" },
+          revenue: { state: "unavailable", reason: "no_matching_planning_scenario" },
+        },
+        keyframe,
+      }],
+    });
+    const seats = (value: number, basis: "chair_objects" | "table_seat_counts") => ({ state: "available", value, source: "frozen_snapshot", basis });
+
+    it.each([
+      { layout: "two chairs beside ten stored ones", objects: [...pieces(chair, 0, 2), ...stack(chair, 10, 10)], capacity: seats(2, "chair_objects") },
+      { layout: "tables, and only stored chairs", objects: [...pieces(table, 0, 2), ...stack(chair, 10, 10)], capacity: seats(20, "table_seat_counts") },
+      { layout: "one table in use beside five stored ones", objects: [...pieces(table, 0, 1), ...stack(table, 10, 5)], capacity: seats(10, "table_seat_counts") },
+      { layout: "nothing but ten stored chairs", objects: stack(chair, 10, 10), capacity: { state: "unavailable", reason: "capacity_evidence_incomplete" } },
+      { layout: "twelve chairs in use and no stack", objects: pieces(chair, 0, 12), capacity: seats(12, "chair_objects") },
+    ])("counts the pieces in use, as the seat check does, and the answer reads: $layout", ({ objects, capacity }) => {
+      const { keyframe, seatsChecked } = frozen(objects);
+      const figure = deriveRoomLayoutTimelineSeatedCapacity(keyframe);
+      expect(figure).toEqual(capacity);
+      expect(figure.state === "available" ? figure.value : 0).toBe(seatsChecked);
+      const read = answer(keyframe);
+      expect(read.success ? [] : read.error.issues.map((issue) => issue.message)).toEqual([]);
     });
   });
 

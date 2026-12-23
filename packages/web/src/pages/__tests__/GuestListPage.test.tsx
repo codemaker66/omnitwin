@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
@@ -150,6 +150,8 @@ function firstReadRefused(inner: CacheBackend): CacheBackend {
 }
 
 const NOT_KEPT_WORDS = "This browser is not keeping the list. It will be gone when you close this tab. Download it before you leave.";
+const NOT_KEPT_CHANGES_WORDS =
+  "This browser is not keeping your latest changes. They will be gone when you close this tab, and an earlier copy of this list stays in this browser. Download the list before you leave.";
 const NOT_OPENED = "The list kept here for this plan could not be opened just now. Reload the page to try again. Anything added here is not being kept.";
 const OTHER_TAB_WORDS = "This list was also changed in another tab. This tab's version was kept.";
 const REMOVED_ELSEWHERE_WORDS = "This list is no longer kept in this browser. It was deleted in another tab, or this browser's stored data was cleared.";
@@ -268,6 +270,13 @@ function pressEnter(el: HTMLElement): void {
   expect(el.tagName).toBe("BUTTON");
   fireEvent.keyDown(el, { key: "Enter" });
   fireEvent.click(el);
+}
+
+/** A press of the mouse or a finger, `at` milliseconds on the page's clock: a browser gives it that moment, and a count that a key's click has not. */
+function pressAt(el: HTMLElement, at: number, count = 1): void {
+  const press = createEvent.click(el, { detail: count });
+  Object.defineProperty(press, "timeStamp", { value: at });
+  fireEvent(el, press);
 }
 
 let fetchSpy: MockInstance<typeof fetch>;
@@ -584,11 +593,11 @@ describe("the guest list page: the desk", () => {
     expect(screen.getByText(words)).toBeTruthy();
   });
 
-  it("announces its notices: they appear in a status region always on the page, and the list not being kept is an alert", async () => {
+  it("announces its notices: they appear in a status region always on the page, and the list not being kept is an alert of its own, read once", async () => {
     const { store } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
     const view = open(PAGE, store);
     await desk();
-    const notices = document.querySelector(".gl-notices");
+    const notices = document.querySelector(".gl-notices[role='status']");
     expect(notices?.getAttribute("role")).toBe("status");
     expect(notices?.children).toHaveLength(0);
     view.unmount();
@@ -598,7 +607,7 @@ describe("the guest list page: the desk", () => {
     await desk();
     const notKept = screen.getByText(NOT_KEPT_WORDS).closest("[data-notice]");
     expect(notKept?.getAttribute("role")).toBe("alert");
-    expect(notKept?.parentElement?.getAttribute("role")).toBe("status");
+    expect(notKept?.closest("[role='status']")).toBeNull();
   });
 
   it("says, as an alert, when the list kept here could not be opened, offers no delete, and never erases it", async () => {
@@ -692,7 +701,7 @@ describe("the guest list page: the desk", () => {
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
-  it("a delete the browser refuses is not shown as done: the names stay on the page, and it says they could not be deleted", async () => {
+  it("a delete the browser refuses is not shown as done: the names stay on the page, and it says beside the button that they could not be deleted", async () => {
     const { store: real } = await storeHolding(listOf({
       guests: [guest(1, "Ailsa Fraser"), guest(2, "Chidi Okafor"), guest(3, "Morag Kerr")],
     }));
@@ -702,17 +711,52 @@ describe("the guest list page: the desk", () => {
     await desk();
     const panel = screen.getByRole("complementary", { name: "The event" });
 
+    const NOT_DELETED = "This list could not be deleted from this browser just now. Try again.";
+
     fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    /** What the page had said of the delete each time the keyboard was put on the button that asks for it. */
+    const saidByThen: boolean[] = [];
+    const broughtIntoSight = vi.spyOn(Element.prototype, "scrollIntoView");
+    panel.addEventListener("focusin", (event) => {
+      if (event.target instanceof HTMLElement && event.target.textContent === "Delete the list from this device") saidByThen.push(screen.queryByText(NOT_DELETED) !== null);
+    });
     fireEvent.click(within(panel).getByRole("button", { name: "Delete 3 names for good" }));
 
-    const words = await screen.findByText("This list could not be deleted from this browser just now. Try again.");
-    expect(words.closest("[data-notice]")?.getAttribute("data-notice")).toBe("not-deleted");
+    // In the panel, by the button the keyboard is on, and in no other place.
+    const words = await within(panel).findByText(NOT_DELETED);
+    expect(screen.getAllByText(NOT_DELETED)).toHaveLength(1);
+    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    // Read out: in a region that was there before it, outside what is held still, and only once the keyboard has moved.
     expect(words.closest("[role='status']")).not.toBeNull();
+    expect(words.closest("[inert]")).toBeNull();
+    expect(saidByThen).toEqual([false]);
+    expect(broughtIntoSight.mock.contexts).toEqual([words]);
     expect(screen.getByText("0 of 3 guests have a seat.")).toBeTruthy();
     expect(screen.queryByText("There are no guests on this list yet.")).toBeNull();
     expect((await real.open(PLAN_ID)).kind).toBe("ready");
-    // The question is put away, and the way to try again is back.
-    expect(await within(panel).findByRole("button", { name: "Delete the list from this device" })).toBeTruthy();
+    // Asked for again, the words go: they were about the time before.
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Keep the list" }));
+    expect(screen.queryByText(NOT_DELETED)).toBeNull();
+  });
+
+  it("a page opened again after a refused delete still says so beside the button, and does not move the page to it", async () => {
+    const { store: real } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    const store: GuestListStore = { ...real, erase: () => Promise.resolve() };
+    open(PAGE, store);
+    await desk();
+    fireEvent.click(screen.getByRole("button", { name: "Delete the list from this device" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete 1 name for good" }));
+    await screen.findByText("This list could not be deleted from this browser just now. Try again.");
+
+    // To the paper and back: the page state is the same, and the page is drawn afresh.
+    cleanup();
+    const broughtIntoSight = vi.spyOn(Element.prototype, "scrollIntoView");
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    expect(within(panel).getByText("This list could not be deleted from this browser just now. Try again.")).toBeTruthy();
+    expect(broughtIntoSight).not.toHaveBeenCalled();
   });
 
   it("asks the plan once, with no body, and asks nothing else", async () => {
@@ -860,7 +904,7 @@ describe("the guest list page: what the device says", () => {
     expect(words.closest("[role='status']")).not.toBeNull();
     expect(screen.getByText("There are no guests on this list yet.")).toBeTruthy();
     expect(screen.queryByText(/Ailsa Fraser|Fraser, Ailsa/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Undo" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Undo" }).getAttribute("aria-disabled")).toBe("true");
     await flush();
     expect((await store.open(PLAN_ID)).kind).toBe("new");
 
@@ -1062,7 +1106,7 @@ describe("the guest list page: leaving with a change not yet kept", () => {
     expect(kept.kind === "ready" ? kept.list.title : null).toBe("");
   });
 
-  it("on a device that is not keeping the list, stops asking once the planner has downloaded the list, and asks again after the next change", async () => {
+  it("on a device that is not keeping the list, stops asking once the planner says they have the downloaded file, and asks again after the next change", async () => {
     const { store: inner } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
     // The device refuses every save: the list is in this tab's memory only.
     const store: GuestListStore = { ...inner, save: () => Promise.resolve({ kind: "not-kept" }) };
@@ -1076,15 +1120,20 @@ describe("the guest list page: leaving with a change not yet kept", () => {
     try {
       fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor" } });
       await flush();
-      expect(screen.getByText(NOT_KEPT_WORDS)).toBeTruthy();
+      expect(screen.getByText(NOT_KEPT_CHANGES_WORDS)).toBeTruthy();
       expect(askToLeave().defaultPrevented).toBe(true);
 
-      // The planner does what those words ask: the file now holds the list, and the browser no longer asks.
+      // The planner does what those words ask. The browser cannot say whether the file was saved or its
+      // dialog was cancelled, so it goes on asking until the planner says they have it.
       fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
       expect(createSpy).toHaveBeenCalledTimes(1);
+      expect(askToLeave().defaultPrevented).toBe(true);
+      expect(screen.getByText("Check that the file has been saved before you close this tab.")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "I have the file" }));
       expect(askToLeave().defaultPrevented).toBe(false);
+      expect(screen.queryByRole("button", { name: "I have the file" })).toBeNull();
       // The page still says the browser is not keeping the list.
-      expect(screen.getByText(NOT_KEPT_WORDS)).toBeTruthy();
+      expect(screen.getByText(NOT_KEPT_CHANGES_WORDS)).toBeTruthy();
 
       // The next change is not in that file: the browser asks again.
       fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor, again" } });
@@ -1614,7 +1663,7 @@ describe("the guest list page: the next step and what is still needed", () => {
     open(PAGE, store);
     await desk();
     const undo = screen.getByRole("button", { name: "Undo" });
-    expect(undo.hasAttribute("disabled")).toBe(true);
+    expect(undo.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Seat everyone" }));
     expect(screen.getByText("1 of 1 guest has a seat.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
@@ -1623,7 +1672,7 @@ describe("the guest list page: the next step and what is still needed", () => {
     });
   });
 
-  it("undo clears the status line that said where a guest sits, which is no longer true", async () => {
+  it("undo replaces the status line that said where a guest sits, which is no longer true, with what it took back", async () => {
     const { store } = await storeHolding(listOf({ tables: [table(1)], guests: [guest(1, "Ailsa Fraser")] }));
     open(PAGE, store);
     await desk();
@@ -1635,7 +1684,32 @@ describe("the guest list page: the next step and what is still needed", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(currentList().guests[0]?.seat).toBeNull();
-    expect(said.textContent).toBe("");
+    expect(said.textContent).toBe("Undone: 1 guest is to seat again.");
+    expect(screen.queryByText("Ailsa Fraser is at table 1, seat 1.")).toBeNull();
+  });
+
+  it.each(["renamed", "removed"] as const)("says no longer where a guest sits once that guest is %s in the rows", async (what) => {
+    const { store } = await storeHolding(listOf({ tables: [table(1)], guests: [guest(1, "Ailsa Fraser"), guest(2, "Chidi Okafor")] }));
+    open(PAGE, store);
+    await desk();
+    fireEvent.click(screen.getByRole("button", { name: "To seat 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fraser, Ailsa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Seat here at table 1" }));
+    expect(screen.getByText("Ailsa Fraser is at table 1, seat 1.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Guests 2" }));
+    if (what === "renamed") {
+      fireEvent.click(screen.getByRole("button", { name: "Edit Ailsa Fraser" }));
+      const form = screen.getByRole("form", { name: "Edit a guest" });
+      fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Ailsa Lennox" } });
+      // Nothing has changed yet.
+      expect(screen.getByText("Ailsa Fraser is at table 1, seat 1.")).toBeTruthy();
+      fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+      expect(currentList().guests[0]?.name).toBe("Ailsa Lennox");
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "Remove Ailsa Fraser" }));
+      expect(currentList().guests).toHaveLength(1);
+    }
     expect(screen.queryByText("Ailsa Fraser is at table 1, seat 1.")).toBeNull();
   });
 
@@ -1657,7 +1731,7 @@ describe("the guest list page: the next step and what is still needed", () => {
     try {
       fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
       expect(createSpy).toHaveBeenCalledTimes(1);
-      expect(clicked).toEqual(["guest-list.csv"]);
+      expect(clicked).toEqual(["Guest list - Fraser and Okafor.csv"]);
       // The file's address is kept for ten seconds, so a browser that reads it after the click still has it.
       vi.advanceTimersByTime(9_999);
       expect(revokeSpy).not.toHaveBeenCalled();
@@ -1819,6 +1893,30 @@ describe("the guest list page: the focus is kept", () => {
     expect(currentList().guests[1]?.name).toBe("Morag Kerr-Shaw");
   });
 
+  it("keeps what is typed for a guest while the tables are looked at, and moves the keyboard nowhere on the way back", async () => {
+    const { store } = await storeHolding(listOf({
+      tables: [table(1, 4)],
+      guests: [guest(1, "Ailsa Fraser"), guest(2, "Morag Kerr")],
+    }));
+    open(PAGE, store);
+    await desk();
+
+    fireEvent.click(screen.getByRole("button", { name: "Guests 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Morag Kerr" }));
+    fireEvent.change(within(screen.getByRole("form", { name: "Edit a guest" })).getByLabelText("Party"), { target: { value: "College" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tables 1" }));
+    expect(screen.queryByRole("form", { name: "Edit a guest" })).toBeNull();
+
+    const back = screen.getByRole("button", { name: "Guests 2" });
+    back.focus();
+    fireEvent.click(back);
+    const form = screen.getByRole("form", { name: "Edit a guest" });
+    expect(within(form).getByLabelText<HTMLInputElement>("Party").value).toBe("College");
+    expect(document.activeElement).toBe(back);
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(currentList().guests[1]).toMatchObject({ name: "Morag Kerr", party: "College" });
+  });
+
   it("closing a notice: back to the control in use when it appeared, else the sheet's heading", async () => {
     const { store } = await storeHolding(listOf({
       tables: [table(1, 4)],
@@ -1874,5 +1972,452 @@ describe("the guest list page: the focus is kept", () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Set the tables" }));
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What the panel says and does stays true: after Undo, while another tab is at
+// work, and where the browser is not keeping the list.
+// ---------------------------------------------------------------------------
+
+describe("the guest list page: Undo", () => {
+  it("says what it took back, and keeps the keyboard when there is nothing left to take back", async () => {
+    open(PAGE, memoryStore());
+    await desk();
+    await pasteAndAdd(names(3), 3);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    undo.focus();
+    fireEvent.click(undo);
+    expect(screen.getByText("Undone: 3 guests are off the list again.")).toBeTruthy();
+    expect(undo.isConnected).toBe(true);
+    expect(undo).toHaveProperty("disabled", false);
+    expect(undo.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(undo);
+    fireEvent.click(undo);
+    expect(screen.getByText("Undone: 3 guests are off the list again.")).toBeTruthy();
+  });
+
+  it("puts away the words that a table was removed, once it is back", async () => {
+    const { store } = await storeHolding(listOf({ tables: [table(1), table(2)], guests: [guest(1, "Ailsa Fraser", uuid(2), 1)] }));
+    open(PAGE, store);
+    await desk();
+    fireEvent.click(screen.getByRole("button", { name: "Change the number of tables" }));
+    const form = screen.getByRole("form", { name: "Set the tables" });
+    fireEvent.change(within(form).getByLabelText("Tables"), { target: { value: "1" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Set the tables" }));
+    const words = "1 table was removed. 1 guest is now to seat.";
+    expect(screen.getByText(words)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.queryByText(words)).toBeNull();
+    expect(screen.getByText("Undone: 1 table is back, and 1 guest has their seat again.")).toBeTruthy();
+  });
+});
+
+describe("the guest list page: the line that says where a guest sits", () => {
+  it("goes when that guest's table is removed", async () => {
+    const { store } = await storeHolding(listOf({ tables: [table(1), table(2)], guests: [guest(1, "Ailsa Fraser")] }));
+    open(PAGE, store);
+    await desk();
+    fireEvent.click(screen.getByRole("button", { name: /Guests 1/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Fraser, Ailsa" }));
+    fireEvent.click(screen.getByRole("button", { name: /Table 2/, expanded: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Seat here at table 2, seat 1" }));
+    expect(screen.getByText("Ailsa Fraser is at table 2, seat 1.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Tables 2/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Change the number of tables" }));
+    const form = screen.getByRole("form", { name: "Set the tables" });
+    fireEvent.change(within(form).getByLabelText("Tables"), { target: { value: "1" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Set the tables" }));
+    expect(screen.getByText("1 table was removed. 1 guest is now to seat.")).toBeTruthy();
+    expect(screen.queryByText("Ailsa Fraser is at table 2, seat 1.")).toBeNull();
+  });
+});
+
+describe("the guest list page: Set the tables while another tab changes them", () => {
+  it("does not use a number typed for the tables as they were", async () => {
+    const { store, backend } = await storeHolding(listOf({ tables: [table(1), table(2)], guests: [guest(1, "Ailsa Fraser")] }));
+    open(PAGE, store);
+    await desk();
+    fireEvent.click(screen.getByRole("button", { name: "Change the number of tables" }));
+    const form = screen.getByRole("form", { name: "Set the tables" });
+    fireEvent.change(within(form).getByLabelText("Tables"), { target: { value: "1" } });
+    await otherTabSaves(backend, (kept) => ({
+      ...kept,
+      tables: [...kept.tables, table(3)],
+      guests: [guest(1, "Ailsa Fraser", uuid(3), 1)],
+      updatedAt: new Date(Date.now() + 60_000).toISOString(),
+    }));
+    await act(async () => { await state().refresh(); });
+    fireEvent.click(within(form).getByRole("button", { name: "Set the tables" }));
+    expect(currentList().tables).toHaveLength(3);
+    expect(currentList().guests[0]?.tableId).toBe(uuid(3));
+    expect(within(form).getByRole("alert").textContent).toBe("The tables were changed while this form was open, so your number was not used. There are 3 tables now.");
+    expect(within(form).getByLabelText("Tables")).toHaveProperty("value", "3");
+    // Pressed again without a new number: the tables stay as they are.
+    fireEvent.click(within(form).getByRole("button", { name: "Set the tables" }));
+    expect(currentList().tables).toHaveLength(3);
+  });
+
+  it("shows the number there is now while nothing has been typed", async () => {
+    const { store, backend } = await storeHolding(listOf({ tables: [table(1), table(2)], guests: [guest(1, "Ailsa Fraser")] }));
+    open(PAGE, store);
+    await desk();
+    fireEvent.click(screen.getByRole("button", { name: "Change the number of tables" }));
+    await otherTabSaves(backend, (kept) => ({ ...kept, tables: [...kept.tables, table(3)], updatedAt: new Date(Date.now() + 60_000).toISOString() }));
+    await act(async () => { await state().refresh(); });
+    expect(within(screen.getByRole("form", { name: "Set the tables" })).getByLabelText("Tables")).toHaveProperty("value", "3");
+  });
+});
+
+describe("the guest list page: deleting", () => {
+  it("asks again, with the number there is now, when another tab has added names since the question", async () => {
+    const { store, backend } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    await otherTabSaves(backend, (kept) => ({
+      ...kept,
+      guests: [...kept.guests, guest(2, "Chidi Okafor"), guest(3, "Morag Kerr")],
+      updatedAt: new Date(Date.now() + 60_000).toISOString(),
+    }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 1 name for good" }));
+    expect(await within(panel).findByText("This list was changed in another tab, so nothing was deleted. Delete the 3 names it has now? Undo cannot bring them back.")).toBeTruthy();
+    expect((await store.open(PLAN_ID)).kind).toBe("ready");
+    await waitFor(() => { expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Keep the list" })); });
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 3 names for good" }));
+    expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
+    expect((await store.open(PLAN_ID)).kind).toBe("new");
+  });
+
+  it("asks again when the page has already taken up another tab's names, as its window came back: the question had not counted them", async () => {
+    const { store, backend } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    /** The other tab adds a guest, and the press on this window gives it the focus before the click: the number changes under the pointer. */
+    const pressAfterTheyAdd = async (added: Guest, now: number): Promise<void> => {
+      await otherTabSaves(backend, (kept) => ({
+        ...kept,
+        guests: [...kept.guests, added],
+        updatedAt: new Date(Date.parse(kept.updatedAt) + 60_000).toISOString(),
+      }));
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await Promise.resolve();
+      });
+      const red = await within(panel).findByRole("button", { name: `Delete ${String(now)} names for good` });
+      // The press leaves the keyboard on the red button, until the question is asked anew.
+      red.focus();
+      fireEvent.click(red);
+    };
+    const askedAnew = (now: number): string =>
+      `This list was changed in another tab, so nothing was deleted. Delete the ${String(now)} names it has now? Undo cannot bring them back.`;
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    await pressAfterTheyAdd(guest(2, "Chidi Okafor"), 2);
+    expect(await within(panel).findByText(askedAnew(2))).toBeTruthy();
+    // The question asked anew counts for the list it was asked about, and no later one.
+    await pressAfterTheyAdd(guest(3, "Morag Kerr"), 3);
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Deleting the list…" })).toBeNull(); });
+    expect(within(panel).getByText(askedAnew(3))).toBeTruthy();
+    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Keep the list" }));
+    expect((await store.open(PLAN_ID)).kind).toBe("ready");
+    // Nothing is going any more, so the desk is let go.
+    expect(document.querySelector("[inert]")).toBeNull();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 3 names for good" }));
+    expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
+    expect((await store.open(PLAN_ID)).kind).toBe("new");
+  });
+
+  it("takes no change from the press on, while the list is still being read again", async () => {
+    const { store: real } = await storeHolding(listOf({ title: "Dinner", guests: [guest(1, "Ailsa Fraser")] }));
+    const read = deferred<undefined>();
+    let slow = false;
+    const store: GuestListStore = {
+      ...real,
+      open: async (planId) => {
+        if (slow) await read.promise;
+        return real.open(planId);
+      },
+    };
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    slow = true;
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 1 name for good" }));
+    await act(async () => { await Promise.resolve(); });
+    // The page is still reading: the page state's own delete has not begun.
+    expect(state().deleting).toBe(false);
+
+    // A browser lets nobody type in what is inert; the test's own page would.
+    const title = screen.getByLabelText("The event's name");
+    if (title.closest("[inert]") === null) fireEvent.change(title, { target: { value: "Typed too late" } });
+    expect(currentList().title).toBe("Dinner");
+    expect(within(panel).getByRole("button", { name: "Undo" }).closest("[inert]")).not.toBeNull();
+    expect(within(panel).getByRole("button", { name: "Deleting the list…" }).closest("[inert]")).toBeNull();
+
+    await act(async () => {
+      read.resolve(undefined);
+      await read.promise;
+    });
+    expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
+
+  /** Another tab adds two guests to the one there is, later than anything this tab has kept. */
+  const theyAddTwo = (kept: GuestList): GuestList => ({
+    ...kept,
+    guests: [...kept.guests, guest(2, "Chidi Okafor"), guest(3, "Morag Kerr")],
+    updatedAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  const ASK = "Delete the list from this device";
+
+  /** The question is asked about one guest, another tab adds two, and the red button is pressed. */
+  async function pressedAfterTheyAdd(store: GuestListStore, backend: CacheBackend, before: () => void = () => undefined): Promise<HTMLElement> {
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    before();
+    fireEvent.click(within(panel).getByRole("button", { name: ASK }));
+    await otherTabSaves(backend, theyAddTwo);
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 1 name for good" }));
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Deleting the list…" })).toBeNull(); });
+    // Whatever became of the press, the names nobody was asked about are not deleted by it.
+    expect((await store.open(PLAN_ID)).kind).toBe("ready");
+    return panel;
+  }
+
+  it("asks again when a change waiting here was kept over names another tab had added since the question", async () => {
+    const { store, backend } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    const panel = await pressedAfterTheyAdd(store, backend, () => {
+      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Dinner" } });
+    });
+    expect(await within(panel).findByText("This list was also changed in another tab. This tab's version was kept, and nothing was deleted. Delete the 1 name it has? Undo cannot bring it back.")).toBeTruthy();
+    expect(await store.open(PLAN_ID)).toMatchObject({ kind: "ready", list: { title: "Dinner", guests: [{ name: "Ailsa Fraser" }] } });
+    await waitFor(() => { expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Keep the list" })); });
+
+    // Asked about the list as it is now, the delete is of that list.
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 1 name for good" }));
+    expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
+    expect((await store.open(PLAN_ID)).kind).toBe("new");
+  });
+
+  it("deletes nothing while another tab is busy with the lists and a change waits here, and says so beside the button", async () => {
+    const { store: real, backend } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    const broughtIntoSight = vi.spyOn(Element.prototype, "scrollIntoView");
+    const panel = await pressedAfterTheyAdd({ ...real, save: () => Promise.resolve({ kind: "busy" }) }, backend, () => {
+      fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Dinner" } });
+    });
+    const words = await within(panel).findByText("Another tab is busy with this list, so nothing was deleted. Try again in a moment.");
+    expect(words.closest("[role='status']")).not.toBeNull();
+    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: ASK }));
+    // The button may stand at the window's foot, and these words under it.
+    expect(broughtIntoSight.mock.contexts).toEqual([words]);
+    expect(await real.open(PLAN_ID)).toMatchObject({ kind: "ready", list: { guests: { length: 3 } } });
+    // The change that waits is still on the page, and still waits.
+    expect(currentList()).toMatchObject({ title: "Dinner", guests: { length: 1 } });
+    expect(state().changeWaiting()).toBe(true);
+
+    // Asked again, the words go: they were about the press before.
+    fireEvent.click(within(panel).getByRole("button", { name: ASK }));
+    expect(within(panel).queryByText(/so nothing was deleted/u)).toBeNull();
+    fireEvent.click(within(panel).getByRole("button", { name: "Keep the list" }));
+    expect(within(panel).queryByText(/so nothing was deleted/u)).toBeNull();
+  });
+
+  it("deletes nothing when the list kept here cannot be read again to compare it, and says so beside the button", async () => {
+    const { store: real, backend } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    /** The reads refused, once the page is open: the one the delete compares by, and no other. */
+    let refuse = 0;
+    const store: GuestListStore = {
+      ...real,
+      open: (planId) => {
+        if (refuse === 0) return real.open(planId);
+        refuse -= 1;
+        return Promise.resolve({ kind: "not-kept" });
+      },
+    };
+    const panel = await pressedAfterTheyAdd(store, backend, () => { refuse = 1; });
+    const words = await within(panel).findByText("Nothing was deleted: the list kept in this browser could not be checked against the one shown here. Try again in a moment, or reload the page.");
+    expect(words.closest("[role='status']")).not.toBeNull();
+    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: ASK }));
+    expect(await real.open(PLAN_ID)).toMatchObject({ kind: "ready", list: { guests: { length: 3 } } });
+  });
+
+  it("where this browser refuses to keep changes, still deletes the copy it holds, but never one another tab has kept since", async () => {
+    const { store: real, backend } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    const store: GuestListStore = { ...real, save: () => Promise.resolve({ kind: "not-kept" }) };
+    const change = (): void => { fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Dinner" } }); };
+    const panel = await pressedAfterTheyAdd(store, backend, change);
+    expect(await within(panel).findByText(/^Nothing was deleted: the list kept in this browser could not be checked/u)).toBeTruthy();
+    expect(await real.open(PLAN_ID)).toMatchObject({ kind: "ready", list: { guests: { length: 3 } } });
+
+    cleanup();
+    state().reset();
+    open(PAGE, store);
+    await desk();
+    change();
+    const again = screen.getByRole("complementary", { name: "The event" });
+    fireEvent.click(within(again).getByRole("button", { name: ASK }));
+    fireEvent.click(within(again).getByRole("button", { name: "Delete 3 names for good" }));
+    expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
+    expect((await real.open(PLAN_ID)).kind).toBe("new");
+  });
+
+  it("asks again when another tab's list was kept while the delete waited for its turn", async () => {
+    const { store: real, backend } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    let first = true;
+    const store: GuestListStore = {
+      ...real,
+      // The other tab holds the browser's lock, and keeps its list, before this delete is let in.
+      erase: async (...asked) => {
+        if (first) await otherTabSaves(backend, theyAddTwo);
+        first = false;
+        await real.erase(...asked);
+      },
+    };
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    fireEvent.click(within(panel).getByRole("button", { name: ASK }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 1 name for good" }));
+    expect(await within(panel).findByText("This list was changed in another tab, so nothing was deleted. Delete the 3 names it has now? Undo cannot bring them back.")).toBeTruthy();
+    expect(await real.open(PLAN_ID)).toMatchObject({ kind: "ready", list: { guests: { length: 3 } } });
+    // It was not a delete the browser refused, and is not said to be one.
+    expect(screen.queryByText("This list could not be deleted from this browser just now. Try again.")).toBeNull();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 3 names for good" }));
+    expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
+  });
+
+  it("takes no second press of a double click for an answer to a question just put, first or anew", async () => {
+    const { store, backend } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    const clock = vi.spyOn(performance, "now").mockReturnValue(10_000);
+    // The red button comes where the first press was: the second lands on it.
+    pressAt(within(panel).getByRole("button", { name: ASK }), 10_000);
+    pressAt(within(panel).getByRole("button", { name: "Delete 1 name for good" }), 10_200, 2);
+    await act(async () => { await Promise.resolve(); });
+    expect(within(panel).queryByRole("button", { name: "Deleting the list…" })).toBeNull();
+
+    // Asked anew, the red button has a new number under the pointer.
+    await otherTabSaves(backend, theyAddTwo);
+    clock.mockReturnValue(20_000);
+    pressAt(within(panel).getByRole("button", { name: "Delete 1 name for good" }), 20_000);
+    const red = await within(panel).findByRole("button", { name: "Delete 3 names for good" });
+    pressAt(red, 20_300, 2);
+    await act(async () => { await Promise.resolve(); });
+    expect(within(panel).queryByRole("button", { name: "Deleting the list…" })).toBeNull();
+    expect(await store.open(PLAN_ID)).toMatchObject({ kind: "ready", list: { guests: { length: 3 } } });
+
+    // Once it has stood for a moment, it answers the pointer.
+    pressAt(red, 20_600);
+    expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
+  });
+
+  it("holds the rest of the desk still while a delete is going, and lets it go when the browser refuses the delete", async () => {
+    const { store: real } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    const held = deferred<undefined>();
+    const store: GuestListStore = { ...real, erase: async () => { await held.promise; } };
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 1 name for good" }));
+    await waitFor(() => { expect(screen.getByRole("main").hasAttribute("inert")).toBe(true); });
+    expect(within(panel).getByRole("button", { name: "Download the list" }).closest("[inert]")).not.toBeNull();
+    // The delete itself is never put out of reach: it is what is being waited for.
+    expect(within(panel).getByRole("button", { name: "Deleting the list…" }).closest("[inert]")).toBeNull();
+    await act(async () => {
+      held.resolve(undefined);
+      await held.promise;
+    });
+    await screen.findByText("This list could not be deleted from this browser just now. Try again.");
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
+});
+
+describe("the guest list page: a browser that is not keeping the list", () => {
+  it("does not ask about a file the list has changed since, and asks about the next one", async () => {
+    const { store: inner } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:guest-list");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    open(PAGE, { ...inner, save: () => Promise.resolve({ kind: "not-kept" }) });
+    await desk();
+    fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor" } });
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
+    expect(screen.getByRole("button", { name: "I have the file" })).toBeTruthy();
+    // The file does not hold this change: having it would not keep what is on the page.
+    fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor, again" } });
+    expect(screen.queryByRole("button", { name: "I have the file" })).toBeNull();
+    expect(screen.queryByText("Check that the file has been saved before you close this tab.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
+    expect(screen.getByRole("button", { name: "I have the file" })).toBeTruthy();
+  });
+
+  it("says that an earlier copy is still kept, when there is one, and still offers to delete it", async () => {
+    const { store: inner } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser"), guest(2, "Chidi Okafor")] }));
+    open(PAGE, { ...inner, save: () => Promise.resolve({ kind: "not-kept" }) });
+    await desk();
+    fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor" } });
+    await flush();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This browser is not keeping your latest changes. They will be gone when you close this tab, and an earlier copy of this list stays in this browser. Download the list before you leave.",
+    );
+    expect(screen.queryByText(NOT_KEPT_WORDS)).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete the list from this device" })).toBeTruthy();
+  });
+
+  it("names the downloaded file after the event and its day", async () => {
+    const { store } = await storeHolding(listOf({ title: "Fraser / Okafor: the wedding?", eventDate: "2027-06-12", guests: [guest(1, "Ailsa Fraser")] }));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:guest-list");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function click(this: HTMLAnchorElement) { saved.push(this.download); });
+    open(PAGE, store);
+    await desk();
+    fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
+    expect(saved).toEqual(["Guest list - Fraser Okafor the wedding - 2027-06-12.csv"]);
+    // The browser is keeping this list: there is nothing to ask about the file.
+    expect(screen.queryByRole("button", { name: "I have the file" })).toBeNull();
+  });
+
+  it("pasting the downloaded file back brings the tables and seats with the names", async () => {
+    open(PAGE, memoryStore());
+    await desk();
+    fireEvent.change(screen.getByLabelText("Paste the names"), {
+      target: { value: "Name\tParty\tTable\tSeat\nAilsa Fraser\tFraser\t2\t3\nChidi Okafor\t\t2\t14\nMorag Kerr\t\t\t" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add 3 guests" }));
+    expect(currentList().tables.map((t) => [t.number, t.seats])).toEqual([[2, 14]]);
+    const at = new Map(currentList().tables.map((t) => [t.id, t.number]));
+    expect(currentList().guests.map((g) => [g.name, g.tableId === null ? null : at.get(g.tableId), g.seat])).toEqual([
+      ["Ailsa Fraser", 2, 3],
+      ["Chidi Okafor", 2, 14],
+      ["Morag Kerr", null, null],
+    ]);
+    expect(screen.getByText("3 guests were added. 2 of them have their seats.")).toBeTruthy();
+  });
+});
+
+describe("the guest list page: two guests of the same name", () => {
+  it("says which of them is being moved", async () => {
+    const { store } = await storeHolding(listOf({
+      tables: [table(1)],
+      guests: [guest(1, "Alex Bell", null, null, "Bride's family"), guest(2, "Alex Bell", null, null, "Choir")],
+    }));
+    open(PAGE, store);
+    await desk();
+    fireEvent.click(screen.getByRole("button", { name: /Table 1/, expanded: false }));
+    fireEvent.click(screen.getByRole("button", { name: "Alex Bell (Choir)" }));
+    expect(screen.getByText("Moving Alex Bell (Choir). Choose a free seat or a table.")).toBeTruthy();
   });
 });

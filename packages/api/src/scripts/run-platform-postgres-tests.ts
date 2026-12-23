@@ -115,6 +115,9 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/older-routes-answers-postgres.test.ts",
   // The nightly check of a document plan's rows against its stored document counts and names, and changes no plan (T-926).
   "src/__tests__/plan-verify-postgres.test.ts",
+  // The layout check at a freeze and the room's timeline: stored chairs are no seats and a slanted piece is measured as it stands;
+  // what was frozen or set out before that is frozen again once, for one approval of the stock (T-926, T-1027).
+  "src/__tests__/seat-check-stacks-postgres.test.ts",
   // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
   "src/__tests__/signed-in-guest-notes-postgres.test.ts",
   "src/__tests__/role-vocabulary-postgres.test.ts",
@@ -171,7 +174,7 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/public-enquiry-trap-postgres.test.ts",
   // ...and an enquiry email that cannot be rendered: the enquiry is kept and the decision recorded, answered as ever, the failure logged.
   "src/__tests__/enquiry-email-failure-postgres.test.ts",
-  // Sixty guest plans and ten enquiries an hour from one address, through the whole app's limiter.
+  // Sixty guest plans, sixty enquiries and ten from one sender an hour from one address, through the whole app's limiter.
   "src/__tests__/public-intake-limits-postgres.test.ts",
   // The reference loadouts list: photo count and cover subqueries name their loadout (VENVIEWER-API-1).
   "src/__tests__/reference-loadouts-postgres.test.ts",

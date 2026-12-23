@@ -32,7 +32,7 @@ afterEach(() => {
 const API_REVIEW_ROUTE = resolve(import.meta.dirname, "../../../../../api/src/routes/configuration-reviews.ts");
 const API_PRACTICE_RULE = resolve(import.meta.dirname, "../../../../../api/src/services/internal-demo-review.ts");
 const API_LOCK_ANSWER = resolve(import.meta.dirname, "../../../../../api/src/utils/sql-state.ts");
-const API_SERVER = resolve(import.meta.dirname, "../../../../../api/src/index.ts");
+const API_LIMITER = resolve(import.meta.dirname, "../../../../../api/src/middleware/rate-limits.ts");
 const API_ERROR_NORMALIZER = resolve(import.meta.dirname, "../../../../../api/src/middleware/error-normalizer.ts");
 
 /** A source file as text, whatever its line ends. */
@@ -55,7 +55,7 @@ async function said(move: ReviewMove, status: number, body: unknown): Promise<st
   return moveRefusal(await refusalOf(move, json(status, body)), move);
 }
 
-// The route's own answers (configuration-reviews.ts, sql-state.ts, internal-demo-review.ts, index.ts).
+// The route's own answers (configuration-reviews.ts, sql-state.ts, internal-demo-review.ts, rate-limits.ts).
 const cannotSubmitFrom = (status: string) => ({ error: `Cannot submit from state '${status}'`, code: "INVALID_TRANSITION", currentStatus: status });
 const cannotWithdrawFrom = (status: string) => ({ error: `Cannot withdraw from state '${status}'`, code: "INVALID_TRANSITION", currentStatus: status });
 const ANOTHER_SUBMISSION = { error: "Another submission is in progress for this configuration. Please refresh and try again.", code: "SNAPSHOT_CONFLICT" };
@@ -186,7 +186,7 @@ describe("the answers above are the API's own", () => {
     const lock = source(API_LOCK_ANSWER);
     expect(lock).toContain(`error: "${LOCK_CONFLICT.error}"`);
     expect(lock).toContain(`code: "${LOCK_CONFLICT.code}"`);
-    const limiter = source(API_SERVER);
+    const limiter = source(API_LIMITER);
     expect(limiter).toContain(`error: "${LIMITED.error}"`);
     expect(limiter).toContain(`code: "${LIMITED.code}"`);
     expect(source(API_ERROR_NORMALIZER)).toContain(`"${SERVER_FAULT.error}"`);
