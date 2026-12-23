@@ -1,7 +1,8 @@
 # T-958: guest figures and failure words that are true
 
-- Status: built and checked on hosted runners; not yet in a pull request.
-- Impact: 3. Effort: 1 day. Dependencies: none.
+- Status: built, joined with master `7346bfcf8` and checked on hosted runners; not yet in a pull request.
+- Impact: 3. Effort: 1 day. Dependencies: T-963, which words the front door's failures too and is on master. Web only:
+  no API change, no migration.
 - Source: findings of the December 2026 review of the planner and the platform, taken by goal 22 (T-923) as one batch:
   a number, a sentence or a link that said something untrue or unhelpful to the person reading it.
 
@@ -11,9 +12,10 @@
   quote request, the staff cost scenario and Fill. Three fields that take it (the Guests and Flow lenses and Fill's "How
   many guests?") cut it to 500, the guest-flow simulation's own limit, so a wedding of 600 asked the venue about 500.
   They now take as many guests as an enquiry may name, 10,000 (`lib/planned-guests.ts`). Two more still cut it, in files
-  held by other open pull requests (see Open). The simulation keeps its limit of 500 where its input is built, the Flow lens's
-  "Simulated agents" says how many it ran with, and its assumptions record the event's own count beside the 500 it
-  walks ("600 (500 simulated, the simulation's limit)") instead of giving 500 as the event's count.
+  held by other open pull requests (see Open). The simulation keeps its limit of 500 where its input is built, and its
+  assumptions record the event's own count beside the 500 it walks ("600 (500 simulated, the simulation's limit)")
+  instead of giving 500 as the event's count. The Flow lens draws its figures and assumptions only for a room whose
+  doors are recorded, and no room's are yet, so nobody reads that line today.
 - **A standing reception is said as one.** With poseur tables and no seat on the floor, the Guests lens and the
   Evidence lens said "Short 200 seats for 200 guests — add seating or reduce the count." They now say "Standing
   reception for 200 guests, with no seats placed.", the chip reads "Standing", and the seat balance is not shown. A
@@ -26,82 +28,77 @@
   count of chairs: stock figures are for staff. When the room falls short as well, it still says what the room takes
   ("Room for … at this spacing"), since more chairs would not seat everyone; the line beside it says the chairs ran
   out.
-- **A failure that brings no words of its own is said plainly, and asks for another go only where one can help.** The
-  API client gave every screen "Request failed (HTTP 429)." for a bare status and "Server returned an unexpected
-  response shape for POST /public/configurations/…" for an answer it could not read. Now:
-  - a bare 408, 425, 429 or 5xx: "That did not work (error 429). Try again in a moment.";
+- **A failure that brings no words of its own is said plainly, and asks for another go only where one can help and can
+  do no harm.** The API client gave every screen "Request failed (HTTP 429)." for a bare status, "Server returned an
+  unexpected response shape for POST /public/configurations/…" for an answer it could not read, and the browser's own
+  "Unexpected end of JSON input" for an answer cut short. Now:
+  - a bare 425 or 429, or a bare 408 or 5xx to a read: "That did not work (error 429). Try again in a moment.";
+  - a bare 408 or 5xx to a change (POST, PUT, PATCH, DELETE), which can follow one that was made: "No clear answer came
+    back (error 502). It may or may not have gone through.";
   - any other bare status, a refusal that another go would meet again: "That did not work (error 403).";
-  - an answer to a read that the page cannot read: "Something went wrong at our end. Try again in a moment.";
-  - an answer to a change (POST, PUT, PATCH, DELETE) that the page cannot read: the API answered 2xx, so it has the
-    change, and the words never ask for it blind: "It reached us, but the answer could not be read. Reload to see where
-    it stands before you try again."
+  - a read whose answer the page cannot read, was cut short or is no JSON: "Something went wrong at our end. Try again
+    in a moment.";
+  - a change whose answer the page cannot read: the API answered 2xx, so it has the change, and the words never ask for
+    it blind: "It reached us, but the answer could not be read. Reload to see where it stands before you try again.";
+  - a change whose answer was cut short, or is a page from something in front of the API: "No clear answer came back.
+    It may or may not have gone through."
 
-  The request's method and address leave the sentence and stay on the error as `request`, which no screen shows; its
-  status, code and details are as they were, so every screen that reads them reads the same. A failure that brings its
-  own words is shown with them, as before, except on the screens guests read (the remembered notes page, and the
-  allergy note and save of Event details): there the API's catch-alls, its own failure ("Internal server error.") and
-  its limit on requests ("Too many requests — please slow down."), are said in the plain words above, from their codes
-  (`plainFailureWords`).
-- **Screens that put those words inside their own sentence agree with them.** The client says whether the API took a
-  change whose answer could not be read (`reachedButUnread`), and gives its words without their own "Try again in a
-  moment." (`withoutAnotherGo`) to a screen that says its own next step after them.
-  - On these screens a change the API answered 2xx, in a shape the page cannot read, is never told as failed. Such an
-    answer comes only when a page meets an answer of a shape newer than it knows: the live API sends what the pages
-    read. The front door says "Enquiry sent" over an enquiry the API stored (it answers 201 only once it has), where it
-    said "Enquiry not sent. Try again, or call the hall.", so a guest who did as told would have sent it twice. The
-    hallkeeper board counts such a Got it as taken and goes on to send the change after it, where it stopped at it and
-    said "Couldn’t send that: …" of the change it had not sent. The building checks, the supplier arrivals, the allergy
-    note ("Your layout is saved." before it) and venue settings say the client's sentence in place of their own
-    "Couldn’t tick that:", "the note was not remembered … Save again to try once more" and "Failed to save venue
-    settings". The stock desks keep their own step, a retry of the same command, and add nothing after it. The
-    enquiries desk reads the enquiry again after such a status change and shows where it stands (the client's sentence
-    if that read fails too), where it said "The status could not be changed. Try again."; a reply recorded so, and an
-    opportunity made so, say the client's sentence, where they said "… could not be recorded" or "… could not be
-    created. Nothing was changed; try again.", and nobody is toasted that the reply was not. A reference loadout made,
-    renamed, captioned, given a photo or reordered goes on as done and is read again, where it said "Failed to create
-    loadout" (over a form still filled in) and the like. The planner's failed-save notice still says "Couldn't save",
-    and desks this change does not touch may say the same (see Open).
-  - Where these screens say their own next step after a failure, they say one: "The note was not removed. That did not
-    work (error 502). Try again, or ask the venue's events team to remove it.", "…the note was not remembered. That did
-    not work (error 429). Save again to try once more.", "The result is not confirmed. Retry this save before making
-    another change. That did not work (error 502).", and on the hallkeeper board "Couldn’t send that: That did not work
-    (error 502). Try again in a moment." On the notes page, words that came without a full stop are given one, and an
-    expired sign-in is told "The note was not removed. Session expired — please sign in again." alone.
-  - The notes page takes the removal route's own answer that the note is not remembered with the account (404
-    NOT_FOUND) as the note gone: "No longer remembered with your account. Your next layout at … will not be filled in."
-    It said "The note was not removed. That note is not remembered with your account. It may already have been
-    removed; reload to see what is kept. Try again, or ask the venue's events team to remove it.", which a guest met by
-    doing as the page said after a removal that went through unanswered.
-- **The front door's Send keeps the keyboard while it works, and a refusal says what will help.** Send was switched off
-  while the enquiry went, and a switched-off button that has the keyboard drops it to the page. It now says it is busy
-  (`aria-busy`) and takes no press (`aria-disabled`), as the planner's Send has since T-950, and the form takes one Send
-  at a time whatever is pressed; a busy Send draws neither a press nor a hover. A refusal another Send would meet again
-  (what it was sent, or the venue it names) says "Enquiry not sent. Please call the hall." with the telephone beside
-  it, instead of "Try again". The hourly limit says when the next will be taken, from the wait the API now gives in its
-  refusal: "Enquiry not sent: too many enquiries have come from here in the last hour. Send it again in 12 minutes, or
-  call the hall." ("in an hour", never too soon, from an API that gives none). When no answer came from the API itself
-  (the connection dropped, a bare 5xx from what stands in front of it, or a 2xx that is not its answer), the enquiry may
-  have been stored, so it says "No answer came back to say whether this enquiry reached the hall. Please call before
-  you send it again." The API's own failure (its 500, or its 503 when no database connection came in time; either comes
-  before the enquiry is stored) and a timeout still say "Enquiry not sent. Try again, or call the hall."
-- **The API gives the limiter's wait in the body.** A request refused by the rate limiter is answered `{ error, code:
-  "RATE_LIMITED", details: { retryAfterSeconds } }`, the same wait as its `Retry-After` header, which a page on another
-  origin is not shown. The error normaliser carries the limiter's own `retryAfterSeconds` into the envelope's
-  `details`, where the envelope keeps retry facts, only for RATE_LIMITED and only as whole seconds above nothing.
-- **Controls that worked switched off now keep the keyboard.** On the screens this change touches, these were switched
-  off while they worked, so the keyboard fell to the page when one of them had it: the notes page's Remove, Event
-  details' Save, venue settings' Save and Undo changes, the stock editor's Save, its close button and the button beside
-  Save, the stock review's Check recorded result and Close and check later, and the enquiries desk's Record reply and
-  Cancel. Each now stays a control that says it takes no press (`aria-disabled`), the one at work saying it is busy
-  (`aria-busy`), and its handler takes none. Venue settings' Save also kept
-  being switched off once its save had gone through and nothing was left to save, so it dropped the keyboard then too;
-  it now says it takes no press. The stock editor's counts and storage place turn read-only while a save works (Enter
-  in one sends the form), not switched off. When a removed note's card leaves the notes page, the keyboard goes to the
-  page's heading, and the line that says it was removed says so once. Venue settings says a refused save once, in its
-  alert, not again in a toast, and toasts only someone who has left the desk.
-- **Event details waits for the API.** It gave up on a save after 15 seconds and said "The server did not answer in
-  time. This may not be saved", while the API may wait up to 20 seconds for a database connection and then store the
-  save and answer, until its socket's 30. It now waits 32 seconds.
+  A 5xx that carries no code is not the API's (it gives each of its failures one), so its words ("Application failed to
+  respond") are not shown. The request's method and address leave the sentence and stay on the error as `request`,
+  which no screen shows; its status, code and details are as they were. A failure that brings its own words is shown
+  with them, as before, except on the screens guests read (the remembered notes page, and the allergy note of Event
+  details): there the API's catch-alls, its own failure ("Internal server error.") and its limit on requests ("Too many
+  requests — please slow down."), are said in the plain words above, from their codes (`plainFailureWords`).
+- **The front door says "Enquiry sent" over an enquiry the API stored, and asks for another Send only where one can
+  help.** An answer it cannot read to an enquiry the API took (it answers 201 only once it is stored) was told as "No
+  answer came back … Please call before you send it again."; it is "Enquiry sent". A refusal another Send would meet
+  again (what it was sent, or the venue it names) was told "Enquiry not sent. Try again, or call the hall."; it is
+  "Enquiry not sent. Please call the hall." The rest of its words are T-963's: which limit was met and when to send
+  again, "No answer came back …" for everything that can follow a stored enquiry, and "An earlier one you sent may have
+  arrived."
+
+  Send was switched off while the enquiry went, and a switched-off button that has the keyboard drops it to the page.
+  It now says it is busy (`aria-busy`) and takes no press (`aria-disabled`), as the planner's Send has since T-950, and
+  the form takes one Send at a time whatever is pressed. It no longer wears the browser's own two-tone border: the
+  page's other green buttons are links and never had one. The page's focus outline squares the corners of what it is
+  drawn round, so Send, which now keeps the keyboard after a failure, would have stayed a square block beside a round
+  one: it keeps its shape under the outline, and so does "Copy the enquiry" beside it.
+- **The staff's desks say whether a change was made, may have been made or was refused.** Only a refusal (a 4xx but not
+  a timeout) is told as "could not" or "Nothing was changed". Where no clear answer came the desk looks for the change
+  where it can be read, and makes a second press safe or says that it is:
+  - Enquiries, "Record a reply": "No clear answer came, so this reply may or may not be recorded. You can record it
+    again: only the earliest is kept." It said "The reply could not be recorded. Nothing was changed; try again." The
+    status changes and "Create opportunity" on the same desk are T-1003's, and are as it left them.
+  - Reference loadouts: a loadout that no answer came to is looked for on the room's list; found, it is "on the list";
+    not found, "No clear answer came, so “…” may or may not have been made. Try again: it is made only if the list does
+    not show it.", and the next press looks again before it makes one. A second press made a second loadout before,
+    whatever the list showed. A name, caption, order, removal or deletion is looked for in the loadout read again, and
+    is told in doubt only when it is not there. A removal the API answers "not there" to is taken as done. Back works
+    while a change is saving: once the page is left, a change still in doubt is said in a notice instead, by name, to
+    the person who made it alone, and it stays until it is dismissed ("No clear answer came to say whether “Dinner reset
+    reference” was renamed “Wedding reset”"). The notice about a reply whose recorder has moved on stays in the same
+    way.
+  - Stock: "The result is not confirmed. Retry this save before making another change.", which sends the same command
+    the API answers once, is followed by the reason and no second next step.
+  - The hallkeeper's board: a Got it the API took is counted, though its answer could not be read, and the change after
+    it is sent; one that no clear answer came to is told "No clear answer came back (error 502). It may or may not have
+    gone through. Try again.", never "Couldn’t send that". The building checks and the supplier arrivals say the same
+    in place of "Couldn’t tick that".
+- **The remembered notes page tells a removal truly.** "The note may not have been removed. No clear answer came back
+  (error 502). Try again, or ask the venue's events team to remove it."; a refusal says "The note was not removed.",
+  why, and that one next step; an expired sign-in only "please sign in again". The route's own answer that the note is
+  not on the account (404 NOT_FOUND) is taken as the note gone: "No longer remembered with your account. Your next
+  layout at … will not be filled in." It said "The note was not removed." of a removal that had gone through
+  unanswered. When a removed note's card leaves, the keyboard goes to the page's heading.
+- **Event details says of its allergy note that it "may not have been" remembered or removed** where no clear answer
+  came, with "Save again to try once more." once; and of one the API took: "Your layout is saved. The note reached us,
+  but the answer could not be read. Reload to see whether it is remembered before you save again."
+- **Controls that worked switched off now keep the keyboard.** The notes page's Remove; the stock editor's Save, its
+  close button and the button beside Save; the stock review's Check recorded result and Close and check later; and the
+  enquiries desk's Record reply and Cancel were switched off while they worked, so the keyboard fell to the page when
+  one of them had it. Each now stays a control that says it takes no press (`aria-disabled`), the one at work saying it
+  is busy (`aria-busy`), and its handler takes none. The stock editor's counts and storage place turn read-only while a
+  save works (Enter in one sends the form).
 - **Asking about a date from a shared plan names the room, and answers for it.** "Ask about a date" on a view-only plan
   of a Trades Hall room opens the front door's form at `/?room=grand-hall#enquire`. The form takes only one of the six
   rooms the venue publishes from the address, never free text, and the enquiry is filed under that room. The line
@@ -112,38 +109,42 @@
   advice." when the room is too small. The plan's id and the link's token never go into the address. A plan of another
   venue, or of a room the hall does not publish, and the page for a link that no longer works open the form as before.
 - The view-only plan page uses the shared private-page head (`lib/guest-list/use-private-page-head.ts`) instead of a
-  copy of it.
+  copy of it, so leaving it gives the browser back the page's earlier title and the site's own referrer policy.
+
+## What master did meanwhile
+
+This was built on master `35aaf10c1` (21 December) and joined with `7346bfcf8` two days later. What master now does as
+well or better is out of this change:
+
+- the front door's words for a limit, for no answer and for an earlier Send, and the wait in the API's refusal, which
+  T-963's enquiry route gives itself. This change's own line in the API's error normaliser is out with them: no screen
+  would read it;
+- the enquiries desk's status changes and "Create opportunity" (#773, T-1003): it reads the enquiry again after a lost
+  answer, says where it stands, and says that a second press is safe;
+- venue settings: its save has its own words, looks again after a lost answer and shows a choice between two people's
+  changes (#765);
+- Event details' own save and how long it waits (#742, #758, #766).
+
+Master's generated sessions of two people on one layout (`piece-identity-sessions.test.ts`, 22 December) tell a
+gateway's answer from an unplanned failure by the client's sentence, and now read the new one.
+
+The heads-up chrome's event sheet is out too: another open pull request holds its file. The screens of this
+change judge a lost answer by `lib/may-have-landed.ts`, which was on master already, and the front door by T-963's rule
+(`api/enquiry-limit-words.ts`).
 
 ## Decisions
 
 - One limit for every field that takes the planner's guest count, the enquiry's own (`GUEST_ENQUIRY_LIMITS.guestCount`),
   so nothing the planner takes can be refused when it is sent. Each field keeps its own behaviour within it.
-- The client knows the request's method, so the words for an answer it cannot read follow it: a read can safely be
-  asked again, a change cannot. The status, code and details are unchanged, so the screens that already treat
-  `RESPONSE_VALIDATION_ERROR` as recorded (the requests desk, the slot observations) behave as before.
+- The client knows the request's method, so the words for an answer it cannot read, or did not get whole, follow it: a
+  read can safely be asked again, a change cannot. An answer cut short stays an error that is not an `ApiError`, as it
+  was, because callers go by that; only its words are the client's own.
 - A screen that frames the client's words keeps its own next step and drops the client's, rather than the other way
-  round: its own step says how (Save again, Retry this save, ask the events team), and the stock desks' retry of the
-  same command is the safe one. A change the API took is said in the client's sentence alone, with the screen's own
-  facts before it ("Your layout is saved.") and nothing after it.
-- The front door says its own words for every failure and never the API's. Which failure it is comes from the status
-  and whether the API itself answered (its answers carry a code): no answer, a bare 5xx and a 2xx that is not the API's
-  may have stored the enquiry and are told so; the API's own 5xx and a timeout are offered another go; 429 says when;
-  any other 4xx points to the telephone.
-- The limiter's wait travels in the envelope's `details`, where the envelope keeps retry facts (`lib/errors.ts`), not
-  as a field of its own beside `error` and `code`, so the envelope keeps its one shape. The normaliser carries it, as
-  the limiter's own builder (in the API's `index.ts`) already gives it and that file is held by other open pull
-  requests.
-- The API's catch-all words are said plainly on the screens guests read; the staff desks keep showing the API's words
-  as before.
-- A control that is working says so (`aria-busy`) and takes no press (`aria-disabled`, and its handler refuses), as
-  T-950 did for the planner's Send, and is never switched off then: a switched-off control that has the keyboard drops
-  it. A control with nothing to do in a state that a press of its own leads to (venue settings' Save once saved, the
-  stock editor's Save beside a changed record) is treated the same. Fields whose Enter starts the work turn read-only.
-- Event details waits past the API's socket limit (30 s), not only past the 20 s deadline for a connection: after its
-  last connection a request may still work and write its answer until the socket closes.
-- "Try again in a moment" only where waiting can mend the failure (408, 425, 429, 5xx), never after a refusal.
-- The method and address stay on the error, out of the sentence, in a field of their own rather than in `details`,
-  which screens read as the API's own details.
+  round: its own step says how (Save again, Retry this save, ask the events team). A change the API took is said in the
+  client's sentence alone, with the screen's own facts before it and nothing after it.
+- The API's catch-all words are said plainly on the screens guests read; the staff desks keep showing the API's words.
+- A control that is working says so and takes no press, and is never switched off then. The stock editor's Save beside a
+  record that changed under it, a state its own press leads to, is treated the same.
 - The room travels as its published name only, read back through `isPublishedRoomSlug`; the API files an enquiry
   naming a room it does not have under no room, so an older address can never cost an enquiry. The shared plan page
   carries no venue id, so whether a plan is of Trades Hall is read from the venue's name ("Trades Hall…"): right while
@@ -151,89 +152,91 @@
 - Poseur tables with loose chairs stay theatre, as the planner reads every floor against the venue's figures: reading
   them as a standing reception would also move the published figure the floor is read against, from theatre to
   reception, which is the venue's decision.
+- Three browser specs answered 500 with words and no code, which the API never does, and pinned those words. Their
+  stand-ins now give the API's code; two loadout cases read the words a lost answer now gets.
 
 ## Checked
 
-On GitHub's hosted Linux runners, on this change as one commit on master `35aaf10c1`:
+On GitHub's hosted Linux runners, on `d7671e6a3`, joined with master `7346bfcf8` (run 51454407829). The commits after it
+change this record only.
 
-- The new and changed cases, finding by finding, with master's own source files put back: they fail, each for its
-  finding (the failure words, the client's and the hallkeeper board's, 42 of 92; the guest figure 13 of 36; the Flow
-  lens's assumption 3 of 10; the standing reception 4 of 48; the chairs 4 of 14; the room, the front door's answer and
-  its Send 20 of 86).
-- The cases for the screens that frame the client's words and for the front door's Send, with the source files of this
-  change's earlier version put back: the client's two new readings of an error and the hallkeeper board's Got it 18 of
-  92, the front door's Send and its words 9 of 53, the desks that frame the client's words 13 of 122. Cases that held
-  already (a bare 502 or a timeout on the front door is offered another go) pass on both.
-- With the change: 21 files, 432 cases, none failing.
-- Every web test file that imports a changed module or names its words: 202 files, 5,549 cases, none failing.
-- Lint of the changed files; the web typecheck of `src` and of `e2e`: clean.
-- The lane's cases (12 files, 289 cases) ten times over beside three busy processes: no failure in any run.
-- Sixty-two planted faults, one decision each: a field cutting the count to 500 again, the planner's limit one short
-  of the enquiry's, the simulation losing its own limit or its assumption giving the 500 as the event's count, a
-  standing reception read as seated, the chairs blamed on the room and the other way round, the chairs blamed where
-  the room is short as well, a stock figure in the chairs' line, the request's address back in the sentence, its
-  number, issues, code or request lost, a change told to try again blind, a read told it reached us or taken for a
-  change the API took, the client's own ask left on, a refusal told to try again, a timeout not told to wait, the
-  board asking twice, stopping at a Got it the API took or leaving it waiting, the front door telling a stored enquiry
-  it was not sent, a refusal or the hour told to try again, the hour without its time or rounded down, Send switched
-  off, taking a second press or staying busy after a refusal, a busy Send drawn pressed, the notes page, the dietary
-  note or the stock desks asking twice, the notes page's words left without their full stop, the dietary note, a tick
-  or an arrival said to have failed when the API took it, the stock desks giving two steps, venue settings toasting a
-  failure, free text taken as a room, the link's token in the address, another venue's room carried, the room not
-  filed or not named, the front door answering for another room or calling the plan's room big enough, the letter
-  dropping or misplacing the size sentence, the plan page's private head lost: every one caught.
-- As drawn: a production build opened in Chromium against a stand-in API, before (master `35aaf10c1`) and after, at
-  1366 by 641 and at 390 by 844. From a plan of the Robert Adam Room the form said "The Grand Hall is the right scale"
-  and wrote "The Grand Hall looks the right scale for our numbers."; it now says "the Robert Adam Room is published
-  for 60, fewer than your number.", "The Grand Hall (180) would hold you." and writes "We've been looking at a plan of
-  the Robert Adam Room. We know we're beyond its published capacity and would value your advice." A wedding of 600
-  typed in the Guests lens became 500 and asked the venue about 500; it now stays 600. A standing reception of 200 at
-  poseur tables read "Short 200 seats for 200 guests — add seating or reduce the count."; it now reads "Standing
-  reception for 200 guests, with no seats placed." under a "Standing" chip.
-- The front door's Send, pressed from the keyboard, in the same browser at both sizes. While the API took five seconds
-  and then failed with a bare 503, the keyboard was on the bare page at every reading before the change, and after the
-  refusal too; it now stays on Send ("Sending…", busy, not switched off) and is still there beside "Enquiry not sent.
-  Try again, or call the hall.". Answered 201 in a shape the page could not read, the guest was told "Enquiry not sent.
-  Try again, or call the hall."; now "Enquiry sent", with the keyboard on the confirmation. Refused for the hour, the
-  guest was told to try again; now "…Send it again in 12 minutes, or call the hall."
-- A client's remembered allergy notes, in the same browser at both sizes, whose removal met a bare 502: "The note was
-  not removed. Request failed (HTTP 502). Try again, or ask the venue's events team to remove it." is now "The note was
-  not removed. That did not work (error 502). Try again, or ask the venue's events team to remove it." The other
-  screens that frame the client's words are proved by their cases, not drawn.
+- The new and changed cases with master's own source files put back, screen by screen. They fail, each part for its own
+  finding. Failed of asked: the client's words 62 of 107; the guest figure 10 of 33; the Flow lens's assumption 3 of 10;
+  the standing reception 4 of 48; the chairs 4 of 14; the plan's room 10 of 57; the front door 11 of 62; the notes page
+  11 of 15; Event details' allergy note 9 of 36; the hallkeeper's board 15 of 46; the desks 60 of 148.
+- With the change: 26 files, 792 cases, none failing; and ten times over beside three busy processes, no failure in any
+  run.
+- Every web test file that loads a changed module: 566 files, 12,608 cases, none failing; 14 more are left out by their
+  own files.
+- The cases of the enquiry route and its limits, whose answers the front door reads: 45, none failing.
+- The run is marked failed for one step. The file that sends eleven enquiries of an hour through PostgreSQL was given a
+  database with no tables and could not start. The API and the types are master's, unchanged here, and that file's three
+  cases passed in master's own CI on `7346bfcf8` (run 51440182169, database gates 1 of 2).
+- Lint of the changed files, the web typechecks of `src` and `e2e`, and the whole browser suite in eight shares: clean.
+- 140 planted faults, one decision each: every one caught. Twenty-eight older ones went out with their decision, most of
+  them to T-963, T-1003 and the settings and Event details changes on master.
+- An earlier run (51412862498, on `5ac8a2fb8`) showed three things, put right before this one: a case of the stock panel
+  still read the old second next step; two planted faults were caught by no case (a loadout looked for in another room's
+  list, a deletion taken as done from any failed read); and the PostgreSQL step gave its file the wrong port.
+
+On our own computer, on the same code: lint of the changed files, both web typechecks and the scope tool's own test
+pass. Of the web tests that read source files 4,734 pass and three ran out of time; their three files pass on their own.
+`scripts/check.sh` did not pass there. Its own checks, lint, types and 10,244 web cases did, but one case ran out of
+time (45 seconds to load the sign-in library from a cold disk; under one and a half seconds once it is in memory) and
+twelve test files never started on the busy machine. Those 13 files pass when they are run on their own, the slow one at
+the second try, and all 13 passed in the hosted run.
+
+As drawn (run 51434514563, on `0aea54f3e`; the two joins with master since then draw nothing on these screens): a
+production build opened in Chromium against a stand-in API, before and after, at 1366 by 641, 390 by 844 and 320 by 568.
+
+- From a plan of the Robert Adam Room the form said "The Grand Hall is the right scale"; it now says "the Robert Adam
+  Room is published for 60, fewer than your number." and "The Grand Hall (180) would hold you.", and its letter names
+  the room.
+- After a limit, no answer and a refusal, nothing on the form had the keyboard; Send keeps it now, and its round shape
+  under the outline. The words for a limit and for no answer are the same before and after (T-963's). A refusal another
+  Send would meet again said "Try again, or call the hall."; it says "Please call the hall."
+- A stored enquiry whose answer the page cannot read said "No answer came back to say whether this enquiry reached the
+  hall. Please call before you send it again."; it says "Enquiry sent".
+- The notes page after the API's own 500 said "The note was not removed. Internal server error."; it says "The note may
+  not have been removed. No clear answer came back (error 500)." and one next step. A note already gone is said to be
+  gone. After a removal the keyboard is on the page's heading, where nothing had it.
+- The stock editor's unconfirmed save no longer shows the request's address, and the keyboard is on "Retry this save".
+- Venue settings, whose save is master's own (#765), says "Saved" before and after.
+- In the Guests lens 600 stays 600 ("Short 420 seats for 600 guests"), where it became 500; and a standing reception of
+  200 reads "Standing", with no seat balance, where it read "Short 200".
+
+Seen in the same pictures, older than this change or small, and left as they are: the outline round the notes page's
+heading is a hard rectangle as wide as the column; "or call 0141 …" begins its own line in lower case; the crest is
+drawn over the corner of the "Enquiry sent" panel; the settings notice covers part of the header; and in the stock
+editor the labels "Stock details" and "Recent adjustments" do not stand on one line.
+
+Not checked: a screen reader, a real phone, the change against the real API, or the live site. The enquiries desk, the
+loadouts and the hallkeeper's board were not photographed; their words are checked by cases.
 
 ## Open
 
-- Whether poseur tables with a few loose chairs are a standing reception (read against the reception figure, with "with
-  40 seats placed") or theatre, as today. Default until the venue decides: theatre.
-- The 2D plan page's guest stepper (`pages/BlueprintPage.tsx`) and the heads-up chrome's event sheet
-  (`components/planner-hud/HudSheets.tsx`) still cut the count to 500, so with 600 set elsewhere a press of "more
-  guests" there, or a count typed there, comes out as 500. Their files are held by other open pull requests; each needs
-  the same one-line change as the lenses (`MAX_PLANNED_GUESTS`).
-- The planner's failed-save notice (`pages/EditorPage.tsx`, held by another open pull request) builds "Couldn't save —
-  {message}. Your changes are held in this tab until they save: press Retry, …", so a message that ends in a full stop
-  shows two, as every message the API words itself already did. For a save whose answer could not be read it reads
-  "Couldn't save — It reached us, but the answer could not be read. Reload to see where it stands before you try
-  again.. Your changes are held in this tab until they save: press Retry, …": "Couldn't save" though the API has the
-  save, and "Reload" beside "press Retry". Its holder can say the client's sentence alone when `reachedButUnread`, as
-  the screens above do, and drop the second stop as the Ops lens does (`/[.!?]$/`).
-- A 2xx answer that is not JSON at all (a page of HTML from a proxy) is not caught by the client, so a screen that shows
-  an error's message shows the browser's own "Unexpected token '<' …". It was so before this change. The front door no
-  longer shows it: it says the enquiry may have reached the hall.
-- The comment beside the limiter's builder in the API's `index.ts` still says its body "stays `{ error, code }`"; the
-  normaliser now adds `details`. That file is held by other open pull requests.
-- The Slate (the planner's second and heads-up chromes, behind `?chrome=`; not the default) still reads 20 poseur tables
-  for 200 guests as a dinner 200 short of seats: `slate-facts.ts` does not read poseurs as the Guests lens now does.
-- Controls on screens this change touches that are still switched off while they work, so the keyboard falls to the
-  page from the one pressed: the enquiries desk's status buttons ("Start review", "Approve…" and the rest, in
-  `enquiries/EnquiryPanel.tsx`, which this change does not touch), and the reference loadouts' buttons (Create and
-  Cancel on the new-loadout form; the name's and a caption's Save, a photo's move and remove, and delete). Each was so
-  before this change; their words for a change the API took are fixed here, their buttons are not.
-- The front door's confirmation is a status region inserted with its words and then given the keyboard, which some
-  screen readers may say twice. It was so before this change.
-- Desks this change does not touch may still tell a change the API took, whose answer could not be read, that it
-  failed. The reviews desk's start of a review is one: "The review could not be started. Nothing was changed; try
-  again." (`components/dashboard/ReviewsView.tsx`).
-- The question drafted to the venue writes a large count without a thousands separator ("10000 guests") where the
-  quote beside it writes "10,000".
-- Attaching the shared plan itself to the enquiry needs the public enquiry route and comes with the platform's share
-  screen.
+- `pages/BlueprintPage.tsx` and `components/planner-hud/HudSheets.tsx` still cut the guest count to 500. The
+  first is held by #586 and the second by #485; each needs `MAX_PLANNED_GUESTS` in place of `MAX_GUEST_FLOW_AGENTS`.
+- `pages/EditorPage.tsx` (held by #586) puts "Couldn't save —" before the words for a change that may have
+  gone through. Its own next step (the changes are held, press Retry) is right.
+- The Slate (`?chrome=v2` and `hud`, `lib/slate-facts.ts`) still reads a standing reception as a dinner short of seats.
+- Poseur tables with a few loose chairs are read as theatre, against the theatre figure. Which published figure such a
+  floor is read against is the venue's to say.
+- Some buttons are still switched off while they work, so the keyboard can fall to the page: the enquiries desk's
+  status buttons and the note that confirms one (`enquiries/EnquiryPanel.tsx`), and the reference loadouts' own.
+- Two staff desks outside this change still tell a change with no clear answer as one that was not made: the reviews
+  desk ("The review could not be started. Nothing was changed; try again.", `ReviewsView.tsx`), and an invitation whose
+  answer was cut short ("The invitation could not be sent. Nothing was recorded.", `TeamView.tsx`).
+- The planner's enquiry window, the tour's and the pricing page say of an enquiry the API stored, whose answer they
+  cannot read, that it may have arrived. That is true and less than is known; only the front door says it is sent.
+- The front door's confirmation is a status region that also takes the keyboard, so a screen reader may say it twice.
+- The question drafted to the venue writes 10000 where the quote request writes 10,000.
+- Sending the shared plan itself with "Ask about a date", and not only its room, needs the public enquiry route to take
+  it.
+- Event details reads the wait of the API's general limit where the API does not put it, so it says "in a minute", the
+  most that wait can be (`lib/event-details-save-failure.ts`).
+- One of master's tests is now and then red, with or without this change: `CockpitBottom.test.tsx`, "says a freeze that
+  was not confirmed after another phase was opened, until the next freeze is pressed", 2 of 20 runs on master's code and
+  1 of 20 here, in turns on one machine. "Exit preview" already shows while the phase is still opening, and leaving then
+  puts the bar on the first phase (`RoomLayoutTimelineDock.tsx`). The test should wait until the phase has opened; the
+  product's own half, where the next freeze then goes, is its owner's to decide.
