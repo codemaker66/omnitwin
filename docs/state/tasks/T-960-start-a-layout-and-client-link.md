@@ -100,47 +100,41 @@ There is no change to the API or the shared types, and no migration.
 
 ## Checked
 
-The hosted tests ran on `c196e4886`, which stands on master `579ce1d61`. One commit of code came after it, `e51e195ab`: an
-earlier press changes nothing while a newer one is being made. It was checked on our own computer only, as the last point
-says, and the hosted tests are owed on it. The other commits after `c196e4886` change this record only. Hosted runs:
-51223048009 for the tests and four pictures, 51216926861 for the other pictures, on `a641f8879`. Only #753, the
-hallkeeper's sheet, came between the two commits.
+The hosted tests ran on `b46f091ca`, which stands on master `da3cb9d89`; the commits after it change this record only.
+Hosted run 51258689419 holds the tests and twelve pictures. The other pictures are from before the last round of fixes:
+51216926861, on `a641f8879`, and 51223048009, on `c196e4886`.
 
-- **The faults on master first.** The six test files that the change adds or edits hold 180 cases. On master's code 117
-  of them fail. The 63 that pass are 44 of master's own and 19 new ones that hold there too: who is not offered a start,
-  the API's rules read from its source, the venue's own sales and managers, a plan with no step left for its client, a
-  press offered again, and the new module's own six, as a new file is not taken away for this.
-- **On this change** all 180 pass, and pass again in each of ten runs beside three busy processes.
-- **Every web test file that reaches a changed module**, 329 of them: 7,403 cases pass, none fail, 14 are skipped by
-  their own file. The other web tests that read source files, 137: 2,869 pass, none fail, 31 are skipped.
-- **110 planted faults**, one changed decision each. Every one is caught by a case.
+- **The faults on master first.** The seven test files that hold this change's cases have 238. On master's code 169 of them
+  fail. The 69 that pass are 50 of master's own and 19 new ones that hold there too: who is not offered a start, the API's
+  rules read from its source, the venue's own sales and managers, a plan with no step left for its client, a press offered
+  again, and the new module's own six, as a new file is not taken away for this. On this branch as it stood before the last
+  round of fixes, 42 of the 238 fail.
+- **On this change** all 238 pass, and pass again in each of ten runs beside three busy processes.
+- **Every web test file that reaches a changed module**, 340 of them: 7,618 cases pass, none fail, 14 are skipped by
+  their own file. The other web tests that read source files, 136: 2,861 pass, none fail, 31 are skipped.
+- **142 planted faults**, one changed decision each. Every one is caught by a case.
 - **Browser cases, as CI runs them**: nine spec files, chosen from those that open these screens or hold their words. 122
   cases pass, and three of `public-config-flow` skip themselves. No browser case is new.
 - Lint of the changed files, both web typechecks and the scope rule's own test are clean.
-- On our own computer: each of the six files alone, and all but the store's again with React's scheduler held back by
-  15 ms, so that a case that looks too early fails. On `a641f8879`, `scripts/check.sh`: its lint and typechecks pass, and
-  its related tests ran out of the time it gives them and are left to CI (the hosted run above has them); and every web
-  test that reads source files: 4,504 pass, 45 are skipped and one fails. `hall-detail.test.ts`, which hashes the hall's
-  462 published pictures, took 62 seconds on a slow disk where a case has 20. It passes in the hosted run.
+- On our own computer: the files again with React's scheduler held back by 15 ms, so that a case that looks too early fails.
+  On `a641f8879`, `scripts/check.sh`: its lint and typechecks pass, and its related tests ran out of the time it gives them
+  and are left to CI (the hosted run above has them).
 - Pictures from a production build in Chromium, against a stand-in API held in memory, by made-up people: the event link
-  at 1366 by 641 and on a phone of 390 by 844, with eight of the ten ways a start can stop (two of them at 1366 only), and
-  the Share lens at 1366 and 980 wide. In them the keyboard is where the screen says to go on, a browser signed out of
-  stores nothing that names the event, and a link left at work and come back to asked for one proposal. The first run
-  counts the planner's screens as not in order, because the stand-in did not know the review panel's history route; the
-  pictures show nothing wrong. A save that fails, the lens left and come back to, and a client's next step were taken in
-  the second run, which is in order.
-- `e51e195ab`, on our own computer: the three files it reaches first, `ShareLensPanel.client-link.test.tsx` (61 cases, 3 of
-  them new), `share-store.test.ts` (7, 3 of them new) and `ShareLensPanel.test.tsx` (32), pass, the two of the lens also
-  with React's scheduler held back; lint of the four changed files and both web typechecks are clean. Four of the
-  six new cases fail on the code before it, two hold what was right there already, and ten planted faults are each caught.
+  at 1366 by 641 and on a phone of 390 by 844, with every way a start can stop (a start still waiting for its answer at 1366
+  only), and the Share lens at 1366 and 980 wide. In them the keyboard is where the screen says to go on, a browser signed
+  out of stores nothing that names the event, and a link left at work and come back to asked for one proposal. Run
+  51216926861 ended as failed, for faults of the pictures' own script: the stand-in did not know the review panel's history
+  route, so the planner's screens were counted as not in order, and three of its steps were wrong. Its pictures show nothing
+  wrong, and a save that fails and the lens left and come back to were taken again in 51223048009, in order.
+- Not tried: two real tabs pressing at once. The cases give two copies of the screen one stand-in for the browser's locks.
 
 ## Open
 
 - A second layout can still be made in four cases. Only a key on the create route would close them.
   - Someone presses on another device while the first start is still out: the same person, or a colleague at another
     computer in the same moment. Both layouts are linked to the event, and its link then offers the choice.
-  - Its person signs out before a start is settled, then presses again. The first layout stays in their plans, linked to
-    no event.
+  - Its person signs out before a start is settled, then presses again. The first layout stays saved under the event's
+    name, linked to no event.
   - The API is still working on the first ask more than a minute later.
   - The page is not served securely, so the browser has no Web Locks, and two tabs press in the same moment.
 - A lost answer is settled by name, so it can take the wrong layout of the same person's. Two events of one name in one
