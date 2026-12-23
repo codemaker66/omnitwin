@@ -524,6 +524,14 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
 
   const runJoin = async (): Promise<Row | undefined> => (await q("SELECT * FROM spine_join_old_records()")).rows[0];
 
+  /** The planner's statistics on what the join reads, as a live database gathers them within a minute or so of the rows
+   *  being written. A test that writes hundreds of groups and joins them at once has none: the planner then guesses,
+   *  and a guess of a tiny table costs the join ten times as long. */
+  const gatherStatistics = async (): Promise<void> => {
+    await q(`ANALYZE "enquiries", "opportunities", "proposals", "events", "bookings", "event_configuration_links",
+      "proposal_deposit_requests", "quotes"`);
+  };
+
   const reviewDetails = async (venueId: string): Promise<string[]> =>
     (await legacy.query<{ detail: string }>("SELECT detail FROM event_link_reviews WHERE venue_id = $1", [venueId])).rows.map((row) => row.detail);
 
@@ -1526,6 +1534,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     // The first part is settled by runs until one changes nothing (the migration's own run leaves this many
     // records to the nightly's run), then the rest is written and settled the same way.
     await before.migrateToHead();
+    await gatherStatistics();
     const settle = async (when: string): Promise<void> => {
       for (let runs = 1; ; runs += 1) {
         const ran = await runJoin();
@@ -2126,6 +2135,7 @@ describe.skipIf(target === undefined)("the spine: the join of old records", () =
     // The migration's own run joins the rows when they are at most 250 records, and otherwise leaves them to the
     // nightly's runs; either way runs are then made until one changes nothing.
     await before.migrateToHead();
+    await gatherStatistics();
     const runs = await settleRings("on the rows");
     const rows: Record<string, string> = {};
     const silent: Record<string, string[]> = {};

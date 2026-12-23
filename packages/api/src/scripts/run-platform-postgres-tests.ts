@@ -40,10 +40,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // It takes about 113 s on GitHub, where a file joins this list only under ten: the one exception, off the list once
   // its guard can name a suite run by hand (T-704). Its place, second of these, puts it in the lighter half (T-807).
   "src/__tests__/event-spine-links-migration-postgres.test.ts",
+  // ...and the live writers beside the join, on every combination of what an enquiry reaches: never a step the join would not take.
+  "src/__tests__/event-spine-reach-parity-postgres.test.ts",
   // ...and the enquiry's own writer: an enquiry gets its event when someone first works it, deciding as the join decides.
   "src/__tests__/event-spine-writers-postgres.test.ts",
-  // ...and the writers beside the join, on every combination of what an enquiry reaches: never a step the join would not take.
-  "src/__tests__/event-spine-reach-parity-postgres.test.ts",
   // ...and a proposal's writer, beside the join in the same way.
   "src/__tests__/event-spine-proposal-parity-postgres.test.ts",
   // ...and that writer through the routes: made, sent, edited, announced, and beside other acts at the same moment.

@@ -552,6 +552,14 @@ not run after it.
   `quotes_enquiry_idx` (the undeleted quotes by enquiry). On the same shape, run
   alternately with the index and with it dropped, the join took 0.67 to 0.95 s with
   it and 3.1 to 3.4 s without.
+- **The join is planned from the tables' statistics**, which PostgreSQL gathers by
+  itself within a minute or so of many rows being written. Run at once on some
+  hundreds of groups just written, with none gathered, it took 12 to 13 s after the
+  `*_event_made_for` migration and 2.3 s before it: an index's build tells the planner
+  how few rows a table holds and nothing else, and it then reads `events` whole for
+  every proposal. It picks that reading only while `events` fills a few pages, so a
+  venue's database does not meet it; a suite that writes and joins at once gathers the
+  statistics first (`gatherStatistics` in the join's migration suite).
 - **To know it read the right database**, look at `migrations` in its line. A
   database that Railway's releases migrate
   ([deploy flow](../operations/deploy-flow-current.md)) shows nothing pending once
