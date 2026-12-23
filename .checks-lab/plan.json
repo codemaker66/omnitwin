@@ -1,0 +1,367 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts e2e/public-acquisition-visual-performance.spec.ts e2e/sspp-hardening.spec.ts src/components/auth/__tests__/GuardedPagePreload.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx src/components/supplier-passes/__tests__/supplier-pass-words.test.ts src/components/supplier-passes/supplier-pass-words.ts src/pages/SubscriptionsNotPublicPage.tsx src/router.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/event-name.test.ts src/event-name.ts"
+    },
+    {
+     "name": "types-on-old-code",
+     "tests": "types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/types/src/event-name.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/types-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-types.txt"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "faults-in-the-name-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api-on-old-code",
+     "tests": "api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/api/src/env.ts",
+       "packages/api/src/routes/enquiries.ts",
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/routes/supplier-coordination.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/api-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-api.txt"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-on-old-code",
+     "tests": "route.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/api/src/env.ts",
+       "packages/api/src/routes/enquiries.ts",
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/routes/supplier-coordination.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "route-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/route-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-route.txt"
+    },
+    {
+     "name": "route",
+     "tests": "route.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^route exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "route-under-load",
+     "tests": "route.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "faults-in-the-history-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "faults-in-the-email-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "platform",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs p"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "email-rendered",
+     "dir": "packages/api",
+     "run": "cp ../../.checks-lab/render-email.mts render-email.mts && pnpm exec tsx render-email.mts"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-people.spec.ts packages/web/e2e/look-people.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-people.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "the-buttons",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts -g \"pricing has no|event day ops has no|enquir\" --reporter=list --retries=0"
+    },
+    {
+     "name": "the-price-page",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-acquisition-visual-performance.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "every-route-by-keyboard-and-contrast",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "web.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+       "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+       "packages/web/src/components/supplier-passes/supplier-passes.css",
+       "packages/web/src/pages/SubscriptionsNotPublicPage.tsx",
+       "packages/web/src/router.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 4,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-in-the-pages-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "an-address-is-an-occasion"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "history.txt",
+    "pkg": "api",
+    "names": [
+     "every-note-is-answered",
+     "the-reason-they-were-sent-goes",
+     "their-own-words-go",
+     "the-sales-team-loses-its-notes",
+     "the-hallkeeper-loses-the-notes",
+     "a-platform-admin-loses-the-notes"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "email.txt",
+    "pkg": "api",
+    "names": [
+     "the-email-names-no-venue"
+    ]
+   }
+  },
+  "p": {
+   "steps": [
+    {
+     "name": "intake-on-old-code",
+     "tests": "platform.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/api/src/env.ts",
+       "packages/api/src/routes/enquiries.ts",
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/routes/supplier-coordination.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "intake",
+     "tests": "platform.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "intake-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^intake exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-p.txt\""
+    },
+    {
+     "name": "slug-database",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=venviewer_platform_test --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_public_enquiry_test\""
+    },
+    {
+     "name": "slug-s",
+     "dir": ".",
+     "run": "VENVIEWER_PUBLIC_ENQUIRY_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_public_enquiry_test node .checks-lab/run.mjs s"
+    },
+    {
+     "name": "faults-in-the-intake-q",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs q"
+    }
+   ]
+  },
+  "s": {
+   "steps": [
+    {
+     "name": "slug",
+     "tests": "slug.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "slug-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^slug exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-s.txt\""
+    },
+    {
+     "name": "faults-in-the-slug-r",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs r"
+    }
+   ]
+  },
+  "q": {
+   "faults": {
+    "against": "platform.txt",
+    "pkg": "api",
+    "names": [
+     "the-plans-id-is-logged",
+     "the-one-address-is-sent-the-guest"
+    ]
+   }
+  },
+  "r": {
+   "faults": {
+    "against": "slug.txt",
+    "pkg": "api",
+    "names": [
+     "the-venues-own-team-is-told-nothing"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "web.txt",
+    "pkg": "web",
+    "names": [
+     "an-accounts-enquiry-reads-as-a-guests",
+     "a-guests-enquiry-reads-as-an-accounts",
+     "the-note-is-not-spoken-of",
+     "a-long-note-is-cut",
+     "a-pass-promises-no-prices",
+     "a-venues-administrator-reads-the-prices",
+     "an-operator-reads-the-prices",
+     "a-venues-administrator-opens-the-walkthrough"
+    ]
+   }
+  }
+ }
+}

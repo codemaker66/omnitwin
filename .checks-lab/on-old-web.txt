@@ -1,0 +1,3 @@
+the subscription page (admin-only until billing exists) > checks a likely signed-in browser first, then opens the price list for a Venviewer admin
+what is said before and after a pass is made > says a ticked part goes word for word, and promises only what the rest of the pass leaves out
+the Issue pass sheet > shows all of a part before it goes on a pass, however long its note

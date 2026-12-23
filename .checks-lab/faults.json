@@ -1,0 +1,97 @@
+{
+ "every-note-is-answered": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "return { data: movesAsSeenBy(request.user, enquiry.venueId, history) };",
+  "to": "return { data: history };"
+ },
+ "the-reason-they-were-sent-goes": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "move.toStatus === \"rejected\" || move.changedBy === user.id ? move",
+  "to": "move.changedBy === user.id ? move"
+ },
+ "their-own-words-go": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "move.toStatus === \"rejected\" || move.changedBy === user.id ? move",
+  "to": "move.toStatus === \"rejected\" ? move"
+ },
+ "the-sales-team-loses-its-notes": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "isPlatformAdmin(user) || canManageVenue(user, venueId) || canManageCommercial(user, venueId);",
+  "to": "isPlatformAdmin(user) || canManageVenue(user, venueId);"
+ },
+ "the-hallkeeper-loses-the-notes": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "isPlatformAdmin(user) || canManageVenue(user, venueId) || canManageCommercial(user, venueId);",
+  "to": "isPlatformAdmin(user) || canManageCommercial(user, venueId);"
+ },
+ "a-platform-admin-loses-the-notes": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "isPlatformAdmin(user) || canManageVenue(user, venueId) || canManageCommercial(user, venueId);",
+  "to": "canManageVenue(user, venueId) || canManageCommercial(user, venueId);"
+ },
+ "the-plans-id-is-logged": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "venueId: planned.venueId, spaceId: planned.spaceId },",
+  "to": "venueId: planned.venueId, spaceId: planned.spaceId, configurationId: parsed.data.configurationId },"
+ },
+ "the-one-address-is-sent-the-guest": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "announced.length === 0 ? await enquiryNobodyIsToldOf({ venueName, dashboardUrl }) : await newEnquiryNotification({",
+  "to": "await newEnquiryNotification({"
+ },
+ "the-venues-own-team-is-told-nothing": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "const emailData = announced.length === 0 ?",
+  "to": "const emailData = announced.length >= 0 ?"
+ },
+ "the-email-names-no-venue": {
+  "file": "packages/api/src/services/email-templates.tsx",
+  "from": "return { subject: `An enquiry is waiting at ${data.venueName}, and nobody there is emailed about it`, html };",
+  "to": "return { subject: \"An enquiry is waiting, and nobody there is emailed about it\", html };"
+ },
+ "an-address-is-an-occasion": {
+  "file": "packages/types/src/event-name.ts",
+  "from": "return label === null || holdsEmailAddress(label) ? null : label;",
+  "to": "return label;"
+ },
+ "an-accounts-enquiry-reads-as-a-guests": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "  if (enquiry.userId === null) return `Only your team sees this stage",
+  "to": "  if (enquiry.userId !== \"\") return `Only your team sees this stage"
+ },
+ "a-guests-enquiry-reads-as-an-accounts": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "  if (enquiry.userId === null) return `Only your team sees this stage",
+  "to": "  if (enquiry.userId === \"\") return `Only your team sees this stage"
+ },
+ "the-note-is-not-spoken-of": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "from": "    consequence: (enquiry) => reviewSeenBy(enquiry, true),",
+  "to": "    consequence: (enquiry) => reviewSeenBy(enquiry, false),"
+ },
+ "a-long-note-is-cut": {
+  "file": "packages/web/src/components/supplier-passes/supplier-passes.css",
+  "from": "  overflow-wrap: anywhere;\n  white-space: pre-line;\n",
+  "to": "  overflow: hidden;\n  -webkit-line-clamp: 3;\n  overflow-wrap: anywhere;\n  white-space: pre-line;\n"
+ },
+ "a-pass-promises-no-prices": {
+  "file": "packages/web/src/components/supplier-passes/supplier-pass-words.ts",
+  "from": "    willNot: \"Each part goes word for word, so read it first: a price or a client's details written in one goes too. \"\n",
+  "to": "    willNot: \"\"\n"
+ },
+ "a-venues-administrator-reads-the-prices": {
+  "file": "packages/web/src/pages/SubscriptionsNotPublicPage.tsx",
+  "from": "  if (isAuthenticated && platformRole === \"admin\") return admin;",
+  "to": "  if (isAuthenticated && platformRole !== \"operator\") return admin;"
+ },
+ "an-operator-reads-the-prices": {
+  "file": "packages/web/src/pages/SubscriptionsNotPublicPage.tsx",
+  "from": "  if (isAuthenticated && platformRole === \"admin\") return admin;",
+  "to": "  if (isAuthenticated && platformRole !== null) return admin;"
+ },
+ "a-venues-administrator-opens-the-walkthrough": {
+  "file": "packages/web/src/router.tsx",
+  "from": "<ProtectedRoute requiredPlatformRole=\"admin\"><HallkeeperWalkthroughPage /></ProtectedRoute>",
+  "to": "<ProtectedRoute allowedRoles={[\"admin\"]}><HallkeeperWalkthroughPage /></ProtectedRoute>"
+ }
+}
