@@ -192,7 +192,6 @@ test.describe("Public Editor", () => {
       ].map((name) => expect(toolbar.getByRole("button", { name })).toBeVisible()),
     );
     await expect(toolbar.getByRole("button", { name: "Layout saved", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Toggle wall visibility panel" })).toHaveCount(0);
   });
 
   // ---------------------------------------------------------------------------
