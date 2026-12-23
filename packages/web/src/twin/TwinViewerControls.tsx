@@ -114,6 +114,9 @@ export function TwinViewerControls({
   /** An enquiry arrived that no form has said, so the form open now, or the
    *  next one, says it. */
   const [arrivedUnsaid, setArrivedUnsaid] = useState(false);
+  /** Why the latest send was refused, when that came after its form was closed:
+   *  the form open now, or the next one, says it, and then it is let go. */
+  const [refusedUnsaid, setRefusedUnsaid] = useState<string | null>(null);
   const revertTimer = useRef<number | null>(null);
 
   const onShare = useCallback((): void => {
@@ -176,6 +179,8 @@ export function TwinViewerControls({
           draft={enquiryDraft}
           onDraftChange={setEnquiryDraft}
           arrivedBefore={arrivedUnsaid}
+          refusedBefore={refusedUnsaid}
+          onRefused={setRefusedUnsaid}
           onSent={(sent, saidHere) => {
             // What was changed since that Send has not been sent: it is kept.
             setEnquiryDraft((typed) =>
@@ -185,6 +190,7 @@ export function TwinViewerControls({
           }}
           onClose={() => {
             enquiryPutAwayAt.current = Date.now();
+            setRefusedUnsaid(null);
             setEnquireOpen(false);
           }}
         />

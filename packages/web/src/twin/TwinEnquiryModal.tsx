@@ -80,6 +80,13 @@ const ARRIVED_BEFORE_WORDS =
   "The enquiry you sent before has arrived, and the events team will reply to the address you gave. "
   + "Sending now sends another.";
 
+/** Said by the next form to open when a refusal came after the form that sent
+ *  the enquiry was closed, with the reason that form would have shown. "An
+ *  enquiry", because another one may have been sent since. */
+function refusedBeforeWords(reason: string): string {
+  return `An enquiry you sent before did not reach the events team: ${reason}`;
+}
+
 /** The API refused the enquiry, which it does before it stores anything. */
 function isRefusal(error: unknown): boolean {
   return error instanceof ApiError && error.status >= 400 && error.status < 500;
@@ -96,8 +103,13 @@ export interface TwinEnquiryModalProps {
   /** The enquiry reached the venue: what was sent, and whether this form says
    *  so. It does not once it is closed, or once a later send holds it. */
   readonly onSent?: (sent: TwinEnquiryDraft, saidHere: boolean) => void;
+  /** The latest send was refused after this form was closed: the reason. */
+  readonly onRefused?: (reason: string) => void;
   /** An enquiry arrived that no form has said, so this one says it. */
   readonly arrivedBefore?: boolean;
+  /** Why an enquiry was refused after its form was closed, so this one says it,
+   *  until it has sent one of its own. */
+  readonly refusedBefore?: string | null;
 }
 
 export function TwinEnquiryModal({
@@ -106,7 +118,9 @@ export function TwinEnquiryModal({
   draft = EMPTY_TWIN_ENQUIRY_DRAFT,
   onDraftChange,
   onSent,
+  onRefused,
   arrivedBefore = false,
+  refusedBefore = null,
 }: TwinEnquiryModalProps): ReactElement {
   // Read once, as the form opens; from then on the fields are the form's own.
   const [opening] = useState(draft);
@@ -281,13 +295,15 @@ export function TwinEnquiryModal({
         .catch((err: unknown) => {
           // Once the form has said that nobody can tell, only a refusal says more.
           if (unanswered && !isRefusal(err)) return;
-          giveBack(err instanceof Error ? err.message : TWIN_ENQUIRE_GENERIC_ERROR);
+          const reason = err instanceof Error ? err.message : TWIN_ENQUIRE_GENERIC_ERROR;
+          if (!onScreen.current && latestSend.current === thisSend) onRefused?.(reason);
+          giveBack(reason);
         })
         .finally(() => {
           window.clearTimeout(limit);
         });
     },
-    [email, phone, name, eventDate, eventType, guestCount, message, emailValid, readHiddenTrap, onSent],
+    [email, phone, name, eventDate, eventType, guestCount, message, emailValid, readHiddenTrap, onSent, onRefused],
   );
 
   // Not while the enquiry is on its way: closing then would hide whether it
@@ -329,11 +345,15 @@ export function TwinEnquiryModal({
   // and the words are put into it when the send succeeds, so a screen reader
   // hears them arrive. Focus goes to the heading, which names the outcome; the
   // region says, in the success screen's own words, who has the enquiry and
-  // where they will reply. An earlier enquiry's late arrival is said there too,
+  // where they will reply. What became of an earlier enquiry is said there too,
   // over the open form.
+  const refusedShown =
+    refusedBefore !== null && !isSubmitting && givenBack === 0 ? refusedBeforeWords(refusedBefore) : "";
   const outcome = submitted
     ? `${twinEnquireSuccessBody(venueName)} ${sentTo}`
-    : arrivedBefore ? ARRIVED_BEFORE_WORDS : "";
+    : `${arrivedBefore ? ARRIVED_BEFORE_WORDS : ""} ${refusedShown}`.trim();
+  const beforeIds =
+    `${arrivedBefore ? "vv-twin-enq-arrived-before" : ""} ${refusedShown !== "" ? "vv-twin-enq-refused-before" : ""}`.trim();
 
   return (
     <div
@@ -341,7 +361,7 @@ export function TwinEnquiryModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby={submitted ? "vv-twin-enq-success-title" : "vv-twin-enq-title"}
-      aria-describedby={arrivedBefore && !submitted ? "vv-twin-enq-arrived-before" : undefined}
+      aria-describedby={!submitted && beforeIds !== "" ? beforeIds : undefined}
       tabIndex={-1}
       onPointerDown={onOverlayPointerDown}
       onPointerUp={onOverlayPointerUp}
@@ -398,6 +418,11 @@ export function TwinEnquiryModal({
               <p id="vv-twin-enq-arrived-before" className="vv-twin-enq-sub">
                 {ARRIVED_BEFORE_WORDS}
               </p>
+            )}
+            {refusedShown !== "" && (
+              <div id="vv-twin-enq-refused-before" className="vv-twin-enq-error">
+                {refusedShown}
+              </div>
             )}
 
             {/* What Send found, spoken even when focus does not move (Enter in

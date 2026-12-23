@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
+import { ApiError } from "../../api/client.js";
 import { TwinViewerControls } from "../TwinViewerControls.js";
 
 const { submitMock } = vi.hoisted(() => ({ submitMock: vi.fn() }));
@@ -197,10 +198,12 @@ describe("TwinViewerControls — what the guest typed", () => {
 
   describe("when the answer to a send comes late", () => {
     let arrive: () => void;
+    let refuse: () => void;
 
     beforeEach(() => {
-      submitMock.mockImplementation(() => new Promise((resolve) => {
+      submitMock.mockImplementation(() => new Promise((resolve, reject) => {
         arrive = () => { resolve({ enquiryId: "e1", message: "ok" }); };
+        refuse = () => { reject(new ApiError(429, "Too many enquiries", "RATE_LIMITED")); };
       }));
     });
 
@@ -217,9 +220,9 @@ describe("TwinViewerControls — what the guest typed", () => {
       act(() => { vi.advanceTimersByTime(35_000); });
     }
 
-    async function theAnswerComes(): Promise<void> {
+    async function theAnswerComes(answer: () => void = arrive): Promise<void> {
       await act(async () => {
-        arrive();
+        answer();
         await Promise.resolve();
         await Promise.resolve();
       });
@@ -253,6 +256,39 @@ describe("TwinViewerControls — what the guest typed", () => {
       await theAnswerComes();
       expect(screen.getByRole("status").textContent).toBe(ARRIVED);
       expect(typedMessage(), "the form open now is left as it is").toBe(MESSAGE);
+    });
+
+    const REFUSED = "An enquiry you sent before did not reach the events team: Too many enquiries";
+
+    it("says a refusal at the next opening, over the words, when the form was closed before it came", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes(refuse);
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.click(enquire);
+      expect(screen.getByRole("dialog", { name: "Enquire about Trades Hall Glasgow", description: REFUSED })).toBeTruthy();
+      expect(typedMessage()).toBe(MESSAGE);
+
+      // Said once: the opening after that does not say it again.
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(enquire);
+      expect(screen.queryByText(REFUSED)).toBeNull();
+    });
+
+    it("says a refusal over a form opened again before it came, until that form sends", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(enquire);
+      await theAnswerComes(refuse);
+      expect(screen.getByRole("status").textContent).toBe(REFUSED);
+
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      expect(screen.queryByText(REFUSED)).toBeNull();
     });
 
     it("keeps what was changed after the send, which has not been sent", async () => {
