@@ -276,19 +276,28 @@ test("v1 on a phone: a newer version saved from another page opens with this one
   for (const name of ["Show the newer version", "Keep mine", "Not now"]) await choice.getByRole("button", { name }).tap({ trial: true, timeout: 10_000 });
   await page.setViewportSize({ width: 390, height: 844 });
 
+  // While the choice waits the person goes on, and well past the autosave nothing of theirs has gone over the other's.
+  await moveTable(page, 7.5);
+  await page.waitForTimeout(1_000);
+  await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible();
+  expect([server.saves.map((save) => save.expectedRevision), storedTableX(server), storedTableX(server, OTHER_TABLE)]).toEqual([[1], "5.000", "8.000"]);
+
   await choice.getByRole("button", { name: "Show the newer version" }).tap();
   await expect.poll(async () => [await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([5, 8]);
   await expect(choice).toHaveCount(0);
 
-  // The receipt's Undo brings the phone's version back, and with it the choice: nothing is saved by going back.
+  // The receipt's Undo brings the phone's version back, and with it the choice. Going back has saved nothing either.
   await page.getByTestId("placement-notice").getByRole("button", { name: "Undo", exact: true }).tap();
-  await expect.poll(async () => [await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([7.25, 9]);
+  await expect.poll(async () => [await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([7.5, 9]);
+  await page.waitForTimeout(1_000);
   await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible();
-  expect(server.saves).toHaveLength(1);
+  expect([server.saves.map((save) => save.expectedRevision), storedTableX(server), storedTableX(server, OTHER_TABLE)]).toEqual([[1], "5.000", "8.000"]);
 
+  // Keep mine is the only save over the other page's version, and it names that version.
   await choice.getByRole("button", { name: "Keep mine" }).tap();
-  await expect.poll(() => [storedTableX(server), storedTableX(server, OTHER_TABLE)]).toEqual(["7.250", "9.000"]);
+  await expect.poll(() => [storedTableX(server), storedTableX(server, OTHER_TABLE)]).toEqual(["7.500", "9.000"]);
   await expect(choice).toHaveCount(0);
+  expect(server.saves.map((save) => save.expectedRevision)).toEqual([1, 2]);
 
   // A save that plainly fails says so across the phone, its keys under the words and big enough for a thumb.
   server.dropSaves = true;
