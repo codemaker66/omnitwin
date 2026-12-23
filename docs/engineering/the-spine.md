@@ -992,6 +992,30 @@ stay, nullable, holding only the links that writers other than the join wrote an
 any join the undo left alone; the older writers
 ignore them. (The backup branch remains the last resort.)
 
+**Taking out the live writers alone** (the code that shipped with the
+`*_event_made_for` migration) is a new commit too, which keeps that migration's file
+and its journal entry. The host's own Redeploy or Rollback to an image from before the
+migration is refused by the gate: the ledger then holds one row more than that image's
+journal. The joins and their undo are not touched by it.
+
+While that code is out, no person is erased and the 24-month pass stays off, until it
+is back. The code before it follows the three links and the join's own record of what
+it made (`event_link_joins`), but not `made_for_kind` and `made_for_id`, by which an
+event a live writer made is found once its record's link has moved, and by which a
+copied name of one word is taken off it. If an erasure cannot wait, the person's
+events are first looked up by those columns and their two names reworded by hand, on
+the founder's word:
+
+```sql
+SELECT id, name, client_name FROM events
+WHERE venue_id = :venue_id AND made_for_id = ANY (:record_ids);
+```
+
+`:record_ids` are the ids of the person's enquiries, deals and proposals, read before
+the erasure, which deletes the enquiries.
+
+**Taking out the join as well** is the order below.
+
 1. **Stop the joins.** Disable the Event rules workflow (Actions → Event rules →
    Disable workflow; it stops nothing else), or remove `--join` from it. Otherwise
    its next run joins again whatever the undo empties.
