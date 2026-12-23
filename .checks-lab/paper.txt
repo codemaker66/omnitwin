@@ -1,0 +1,3 @@
+src/pages/__tests__/GuestPaperPage.test.tsx
+src/pages/__tests__/guest-paper-css.test.ts
+src/__tests__/startup-guardrails.test.ts

@@ -1,0 +1,237 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/startup-guardrails.test.ts src/components/guest-list/GuestPanel.tsx src/components/guest-list/GuestPaste.tsx src/components/guest-list/GuestRows.tsx src/components/guest-list/GuestTables.tsx src/components/guest-list/KitGate.tsx src/components/guest-list/__tests__/GuestPaste.test.tsx src/components/guest-list/__tests__/GuestRows.test.tsx src/components/guest-list/__tests__/GuestTables.test.tsx src/components/guest-list/words.ts src/lib/guest-list/__tests__/paper.test.ts src/lib/guest-list/__tests__/parse-paste.columns.test.ts src/lib/guest-list/__tests__/parse-paste.test.ts src/lib/guest-list/__tests__/seating.test.ts src/lib/guest-list/__tests__/table-ring-layout.test.ts src/lib/guest-list/after-a-name.ts src/lib/guest-list/export.ts src/lib/guest-list/model.ts src/lib/guest-list/paper.ts src/lib/guest-list/parse-paste.ts src/lib/guest-list/seating.ts src/lib/guest-list/table-ring-layout.ts src/lib/guest-list/use-private-page-head.ts src/main.tsx src/pages/GuestListPage.tsx src/pages/GuestPaperPage.tsx src/pages/__tests__/GuestListPage.test.tsx src/pages/__tests__/GuestPaperPage.test.tsx src/pages/__tests__/guest-paper-css.test.ts src/stores/__tests__/guest-list-store.test.ts src/stores/guest-list-store.ts"
+    },
+    {
+     "name": "state-on-old-code",
+     "tests": "state.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "paths": [
+       "packages/web/src/stores/guest-list-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "state",
+     "tests": "state.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "small",
+     "tests": "small.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-in-the-small-parts-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-the-page-state-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "desk",
+     "tests": "desk.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "desk-under-load",
+     "tests": "desk.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "faults-on-the-paper-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "faults-on-the-desk-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "the-journey-and-the-portraits",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/guest-list-journey.spec.ts e2e/guest-list-portraits.spec.ts --reporter=list --retries=0 --repeat-each=2"
+    },
+    {
+     "name": "pdf-to-pictures-installed",
+     "dir": ".",
+     "run": "timeout --kill-after=10 200 sudo apt-get install -y poppler-utils"
+    },
+    {
+     "name": "looked-at-the-list",
+     "dir": ".",
+     "run": "cp .checks-lab/look-guests.spec.ts packages/web/e2e/look-guests.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-guests.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "the-printed-pages-as-pictures",
+     "dir": ".",
+     "run": "for f in \"$LAB_OUT\"/*.pdf; do pdftoppm -r 60 -png \"$f\" \"${f%.pdf}\"; echo \"$(basename \"$f\"): $(pdfinfo \"$f\" | grep Pages), the address is printed $(pdftotext \"$f\" - | grep -c 'guests/paper') times\"; done"
+    },
+    {
+     "name": "every-route-by-keyboard-and-contrast",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "web-suite-shard-1-of-6",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --shard=1/6"
+    },
+    {
+     "name": "web-suite-shard-2-of-6",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --shard=2/6"
+    },
+    {
+     "name": "web-suite-shard-3-of-6",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --shard=3/6"
+    },
+    {
+     "name": "web-suite-shard-4-of-6",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --shard=4/6"
+    },
+    {
+     "name": "web-suite-shard-5-of-6",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --shard=5/6"
+    },
+    {
+     "name": "web-suite-shard-6-of-6",
+     "dir": "packages/web",
+     "run": "pnpm exec vitest run --shard=6/6"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "small.txt",
+    "pkg": "web",
+    "names": [
+     "letters-are-the-surname",
+     "the-second-of-two-words-is-letters",
+     "a-note-in-brackets-is-the-surname",
+     "a-suffix-is-the-surname",
+     "what-follows-a-name-is-lost-on-paper",
+     "same-names-are-told-apart-by-a-party-they-share",
+     "saved-as-it-was-is-a-change",
+     "two-guests-on-one-seat",
+     "a-table-too-small-for-its-seats",
+     "a-diet-is-a-name",
+     "a-short-row-joins-the-diets",
+     "a-cell-on-two-lines-is-two-guests",
+     "no-column-chosen-takes-the-first",
+     "the-files-mark-is-in-the-heading",
+     "the-files-seats-are-dropped",
+     "the-apostrophe-stays",
+     "the-file-has-no-event-in-its-name"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "state.txt",
+    "pkg": "web",
+    "names": [
+     "a-change-is-taken-while-a-delete-goes",
+     "undo-while-a-delete-goes",
+     "an-earlier-copy-is-not-said",
+     "a-new-list-is-called-kept",
+     "a-new-list-writes-over-one-not-seen"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "desk.txt",
+    "pkg": "web",
+    "names": [
+     "a-number-for-other-tables-is-used",
+     "a-press-of-download-is-having-the-file",
+     "the-old-file-still-counts",
+     "undo-drops-the-keyboard",
+     "a-changed-list-is-deleted-unasked",
+     "the-question-goes-when-the-list-changed",
+     "the-page-is-open-while-a-delete-goes",
+     "undo-says-nothing",
+     "the-warning-is-the-first-one-always",
+     "a-colleagues-words-are-written-over",
+     "what-changed-again-is-not-shown",
+     "the-form-goes-with-the-filter",
+     "what-was-typed-for-a-gone-guest-is-lost",
+     "the-answers-go-at-every-letter",
+     "the-answers-outlast-another-text",
+     "same-names-look-alike",
+     "who-is-moving-is-not-told-apart",
+     "capitals-are-another-plan"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "paper.txt",
+    "pkg": "web",
+    "names": [
+     "nobody-hears-who-has-no-table",
+     "the-screen-does-not-say-it-changed",
+     "a-list-not-read-is-nought-covers",
+     "whatever-sheet-is-open-is-printed",
+     "nothing-says-it-was-not-printed",
+     "the-browser-prints-the-address",
+     "no-room-above-a-sheet",
+     "the-cards-start-at-the-edge",
+     "the-sites-policy-does-not-come-back",
+     "the-title-stays",
+     "a-tidy-up-can-reload-the-page"
+    ]
+   }
+  }
+ }
+}

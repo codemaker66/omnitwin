@@ -129,6 +129,13 @@ export interface GuestListState {
   /** False while the device is not keeping the list. */
   readonly kept: boolean;
   /**
+   * Means something only while `kept` is false: a copy this page opened or saved earlier is still
+   * stored, without the changes the device refused since. Names removed since are still in it.
+   */
+  readonly earlierKept: boolean;
+  /** A delete asked for here is going. The page takes no change and no Undo until it has ended. */
+  readonly deleting: boolean;
+  /**
    * The device could not be read when this plan was opened, so a list may be
    * kept there that this page has not seen. Until a read succeeds, nothing
    * here writes to the device or erases it.
@@ -160,7 +167,7 @@ export interface GuestListState {
    * Deletes the list from the device and answers whether it is gone. Only a
    * delete that took leaves an empty list on the page. When the device refuses
    * it, the list is still kept: the page shows what is kept, never an empty
-   * list over it, and says it could not be deleted.
+   * list over it, and says it could not be deleted. While it goes, no change is taken (`deleting`).
    */
   eraseList(): Promise<boolean>;
   /**
@@ -399,6 +406,8 @@ const INITIAL = {
   phase: "opening",
   list: null,
   kept: true,
+  earlierKept: false,
+  deleting: false,
   unread: false,
   notice: null,
   canUndo: false,
@@ -685,7 +694,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
             session.unsaved = true;
             session.ordinary = since.ordinary || waiting.ordinary;
             session.ifOther = since.ifOther ?? waiting.ifOther;
-            if (isCurrent(session)) set({ kept: false });
+            if (isCurrent(session)) set({ kept: false, earlierKept: session.loaded !== null });
             return NOT_BUSY;
           }
           if (answer.kind === "busy") {
@@ -963,7 +972,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       apply(change, opts) {
         const session = current;
         const list = get().list;
-        if (session === null || list === null) return;
+        // A change made while the list is being deleted would go with it, or be lost when the delete is refused.
+        if (session === null || list === null || session.erasing) return;
         let next: GuestList;
         try {
           next = change(list);
@@ -981,7 +991,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
       undo() {
         const session = current;
         const list = get().list;
-        if (session === null || list === null) return;
+        if (session === null || list === null || session.erasing) return;
         const previous = session.undo.pop();
         if (previous === undefined) return;
         setChanged(session, {
@@ -1004,6 +1014,8 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         if (session === null || get().phase !== "unreadable") return;
         /** The mark as read after the device's read, when it found no list: the new list's view. */
         let newView: ListView | undefined;
+        /** Whether the device answered that it cannot be read, or that nothing can be stored in it. */
+        let refused: "not-kept" | "no-storage" | null = null;
         // A session that has not read the device clears the page only.
         if (!session.unread) {
           // Only a value that still cannot be read is removed, compared and deleted in one step of
@@ -1027,6 +1039,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           }
           if (!isCurrent(session) || get().phase !== "unreadable") return;
           if (now.kind === "new") newView = now.view;
+          if (now.kind === "not-kept" || now.kind === "no-storage") refused = now.kind;
           if (now.kind === "ready") {
             session.undo = [];
             session.loaded = stampOf(now.list);
@@ -1052,10 +1065,15 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         session.downloaded = false;
         // Nothing is stored for it to protect: the mark as read after the device's read, when it was read.
         adoptSafely(session.store, session.planId, newView);
+        // As when a plan is opened: where the device could not be read, another tab may have stored a list
+        // there that this page has not seen, so nothing is written until a read succeeds.
+        if (refused === "not-kept") session.unread = true;
         set({
           phase: "ready",
           list: emptyGuestList(session.planId, session.now()),
-          kept: true,
+          kept: refused === null && !session.unread,
+          earlierKept: false,
+          unread: session.unread,
           notice: null,
           canUndo: false,
         });
@@ -1065,6 +1083,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
         const session = current;
         if (session === null || get().phase === "opening") return false;
         session.erasing = true;
+        set({ deleting: true });
         // From here until the delete has ended the browser is asked before the tab goes: closed
         // while the delete waits for another tab, the tab would leave the names on the device.
         const going = {};
@@ -1096,6 +1115,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           session.gaveWay = null;
           session.erasing = false;
           if (!isCurrent(session)) return gone;
+          set({ deleting: false });
           session.undo = [];
           if (!gone) {
             // The delete was refused, or could not be seen to have taken. A list stays on the page
@@ -1116,6 +1136,7 @@ export const useGuestListStore: UseBoundStore<StoreApi<GuestListState>> = create
           set({
             phase: "ready",
             list: emptyGuestList(session.planId, session.now()),
+            earlierKept: false,
             notice: null,
             canUndo: false,
           });
