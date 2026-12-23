@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { ClientDepositView, DepositPaymentView, DepositRequestView } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
 import { getShareDeposit, startShareDepositCheckout } from "../../api/deposits.js";
@@ -15,7 +15,9 @@ import { keepDepositReturnToken } from "./deposit-return.js";
 // said from what Stripe has reported, including a declined card, a refund and
 // a payment still settling. Back from Stripe, the page reads the deposit
 // again a few times, since Stripe's confirmation can arrive a moment after
-// the client does.
+// the client does. A request the API says has changed is never offered for
+// payment as it was: until the deposit has been read again, its old amount and
+// its Pay button are gone, and the page says so.
 // ---------------------------------------------------------------------------
 
 /** How the client came back from Stripe's page, if they did. */
@@ -75,11 +77,33 @@ export function depositStandingWords(request: DepositRequestView): { readonly wo
   }
 }
 
+/** What a refused payment page says of the request on screen: that it is no
+ *  longer the one in force, that it is paid or being paid, or nothing. */
+type Outdated = "changed" | "settling";
+
+function outdatedBy(error: unknown): Outdated | null {
+  if (!(error instanceof ApiError)) return null;
+  if (error.code === "DEPOSIT_REQUEST_CHANGED" || error.status === 404) return "changed";
+  return error.code === "DEPOSIT_SETTLING" ? "settling" : null;
+}
+
+const WITHDRAWN = "The venue team has withdrawn this deposit request. Nothing was charged.";
+
+const OUTDATED_WORDS: Readonly<Record<Outdated, { readonly shown: string; readonly unread: string }>> = {
+  changed: {
+    shown: "This deposit request changed while the page was open. It is shown as it now stands.",
+    unread: "This deposit request changed while the page was open, and it could not be read again just now. Check again to see it as it stands. Nothing was charged.",
+  },
+  settling: {
+    shown: "This deposit has been paid, or is being paid.",
+    unread: "This deposit has been paid, or is being paid. Where it stands could not be read just now.",
+  },
+};
+
 function checkoutFailureWords(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === "PAYMENT_PROVIDER_UNAVAILABLE" || error.code === "DEPOSIT_AMOUNT_MISMATCH") return error.message;
-    if (error.code === "DEPOSIT_REQUEST_CHANGED" || error.status === 404) return "This deposit request changed while the page was open. It is shown as it now stands.";
-    if (error.code === "DEPOSIT_SETTLING") return "This deposit has been paid, or is being paid.";
+    if (error.code === "RATE_LIMITED") return "Stripe's payment page was not opened, and nothing was charged: too many tries were made from your connection in the last hour. Please try again later, or contact the venue team.";
   }
   return "Stripe's payment page could not be opened. Nothing was charged. Please try again.";
 }
@@ -94,18 +118,24 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [opening, setOpening] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // The request on screen is known not to be the one in force, and the one
+  // that is has not been read yet.
+  const [outdated, setOutdated] = useState<Outdated | null>(null);
+  const [checking, setChecking] = useState(false);
   const [checks, setChecks] = useState(0);
   const reads = useLatestRequest();
+  const replacedRef = useRef<HTMLParagraphElement | null>(null);
 
-  const read = useCallback((): void => {
+  /** Reads the deposit as it now stands, and answers whether it could. */
+  const read = useCallback((): Promise<boolean> => {
     const owns = reads.begin();
-    getShareDeposit(token).then(
-      (view) => { if (owns()) setLoad({ kind: "ready", view }); },
-      () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); },
+    return getShareDeposit(token).then(
+      (view) => { if (owns()) { setLoad({ kind: "ready", view }); setOutdated(null); } return true; },
+      () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); return false; },
     );
   }, [reads, token]);
 
-  useEffect(() => { read(); }, [read]);
+  useEffect(() => { void read(); }, [read]);
 
   const request = load.kind === "ready" ? load.view?.request ?? null : null;
   // Back from Stripe with nothing reported yet: Stripe's confirmation is on
@@ -114,9 +144,13 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
     && (latestAttempt(request)?.state ?? "open") === "open";
   useEffect(() => {
     if (!awaiting || checks >= CONFIRMATION_READS) return;
-    const timer = window.setTimeout(() => { setChecks((n) => n + 1); read(); }, CONFIRMATION_GAP_MS);
+    const timer = window.setTimeout(() => { setChecks((n) => n + 1); void read(); }, CONFIRMATION_GAP_MS);
     return () => { window.clearTimeout(timer); };
   }, [awaiting, checks, read]);
+
+  // The Pay button that was pressed is gone: the sentence in its place takes the focus.
+  const replaced = !opening && ((outdated !== null) || (failure !== null && load.kind === "ready" && request === null));
+  useEffect(() => { if (replaced) replacedRef.current?.focus(); }, [replaced]);
 
   if (load.kind === "loading") return <p className="pd-settle__loading"><ActivityStatus>Checking for a deposit…</ActivityStatus></p>;
   if (load.kind === "error") {
@@ -125,12 +159,21 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
         <h2 id={headingId}>Your deposit</h2>
         <p role="alert" className="pd-decision__error">The deposit could not be loaded.</p>
         <div className="pd-actions">
-          <button type="button" className="pd-quiet" onClick={() => { setLoad({ kind: "loading" }); read(); }}>Try again</button>
+          <button type="button" className="pd-quiet" onClick={() => { setLoad({ kind: "loading" }); void read(); }}>Try again</button>
         </div>
       </section>
     );
   }
-  if (load.view === null || request === null) return null;
+  if (load.view === null || request === null) {
+    // Asked for nothing, there is nothing to say; withdrawn as they pressed Pay, there is.
+    if (failure === null) return null;
+    return (
+      <section className="pd-decision pd-settle" data-register="forest" aria-labelledby={headingId} data-testid="client-deposit">
+        <h2 id={headingId}>Your deposit</h2>
+        <p ref={replacedRef} tabIndex={-1} role="alert" className="pd-decision__outcome">{WITHDRAWN}</p>
+      </section>
+    );
+  }
 
   const mode = load.view.mode;
   const found = depositStandingWords(request);
@@ -148,13 +191,39 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
         keepDepositReturnToken(token);
         window.location.assign(url);
       },
-      (error: unknown) => {
-        setFailure(checkoutFailureWords(error));
+      async (error: unknown) => {
+        // Said once the deposit has been read again, so the words are never
+        // about a request the page is not showing.
+        const why = outdatedBy(error);
+        if (why !== null) setOutdated(why);
+        const shown = await read();
+        setFailure(why === null ? checkoutFailureWords(error) : shown ? OUTDATED_WORDS[why].shown : null);
         setOpening(false);
-        read();
       },
     );
   };
+
+  if (outdated !== null && !opening) {
+    const checkAgain = (): void => {
+      if (checking) return;
+      setChecking(true);
+      void read()
+        .then((shown) => { if (shown) setFailure(OUTDATED_WORDS[outdated].shown); })
+        .finally(() => { setChecking(false); });
+    };
+    return (
+      <section className="pd-decision pd-settle" data-register="forest" aria-labelledby={headingId} data-testid="client-deposit">
+        <h2 id={headingId}>Your deposit</h2>
+        <p ref={replacedRef} tabIndex={-1} role="alert" className="pd-decision__error pd-settle__replaced">{OUTDATED_WORDS[outdated].unread}</p>
+        <div className="pd-actions">
+          <button type="button" className="pd-quiet" onClick={checkAgain} aria-disabled={checking} aria-busy={checking} data-testid="deposit-check-again">
+            {checking && <ActivityIndicator size={18} />}
+            {checking ? "Checking…" : "Check again"}
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="pd-decision pd-settle" data-register="forest" aria-labelledby={headingId} data-testid="client-deposit">
@@ -165,7 +234,7 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
       {awaiting && checks >= CONFIRMATION_READS && (
         <p className="pd-decision__hint" role="status">
           Stripe has not confirmed a payment yet. If you paid, it will show here shortly.{" "}
-          <button type="button" className="pd-link" onClick={() => { setChecks(0); read(); }}>Check again</button>
+          <button type="button" className="pd-link" onClick={() => { setChecks(0); void read(); }}>Check again</button>
         </p>
       )}
       {returned === "left" && standing.payable && <p className="pd-decision__hint" role="status">You left Stripe's page before paying. Nothing was charged.</p>}
