@@ -108,7 +108,7 @@ describe("the client's contract", () => {
     await signWith();
     const sentence = await screen.findByTestId("contract-signed");
     expect(sentence.textContent).toBe("Signed by Ada Client on 27 October 2026.");
-    expect(document.activeElement).toBe(sentence);
+    await waitFor(() => { expect(document.activeElement).toBe(sentence); });
     expect(screen.queryByTestId("contract-sign")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -124,7 +124,7 @@ describe("the client's contract", () => {
     await signWith();
     const sentence = await screen.findByTestId("contract-signed");
     expect(sentence.textContent).toBe("Signed by Ada Client on 27 October 2026.");
-    expect(document.activeElement).toBe(sentence);
+    await waitFor(() => { expect(document.activeElement).toBe(sentence); });
     expect(screen.queryByRole("alert")).toBeNull();
   });
 

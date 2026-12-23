@@ -126,7 +126,7 @@ describe("the deposit section", () => {
     fireEvent.click(await screen.findByTestId("pay-deposit"));
     const words = "This deposit request changed while the page was open, and it could not be read again just now. Check again to see it as it stands. Nothing was charged when you pressed Pay.";
     const alert = await screen.findByText(words);
-    expect(document.activeElement).toBe(alert);
+    await waitFor(() => { expect(document.activeElement).toBe(alert); });
     expect(screen.queryByTestId("pay-deposit")).toBeNull();
     expect(screen.getByTestId("client-deposit").textContent).not.toContain("£625.00");
     // Still out of reach: the same sentence, and still nothing to pay.
