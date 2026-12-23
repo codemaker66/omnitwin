@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { DashboardLayout, forgetKnownVenueNames } from "../../dashboard/DashboardLayout.js";
@@ -7,6 +7,8 @@ import { ProtectedRoute } from "../ProtectedRoute.js";
 import { WorkspaceAccessGate } from "../WorkspaceAccessGate.js";
 import { ClientHomePage } from "../../../pages/ClientHomePage.js";
 import { letPageGo, pageLetGo } from "../../../lib/page-leave.js";
+import { useToastStore } from "../../../stores/toast-store.js";
+import { SIGN_OUT_UNFINISHED, SIGN_OUT_WAIT_MS, signOutHere } from "../leave-device.js";
 import type { PushBrowser, PushSubscriptionLike } from "../../../lib/push-worker.js";
 
 // ---------------------------------------------------------------------------
@@ -143,7 +145,7 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     fireEvent.click(screen.getByRole("button", { name: "Account: Ida Larkspur" }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
   });
 
   it("takes one press of the staff header's Sign Out while the device is being forgotten", async () => {
@@ -159,7 +161,8 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     fireEvent.click(screen.getByRole("button", { name: "Account: Ida Larkspur" }));
     fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
     const working = await screen.findByRole("button", { name: "Signing out…" });
-    expect(working.hasAttribute("disabled")).toBe(true);
+    // Said to be busy, and still in reach of the keyboard that pressed it.
+    expect(working.getAttribute("aria-disabled")).toBe("true");
     expect(working.getAttribute("aria-busy")).toBe("true");
     fireEvent.click(working);
     await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS]); });
@@ -177,7 +180,7 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     fireEvent.click(await findRefusalExit());
     await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
     expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" });
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
   });
 
   it("from a refusal's Use another account outside the staff shell", async () => {
@@ -187,7 +190,7 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     fireEvent.click(await findRefusalExit());
     await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
     expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" });
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
   });
 
   it("from the client home's own Sign out", async () => {
@@ -198,7 +201,7 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS, SIGNS_OUT]); });
     expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" });
-    expect(useAuthStore.getState().user).toBeNull();
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
   });
 
   it.each(["checking", "pending", "error"] as const)("from the access card's Use another account while access is %s", async (accessStatus) => {
@@ -220,7 +223,8 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     fireEvent.click(await findRefusalExit());
     const working = await screen.findByRole("button", { name: "Signing out…" });
     expect(working.getAttribute("aria-busy")).toBe("true");
-    expect(working.hasAttribute("disabled")).toBe(true);
+    expect(working.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(working);
     await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS]); });
     // Still signed in: the request that forgets the device carries this person's token.
     expect(mocks.signOut).not.toHaveBeenCalled();
@@ -238,11 +242,14 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     });
     showAccessCard("error");
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
-    expect(screen.getByRole("button", { name: "Signing out…" }).getAttribute("aria-busy")).toBe("true");
+    const working = screen.getByRole("button", { name: "Signing out…" });
+    expect(working.getAttribute("aria-busy")).toBe("true");
+    fireEvent.click(working);
     await waitFor(() => { expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS]); });
     expect(mocks.signOut).not.toHaveBeenCalled();
     forgotten?.();
     await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+    expect(mocks.removePushSubscription).toHaveBeenCalledOnce();
   });
 
   it("signs nobody out when another sign-in takes the tab while the device is being forgotten, and offers the way out again", async () => {
@@ -262,7 +269,7 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     });
     await act(async () => { forgotten?.(); await Promise.resolve(); });
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Use another account" }).hasAttribute("disabled")).toBe(false);
+      expect(screen.getByRole("button", { name: "Use another account" }).getAttribute("aria-disabled")).toBe("false");
     });
     expect(mocks.signOut).not.toHaveBeenCalled();
     expect(mocks.order).toEqual([SERVER_FORGETS, BROWSER_DROPS]);
@@ -300,6 +307,111 @@ describe("leaving a shared device forgets its alerts before the account signs ou
     fireEvent.click(screen.getByRole("button", { name: "Use another account" }));
     await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledWith({ redirectUrl: "/login" }); });
     expect(mocks.removePushSubscription).toHaveBeenCalledWith(ENDPOINT);
+  });
+});
+
+// The provider refuses the sign-out, or never answers (a dropped connection, an
+// outage). The session is still there, so the page must not behave as if the
+// person had gone: it says so, where they pressed, and offers the way out again.
+// Forgotten on the page first, they were sent to the sign-in page and let
+// straight back in, with nothing said.
+describe("a sign-out the provider did not finish", () => {
+  /** The first press fails; the next one signs out. */
+  function failsOnce(): void {
+    mocks.signOut.mockImplementationOnce(() => Promise.reject(new Error("offline")));
+  }
+  const client: AuthUser = { ...admin, id: "client-1", name: "Struan Bell", role: "client", venueId: null };
+
+  it("is said on the client's own home, who stays signed in there and signs out on the next press", async () => {
+    failsOnce();
+    useAuthStore.getState().setUser(client);
+    mocks.clientHome.mockResolvedValue({ events: [], plans: [], planTotal: 0 });
+    render(<MemoryRouter initialEntries={["/events"]}><Routes>
+      <Route path="/events" element={<ProtectedRoute allowedRoles={["client"]}><ClientHomePage /></ProtectedRoute>} />
+      <Route path="/login" element={<h1>Sign in</h1>} />
+    </Routes></MemoryRouter>);
+    const signOut = await screen.findByRole("button", { name: "Sign out" });
+    signOut.focus();
+    fireEvent.click(signOut);
+    expect((await screen.findByRole("alert")).textContent).toBe(SIGN_OUT_UNFINISHED);
+    expect(useAuthStore.getState().user).toEqual(client);
+    expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
+    const again = screen.getByRole("button", { name: "Sign out" });
+    expect(again.getAttribute("aria-disabled")).toBe("false");
+    // The keyboard is still on it.
+    expect(document.activeElement).toBe(again);
+    fireEvent.click(again);
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeDefined();
+    expect(useAuthStore.getState().user).toBeNull();
+    expect(mocks.signOut).toHaveBeenCalledTimes(2);
+  });
+
+  it("is said beside a refusal's Use another account, which is offered again", async () => {
+    failsOnce();
+    render(<MemoryRouter initialEntries={["/hallkeeper/config-1"]}><Routes>
+      <Route path="/hallkeeper/:id" element={<ProtectedRoute allowedRoles={["hallkeeper"]}><h1>Sheet</h1></ProtectedRoute>} />
+      <Route path="/login" element={<h1>Sign in</h1>} />
+    </Routes></MemoryRouter>);
+    fireEvent.click(await findRefusalExit());
+    expect(await screen.findByText(SIGN_OUT_UNFINISHED)).toBeDefined();
+    expect(useAuthStore.getState().user).toEqual(admin);
+    fireEvent.click(await findRefusalExit());
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
+  });
+
+  it("is said over the staff pages, to that person alone, until they have read it", async () => {
+    failsOnce();
+    render(<MemoryRouter initialEntries={["/dashboard?view=inventory"]}><DashboardLayout activeView="inventory">
+      <h1>Inventory</h1>
+    </DashboardLayout></MemoryRouter>);
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "Account: Ida Larkspur" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+    await waitFor(() => { expect(useToastStore.getState().toasts).toHaveLength(1); });
+    expect(useToastStore.getState().toasts[0]).toMatchObject({ message: SIGN_OUT_UNFINISHED, type: "error", stays: true, person: admin.id });
+    expect(useAuthStore.getState().user).toEqual(admin);
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Sign Out" }).getAttribute("aria-disabled")).toBe("false"); });
+    fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+    await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
+    // Gone with them: the next person at the desk is told nothing of it.
+    expect(useToastStore.getState().toasts).toEqual([]);
+  });
+
+  it("is given up on once the provider has said nothing for as long as anybody would wait, and the page holds again", async () => {
+    vi.useFakeTimers();
+    try {
+      const forgotten = vi.fn();
+      let done: boolean | null = null;
+      void signOutHere({ atProvider: () => new Promise(() => undefined), onThisPage: forgotten }).then((out) => { done = out; });
+      await vi.advanceTimersByTimeAsync(SIGN_OUT_WAIT_MS - 1);
+      expect(done).toBeNull();
+      // Meanwhile the page is let go: the provider loads the next page itself.
+      expect(pageLetGo()).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toBe(false);
+      expect(forgotten).not.toHaveBeenCalled();
+      expect(pageLetGo()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds the page again after a refusal, also one thrown at once", async () => {
+    expect(await signOutHere({ atProvider: () => { throw new Error("not loaded"); }, onThisPage: () => undefined })).toBe(false);
+    expect(pageLetGo()).toBe(false);
+  });
+
+  it("leaves alone whoever has signed in by the time the provider answers", async () => {
+    useAuthStore.setState({ accessIdentity: "clerk_ida" });
+    const forgotten = vi.fn();
+    const out = await signOutHere({ onThisPage: forgotten, atProvider: () => {
+      useAuthStore.setState({ accessIdentity: "clerk_finlay" });
+      return Promise.resolve();
+    } });
+    expect(out).toBe(true);
+    expect(forgotten).not.toHaveBeenCalled();
+    // The new person's own words are held for them.
+    expect(pageLetGo()).toBe(false);
   });
 });
 

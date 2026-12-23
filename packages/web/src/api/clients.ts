@@ -47,6 +47,9 @@ const ConfigSearchResultSchema = z.object({
   spaceName: z.string().nullable(),
   userName: z.string().nullable(),
   createdAt: z.string(),
+  /** Whether the planner opens it for this person; absent from an API from
+   *  before it said so. */
+  opens: z.boolean().optional(),
 });
 export type ConfigSearchResult = z.infer<typeof ConfigSearchResultSchema>;
 
