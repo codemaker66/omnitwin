@@ -37,6 +37,8 @@ export interface RateWords {
   readonly changes: Changes<RateDraft>;
   /** Kept, so that a date only begun is never taken for "every date". */
   readonly unfinished: readonly UnfinishedDate[];
+  /** On its way to the server: it cannot be sent again until that has ended. */
+  readonly sending: boolean;
 }
 
 export interface CompetitorWords {
@@ -46,6 +48,8 @@ export interface CompetitorWords {
   /** Its name in the set, for a change. */
   readonly name: string | null;
   readonly changes: Changes<CompetitorDraft>;
+  /** As for a rate. */
+  readonly sending: boolean;
 }
 
 export interface CaptureWords {
@@ -55,6 +59,8 @@ export interface CaptureWords {
   readonly replaces: CompetitorCapture | null;
   readonly draft: CaptureDraft;
   readonly file: File | null;
+  /** As for a rate. */
+  readonly sending: boolean;
 }
 
 export function rateRecord(venueId: string, form: Pick<RateOpened, "mode" | "ruleId" | "adviceKey">): string {

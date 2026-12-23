@@ -292,6 +292,69 @@ describe("a rate being saved", () => {
     expect(mocks.updatePricingRule).toHaveBeenCalledTimes(1);
   });
 
+  it("is not listed as not saved, nor sent a second time, on the desk come back to before its answer", async () => {
+    const shown = await openDesk();
+    const save = later<DeskRule>();
+    mocks.createPricingRule.mockReturnValue(save.answer);
+    add("Add a rate");
+    type("Name, as the price list shows it", "Sunday lunch");
+    type("Price, £", "1200");
+    press("Save rate");
+    shown.unmount();
+
+    await openDesk();
+    expect(screen.queryByText("Not saved yet:")).toBeNull();
+    // Still the person's words, if they leave the page before the answer.
+    expect(unsavedWordsNamed("u1")).toEqual(["a rate on the price list"]);
+    add("Add a rate");
+    expect(field("Price, £")).toBe("1200");
+    expect(screen.getByLabelText<HTMLInputElement>("Price, £").disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Saving…" }).disabled).toBe(true);
+    // A date field left as the form closes for the save changes nothing of that.
+    fireEvent.blur(screen.getByLabelText("First date"));
+    fireEvent.submit(screen.getByRole("form", { name: "Add a rate" }));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Saving…" }).disabled).toBe(true);
+    expect(mocks.createPricingRule).toHaveBeenCalledTimes(1);
+
+    await save.fail(new ApiError(403, "Ask a manager to make this change.", "FORBIDDEN"));
+    expect(field("Price, £")).toBe("1200");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save rate" }).disabled).toBe(false);
+    mocks.createPricingRule.mockResolvedValue(rule({ id: "new-rate", name: "Sunday lunch", amount: "1200.00" }));
+    press("Save rate");
+    expect(await screen.findByText("Saved “Sunday lunch”.")).toBeTruthy();
+    expect(mocks.createPricingRule).toHaveBeenCalledTimes(2);
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+  });
+
+  it("is not sent a second time either when a suggestion is being saved just as it stands", async () => {
+    mocks.getPricingAdvice.mockResolvedValue({ ...noAdvice, total: 1, items: [{
+      key: `${EVENING}:2027-06-12:raise`, kind: "raise", ruleId: EVENING, ruleName: "Evening hire", spaceId: HALL, roomName: "Grand Hall",
+      date: "2027-06-12", dayPart: "Evening, 19:00–00:30", per: "booking", currency: "GBP", currentMinor: 280_000,
+      lowMinor: 300_000, highMinor: 335_000, suggestedMinor: 315_000,
+      reasons: [{ text: "A 2nd option is pencilled: two parties want this date.", direction: "up", records: 2 }],
+      records: 10, leadDays: 238, accept: "add_dated",
+    }] } satisfies PricingAdvice);
+    const openSuggestion = async (): Promise<ReturnType<typeof render>> => {
+      const shown = await openDesk();
+      fireEvent.click(await screen.findByRole("button", { name: "Suggestions, 1" }));
+      press(/^Sat 12 Jun 2027, Evening hire/u);
+      fireEvent.click(await screen.findByRole("button", { name: /Add a rate for this date/u }));
+      await screen.findByRole("form", { name: "Add a rate" });
+      return shown;
+    };
+    const save = later<DeskRule>();
+    mocks.createPricingRule.mockReturnValue(save.answer);
+    const shown = await openSuggestion();
+    press("Save rate");
+    shown.unmount();
+    await openSuggestion();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Saving…" }).disabled).toBe(true);
+    await save.fail(new ApiError(403, "Ask a manager to make this change.", "FORBIDDEN"));
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save rate" }).disabled).toBe(false);
+    expect(field("Price, £")).toBe("3150");
+    expect(mocks.createPricingRule).toHaveBeenCalledTimes(1);
+  });
+
   it("is not sent, by Enter either, once the rate has been retired", async () => {
     await openDesk();
     await change("Evening hire");
@@ -425,6 +488,66 @@ describe("the competitor watch's words", () => {
     expect(mocks.recordCapture.mock.calls[0]?.[2]).toMatchObject({ amountMinor: 7_500, evidenceFileId: "file-1" });
     expect(await screen.findByText("Recorded Dinner in the gallery for Glasgow Art Club.")).toBeTruthy();
     expect(unsavedWordsNamed("u1")).toEqual([]);
+  });
+
+  it("are not listed or sent a second time while they are being saved, on the desk come back to, and are there again when that fails", async () => {
+    const refused = new ApiError(403, "Ask a manager to make this change.", "FORBIDDEN");
+    const comeBack = async (shown: ReturnType<typeof render>): Promise<ReturnType<typeof render>> => {
+      shown.unmount();
+      const back = await openWatch();
+      expect(screen.queryByText("Not saved yet:")).toBeNull();
+      return back;
+    };
+    const saving = (): boolean => screen.getByRole<HTMLButtonElement>("button", { name: "Saving…" }).disabled;
+
+    const adding = later<unknown>();
+    mocks.addCompetitor.mockReturnValue(adding.answer);
+    let shown = await openWatch();
+    add("Add a venue");
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "The Corinthian" } });
+    type(WHY, "Weddings of 150, in the same streets.");
+    press("Add to the set");
+    shown = await comeBack(shown);
+    add("Add a venue");
+    expect(saving()).toBe(true);
+    await adding.fail(refused);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add to the set" }).disabled).toBe(false);
+    press("Discard changes");
+
+    const changing = later<unknown>();
+    mocks.changeCompetitor.mockReturnValue(changing.answer);
+    press(/^Glasgow Art Club\./u);
+    press("Change");
+    type(WHY, "Dinners of 60, in the gallery.");
+    press("Save the change");
+    shown = await comeBack(shown);
+    press(/^Glasgow Art Club\./u);
+    press("Change");
+    expect(saving()).toBe(true);
+    await changing.fail(refused);
+    expect(field(WHY)).toBe("Dinners of 60, in the gallery.");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save the change" }).disabled).toBe(false);
+    press("Discard changes");
+
+    const recording = later<unknown>();
+    mocks.recordCapture.mockReturnValue(recording.answer);
+    press(/^Glasgow Art Club\./u);
+    press("Record a figure");
+    type("The page's address", "https://www.glasgowartclub.co.uk/hire");
+    type("Package, as they name it", "Dinner in the gallery");
+    type("Price, £", "75");
+    fireEvent.click(screen.getByLabelText("The page gives no year"));
+    fireEvent.click(screen.getByLabelText("Plus VAT"));
+    press("Save the figure");
+    await waitFor(() => { expect(mocks.recordCapture).toHaveBeenCalledTimes(1); });
+    await comeBack(shown);
+    press(/^Glasgow Art Club\./u);
+    press("Record a figure");
+    expect(saving()).toBe(true);
+    await recording.fail(refused);
+    expect(field("Price, £")).toBe("75");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save the figure" }).disabled).toBe(false);
+    expect([mocks.addCompetitor, mocks.changeCompetitor, mocks.recordCapture].map((sent) => sent.mock.calls.length)).toEqual([1, 1, 1]);
   });
 
   it("let a figure go by the press that says so", async () => {

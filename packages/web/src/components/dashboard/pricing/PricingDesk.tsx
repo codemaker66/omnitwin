@@ -19,7 +19,7 @@ import { useAuthStore } from "../../../stores/auth-store.js";
 import { useToastStore } from "../../../stores/toast-store.js";
 import { ActivityStatus } from "../../shared/Activity.js";
 import { answerUnknown } from "../answer-unknown.js";
-import { keepWords, recallWords, useUnsavedRecords } from "../desk-words.js";
+import { amendWords, keepWords, recallWords, useUnsavedRecords } from "../desk-words.js";
 import { deskGreeting } from "../enquiries/enquiry-desk-format.js";
 import { NotSavedYet, type NotSaved } from "../NotSavedYet.js";
 import { ruleSaveError } from "../pricing-rule-window.js";
@@ -302,6 +302,12 @@ export function PricingDesk(): ReactElement {
 
   // --- Writes -------------------------------------------------------------
 
+  /** Kept with the words, so that a desk left and come back to knows of a save
+   *  still on its way. Words saved or let go meanwhile are not brought back. */
+  const markSending = (form: "rate" | "competitor" | "figure", record: string, sending: boolean): void => {
+    amendWords(person, form, record, (words) => ({ ...words, sending }));
+  };
+
   const start = (step: Exclude<Busy, null>, from: string): void => {
     setBusy(step);
     setBusyAt(from);
@@ -311,14 +317,16 @@ export function PricingDesk(): ReactElement {
   const save = (form: FormOpen, draft: RateDraft, body: CreatePricingRuleInput, standing: RateDraft | null): void => {
     if (venueId === null || busy !== null) return;
     const from = placeOf(form);
+    const record = rateRecord(venueId, form);
     start("save", from);
+    markSending("rate", record, true);
     const followed = form.adviceKey === null ? {} : { adviceKey: form.adviceKey };
     const write = form.mode === "edit" && form.ruleId !== null
       ? pricingApi.updatePricingRule(venueId, form.ruleId, { ...changeOf(standing ?? form.initial, body, draft), ...followed })
       : pricingApi.createPricingRule(venueId, { ...body, ...followed });
     write
       .then((saved) => {
-        keepWords(person, "rate", rateRecord(venueId, form), null);
+        keepWords(person, "rate", record, null);
         tell({ kind: "saved", name: saved.name }, `Saved “${saved.name}”.`);
         // On the list at once, so the panel that opens on it has it to show.
         setRead((current) => current.status !== "ready" ? current
@@ -332,7 +340,10 @@ export function PricingDesk(): ReactElement {
           unsure ? unsureWords("The price list") : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
         if (unsure) reloadAll();
       })
-      .finally(() => { setBusy(null); });
+      .finally(() => {
+        markSending("rate", record, false);
+        setBusy(null);
+      });
   };
 
   const retire = (rule: DeskRule): void => {
@@ -435,10 +446,13 @@ export function PricingDesk(): ReactElement {
     about: string | null,
     write: () => Promise<{ readonly watch: CompetitorWatch; readonly said: string | null; readonly then: Open | null | "keep" }>,
     fallback: string,
+    /** The words it saves, for a form. */
+    typed: { readonly form: "competitor" | "figure"; readonly record: string } | null = null,
   ): void => {
     if (venueId === null || watchBusy !== null) return;
     const from = place;
     startWatch(kind, from);
+    if (typed !== null) markSending(typed.form, typed.record, true);
     write()
       .then(({ watch: next, said, then }) => {
         setWatchRead({ status: "ready", watch: next, refreshing: false });
@@ -454,7 +468,11 @@ export function PricingDesk(): ReactElement {
         else notDone(from, about, text, kind === "add" || kind === "capture");
         if (unsure) setWatchReloads((count) => count + 1);
       })
-      .finally(() => { setWatchBusy(null); setUploadPercent(null); });
+      .finally(() => {
+        if (typed !== null) markSending(typed.form, typed.record, false);
+        setWatchBusy(null);
+        setUploadPercent(null);
+      });
   };
 
   const competitorById = (id: string): CompetitorWatch["competitors"][number] | undefined => watch?.competitors.find((competitor) => competitor.id === id);
@@ -472,11 +490,12 @@ export function PricingDesk(): ReactElement {
 
   const addCompetitor = (body: CompetitorCreate): void => {
     if (venueId === null) return;
+    const record = competitorRecord(venueId, null);
     watchWrite("add", body.name, async () => {
       const added = await watchApi.addCompetitor(venueId, body);
-      keepWords(person, "competitor", competitorRecord(venueId, null), null);
+      keepWords(person, "competitor", record, null);
       return { watch: added.watch, said: `Added ${body.name} to the set.`, then: { kind: "competitor", id: added.id } };
-    }, "The venue could not be saved. Nothing was changed.");
+    }, "The venue could not be saved. Nothing was changed.", { form: "competitor", record });
   };
 
   /**
@@ -489,11 +508,13 @@ export function PricingDesk(): ReactElement {
     if (venueId === null || watchBusy !== null) return;
     const from = place;
     const about = competitorById(id)?.name ?? "The venue";
+    const record = competitorRecord(venueId, id);
     startWatch("change", from);
+    markSending("competitor", record, true);
     try {
       const changed = await watchApi.changeCompetitorAsSeen(venueId, id, body);
       const name = changed.watch.competitors.find((competitor) => competitor.id === id)?.name ?? body.name ?? "the venue";
-      keepWords(person, "competitor", competitorRecord(venueId, id), null);
+      keepWords(person, "competitor", record, null);
       setWatchRead({ status: "ready", watch: changed.watch, refreshing: false });
       const said = changed.checkReset ? `Saved ${name}. Its weekly page check is off until it is allowed again.` : `Saved ${name}.`;
       tell({ kind: "said", text: said }, said);
@@ -517,6 +538,7 @@ export function PricingDesk(): ReactElement {
       notDone(from, about, unsure ? unsureWords("The competitor set") : errorWords(error, "The venue could not be saved. Nothing was changed."), true);
       if (unsure) setWatchReloads((count) => count + 1);
     } finally {
+      markSending("competitor", record, false);
       setWatchBusy(null);
     }
   };
@@ -557,6 +579,7 @@ export function PricingDesk(): ReactElement {
   const saveCapture = (competitorId: string, replaces: CompetitorCapture | null, body: CaptureCreateInput, evidence: File | null): void => {
     if (venueId === null) return;
     const name = competitorById(competitorId)?.name ?? "the venue";
+    const record = captureRecord(venueId, competitorId, replaces);
     watchWrite("capture", `${body.packageName} at ${name}`, async () => {
       let evidenceFileId: string | null = null;
       if (evidence !== null) {
@@ -573,9 +596,9 @@ export function PricingDesk(): ReactElement {
         }
       }
       const saved = await watchApi.recordCapture(venueId, competitorId, { ...body, evidenceFileId });
-      keepWords(person, "figure", captureRecord(venueId, competitorId, replaces), null);
+      keepWords(person, "figure", record, null);
       return { watch: saved.watch, said: `Recorded ${body.packageName} for ${name}.`, then: { kind: "competitor", id: competitorId } };
-    }, "The figure could not be saved. Nothing was recorded.");
+    }, "The figure could not be saved. Nothing was recorded.", { form: "figure", record });
   };
 
   const checkPages = (): void => {
@@ -636,9 +659,9 @@ export function PricingDesk(): ReactElement {
   const savingHere = busy === "save" && busyAt === place;
   const watchSavingHere = watchBusy !== null && watchBusyAt === place;
 
-  // What is typed and not saved, but for the form that is open now.
+  // What is typed and not saved, but for the form that is open now and what is on its way.
   const notSaved: readonly NotSaved[] = !canSetPrices ? [] : [
-    ...unsavedRates.filter(({ words }) => words.venueId === venueId && placeOf({ kind: "form", ...words.form }) !== place).map(({ record, words }): NotSaved => {
+    ...unsavedRates.filter(({ words }) => words.venueId === venueId && !words.sending && placeOf({ kind: "form", ...words.form }) !== place).map(({ record, words }): NotSaved => {
       const rule = words.form.ruleId === null ? undefined : ruleById(words.form.ruleId);
       const listed = words.form.mode === "create" || (rule !== undefined && rule.deletedAt === null);
       return {
@@ -648,7 +671,7 @@ export function PricingDesk(): ReactElement {
         onLetGo: () => { keepWords(person, "rate", record, null); },
       };
     }),
-    ...(watch === null ? [] : unsavedCompetitors.filter(({ words }) => words.venueId === venueId && placeOf({ kind: "competitor-form", id: words.id }) !== place)
+    ...(watch === null ? [] : unsavedCompetitors.filter(({ words }) => words.venueId === venueId && !words.sending && placeOf({ kind: "competitor-form", id: words.id }) !== place)
       .map(({ record, words }): NotSaved => ({
         key: `competitor:${record}`, title: competitorWordsTitle(words),
         onOpen: words.id === null || competitorById(words.id) !== undefined ? () => { openCompetitorForm(words.id); } : null,
@@ -656,7 +679,7 @@ export function PricingDesk(): ReactElement {
         onLetGo: () => { keepWords(person, "competitor", record, null); },
       }))),
     ...(watch === null ? [] : unsavedFigures
-      .filter(({ words }) => words.venueId === venueId && placeOf({ kind: "capture-form", competitorId: words.competitorId, replaces: words.replaces }) !== place)
+      .filter(({ words }) => words.venueId === venueId && !words.sending && placeOf({ kind: "capture-form", competitorId: words.competitorId, replaces: words.replaces }) !== place)
       .map(({ record, words }): NotSaved => ({
         key: `figure:${record}`, title: captureWordsTitle(words),
         onOpen: competitorById(words.competitorId) === undefined ? null : () => {

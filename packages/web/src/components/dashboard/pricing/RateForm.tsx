@@ -6,7 +6,7 @@ import { savedElsewhereWords } from "../changed-elsewhere.js";
 import { useDeskWords } from "../desk-words.js";
 import { WINDOW_COPY } from "../pricing-rule-window.js";
 import { changedByBoth, changeRecord, unsavedChanges, withChanges, type Changes } from "../record-changes.js";
-import { rateFieldWords, rateRecord, rateStanding, type RateOpened, type UnfinishedDate } from "./pricing-unsaved.js";
+import { rateFieldWords, rateRecord, rateStanding, type RateOpened, type RateWords, type UnfinishedDate } from "./pricing-unsaved.js";
 import {
   consequenceWords,
   readDraft,
@@ -55,9 +55,11 @@ export interface RateFormProps {
 }
 
 export function RateForm(props: RateFormProps): ReactElement {
-  const { venueId, form, rule, rooms, currency, others, saving, waiting, error, headingRef } = props;
+  const { venueId, form, rule, rooms, currency, others, waiting, error, headingRef } = props;
   const { mode } = form;
   const [kept, keep] = useDeskWords("rate", rateRecord(venueId, form));
+  // Sent from here, or from a desk the person has left and come back to.
+  const saving = props.saving || kept?.sending === true;
   const { standing, opened } = rateStanding(form, rule);
   const original = mode === "edit" ? standing : null;
   const changes = kept?.changes ?? opened;
@@ -78,10 +80,14 @@ export function RateForm(props: RateFormProps): ReactElement {
     ? consequenceWords({ mode, original, body: reading.body, currency, others })
     : [];
 
+  const words = (next: Changes<RateDraft>, begun: readonly UnfinishedDate[]): RateWords =>
+    ({ venueId, form, ruleName: rule?.name ?? form.original?.name ?? null, changes: next, unfinished: begun, sending: false });
   const hold = (next: Changes<RateDraft>, begun: readonly UnfinishedDate[]): void => {
+    // A date field says so as it closes for a save: what is on its way stays as it was sent.
+    if (saving) return;
     // Put back to what the form opened with, there is nothing to keep.
     const asOpened = begun.length === 0 && JSON.stringify(withChanges(standing, next)) === JSON.stringify(withChanges(standing, opened));
-    keep(asOpened ? null : { venueId, form, ruleName: rule?.name ?? form.original?.name ?? null, changes: next, unfinished: begun });
+    keep(asOpened ? null : words(next, begun));
   };
   const set = <K extends keyof RateDraft>(key: K, value: RateDraft[K]): void => {
     hold(changeRecord(standing, changes, { [key]: value }), unfinished);
@@ -94,6 +100,8 @@ export function RateForm(props: RateFormProps): ReactElement {
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
     if (saving || waiting || retired || problem !== null || unchanged || !reading.ok) return;
+    // A suggestion saved as it stands is the person's from this press, like words typed.
+    if (kept === null) keep(words(changes, unfinished));
     props.onSave(draft, reading.body, original);
   };
 

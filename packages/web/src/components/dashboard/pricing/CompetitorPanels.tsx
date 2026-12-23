@@ -520,7 +520,7 @@ const SEEN_FIELDS: readonly CompetitorSeenField[] = ["name", "website", "pricePa
  * venue as it then stands: a colleague's change shows in every field left
  * alone, and under the person's own words in one they both changed.
  */
-export function CompetitorForm({ venueId, competitor, today, saving, waiting, error, headingRef, onCancel, onSave, onChange }: {
+export function CompetitorForm({ venueId, competitor, today, saving: savingHere, waiting, error, headingRef, onCancel, onSave, onChange }: {
   readonly venueId: string;
   readonly competitor: Competitor | null;
   readonly today: string;
@@ -537,6 +537,8 @@ export function CompetitorForm({ venueId, competitor, today, saving, waiting, er
   readonly onChange: (body: CompetitorUpdate) => void;
 }): ReactElement {
   const [kept, keep] = useDeskWords("competitor", competitorRecord(venueId, competitor?.id ?? null));
+  // Sent from here, or from a desk the person has left and come back to.
+  const saving = savingHere || kept?.sending === true;
   const standing = draftOfCompetitor(competitor);
   const changes = kept?.changes ?? [];
   const draft = withChanges(standing, changes);
@@ -549,7 +551,7 @@ export function CompetitorForm({ venueId, competitor, today, saving, waiting, er
   const problem = competitorDraftProblem(draft);
   const set = <K extends keyof CompetitorDraft>(key: K, value: CompetitorDraft[K]): void => {
     const next = changeRecord(standing, changes, { [key]: value });
-    keep(next.length === 0 ? null : { venueId, id: competitor?.id ?? null, name: competitor?.name ?? null, changes: next });
+    keep(next.length === 0 ? null : { venueId, id: competitor?.id ?? null, name: competitor?.name ?? null, changes: next, sending: false });
   };
   const letGo = (): void => {
     keep(null);
@@ -731,7 +733,7 @@ function evidenceProblem(file: File | null): string | null {
 
 /** What is seen is kept as it is typed (desk-words.ts), its screenshot too,
  *  until the figure is saved or let go. */
-export function CaptureForm({ venueId, competitor, replaces, today, saving, waiting, uploadPercent, error, headingRef, onCancel, onSave }: {
+export function CaptureForm({ venueId, competitor, replaces, today, saving: savingHere, waiting, uploadPercent, error, headingRef, onCancel, onSave }: {
   readonly venueId: string;
   readonly competitor: Competitor;
   readonly replaces: CompetitorCapture | null;
@@ -747,6 +749,8 @@ export function CaptureForm({ venueId, competitor, replaces, today, saving, wait
   readonly onSave: (body: CaptureCreateInput, evidence: File | null) => void;
 }): ReactElement {
   const [kept, keep] = useDeskWords("figure", captureRecord(venueId, competitor.id, replaces));
+  // As for a venue: from here, or from a desk come back to.
+  const saving = savingHere || kept?.sending === true;
   const [opened] = useState(() => captureDraft(competitor, replaces, today));
   const draft = kept?.draft ?? opened;
   const file = kept?.file ?? null;
@@ -760,7 +764,7 @@ export function CaptureForm({ venueId, competitor, replaces, today, saving, wait
   const problem = "problem" in read ? read.problem : fileProblem;
   const hold = (next: CaptureDraft, evidence: File | null): void => {
     const asOpened = evidence === null && JSON.stringify(next) === JSON.stringify(opened);
-    keep(asOpened ? null : { venueId, competitorId: competitor.id, competitorName: competitor.name, replaces, draft: next, file: evidence });
+    keep(asOpened ? null : { venueId, competitorId: competitor.id, competitorName: competitor.name, replaces, draft: next, file: evidence, sending: false });
   };
   const set = <K extends keyof CaptureDraft>(key: K, value: CaptureDraft[K]): void => { hold({ ...draft, [key]: value }, file); };
   const toggleInclude = (entry: CaptureInclude): void => {
