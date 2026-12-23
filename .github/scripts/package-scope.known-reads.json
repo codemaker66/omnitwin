@@ -133,6 +133,12 @@
         "const route = readFileSync(resolve(import.meta.dirname, \"../../../../api/src/routes/public-configs.ts\"), \"utf8\");"
       ]
     },
+    "packages/web/vercel.json": {
+      "why": "Vercel's own name for a setting: which branches it deploys. It starts no program and reads no file.",
+      "lines": [
+        "\"git\": {"
+      ]
+    },
     "packages/web/src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx": {
       "why": "Reads the API's enquiry route, its limits and its server file, to hold what the planner's Send form says of each refusal, and how long it waits for an answer, to what the API itself answers and allows.",
       "reads": [
