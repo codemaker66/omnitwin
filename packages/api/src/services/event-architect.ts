@@ -49,6 +49,7 @@ import {
   venues,
 } from "../db/schema.js";
 
+import { assetSlugOfVenue } from "../lib/asset-venue-slug.js";
 import { planningPolicyBundle, planningTolerancePolicy } from "./layout-planning-policy.js";
 
 type EventArchitectRunRow = typeof eventArchitectRuns.$inferSelect;
@@ -175,7 +176,7 @@ async function buildFrozenRequest(
   if (source === undefined) throw new EventArchitectSourceNotFoundError();
 
   const [runtime] = await db.select().from(runtimePackages).where(and(
-    eq(runtimePackages.venueSlug, source.venue.slug),
+    eq(runtimePackages.venueSlug, assetSlugOfVenue(source.venue.slug)),
     eq(runtimePackages.roomSlug, source.space.slug),
     or(
       eq(runtimePackages.runtimeStatus, "internal_ready"),

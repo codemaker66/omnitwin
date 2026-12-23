@@ -257,7 +257,8 @@ function CandidatePlan(props: { readonly candidate: EventArchitectCandidate }): 
       {candidate.snapshot.objects.map((object) => {
         const width = object.assetDefinition.widthM * object.scale;
         const depth = object.assetDefinition.depthM * object.scale;
-        const degrees = object.rotation.y * (180 / Math.PI);
+        // The room turns a piece's +X towards -Z and an SVG turns it the other way, so the angle is minus.
+        const degrees = -object.rotation.y * (180 / Math.PI);
         const className = `event-architect-plan-object event-architect-plan-object--${object.assetDefinition.category}`;
         return object.assetDefinition.collisionType === "cylinder" ? (
           <ellipse

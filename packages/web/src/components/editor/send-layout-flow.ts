@@ -1,7 +1,9 @@
+import type { Scene } from "three";
 import { ApiError } from "../../api/client.js";
 import { updatePublicThumbnail } from "../../api/configurations.js";
 import { PLAN_THUMBNAIL, captureOrthographic } from "../../lib/ortho-capture.js";
 import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-preview-lock.js";
+import { floorCentre } from "../../lib/room-floor.js";
 import { reportFailure } from "../../observability/failure-reports.js";
 import { captureEditorSession, isCurrentEditorSession, useEditorStore } from "../../stores/editor-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
@@ -27,10 +29,8 @@ export async function prepareLayoutForGuestEnquiry(configId: string): Promise<bo
       return canContinue();
     }
 
-    const { width: roomWidthRender, length: roomLengthRender } =
-      useRoomDimensionsStore.getState().dimensions;
     if (!canContinue()) return false;
-    const dataUrl = await captureOrthographic(scene, roomWidthRender, roomLengthRender, PLAN_THUMBNAIL);
+    const dataUrl = await capturePlanPicture(scene);
     if (dataUrl === null) {
       // No plan to attach (a blank draw, or none within the API's cap).
       reportPlanImageFailure(null);
@@ -47,6 +47,19 @@ export async function prepareLayoutForGuestEnquiry(configId: string): Promise<bo
     if (!canContinue()) return false;
   }
   return canContinue();
+}
+
+/**
+ * The plan picture sent with a layout: PLAN_THUMBNAIL of the open room, looking
+ * down on the middle of its bounds, so a room not centred on the origin (the
+ * Robert Adam Room) is in the picture whole, with the same margin all round.
+ * Null when there is no picture to send (ortho-capture captureOrthographic).
+ */
+export function capturePlanPicture(scene: Scene): Promise<string | null> {
+  const room = useRoomDimensionsStore.getState().dimensions;
+  const { width: roomWidthRender, length: roomLengthRender } = room;
+  const centre = room.floor === undefined ? { x: 0, z: 0 } : floorCentre(room.floor);
+  return captureOrthographic(scene, roomWidthRender, roomLengthRender, { ...PLAN_THUMBNAIL, centre });
 }
 
 /**

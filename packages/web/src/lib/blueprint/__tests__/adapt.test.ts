@@ -57,7 +57,8 @@ describe("imported furniture footprints", () => {
       topLeft: { x: 6 - asset.widthM * 0.75, y: 3 - asset.depthM * 0.75 },
     });
     if (item === undefined) throw new Error("Missing footprint");
-    expect(item.rotationDeg).toBeCloseTo(60);
+    // An SVG turns clockwise for a positive angle and a placed piece the other way (T-1027).
+    expect(item.rotationDeg).toBeCloseTo(-60);
     expect(item).not.toHaveProperty("seats");
     expect(itemAreaM2(item)).toBeCloseTo(asset.widthM * asset.depthM * 2.25);
     expect(totalSeats([item])).toBe(0);

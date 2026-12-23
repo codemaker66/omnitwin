@@ -1,12 +1,14 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, isNull, sql } from "drizzle-orm";
 import { UpdateVenueOperatingSettingsSchema } from "@omnitwin/types";
 import { venues, spaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate, authorizePlatformAdmin, isPlatformAdmin } from "../middleware/auth.js";
 import { PaginationQuerySchema, paginate } from "../utils/pagination.js";
 import { canAdministerVenue, canManageVenue } from "../utils/query.js";
+import { changedSinceShown } from "../utils/shown-values.js";
+import { bookedAhead, bookedAheadWords } from "../services/booked-ahead.js";
 import { readOperatingSettings, writeOperatingSettings } from "../services/venue-operating-settings.js";
 import { PG_UNIQUE_VIOLATION, pgErrorCode } from "../services/booking-mutations.js";
 
@@ -14,12 +16,18 @@ import { PG_UNIQUE_VIOLATION, pgErrorCode } from "../services/booking-mutations.
 // Zod schemas
 // ---------------------------------------------------------------------------
 
-const CreateVenueBody = z.object({
+// Strict: a field this does not know is refused, never dropped. A test venue
+// asked for with the mark misspelt must not be made as a real one, listed to
+// everyone and mailing real people.
+const CreateVenueBody = z.strictObject({
   name: z.string().trim().min(1).max(200),
   slug: z.string().trim().min(1).max(100).regex(/^[a-z0-9-]+$/),
   address: z.string().trim().min(1).max(500),
   logoUrl: z.url().nullable().optional(),
   brandColour: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+  // Given, this makes a test venue, and is the one address its email goes to
+  // (services/test-venue.ts).
+  testMailTo: z.email().max(254).nullable().optional(),
 });
 
 const UpdateVenueBody = z.object({
@@ -27,7 +35,22 @@ const UpdateVenueBody = z.object({
   address: z.string().trim().min(1).max(500).optional(),
   logoUrl: z.url().nullable().optional(),
   brandColour: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
+  // Refused whatever it holds, null included: the mark is given when the venue
+  // is made and never changes. Said aloud, not dropped, so nobody believes a
+  // venue was marked, or unmarked, when it was not.
+  testMailTo: z.never({ error: "Whether a venue is a test venue is decided when it is made" }).optional(),
+  // What the form was showing for the fields it changes (utils/shown-values.ts).
+  // Any text: what is stored may be older than today's rules for a new value.
+  expected: z.object({
+    name: z.string().optional(),
+    address: z.string().optional(),
+    logoUrl: z.string().nullable().optional(),
+    brandColour: z.string().nullable().optional(),
+  }).optional(),
 });
+
+/** What the venue's own form shows and changes. */
+const VENUE_FORM_FIELDS = ["name", "address", "logoUrl", "brandColour"] as const;
 
 const IdParam = z.object({ id: z.uuid() });
 
@@ -40,7 +63,8 @@ const IdParam = z.object({ id: z.uuid() });
 // member of the public may see instead of selecting the whole row, so a column
 // added to `venues` or `spaces` later stays private until someone adds it here
 // on purpose. Never list subscriptionStatus, planTier, deletedAt or anything
-// else about billing, plans or deletion.
+// else about billing, plans or deletion, nor testMailTo: it is a person's
+// address, and only a platform admin is ever shown it.
 //
 // What each column is for (the fields the web client and tools read):
 //   venues: id, name, slug, address, logoUrl, brandColour (the venue picker,
@@ -75,6 +99,10 @@ export const PUBLIC_SPACE_COLUMNS = {
   floorPlanOutline: spaces.floorPlanOutline,
 } as const;
 
+/** The venue as PATCH answers it. The venue's own administrators read that
+ *  answer, so a test venue's address never leaves the database for it. */
+const { testMailTo: _testMailTo, ...COLUMNS_FOR_THE_VENUE } = getTableColumns(venues);
+
 // ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
@@ -85,25 +113,30 @@ export async function venueRoutes(
 ): Promise<void> {
   const { db } = opts;
 
-  // GET /venues — public, paginated
+  // GET /venues — public, paginated. A test venue is in neither the rows nor
+  // the count, whoever asks: every venue picker, the platform's own included,
+  // is filled from here. It is opened by its id, below.
   server.get("/", async (request, reply) => {
     const pq = PaginationQuerySchema.safeParse(request.query);
     if (!pq.success) {
       return reply.status(400).send({ error: "Invalid pagination", code: "VALIDATION_ERROR", details: pq.error.issues });
     }
 
+    const listed = and(isNull(venues.deletedAt), isNull(venues.testMailTo));
     const [countResult] = await db.select({ count: sql<number>`count(*)::int` })
       .from(venues)
-      .where(isNull(venues.deletedAt));
+      .where(listed);
 
     const total = countResult?.count ?? 0;
 
     const rows = await db.select(PUBLIC_VENUE_COLUMNS)
       .from(venues)
-      .where(isNull(venues.deletedAt))
+      .where(listed)
       .limit(pq.data.limit)
       .offset(pq.data.offset)
-      .orderBy(venues.createdAt);
+      // The id settles two venues made at one moment, so that no venue is on
+      // two pages of the list, or on none.
+      .orderBy(asc(venues.createdAt), asc(venues.id));
 
     return paginate(rows, total, pq.data);
   });
@@ -156,6 +189,7 @@ export async function venueRoutes(
         address: parsed.data.address,
         logoUrl: parsed.data.logoUrl ?? null,
         brandColour: parsed.data.brandColour ?? null,
+        testMailTo: parsed.data.testMailTo ?? null,
       }).returning();
       return reply.status(201).send({ data: venue });
     } catch (error) {
@@ -184,12 +218,41 @@ export async function venueRoutes(
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
-    const [updated] = await db.update(venues)
-      .set({ ...parsed.data, updatedAt: new Date() })
-      .where(eq(venues.id, params.data.id))
-      .returning();
+    const { expected, ...changes } = parsed.data;
+    const outcome = await db.transaction(async (tx) => {
+      const [stored] = await tx.select(PUBLIC_VENUE_COLUMNS).from(venues)
+        .where(and(eq(venues.id, params.data.id), isNull(venues.deletedAt)))
+        .limit(1)
+        .for("no key update");
+      if (stored === undefined) return { kind: "not_found" as const };
+      const changed = changedSinceShown(VENUE_FORM_FIELDS.filter((field) => changes[field] !== undefined).map((field) => ({
+        field,
+        told: expected?.[field] !== undefined,
+        storedAsShown: stored[field] === expected?.[field],
+        storedAsSent: stored[field] === changes[field],
+      })));
+      if (changed.length > 0) {
+        return {
+          kind: "changed" as const,
+          details: { changed, name: stored.name, address: stored.address, logoUrl: stored.logoUrl, brandColour: stored.brandColour },
+        };
+      }
+      const [updated] = await tx.update(venues)
+        .set({ ...changes, updatedAt: new Date() })
+        .where(eq(venues.id, params.data.id))
+        .returning(COLUMNS_FOR_THE_VENUE);
+      return { kind: "saved" as const, updated };
+    });
 
-    return { data: updated };
+    if (outcome.kind === "not_found") return reply.status(404).send({ error: "Venue not found", code: "NOT_FOUND" });
+    if (outcome.kind === "changed") {
+      return reply.status(409).send({
+        error: "The venue's details changed after you opened them. Nothing of yours has been saved.",
+        code: "VENUE_CHANGED",
+        details: outcome.details,
+      });
+    }
+    return { data: outcome.updated };
   });
 
   // GET /venues/:id/operating-settings — anyone who works the venue (goal 19 S7).
@@ -239,15 +302,30 @@ export async function venueRoutes(
       return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
     }
 
-    const [venue] = await db.select().from(venues).where(eq(venues.id, params.data.id)).limit(1);
-    if (venue === undefined || venue.deletedAt !== null) {
-      return reply.status(404).send({ error: "Venue not found", code: "NOT_FOUND" });
+    // Deleting a venue closes its Diary, its rooms and its setup to the people
+    // who work there. One still booked ahead is refused, by the rule a room is
+    // (services/booked-ahead.ts), and says what holds it.
+    const outcome = await db.transaction(async (tx) => {
+      const [venue] = await tx.select({ id: venues.id, name: venues.name }).from(venues)
+        .where(and(eq(venues.id, params.data.id), isNull(venues.deletedAt)))
+        .limit(1)
+        .for("update");
+      if (venue === undefined) return { kind: "not_found" as const };
+      const now = new Date();
+      const ahead = await bookedAhead(tx, { venueId: venue.id }, now);
+      if (ahead.bookings > 0 || ahead.phases > 0) return { kind: "booked" as const, name: venue.name, ahead };
+      await tx.update(venues).set({ deletedAt: now, updatedAt: now }).where(eq(venues.id, venue.id));
+      return { kind: "deleted" as const };
+    });
+
+    if (outcome.kind === "not_found") return reply.status(404).send({ error: "Venue not found", code: "NOT_FOUND" });
+    if (outcome.kind === "booked") {
+      return reply.status(409).send({
+        error: `${outcome.name} has ${bookedAheadWords(outcome.ahead)} still to come. Release them on the Diary before deleting the venue.`,
+        code: "VENUE_HAS_BOOKINGS",
+        details: { bookings: outcome.ahead.bookings, phases: outcome.ahead.phases },
+      });
     }
-
-    await db.update(venues)
-      .set({ deletedAt: new Date(), updatedAt: new Date() })
-      .where(eq(venues.id, params.data.id));
-
     return reply.status(204).send();
   });
 }

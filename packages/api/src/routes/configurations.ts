@@ -7,7 +7,6 @@ import {
   EventInstructionsSchema,
   LayoutStyleSchema,
   VisibilitySchema,
-  type ConfigurationMetadata,
 } from "@omnitwin/types";
 import { configurations, spaces, placedObjects } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -16,6 +15,7 @@ import { configLockedBody, editableAtWrite, lockHolds, requireEditableConfig } f
 import { lockConflictOf, RETRY_ANSWER, sqlStateOf } from "../utils/sql-state.js";
 import { PaginationQuerySchema, paginate } from "../utils/pagination.js";
 import { canAccessResource, canManageVenue } from "../utils/query.js";
+import { configurationAnswer } from "../lib/configuration-answer.js";
 import { configurationRevisionEtag } from "../lib/configuration-revision.js";
 import {
   INSTRUCTIONS_BASE_REQUIRED_BODY,
@@ -24,7 +24,9 @@ import {
   instructionsChangedBody,
   mergeInstructions,
   settledInstructions,
+  unreadIn,
 } from "../lib/event-instructions-merge.js";
+import { PLAN_FORMAT_NEWER_REFUSAL, isRowPlanFormat, rowPlanAtWrite } from "../lib/plan-format.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -109,7 +111,7 @@ const TOO_LATE = Symbol("too late");
  * an array put there from outside the route) starts again from {}, as the old
  * read-and-spread did, instead of `||` wrapping it into an array.
  */
-function metadataMergedOntoRow(metadata: ConfigurationMetadata): SQL {
+function metadataMergedOntoRow(metadata: Readonly<Record<string, unknown>>): SQL {
   return sql`(case when jsonb_typeof(${configurations.metadata}) = 'object' then ${configurations.metadata} else '{}'::jsonb end) || ${JSON.stringify(metadata)}::jsonb`;
 }
 
@@ -172,7 +174,7 @@ export async function configurationRoutes(
       .offset(pq.data.offset)
       .orderBy(configurations.updatedAt);
 
-    return paginate(rows, total, pq.data);
+    return paginate(rows.map(configurationAnswer), total, pq.data);
   });
 
   // GET /configurations/summaries?ids=a,b — name and room of up to 100 layouts
@@ -245,7 +247,7 @@ export async function configurationRoutes(
       .orderBy(placedObjects.sortOrder);
 
     reply.header("ETag", configurationRevisionEtag(config.revision));
-    return { data: { ...config, objects } };
+    return { data: { ...configurationAnswer(config), objects } };
   });
 
   // POST /configurations — authenticated
@@ -281,7 +283,7 @@ export async function configurationRoutes(
     }
 
     reply.header("ETag", configurationRevisionEtag(config.revision));
-    return reply.status(201).send({ data: config });
+    return reply.status(201).send({ data: configurationAnswer(config) });
   });
 
   // PATCH /configurations/:id — owner or admin
@@ -289,6 +291,10 @@ export async function configurationRoutes(
   // submitted/under_review/approved review state (except for admin),
   // to preserve the snapshot-immutability invariant of the approval
   // workflow. See packages/api/src/middleware/require-editable-config.ts.
+  //
+  // A plan kept as one document (lib/plan-format.ts) holds its guest count in
+  // that document, so a PATCH that carries one is refused for such a plan, in
+  // the write itself. Everything else here is the plan's own row's either way.
   server.patch("/:id", {
     // When the request reached the API, before its body was read or its sender
     // signed in: a merged save's time is counted from here (T-935).
@@ -362,15 +368,16 @@ export async function configurationRoutes(
     for (let attempt = 1; attempt <= INSTRUCTIONS_SAVE_ATTEMPTS; attempt += 1) {
       if (merging !== null) {
         const stored: unknown = seen === null ? undefined : JSON.parse(seen);
-        const merge = mergeInstructions(merging.base, merging.mine, settledInstructions(stored), merging.toReplace);
+        const merge = mergeInstructions(merging.base, merging.mine, settledInstructions(stored), merging.toReplace, unreadIn(stored));
         if (merge.kind === "conflict") return reply.status(409).send(instructionsChangedBody(merge));
-        updateData["metadata"] = metadataMergedOntoRow({ ...merging.metadata, instructions: merge.instructions });
+        updateData["metadata"] = metadataMergedOntoRow({ ...merging.metadata, instructions: merge.stored });
       }
 
       const where = and(
         eq(configurations.id, params.data.id),
         isNull(configurations.deletedAt),
         editableAtWrite(request.user, config.venueId),
+        parsed.data.guestCount === undefined ? undefined : rowPlanAtWrite(),
         merging === null ? undefined : sql`${storedInstructions} is not distinct from ${seen}`,
       );
       const update = (on: Pick<Database, "update">) => on.update(configurations).set(updateData).where(where).returning();
@@ -399,17 +406,20 @@ export async function configurationRoutes(
       const [updated] = rows;
       if (updated !== undefined) {
         reply.header("ETag", configurationRevisionEtag(updated.revision));
-        return { data: updated };
+        return { data: configurationAnswer(updated) };
       }
 
       // A review begun since the check holds the layout, or it is gone, or
       // (a merged save) its instructions changed since they were read: merge
       // again. Otherwise its review moved on and back while this saved: try again.
-      const [now] = await db.select({ reviewStatus: configurations.reviewStatus, instructions: storedInstructions })
+      // A guest count sent for a plan kept as one document is refused for that,
+      // named before the lock: it could not be saved here after the review either.
+      const [now] = await db.select({ reviewStatus: configurations.reviewStatus, instructions: storedInstructions, planFormat: configurations.planFormat })
         .from(configurations)
         .where(and(eq(configurations.id, params.data.id), isNull(configurations.deletedAt)))
         .limit(1);
       if (now === undefined) return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
+      if (parsed.data.guestCount !== undefined && !isRowPlanFormat(now.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
       if (lockHolds(request.user, config.venueId, now.reviewStatus)) return reply.status(409).send(configLockedBody(now.reviewStatus));
       if (merging === null || now.instructions === seen) return reply.status(409).send(RETRY_ANSWER);
       seen = now.instructions;

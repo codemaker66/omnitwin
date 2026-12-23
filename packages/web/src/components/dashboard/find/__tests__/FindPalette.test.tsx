@@ -540,7 +540,7 @@ describe("Find in the staff header", () => {
     fireEvent.change(field(), { target: { value: "enquiries" } });
     fireEvent.keyDown(field(), { key: "Enter" });
     await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull(); });
-    expect(screen.getByRole("status", { name: "Navigation" }).textContent).toBe("REPLACE");
+    await waitFor(() => { expect(screen.getByRole("status", { name: "Navigation" }).textContent).toBe("REPLACE"); });
     openFind();
     fireEvent.change(field(), { target: { value: "proposals" } });
     fireEvent.keyDown(field(), { key: "Enter" });

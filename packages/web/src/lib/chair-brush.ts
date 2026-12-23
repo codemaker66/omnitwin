@@ -27,12 +27,14 @@ interface LocalDelta {
   readonly z: number;
 }
 
+// Both functions turn as the room does: three.js takes a piece's own +X
+// towards -Z for a positive rotationY (T-1027).
 function worldDeltaToLocal(dx: number, dz: number, rotationY: number): LocalDelta {
   const cos = Math.cos(rotationY);
   const sin = Math.sin(rotationY);
   return {
-    x: dx * cos + dz * sin,
-    z: -dx * sin + dz * cos,
+    x: dx * cos - dz * sin,
+    z: dx * sin + dz * cos,
   };
 }
 
@@ -40,8 +42,8 @@ function localOffsetToWorld(localX: number, localZ: number, rotationY: number): 
   const cos = Math.cos(rotationY);
   const sin = Math.sin(rotationY);
   return {
-    x: localX * cos - localZ * sin,
-    z: localX * sin + localZ * cos,
+    x: localX * cos + localZ * sin,
+    z: -localX * sin + localZ * cos,
   };
 }
 
@@ -106,37 +108,40 @@ export function computeChairBrushSummary(
   return { mode, columns, rows, points };
 }
 
-/** A brush as it is set down in a room that carries its own floor (lib/room-floor). */
-export interface ChairBrushOnFloor {
+/** A brush as letting go of it sets it down: what its preview draws, and what is set (T-1028). */
+export interface ChairBrushToSet {
   /** Whether the drag is a brush at all: more than one chair before the walls are asked. A shorter drag is one chair, set by the click. */
   readonly brushing: boolean;
-  /** The chairs it sets: those of the brush that stand wholly on the floor, in the brush's own order. */
+  /** The chairs it sets, in the brush's own order. */
   readonly chairs: readonly ChairBrushPoint[];
 }
 
 /**
- * The brush between two floor points on a room's own floor: the same row or
- * block, its ends taken to the grid when the grid is on, less every chair
- * whose footprint is not wholly on the floor. The straight run between two
- * points of such a floor can leave it (across the Robert Adam Room's step, a
- * Saloon pier, the Reception Room's shoulders), and a chair is never set
- * through a wall. The one answer for the brush's preview and for what it
- * sets down, so the preview shows the chairs that will be set.
+ * The brush between two floor points as it is set down: its ends taken to the
+ * grid when the grid is on, and on a room's own floor (lib/room-floor) less
+ * every chair whose footprint is not wholly on it. The straight run between
+ * two points of such a floor can leave it (across the Robert Adam Room's step,
+ * a Saloon pier, the Reception Room's shoulders), and a chair is never set
+ * through a wall. A room with no floor of its own, the Grand Hall, asks no
+ * wall. The one answer for the brush's preview and for what it sets down: with
+ * the ends taken to the grid only as it was set, a row of twelve could be
+ * shown and four set, or two shown and none.
  */
-export function chairBrushOnFloor(
+export function chairBrushToSet(
   chair: CatalogueItem,
   startX: number,
   startZ: number,
   endX: number,
   endZ: number,
   rotationY: number,
-  floor: RoomFloor,
+  floor: RoomFloor | undefined,
   snapToGrid: boolean,
-): ChairBrushOnFloor {
+): ChairBrushToSet {
   const [fromX, , fromZ] = snapToGrid ? snapPositionToGrid(startX, startZ) : [startX, 0, startZ] as const;
   const [toX, , toZ] = snapToGrid ? snapPositionToGrid(endX, endZ) : [endX, 0, endZ] as const;
   const summary = computeChairBrushSummary(chair, fromX, fromZ, toX, toZ, rotationY);
   if (summary.points.length <= 1) return { brushing: false, chairs: [] };
+  if (floor === undefined) return { brushing: true, chairs: summary.points };
   return {
     brushing: true,
     chairs: summary.points.filter((point) => {

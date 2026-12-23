@@ -168,7 +168,14 @@ export const READABLE_PLAN_DOCUMENTS: readonly string[] = [PLAN_DOCUMENT_SCHEMA]
  * an API that does not have the route, and never means that a plan is gone. To
  * a request with no token, PLAN_NOT_FOUND says only that the plan may be gone
  * or may be saved to an account.
+ *
+ * Four of them refuse the sign-in itself and say nothing of the plan: a token
+ * that does not stand, and the three refusals of a person whose token does.
+ * The same request with no token may still open the plan.
  */
-export const PLAN_LOAD_REFUSAL_CODES = ["SIGN_IN_ENDED", "PLAN_NOT_YOURS", "PLAN_NOT_FOUND"] as const;
+export const PLAN_LOAD_REFUSAL_CODES = [
+  "SIGN_IN_ENDED", "EMAIL_REQUIRED", "EMAIL_UNVERIFIED", "INVITATION_REQUIRED",
+  "PLAN_NOT_YOURS", "PLAN_NOT_FOUND",
+] as const;
 export const PlanLoadRefusalCodeSchema = z.enum(PLAN_LOAD_REFUSAL_CODES);
 export type PlanLoadRefusalCode = z.infer<typeof PlanLoadRefusalCodeSchema>;

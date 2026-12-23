@@ -3,8 +3,15 @@ import { X } from "lucide-react";
 import { GUEST_ENQUIRY_LATEST_EVENT_DATE, GUEST_ENQUIRY_LIMITS, TRADES_HALL_PUBLIC_PROFILE } from "@omnitwin/types";
 import { ActivityIndicator } from "../shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../shared/EnquiryTrap.js";
-import { ApiError } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
+import {
+  EnquiryLimitRefusalSchema,
+  enquiryLimitMet,
+  enquiryLimitRefusal,
+  enquirySendAgainWhen,
+  enquiryWasRefused,
+  type EnquiryLimitRefusal,
+} from "../../api/enquiry-limit-words.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { usePlannerVenueIdentity } from "../../hooks/use-planner-venue-identity.js";
@@ -264,10 +271,6 @@ interface SentEnquiry {
   readonly sentAs: number;
 }
 
-/** The longest wait the route's hourly limit can give, in seconds. A wait it states that is longer, or that is not a
- *  number of seconds above nothing, is not one this form will promise. */
-const LONGEST_LIMIT_WAIT_SECONDS = 3600;
-
 /** The fields of this form the enquiry route can name in a refusal, in the form's order, as a person would say them. */
 const FIELDS_SAID: readonly (readonly [string, string])[] = [
   ["email", "the email address"], ["name", "the name"], ["phone", "the phone number"], ["eventDate", "the event date"],
@@ -277,16 +280,16 @@ const FIELDS_SAID: readonly (readonly [string, string])[] = [
 /**
  * Why the venue's system refused a Send, by the codes the public enquiries route
  * answers with before it stores anything (packages/api routes/public-enquiries.ts,
- * the rate limit in src/index.ts): a field it could not take (VALIDATION_ERROR,
- * whose details name it), a plan it takes no enquiries for (NOT_FOUND, for the
- * plan or its venue), its hourly limit (RATE_LIMITED), or anything else. The
- * limit's `clearsAt` is when it clears by this browser's clock, where the refusal
- * said how long it lasts, and null where it did not.
+ * its limits in services/enquiry-limits.ts): a field it could not take
+ * (VALIDATION_ERROR, whose details name it), a plan it takes no enquiries for
+ * (NOT_FOUND, for the plan or its venue), one of its limits (RATE_LIMITED), or
+ * anything else. `met` is which limit and when it clears by this browser's
+ * clock (enquiry-limit-words.ts), and null where the refusal did not say.
  */
 type Refusal =
   | { readonly kind: "fields"; readonly fields: readonly string[] }
   | { readonly kind: "plan" }
-  | { readonly kind: "limit"; readonly clearsAt: number | null }
+  | { readonly kind: "limit"; readonly met: EnquiryLimitRefusal | null }
   | { readonly kind: "other" };
 
 /** A refusal kept in this tab, read back as one, or null. */
@@ -295,8 +298,8 @@ function storedRefusal(value: unknown): Refusal | null {
   const { kind } = value;
   if (kind === "plan" || kind === "other") return { kind };
   if (kind === "limit") {
-    const clearsAt: unknown = "clearsAt" in value ? value.clearsAt : null;
-    return { kind, clearsAt: typeof clearsAt === "number" && Number.isFinite(clearsAt) ? clearsAt : null };
+    const met = EnquiryLimitRefusalSchema.safeParse("met" in value ? value.met : null);
+    return { kind, met: met.success ? met.data : null };
   }
   const raw: unknown = "fields" in value ? value.fields : null;
   const listed: readonly unknown[] = Array.isArray(raw) ? raw : [];
@@ -373,16 +376,6 @@ function tellRefused(configId: string, reason: Refusal, sentAs: number, sender: 
 }
 
 /**
- * The wait the hourly limit's refusal states, in whole seconds (`details.retryAfterSeconds`), or null: anything that
- * is not a number above nothing and at most LONGEST_LIMIT_WAIT_SECONDS is not a wait this form will promise.
- */
-function limitWaitOf(details: unknown): number | null {
-  if (typeof details !== "object" || details === null || !("retryAfterSeconds" in details)) return null;
-  const seconds: unknown = details.retryAfterSeconds;
-  return typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0 && seconds <= LONGEST_LIMIT_WAIT_SECONDS ? seconds : null;
-}
-
-/**
  * The venue's reason, when it refused a Send: an answer in the 400s, which the
  * API gives before it stores anything. Anything else may have reached the
  * venue all the same, and is not a refusal: no answer, an answer cut off part
@@ -390,11 +383,8 @@ function limitWaitOf(details: unknown): number | null {
  * failed", "Configuration not found") are never shown: the form says it in its own.
  */
 function refusalOf(error: unknown, now: number): Refusal | null {
-  if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) return null;
-  if (error.code === "RATE_LIMITED") {
-    const wait = limitWaitOf(error.details);
-    return { kind: "limit", clearsAt: wait === null ? null : now + wait * 1000 };
-  }
+  if (!enquiryWasRefused(error)) return null;
+  if (error.code === "RATE_LIMITED") return { kind: "limit", met: enquiryLimitRefusal(error, now) };
   if (error.code === "NOT_FOUND") return { kind: "plan" };
   if (error.code === "VALIDATION_ERROR") {
     // The route's details are zod's issues, each with the path of the field it could not take.
@@ -422,18 +412,6 @@ function fieldsSaid(fields: readonly string[]): string {
 /** "Ring the venue on <its number>.", where it publishes one. */
 function RingTheVenue({ phone, opening }: { readonly phone: VenuePhone | null; readonly opening: string }): React.ReactElement {
   return <>{opening}{phone !== null && <>{" on "}<a href={phone.dial} className="omni-enq-phone">{phone.shown}</a></>}{"."}</>;
-}
-
-/**
- * When the hourly limit lets this connection send again, as said at `at`: the wait rounded up to whole minutes, so
- * it is never promised too early, or, where the refusal stated none (or it has run out by then), the most it can be.
- * The route counts a fixed hour from its first enquiry, and a refused Send does not lengthen it.
- */
-function sendAgainWhen(clearsAt: number | null, at: number): string {
-  const left = clearsAt === null ? 0 : clearsAt - at;
-  if (!(left > 0)) return "when the limit clears, at most an hour from now";
-  const minutes = Math.ceil(left / 60_000);
-  return minutes === 1 ? "in about a minute" : `in about ${String(minutes)} minutes`;
 }
 
 /**
@@ -468,21 +446,26 @@ interface SaidRefusal {
  */
 function Refused({ said, arrived, phone }: { readonly said: SaidRefusal; readonly arrived: boolean; readonly phone: VenuePhone | null }): React.ReactElement {
   const { reason } = said;
-  const outcome = refusedLead(arrived, said.own, said.earlierUnanswered);
+  // The plan's own limit is counted from enquiries the venue has: its words say that the team has the plan, so the
+  // beginning speaks of the one that did not go, never of the layout.
+  const planLimit = reason.kind === "limit" && reason.met?.limit === "plan";
+  const outcome = planLimit ? refusedLead(false, said.own, true) : refusedLead(arrived, said.own, said.earlierUnanswered);
   switch (reason.kind) {
     case "fields":
       return <>{outcome}{`The venue's system could not take ${fieldsSaid(reason.fields)}. Check ${reason.fields.length > 1 ? "them" : "it"} and send again.`}</>;
     case "plan":
       return <>{outcome}{"The venue is not taking enquiries for this plan. "}<RingTheVenue phone={phone} opening="Ring the venue" /></>;
-    case "limit":
-      // Counted by connection, so a whole office or household shares it: it says so, and never that the person sent too many.
+    case "limit": {
+      // Which limit, and the wait as it stands when it is said. A refusal that named neither claims no wait.
+      const { met } = reason;
       return (
         <>
           {outcome}
-          {"Enquiries from this connection have reached the hourly limit. Nothing you typed is lost. "}
-          <RingTheVenue phone={phone} opening={`You can send it again ${sendAgainWhen(reason.clearsAt, said.at)}, or ring the venue`} />
+          {`${met === null ? "A limit on enquiries was reached." : enquiryLimitMet(met, said.own ? "now" : "before")} Nothing you typed is lost. `}
+          <RingTheVenue phone={phone} opening={met === null ? "Send it again later, or ring the venue" : `You can send it again ${enquirySendAgainWhen(met, said.at)}, or ring the venue`} />
         </>
       );
+    }
     case "other":
       return <>{outcome}{"The venue's system did not accept it. "}<RingTheVenue phone={phone} opening="Ring the venue" /></>;
   }

@@ -8,8 +8,9 @@ import {
 } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
 import { TwinEnquiryModal } from "../TwinEnquiryModal.js";
+import { unansweredTwinEnquiries } from "../enquiry-draft.js";
 import { MeasureLayer, type MeasurePoint } from "../measure/MeasureLayer.js";
-import { TWIN_ENQUIRE_EMAIL_INVALID, twinEnquireSuccessBody } from "../twin-copy.js";
+import { TWIN_ENQUIRE_EMAIL_INVALID, TWIN_ENQUIRE_GENERIC_ERROR, TWIN_ENQUIRE_UNANSWERED, twinEnquireSuccessBody } from "../twin-copy.js";
 import { pressEnterIn } from "../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../test/enquiry-trap.js";
 
@@ -38,6 +39,11 @@ function renderModal(): void {
     />,
   );
 }
+
+// What one case leaves unanswered is no earlier send of the next one's guest.
+beforeEach(() => {
+  unansweredTwinEnquiries.clear();
+});
 
 describe("TwinEnquiryModal", () => {
   beforeEach(() => {
@@ -354,6 +360,100 @@ describe("TwinEnquiryModal", () => {
     });
   });
 
+  it("says when a refused guest can send again, with what they typed still in the form, and sends it then (T-963)", async () => {
+    const words = "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes.";
+    submitMock.mockReset();
+    // The route's refusal: its details name the limit and the wait; its message is never shown.
+    submitMock.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "network", max: 60, retryAfterSeconds: 40 * 60 }));
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+    fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Morag" } });
+    fireEvent.change(screen.getByLabelText("Guests"), { target: { value: "120" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: "Ceilidh after dinner." } });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+
+    expect(screen.getByLabelText<HTMLInputElement>(/^email/i).value).toBe("guest@example.test");
+    expect(screen.getByLabelText<HTMLInputElement>("Your name").value).toBe("Morag");
+    expect(screen.getByLabelText<HTMLInputElement>("Guests").value).toBe("120");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" }).value).toBe("Ceilidh after dinner.");
+
+    submitMock.mockResolvedValueOnce({ enquiryId: "e2", message: "ok" });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(2); });
+    expect(submitMock.mock.calls[1]?.[0]).toMatchObject({ email: "guest@example.test", name: "Morag", guestCount: 120, message: "Ceilidh after dinner." });
+    expect(await screen.findByText("guest@example.test")).toBeDefined();
+  });
+
+  it("writes nothing a guest types into the browser's storage, whatever becomes of the send (T-963)", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    try {
+      // The spy sees both storages here; without this, "not called" could mean "not watched".
+      sessionStorage.setItem("probe", "1");
+      localStorage.setItem("probe", "1");
+      expect(setItem).toHaveBeenCalledTimes(2);
+      setItem.mockClear();
+
+      submitMock.mockReset();
+      submitMock.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+        { limit: "email", max: 10, retryAfterSeconds: 60 }));
+      submitMock.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      submitMock.mockResolvedValueOnce({ enquiryId: "e3", message: "ok" });
+      renderModal();
+      fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+      fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Morag" } });
+      for (const said of [/You can send it again in a minute/u, /may or may not have arrived/u]) {
+        fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+        expect(await screen.findByText(said)).toBeDefined();
+        await waitFor(() => { expect(screen.queryByRole("button", { name: /sending/i })).toBeNull(); });
+      }
+      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+      expect(await screen.findByText("guest@example.test")).toBeDefined();
+      expect(setItem).not.toHaveBeenCalled();
+    } finally {
+      setItem.mockRestore();
+      sessionStorage.removeItem("probe");
+      localStorage.removeItem("probe");
+    }
+  });
+
+  it("names on its thank-you the address the enquiry went to, whatever the field holds by then (T-963)", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    submitMock.mockReset();
+    submitMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(1); });
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "someone-else@example.test" } });
+    await act(async () => { answer({ enquiryId: "e4", message: "ok" }); await Promise.resolve(); });
+    expect(await screen.findByText("guest@example.test")).toBeDefined();
+    expect(screen.queryByText("someone-else@example.test")).toBeNull();
+  });
+
+  it("says a refusal that is not the route's limit in its own words, and a send with no answer as one that may have arrived, never in the API's or the client's (T-963)", async () => {
+    const failures = [
+      new ApiError(400, "Validation failed", "VALIDATION_ERROR", []),
+      new ApiError(404, "Venue not found", "NOT_FOUND"),
+      new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR"),
+      new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"),
+      new ApiError(0, "Server returned an unexpected response shape for POST /public/enquiries", "RESPONSE_VALIDATION_ERROR"),
+    ];
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+    for (const failure of failures) {
+      submitMock.mockRejectedValueOnce(failure);
+      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+      const words = failure.status >= 400 && failure.status < 500 ? TWIN_ENQUIRE_GENERIC_ERROR : TWIN_ENQUIRE_UNANSWERED;
+      await waitFor(() => { expect(screen.getByRole("alert").textContent).toBe(words); });
+      expect(screen.queryByText(failure.message)).toBeNull();
+      await waitFor(() => { expect(screen.queryByRole("button", { name: /sending/i })).toBeNull(); });
+    }
+    expect(submitMock).toHaveBeenCalledTimes(failures.length);
+    expect(screen.getByLabelText<HTMLInputElement>(/^email/i).value).toBe("guest@example.test");
+  });
+
   it("shows work during submission and removes it on failure", async () => {
     let rejectRequest: ((reason: Error) => void) | undefined;
     submitMock.mockImplementation(() => new Promise((_resolve, reject) => { rejectRequest = reject; }));
@@ -550,8 +650,17 @@ describe("TwinEnquiryModal — after a send", () => {
 // form is, with what is known: the enquiry may or may not have arrived.
 describe("TwinEnquiryModal — a send with no answer", () => {
   const UNANSWERED =
-    "We have not heard back, so your enquiry may or may not have arrived. Nothing you typed is lost. "
+    "We have not heard back, so your enquiry may or may not have arrived. What you typed is still in the form. "
     + "Check your connection and send it again, and the team may then get it twice.";
+  const NOT_SENT =
+    "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes.";
+  const EARLIER = "An earlier one you sent may have arrived.";
+
+  /** The route's refusal for its limit: which it was, and the wait. */
+  function refusal(): ApiError {
+    return new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "network", max: 60, retryAfterSeconds: 40 * 60 });
+  }
 
   interface SentRequest {
     readonly arrive: () => void;
@@ -642,25 +751,59 @@ describe("TwinEnquiryModal — a send with no answer", () => {
     expect(onSent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ email: "guest@example.com" }), null);
   });
 
-  it("keeps saying that nobody can tell when the connection then fails, and says a refusal when one comes", async () => {
+  it("keeps saying that nobody can tell when the connection then fails", async () => {
     renderModal();
     send("guest@example.com");
     wait(35_000);
     await answer(0, (request) => { request.fail(new ApiError(0, "Network error", "NETWORK_ERROR")); });
     expect(screen.getByRole("alert").textContent).toBe(UNANSWERED);
+  });
 
+  it("says a refusal that comes after the 35 seconds, and speaks of no earlier send when there was none", async () => {
+    renderModal();
     send("guest@example.com");
     wait(35_000);
-    await answer(1, (request) => { request.fail(new ApiError(429, "Too many enquiries", "RATE_LIMITED")); });
-    expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+    expect(screen.getByRole("alert").textContent).toBe(UNANSWERED);
+    await answer(0, (request) => { request.fail(refusal()); });
+    expect(screen.getByRole("alert").textContent).toBe(NOT_SENT);
+  });
+
+  // "Not sent" is true of the second, and the venue may have the first.
+  it.each([
+    { how: "was not answered in time", lose: async (): Promise<void> => { wait(35_000); await Promise.resolve(); } },
+    { how: "lost its connection", lose: async (): Promise<void> => { await answer(0, (request) => { request.fail(new ApiError(0, "Network error", "NETWORK_ERROR")); }); } },
+  ])("says beside a refusal that the one before it, which $how, may have arrived", async ({ lose }) => {
+    renderModal();
+    send("guest@example.com");
+    await lose();
+    expect(screen.getByRole("alert").textContent).toBe(UNANSWERED);
+
+    send("guest@example.com");
+    await answer(1, (request) => { request.fail(refusal()); });
+    expect(screen.getByRole("alert").textContent).toBe(`${NOT_SENT} ${EARLIER}`);
+  });
+
+  it.each([
+    { end: "arrives", give: (request: SentRequest): void => { request.arrive(); } },
+    { end: "is refused too", give: (request: SentRequest): void => { request.fail(refusal()); } },
+  ])("no longer says that the earlier one may have arrived once it $end", async ({ give }) => {
+    renderModal();
+    send("guest@example.com");
+    wait(35_000);
+    send("guest@example.com");
+    await answer(1, (request) => { request.fail(refusal()); });
+    expect(screen.getByRole("alert").textContent).toBe(`${NOT_SENT} ${EARLIER}`);
+
+    await answer(0, give);
+    expect(screen.getByRole("alert").textContent).toBe(NOT_SENT);
   });
 
   it("says nothing of the 35 seconds once an answer has come", async () => {
     renderModal();
     send("guest@example.com");
-    await answer(0, (request) => { request.fail(new ApiError(429, "Too many enquiries", "RATE_LIMITED")); });
+    await answer(0, (request) => { request.fail(refusal()); });
     wait(35_000);
-    expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+    expect(screen.getByRole("alert").textContent).toBe(NOT_SENT);
   });
 
   it("does not let an earlier send's late answer give back the form a later one holds", async () => {
@@ -692,9 +835,9 @@ describe("TwinEnquiryModal — a send with no answer", () => {
     // Told to the page around it as an arrival this form has not said, and not the last one's.
     expect(onSent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guestCount: "120" }), "earlier");
 
-    await answer(1, (request) => { request.fail(new ApiError(429, "Too many enquiries", "RATE_LIMITED")); });
+    await answer(1, (request) => { request.fail(refusal()); });
     expect(screen.queryByRole("heading", { name: "Enquiry sent" })).toBeNull();
-    expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+    expect(screen.getByRole("alert").textContent).toBe(NOT_SENT);
     expect(guests.value).toBe("140");
     expect(onSent).toHaveBeenCalledTimes(1);
   });

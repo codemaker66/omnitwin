@@ -110,6 +110,16 @@ const ConfigurationResponseSchema = z.object({
   // Absent from an API before this, and from the signed-in routes; anything
   // but true is "not said", never "included".
   notesIncluded: z.boolean().optional().catch(undefined),
+  // The rest of the row that a write can change (the signed-in read returns
+  // all of it). Shown nowhere: Event details holds two readings of a layout
+  // against each other by them (lib/event-details-put-back, T-1016).
+  state: z.unknown().optional(),
+  layoutStyle: z.unknown().optional(),
+  guestCount: z.unknown().optional(),
+  visibility: z.unknown().optional(),
+  submittedAt: z.unknown().optional(),
+  approvedAt: z.unknown().optional(),
+  reviewNote: z.unknown().optional(),
 });
 
 export type Configuration = z.infer<typeof ConfigurationResponseSchema>;
@@ -354,6 +364,14 @@ export async function patchConfigMetadata(
 // Guest enquiry
 // ---------------------------------------------------------------------------
 
+/**
+ * Sends a guest's enquiry. One sent with a plan made in this browser carries
+ * the plan's claim secret (asMaker), as the plan's reads and saves do: the API
+ * then counts the plan as its own sender, apart from everyone else on the same
+ * network (an open evening on the venue's Wi-Fi). Any other enquiry sends none
+ * and is counted by the email address it gives (T-963).
+ */
 export async function submitGuestEnquiry(input: GuestEnquiryInput): Promise<GuestEnquiryResponse> {
-  return api.post("/public/enquiries", input, true, GuestEnquiryResponseSchema);
+  const maker = input.configurationId === undefined ? {} : asMaker(input.configurationId);
+  return api.post("/public/enquiries", input, true, GuestEnquiryResponseSchema, maker);
 }

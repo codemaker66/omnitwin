@@ -333,6 +333,39 @@ describe.skipIf(target === undefined)("the layout review loop on migrated Postgr
     expect((await state(f)).config?.reviewStatus).toBe("changes_requested");
   });
 
+  // The planner's review panel reads the venue's answer and its note from this history as the plan opens, for
+  // every client: the owner and the venue's floor read it, and no other client or venue does.
+  it("the venue's note is read by the layout's owner and its venue's floor, and by no other client or venue", async () => {
+    const f = await fixture();
+    const note = "Please move the top table back from the fire exit.";
+    await expectReview(f, "planner", "submit");
+    await expectReview(f, "staff", "start-review");
+    await expectReview(f, "staff", "request-changes", { note });
+    const otherClient = randomUUID(), otherVenueId = randomUUID(), otherStaff = randomUUID();
+    await db.insert(schema.venues).values({ id: otherVenueId, name: "TEST ONLY other history venue", slug: otherVenueId, address: "Disposable fixture" });
+    await db.insert(schema.users).values([
+      { id: otherClient, name: "Another client", email: `${otherClient}@loop.invalid`, role: "planner" },
+      { id: otherStaff, venueId: otherVenueId, name: "Another venue's staff", email: `${otherStaff}@loop.invalid`, role: "staff" },
+    ]);
+    const as = (id: string, role: string, venueId: string | null): { authorization: string } => ({
+      authorization: `Bearer ${JSON.stringify({ id, email: `${id}@loop.invalid`, role, platformRole: "none", venueId })}` });
+    const history = (who: { authorization: string }): Promise<LightMyRequestResponse> =>
+      server.inject({ method: "GET", url: `/configurations/${f.configId}/review/history`, headers: who });
+
+    for (const who of ["planner", "staff", "hallkeeper"] as const) {
+      const read = await history(headers(f, who));
+      expect(read.statusCode, `${who}: ${read.body}`).toBe(200);
+      const entries = read.json<{ data: { entries: { toStatus: string; note: string | null }[] } }>().data.entries;
+      expect(entries.map((entry) => entry.toStatus)).toEqual(["submitted", "under_review", "changes_requested"]);
+      expect(entries.at(-1)?.note).toBe(note);
+    }
+    for (const who of [as(otherClient, "planner", null), as(otherStaff, "staff", otherVenueId)]) {
+      const refused = await history(who);
+      expect(refused.statusCode).toBe(403);
+      expect(refused.body).not.toContain(note);
+    }
+  });
+
   // -------------------------------------------------------------------------
   // configs-2: a withdrawn layout is the planner's again
   // -------------------------------------------------------------------------

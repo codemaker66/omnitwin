@@ -318,7 +318,9 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
         .from(requests)
         .where(and(eq(requests.venueId, seed.venueId), eq(requests.idempotencyKey, seed.idempotencyKey)))
         .limit(1);
-      return { replay: true as const, row: existing ?? null, notificationIds: [] as readonly string[] };
+      // The request that stands is in its own room, whichever this press named.
+      const roomName = existing === undefined ? null : await roomNameFor(tx, existing.roomId);
+      return { replay: true as const, row: existing ?? null, roomName, notificationIds: [] as readonly string[] };
     }
 
     await tx.insert(requestStatusHistory).values({
@@ -361,7 +363,7 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
       .where(eq(requests.id, fresh.id))
       .returning();
 
-    return { replay: false as const, row: linked ?? fresh, notificationIds };
+    return { replay: false as const, row: linked ?? fresh, roomName: seed.roomName, notificationIds };
   });
 
   if (outcome.row === null) {
@@ -375,7 +377,7 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
   return {
     ok: true,
     replay: outcome.replay,
-    request: serializeRequest(outcome.row, seed.roomName),
+    request: serializeRequest(outcome.row, outcome.roomName),
     notificationIds: outcome.notificationIds,
   };
 }

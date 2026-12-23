@@ -10,6 +10,8 @@
 // which arrives only when a visitor reaches for Enquire.
 // -----------------------------------------------------------------------------
 
+import type { EnquiryLimitRefusal } from "../api/enquiry-limit-words.js";
+
 export interface TwinEnquiryDraft {
   readonly email: string;
   readonly phone: string;
@@ -29,6 +31,19 @@ export const EMPTY_TWIN_ENQUIRY_DRAFT: TwinEnquiryDraft = {
   guestCount: "",
   message: "",
 };
+
+/** The sends that nobody can tell the end of, by their number (TwinEnquiryModal
+ *  counts them). Kept beside what was typed, whichever opening of the form sent
+ *  them, and let go with it: "an earlier one you sent" is said to that guest alone. */
+export const unansweredTwinEnquiries = new Set<number>();
+
+/** The latest send, refused after its form was closed: what the next form to
+ *  open says of it. */
+export interface TwinRefusedBefore {
+  /** The limit it met, when that is why. The words are made as they are said,
+   *  because the wait runs on while the form is closed. */
+  readonly limit: EnquiryLimitRefusal | null;
+}
 
 /** How long what was typed, and what became of a send, is kept once the form
  *  has been put away. */

@@ -65,6 +65,15 @@ interface PageProblems {
   readonly consoleErrors: readonly string[];
 }
 
+/** The venue's own details, as Venue settings shows and saves them. */
+interface VenueDetails {
+  readonly name: string;
+  readonly address: string;
+  readonly logoUrl: string | null;
+  readonly brandColour: string | null;
+}
+const VENUE_DETAIL_FIELDS = ["name", "address", "logoUrl", "brandColour"] as const;
+
 interface DashboardMockState {
   readonly reviewNotes: string[];
   readonly createdLoadouts: string[];
@@ -84,6 +93,9 @@ interface DashboardMockState {
   readonly savedVenueSettings: string[];
   readonly createdAdminVenues: string[];
   readonly createdAdminSpaces: string[];
+  readonly createdAdminOutlines: (readonly { readonly x: number; readonly y: number }[])[];
+  /** A colleague saves the venue's details on another screen. */
+  readonly changeVenueElsewhere: (details: Partial<VenueDetails>) => void;
   readonly createdPricingRules: string[];
   readonly deletedPricingRules: string[];
   readonly restoredPricingRules: string[];
@@ -970,6 +982,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   const savedVenueSettings: string[] = [];
   const createdAdminVenues: string[] = [];
   const createdAdminSpaces: string[] = [];
+  const createdAdminOutlines: (readonly { readonly x: number; readonly y: number }[])[] = [];
   const createdPricingRules: string[] = [];
   const deletedPricingRules: string[] = [];
   const restoredPricingRules: string[] = [];
@@ -1009,6 +1022,7 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
   let remainingReviewHistoryFailures = options.failReviewHistoryOnce === true ? 1 : 0;
   // Where the review stands: each accepted move changes it, as the API does.
   let reviewStatus: ConfigurationReviewStatus = "under_review";
+  let storedVenue: VenueDetails = { name: "Trades Hall Glasgow", address: "85 Glassford Street", logoUrl: null, brandColour: null };
   let failReviewApproveOnce = options.failReviewApproveOnce === true;
   let failLoadoutListOnce = options.failLoadoutListOnce === true;
   let failLoadoutCreateOnce = options.failLoadoutCreateOnce === true;
@@ -1043,28 +1057,24 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
 
   await page.route(`${API}/venues/${VENUE_ID}`, (route) => {
     if (route.request().method() === "PATCH") {
-      const body = route.request().postDataJSON() as {
-        readonly name?: string;
-        readonly address?: string;
-        readonly brandColour?: string | null;
-        readonly logoUrl?: string | null;
-      };
-      savedVenueSettings.push(`${body.name ?? ""}|${body.address ?? ""}|${body.brandColour ?? ""}|${body.logoUrl ?? ""}`);
-      void route.fulfill({
-        json: {
-          data: {
-            id: VENUE_ID,
-            name: body.name ?? "Trades Hall Glasgow",
-            slug: "trades-hall",
-            address: body.address ?? "85 Glassford Street",
-            logoUrl: body.logoUrl ?? null,
-            brandColour: body.brandColour ?? null,
-          },
-        },
-      });
+      const { expected, ...changes } = route.request().postDataJSON() as Partial<VenueDetails> & { readonly expected?: Partial<VenueDetails> };
+      // As the API does: a field that holds neither what the form showed nor
+      // what it sends was changed by someone else, and nothing is saved.
+      const changed = VENUE_DETAIL_FIELDS.filter((field) => changes[field] !== undefined && expected?.[field] !== undefined
+        && storedVenue[field] !== expected[field] && storedVenue[field] !== changes[field]);
+      if (changed.length > 0) {
+        void route.fulfill({
+          status: 409,
+          json: { error: "The venue's details changed after you opened them.", code: "VENUE_CHANGED", details: { changed, ...storedVenue } },
+        });
+        return;
+      }
+      savedVenueSettings.push(`${changes.name ?? ""}|${changes.address ?? ""}|${changes.brandColour ?? ""}|${changes.logoUrl ?? ""}`);
+      storedVenue = { ...storedVenue, ...changes };
+      void route.fulfill({ json: { data: { id: VENUE_ID, slug: "trades-hall", ...storedVenue } } });
       return;
     }
-    void route.fulfill({ json: { data: venueDetailFixture() } });
+    void route.fulfill({ json: { data: { ...venueDetailFixture(), ...storedVenue } } });
   });
   await page.route(`${API}/venues/${VENUE_ID}/spaces`, (route) => {
     if (route.request().method() === "POST") {
@@ -1072,9 +1082,10 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
         readonly name?: string;
         readonly slug?: string;
         readonly heightM?: number;
-        readonly floorPlanOutline?: readonly unknown[];
+        readonly floorPlanOutline?: readonly { readonly x: number; readonly y: number }[];
       };
       createdAdminSpaces.push(`${body.name ?? ""}|${body.slug ?? ""}|${String(body.heightM ?? "")}|${String(body.floorPlanOutline?.length ?? 0)}`);
+      createdAdminOutlines.push(body.floorPlanOutline ?? []);
       void route.fulfill({
         status: 201,
         json: {
@@ -1648,6 +1659,8 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     savedVenueSettings,
     createdAdminVenues,
     createdAdminSpaces,
+    createdAdminOutlines,
+    changeVenueElsewhere: (details) => { storedVenue = { ...storedVenue, ...details }; },
     createdPricingRules,
     deletedPricingRules,
     restoredPricingRules,
@@ -2270,7 +2283,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByLabel("What would you like changed?").fill("Please move speeches before dinner.");
     await expect(sendRequest).toBeEnabled();
     await sendRequest.click();
-    await expect(page.getByRole("alert")).toContainText("Your answer did not reach the venue team.");
+    await expect(page.getByRole("alert")).toContainText("Your request did not reach the venue team.");
     // What was typed is still there to send again.
     await expect(page.getByLabel("What would you like changed?")).toHaveValue("Please move speeches before dinner.");
 
@@ -2401,9 +2414,39 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByLabel("Height (m)").fill("4.2");
     await expect(page.getByRole("button", { name: "Create Space" })).toBeDisabled();
     await page.getByRole("button", { name: "Reset to rectangle" }).click();
+    // One corner by its figures, one with the mouse, and one with a finger.
+    await page.getByLabel("Corner 2, across").fill("6.25");
+    const drawing = page.getByRole("application", { name: "Floor plan drawing" });
+    const cornerAt = async (index: number): Promise<{ x: number; y: number }> => {
+      const box = await drawing.getByTestId(`polygon-vertex-${String(index)}`).boundingBox();
+      if (box === null) throw new Error("the corner is not drawn");
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    await drawing.scrollIntoViewIfNeeded();
+    const third = await cornerAt(2);
+    await page.mouse.move(third.x, third.y);
+    await page.mouse.down();
+    await page.mouse.move(third.x - 40, third.y - 30, { steps: 4 });
+    await page.mouse.up();
+    const fourth = await cornerAt(3);
+    const cdp = await page.context().newCDPSession(page);
+    const finger = (type: "touchStart" | "touchMove" | "touchEnd", x = 0, y = 0): Promise<unknown> =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await finger("touchStart", fourth.x + 12, fourth.y - 12);
+    await finger("touchMove", fourth.x + 30, fourth.y - 20);
+    await finger("touchMove", fourth.x + 60, fourth.y - 40);
+    await finger("touchEnd");
     await page.getByRole("button", { name: "Create Space" }).click();
     await expect.poll(() => mock.createdAdminSpaces)
       .toContain("Reception Room|reception-room|4.2|4");
+    const [first, typed, moused, touched] = mock.createdAdminOutlines[0] ?? [];
+    expect(first).toEqual({ x: -5, y: -5 });
+    expect(typed).toEqual({ x: 6.25, y: -5 });
+    // Moved in and up, and no fifth corner left behind by either.
+    expect(moused?.x).toBeLessThan(4.5);
+    expect(moused?.y).toBeLessThan(4.5);
+    expect(touched?.x).toBeGreaterThan(-4.5);
+    expect(touched?.y).toBeLessThan(4.5);
 
     await page.getByRole("button", { name: "New Rule" }).click();
     await page.getByLabel("Rule Name").fill("Reception Room Evening");
@@ -2457,6 +2500,20 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await expect.poll(() => mock.savedVenueSettings)
       .toContain("Trades Hall Operations|85 Glassford Street, Glasgow|#68d8d2|https://assets.example/trades-hall.svg");
     await expect(page.getByRole("status").filter({ hasText: /^Saved$/ })).toBeVisible();
+
+    // A colleague gives the address its postcode while this page stands open.
+    mock.changeVenueElsewhere({ address: "85 Glassford Street, Glasgow G1 1UH" });
+    await page.getByLabel("Address").fill("85 Glassford St, Glasgow");
+    await save.click();
+    const question = page.getByTestId("saved-or-yours");
+    await expect(question).toBeFocused();
+    await expect(question).toContainText("85 Glassford Street, Glasgow G1 1UH");
+    await expect(question).toContainText("85 Glassford St, Glasgow");
+    await expect(save).toBeDisabled();
+    await question.getByRole("button", { name: "Use what is saved: Address" }).click();
+    await expect(page.getByLabel("Address")).toHaveValue("85 Glassford Street, Glasgow G1 1UH");
+    await expect(question).toHaveCount(0);
+    expect(mock.savedVenueSettings).toHaveLength(1);
   });
 
   test("notification drawer view action navigates to the live event-day board", async ({ page }) => {
@@ -2840,7 +2897,9 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     });
     await expect.poll(() => mock.uploadedFileNames).toContain("setup-photo.jpg");
     await expect.poll(() => mock.linkedFileIds).toContain(UPLOADED_FILE_ID);
-    await expect(page.getByText("setup-photo.jpg")).toBeVisible();
+    // The photo's own card, and the upload's line, which stays above it to say that it is done.
+    await expect(page.getByRole("button", { name: "Remove setup-photo.jpg" })).toBeVisible();
+    await expect(page.locator("[data-upload-row='done']")).toContainText("setup-photo.jpg");
 
     await page.getByRole("button", { name: "Room entrance" }).click();
     await page.getByLabel("Caption for setup-entrance.jpg").fill("Main doors remain clear");

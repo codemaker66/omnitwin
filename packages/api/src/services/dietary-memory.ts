@@ -233,6 +233,24 @@ export async function removeRememberedDietaryNote(db: Database, userId: string, 
   return removed.length > 0;
 }
 
+/**
+ * The person's account is being deleted: whatever it asked us to remember ends
+ * with it, in the deletion's own transaction. The notes are kept with the
+ * account, and only its owner can see or remove them, so after it they would
+ * stay out of everybody's reach until the unused period ran out. "retention",
+ * because the time they are kept for is over; nobody pressed Remove. The
+ * layouts that carry a note keep it under their own rule, as above.
+ */
+export async function endRememberedNotesWithAccount(
+  tx: Pick<Database, "update">,
+  userId: string,
+  endedAt: Date,
+): Promise<void> {
+  await guardDietaryMemoryWrite(() => tx.update(rememberedDietaryNotes)
+    .set({ note: null, removedAt: endedAt, removedBy: "retention" })
+    .where(and(eq(rememberedDietaryNotes.userId, userId), isNull(rememberedDietaryNotes.removedAt))));
+}
+
 export interface UnusedRememberedNotesOptions {
   readonly now?: Date;
   /** Count what would be removed, and remove nothing. */

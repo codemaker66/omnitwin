@@ -18,13 +18,17 @@
   Ten minutes after it was closed the form opens empty, and says nothing of what became of an enquiry sent before, because one open page
   can serve several people. Until then the next of them still sees what was typed.
   The dark margin closes it only for a press that began and ended there. "1e2" guests is sent as 100. After a send, focus and the spoken
-  line go to the outcome, Escape closes it, and the address named is the one the enquiry was sent with.
+  line go to the outcome, and Escape closes it.
 - **While an enquiry is on its way** the form stays open, for 35 seconds at most, as the planner's does. Then it is given back and says
   that nobody can tell whether it arrived. An answer that comes later is still shown, or said when the form is next opened within
   the ten minutes. When the guest has sent again by then, the form waits for the later answer, says above it that the earlier one
   arrived, and says nothing of a refusal of the earlier one, nor of its arrival while the later one's sent screen is open. The sentence
   about an arrival goes with the form that said it, and calls the earlier enquiry one sent before the last, so nobody reads it at the
   next opening as the answer to the later one. When both arrived after the form was closed, the next opening speaks of the last one only.
+- **What the form says of a refusal** comes from the one place every public form takes it from (`api/enquiry-limit-words.ts`, T-963): which
+  limit was met and when to send again, never the server's words or the browser's. This form can be answered after it was closed, so it
+  keeps its own count of the sends nobody can tell the end of. While there is one, a later refusal adds that the earlier enquiry may have
+  arrived, until that one's end is known. Said at the next opening, a refusal is called the last enquiry's, with the wait as it then stands.
 - **Reduced motion.** The gold dot in the dollhouse keeps still, and the view comes to rest. The tour asks the browser for that
   preference once and reads it from there, so the dot no longer asks anew in every frame; a change of it counts from the next frame drawn.
 
@@ -49,6 +53,3 @@
 - The fifth browser spec measures the tour's speed. The graphics check runs it once the pull request is open.
 - For visitors who have not asked for reduced motion the dot still glows and fades, which redraws the dollhouse without pause. What that
   costs a phone has not been measured.
-- A send that fails before the 35 seconds shows the server's sentence, the app's own, such as "Network error — check your connection",
-  or, when a good answer breaks off half way or cannot be read, the browser's, and does not say that the enquiry may have arrived, as
-  before.

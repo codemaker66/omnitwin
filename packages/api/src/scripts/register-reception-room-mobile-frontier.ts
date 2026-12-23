@@ -15,7 +15,6 @@
  * Add `--apply` only after deployment review and explicit operator approval.
  */
 import { isAbsolute, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import {
   inspectLcc2HighestDetailFrontier,
   type Lcc2HighestDetailFrontierReceiptV0,
@@ -31,6 +30,7 @@ import {
 } from "@omnitwin/types";
 import { createDb, type Database } from "../db/client.js";
 import { runtimeAssetStorageKeySha256 } from "../lib/runtime-asset-receipt.js";
+import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
 import { computeRuntimePackageRevisionDigest } from "../services/runtime-package-revisions.js";
 import {
   EXPECTED_RECEPTION_CAPTURE_SESSION_ID,
@@ -135,7 +135,10 @@ export const RECEPTION_MOBILE_REGISTERED_ASSETS = [
 
 export interface ReceptionMobileFrontierReport {
   readonly schemaVersion: "venviewer.reception-mobile-frontier-preflight.v1";
+  /** The payload's own fixed time, part of its digest. */
   readonly generatedAt: typeof RECEPTION_MOBILE_FRONTIER_GENERATED_AT;
+  /** When this check ran. */
+  readonly ranAt: string;
   readonly requestedMode: "dry_run" | "apply";
   readonly preflightStatus: "validated_payload" | "validation_failed";
   readonly payload: RegisterRuntimePackageInput;
@@ -161,6 +164,7 @@ interface PrepareReceptionMobileFrontierOptions {
   readonly store: ReceptionQualityFrontierReadStore;
   readonly manifestPath: string;
   readonly applyRequested?: boolean;
+  readonly now?: () => Date;
   readonly inspectFrontier?: (
     manifestPath: string,
   ) => Promise<Lcc2HighestDetailFrontierReceiptV0>;
@@ -176,6 +180,7 @@ interface RunReceptionMobileFrontierOptions {
     input: CreateRuntimePackageRevisionInput,
   ) => Promise<RuntimePackageRevisionCreateResponse>;
   readonly log?: (line: string) => void;
+  readonly now?: () => Date;
 }
 
 export interface ReceptionMobileFrontierArgs {
@@ -493,6 +498,7 @@ export async function prepareReceptionMobileFrontier(
   return {
     schemaVersion: "venviewer.reception-mobile-frontier-preflight.v1",
     generatedAt: RECEPTION_MOBILE_FRONTIER_GENERATED_AT,
+    ranAt: (options.now?.() ?? new Date()).toISOString(),
     requestedMode: options.applyRequested === true ? "apply" : "dry_run",
     preflightStatus: preflightStatus(validations),
     payload,
@@ -614,6 +620,7 @@ export async function runReceptionMobileFrontier(
     manifestPath: cli.manifestPath,
     applyRequested: cli.applyRequested,
     inspectFrontier: options.inspectFrontier,
+    now: options.now,
   });
   if (report.preflightStatus === "validation_failed") {
     log(JSON.stringify(report, null, 2));
@@ -669,16 +676,11 @@ function requiredDatabaseUrl(
   return databaseUrl;
 }
 
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  return entry !== undefined && import.meta.url === pathToFileURL(entry).href;
-}
-
-if (isDirectRun()) {
-  const cli = parseReceptionMobileFrontierArgs(process.argv.slice(2));
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
+  const cli = parseReceptionMobileFrontierArgs(operatorArguments(process.argv));
   const db = createDb(requiredDatabaseUrl(process.env));
   runReceptionMobileFrontier({
-    args: process.argv.slice(2),
+    args: operatorArguments(process.argv),
     store: createReceptionMobileFrontierReadStore(db),
     ...(cli.applyRequested
       ? { createRevision: createReceptionMobileFrontierApiClient(process.env) }

@@ -1,43 +1,32 @@
 import type { ReactElement } from "react";
 import type { ProposalLayoutItemKind, ProposalLayoutSnapshot } from "@omnitwin/types";
+import { layoutLeavesOut } from "./proposal-document-format.js";
 
 // ---------------------------------------------------------------------------
 // ProposalLayoutVisual — read-only top-down SVG of the proposed layout
 // (T-427 phase 7). Pure: it renders only the client-safe snapshot geometry
 // (room dimensions + furniture footprints in metres), never internal IDs or
 // editable controls. z (depth) maps to the SVG y-axis for a true plan view.
+//
+// A layout keeps a piece's turn about the axis that points up. Seen from above
+// with z running down the page, that turn goes the other way round from an
+// SVG's, whose positive angles go clockwise: so the drawing turns by minus it.
 // ---------------------------------------------------------------------------
 
 const VIEW_TARGET_PX = 680;
 const PAD_PX = 16;
-const FALLBACK_FILL = "rgba(140, 140, 140, 0.4)";
-const FALLBACK_STROKE = "#888888";
 
-const KIND_FILL: Record<ProposalLayoutItemKind, string> = {
-  table: "rgba(201, 138, 91, 0.55)",
-  chair: "rgba(178, 178, 166, 0.40)",
-  stage: "rgba(120, 140, 180, 0.50)",
-  other: FALLBACK_FILL,
-};
-
-const KIND_STROKE: Record<ProposalLayoutItemKind, string> = {
-  table: "#c98a5b",
-  chair: "#8b8b80",
-  stage: "#7d8cb4",
-  other: FALLBACK_STROKE,
-};
-
-// On the client's ivory document (house tokens: copper, sheet, slate, ink).
+// For the client's ivory document (house tokens: copper, sheet, slate, ink).
 // Every outline holds at least 3:1 against the paper, so each piece reads,
 // printed or on screen.
-const IVORY_FILL: Record<ProposalLayoutItemKind, string> = {
+const KIND_FILL: Record<ProposalLayoutItemKind, string> = {
   table: "#f3dcc9",
   chair: "#e5dec9",
   stage: "#e3e3db",
   other: "#e3e3db",
 };
 
-const IVORY_STROKE: Record<ProposalLayoutItemKind, string> = {
+const KIND_STROKE: Record<ProposalLayoutItemKind, string> = {
   table: "#94491f",
   chair: "#55655c",
   stage: "#545e59",
@@ -46,11 +35,8 @@ const IVORY_STROKE: Record<ProposalLayoutItemKind, string> = {
 
 export function ProposalLayoutVisual({
   snapshot,
-  tone = "graphite",
 }: {
   readonly snapshot: ProposalLayoutSnapshot;
-  /** "ivory" on the client's document; "graphite" on the dark surfaces. */
-  readonly tone?: "graphite" | "ivory";
 }): ReactElement | null {
   if (snapshot.items.length === 0 || snapshot.roomWidthM <= 0 || snapshot.roomLengthM <= 0) {
     return null;
@@ -70,7 +56,10 @@ export function ProposalLayoutVisual({
   const roomSize = snapshot.roomSizeWithheld === true
     ? ""
     : `, room about ${snapshot.roomWidthM.toFixed(1)} by ${snapshot.roomLengthM.toFixed(1)} metres`;
-  const summary = `Read-only top-down plan of the proposed layout: ${String(tables)} tables, ${String(chairs)} seats${roomSize}.`;
+  // The counts are of what is drawn: where that is not every piece, it says so with them.
+  const leftOut = layoutLeavesOut(snapshot);
+  const summary = `Read-only top-down plan of the proposed layout: ${String(tables)} tables, ${String(chairs)} seats${roomSize}.${leftOut === null ? "" : ` ${leftOut}`}`;
+  const roomLook = { fill: "#ffffff", stroke: "#55655c", strokeWidth: 1.5 } as const;
 
   return (
     <svg
@@ -81,23 +70,16 @@ export function ProposalLayoutVisual({
       width="100%"
       style={{ display: "block", maxHeight: 460 }}
     >
-      <rect
-        x={PAD_PX}
-        y={PAD_PX}
-        width={roomW}
-        height={roomH}
-        rx={8}
-        fill={tone === "ivory" ? "#ffffff" : "rgba(255, 255, 255, 0.02)"}
-        stroke={tone === "ivory" ? "#55655c" : "rgba(201, 138, 91, 0.45)"}
-        strokeWidth={1.5}
-      />
+      {snapshot.outline === undefined
+        ? <rect x={PAD_PX} y={PAD_PX} width={roomW} height={roomH} rx={8} {...roomLook} />
+        : <polygon points={snapshot.outline.map((corner) => `${String(PAD_PX + corner.xM * scale)},${String(PAD_PX + corner.zM * scale)}`).join(" ")} strokeLinejoin="round" {...roomLook} />}
       {snapshot.items.map((item, index) => {
         const cx = PAD_PX + item.xM * scale;
         const cy = PAD_PX + item.zM * scale;
         const iw = Math.max(2, item.widthM * scale);
         const ih = Math.max(2, item.depthM * scale);
-        const fill = (tone === "ivory" ? IVORY_FILL : KIND_FILL)[item.kind];
-        const stroke = (tone === "ivory" ? IVORY_STROKE : KIND_STROKE)[item.kind];
+        const fill = KIND_FILL[item.kind];
+        const stroke = KIND_STROKE[item.kind];
 
         if (item.shape === "round") {
           return (
@@ -115,7 +97,7 @@ export function ProposalLayoutVisual({
             fill={fill}
             stroke={stroke}
             strokeWidth={1}
-            transform={`rotate(${String(item.rotationDeg)} ${String(cx)} ${String(cy)})`}
+            transform={`rotate(${String(-item.rotationDeg)} ${String(cx)} ${String(cy)})`}
           />
         );
       })}

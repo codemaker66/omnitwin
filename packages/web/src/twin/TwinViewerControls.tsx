@@ -21,7 +21,9 @@ import {
   EMPTY_TWIN_ENQUIRY_DRAFT,
   TWIN_ENQUIRY_DRAFT_KEPT_MS,
   sameTwinEnquiryDraft,
+  unansweredTwinEnquiries,
   type TwinEnquiryDraft,
+  type TwinRefusedBefore,
 } from "./enquiry-draft.js";
 
 // -----------------------------------------------------------------------------
@@ -117,7 +119,7 @@ export function TwinViewerControls({
   const [arrivedUnsaid, setArrivedUnsaid] = useState<"last" | "earlier" | null>(null);
   /** Why the latest send was refused, when that came after its form was closed:
    *  the form open now, or the next one, says it, and then it is let go. */
-  const [refusedUnsaid, setRefusedUnsaid] = useState<string | null>(null);
+  const [refusedUnsaid, setRefusedUnsaid] = useState<TwinRefusedBefore | null>(null);
   const revertTimer = useRef<number | null>(null);
 
   const onShare = useCallback((): void => {
@@ -147,6 +149,7 @@ export function TwinViewerControls({
         // What became of a send goes with the words that were sent.
         setArrivedUnsaid(null);
         setRefusedUnsaid(null);
+        unansweredTwinEnquiries.clear();
       }
       enquiryPutAwayAt.current = null;
       setEnquireOpen(true);

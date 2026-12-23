@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactEleme
 import { isValidOpportunityStageTransition, occasionLabel, opportunityFieldsChangedSinceSeen } from "@omnitwin/types";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
 import type { OpportunityLostTo, PriceBasis } from "@omnitwin/types";
-import { LEFT_BLANK, closingPutAwayWords, savedElsewhereWords, stepPutAwayWords, typedStepWords } from "../changed-elsewhere.js";
+import { LEFT_BLANK, closedAlreadyWords, closingPutAwayWords, savedElsewhereWords, stepPutAwayWords, typedStepWords } from "../changed-elsewhere.js";
 import type { Activity, DealContact, DealQuote, FollowUpTask, Opportunity, StageMove } from "../../../api/crm.js";
 import { getCompetitorNames, type CompetitorNames } from "../../../api/competitor-watch.js";
 import type { StaffProposal } from "../../../api/proposals.js";
@@ -38,11 +38,19 @@ export interface DealDetail {
 
 /** How a change that says what the person saw ended: saved; not saved (said
  *  where it was made); or refused because a colleague changed one of its
- *  fields since, with the deal as it now stands. */
+ *  fields since, with the deal as it now stands. A move that was made says
+ *  the step the deal has after it. */
 export type SeenSave =
-  | { readonly kind: "saved" }
+  | { readonly kind: "saved"; readonly standing?: SeenStep }
   | { readonly kind: "failed" }
   | { readonly kind: "changed"; readonly standing: Opportunity };
+
+/** What a deal is closed with. */
+export interface Closing {
+  readonly reason: string;
+  readonly lostTo: OpportunityLostTo | null;
+  readonly given: readonly string[];
+}
 
 /** The next step and its date as the person was shown them. */
 export interface SeenStep {
@@ -74,15 +82,21 @@ export interface DealPanelProps {
   readonly nowMs: number;
   readonly saving: DealSaving;
   /** The last action's failure, said where it happened. */
-  readonly failure: { readonly where: "step" | "value" | "next" | "task" | "note"; readonly message: string } | null;
+  readonly failure: {
+    readonly where: "step" | "value" | "next" | "task" | "note";
+    readonly message: string;
+    /** It speaks of the closing form, and goes with it. */
+    readonly ofForm?: boolean;
+  } | null;
   readonly announcement: string | null;
   readonly stampKey: number | null;
   readonly navigation: DealNavigation;
   readonly headingRef: RefObject<HTMLHeadingElement>;
   /** A move replaces the deal's step and date, so it says what the person was
-   *  shown of both, and answers as a save does. `lostTo` is who won, said only
-   *  as a deal is marked lost. */
-  readonly onMove: (to: string, reason: string | null, seen: SeenStep, lostTo?: OpportunityLostTo) => Promise<SeenSave>;
+   *  shown of both, and answers as a save does. `closing` is what a deal is
+   *  marked won or lost with: the reason, who won (said only as it is marked
+   *  lost), and all of it in words, for a notice if the person has gone. */
+  readonly onMove: (to: string, seen: SeenStep, closing: Closing | null) => Promise<SeenSave>;
   readonly onDraftProposal: (seen: SeenStep) => Promise<SeenSave>;
   /** `seen` is the value the person was shown; `typed` says whether they
    *  wrote it (the editor) or took it (the quote's total). */
@@ -437,11 +451,28 @@ function givenIn({ reason, winner, otherName, figure, basis }: ClosingForm): rea
   ];
 }
 
+/** Whether the deal's newest move is this very closing, its reason and who won
+ *  as they stand in the form: then nothing given in it is missing from the
+ *  record, whoever's press put it there (often this person's own, whose answer
+ *  never came). */
+function isOnRecord(closing: ClosingForm, newest: StageMove | undefined): boolean {
+  if (newest === undefined || newest.toStage !== closing.to || (newest.note ?? "").trim() !== closing.reason.trim()) return false;
+  const read = closing.to === "lost" ? readLostTo(closing.winner, closing.otherName, closing.figure, closing.basis) : { value: null, problem: null };
+  if (read.problem !== null) return false;
+  const won = newest.lostTo ?? null;
+  if (read.value === null || won === null) return read.value === null && won === null;
+  return won.competitorId === read.value.competitorId
+    && (read.value.otherName === null || won.name === read.value.otherName)
+    && won.clientFigureMinor === read.value.clientFigureMinor
+    && won.clientFigureBasis === read.value.clientFigureBasis;
+}
+
 /** What stays open once the deal is found at another stage. A half-made
  *  decision goes, and so does an editor with nothing written in it. Words
  *  never do: a closing form with anything given in it stays while the deal can
- *  still be closed so, and when it cannot, what was given is said. */
-function settledAt(work: StepWork, stage: string): StepWork {
+ *  still be closed so, and when it cannot, what was given is said, unless the
+ *  deal's own record holds it. */
+function settledAt(work: StepWork, stage: string, newest: StageMove | undefined): StepWork {
   const { editor, closing } = work;
   const at = asStage(stage);
   const allowed = closing !== null && at !== null && isValidOpportunityStageTransition(at, closing.to);
@@ -451,8 +482,9 @@ function settledAt(work: StepWork, stage: string): StepWork {
     stage,
     editor: editor !== null && isWrittenIn(editor) ? editor : null,
     closing: allowed && given.length > 0 ? closing : null,
-    putAway: closing !== null && !allowed && given.length > 0
-      ? closingPutAwayWords(dealStageWords(stage), dealStageWords(closing.to), given) : work.putAway,
+    putAway: closing === null || allowed || given.length === 0 || isOnRecord(closing, newest) ? work.putAway
+      : stage === closing.to ? closedAlreadyWords(dealStageWords(closing.to), given)
+        : closingPutAwayWords(dealStageWords(stage), dealStageWords(closing.to), given),
   };
 }
 
@@ -468,7 +500,10 @@ function afterMove(work: StepWork, outcome: SeenSave): StepWork {
     return { ...work, stage: outcome.standing.stage, closingOut: false, editor: editor === null ? null : besideTheirs(editor, outcome.standing) };
   }
   const unsaved = editor === null ? null : unsavedIn(editor);
-  return { ...work, editor: null, closing: null, closingOut: false, putAway: unsaved === null ? null : stepPutAwayWords(unsaved) };
+  return {
+    ...work, editor: null, closing: null, closingOut: false,
+    putAway: unsaved === null || outcome.standing === undefined ? null : stepPutAwayWords(unsaved, outcome.standing),
+  };
 }
 
 function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onSaveNext, onDismissFailure }: DealPanelProps): ReactElement {
@@ -489,7 +524,7 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
 
   // Settled while rendering rather than in an effect, which would also run
   // once the panel first appears and undo a Change pressed before then.
-  if (work.stage !== deal.stage && !work.closingOut) setWork(settledAt(work, deal.stage));
+  if (work.stage !== deal.stage && !work.closingOut) setWork(settledAt(work, deal.stage, detail.history[0]));
   const editing = editor !== null;
   useEffect(() => { if (editing) textRef.current?.focus(); }, [editing]);
 
@@ -523,7 +558,7 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
     }
     setWork((now) => ({ ...now, putAway: null }));
     if (stepToRun.kind === "draft-proposal") void onDraftProposal(seen).then(settleMove);
-    else void onMove(stepToRun.to, null, seen).then(settleMove);
+    else void onMove(stepToRun.to, seen, null).then(settleMove);
   };
   const openEditor = (): void => { setWork((now) => ({ ...now, editor: editorOn(deal) })); };
   const saveNext = (): void => {
@@ -592,7 +627,7 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
         <ConfirmClose title={deal.title} venueId={deal.venueId} form={closing} saving={busy} held={held} onGive={give}
           onConfirm={(reason, lostTo) => {
             setWork((now) => ({ ...now, closingOut: true }));
-            void onMove(closing.to, reason, seen, lostTo ?? undefined).then(settleMove);
+            void onMove(closing.to, seen, { reason, lostTo, given: givenIn(closing) }).then(settleMove);
           }}
           onCancel={() => {
             setWork((now) => ({ ...now, closing: null }));
@@ -621,7 +656,8 @@ function NextStep({ detail, nowMs, saving, failure, onMove, onDraftProposal, onS
       {/* Words that left the screen are said in place of what the press before
           them said, which spoke of the form they were in. */}
       {putAway !== null ? <p className="enq-confirm__error" role="alert" data-testid="deal-words-put-away">{putAway}</p>
-        : failure?.where === "step" && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
+        : failure?.where === "step" && (failure.ofForm !== true || closing !== null)
+          && <p className="enq-confirm__error" role="alert">{failure.message}</p>}
     </section>
   );
 }

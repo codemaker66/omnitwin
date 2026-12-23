@@ -133,15 +133,81 @@
         "const route = readFileSync(resolve(import.meta.dirname, \"../../../../api/src/routes/public-configs.ts\"), \"utf8\");"
       ]
     },
+    "packages/web/vercel.json": {
+      "why": "Vercel's own name for a setting: which branches it deploys. It starts no program and reads no file.",
+      "lines": [
+        "\"git\": {"
+      ]
+    },
     "packages/web/src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx": {
-      "why": "Reads the API's enquiry route and its server file, to hold what the planner's Send form says of each refusal, and how long it waits for an answer, to what the API itself answers and allows.",
+      "why": "Reads the API's enquiry route, its limits and its server file, to hold what the planner's Send form says of each refusal, and how long it waits for an answer, to what the API itself answers and allows.",
       "reads": [
         "packages/api/src/index.ts",
-        "packages/api/src/routes/public-enquiries.ts"
+        "packages/api/src/routes/public-enquiries.ts",
+        "packages/api/src/services/enquiry-limits.ts"
       ],
       "lines": [
         "const API_SERVER = resolve(import.meta.dirname, \"../../../../../api/src/index.ts\");",
-        "const API_ENQUIRY_ROUTE = resolve(import.meta.dirname, \"../../../../../api/src/routes/public-enquiries.ts\");"
+        "const API_ENQUIRY_ROUTE = resolve(import.meta.dirname, \"../../../../../api/src/routes/public-enquiries.ts\");",
+        "const API_ENQUIRY_LIMITS = resolve(import.meta.dirname, \"../../../../../api/src/services/enquiry-limits.ts\");"
+      ]
+    },
+    "packages/web/src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx": {
+      "why": "Reads who may write an event, what the create and the event routes answer when they refuse, and the limit of requests a minute, to hold who is offered a start for an event's layout, and what the screen says of each stop, to the API's own rules.",
+      "reads": [
+        "packages/api/src/middleware/rate-limits.ts",
+        "packages/api/src/routes/configurations.ts",
+        "packages/api/src/routes/events.ts",
+        "packages/api/src/utils/query.ts"
+      ],
+      "lines": [
+        "const API_ACCESS = resolve(import.meta.dirname, \"../../../../../api/src/utils/query.ts\");",
+        "const API_LAYOUTS = resolve(import.meta.dirname, \"../../../../../api/src/routes/configurations.ts\");",
+        "const API_EVENTS = resolve(import.meta.dirname, \"../../../../../api/src/routes/events.ts\");",
+        "const API_LIMITER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/rate-limits.ts\");"
+      ]
+    },
+    "packages/web/src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx": {
+      "why": "Reads who the proposal routes answer, the move to sent by role, and the limit of requests a minute, to hold who is offered a client link, and what the lens says of each refusal, to the API's own rules.",
+      "reads": [
+        "packages/api/src/middleware/auth.ts",
+        "packages/api/src/middleware/rate-limits.ts",
+        "packages/api/src/routes/proposals.ts",
+        "packages/api/src/state-machines/proposal.ts",
+        "packages/api/src/utils/query.ts"
+      ],
+      "lines": [
+        "const API_ACCESS = resolve(import.meta.dirname, \"../../../../../../api/src/utils/query.ts\");",
+        "const API_PROPOSALS = resolve(import.meta.dirname, \"../../../../../../api/src/routes/proposals.ts\");",
+        "const API_SIGN_IN = resolve(import.meta.dirname, \"../../../../../../api/src/middleware/auth.ts\");",
+        "const API_PROPOSAL_MOVES = resolve(import.meta.dirname, \"../../../../../../api/src/state-machines/proposal.ts\");",
+        "const API_LIMITER = resolve(import.meta.dirname, \"../../../../../../api/src/middleware/rate-limits.ts\");"
+      ]
+    },
+    "packages/web/src/components/editor/__tests__/review-move-refusal.test.ts": {
+      "why": "Reads what the API answers when a Submit or a Withdraw for review does not go through (the review route, the practice-review rule, the lock answer, the limiter and the error normaliser), to hold the words the planner says for each to the answers the API gives.",
+      "reads": [
+        "packages/api/src/middleware/error-normalizer.ts",
+        "packages/api/src/middleware/rate-limits.ts",
+        "packages/api/src/routes/configuration-reviews.ts",
+        "packages/api/src/services/internal-demo-review.ts",
+        "packages/api/src/utils/sql-state.ts"
+      ],
+      "lines": [
+        "const API_REVIEW_ROUTE = resolve(import.meta.dirname, \"../../../../../api/src/routes/configuration-reviews.ts\");",
+        "const API_PRACTICE_RULE = resolve(import.meta.dirname, \"../../../../../api/src/services/internal-demo-review.ts\");",
+        "const API_LOCK_ANSWER = resolve(import.meta.dirname, \"../../../../../api/src/utils/sql-state.ts\");",
+        "const API_LIMITER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/rate-limits.ts\");",
+        "const API_ERROR_NORMALIZER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/error-normalizer.ts\");"
+      ]
+    },
+    "packages/web/src/pages/__tests__/LegalPage.test.tsx": {
+      "why": "Reads how many enquiries the public route takes in an hour from one sender and from one network address, to hold the privacy policy's sentence about them to the route's own numbers.",
+      "reads": [
+        "packages/api/src/services/enquiry-limits.ts"
+      ],
+      "lines": [
+        "const API_ENQUIRY_LIMITS = resolve(import.meta.dirname, \"../../../../api/src/services/enquiry-limits.ts\");"
       ]
     },
     "packages/web/src/pages/TradesHallVisualPage.tsx": {

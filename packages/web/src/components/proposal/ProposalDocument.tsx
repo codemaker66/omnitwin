@@ -2,7 +2,7 @@ import { useId, useState, type ReactElement, type ReactNode } from "react";
 import type { PublicProposal } from "../../api/proposals.js";
 import { ProposalLayoutVisual } from "./ProposalLayoutVisual.js";
 import {
-  documentFacts, documentMoney, preparedLine, printedDecision, roomPhotograph, standingSentence,
+  documentFacts, documentMoney, layoutCaption, preparedLine, printedDecision, roomPhotograph, standingSentence,
 } from "./proposal-document-format.js";
 import "./ProposalDocument.css";
 
@@ -24,6 +24,9 @@ export interface ProposalDocumentProps {
   readonly band?: ReactNode;
   readonly conversation?: ReactNode;
   readonly decision?: ReactNode;
+  /** What follows an acceptance: the contract and the deposit. On paper the
+   *  proposal ends before them, as the contract is a document of its own. */
+  readonly settle?: ReactNode;
   /** Where the proposal stands belongs to the version the client was sent;
    *  a preview of a version not yet sent leaves it to the band. */
   readonly showStanding?: boolean;
@@ -48,7 +51,7 @@ function RoomPhotograph({ proposal }: { readonly proposal: PublicProposal }): Re
   );
 }
 
-export function ProposalDocument({ proposal, band, conversation, decision, showStanding = true }: ProposalDocumentProps): ReactElement {
+export function ProposalDocument({ proposal, band, conversation, decision, settle, showStanding = true }: ProposalDocumentProps): ReactElement {
   const titleId = useId();
   const quoteId = useId();
   const layoutId = useId();
@@ -58,6 +61,14 @@ export function ProposalDocument({ proposal, band, conversation, decision, showS
   const included = proposal.packageSummary ?? [];
   const venueLine = [proposal.venueName, proposal.venueAddress]
     .filter((part): part is string => typeof part === "string" && part.trim() !== "").join(", ");
+
+  const ending = (
+    <>
+      <p>Numbers and layout are planning estimates; the events team confirms them. Nothing here is a safety, occupancy or compliance determination.</p>
+      {venueLine !== "" && <p className="pd-foot__venue">{venueLine}</p>}
+    </>
+  );
+  const settles = settle !== undefined && settle !== null;
 
   return (
     <div className="pd-page" data-register="ivory">
@@ -93,8 +104,8 @@ export function ProposalDocument({ proposal, band, conversation, decision, showS
         {proposal.layoutSnapshot !== null && proposal.layoutSnapshot !== undefined && (
           <section className="pd-section" aria-labelledby={layoutId}>
             <h2 id={layoutId}>The layout</h2>
-            <ProposalLayoutVisual snapshot={proposal.layoutSnapshot} tone="ivory" />
-            <p className="pd-aside">Seen from above, to scale.</p>
+            <ProposalLayoutVisual snapshot={proposal.layoutSnapshot} />
+            <p className="pd-aside">{layoutCaption(proposal.layoutSnapshot)}</p>
           </section>
         )}
 
@@ -157,10 +168,10 @@ export function ProposalDocument({ proposal, band, conversation, decision, showS
         {decision}
         {showStanding && <p className="pd-printed-decision">{printedDecision(proposal)}</p>}
 
-        <footer className="pd-foot">
-          <p>Numbers and layout are planning estimates; the events team confirms them. Nothing here is a safety, occupancy or compliance determination.</p>
-          {venueLine !== "" && <p className="pd-foot__venue">{venueLine}</p>}
-        </footer>
+        {settles && <div className="pd-foot pd-foot--paper">{ending}</div>}
+        {settle}
+
+        <footer className={settles ? "pd-foot pd-foot--screen" : "pd-foot"}>{ending}</footer>
       </article>
     </div>
   );

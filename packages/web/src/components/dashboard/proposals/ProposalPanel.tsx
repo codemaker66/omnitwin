@@ -169,7 +169,10 @@ export interface ProposalPanelProps {
   readonly recordsRead: number;
 }
 
-const LINKABLE = ["draft", "changes_requested", "sent"];
+/** The statuses a client's link can be made in. An accepted proposal is signed
+ *  and its deposit paid on the client's link, and a link is never shown twice,
+ *  so a client who has lost theirs needs another. */
+const LINKABLE = ["draft", "changes_requested", "sent", "accepted"];
 /** The statuses whose content can change, so a next version can be written. */
 export const COMPOSABLE: readonly string[] = ["draft", "changes_requested"];
 const WITHDRAWABLE = ["draft", "sent", "changes_requested"];
@@ -473,6 +476,8 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
   const [asking, setAsking] = useState<"link" | "withdraw" | null>(null);
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
   const sent = proposal.status === "sent";
+  // Answered: a new link opens what the client accepted, and sends nothing.
+  const accepted = proposal.status === "accepted";
   // A version saved since the one the client's link shows goes with the link.
   const sendsNewer = sent && proposal.sentVersion !== null && proposal.sentVersion !== proposal.currentVersion;
   const canLink = LINKABLE.includes(proposal.status) && proposal.currentVersion >= 1;
@@ -545,9 +550,9 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
 
       <div className="enq-actions">
         {canLink && (
-          <button type="button" className="enq-cta" data-testid="send-open" aria-expanded={asking === "link"} disabled={busy}
+          <button type="button" className={accepted ? "enq-quiet" : "enq-cta"} data-testid="send-open" aria-expanded={asking === "link"} disabled={busy}
             onClick={() => { setAsking((open) => open === "link" ? null : "link"); }}>
-            {sent ? "Issue a new link…" : "Send to the client…"}
+            {sent || accepted ? "Issue a new link…" : "Send to the client…"}
           </button>
         )}
         {proposal.currentVersion >= 1 && (
@@ -577,11 +582,14 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
         <div className="enq-confirm" data-tone="review" role="group" aria-labelledby={questionId}>
           <p id={questionId} className="enq-confirm__question">
             {sendsNewer ? `Send version ${String(proposal.currentVersion)} in a new link?`
+              : accepted ? "Issue a new link to the accepted proposal?"
               : sent ? "Issue a new link?" : `Send version ${String(proposal.currentVersion)} to ${proposal.clientName ?? "the client"}?`}
           </p>
           <p className="enq-next__hint" data-testid="send-consequence">
             {sendsNewer
               ? `Links the client already has will show version ${String(proposal.currentVersion)} too. Nothing is emailed; you send the link.`
+              : accepted
+              ? "It opens the version the client accepted, with its contract and deposit. Links they already have keep working. Nothing is emailed; you send the link."
               : sent
               ? "Links the client already has keep working. Nothing is emailed; you send the link."
               : "Making the link marks the proposal Sent. Nothing is emailed; you send the link."}
@@ -589,7 +597,7 @@ function NextStep({ proposal, shareUrl, working, failure, onMakeLink, onTransiti
           <div className="enq-actions">
             <button type="button" className="enq-cta" data-testid="send-button" disabled={busy} aria-busy={working === "link"} onClick={makeLink}>
               {working === "link" && <ActivityIndicator size={18} />}
-              {working === "link" ? "Making the link…" : sent ? "Issue the link" : "Make the link"}
+              {working === "link" ? "Making the link…" : sent || accepted ? "Issue the link" : "Make the link"}
             </button>
             <button type="button" className="enq-quiet" disabled={busy} onClick={() => { setAsking(null); }}>Not yet</button>
           </div>

@@ -15,6 +15,12 @@ export const ERASED_TEXT = "Erased";
 /** Letters and digits in any script: a name only matches as a whole word. */
 const WORD_EDGE_BEFORE = "(?<![\\p{L}\\p{N}])";
 const WORD_EDGE_AFTER = "(?![\\p{L}\\p{N}])";
+/** An address can end another person's: "smith@example.test" is the end of
+ *  "anna.smith@example.test", which is Anna's. So it matches only where no
+ *  letter or digit stands before it, nor one joined to it by the marks an
+ *  address is written with; a dash or a full stop alone before it is not
+ *  part of one. An address has 64 characters before its "@" at most. */
+const ADDRESS_EDGE_BEFORE = "(?<![\\p{L}\\p{N}][._%+'-]{0,63})";
 
 function escapeForPattern(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -78,17 +84,18 @@ export function jsonTextPatterns(names: readonly string[]): readonly string[] {
   return [...new Set([...mentionPatterns(names), ...mentionPatterns(names.map((name) => JSON.stringify(name).slice(1, -1)))])];
 }
 
-function wholeWords(names: readonly string[], flags: string): RegExp | null {
+function wholeWords(names: readonly string[], flags: string, edgeBefore = WORD_EDGE_BEFORE): RegExp | null {
   if (names.length === 0) return null;
   const alternatives = names.map((name) => escapeForPattern(name).replace(/ /gu, "\\s+")).join("|");
-  return new RegExp(`${WORD_EDGE_BEFORE}(?:${alternatives})${WORD_EDGE_AFTER}`, flags);
+  return new RegExp(`${edgeBefore}(?:${alternatives})${WORD_EDGE_AFTER}`, flags);
 }
 
 /**
  * The text with every whole-word occurrence of the names replaced by
  * "Erased", and runs of "Erased" left by a name in parts joined into one.
  * A name matches as written (capitals and all), so a client called "Will
- * Smith" never touches "will call back"; an address matches in any case.
+ * Smith" never touches "will call back"; an address matches in any case, and
+ * never the end of another person's.
  * Null and text without a name come back unchanged (the same string), so
  * callers can tell nothing changed.
  */
@@ -96,7 +103,7 @@ export function withoutNames(text: string | null, names: readonly string[]): str
   if (text === null || names.length === 0) return text;
   const patterns = [
     wholeWords(names.filter((name) => !isAddress(name)), "gu"),
-    wholeWords(names.filter(isAddress), "giu"),
+    wholeWords(names.filter(isAddress), "giu", ADDRESS_EDGE_BEFORE),
   ].flatMap((pattern) => (pattern === null ? [] : [pattern]));
   if (!patterns.some((pattern) => pattern.test(text))) return text;
   let rewritten = text;
@@ -105,4 +112,21 @@ export function withoutNames(text: string | null, names: readonly string[]): str
     rewritten = rewritten.replace(pattern, ERASED_TEXT);
   }
   return rewritten.replace(new RegExp(`${ERASED_TEXT}(?:[\\s,&]+${ERASED_TEXT})+`, "gu"), ERASED_TEXT);
+}
+
+/** The value with every string in it, at any depth, without the names; the
+ *  same value when nothing changed. Keys are left as they are. */
+export function deepWithoutNames<T>(value: T, names: readonly string[]): T {
+  if (typeof value === "string") return (withoutNames(value, names) ?? value) as T;
+  if (Array.isArray(value)) {
+    const items: unknown[] = value;
+    const mapped = items.map((item) => deepWithoutNames(item, names));
+    return (mapped.some((item, index) => item !== items[index]) ? mapped : value) as T;
+  }
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value);
+    const mapped = entries.map(([key, item]) => [key, deepWithoutNames(item, names)] as const);
+    return (mapped.some(([, item], index) => item !== entries[index]?.[1]) ? Object.fromEntries(mapped) : value) as T;
+  }
+  return value;
 }

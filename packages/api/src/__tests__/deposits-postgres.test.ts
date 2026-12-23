@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { proposalVersionPayloadDigest, type ClientDepositView, type DepositRequestView, type StaffDepositView } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { proposalDepositRoutes, proposalShareDepositRoutes } from "../routes/deposits.js";
+import { proposalRoutes } from "../routes/proposals.js";
 import { stripeWebhookRoutes } from "../routes/stripe-webhook.js";
 import type { DepositPayments } from "../services/payments/deposit-gateway.js";
 import {
@@ -49,6 +50,7 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
     const app = Fastify();
     await app.register(rawBody, { field: "rawBody", global: false, runFirst: true, encoding: false });
     await app.register(proposalDepositRoutes, { db, payments: config, prefix: "/proposals" });
+    await app.register(proposalRoutes, { db, prefix: "/proposals" });
     await app.register(proposalShareDepositRoutes, { db, payments: config, prefix: "/proposal-share" });
     await app.register(stripeWebhookRoutes, { db, payments: config, prefix: "/webhooks" });
     await app.ready();
@@ -99,6 +101,92 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
     id: session, payment_status: "paid", amount_total: 50_000, currency: "gbp", payment_intent: intent, metadata,
   });
 
+  async function requestEvent(requestId: string): Promise<string | null | undefined> {
+    const { rows } = await pool.query<{ event_id: string | null }>("SELECT event_id FROM proposal_deposit_requests WHERE id = $1", [requestId]);
+    return rows[0]?.event_id;
+  }
+
+  describe("the event a request is for", () => {
+    it("is its proposal's own event, not the event its plan is linked to", async () => {
+      const f = await accepted();
+      const res = await ask(f, { basis: "amount", amountMinor: 50_000 });
+      expect(res.status).toBe(201);
+      const eventId = await requestEvent(res.body.data?.id ?? "");
+      expect(eventId).toBe(f.proposalEventId);
+      expect(eventId).not.toBe(f.eventId);
+    });
+
+    it("is none while its proposal has none, even when the proposal's plan is linked to an event", async () => {
+      const f = await accepted({ ownEvent: false });
+      expect(f.proposalEventId).toBeNull();
+      // The fixture still links the proposal's plan to an event, or this case proves nothing.
+      const linked = await pool.query(
+        `SELECT 1 FROM proposals p
+         JOIN event_configuration_links k ON k.configuration_id = p.configuration_id
+         WHERE p.id = $1 AND k.event_id = $2`,
+        [f.proposalId, f.eventId],
+      );
+      expect(linked.rowCount).toBe(1);
+      const res = await ask(f, { basis: "amount", amountMinor: 50_000 });
+      expect(res.status).toBe(201);
+      expect(await requestEvent(res.body.data?.id ?? "")).toBeNull();
+    });
+
+    it("is its proposal's, when the proposal is moved to another event as the deposit is asked for", async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const f = await accepted();
+        // A deal of the proposal's own enquiry, on another event.
+        const elsewhere = randomUUID(), deal = randomUUID();
+        await pool.query("INSERT INTO events (id, venue_id, name) VALUES ($1, $2, 'The deal''s')", [elsewhere, f.venueId]);
+        await pool.query(`INSERT INTO opportunities (id, venue_id, title, source_enquiry_id, event_id)
+          SELECT $1, venue_id, 'Autumn gala', enquiry_id, $2 FROM proposals WHERE id = $3`, [deal, elsewhere, f.proposalId]);
+        const [asked, moved] = await Promise.all([
+          ask(f, { basis: "amount", amountMinor: 50_000 }),
+          server.inject({ method: "PATCH", url: `/proposals/${f.proposalId}`, headers: f.platformAdmin, payload: { opportunityId: deal } }),
+        ]);
+        expect(asked.status).toBe(201);
+        // Asked for first, the request holds the proposal where it is; moved first, the request is for where it went.
+        const refused = moved.statusCode === 409;
+        if (refused) expect(moved.json<{ code: string }>().code).toBe("PROPOSAL_EVENT_FIXED");
+        else expect(moved.statusCode, moved.body).toBe(200);
+        const { rows } = await pool.query<{ event_id: string | null }>("SELECT event_id FROM proposals WHERE id = $1", [f.proposalId]);
+        expect(rows[0]?.event_id).toBe(refused ? f.proposalEventId : elsewhere);
+        expect(await requestEvent(asked.body.data?.id ?? "")).toBe(rows[0]?.event_id);
+      }
+    });
+
+    it("is the event the proposal holds once its lock is had, not the one read before it", async () => {
+      const f = await accepted();
+      const moved = randomUUID();
+      await pool.query("INSERT INTO events (id, venue_id, name) VALUES ($1, $2, 'Moved to')", [moved, f.venueId]);
+      const holder = await pool.connect();
+      let asking: ReturnType<typeof ask> | undefined;
+      try {
+        const holderPid = (await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
+        if (holderPid === undefined) throw new Error("The holder has no backend");
+        await holder.query("BEGIN");
+        await holder.query("SELECT id FROM proposals WHERE id = $1 FOR UPDATE", [f.proposalId]);
+        // The route reads the proposal plainly first (its event is still the old one), then waits here for its lock.
+        asking = ask(f, { basis: "amount", amountMinor: 50_000 });
+        await expect.poll(async () => (await pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND application_name LIKE 'deposits_%' AND wait_event_type = 'Lock' AND pid <> $1`,
+          [holderPid],
+        )).rows[0]?.n, { timeout: 10_000 }).toBe(1);
+        // A writer moves the proposal to another event while the route waits.
+        await holder.query("UPDATE proposals SET event_id = $1 WHERE id = $2", [moved, f.proposalId]);
+        await holder.query("COMMIT");
+        const res = await asking;
+        expect(res.status).toBe(201);
+        expect(await requestEvent(res.body.data?.id ?? "")).toBe(moved);
+      } finally {
+        await holder.query("ROLLBACK");
+        holder.release();
+        await asking?.catch(() => undefined);
+      }
+    }, 30_000);
+  });
+
   describe("the venue asks", () => {
     it("for a percentage of the accepted quote, in whole pence, against the proposal's event", async () => {
       const f = await accepted({ totalMinor: 333_333 });
@@ -106,7 +194,7 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
       expect(res.status).toBe(201);
       expect(res.body.data).toMatchObject({ state: "requested", basis: "percent", percentBasisPoints: 2_500, amountMinor: 83_333, quoteTotalMinor: 333_333, proposalVersion: 1 });
       const { rows } = await pool.query("SELECT event_id, proposal_version_hash FROM proposal_deposit_requests WHERE proposal_id = $1", [f.proposalId]);
-      expect(rows[0]).toEqual({ event_id: f.eventId, proposal_version_hash: proposalVersionPayloadDigest(f.payload) });
+      expect(rows[0]).toEqual({ event_id: f.proposalEventId, proposal_version_hash: proposalVersionPayloadDigest(f.payload) });
       const view = await call<StaffDepositView>("GET", `/proposals/${f.proposalId}/deposit`, f.staff);
       expect(view.body.data?.availability).toBe("test");
       expect(view.body.data?.requests).toHaveLength(1);
@@ -209,6 +297,40 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
       expect(gateway.created.length).toBe(before);
       const { rows } = await pool.query("SELECT title FROM event_plan_notifications WHERE venue_id = $1", [f.venueId]);
       expect(rows.map((row: { title: string }) => row.title)).toContain("Deposit could not be paid");
+      expect(res.body.error).toBe("This deposit no longer matches the proposal that was accepted, so it cannot be paid. The venue team has been told.");
+    });
+
+    it("is not told that the venue team knows of it when their notice could not be written", async () => {
+      const f = await accepted();
+      const requestId = (await ask(f, { basis: "percent", percentBasisPoints: 2_000 })).body.data?.id ?? "";
+      await pool.query("UPDATE proposal_deposit_requests SET amount_minor = 40000 WHERE id = $1", [requestId]);
+      await pool.query("ALTER TABLE event_plan_notifications ADD CONSTRAINT test_only_no_deposit_notice CHECK (title <> 'Deposit could not be paid') NOT VALID");
+      try {
+        const res = await pay(f, requestId);
+        expect([res.status, res.body.code]).toEqual([409, "DEPOSIT_AMOUNT_MISMATCH"]);
+        expect(res.body.error).toBe("This deposit no longer matches the proposal that was accepted, so it cannot be paid. Please tell the venue team.");
+      } finally {
+        await pool.query("ALTER TABLE event_plan_notifications DROP CONSTRAINT test_only_no_deposit_notice");
+      }
+    });
+
+    it("cannot be paid on a page that could not be put on record: it is closed at Stripe, and the next press opens one that is", async () => {
+      const f = await accepted();
+      const requestId = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      const [created, closed] = [gateway.created.length, gateway.expired.length];
+      await pool.query("ALTER TABLE deposit_payments ADD CONSTRAINT test_only_no_payment CHECK (false) NOT VALID");
+      try {
+        expect((await pay(f, requestId)).status).toBe(500);
+      } finally {
+        await pool.query("ALTER TABLE deposit_payments DROP CONSTRAINT test_only_no_payment");
+      }
+      expect([gateway.created.length - created, gateway.expired.length - closed]).toEqual([1, 1]);
+      const opened = await pay(f, requestId);
+      expect(opened.status).toBe(200);
+      const onRecord = await sessionsOf(requestId);
+      expect(onRecord).toHaveLength(1);
+      expect(opened.body.data?.url.endsWith(onRecord[0]?.session ?? "none")).toBe(true);
+      expect(gateway.expired).not.toContain(onRecord[0]?.session);
     });
 
     it("is refused once paid, and the venue can no longer withdraw it", async () => {
@@ -315,6 +437,24 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
       expect(withdrawn.status).toBe(502);
       expect(withdrawn.body.error).toContain("If they pay on it, the payment is recorded");
     });
+
+    it("asks Stripe about the page again when a withdrawn request is withdrawn again, and says so while it cannot be closed", async () => {
+      const f = await accepted();
+      const requestId = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      await pay(f, requestId);
+      const [attempt] = await sessionsOf(requestId);
+      const withdraw = () => call<DepositRequestView>("POST", `/proposals/${f.proposalId}/deposit/${requestId}/cancel`, f.staff);
+      gateway.failNextClose = true;
+      expect((await withdraw()).status).toBe(502);
+      gateway.failNextClose = true;
+      const second = await withdraw();
+      expect(second.status).toBe(502);
+      expect(second.body.error).toContain("could not be reached to close the payment page");
+      const third = await withdraw();
+      expect(third.status).toBe(200);
+      expect(third.body.data?.state).toBe("cancelled");
+      expect(gateway.expired.filter((session) => session === attempt?.session)).toHaveLength(1);
+    });
   });
 
   describe("after a refund", () => {
@@ -337,6 +477,29 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
     });
   });
 
+  describe("a payment Stripe reported in another currency", () => {
+    it("is told to the venue in that currency's name, and one in the currency asked for is not", async () => {
+      const f = await accepted();
+      const requestId = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      await pay(f, requestId);
+      const [row] = await sessionsOf(requestId);
+      const seen = async () => (await call<StaffDepositView>("GET", `/proposals/${f.proposalId}/deposit`, f.staff)).body.data?.requests[0];
+      expect((await seen())?.payments[0]).not.toHaveProperty("currencyReceived");
+      await stripeSays("checkout.session.completed", { ...paidSession(row?.session ?? "", gateway.created.at(-1)?.metadata), currency: "eur" });
+      expect(await seen()).toMatchObject({ state: "mismatch", currency: "GBP", payments: [{ state: "mismatch", currency: "GBP", amountReceivedMinor: 50_000, currencyReceived: "EUR" }] });
+
+      // Another amount in the right money is told by its amount alone: naming the currency would say that it was the wrong one.
+      const less = await accepted();
+      const second = (await ask(less, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      await pay(less, second);
+      const [its] = await sessionsOf(second);
+      await stripeSays("checkout.session.completed", { ...paidSession(its?.session ?? "", gateway.created.at(-1)?.metadata), amount_total: 40_000 });
+      const told = (await call<StaffDepositView>("GET", `/proposals/${less.proposalId}/deposit`, less.staff)).body.data?.requests[0]?.payments[0];
+      expect(told).toMatchObject({ state: "mismatch", currency: "GBP", amountReceivedMinor: 40_000 });
+      expect(told).not.toHaveProperty("currencyReceived");
+    });
+  });
+
   describe("on a proposal the team archived after acceptance", () => {
     it("shows the client the deposit read only, and takes no payment", async () => {
       const f = await accepted();
@@ -349,7 +512,42 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
     });
   });
 
+  describe("at a marked test venue, though the payment account is set to its slug", () => {
+    it("asks for nothing and opens no payment page, not even for a request already on record", async () => {
+      const f = await accepted({ testMailTo: "checks@example.test" });
+      const before = gateway.created.length;
+      expect((await ask(f, { basis: "amount", amountMinor: 50_000 })).body.code).toBe("DEPOSITS_OFF");
+      expect((await call<StaffDepositView>("GET", `/proposals/${f.proposalId}/deposit`, f.staff)).body.data?.availability).toBe("off");
+      const requestId = randomUUID();
+      await pool.query(
+        `INSERT INTO proposal_deposit_requests (id, venue_id, proposal_id, event_id, proposal_version, proposal_version_hash, basis, quote_total_minor, amount_minor, currency)
+         VALUES ($1, $2, $3, $4, 1, $5, 'amount', 250000, 50000, 'GBP')`,
+        [requestId, f.venueId, f.proposalId, f.eventId, proposalVersionPayloadDigest(f.payload)],
+      );
+      expect((await call("GET", `/proposal-share/${f.token}/deposit`)).status).toBe(404);
+      expect((await pay(f, requestId)).status).toBe(404);
+      expect(gateway.created).toHaveLength(before);
+      expect(await sessionsOf(requestId)).toEqual([]);
+    });
+  });
+
   describe("with payments refused (a live key without the live flag)", () => {
+    it("says so when a request is withdrawn whose payment page it cannot close, and nothing when there is no page", async () => {
+      const f = await accepted();
+      const first = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      const withdraw = (id: string) => call<DepositRequestView>("POST", `/proposals/${f.proposalId}/deposit/${id}/cancel`, f.staff, undefined, refusedServer);
+      expect((await withdraw(first)).status).toBe(200);
+      const second = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      await pay(f, second);
+      const closed = gateway.expired.length;
+      const res = await withdraw(second);
+      expect([res.status, res.body.code]).toEqual([502, "PAYMENT_PROVIDER_UNAVAILABLE"]);
+      expect(res.body.error).toMatch(/^Withdrawn, but deposits are switched off for this venue just now/u);
+      expect(gateway.expired.length).toBe(closed);
+      const { rows } = await pool.query("SELECT cancelled_at IS NOT NULL AS withdrawn FROM proposal_deposit_requests WHERE id = $1", [second]);
+      expect(rows[0]).toEqual({ withdrawn: true });
+    });
+
     it("takes nothing: the venue cannot ask, the client finds nothing to pay, and the webhook answers 503", async () => {
       const f = await accepted();
       expect((await ask(f, { basis: "amount", amountMinor: 50_000 })).status).toBe(201);

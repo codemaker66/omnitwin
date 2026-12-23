@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { createRef } from "react";
 import { ApiError } from "../../api/client.js";
 import { TwinViewerControls } from "../TwinViewerControls.js";
+import { unansweredTwinEnquiries } from "../enquiry-draft.js";
 
 const { submitMock } = vi.hoisted(() => ({ submitMock: vi.fn() }));
 vi.mock("../../api/configurations.js", () => ({ submitGuestEnquiry: submitMock }));
@@ -103,6 +104,7 @@ describe("TwinViewerControls — what the guest typed", () => {
   beforeEach(() => {
     submitMock.mockReset();
     submitMock.mockResolvedValue({ enquiryId: "e1", message: "ok" });
+    unansweredTwinEnquiries.clear();
   });
 
   afterEach(() => {
@@ -207,7 +209,10 @@ describe("TwinViewerControls — what the guest typed", () => {
     beforeEach(() => {
       submitMock.mockImplementation(() => new Promise((resolve, reject) => {
         arrive = () => { resolve({ enquiryId: "e1", message: "ok" }); };
-        refuse = () => { reject(new ApiError(429, "Too many enquiries", "RATE_LIMITED")); };
+        refuse = () => {
+          reject(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+            { limit: "network", max: 60, retryAfterSeconds: 40 * 60 }));
+        };
       }));
     });
 
@@ -236,6 +241,9 @@ describe("TwinViewerControls — what the guest typed", () => {
       "An enquiry you sent before has arrived, and the events team will reply to the address you gave. Sending now sends another.";
     const EARLIER_ARRIVED =
       "An enquiry you sent before your last one has arrived, and the events team will reply to the address you gave. Sending now sends another.";
+    const NOT_SENT =
+      "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes.";
+    const EARLIER_MAY = "An earlier one you sent may have arrived.";
 
     it("says so at the next opening, which starts empty, when the form was closed before it came", async () => {
       renderControls();
@@ -276,7 +284,7 @@ describe("TwinViewerControls — what the guest typed", () => {
       await theAnswerComes(theFirstArrives);
       expect(screen.getByRole("status").textContent).toBe(EARLIER_ARRIVED);
       await theAnswerComes(refuse);
-      expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+      expect(screen.getByRole("alert").textContent).toBe(NOT_SENT);
 
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       fireEvent.click(enquire);
@@ -303,7 +311,7 @@ describe("TwinViewerControls — what the guest typed", () => {
       fireEvent.change(guests(), { target: { value: "140" } });
       fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
       await theAnswerComes(refuse);
-      expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+      expect(screen.getByRole("alert").textContent).toBe(`${NOT_SENT} ${EARLIER_MAY}`);
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       await theAnswerComes(theFirstArrives);
 
@@ -335,7 +343,28 @@ describe("TwinViewerControls — what the guest typed", () => {
       expect(screen.getByRole("status").textContent).toBe(ARRIVED);
     });
 
-    const REFUSED = "An enquiry you sent before did not reach the events team: Too many enquiries";
+    // One that arrives over a form that has sent since is not that form's last.
+    it("calls an arrival it has said one sent before the last, once the form that says it has sent one of its own", async () => {
+      renderControls();
+      const enquire = await openForm();
+      fireEvent.change(guests(), { target: { value: "120" } });
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes();
+      fireEvent.click(enquire);
+      expect(screen.getByRole("status").textContent).toBe(ARRIVED);
+
+      fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
+      fireEvent.change(guests(), { target: { value: "140" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      expect(screen.getByRole("status").textContent).toBe(EARLIER_ARRIVED);
+      await theAnswerComes(refuse);
+      expect(screen.getByRole("status").textContent).toBe(EARLIER_ARRIVED);
+      expect(screen.getByRole("alert").textContent).toBe(NOT_SENT);
+    });
+
+    const REFUSED =
+      "The last enquiry you sent did not reach the events team. Many enquiries had been sent from the same network in an hour. You can send it again in 40 minutes.";
 
     it("says a refusal at the next opening, over the words, when the form was closed before it came", async () => {
       renderControls();
@@ -353,6 +382,69 @@ describe("TwinViewerControls — what the guest typed", () => {
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       fireEvent.click(enquire);
       expect(screen.queryByText(REFUSED)).toBeNull();
+    });
+
+    it("tells the wait as it stands when the form is opened, not when the refusal came", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes(refuse);
+      vi.setSystemTime(Date.now() + 9 * 60 * 1000);
+      fireEvent.click(enquire);
+      expect(screen.getByRole("status").textContent).toBe(REFUSED.replace("40 minutes", "31 minutes"));
+    });
+
+    // Two sends, neither answered in time, and the form closed.
+    it.each([
+      { first: "has arrived", answer: "arrive", after: false, said: `${EARLIER_ARRIVED} ${REFUSED}` },
+      { first: "is still not heard of", answer: null, after: false, said: `${REFUSED} ${EARLIER_MAY}` },
+      { first: "is refused after it", answer: "refuse", after: true, said: REFUSED },
+    ] as const)("says which of two was refused when the earlier one $first", async ({ answer, after, said }) => {
+      renderControls();
+      const enquire = await openForm();
+      fireEvent.change(guests(), { target: { value: "120" } });
+      sendAndWait();
+      const theFirst = { arrive, refuse };
+      fireEvent.change(guests(), { target: { value: "140" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      act(() => { vi.advanceTimersByTime(35_000); });
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      if (answer !== null && !after) await theAnswerComes(theFirst[answer]);
+      await theAnswerComes(refuse);
+      if (answer !== null && after) await theAnswerComes(theFirst[answer]);
+
+      fireEvent.click(enquire);
+      expect(guests().value).toBe("140");
+      expect(screen.getByRole("status").textContent).toBe(said);
+      expect(screen.getByRole("dialog", { name: "Enquire about Trades Hall Glasgow", description: said })).toBeTruthy();
+    });
+
+    // "An earlier one you sent" is said to the guest who sent it, while it matters.
+    it.each([
+      { once: "the ten minutes are up", forgets: async (enquire: HTMLElement): Promise<void> => {
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+        vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+        fireEvent.click(enquire);
+        await Promise.resolve();
+      } },
+      { once: "a later one has arrived", forgets: async (enquire: HTMLElement): Promise<void> => {
+        fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+        await theAnswerComes();
+        fireEvent.click(screen.getByRole("button", { name: "Back to the walkthrough" }));
+        fireEvent.click(enquire);
+      } },
+    ])("speaks of no earlier enquiry beside a refusal once $once", async ({ forgets }) => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      await forgets(enquire);
+      expect(typedMessage()).toBe("");
+
+      fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "another@example.com" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      await theAnswerComes(refuse);
+      expect(screen.getByRole("alert").textContent).toBe(NOT_SENT);
     });
 
     it("says a refusal over a form opened again before it came, until that form sends", async () => {

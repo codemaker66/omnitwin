@@ -1,6 +1,6 @@
-import { pathToFileURL } from "node:url";
 import { z } from "zod";
 import { VenueSkySchema } from "@omnitwin/types";
+import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
 import { TRADES_HALL_SITE, TRADES_HALL_VENUE_SLUG, siteAgreement } from "../lib/venue-site.js";
 
 // ---------------------------------------------------------------------------
@@ -22,6 +22,8 @@ const VenueListSchema = z.object({
     longitude: z.number().nullable().optional(),
   })),
 });
+
+const SkyUnavailableSchema = z.object({ code: z.literal("SKY_UNAVAILABLE") });
 
 function apiBase(argv: readonly string[]): URL {
   const index = argv.indexOf("--api");
@@ -61,7 +63,13 @@ export async function verifyVenueSite(base: URL): Promise<boolean> {
 
   const sky = await getJson(new URL(`/venues/${venue.id}/sky`, base));
   if (sky.status === 503) {
-    say(`Sky: 503 ${JSON.stringify(sky.body)}`);
+    // Only the API's own "the sky cannot be read just now": anything else that answers 503 is the API not answering.
+    const refusal = SkyUnavailableSchema.safeParse(sky.body);
+    if (!refusal.success) {
+      complain(`GET /venues/${venue.id}/sky answered 503 without the API's SKY_UNAVAILABLE code.`);
+      return false;
+    }
+    say(`Sky: 503 ${refusal.data.code}`);
     return true;
   }
   if (sky.status !== 200) {
@@ -77,8 +85,8 @@ export async function verifyVenueSite(base: URL): Promise<boolean> {
   return true;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  verifyVenueSite(apiBase(process.argv.slice(2)))
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
+  verifyVenueSite(apiBase(operatorArguments(process.argv)))
     .then((ok) => { process.exitCode = ok ? 0 : 1; })
     .catch((error: unknown) => {
       complain(error instanceof Error ? error.message : "verification failed");

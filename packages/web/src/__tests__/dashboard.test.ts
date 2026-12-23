@@ -471,13 +471,6 @@ describe("DashboardPage", () => {
 // Shared components
 // ---------------------------------------------------------------------------
 
-describe("StatusBadge", () => {
-  it("exports", async () => {
-    const { StatusBadge } = await import("../components/shared/StatusBadge.js");
-    expect(typeof StatusBadge).toBe("function");
-  });
-});
-
 describe("ConfirmModal", () => {
   it("exports", async () => {
     const { ConfirmModal } = await import("../components/shared/ConfirmModal.js");
@@ -782,7 +775,7 @@ describe("LoadoutDetail photo improvements (#37, #38) — source-grep", () => {
 
   it("disables Move Up on the first photo and Move Down on the last", async () => {
     const { codeOnly } = await readSource("src/components/dashboard/LoadoutDetail.tsx");
-    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*0\s*\|\|\s*busyAction\s*!==\s*null\}/);
-    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*loadout\.photos\.length\s*-\s*1\s*\|\|\s*busyAction\s*!==\s*null\}/);
+    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*0\s*\|\|\s*busy\}/);
+    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*loadout\.photos\.length\s*-\s*1\s*\|\|\s*busy\}/);
   });
 });

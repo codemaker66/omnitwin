@@ -2262,6 +2262,152 @@ describe("DayBoardPage", () => {
     }
   });
 
+  describe("when the board is quiet", () => {
+    /** A desk wide enough for the panel beside the sheet. */
+    const wideDesk = (): { readonly mockRestore: () => void } => vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+      matches: query === "(min-width: 1180px)", media: query, onchange: null,
+      addEventListener: () => undefined, removeEventListener: () => undefined,
+      addListener: () => undefined, removeListener: () => undefined, dispatchEvent: () => false,
+    }));
+    const at = (path: string, requests: readonly VenueRequest[] = []): HTMLElement => render(
+      <MemoryRouter initialEntries={[path]}>
+        <SlotRequestsContext.Provider value={{ ...SLOT_REQUESTS_UNAVAILABLE, status: "ready", requests }}>
+          <DayBoardPage />
+        </SlotRequestsContext.Provider>
+      </MemoryRouter>,
+    ).container;
+    const holds = (container: HTMLElement): string | null | undefined => container.querySelector(".dayboard-panel")?.getAttribute("data-holds");
+
+    beforeEach(() => {
+      getVenueMock.mockResolvedValue({ id: VENUE, name: "Trades Hall Glasgow", slug: "trades-hall-glasgow" });
+    });
+
+    it("fills the panel under the requests with a room, which gives way to an opened slot", async () => {
+      const wide = wideDesk();
+      try {
+        getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+        const container = at("/hallkeeper/today");
+        await screen.findByText("Chamber dinner");
+        await waitFor(() => { expect(holds(container)).toBe("picture"); });
+        const picture = container.querySelector(".dayboard-panel-picture");
+        expect(picture?.querySelector("figcaption")?.textContent).toBe("Grand HallIn use now");
+        // The name is said in words; the photograph is not said twice.
+        expect(picture?.querySelector("img")?.getAttribute("alt")).toBe("");
+        expect(screen.getByText("Nobody is waiting.")).toBeTruthy();
+
+        await openSlot("Chamber dinner");
+        expect(holds(container)).toBe("slot");
+        expect(container.querySelector(".dayboard-panel-picture")).toBeNull();
+      } finally {
+        wide.mockRestore();
+      }
+    });
+
+    it("pictures the room an urgent request is for, not the one in use", async () => {
+      const wide = wideDesk();
+      try {
+        getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+        const container = at("/hallkeeper/today", [venueRequest({ urgency: "now", roomId: SALOON, roomName: "Saloon" })]);
+        await screen.findByText("Chamber dinner");
+        await waitFor(() => { expect(container.querySelector(".dayboard-panel-picture figcaption")?.textContent).toBe("SaloonFree all day"); });
+      } finally {
+        wide.mockRestore();
+      }
+    });
+
+    it("holds its height while the day is read, and has no panel for a day that could not be", async () => {
+      const wide = wideDesk();
+      try {
+        const reading = deferred<CalendarResponse>();
+        getCalendarMock.mockReturnValue(reading.promise);
+        const container = at("/hallkeeper/today");
+        await waitFor(() => { expect(holds(container)).toBe("loading"); });
+        await act(async () => { reading.reject(new Error("Offline")); await reading.promise.catch(() => undefined); });
+        await screen.findByRole("alert");
+        expect(container.querySelector(".dayboard-panel")).toBeNull();
+      } finally {
+        wide.mockRestore();
+      }
+    });
+
+    it("keeps the panel to its words for a venue with no photographs", async () => {
+      const wide = wideDesk();
+      try {
+        getVenueMock.mockResolvedValue({ id: VENUE, name: "Harbour Hall", slug: "harbour-hall" });
+        getCalendarMock.mockResolvedValue(calendarFixture([]));
+        const container = at("/hallkeeper/today");
+        await screen.findByText("Nobody is waiting.");
+        await waitFor(() => { expect(holds(container)).toBe("words"); });
+        expect(container.querySelector(".dayboard-panel img")).toBeNull();
+      } finally {
+        wide.mockRestore();
+      }
+    });
+
+    it("says an empty day in the sentence's place, once, on the office view and the wall", async () => {
+      getCalendarMock.mockResolvedValue(calendarFixture([]));
+      const office = at("/hallkeeper/today");
+      const said = await screen.findByText("Nothing scheduled today.");
+      expect(said.className).toBe("dayboard-summary");
+      expect(office.querySelector(".dayboard-free")?.textContent).toBe("Free today: Grand Hall, Saloon.");
+      // A narrow screen has no space to fill, and loads no photograph for it.
+      expect(office.querySelector(".dayboard-panel-picture, .dayboard-rest")).toBeNull();
+      cleanup();
+      at("/hallkeeper/today?register=wall");
+      expect((await screen.findByText("Nothing scheduled today.")).className).toBe("dayboard-summary");
+    });
+
+    it("pictures the free rooms in the space the sheet has left, and never the one on the panel twice", async () => {
+      const wide = wideDesk();
+      const names = (container: HTMLElement): readonly (string | null)[] =>
+        [...container.querySelectorAll(".dayboard-sheet .dayboard-rest-room")].map((room) => room.textContent);
+      try {
+        getCalendarMock.mockResolvedValue(calendarFixture([]));
+        const empty = at("/hallkeeper/today");
+        await waitFor(() => { expect(empty.querySelector(".dayboard-panel-picture figcaption")?.textContent).toBe("Grand HallFree all day"); });
+        expect(names(empty)).toEqual(["Saloon"]);
+        cleanup();
+
+        // The Grand Hall is in use and on the panel; the Saloon is free, until
+        // the list of rooms is narrowed.
+        getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+        const busy = at("/hallkeeper/today");
+        await waitFor(() => { expect(names(busy)).toEqual(["Saloon"]); });
+        fireEvent.change(screen.getByRole("combobox", { name: "Room" }), { target: { value: GRAND_HALL } });
+        expect(names(busy)).toEqual([]);
+
+        // An empty day has no menu to undo that choice, so it is not held to it.
+        getCalendarMock.mockResolvedValue(calendarFixture([]));
+        fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+        await waitFor(() => { expect(names(busy)).toEqual(["Saloon"]); });
+        expect(busy.querySelector(".dayboard-free")?.textContent).toBe("Free this day: Grand Hall, Saloon.");
+        expect(screen.queryByRole("combobox", { name: "Room" })).toBeNull();
+      } finally {
+        wide.mockRestore();
+      }
+    });
+
+    it("hangs the rooms on a wall with nothing booked, beside any request, and takes them down for a booking", async () => {
+      getCalendarMock.mockResolvedValue(calendarFixture([]));
+      const wall = at("/hallkeeper/today?register=wall", [venueRequest({ urgency: "now" })]);
+      await waitFor(() => { expect([...wall.querySelectorAll(".dayboard-rest-room")].map((room) => room.textContent)).toEqual(["Grand Hall", "Saloon"]); });
+      // A request on a day with nothing booked is still said, and nothing is
+      // there to press.
+      expect(wall.querySelector(".dayboard-wall-band .dayboard-next")?.textContent).toContain("URGENT");
+      expect(wall.querySelector(".dayboard-summary")?.textContent).toMatch(/^One request has no one on it, .+ Nothing scheduled today\.$/u);
+      expect(wall.querySelector(".dayboard-rest a, .dayboard-rest button")).toBeNull();
+      // The key explains marks, and there are none.
+      expect(wall.querySelector(".dayboard-legend")).toBeNull();
+      cleanup();
+
+      getCalendarMock.mockResolvedValue(calendarFixture([liveBooking()]));
+      const busy = at("/hallkeeper/today?register=wall");
+      await screen.findByText("Chamber dinner");
+      expect(busy.querySelector(".dayboard-rest")).toBeNull();
+      expect(busy.querySelector(".dayboard-legend")).toBeTruthy();
+    });
+  });
+
   it("unfolds an opened slot under its own room on a narrower screen", async () => {
     getCalendarMock.mockResolvedValue(calendarFixture([
       liveBooking(),

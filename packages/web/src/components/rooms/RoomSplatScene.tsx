@@ -411,12 +411,3 @@ export function RoomSplatScene({
     </Canvas>
   );
 }
-
-/** Convenience hook for pages that just want the latest progress. */
-export function useRoomSplatProgress(): [RoomSplatProgress, (p: RoomSplatProgress) => void] {
-  const [progress, setProgress] = useState<RoomSplatProgress>({
-    settled: 0, total: 0, splats: 0, failed: 0, complete: false, firstView: false,
-  });
-  const push = useCallback((next: RoomSplatProgress) => { setProgress(next); }, []);
-  return [progress, push];
-}

@@ -135,9 +135,20 @@ export async function referencePhotoRoutes(
     // The answer is read on the photo's own connection before it commits. Read
     // after, it could be refused in a full pool: the photo stood but was
     // answered 503, and sending it again added it twice.
-    const [linked] = await db.transaction(async (tx) => {
+    const { linked, added } = await db.transaction(async (tx) => {
       await tx.select({ id: referenceLoadouts.id }).from(referenceLoadouts)
         .where(eq(referenceLoadouts.id, params.data.loadoutId)).for("no key update");
+      // Every upload is a file of its own, so one that is on the loadout
+      // already is the same press sent again, its first answer lost: it is
+      // answered with the photo it is, never added a second time.
+      const [standing] = await tx.select({ id: referencePhotos.id }).from(referencePhotos)
+        .where(and(eq(referencePhotos.loadoutId, params.data.loadoutId), eq(referencePhotos.fileId, parsed.data.fileId)))
+        .orderBy(referencePhotos.sortOrder, referencePhotos.createdAt, referencePhotos.id)
+        .limit(1);
+      if (standing !== undefined) {
+        const [photo] = await photosAsRead(tx, params.data.loadoutId, standing.id);
+        return { linked: photo, added: false };
+      }
       let sortOrder = parsed.data.sortOrder;
       if (sortOrder === undefined) {
         const [maxRow] = await tx.select({ max: sql<number>`coalesce(max(sort_order), -1)::int` })
@@ -152,13 +163,14 @@ export async function referencePhotoRoutes(
         caption: parsed.data.caption ?? null,
         sortOrder,
       }).returning();
-      return photo === undefined ? [] : photosAsRead(tx, params.data.loadoutId, photo.id);
+      const [read] = photo === undefined ? [] : await photosAsRead(tx, params.data.loadoutId, photo.id);
+      return { linked: read, added: true };
     });
 
     if (linked === undefined) {
       return reply.status(500).send({ error: "The photo was not linked", code: "INSERT_FAILED" });
     }
-    return reply.status(201).send({ data: linked });
+    return reply.status(added ? 201 : 200).send({ data: linked });
   });
 
   // PATCH /loadouts/:loadoutId/photos/:id — update caption/sortOrder
@@ -201,7 +213,7 @@ export async function referencePhotoRoutes(
     return { data: updated };
   });
 
-  // DELETE /loadouts/:loadoutId/photos/:id — hard delete link (file stays)
+  // DELETE /loadouts/:loadoutId/photos/:id — hard delete of the link. The nightly clean-up then deletes the file, once it is a day old (services/cleanup.ts cleanupOrphanedFiles).
   server.delete("/:id", { preHandler: [authenticate] }, async (request, reply) => {
     const params = PhotoIdParam.safeParse(request.params);
     if (!params.success) {

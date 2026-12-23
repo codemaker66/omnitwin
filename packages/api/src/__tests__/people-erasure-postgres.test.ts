@@ -75,7 +75,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
   afterAll(async () => {
     if (f !== undefined) {
       const venues = [f.venueId, f.otherVenueId];
-      for (const table of ["proposal_deposit_requests", "proposals", "event_plan_notifications", "bookings", "events", "configurations"]) {
+      for (const table of ["proposal_deposit_requests", "proposals", "event_plan_notifications", "bookings", "opportunities", "events", "configurations"]) {
         await f.pool.query(`DELETE FROM ${table} WHERE venue_id = ANY($1::uuid[])`, [venues]);
       }
       await f.pool.query("DELETE FROM email_sends WHERE idempotency_key = ANY($1::text[])", [receiptKeys]);
@@ -1145,6 +1145,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     const hold = await bound({ enquiryId: asked, kind: "hold", title: "TEST ONLY Isla's released hold" });
     await f.pool.query("UPDATE bookings SET status = 'released' WHERE id = $1", [hold.id]);
     await laidOutFrom(hold.eventId, plan);
+    // Her deal and her proposal are on the event her enquiry is on, as their writers put them.
+    await f.pool.query("UPDATE opportunities SET event_id = $2 WHERE id = $1", [hers, hold.eventId]);
+    await f.pool.query("UPDATE proposals SET event_id = $2 WHERE id = $1", [offered, hold.eventId]);
     // A manager marks it accepted: the deal moves, then the change is
     // announced on her event. Its foreign keys would take the event first.
     const answer = await answeredJustBefore({ answer: () => post(`/proposals/${offered}/transition`, "admin", { status: "accepted" }),
@@ -1775,7 +1778,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       const erasing = kept(inFlight, post(`/people/${person}/erase`, "admin"));
       await waitForStatement("%pg_advisory_xact_lock%", "the erasure at her address's lead lock");
       const removing = kept(inFlight, removeLapsedPieceNotes(f.db, [plan], false));
-      await waitForLockWait("configurations", "for key share");
+      await waitForLockWait("configurations", "for no key update");
       await holder.query("COMMIT");
       const erased = await erasing;
       expect(erased.statusCode, erased.body).toBe(200);

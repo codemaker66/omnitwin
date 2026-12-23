@@ -430,6 +430,7 @@ export {
   OpsStatusUpdateKindSchema,
   EventDaySafeTextSchema,
   EventDayStaffTextSchema,
+  unstorableCharacter,
   STAFF_WORDS_HEADER,
   STAFF_WORDS_AS_WRITTEN,
   EventDayIssueSchema,
@@ -544,6 +545,7 @@ export {
   LayoutSnapshotPolicyBundleReferenceSchema,
   LayoutSnapshotGeneratorProvenanceSchema,
   CanonicalLayoutSnapshotV0Schema,
+  layoutStackedObjectIds,
   normalizeCanonicalLayoutSnapshot,
   stableCanonicalJson,
   canonicalLayoutSnapshotJson,
@@ -1110,6 +1112,7 @@ export {
   CreateEnquirySchema,
   GuestEnquirySchema,
   GuestEnquiryEmailSchema,
+  EnquiryEventResultSchema,
   GUEST_ENQUIRY_LIMITS,
   GUEST_ENQUIRY_LATEST_EVENT_DATE,
   GUEST_ENQUIRY_SOURCES,
@@ -1131,6 +1134,7 @@ export {
   type GuestEnquiry,
   type GuestEnquirySource,
   type EnquirySource,
+  type EnquiryEventResult,
 } from "./enquiry.js";
 
 export { eventDisplayName, eventNameFor, eventTitleFor, holdsEmailAddress, type EventNameInput, type NamedEvent } from "./event-name.js";
@@ -1202,6 +1206,7 @@ export {
   PROPOSAL_LAYOUT_ITEM_SHAPES,
   ProposalLayoutItemShapeSchema,
   MAX_PROPOSAL_LAYOUT_ITEMS,
+  MAX_PROPOSAL_ROOM_OUTLINE_POINTS,
   ProposalLayoutItemSchema,
   ProposalLayoutSnapshotSchema,
   ProposalFactsSchema,
@@ -1568,6 +1573,14 @@ export {
   type ConfigurationMetadata,
   type PlacedObjectMetadata,
 } from "./hallkeeper-instructions.js";
+
+// Stored event details read field by field, for the sheet that edits them and the API that saves them (T-1016).
+export {
+  instructionsAsStored,
+  readEventInstructions,
+  type ReadInstructions,
+  type UnreadInstruction,
+} from "./event-instructions-read.js";
 
 export {
   PROTECTION_PROCEDURES,
@@ -2627,6 +2640,8 @@ export {
 export * from "./twin.js";
 export * from "./event-mission-control.js";
 export * from "./capture-intake.js";
+// Where a turned piece's corners stand on the floor (T-1027): one rule, for the check, the Event Architect and the sheet.
+export * from "./turned-footprint.js";
 export * from "./layout-validator.js";
 export * from "./event-architect.js";
 export * from "./event-architect-ops-reviewers.js";
@@ -2652,6 +2667,7 @@ export * from "./forward-book.js";
 // The bind (event-spine Phase A): every hold and ink has its event, whose
 // status follows its bookings.
 export * from "./event-binding.js";
+export * from "./event-spine.js";
 export * from "./diary-command.js";
 export * from "./room-layout-timeline.js";
 // T-637 slice B: the staff rota and its working-time checks.

@@ -2,6 +2,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -17,8 +18,14 @@ import {
 } from "@omnitwin/types/enquiry";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../components/shared/EnquiryTrap.js";
-import { ApiError } from "../api/client.js";
 import { submitGuestEnquiry } from "../api/configurations.js";
+import {
+  EARLIER_MAY_HAVE_ARRIVED,
+  enquiryFailureWords,
+  enquiryLimitRefusal,
+  enquiryLimitWords,
+  enquiryWasRefused,
+} from "../api/enquiry-limit-words.js";
 import { useEscapeToClose, useFocusTrap } from "../lib/use-focus-trap.js";
 import { isValidEmail } from "../lib/email-validation.js";
 import { guestToday } from "../lib/guest-today.js";
@@ -34,13 +41,16 @@ import {
   TWIN_ENQUIRE_SUBHEAD,
   TWIN_ENQUIRE_SUCCESS_TITLE,
   TWIN_ENQUIRE_TRUST,
+  TWIN_ENQUIRE_UNANSWERED,
   twinEnquireSuccessBody,
   twinEnquireTitle,
 } from "./twin-copy.js";
 import {
   EMPTY_TWIN_ENQUIRY_DRAFT,
   isEmptyTwinEnquiryDraft,
+  unansweredTwinEnquiries,
   type TwinEnquiryDraft,
+  type TwinRefusedBefore,
 } from "./enquiry-draft.js";
 
 // -----------------------------------------------------------------------------
@@ -77,12 +87,6 @@ const ANSWER_LIMIT_MS = 35_000;
  */
 const latestSend = { current: 0 };
 
-/** Said once that limit has passed. Sending again can make a second enquiry,
- *  so it says that too, in the planner's form's words. */
-const UNANSWERED_WORDS =
-  "We have not heard back, so your enquiry may or may not have arrived. Nothing you typed is lost. "
-  + "Check your connection and send it again, and the team may then get it twice.";
-
 /** Said when an enquiry arrives after the form that sent it was closed, by the
  *  next one to open; or while a later send holds that form, by the form itself.
  *  One that the guest has sent again since is called so: said alone, over the
@@ -97,14 +101,11 @@ const ARRIVED_BEFORE_WORDS = {
 } as const;
 
 /** Said by the next form to open when the latest send was refused after the
- *  form that made it was closed, with the reason that form would have shown. */
-function refusedBeforeWords(reason: string): string {
-  return `An enquiry you sent before did not reach the events team: ${reason}`;
-}
-
-/** The API refused the enquiry, which it does before it stores anything. */
-function isRefusal(error: unknown): boolean {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500;
+ *  form that made it was closed. It names that send, because an arrival said
+ *  above it is always of another. */
+function refusedBeforeWords({ limit }: TwinRefusedBefore, at: number): string {
+  const why = limit === null ? TWIN_ENQUIRE_GENERIC_ERROR : enquiryLimitWords(limit, "before", at);
+  return `The last enquiry you sent did not reach the events team. ${why}`;
 }
 
 export interface TwinEnquiryModalProps {
@@ -119,14 +120,14 @@ export interface TwinEnquiryModalProps {
    *  so. It does not once it is closed, or once the guest has sent again: then
    *  whether it was the last one sent, or an earlier one. */
   readonly onSent?: (sent: TwinEnquiryDraft, unsaid: keyof typeof ARRIVED_BEFORE_WORDS | null) => void;
-  /** The latest send was refused after this form was closed: the reason. */
-  readonly onRefused?: (reason: string) => void;
+  /** The latest send was refused after this form was closed. */
+  readonly onRefused?: (refused: TwinRefusedBefore) => void;
   /** An enquiry arrived that no form has said, so this one says it: the last
    *  one sent, or an earlier one. */
   readonly arrivedBefore?: keyof typeof ARRIVED_BEFORE_WORDS | null;
-  /** Why an enquiry was refused after its form was closed, so this one says it,
+  /** The latest send was refused after its form was closed, so this one says it,
    *  until it has sent one of its own. */
-  readonly refusedBefore?: string | null;
+  readonly refusedBefore?: TwinRefusedBefore | null;
 }
 
 export function TwinEnquiryModal({
@@ -149,6 +150,9 @@ export function TwinEnquiryModal({
   const [guestCount, setGuestCount] = useState(opening.guestCount);
   const [message, setMessage] = useState(opening.message);
   const [error, setError] = useState<string | null>(null);
+  /** Whether what is said above the form is a refusal, with a send before it that
+   *  nobody can tell the end of. "Not sent" is true of the last one alone. */
+  const [earlierUnanswered, setEarlierUnanswered] = useState(false);
   const [emailTouched, setEmailTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -244,6 +248,7 @@ export function TwinEnquiryModal({
     (event: FormEvent): void => {
       event.preventDefault();
       setError(null);
+      setEarlierUnanswered(false);
       setSends((count) => count + 1);
       if (!emailValid) {
         setEmailTouched(true);
@@ -276,10 +281,14 @@ export function TwinEnquiryModal({
         setIsSubmitting(false);
         setGivenBack((count) => count + 1);
       };
-      let unanswered = false;
+      /** Its end is known. It may have been the last that was not. */
+      const isAnswered = (): void => {
+        unansweredTwinEnquiries.delete(thisSend);
+        if (unansweredTwinEnquiries.size === 0) setEarlierUnanswered(false);
+      };
       const limit = window.setTimeout(() => {
-        unanswered = true;
-        giveBack(UNANSWERED_WORDS);
+        unansweredTwinEnquiries.add(thisSend);
+        giveBack(TWIN_ENQUIRE_UNANSWERED);
       }, ANSWER_LIMIT_MS);
       setIsSubmitting(true);
       void submitGuestEnquiry({
@@ -296,21 +305,34 @@ export function TwinEnquiryModal({
         ...readHiddenTrap(),
       })
         .then(() => {
+          isAnswered();
           if (latestSend.current !== thisSend) {
             onSent?.(asSent, "earlier");
             return;
           }
+          // The last one is in: one before it is no reason to send again.
+          unansweredTwinEnquiries.clear();
           setSentTo(address);
           setSubmitted(true);
           setIsSubmitting(false);
           onSent?.(asSent, onScreen.current ? null : "last");
         })
         .catch((err: unknown) => {
-          // Once the form has said that nobody can tell, only a refusal says more.
-          if (unanswered && !isRefusal(err)) return;
-          const reason = err instanceof Error ? err.message : TWIN_ENQUIRE_GENERIC_ERROR;
-          if (!onScreen.current && latestSend.current === thisSend) onRefused?.(reason);
-          giveBack(reason);
+          // Every word is the form's own, never the API's or the client's.
+          const words = enquiryFailureWords(err, { refused: TWIN_ENQUIRE_GENERIC_ERROR, unanswered: TWIN_ENQUIRE_UNANSWERED });
+          if (!enquiryWasRefused(err)) {
+            // Once the form has said that nobody can tell, only a refusal says more.
+            if (unansweredTwinEnquiries.has(thisSend)) return;
+            unansweredTwinEnquiries.add(thisSend);
+            giveBack(words);
+            return;
+          }
+          isAnswered();
+          if (latestSend.current !== thisSend) return;
+          const others = unansweredTwinEnquiries.size > 0;
+          if (!onScreen.current) onRefused?.({ limit: enquiryLimitRefusal(err, Date.now()) });
+          setEarlierUnanswered(others);
+          giveBack(words);
         })
         .finally(() => {
           window.clearTimeout(limit);
@@ -360,9 +382,24 @@ export function TwinEnquiryModal({
   // region says, in the success screen's own words, who has the enquiry and
   // where they will reply. What became of an earlier enquiry is said there too,
   // over the open form.
-  const arrivedShown = arrivedBefore !== null ? ARRIVED_BEFORE_WORDS[arrivedBefore] : "";
+  // Once this form has sent one of its own, one that arrives over it is an
+  // earlier one, whatever it was when it arrived.
+  const hasSent = isSubmitting || givenBack > 0;
+  const arrivedShown =
+    arrivedBefore !== null ? ARRIVED_BEFORE_WORDS[hasSent ? "earlier" : arrivedBefore] : "";
+  // Made once, as things stand when it is first said: a wait counted down in a
+  // live region would be read out each minute.
+  const refused = useMemo(
+    () => (refusedBefore === null ? null
+      : { words: refusedBeforeWords(refusedBefore, Date.now()), earlierUnanswered: unansweredTwinEnquiries.size > 0 }),
+    [refusedBefore],
+  );
   const refusedShown =
-    refusedBefore !== null && !isSubmitting && givenBack === 0 ? refusedBeforeWords(refusedBefore) : "";
+    refused === null || hasSent
+      ? ""
+      : refused.earlierUnanswered && arrivedBefore === null
+        ? `${refused.words} ${EARLIER_MAY_HAVE_ARRIVED}`
+        : refused.words;
   const outcome = submitted
     ? `${twinEnquireSuccessBody(venueName)} ${sentTo}`
     : `${arrivedShown} ${refusedShown}`.trim();
@@ -444,7 +481,7 @@ export function TwinEnquiryModal({
                 found again is heard again (review of #405, F1). */}
             {error !== null && (
               <div key={sends} ref={errorRef} role="alert" className="vv-twin-enq-error">
-                {error}
+                {earlierUnanswered ? `${error} ${EARLIER_MAY_HAVE_ARRIVED}` : error}
               </div>
             )}
 

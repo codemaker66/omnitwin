@@ -154,6 +154,10 @@ describe("commercial spine schemas", () => {
     const question = CreateProposalCommentSchema.safeParse({ body: "Is the Grand Hall guaranteed accessible?" });
     expect(question.success && question.data.body).toBe("Is the Grand Hall guaranteed accessible?");
     expect(CreateProposalCommentSchema.safeParse({ body: "  " }).success).toBe(false);
+    // The id a page gives its message is one, or it is refused; a page from before it sends none.
+    const messageId = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+    expect(CreateProposalCommentSchema.parse({ body: "A question", messageId }).messageId).toBe(messageId);
+    expect(CreateProposalCommentSchema.safeParse({ body: "A question", messageId: "3" }).success).toBe(false);
     expect(CreateProposalCommentSchema.safeParse({ body: "x".repeat(4001) }).success).toBe(false);
     expect(CreateProposalCommentSchema.safeParse({ body: "x".repeat(4000) }).success).toBe(true);
 

@@ -58,7 +58,9 @@ enquiry page, telephone and email, and no date status at all
   record and hide actions say their consequence before saving ("Assistants and
   the website will start saying whether the Grand Hall has bookings on a
   date…"). A colleague's record is shown, never overwritten (409 with the
-  record that stands). API: `GET`/`POST /venues/:venueId/forward-book`,
+  record that stands). For a venue the public surfaces do not answer for
+  (`PUBLIC_DISCOVERY_VENUES`), the list says so (`servedPublicly`), and the
+  section speaks of a check that is kept, not of dates that are shown. API: `GET`/`POST /venues/:venueId/forward-book`,
   `POST /venues/:venueId/forward-book/:id/clear` (`routes/forward-book.ts`).
 - **How fast.** The public read caches the standing records for one minute
   (`PUBLIC_FORWARD_BOOK_CACHE_TTL_MS`), so recording or clearing takes effect
@@ -168,7 +170,8 @@ is one constant (`VENUE_DAY_START_MINUTE`) if Blake prefers midnight.
   Trades Hall Glasgow. The tool schema's `venue` enum admits nothing else, so a
   second tenant's slug or id gets the same validation error as a name that
   does not exist; the service checks the allowlist again before any query.
-  Adding a venue is a reviewed code change with that venue's consent.
+  Adding a venue is a reviewed code change with that venue's consent. A marked
+  [test venue](test-venue.md) is never answered, even under a listed slug.
 - **Tests.** `public-mcp-postgres.test.ts` (platform PostgreSQL gate) seeds
   distinctive client, event, title, notes, next-action, owner and enquiry
   strings plus a second tenant, drives every tool through the official MCP

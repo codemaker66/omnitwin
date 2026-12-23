@@ -387,6 +387,12 @@ describe("the sentence under the title", () => {
 
   it("says nothing when nothing is booked: the board says so in its own words", () => {
     expect(today([])).toBeNull();
+    // A request waits on a day with nothing booked: it is said there first too.
+    const waiting = deriveDayBoard(response([]), NOW, TZ, [request("r", "elsewhere", 4)]);
+    expect(summaryText(boardSummary({ lanes: waiting.lanes, unowned: waiting.unowned, today: true, nowMs: NOW }) ?? []))
+      .toBe("One request has no one on it, waiting 4\u00a0min. Nothing scheduled today.");
+    // Another day's board says only what that day holds.
+    expect(boardSummary({ lanes: waiting.lanes, unowned: waiting.unowned, today: false, nowMs: NOW })).toBeNull();
   });
 
   it("names one request and how long it has waited, or that every request is in hand", () => {
@@ -398,6 +404,34 @@ describe("the sentence under the title", () => {
   it("counts functions, so one room live and getting ready for its next says both", () => {
     // The lunch is live; the next function's organisers are due now, its setup an hour off.
     expect(today([booking("a", -60, 30), booking("b", 60, 160)])).toBe("One function is live and one is getting ready.");
+  });
+
+  it("calls only a confirmed booking, or a room seen in use, a function", () => {
+    // An option whose time has come may never have been taken up.
+    expect(today([hold("a", -60, 60, 1, "Supper club")])).toBe("One option is down for this time.");
+    expect(today([booking("a", -60, 60), hold("b", -60, 60, 2, "Supper club")])).toBe("One function is live. One option is down for this time.");
+    // Somebody saw the room in use: then it is one, whatever the Diary calls it.
+    const seen: DayBoardSlotObservation = { bookingId: "a", spaceId: GRAND_HALL, kind: "live", observedAt: new Date(NOW - 30 * MIN).toISOString(), actorName: "Elaine" };
+    expect(today([hold("a", -60, 60, 1, "Supper club")], [], [seen])).toBe("One function is live.");
+  });
+
+  it("names what else has its time now by what it is", () => {
+    const viewing = { ...booking("v", -15, 30, { spaceId: SALOON }), kind: "viewing", state: "viewing" } as CalendarResponse["entries"][number];
+    const block = { ...booking("w", -60, 60, { spaceId: SALOON }), kind: "internal_block", state: "internal_block" } as CalendarResponse["entries"][number];
+    expect(today([viewing])).toBe("One viewing is down for this time.");
+    expect(today([hold("a", -60, 60, 1, "Supper club"), hold("b", -60, 60, 2, "Gala"), viewing, block]))
+      .toBe("Two options, one viewing and one house block are down for this time.");
+  });
+
+  it("never says an option is getting ready or clearing down, and never leaves the day without a sentence", () => {
+    // The hour before an option's doors, when a booking would be getting ready.
+    expect(today([booking("a", 30, 160)])).toBe("One function is getting ready.");
+    expect(today([hold("a", 30, 160, 1, "Supper club")])).toBe("One booking is still to come.");
+    expect(today([hold("a", -60, 60, 1, "Supper club"), booking("b", 5 * 60, 6 * 60, { spaceId: SALOON })]))
+      .toBe("One option is down for this time. One booking is still to come.");
+    // Just past its end, when a booking's room would be clearing down.
+    expect(today([booking("a", -120, -5)])).toBe("One room is clearing down.");
+    expect(today([hold("a", -120, -5, 1, "Supper club")])).toBe("Every room is done for the day.");
   });
 
   it("names a room running over, from what was seen in it", () => {

@@ -1,0 +1,277 @@
+# T-926: a plan is saved as one document
+
+- Status: the first of the releases below, with saving closed, is on master (#744), and so is the second (T-993, #751).
+  In review, in the pull request that adds that section: stored chairs are no seats, together with
+  [T-1027](T-1027-a-slanted-piece-as-it-stands.md), a second fault in the same check. The figures of each (the checks,
+  their counts and their times) are in its own pull request's description.
+- Impact: 5. Effort: 8 days for this release. Dependencies: T-925 (a plan opened with one read, on master), T-923 (the
+  platform on the Studio planner), of which this is the second slice's platform side.
+- Source: slice S2 of [the contract](../../engineering/studio-bridge.md), sections 3.10, 4 and 8. The first release
+  does not edit the contract; what it owes the next draft is listed at the end. The change to the seat check marks what it
+  settles in section 8.1 there.
+
+## What this release is
+
+The first of two. It puts in place everything that has to stand around a save before any save can be stored, and
+proves it while there is nothing to lose. Nothing people use calls the new addresses. Every save of today passes the new
+guard, which lets it through, and the routes that write a plan's pieces now ask what kind of plan it is as they write.
+Today's planner saves as before.
+
+1. **This release.** The tables, the guard on today's write routes, the two reads and the routes of a save, which can
+   only refuse.
+2. **The retention and the erasure** of the notes and names in a stored document (T-993), straight after it, once this
+   one's migration is seen applied: the nightly job runs master's own files, and before the migration its erasures would
+   fail, roll back and wait a night. The two ran together before this one was put up.
+3. **The release that opens saving.** A migration that admits document plans, and the writer. It waits for the agreed
+   revision of the contract and for what section 8.5 asks of the Studio planner first.
+
+## What it adds
+
+- **The database** (migration `0115_plan_documents`). Two empty tables: the stored document of a plan, and the record of
+  each accepted save. Three columns on a plan: its format (1, its pieces are the plan; 2, its document is), how often
+  words were taken out of the platform's copies of it, and at which of those its notes were. A check admits no format
+  but 1. A guard on the pieces' table refuses an insert, a change or a removal of a document plan's pieces by whoever
+  has not declared itself as the document's writer, the retention or the erasure.
+- **Today's write routes refuse a document plan** (409 `PLAN_FORMAT_NEWER`): the save of a whole layout, signed in and
+  not; a single piece added, changed or removed; and a change of the guest count. Each judges the format in the write
+  itself or under the lock it writes in, so a plan that changes kind between the check and the write is not written.
+- **Four addresses.** `GET /plans/new` says whether a plan can be made (no). `GET /plans/:id/state` says where a plan
+  stands, without its document. `PUT /plans/:id/document` and `POST /plans` make every check a real save would make and
+  then answer 409 `SAVING_NOT_OPEN`.
+- **The shared types of a save**, in `packages/types/src`: the request, its answers and refusals (`plan-save.ts`), the
+  save's own id (`plan-save-id.ts`), what the server keeps back and puts back (`plan-held.ts`), a document written as
+  rows (`plan-projection.ts`), and the rewording of a person's words in a document and in a row (`plan-texts.ts`).
+- **A nightly check**, as a script nothing runs yet: every document plan's rows are compared with its document, and
+  the record of a save is removed after thirty days. A plan that differs is left as it is and gets one line in the audit
+  log, which names it; the script's own log gives counts only.
+- **Two lists that tests hold**: who may write a piece's row, and who may write a stored document
+  (`packages/api/src/__tests__/helpers/plan-writers.inventory.ts`).
+
+## What it cannot do
+
+It cannot store a plan document, whatever a setting says. The database refuses a plan of format 2; the only saving the
+routes have can only refuse; no file inserts into either table or sets a plan's format; and a list that tests hold says
+so of the whole of the API's source and of every migration.
+
+## What changes for somebody today
+
+Nothing they can see. A plan is written, answered and announced as before. The load of T-925, which nothing calls yet,
+answers `removals: 1` where it said 0, because the count now begins at 1 on every plan.
+
+## Decisions
+
+- 22 December 2026. The database's half and the refusals go live before any write opens, in a release of their own, and
+  the retention and erasure follow in a second one. No document plan can exist between them, so neither can miss one.
+- 22 December 2026. Today's routes name the format before the review's lock and before the revision, in the answer
+  they give early and in the answer they give when nothing was written. A person who is told that somebody saved a
+  newer version is offered "keep mine", which could never work here.
+- 22 December 2026. The check that stands in front of the write routes answers a locked plan before the route runs. For
+  a document plan it now lets a write go on to its route, which says what the plan is; a read is answered as before.
+  Every one of those routes judges the lock again under the plan's row.
+- 22 December 2026. A change of a plan that carries no guest count is not refused for a document plan: its name, its
+  picture, its instructions and the rest are the plan's own columns, and not in the document (the contract's 8.1).
+- 22 December 2026. The three new columns are taken out of the eight answers of today's routes that give a plan's whole
+  row, by one function (`lib/configuration-answer.ts`). They are the platform's own bookkeeping, and an answer nobody
+  asked to change does not change.
+- 22 December 2026. The older locked read, which did not look at the format, is gone: nothing used it any more, and a
+  hold that skips the format would be an invitation to write by it.
+- 22 December 2026. The guard looks plans up by a list of the ids its statement touched. As first written it read the
+  whole table of plans three times a save, so that what a save paid grew with the number of plans. A save of 500 pieces
+  gained up to 7.5 ms from it then and up to 2.1 ms now, over two hosted runs, of 4 to 56 ms.
+- 22 December 2026. Both writing addresses have an allowance of their own from this release: 60 saves a minute and 60
+  new plans an hour, as today's public preview has. A save that will be refused still costs a parse, a schema and a
+  digest of up to two megabytes. Saves take nothing from the allowance of somebody who only opens plans.
+- 22 December 2026. One handler of refusals, on the plugin, answers a limiter and a body over the limit. The limiter
+  throws a plain object; an error handler on a single route that throws it on makes Fastify send it as a 200.
+- 22 December 2026. A row plan that could not be turned into a document as it stands (a replaced number, a group the
+  document cannot hold, tables that would be renumbered) is refused as one saving is not open for, with the same words.
+- 22 December 2026. A group's id is one of the texts a rewording changes, wherever a document names the group, because
+  the older planner admits any text there and a person's name fits. It is reworded the same way each time, so a table
+  and its chairs stay together, and what comes out is an id again. A row is reworded by the same rules as the document
+  (`rewritePlanRowTexts`), and a test holds that the rows of a reworded document are its rows reworded.
+- 22 December 2026. The lists say what they hold and no more: a plain insert, update or delete, in the API's source or
+  in a migration. Statements put together from parts, the whole schema taken at once, and a migration that rewrites a
+  table without a statement on its rows are not seen by them; for whatever writes rows the guard in the database is what
+  holds. A place that says it refuses a document plan is now read for the refusal.
+- 22 December 2026. `notesRemovedAt` is in the state answer for a reader by link too, as the contract has it. It says
+  that notes were once taken off, and neither which nor whose. It is 1 on every plan in this release.
+
+## How it is proven
+
+On a migrated PostgreSQL, in the platform's own gate, one file after another:
+
+- `plan-closed-postgres.test.ts`: a valid save from each of the five kinds of reader, a new plan and the question whether
+  one can be made, through the whole application: refused in the contract's words, with every table as it was and
+  nothing charged or announced.
+- `plan-state-postgres.test.ts`: where a plan stands, held to what the load tells the same reader of the same plan.
+- `plan-rows-guard-postgres.test.ts`: the database refuses a plan of format 2; the guard lets every write of today
+  through, refuses a document plan's rows to all but its three declared writers, and looks up only the plans its
+  statement touched, however many there are.
+- `older-routes-refuse-postgres.test.ts` and `older-routes-held-postgres.test.ts`: each write route of today against a
+  document plan, before the lock and the revision, and with an adoption that commits between the check and the write. The
+  case that a row plan is written, answered and announced as before passes on the route files from before this release too.
+  The change of a guest count shares its write with the merged saves of Event details (T-935): a count sent beside them is
+  refused for a document plan like any other, and Event details alone are saved on any plan.
+- `older-routes-answers-postgres.test.ts`: the exact keys of each of the eight answers, and the words of the public
+  create's and the public save's refusals. It passes on the source from before this release too.
+- `plan-verify-postgres.test.ts`: the nightly check finds a row that differs and changes nothing.
+
+With no database: the shared types over generated documents and rows, the order of a save's checks, who may do what with
+a plan, the migration held to what it may do, the two lists, the nightly script to the code it ends with, and the older
+planner's own handling of the refusal (it shows the server's sentence, keeps the work and does not offer "keep mine").
+
+Every case this release adds has been seen to fail: under a planted fault, or on the code as it was before the change.
+
+## How it is taken back
+
+By a revert that goes forward, and never by an earlier image. Once the migration is in the database's ledger, the gate
+that comes first in a deploy refuses an image whose journal lacks it
+([deploy ordering](../../engineering/deploy-ordering.md)). Whether the host's own rollback runs that gate is not known, so
+it is not used to go past this release.
+
+Once T-993 is live it is taken back first, or together with this: its code uses this release's.
+
+The revert takes back the code and keeps at least three things:
+
+- `packages/api/drizzle/0115_plan_documents.sql`, byte for byte;
+- its entry in `packages/api/drizzle/meta/_journal.json`;
+- the two lines for `plan_documents` and `plan_document_saves` in `preview-sweep-kept-postgres.test.ts`. That file reads
+  from the database which keys point at a plan and fails for one it has no meaning for, and it is a required check.
+
+The tables, the columns and the guard stay in the database. The source before this release works beside them for as long
+as no document plan can exist, which is so in this release.
+
+If the migration fails, the database is as it was and the migration is still pending on master: the next deploy, whatever
+it is for, tries it again. So what to do about it is settled before anything else is merged.
+
+## Stored chairs are no seats (a change of its own, before saving opens)
+
+**For the venue.** Chairs nobody is sitting on are kept in stacks, up to ten on one spot, and a plan made in the
+Studio planner can hold such a stack. Once those plans can be saved, a stack of ten is stored as ten chairs, because ten
+have to be carried. Two places work out how many people a frozen layout seats, and both counted every chair in it:
+
+- the seat check, made when somebody freezes a phase's layout. Ten stored chairs read as ten seats, so a room ten seats
+  short would have passed;
+- the "Seated capacity" in the room's timeline, which would have said ten too many.
+
+Both now leave a stack out. A room whose only chairs are stored is counted by its tables; with no table either, the seat
+check says no seats and the timeline says that the capacity is unavailable. A layout without a stack gets the seats it got
+before. The setup sheet and the stock figures still count ten: they count pieces to carry.
+
+Nothing in Venviewer stores a stack until saving plan documents opens. The older routes accept extra keys on a piece, so
+a request made by hand could have stored one; nobody has looked whether any did.
+
+**What somebody does see**, once for this and T-1027 together. Take a phase that was frozen before this change and whose
+layout has not changed since. The next time somebody presses "Freeze current saved plan" for it, its frozen history
+gains one more entry with the same seats, and the planner says "Frozen layout saved." where it would have said "This
+frozen layout is already current." The press after that says it is current. If the event's stock was approved before the
+first of those presses, the stock page then says "Source changed — review required" and the approval has to be given
+again. That is for one event in one room, and each time a phase from before is frozen again after an approval: two phases
+of one room, frozen on two days with an approval between them, ask twice. A hire or inspection request that waits for its
+approval at the same time has to be prepared afresh too: the page then says "Facts changed. Prepare a fresh request
+before approval." Any freeze does that today; new is that nobody changed the layout. A layout nobody freezes again is left
+as it is.
+
+**The room's 3D package, in the same change.** What is kept with a frozen layout says which 3D package of the room stood
+at the time. For Trades Hall it said that there was none: its packages are filed under another slug than its venue's
+(`packages/api/src/lib/asset-venue-slug.ts`), and both the freeze and the Event Architect looked under the venue's. Both
+now find it, together, so that an option the Event Architect made is not written a second time when it is frozen
+unchanged. It is in this change because a phase frozen before gets its new entry for this as well: one entry, and one
+approval, for all of it. What follows is an older rule that now holds for Trades Hall too: when a newer 3D package of a
+room is made ready, the next freeze of an unchanged phase adds an entry, and an approval of the stock is asked for again.
+Nobody is told anything before that press.
+
+**How it is built.**
+
+- One function, `layoutStackedObjectIds` (`packages/types/src/canonical-layout-snapshot.ts`), names the pieces of a
+  layout that stand in a stack: each piece whose `metadata.stackBaseId` names another piece of the same layout, and each
+  piece so named. A stacked chair is stock. A stacked platform is not: Studio builds a raised stage that way, and it is
+  in use. The seats are counted from chairs and tables, so a stage changes them neither way. The seat check
+  (`layout-validator.ts`), the timeline's figure (`services/room-layout-timeline.ts`), the schema of the timeline's
+  answer (`packages/types/src/room-layout-timeline.ts`) and the planner's own reading of a frozen layout
+  (`packages/web/src/lib/room-layout-timeline-ui.ts`, whose seats no page draws) all use it.
+- The schema works the timeline's figure out again and refuses an answer that differs. So the two change together: with
+  one of them alone, a single layout with a stack would have closed the whole room's timeline.
+- A frozen proof says how many pieces it left out (`stackedObjectCount`), only where there is a stack.
+- The seat check's own rule is version 2, and with T-1027 so are the check's two rules of geometry.
+  `LAYOUT_VALIDATOR_VERSION` stays `0.1.0`, so every stored proof still reads and still proves itself. The validator's
+  digest moves, and that is what makes a layout's proof again once, at its next freeze. It moves once for all three rules,
+  so the cost above is asked for once and not three times.
+- No migration, and no stored row is changed.
+
+**Decisions**, 23 December 2026.
+
+- A `stackBaseId` makes a stack only where it names another piece of the same layout. Saving writes a stack's base and its
+  members into the same layout (the contract's 1.4), so on those plans this is the contract's own rule. On an older plan
+  a key that names none of its other pieces changes nothing.
+- Chairs in use are counted first, then tables, as before; a stack is taken out before that choice is made.
+- The function stands beside the layout's schema and not in the validator, so that the schema of the timeline's answer,
+  which the web app reads too, does not need the validator.
+
+**How it is proven.**
+
+- `layout-validator-stacks.test.ts`: the seat check with a stack, with a base and its members, with loose chairs beside
+  them, with tables, and with a stage two platforms high beside the chairs; 400 generated layouts without a stack, whose
+  seats are counted as before.
+- `phase-layout-snapshot-service.test.ts`: a proof that the check wrote before this change, kept as fixed text in
+  `packages/types/src/__tests__/stored-runs`, still reads and still proves itself, and is refused once a word of it is
+  altered.
+- `packages/types/src/__tests__/room-layout-timeline.test.ts`: the answer's schema takes the right figure for a layout with
+  a stack and refuses the old one.
+- `room-layout-timeline-service.test.ts`: for the same layouts the timeline's figure, the schema and the seat check agree.
+- `seat-check-stacks-postgres.test.ts`, in the platform's own gate, through the freeze route and the timeline route: a day
+  whose layouts hold stacks opens and says the seats the check counted; a proof made before this change is made again and
+  not refused; an unchanged layout gains one frozen row, once, for the three rules together, and its event's stock is
+  approved once more and then stays approved.
+- The same file, with two venues that each have a room of one slug and a package of its own: what a freeze keeps and what
+  the Event Architect makes name that venue's package, Trades Hall's under the slug it is filed by, and an option frozen
+  as it was made keeps the one row it had.
+- `room-layout-timeline-ui.test.ts`: the planner's reading counts a stack among the pieces and not among the seats.
+
+**Left as it is, for whoever owns it.**
+
+- The older planner counts every chair of an open plan as a seat, in its guest and cost panels among others. It drops the
+  key that names a stack when it reads a plan, so it cannot tell one. A plan saved as a document can only be looked at
+  there; those figures are to be put right, or left out for such a plan, before one can be opened.
+  The counters are `lib/seating-counts.ts` (and through it `lib/blueprint/adapt.ts`), `lib/slate-facts.ts`,
+  `lib/reference-scene-model.ts` and `SelectedFurnitureInspector.tsx`, in the web app.
+- A client's proposal describes its drawing in words for a screen reader, "N tables, N seats", and counts every chair. What
+  it is given does not say which chairs are stored (`ProposalLayoutVisual.tsx`). It belongs with what 8.1 asks of the
+  proposal's drawing before S5.
+- The setup sheet draws a stack as its pieces, on one spot (asked for in 8.1).
+- The older routes that write a piece accept any extra key with it, so a request made by hand could have stored one that
+  reads as a stack. No page sends it. Whether any stored piece has one has not been counted on the live database.
+
+## Open
+
+- **After the deploy.** Nothing but the last of these changes anything. `GET /health/version` names the release.
+  `GET /plans/new` answers `open: false`. The load of a plan gives `removals: 1` and `format: 1`, and the state read
+  agrees. A save in the contract's form is answered 409 `SAVING_NOT_OPEN`. The last one is a write: a plan made for the
+  check is saved in today's planner and opened again.
+- **The retention and the erasure** (T-993) follow straight after. Which
+  list, if any, classes `plan_documents.updated_by` for an erasure belongs there: this repository has no list or test that
+  classes the columns naming a user (searched in the source, the tests and the documents), and the new column is a plain
+  reference like the others.
+- **The older planner's advice beside the refusal.** It shows the server's sentence and then says to press Retry or that
+  the next change will try again, and its save line says that the last save did not reach the server. Neither can help
+  with a document plan. No such plan can exist yet; the words are to be put right before one can.
+- **Left for the release that opens saving**, each with its case: the writer refuses a plan whose room is not one of its
+  venue's; a save id that was worked out is refused on a copy read without notes that carries one; a plan with an opaque
+  group stays closed; what the nightly check does when one plan cannot be read; the other ways round the two lists; that a
+  save and a new plan announce `layout.changed` once they are committed, since an open planner reads a plan again only
+  when it is told of a change; and the order of refusals where Event details are sent for a document plan: a missing
+  opening copy, or a clash with a colleague's, is named today before the plan's format and before a review.
+- **For the contract's next draft:**
+  - its header still says that T-925 is not on master;
+  - 3.10: the state answer has `serverNow`, and its `guests` is null only; whether `notesRemovedAt` belongs in it for a
+    reader by link; and that the address takes no query;
+  - 4.3, 4.5 and 10: a row plan that cannot be adopted as it stands is refused as `SAVING_NOT_OPEN`, with the view reason
+    `saving-not-open`;
+  - 4.3: a history entry keeps the stored document under `payload.document`;
+  - 4.6: a group's id is among the listed texts; a name used as a key under `carried` is not reworded, in a document or in
+    a row;
+  - 4: the limits (60 saves a minute, 60 new plans an hour) and `RATE_LIMITED` as a code; the three refusals of the
+    sign-in; that `FIELD_HELD` covers seven keys; that an ungrouped chair is sent with a null group; that a device takes
+    the marks of unreadable notes off before it sends; whether a change of scale is a move;
+  - 8.5: the retention and the erasure are a release of their own, straight after this one;
+  - the lock the erasure takes on a plan (the contract's evidence E12), once T-993 has settled it.

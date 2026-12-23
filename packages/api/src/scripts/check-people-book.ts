@@ -1,9 +1,9 @@
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { NON_BOOKING_ENQUIRY_TYPES } from "@omnitwin/types";
 import { createDbConnection } from "../db/client.js";
+import { startedWithThisFile } from "../lib/operator-script.js";
+import { jobErrorText } from "../services/jobs/kinds.js";
 
 // ---------------------------------------------------------------------------
 // The People Book's backfill, read once against a real database (T-665,
@@ -202,8 +202,8 @@ async function main(): Promise<void> {
     console.log(JSON.stringify({ status: holds ? "holds" : "broken", ...check }));
     if (!holds) process.exitCode = 1;
   } catch (error: unknown) {
-    // The message only: a driver error can carry connection details.
-    console.error("[people-book-check] the read failed:", error instanceof Error ? error.message : "unknown error");
+    // Scrubbed: a driver's message can quote query parameters or a connection string.
+    console.error("[people-book-check] the read failed:", jobErrorText(error));
     process.exitCode = 2;
   } finally {
     await connection.close();
@@ -211,7 +211,6 @@ async function main(): Promise<void> {
 }
 /* eslint-enable no-console */
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   await main();
 }

@@ -2628,6 +2628,19 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     expect((await frozenPhaseRow(later.snapshotId)).payload.eventMetadata.specialInstructions).toBe("Ring the family at the door");
   });
 
+  it("freezes a layout one of whose event details does not read, and states its instructions (T-1016)", async () => {
+    const plan = await createManualPlan(await createRoom());
+    // As a person's erasure could leave an address until T-993: the layout could then be frozen for no phase.
+    await requiredDatabase().update(configurations).set({ metadata: { instructions: { specialInstructions: "Ring the family at the door", dayOfContact: { name: "TEST ONLY Anna", email: "anna.Erased" } } } })
+      .where(eq(configurations.id, plan.configurationId));
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const frozen = FreezeEnvelopeSchema.parse(first.json()).data;
+    expect((await frozenPhaseRow(frozen.snapshotId)).payload.eventMetadata.specialInstructions).toBe("Ring the family at the door");
+    // The evidence states today's instructions, so a later phase reuses it.
+    expect((await freezeSecondPhase(plan)).canonicalSnapshotId).toBe(frozen.canonicalSnapshotId);
+  });
+
   it("does not reuse evidence naming a maker the layout no longer has", async () => {
     const plan = await createManualPlan(await createRoom());
     const first = await freezeManual(plan);
@@ -2725,7 +2738,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       const freezePid = await waitForStatementBlockedBy(observer, /insert\s+into\s+"phase_layout_snapshots"/iu, await backendPid(holder));
       const changing = requiredServer().inject({ method: "PATCH", url: `/venues/${SNAPSHOT.venueId}/spaces/${roomId}`, headers: authHeaders(), payload: { floorPlanOutline: CORRECTED_OUTLINE } }).then((response) => response);
       pending.push(changing);
-      await waitForStatementBlockedBy(observer, /update\s+"spaces"/iu, freezePid);
+      // The change takes the room before it judges it, so that read is where it waits.
+      await waitForStatementBlockedBy(observer, /from\s+"spaces"[\s\S]*for no key update/iu, freezePid);
       await holder.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [holdKey]);
       held = false;
       const [frozenResponse, changedResponse] = await Promise.all([freezing, changing]);

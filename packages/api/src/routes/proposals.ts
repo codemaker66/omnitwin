@@ -34,10 +34,8 @@ import {
   proposalVersions,
   proposalStatusHistory,
   quoteLineItems,
-  eventConfigurationLinks,
   enquiries,
   configurations,
-  events,
   opportunities,
   contacts,
   quotes,
@@ -52,6 +50,7 @@ import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { paginate } from "../utils/pagination.js";
 import { canManageCommercial, isVenueCommercialMember, roleReadsInternalEvents } from "../utils/query.js";
+import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import {
   PROPOSAL_STATES,
   canTransitionProposal,
@@ -61,7 +60,16 @@ import { generateUniqueShortCode } from "../services/shortcode.js";
 import { clientEvent, clientFacts, layoutChange, nextVersionBasis, takenAtSave } from "../services/proposal-taken.js";
 import { patchLinkRequest, resolveProposalLinks, type ProposalLinkRefusal } from "../services/proposal-links.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
-import { newestHandoffPack } from "../services/newest-handoff-pack.js";
+import {
+  PROPOSAL_EVENT_FIXED,
+  ProposalEventFixed,
+  ensureProposalEvent,
+  eventAfterEdit,
+  holdProposalEnquiries,
+  isSentProposalStatus,
+  proposalEventContext,
+  settleEditedProposal,
+} from "../services/proposal-event.js";
 import { COMMERCIAL_AUDIENCE_ROLES, notifyCommercialTeam, notifyVenueRoles } from "../services/commercial-notifications.js";
 import { clientAnswerNotice, proposalDeskPath } from "../services/client-answer-notice.js";
 import { canRenderPersistedLayout } from "../services/layout-coordinate-space.js";
@@ -74,6 +82,7 @@ import {
   recordProposalEngagement,
   stampFirstResponse,
 } from "../services/enquiry-funnel.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 import type { JwtUser } from "../middleware/auth.js";
 
 // ---------------------------------------------------------------------------
@@ -311,42 +320,6 @@ function toStaffCommentView(row: {
 
 type ProposalRow = typeof proposals.$inferSelect;
 
-export interface ProposalEventContext {
-  readonly eventId: string;
-  readonly venueId: string;
-  readonly handoffPackId: string | null;
-}
-
-
-
-export async function loadProposalEventContext(db: Database | ProposalTransaction, proposal: ProposalRow): Promise<ProposalEventContext | null> {
-  if (proposal.configurationId === null) return null;
-
-  const [linkedEvent] = await db
-    .select({ eventId: events.id, venueId: events.venueId })
-    .from(eventConfigurationLinks)
-    .innerJoin(events, eq(eventConfigurationLinks.eventId, events.id))
-    .where(and(
-      eq(eventConfigurationLinks.configurationId, proposal.configurationId),
-      eq(events.venueId, proposal.venueId),
-      isNull(events.deletedAt),
-    ))
-    .limit(1);
-
-  if (linkedEvent === undefined) return null;
-
-  // The pack that stands for the event, as the Event Day board shows it: a
-  // change is recorded against it and the hallkeeper asked to acknowledge
-  // it, never against a deleted layout's pack (T-695 review K1, I5).
-  const pack = await newestHandoffPack(db, { eventId: linkedEvent.eventId, venueId: linkedEvent.venueId });
-
-  return {
-    eventId: linkedEvent.eventId,
-    venueId: linkedEvent.venueId,
-    handoffPackId: pack?.id ?? null,
-  };
-}
-
 /**
  * A proposal's move moves its deal (services/deal-stage-from-proposal.ts):
  * sent to Proposal sent, changes asked for to Negotiation, accepted or
@@ -479,12 +452,12 @@ async function announceProposalChange(
   // What was being written when it failed, so the log says what was lost.
   let writing = "all of it: the proposal's event could not be read";
   try {
-    const context = await loadProposalEventContext(db, proposal);
+    const context = await proposalEventContext(db, proposal.id);
 
-    // No linked event means no operational change feed to write to — but for a
-    // CLIENT action it must not mean silence either. A proposal without a
-    // configuration is the ordinary case for a venue that quotes before it
-    // lays anything out, and a client accepting one used to notify nobody.
+    // The proposal's own event, never one found through its plan. None (a
+    // draft made from a plan alone, or one the join has listed for a person)
+    // means no operational change feed to write to, but for a CLIENT action it
+    // must not mean silence either: the team is told instead.
     //
     // Only client-originated changes raise it: a staff member saving a version
     // or moving a status does not need telling what they just did.
@@ -501,10 +474,14 @@ async function announceProposalChange(
       return;
     }
 
+    // The team's bell rings when a client acts, never for the team's own
+    // changes: those are kept on the event, and ring only for the hallkeeper
+    // of a plan already handed over, who has to acknowledge them.
+    //
     // The event's notices are only ever shown to roles that read internal
     // events. A role that works the pipeline but does not (sales) is told of
-    // a client's answer below without the event, as on a proposal with none;
-    // the team's own changes are not repeated to it.
+    // a client's answer below without the event, as on a proposal with none.
+    const clientActed = input.sourceKind !== "proposal";
     const eventReaders = COMMERCIAL_AUDIENCE_ROLES.filter((role) => roleReadsInternalEvents(role));
     const outsideEvents = COMMERCIAL_AUDIENCE_ROLES.filter((role) => !roleReadsInternalEvents(role));
     const notifyHallkeeper = input.includeHallkeeperWhenHandoffExists && context.handoffPackId !== null;
@@ -523,21 +500,23 @@ async function announceProposalChange(
       title: input.title,
       summary: input.summary,
       affectedSurfaces: [...input.affectedSurfaces],
-      // The commercial audience that reads events (staff, venue admin,
-      // manager) always hears; the hallkeeper is added only when there is a
-      // handoff pack to disturb. Before this, only "staff" was notified, so a
-      // venue admin watching the same proposal saw nothing.
+      // Every change is for the commercial audience that reads events (staff,
+      // venue admin, manager); the hallkeeper is added only when there is a
+      // handoff pack to disturb.
       audienceRoles: notifyHallkeeper
         ? [...eventReaders, "hallkeeper"]
         : [...eventReaders],
-      riskLevel: notifyHallkeeper ? "attention" : "info",
+      ...(clientActed ? {} : { noticeRoles: notifyHallkeeper ? ["hallkeeper"] : [] }),
+      // A client's answer is one the team acts on, with an event or without
+      // one, and is marked the same (the notice above).
+      riskLevel: notifyHallkeeper || input.sourceKind === "proposal_response" ? "attention" : "info",
       requiresHallkeeperAcknowledgement: notifyHallkeeper,
       // The hallkeeper is taken to the event it disturbs; otherwise everyone
       // is taken to the proposal itself.
       actionPath: notifyHallkeeper ? `/ops/events/${context.eventId}` : proposalDeskPath(proposal.id),
     });
 
-    if (input.sourceKind !== "proposal" && outsideEvents.length > 0) {
+    if (clientActed && outsideEvents.length > 0) {
       writing = "only the copy for roles that do not read events; the event's change and notices were written";
       await db.transaction((notices) => notifyVenueRoles(notices, {
         venueId: proposal.venueId,
@@ -609,7 +588,8 @@ export async function proposalRoutes(
     // else is refused, as on opening one: a proposal carries money, and who
     // made it grants nothing.
     if (isPlatformAdmin(user)) {
-      // Every venue.
+      // Every venue but a test one.
+      whereConditions.push(outsideTestVenues(proposals.venueId));
     } else if (user.venueId !== null && canManageCommercial(user, user.venueId)) {
       whereConditions.push(eq(proposals.venueId, user.venueId));
     } else {
@@ -649,7 +629,8 @@ export async function proposalRoutes(
     const user = request.user;
     const scope = [isNull(proposals.deletedAt)];
     if (isPlatformAdmin(user)) {
-      // Every venue.
+      // Every venue but a test one.
+      scope.push(outsideTestVenues(proposals.venueId));
     } else if (user.venueId !== null && canManageCommercial(user, user.venueId)) {
       scope.push(eq(proposals.venueId, user.venueId));
     } else {
@@ -699,14 +680,22 @@ export async function proposalRoutes(
     const linked = await resolveProposalLinks(db, parsed.data.venueId, parsed.data);
     if (!linked.ok) return reply.status(linked.status).send(linkRefusalBody(linked));
 
-    const [proposal] = await db.insert(proposals).values({
-      venueId: parsed.data.venueId,
-      ...linked.links,
-      title: parsed.data.title,
-      status: "draft",
-      currentVersion: 0,
-      createdBy: request.user.id,
-    }).returning();
+    // Made with its event: its deal's, else its enquiry's, in one transaction
+    // (services/proposal-event.ts). From a plan alone it has none until sent.
+    const proposal = await db.transaction(async (tx) => {
+      await holdProposalEnquiries(tx, [linked.links.enquiryId], parsed.data.venueId);
+      const [row] = await tx.insert(proposals).values({
+        venueId: parsed.data.venueId,
+        ...linked.links,
+        title: parsed.data.title,
+        status: "draft",
+        currentVersion: 0,
+        createdBy: request.user.id,
+      }).returning();
+      if (row === undefined) throw new Error("proposal insert returned no row");
+      return { ...row, eventId: await ensureProposalEvent(tx, row, request.user.id) };
+    }).catch((error: unknown) => retryAfterLockConflict(error, request.log));
+    if (proposal === "retry") return reply.status(409).send(RETRY_ANSWER);
 
     return reply.status(201).send({ data: proposal });
   });
@@ -806,29 +795,46 @@ export async function proposalRoutes(
       return reply.status(422).send({ error: "Proposal is not editable in its current status", code: "NOT_EDITABLE" });
     }
 
-    const updateData: Record<string, unknown> = { updatedAt: new Date() };
-    if (parsed.data.title !== undefined) updateData["title"] = parsed.data.title;
-    // Links sent are laid over those stored and checked together; a title
-    // alone reads and changes none of them.
-    const linkRequest = patchLinkRequest(parsed.data, proposal);
-    if (linkRequest !== null) {
-      const linked = await resolveProposalLinks(db, proposal.venueId, linkRequest);
-      if (!linked.ok) return reply.status(linked.status).send(linkRefusalBody(linked));
-      Object.assign(updateData, linked.links);
-    }
-
-    // Only from the status it was judged editable in: a move that lands first
-    // (a colleague's send, say) stands, and nothing is changed under it.
-    const [updated] = await db.update(proposals)
-      .set(updateData)
-      .where(and(eq(proposals.id, params.data.id), eq(proposals.status, proposal.status), isNull(proposals.deletedAt)))
-      .returning();
-
-    if (updated === undefined) return reply.status(409).send(STATUS_CHANGED);
+    // One transaction on the held row, only from the status it was judged
+    // editable in: a move that lands first (a colleague's send, say) stands,
+    // and nothing is changed under it. Links sent are laid over those the held
+    // row has and checked together; a title alone reads and changes none of
+    // them. The proposal's event moves with its deal or enquiry
+    // (services/proposal-event.ts).
+    const outcome = await db.transaction(async (tx) => {
+      const held = await holdProposal(tx, params.data.id);
+      if (held?.status !== proposal.status) return "changed" as const;
+      const title = parsed.data.title ?? held.title;
+      const linkRequest = patchLinkRequest(parsed.data, held);
+      if (linkRequest === null) {
+        const [row] = await tx.update(proposals).set({ title, updatedAt: new Date() }).where(eq(proposals.id, held.id)).returning();
+        if (row === undefined) throw new Error("proposal update returned no row");
+        return { held, row };
+      }
+      const linked = await resolveProposalLinks(tx, held.venueId, linkRequest);
+      if (!linked.ok) return linked;
+      await holdProposalEnquiries(tx, [held.enquiryId, linked.links.enquiryId], held.venueId);
+      const eventId = held.eventId === null ? null
+        : await eventAfterEdit(tx, { ...held, eventId: held.eventId }, { ...held, ...linked.links, title }, request.user.id);
+      const [row] = await tx.update(proposals)
+        .set({ ...linked.links, eventId, title, updatedAt: new Date() })
+        .where(eq(proposals.id, held.id))
+        .returning();
+      if (row === undefined) throw new Error("proposal update returned no row");
+      return { held, row: { ...row, eventId: await settleEditedProposal(tx, row, held, request.user.id) } };
+    }).catch((error: unknown) => {
+      if (error instanceof ProposalEventFixed) return "fixed" as const;
+      return retryAfterLockConflict(error, request.log);
+    });
+    if (outcome === "retry") return reply.status(409).send(RETRY_ANSWER);
+    if (outcome === "changed") return reply.status(409).send(STATUS_CHANGED);
+    if (outcome === "fixed") return reply.status(409).send(PROPOSAL_EVENT_FIXED);
+    if ("ok" in outcome) return reply.status(outcome.status).send(linkRefusalBody(outcome));
+    const { held, row: updated } = outcome;
 
     // The layout was touched when one was sent, or when the links worked out
     // to another.
-    const layoutTouched = parsed.data.configurationId !== undefined || updated.configurationId !== proposal.configurationId;
+    const layoutTouched = parsed.data.configurationId !== undefined || updated.configurationId !== held.configurationId;
     const affectedSurfaces = new Set<EventPlanChangeSurface>(["proposal"]);
     if (layoutTouched) affectedSurfaces.add("layout");
     await recordProposalLifecycleChange(db, updated, {
@@ -986,6 +992,9 @@ export async function proposalRoutes(
         note: unsignedNote ?? parsed.data.note ?? null,
       });
       if (parsed.data.status === "sent") await stampSendAsFirstReply(tx, row, request.user);
+      // Sent, or marked by an admin as answered without a send: the client has
+      // it, so it has an event from now, when it had none.
+      if (isSentProposalStatus(row.status)) await ensureProposalEvent(tx, row, request.user.id);
       // Answered as its row on the desk now reads, read with the move: the
       // figure that stands and whether the client's link opens change with it.
       const [withFacts] = await selectDeskProposals(tx).where(eq(proposals.id, params.data.id)).limit(1);
@@ -1246,6 +1255,8 @@ export async function proposalRoutes(
       // The desk sends by link: a send here is the same reply /transition
       // records (proposals-1).
       if (updateData["sentAt"] !== undefined) await stampSendAsFirstReply(tx, updated, request.user);
+      // And it gives the proposal its event, as /transition does.
+      if (isSentProposalStatus(updated.status)) await ensureProposalEvent(tx, updated, request.user.id);
 
       // Answered as its row on the desk now reads, the send included.
       const [withFacts] = await selectDeskProposals(tx).where(eq(proposals.id, proposal.id)).limit(1);
@@ -1676,6 +1687,15 @@ async function everAccepted(tx: ProposalTransaction, proposal: ProposalRecord): 
   return accepted !== undefined;
 }
 
+/** "retry" for a write PostgreSQL rolled back whole for a lock conflict, to be answered RETRY_ANSWER; any other error is
+ *  thrown on. */
+function retryAfterLockConflict(error: unknown, logger: FastifyBaseLogger): "retry" {
+  const pgCode = lockConflictOf(error);
+  if (pgCode === null) throw error;
+  logger.warn({ event: "proposals.write.retry", pgCode }, "proposal write met a lock conflict");
+  return "retry";
+}
+
 /**
  * The proposal's row, held until the transaction ends. Every move of a
  * proposal's status takes it first and compares it with the status the
@@ -1709,6 +1729,35 @@ const STATUS_CHANGED = {
 /** An accepted proposal kept accepted while a deposit or a signature is due: what is due goes in the details. */
 function dueRefusal(due: AcceptedDueDetails): { readonly error: string; readonly code: typeof ACCEPTED_DUE_CODE; readonly details: AcceptedDueDetails } {
   return { error: "A deposit or a contract signature is still due on this accepted proposal.", code: ACCEPTED_DUE_CODE, details: due };
+}
+
+/** A message sent under an id that another message holds. The page picks a new one. */
+const MESSAGE_ID_TAKEN = {
+  error: "This message could not be kept under the id it was sent with. Nothing was sent. Please send it again.",
+  code: "MESSAGE_ID_TAKEN",
+} as const;
+
+type ProposalCommentRecord = typeof proposalComments.$inferSelect;
+
+/** A message as its sender is answered, the first time and when it is sent again. */
+function sentMessage(comment: ProposalCommentRecord): Pick<ProposalCommentRecord, "kind" | "authorName" | "body" | "createdAt"> {
+  return { kind: comment.kind, authorName: comment.authorName, body: comment.body, createdAt: comment.createdAt };
+}
+
+/**
+ * What an id already holds: nothing, this very message (the same words, of the
+ * same kind, on the same proposal through the same link), or something else.
+ */
+async function heldUnderMessageId(
+  tx: ProposalTransaction | Database,
+  messageId: string,
+  sent: Pick<ProposalCommentRecord, "proposalId" | "shareTokenId" | "kind" | "body">,
+): Promise<{ readonly is: "free" } | { readonly is: "this message"; readonly comment: ProposalCommentRecord } | { readonly is: "another" }> {
+  const [comment] = await tx.select().from(proposalComments).where(eq(proposalComments.id, messageId)).limit(1);
+  if (comment === undefined) return { is: "free" };
+  return comment.proposalId === sent.proposalId && comment.shareTokenId === sent.shareTokenId && comment.authorType === "client"
+    && comment.kind === sent.kind && comment.body === sent.body
+    ? { is: "this message", comment } : { is: "another" };
 }
 
 const VERSION_CHANGED = {
@@ -1762,6 +1811,11 @@ async function storedQuoteSnapshot(tx: ProposalTransaction, quoteId: string, pro
 const ReadVersion = z.object({ version: z.number().int().positive().optional() });
 
 const NO_FACTS: ProposalFacts = { eventDate: null, guestCount: null, occasion: null, roomName: null, roomSlug: null };
+
+/** The quote as a client's page is sent it: its lines and totals, without the venue's own record's id. */
+function clientQuote(quote: ProposalVersionPayload["quote"]): ProposalVersionPayload["quote"] {
+  return quote === null ? null : { ...quote, quoteId: null };
+}
 
 interface ClientSafeProposalPayload {
   readonly title: string;
@@ -1899,7 +1953,7 @@ async function buildClientSafeProposal(
     roomSummary: payload.data.roomSummary ?? null,
     layoutSummary: payload.data.layoutSummary ?? null,
     packageSummary: payload.data.packageSummary ?? [],
-    quote: payload.data.quote,
+    quote: clientQuote(payload.data.quote),
     layoutSnapshot: canRenderPersistedLayout(version.coordinateSpace)
       ? (payload.data.layoutSnapshot ?? null)
       : null,
@@ -1973,7 +2027,7 @@ export async function publicProposalRoutes(
         roomSummary: payload.data.roomSummary ?? null,
         layoutSummary: payload.data.layoutSummary ?? null,
         packageSummary: payload.data.packageSummary ?? [],
-        quote: payload.data.quote,
+        quote: clientQuote(payload.data.quote),
         layoutSnapshot: canRenderPersistedLayout(version.coordinateSpace)
           ? (payload.data.layoutSnapshot ?? null)
           : null,
@@ -2144,7 +2198,15 @@ export async function proposalShareRoutes(
     return { data: { recorded } };
   });
 
-  server.post("/:token/comment", async (request, reply) => {
+  // POST /proposal-share/:token/comment — a question, or a request for changes.
+  // A page that loses the answer cannot tell whether its message landed, so it
+  // sends an id of its own with it (messageId, the row's id): the same message
+  // sent again under it is answered as the first was, kept once, and told to
+  // the team once. Each message is a row and a notice for the team, so a
+  // connection has its own hourly allowance, far above a couple's own use.
+  server.post("/:token/comment", {
+    config: { rateLimit: { max: 60, timeWindow: "1 hour" } },
+  }, async (request, reply) => {
     const params = ShareTokenParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid share token", code: "VALIDATION_ERROR" });
@@ -2163,11 +2225,20 @@ export async function proposalShareRoutes(
     if (resolved === null) {
       return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
     }
+    const kind = parsed.data.kind;
+    const { messageId } = parsed.data;
+    const sent = { proposalId: resolved.proposal.id, shareTokenId: resolved.shareToken.id, kind, body: parsed.data.body };
+    // Asked before where the proposal stands: a message already kept is there,
+    // whatever has happened to the proposal since.
+    if (messageId !== undefined) {
+      const held = await heldUnderMessageId(db, messageId, sent);
+      if (held.is === "this message") return reply.status(200).send({ data: sentMessage(held.comment) });
+      if (held.is === "another") return reply.status(409).send(MESSAGE_ID_TAKEN);
+    }
     if (resolved.proposal.status !== "sent" && resolved.proposal.status !== "changes_requested") {
       return reply.status(422).send({ error: "This proposal is not awaiting comments", code: "NOT_AWAITING_RESPONSE" });
     }
 
-    const kind = parsed.data.kind;
     const read = resolved.proposal.status;
     const result = await db.transaction(async (tx) => {
       // Held first: nothing is kept against a proposal withdrawn since the
@@ -2175,6 +2246,12 @@ export async function proposalShareRoutes(
       // been a moment later, without moving the proposal again.
       const held = await holdProposal(tx, resolved.proposal.id);
       if (!(await linkStillOpen(tx, resolved.shareToken.id))) return "gone" as const;
+      // The same message at the same moment waited here for the first to commit.
+      if (messageId !== undefined) {
+        const now = await heldUnderMessageId(tx, messageId, sent);
+        if (now.is === "this message") return { again: now.comment };
+        if (now.is === "another") return "taken" as const;
+      }
       const current = held?.status ?? null;
       if (current !== read && !(kind === "request_changes" && read === "sent" && current === "changes_requested")) {
         return "changed" as const;
@@ -2187,16 +2264,18 @@ export async function proposalShareRoutes(
         return "version" as const;
       }
       const [comment] = await tx.insert(proposalComments).values({
-        proposalId: resolved.proposal.id,
-        shareTokenId: resolved.shareToken.id,
-        kind,
+        ...(messageId === undefined ? {} : { id: messageId }),
+        ...sent,
         authorName: parsed.data.authorName ?? null,
         authorEmail: parsed.data.authorEmail ?? null,
-        body: parsed.data.body,
         isClientVisible: true,
         authorType: "client",
-      }).returning();
-      if (comment === undefined) throw new Error("proposal comment insert returned no row");
+      }).onConflictDoNothing({ target: proposalComments.id }).returning();
+      if (comment === undefined) {
+        // Another proposal's message took the id between the look and the insert: no lock is shared with it.
+        if (messageId !== undefined) return "taken" as const;
+        throw new Error("proposal comment insert returned no row");
+      }
 
       const moves = kind === "request_changes" && current === "sent";
       if (moves) {
@@ -2223,6 +2302,8 @@ export async function proposalShareRoutes(
     if (result === "gone") return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
     if (result === "changed") return reply.status(409).send(STATUS_CHANGED);
     if (result === "version") return reply.status(409).send(VERSION_CHANGED);
+    if (result === "taken") return reply.status(409).send(MESSAGE_ID_TAKEN);
+    if (result.again !== undefined) return reply.status(200).send({ data: sentMessage(result.again) });
     const { comment } = result;
     if (result.moved) {
       await moveDealFor(db, resolved.proposal, "changes_requested", null, request.log);
@@ -2249,17 +2330,13 @@ export async function proposalShareRoutes(
       logger: request.log,
     });
 
-    return reply.status(201).send({
-      data: {
-        kind: comment.kind,
-        authorName: comment.authorName,
-        body: comment.body,
-        createdAt: comment.createdAt,
-      },
-    });
+    return reply.status(201).send({ data: sentMessage(comment) });
   });
 
-  server.post("/:token/approve", async (request, reply) => {
+  // Accepting is recorded once however often it is asked, so its allowance only bounds the asking.
+  server.post("/:token/approve", {
+    config: { rateLimit: { max: 30, timeWindow: "1 hour" } },
+  }, async (request, reply) => {
     const params = ShareTokenParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid share token", code: "VALIDATION_ERROR" });

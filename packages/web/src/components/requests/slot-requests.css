@@ -116,7 +116,7 @@
 }
 
 .vv-request-urgent {
-  background: var(--hk-copper, #986246);
+  background: var(--hk-copper-ink, #8a5840);
   border-radius: 999px;
   color: var(--hk-ivory, #f4f1e9);
   font-size: 12px;
