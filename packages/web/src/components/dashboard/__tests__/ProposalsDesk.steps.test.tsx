@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within, type BoundFunctions, type queries } from "@testing-library/react";
 import { ApiError } from "../../../api/client.js";
@@ -827,6 +828,26 @@ describe("coming back to the page", () => {
     expect(panel.getByText("Could we finish later?")).toBeDefined();
     expect(panel.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/This proposal now reads/u)).toBeNull();
+  });
+});
+
+describe("the keyboard's place when another proposal is pressed", () => {
+  it("is on the one pressed, though the one being left is read again in the same instant", async () => {
+    existing = [proposal(), proposal({ id: "p2", title: "Winter dinner" })];
+    // The row is pressed once the page shows the answer, and before the effects of showing it have run.
+    let presses = 0;
+    const pressAtOnce = (): void => {
+      if (presses > 0 || document.querySelector(".pr-panel .enq-chip")?.textContent !== "With the client") return;
+      presses += 1;
+      screen.getByTestId("proposal-row-p2").click();
+    };
+    render(<Profiler id="desk" onRender={() => { queueMicrotask(pressAtOnce); }}><ProposalsDesk /></Profiler>);
+    await open();
+    change("p1", { status: "sent", currentVersion: 1, sentVersion: 1, linkOpen: true });
+    window.dispatchEvent(new Event("focus"));
+    const heading = await screen.findByRole("heading", { level: 2, name: "Winter dinner" });
+    expect(presses).toBe(1);
+    await waitFor(() => { expect(document.activeElement).toBe(heading); });
   });
 });
 
