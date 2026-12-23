@@ -421,12 +421,40 @@ export function checkCollision(
 export interface PlacementBody {
   readonly x: number;
   readonly z: number;
+  /** Half the upright box round the piece as it stands, along x and along z. */
   readonly halfW: number;
   readonly halfD: number;
+  /** The piece itself where it stands at a slant inside that box; null where the box is the piece. */
+  readonly slant: PlacementSlant | null;
   readonly bottom: number;
   readonly top: number;
   /** Stage items (platforms) may touch and slightly overlap each other. */
   readonly stage: boolean;
+}
+
+/** A piece at a slant: half its own sides, and which way its own +X and +Z run on the floor (three.js: +X turns towards -Z). */
+export interface PlacementSlant {
+  readonly halfW: number;
+  readonly halfD: number;
+  readonly cos: number;
+  readonly sin: number;
+}
+
+/** A turn this near a quarter turn is one: Math.PI / 2 is itself not exactly it. */
+const SQUARE_TURN = 1e-9;
+
+/**
+ * The slant a piece stands at, or null where its upright box is the piece: at
+ * every quarter turn, and for a turn that is no number, which overlaps nothing
+ * by its box already. A round piece is the same whichever way it is turned, so
+ * it keeps the square it has unturned.
+ */
+function placementSlant(item: CatalogueItem, rotationY: number, scale?: number): PlacementSlant | null {
+  const cos = Math.cos(rotationY);
+  const sin = Math.sin(rotationY);
+  if (!(Math.abs(cos) > SQUARE_TURN && Math.abs(sin) > SQUARE_TURN)) return null;
+  const { halfW, halfD } = computeRotatedFootprint(item, 0, scale);
+  return item.tableShape === "round" ? { halfW, halfD, cos: 1, sin: 0 } : { halfW, halfD, cos, sin };
 }
 
 export function placementBody(
@@ -439,7 +467,19 @@ export function placementBody(
 ): PlacementBody {
   const { halfW, halfD } = computeRotatedFootprint(item, rotationY, scale);
   const { bottom, top } = furnitureVerticalInterval(item, y, scale);
-  return { x, z, halfW, halfD, bottom, top, stage: item.category === "stage" };
+  return { x, z, halfW, halfD, slant: placementSlant(item, rotationY, scale), bottom, top, stage: item.category === "stage" };
+}
+
+/** The same body with `margin` more on every side of the piece, as it stands. */
+export function widenedBody(body: PlacementBody, margin: number): PlacementBody {
+  if (margin === 0) return body;
+  const { slant } = body;
+  if (slant === null) return { ...body, halfW: body.halfW + margin, halfD: body.halfD + margin };
+  const halfW = slant.halfW + margin;
+  const halfD = slant.halfD + margin;
+  const cos = Math.abs(slant.cos);
+  const sin = Math.abs(slant.sin);
+  return { ...body, halfW: halfW * cos + halfD * sin, halfD: halfW * sin + halfD * cos, slant: { ...slant, halfW, halfD } };
 }
 
 /**
@@ -450,10 +490,33 @@ export function placementBody(
  */
 export const PLACEMENT_TOUCH = 0.001;
 
+/** How far a body reaches from its middle along a unit direction of the floor. */
+function reachAlong(body: PlacementBody, alongX: number, alongZ: number): number {
+  const { slant } = body;
+  if (slant === null) return body.halfW * Math.abs(alongX) + body.halfD * Math.abs(alongZ);
+  return slant.halfW * Math.abs(alongX * slant.cos - alongZ * slant.sin)
+    + slant.halfD * Math.abs(alongX * slant.sin + alongZ * slant.cos);
+}
+
+/** Whether there is floor between two bodies, seen along the sides of `slant`: a line along one of its sides parts them. */
+function partedAlong(slant: PlacementSlant, a: PlacementBody, b: PlacementBody, allowance: number): boolean {
+  const { cos, sin } = slant;
+  const gapX = a.x - b.x;
+  const gapZ = a.z - b.z;
+  return Math.abs(gapX * cos - gapZ * sin) >= reachAlong(a, cos, -sin) + reachAlong(b, cos, -sin) + allowance
+    || Math.abs(gapX * sin + gapZ * cos) >= reachAlong(a, sin, cos) + reachAlong(b, sin, cos) + allowance;
+}
+
 /**
  * The overlap rule of the placement violations: does candidate `a` overlap
  * placed item `b`? getPlacementViolations and the layout-wide sweep
  * (createPlacementOverlapIndex) both decide overlaps here and nowhere else.
+ *
+ * The upright boxes are asked first, and where neither piece is at a slant
+ * they are the answer. A slanted piece is smaller than its box, so then the
+ * pieces themselves are asked: two rectangles are apart exactly when a line
+ * along one of their sides runs between them. By the boxes alone, a tidy row
+ * of chairs at 30 degrees stood crossed out as overlapping (T-1028).
  */
 export function placementBodiesOverlap(a: PlacementBody, b: PlacementBody): boolean {
   // Items at different heights don't collide; the 1mm tolerance lets items
@@ -465,7 +528,46 @@ export function placementBodiesOverlap(a: PlacementBody, b: PlacementBody): bool
   // Touching edges are allowed, to within PLACEMENT_TOUCH, as items on a surface are.
   const overlapX = Math.abs(a.x - b.x) < (a.halfW + b.halfW + effectivePadding - PLACEMENT_TOUCH);
   const overlapZ = Math.abs(a.z - b.z) < (a.halfD + b.halfD + effectivePadding - PLACEMENT_TOUCH);
-  return overlapX && overlapZ;
+  if (!overlapX || !overlapZ) return false;
+  const allowance = effectivePadding - PLACEMENT_TOUCH;
+  return !(a.slant !== null && partedAlong(a.slant, a, b, allowance))
+    && !(b.slant !== null && partedAlong(b.slant, a, b, allowance));
+}
+
+/** How far body `a` reaches into body `b`, and the shortest ways out along the room's own two directions. */
+export interface PlacementIntrusion {
+  /** The shortest way out in any direction. */
+  readonly depth: number;
+  /** How far `a` moves along x alone, or along z alone, to stand clear: signed, on the side it stands nearest. */
+  readonly alongX: number;
+  readonly alongZ: number;
+}
+
+/** What placementBodiesOverlap finds, measured: asked only of two bodies it says overlap. */
+export function placementIntrusion(a: PlacementBody, b: PlacementBody): PlacementIntrusion {
+  const padding = a.stage && b.stage ? -0.05 : 0;
+  const gapX = a.x - b.x;
+  const gapZ = a.z - b.z;
+  let depth = Infinity;
+  let alongX = Infinity;
+  let alongZ = Infinity;
+  // Out along one unit direction, and what that takes along x alone and along z alone.
+  const wayOut = (x: number, z: number): void => {
+    const gap = gapX * x + gapZ * z;
+    const into = reachAlong(a, x, z) + reachAlong(b, x, z) + padding - Math.abs(gap);
+    const signed = gap < 0 ? -into : into;
+    depth = Math.min(depth, into);
+    if (Math.abs(x) > SQUARE_TURN && Math.abs(signed / x) < Math.abs(alongX)) alongX = signed / x;
+    if (Math.abs(z) > SQUARE_TURN && Math.abs(signed / z) < Math.abs(alongZ)) alongZ = signed / z;
+  };
+  wayOut(1, 0);
+  wayOut(0, 1);
+  for (const slant of [a.slant, b.slant]) {
+    if (slant === null) continue;
+    wayOut(slant.cos, -slant.sin);
+    wayOut(slant.sin, slant.cos);
+  }
+  return { depth, alongX, alongZ };
 }
 
 /**
