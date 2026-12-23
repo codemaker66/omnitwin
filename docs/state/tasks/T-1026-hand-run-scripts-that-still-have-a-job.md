@@ -28,7 +28,8 @@ Git history at `da3cb9d89` holds them all. The three admin routes the June comma
   tile); sends only the files a package's manifest names, and none while one is missing or different; never writes over what
   is published; and takes only a 404 for "not there".
 - **The bucket's rules script** will not take away the method that browser uploads need unless told to, and never takes a
-  policy it could not read for no policy.
+  policy it could not read for no policy. Once it has sent the new one it never says that nothing was set, unless the bucket
+  refused it.
 - **The first administrator script** asks for its secret and does not show it, or reads it from a pipe. It is no longer taken
   on the command line, where the shell keeps it.
 - **The two evaluations of the AI's work** claim a results folder of their own before anything is spent, keep each answer as

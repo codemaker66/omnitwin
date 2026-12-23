@@ -100,6 +100,16 @@ async function readPolicy(s3: PolicyClient, bucket: string): Promise<readonly CO
   }
 }
 
+const because = (error: unknown): string => error instanceof Error ? error.message : "unknown failure";
+
+/** Whether the bucket itself turned the request down, so that nothing was set. A server's error or no answer does not say so. */
+function refused(error: unknown): boolean {
+  const status = error instanceof Error && "$metadata" in error
+    ? (error.$metadata as { readonly httpStatusCode?: number } | undefined)?.httpStatusCode
+    : undefined;
+  return status !== undefined && status >= 400 && status < 500;
+}
+
 /**
  * Shows the bucket's policy and the proposed one, and sets it with --apply. The
  * new policy replaces the whole of the old one, and the same bucket takes the
@@ -125,8 +135,22 @@ export async function configureTileReading(
     say(`Nothing was changed. The bucket allows ${lost.join(", ")} today and this policy does not: files people upload in their browser would stop arriving. Add --replace if that is meant.`);
     return 1;
   }
-  await s3.send(new PutBucketCorsCommand({ Bucket: bucket, CORSConfiguration: { CORSRules: TILE_READING_RULES } }));
-  say(`applied. now: ${JSON.stringify(await readPolicy(s3, bucket), null, 2)}`);
+  const look = "run this again without --apply to see what stands.";
+  try {
+    await s3.send(new PutBucketCorsCommand({ Bucket: bucket, CORSConfiguration: { CORSRules: TILE_READING_RULES } }));
+  } catch (error) {
+    if (refused(error)) throw error;
+    say(`The new policy was sent and nobody can say whether it was set (${because(error)}): ${look}`);
+    return 1;
+  }
+  let now: readonly CORSRule[];
+  try {
+    now = await readPolicy(s3, bucket);
+  } catch (error) {
+    say(`applied, but it could not be read back (${because(error)}): ${look}`);
+    return 0;
+  }
+  say(`applied. now: ${JSON.stringify(now, null, 2)}`);
   return 0;
 }
 
@@ -153,7 +177,7 @@ async function main(argv: readonly string[]): Promise<number> {
 
 if (startedWithThisFile(process.argv[1], import.meta.url)) {
   main(operatorArguments(process.argv)).then((code) => { process.exitCode = code; }, (error: unknown) => {
-    process.stderr.write(`The bucket's policy could not be read or set: ${error instanceof Error ? error.message : "unknown failure"}\n`);
+    process.stderr.write(`The bucket's policy could not be read or set: ${because(error)}\n`);
     process.exitCode = 1;
   });
 }

@@ -7,15 +7,19 @@ import { TILE_READING_RULES, configureTileReading, methodsLost } from "../config
 
 const UPLOADS: CORSRule = { AllowedOrigins: ["https://example.test"], AllowedMethods: ["PUT", "GET"] };
 
-/** A bucket whose policy is `rules`; null for one that has none, an error for one that cannot be read. */
-function bucket(rules: CORSRule[] | null | Error) {
+/**
+ * A bucket whose policy is `rules`; null for one that has none, an error for one that cannot be read. `atWrite`
+ * is what a new policy is answered with instead of yes, and `afterWrite` what reading it back is.
+ */
+function bucket(rules: CORSRule[] | null | Error, faults: { readonly atWrite?: Error; readonly afterWrite?: Error } = {}) {
   let held = rules;
   const puts: CORSRule[][] = [];
   const send = vi.fn((command: unknown): Promise<unknown> => {
     if (command instanceof PutBucketCorsCommand) {
-      held = command.input.CORSConfiguration?.CORSRules ?? [];
-      puts.push(held);
-      return Promise.resolve({});
+      const given = command.input.CORSConfiguration?.CORSRules ?? [];
+      puts.push(given);
+      held = faults.afterWrite ?? given;
+      return faults.atWrite === undefined ? Promise.resolve({}) : Promise.reject(faults.atWrite);
     }
     if (!(command instanceof GetBucketCorsCommand)) return Promise.reject(new Error("unexpected command"));
     if (held === null) return Promise.reject(Object.assign(new Error("none"), { name: "NoSuchCORSConfiguration" }));
@@ -64,6 +68,30 @@ describe("configureTileReading", () => {
     expect(said).toContain("current CORS: none");
     expect(said).toContain("applied. now:");
     expect(store.puts).toEqual([TILE_READING_RULES]);
+  });
+
+  it("says the policy was set when only reading it back fails", async () => {
+    const store = bucket([UPLOADS], { afterWrite: new Error("socket hang up") });
+    const { code, said } = await configure(store, { apply: true, replace: true });
+    expect(code).toBe(0);
+    expect(said).toContain("applied, but it could not be read back (socket hang up): run this again without --apply to see what stands.");
+    expect(store.puts).toEqual([TILE_READING_RULES]);
+  });
+
+  // A connection that ends, or a fault on the bucket's side, says nothing about what it did first.
+  it.each([
+    ["no answer", new Error("socket hang up")],
+    ["a server error", Object.assign(new Error("socket hang up"), { $metadata: { httpStatusCode: 500 } })],
+  ])("says that nobody can say when the new policy gets %s", async (_what, atWrite) => {
+    const { code, said } = await configure(bucket(null, { atWrite }), { apply: true });
+    expect(code).toBe(1);
+    expect(said).toContain("nobody can say whether it was set (socket hang up): run this again without --apply to see what stands.");
+    expect(said).not.toContain("applied");
+  });
+
+  it("hands on the bucket's own refusal of the new policy, which set nothing", async () => {
+    const atWrite = Object.assign(new Error("Access Denied"), { $metadata: { httpStatusCode: 403 } });
+    await expect(configure(bucket(null, { atWrite }), { apply: true })).rejects.toThrow("Access Denied");
   });
 
   it("never takes a policy it could not read for no policy", async () => {
