@@ -1,0 +1,4 @@
+src/lib/__tests__/event-layout-starts.test.ts
+src/__tests__/startup-guardrails.test.ts
+src/lib/guest-list/__tests__/boot-sweep.test.ts
+src/__tests__/bundle-splitting.test.ts

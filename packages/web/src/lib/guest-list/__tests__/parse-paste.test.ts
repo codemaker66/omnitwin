@@ -98,9 +98,9 @@ describe("parsePaste", () => {
     expect(parsePaste('"Granny" Fraser,Top\n"Fraser, Ailsa",Top').rows).toEqual([['"Granny" Fraser', "Top"], ["Fraser, Ailsa", "Top"]]);
   });
 
-  it("cleans every cell: NFC, control characters out, whitespace runs to one space", () => {
+  it("cleans every cell: NFC, control characters and a zero-width space out, whitespace runs to one space", () => {
     const p = parsePaste(`Zoe${COMBINING_DIAERESIS}${NUL}${BEL}\t ${NO_BREAK_SPACE}Top   table${ZERO_WIDTH_SPACE}\n`);
-    expect(p.rows[0]).toEqual([`Zo${E_DIAERESIS}`, `Top table${ZERO_WIDTH_SPACE}`]);
+    expect(p.rows[0]).toEqual([`Zo${E_DIAERESIS}`, "Top table"]);
   });
 
   it("treats the first row as a header only when a cell looks like one", () => {

@@ -33,6 +33,17 @@ describe("web startup guardrails", () => {
     expect(sdk).not.toMatch(/export\s*\*/);
   });
 
+  it("tidies this device through optional code, each part by itself, so a part that does not load never reloads the page", async () => {
+    const source = await readFile(resolve("src/main.tsx"), "utf-8");
+    for (const module of ["./lib/planner-draft-storage.js", "./lib/guest-list/boot-sweep.js", "./lib/event-layout-starts.js"]) {
+      expect(source.split(`import("${module}")`), module).toHaveLength(2);
+      const at = source.indexOf(`import("${module}")`);
+      const from = source.lastIndexOf("void ", at);
+      expect(source.slice(from, at), module).toContain("loadOptional(");
+      expect(source.slice(at, source.indexOf("\n", source.indexOf(".catch(", at))), module).toMatch(/\.catch\(\(\) => \{/u);
+    }
+  });
+
   it("keeps external @imports out of stylesheets", async () => {
     // A failed @import fails its stylesheet's <link>; for a lazy route Vite then
     // rejects the import and the page errors (the quiz did whenever Google

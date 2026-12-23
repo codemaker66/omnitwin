@@ -1,0 +1,7 @@
+{
+ "an-unfinished-start-can-reload-the-page": {
+  "file": "packages/web/src/main.tsx",
+  "from": "  void loadOptional(async () => {\n    const { forgetOldEventLayoutStarts }",
+  "to": "  void (async (part: () => Promise<void>) => part())(async () => {\n    const { forgetOldEventLayoutStarts }"
+ }
+}
