@@ -148,6 +148,23 @@ describe("runHoldReminderPassOnHolds", () => {
     expect(summary.reminders[0]?.outcome).toBe("sent");
   });
 
+  it("counts a reminder an earlier pass already sent apart from the ones it sent", async () => {
+    const settled = "00000000-0000-4000-8000-00000000000a";
+    const send = vi.fn((_payload: unknown, options: { readonly idempotencyKey: string; readonly onSettledBefore?: () => void }) => {
+      if (options.idempotencyKey.includes(settled)) options.onSettledBefore?.();
+      return Promise.resolve(true);
+    });
+    const summary = await runHoldReminderPassOnHolds(
+      [dueHold(settled), dueHold("00000000-0000-4000-8000-00000000000b")],
+      { db: DB, now: NOW, send },
+    );
+    expect(summary).toMatchObject({ due: 2, sent: 1, settledBefore: 1, failed: 0 });
+    expect(Object.fromEntries(summary.reminders.map((row) => [row.bookingId, row.outcome]))).toEqual({
+      [settled]: "settled_before",
+      "00000000-0000-4000-8000-00000000000b": "sent",
+    });
+  });
+
   it("dryRun reports what would send without calling the send layer", async () => {
     const send = vi.fn().mockResolvedValue(true);
     const summary = await runHoldReminderPassOnHolds(

@@ -1,7 +1,4 @@
 /* eslint-disable no-console -- operator-facing evaluation report */
-import { mkdir, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import type { EventBriefDraft } from "@omnitwin/types";
 import { EVENT_BRIEF_EVAL_CASES, EVAL_TODAY } from "../evals/event-brief-cases.js";
@@ -13,7 +10,9 @@ import {
   type EventBriefCaseScore,
   type ScoredField,
 } from "../evals/event-brief-scoring.js";
+import { openEvalResults, type EvalResultsFolder } from "../evals/eval-results.js";
 import { agreementOf, parseRunCount, parseSpendCap, readEvalKeyFile } from "../evals/eval-support.js";
+import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
 import {
   AnthropicAIGenerationAdapter,
   RECOMMENDED_ANTHROPIC_MODEL,
@@ -39,8 +38,11 @@ const MAX_RUNS = 10;
 // key file an operator names, and never in CI. The key is read from that
 // file, never from the environment, and is never printed. --max-usd stops
 // the run, with nothing more sent, once the next read's worst case would
-// pass that spend. --out writes results.json: every reading, its scores and
-// what the calls used. Descriptions are synthetic; nothing is stored.
+// pass that spend. --out keeps the run in a folder of its own: readings.jsonl
+// takes each reading as it finishes, and results.json every reading, its
+// scores and what the calls used. A folder that already holds a run is
+// refused before anything is sent (evals/eval-results.ts). Descriptions are
+// synthetic; nothing is stored.
 // Exit codes: 0 read, 1 a case failed to read or the spend stop was reached,
 // 2 not run.
 // ---------------------------------------------------------------------------
@@ -145,6 +147,16 @@ export async function runEventBriefEval(argv: readonly string[], options: EventB
     return 2;
   }
 
+  let kept: EvalResultsFolder | null = null;
+  if (flags.out !== undefined) {
+    try {
+      kept = await openEvalResults(flags.out);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "The results folder could not be used. Nothing was sent.");
+      return 2;
+    }
+  }
+
   const usage = new TallyAIUsageMeter(flags.limitMicroUsd === undefined ? {} : { limitMicroUsd: flags.limitMicroUsd });
   const adapter = new AnthropicAIGenerationAdapter({
     model,
@@ -159,6 +171,7 @@ export async function runEventBriefEval(argv: readonly string[], options: EventB
   for (let run = 1; run <= flags.runs && !stoppedBySpend; run += 1) {
     for (const evalCase of cases) {
       const started = performance.now();
+      let reading: Reading;
       try {
         const draft = await readEventBrief(adapter, {
           description: evalCase.description,
@@ -168,7 +181,7 @@ export async function runEventBriefEval(argv: readonly string[], options: EventB
         });
         const score = scoreEventBriefCase(evalCase, draft);
         const seconds = (performance.now() - started) / 1000;
-        readings.push({ run, id: evalCase.id, seconds, score, draft, error: null });
+        reading = { run, id: evalCase.id, seconds, score, draft, error: null };
         const misses = [
           ...SCORED_FIELDS.filter((field) => score.fields[field] === "mismatch"),
           ...score.unsupportedMissing.map((words) => `unsupported "${words}"`),
@@ -184,9 +197,11 @@ export async function runEventBriefEval(argv: readonly string[], options: EventB
         }
         // The error names a reason or contract paths; never the reading itself.
         const message = error instanceof Error ? error.message : "unknown failure";
-        readings.push({ run, id: evalCase.id, seconds: (performance.now() - started) / 1000, score: null, draft: null, error: message });
+        reading = { run, id: evalCase.id, seconds: (performance.now() - started) / 1000, score: null, draft: null, error: message };
         console.info(`FAIL r${String(run)} ${evalCase.id.padEnd(22)} ${message}`);
       }
+      readings.push(reading);
+      await kept?.keep(reading);
     }
   }
 
@@ -215,25 +230,24 @@ export async function runEventBriefEval(argv: readonly string[], options: EventB
   console.info(`${String(totals.calls)} calls cost $${totals.costUsd.toFixed(4)} at ${totals.priceTable} prices`
     + ` (${String(totals.cacheReadInputTokens)} input tokens read from the prompt cache).`);
 
-  if (flags.out !== undefined) {
-    await mkdir(flags.out, { recursive: true });
-    await writeFile(join(flags.out, "results.json"), `${JSON.stringify({
-      model,
-      runAt: new Date().toISOString(),
-      runs: flags.runs,
-      cases: cases.map((evalCase) => evalCase.id),
-      stoppedBySpend,
-      summary,
-      unsteady,
-      failedCases: [...new Set(failed.map((evalCase) => evalCase.id))],
-      totals,
-      readings,
-    }, null, 2)}\n`);
-  }
+  await kept?.finish({
+    model,
+    runAt: new Date().toISOString(),
+    runs: flags.runs,
+    cases: cases.map((evalCase) => evalCase.id),
+    stoppedBySpend,
+    summary,
+    unsteady,
+    failedCases: [...new Set(failed.map((evalCase) => evalCase.id))],
+    totals,
+    readings,
+  });
   return stoppedBySpend || failed.length > 0 ? 1 : 0;
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
-  void runEventBriefEval(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
+  runEventBriefEval(operatorArguments(process.argv)).then((code) => { process.exitCode = code; }, (error: unknown) => {
+    console.error(`The evaluation stopped: ${error instanceof Error ? error.message : "unknown failure"}.`);
+    process.exitCode = 1;
+  });
 }

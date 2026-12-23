@@ -1,0 +1,267 @@
+{
+ "a-file-with-other-bytes-is-published": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "if (sha256Of(bytes) !== sha256) {",
+  "to": "if (false) {"
+ },
+ "a-missing-file-is-passed-over": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "      problems.push(`${file}: listed in ${manifestName} but not staged as a file of its own`);\n",
+  "to": ""
+ },
+ "a-link-is-followed": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;",
+  "to": "return statSync(path, { throwIfNoEntry: false })?.isFile() === true;"
+ },
+ "a-package-that-is-not-whole-is-published": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "if (problems.length > 0) throw new Error(`The package in",
+  "to": "if (problems.length < 0) throw new Error(`The package in"
+ },
+ "any-failure-means-not-there": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "if (statusOf(error) === 404) return null;",
+  "to": "if (statusOf(error) !== 200) return null;"
+ },
+ "what-is-published-is-written-over": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "return remote.sha256 === localSha256 ? \"skip\" : \"conflict\";",
+  "to": "return remote.sha256 === localSha256 ? \"skip\" : \"put\";"
+ },
+ "a-write-does-not-ask-that-nothing-stands-there": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "      IfNoneMatch: \"*\",\n",
+  "to": ""
+ },
+ "somebody-elses-same-file-is-a-failure": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "if (statusOf(error) !== 412) throw error;",
+  "to": "throw error;"
+ },
+ "the-manifest-goes-up-before-its-files": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "if (file.last && failures.length > 0) {",
+  "to": "if (file.last && failures.length < 0) {"
+ },
+ "a-file-changed-since-the-check-is-sent": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "if (file.expectedSha256 !== null && sha256 !== file.expectedSha256) throw",
+  "to": "if (file.expectedSha256 === \"\") throw"
+ },
+ "a-failed-publish-ends-green": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "return failures.length === 0 ? 0 : 1;",
+  "to": "return 0;"
+ },
+ "an-option-it-does-not-know-is-taken": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "    args: [...argv],\n",
+  "to": "    args: [...argv],\n    strict: false,\n"
+ },
+ "the-checksum-is-not-kept": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "Metadata: { sha256 },",
+  "to": "Metadata: {},"
+ },
+ "a-hidden-file-may-be-listed": {
+  "file": "packages/api/src/scripts/publish-splat-tiles.ts",
+  "from": "z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u), ",
+  "to": "z.record(z.string(), "
+ },
+ "a-lost-answer-is-a-refusal": {
+  "file": "packages/api/src/scripts/configure-splat-cors.ts",
+  "from": "    if (refused(error)) throw error;\n",
+  "to": "    if (error !== null) throw error;\n"
+ },
+ "what-was-sent-is-said-to-be-set": {
+  "file": "packages/api/src/scripts/configure-splat-cors.ts",
+  "from": "    now = await readPolicy(s3, bucket);\n",
+  "to": "    now = TILE_READING_RULES;\n"
+ },
+ "a-failed-read-back-is-not-set": {
+  "file": "packages/api/src/scripts/configure-splat-cors.ts",
+  "from": "    say(`applied, but it could not be read back (${because(error)}): ${look}`);\n    return 0;\n",
+  "to": "    throw error;\n"
+ },
+ "uploads-are-taken-away": {
+  "file": "packages/api/src/scripts/configure-splat-cors.ts",
+  "from": "if (lost.length > 0 && !options.replace) {",
+  "to": "if (lost.length < 0 && !options.replace) {"
+ },
+ "a-policy-that-could-not-be-read-is-none": {
+  "file": "packages/api/src/scripts/configure-splat-cors.ts",
+  "from": "if (error instanceof Error && error.name === \"NoSuchCORSConfiguration\") return [];",
+  "to": "if (error instanceof Error) return [];"
+ },
+ "the-policy-is-set-without-apply": {
+  "file": "packages/api/src/scripts/configure-splat-cors.ts",
+  "from": "if (!options.apply) {",
+  "to": "if (options.apply && options.replace) {"
+ },
+ "a-number-nobody-counted-is-stock": {
+  "file": "packages/api/src/scripts/import-venue-stock.ts",
+  "from": " || !COUNTED_STATUSES.has(record.quantity_status)) {",
+  "to": ") {"
+ },
+ "one-item-counted-twice-is-taken": {
+  "file": "packages/api/src/scripts/import-venue-stock.ts",
+  "from": "if (earlier !== undefined) {",
+  "to": "if (earlier === -1) {"
+ },
+ "what-the-service-refuses-is-planned": {
+  "file": "packages/api/src/scripts/import-venue-stock.ts",
+  "from": "if (!command.success) {",
+  "to": "if (!command.success && command.error.issues.length === 0) {"
+ },
+ "a-faulty-intake-is-imported-in-part": {
+  "file": "packages/api/src/scripts/import-venue-stock.ts",
+  "from": "if (problems.length > 0) throw new Error(`the intake cannot",
+  "to": "if (problems.length < 0) throw new Error(`the intake cannot"
+ },
+ "the-account-is-read-once": {
+  "file": "packages/api/src/scripts/import-venue-stock.ts",
+  "from": "  for (const adjustment of plan.adjustments) {\n    const response = await writeVenueInventory(db, await actorNow(),",
+  "to": "  const once = await actorNow();\n  for (const adjustment of plan.adjustments) {\n    const response = await writeVenueInventory(db, once,"
+ },
+ "the-plan-goes-over-the-intake": {
+  "file": "packages/api/src/scripts/import-venue-stock.ts",
+  "from": "if (await sameFile(source, planOut)) {",
+  "to": "if (source === planOut && plan.adjustments.length < 0) {"
+ },
+ "only-the-same-spelling-is-the-intake": {
+  "file": "packages/api/src/scripts/import-venue-stock.ts",
+  "from": "if (await sameFile(source, planOut)) {",
+  "to": "if (source === planOut) {"
+ },
+ "a-secret-is-taken-on-the-command-line": {
+  "file": "packages/api/src/scripts/bootstrap-platform-admin.ts",
+  "from": "if (argv.some((arg) => arg === \"--secret\" || arg.startsWith(\"--secret=\"))) {",
+  "to": "if (argv.length < 0) {"
+ },
+ "an-item-in-doubt-is-not-recorded": {
+  "file": "packages/api/src/scripts/import-venue-stock.ts",
+  "from": "const unanswered = underWay.begun && !(error instanceof VenueInventoryError);",
+  "to": "const unanswered = false;"
+ },
+ "a-refused-item-is-in-doubt": {
+  "file": "packages/api/src/scripts/import-venue-stock.ts",
+  "from": "const unanswered = underWay.begun && !(error instanceof VenueInventoryError);",
+  "to": "const unanswered = underWay.begun;"
+ },
+ "the-secret-is-written-back": {
+  "file": "packages/api/src/scripts/bootstrap-platform-admin.ts",
+  "from": "createInterface({ input, output: nowhere, terminal })",
+  "to": "createInterface({ input, output: process.stdout, terminal })"
+ },
+ "nothing-asks-for-the-secret": {
+  "file": "packages/api/src/scripts/bootstrap-platform-admin.ts",
+  "from": "  if (terminal) prompt(\"Bootstrap secret (not shown): \");\n",
+  "to": ""
+ },
+ "no-secret-is-waited-for-without-end": {
+  "file": "packages/api/src/scripts/bootstrap-platform-admin.ts",
+  "from": "      lines.once(\"close\", () => { reject(new Error(\"No secret was given\")); });\n",
+  "to": ""
+ },
+ "a-stop-is-not-a-stop": {
+  "file": "packages/api/src/scripts/bootstrap-platform-admin.ts",
+  "from": "      lines.once(\"SIGINT\", () => { reject(new Error(\"Stopped; nothing was changed\")); });\n",
+  "to": ""
+ },
+ "an-earlier-runs-report-is-not-looked-for": {
+  "file": "packages/api/src/evals/eval-results.ts",
+  "from": "    if (await exists(results)) throw new Error(taken);\n",
+  "to": ""
+ },
+ "an-earlier-runs-readings-are-written-over": {
+  "file": "packages/api/src/evals/eval-results.ts",
+  "from": "await writeFile(readings, \"\", { flag: \"wx\" });",
+  "to": "await writeFile(readings, \"\");"
+ },
+ "the-clients-name-is-sent-as-typed": {
+  "file": "packages/api/src/scripts/eval-proposal-drafts.ts",
+  "from": "clientName: clientNameFrom(c.clientName),",
+  "to": "clientName: c.clientName,"
+ },
+ "the-occasion-is-sent-as-typed": {
+  "file": "packages/api/src/scripts/eval-proposal-drafts.ts",
+  "from": "occasion: clientOccasion(c.occasion),",
+  "to": "occasion: c.occasion,"
+ },
+ "a-draft-is-not-kept-as-it-comes": {
+  "file": "packages/api/src/scripts/eval-proposal-drafts.ts",
+  "from": "      await kept.keep(result);\n",
+  "to": ""
+ },
+ "a-reading-is-not-kept-as-it-comes": {
+  "file": "packages/api/src/scripts/run-event-brief-eval.ts",
+  "from": "      await kept?.keep(reading);\n",
+  "to": ""
+ },
+ "a-start-through-a-linked-folder-does-nothing": {
+  "file": "packages/api/src/lib/operator-script.ts",
+  "from": "return moduleUrl === pathToFileURL(realpathSync(resolve(entry))).href;",
+  "to": "return false;"
+ },
+ "the-dashes-are-handed-on": {
+  "file": "packages/api/src/lib/operator-script.ts",
+  "from": "return typed[0] === \"--\" ? typed.slice(1) : typed;",
+  "to": "return typed;"
+ },
+ "an-earlier-pass-counts-as-sent-now": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "outcome = !ok ? \"failed\" : earlier.settledIt ? \"settled_before\" : \"sent\";",
+  "to": "outcome = !ok ? \"failed\" : \"sent\";"
+ },
+ "nobody-is-told-it-went-before": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "      options.onSettledBefore?.();\n",
+  "to": ""
+ },
+ "a-misspelt-dry-run-is-a-real-pass": {
+  "file": "packages/api/src/routes/admin.ts",
+  "from": "    dryRun: z.boolean().optional(),\n  }).strict();",
+  "to": "    dryRun: z.boolean().optional(),\n  });"
+ },
+ "any-503-is-the-sky-resting": {
+  "file": "packages/api/src/scripts/verify-venue-site.ts",
+  "from": "if (!refusal.success) {",
+  "to": "if (sky.body === \"\") {"
+ },
+ "half-a-site-is-taken": {
+  "file": "packages/api/src/scripts/generate-sky-normals.ts",
+  "from": "if (!Number.isFinite(site.latitude) || !Number.isFinite(site.longitude)) fail(\"--latitude",
+  "to": "if (!Number.isFinite(site.latitude) && !Number.isFinite(site.longitude)) fail(\"--latitude"
+ },
+ "an-empty-degree-is-nought": {
+  "file": "packages/api/src/scripts/generate-sky-normals.ts",
+  "from": "(text === undefined || text.trim() === \"\" ? Number.NaN : Number(text))",
+  "to": "(text === undefined ? Number.NaN : Number(text))"
+ },
+ "the-failed-checks-are-not-shown": {
+  "file": "packages/api/src/scripts/register-reception-room-quality-frontier.ts",
+  "from": "    log(JSON.stringify(report, null, 2));\n    throw new Error(\"Reception Quality",
+  "to": "    throw new Error(\"Reception Quality"
+ },
+ "the-report-says-july": {
+  "file": "packages/api/src/scripts/register-reception-room-quality-frontier.ts",
+  "from": "ranAt: (options.now?.() ?? new Date()).toISOString(),",
+  "to": "ranAt: RECEPTION_QUALITY_FRONTIER_GENERATED_AT,"
+ },
+ "another-files-row-is-reversed": {
+  "file": "packages/api/src/scripts/reverse-data-migration.ts",
+  "from": "if (!recorded.every((row) =>",
+  "to": "if (recorded.length < 0 && !recorded.every((row) =>"
+ },
+ "a-trigger-is-looked-for-where-it-is-never-listed": {
+  "file": "packages/api/src/scripts/register-reception-room-quality-frontier.ts",
+  "from": "SELECT 'trigger'::text AS kind, tgname::text AS name\n        FROM pg_catalog.pg_trigger\n        WHERE tgrelid = to_regclass('public.runtime_packages')\n          AND NOT tgisinternal\n          AND tgenabled IN ('O', 'A')\n          AND tgname IN (",
+  "to": "SELECT DISTINCT 'trigger'::text AS kind, trigger_name::text AS name\n        FROM information_schema.triggers\n        WHERE event_object_schema = 'public'\n          AND event_object_table = 'runtime_packages'\n          AND trigger_name IN ("
+ },
+ "a-trigger-switched-off-counts": {
+  "file": "packages/api/src/scripts/register-reception-room-quality-frontier.ts",
+  "from": "          AND tgenabled IN ('O', 'A')\n",
+  "to": ""
+ }
+}

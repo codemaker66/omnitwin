@@ -24,7 +24,7 @@ system. T-093 owns the gated v1 deploy orchestration.
 | API container | `Dockerfile` builds `@omnitwin/types` then `@omnitwin/api`, deploys a production-only API bundle, runs as a non-root user, and defines a `/health/live` Docker healthcheck. |
 | CI | `.github/workflows/ci.yml` runs audit, lint, typecheck, build, native image, tests, eight E2E shards, the required GPU job and the browser release gate on pushes to `master` and `release/**` and on PRs targeting either. A PR into `master` that changes only the record files, only the web app or only the API skips the jobs its change cannot reach (the `changes` job says which). The GPU job needs a manual operator run per CI request (`.github/gpu/README.md`). |
 | Migration workflow | `.github/workflows/deploy.yml` runs only after the `CI` workflow succeeds on `master`, checks out the CI head SHA, and runs `pnpm --filter @omnitwin/api db:migrate` with the production `DATABASE_URL` secret. |
-| Manual ops workflows | `.github/workflows/apply-migration-0018.yml`, `.github/workflows/backfill-layout-urls.yml`, and `.github/workflows/cleanup.yml` are manual or scheduled database operations, not general deploy orchestration. |
+| Manual ops workflows | `.github/workflows/cleanup.yml` is a scheduled database operation that can also be started by hand, not general deploy orchestration. |
 | Health probes | The API exposes `/health`, `/health/live`, `/health/db`, `/health/ready`, and `/health/version`. |
 
 The API's Railway settings live in `.railway/railway.ts`, Railway's new format, and reach Railway's stored settings through a reviewed apply. Until T-722 they were in `railway.json`, which was deleted because Railway stops reading such files on 1 December 2026: [the Railway config move](railway-config-move.md).
@@ -242,6 +242,12 @@ stop treating the release as verified and investigate before making customer
 claims or registering new runtime assets.
 
 ## Release 1 Migration Policy (Ship Friday, 2026-09-15)
+
+**A record, not a path.** Release 1 shipped in September 2026. Migrations now
+run in Railway's pre-deploy command and nobody applies them from a laptop
+([deploy ordering](../engineering/deploy-ordering.md)). The state report named
+below, `apply-diary-rollout.ts`, left the repository on
+23 December 2026; git history at `da3cb9d89` holds it.
 
 Plan 18 §4.0 sets the database path for Release 1. For this release it replaces
 reliance on `deploy.yml` applying migrations after CI.

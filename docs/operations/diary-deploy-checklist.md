@@ -114,6 +114,11 @@ Complete, from `packages/api/src/env.ts`. **A miss crashes boot behind Railway's
 
 ## 3. Apply migrations — before any push
 
+> **A record since 23 December 2026, not a path.** The deployment applies
+> migrations itself ([deploy ordering](../engineering/deploy-ordering.md)) and
+> nobody runs them from a laptop. `apply-diary-rollout.ts` left the repository
+> on that day; git history at `da3cb9d89` holds it.
+
 The owner writes the production URL to a file **outside the repo** (kept in the local secrets folder, outside the repository; outside the tree means it cannot be committed by construction). Notepad + Ctrl+V + Ctrl+S is enough; it never needs to appear in chat or in a terminal.
 
 Read-only state report first — **and confirm which database you hit**:
