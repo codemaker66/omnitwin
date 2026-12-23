@@ -33,8 +33,15 @@
 
 ## Open
 
-- None of these tests has been run yet, nor the types, the lint, a build or a browser: the hosted checks run them before review. Until
-  then what is said above rests on reading the code. Nobody has looked at the form in a browser.
+- Run on 22 and 23 December, on the code as it stands: the ten test files of this change and two beside them, 255 of 256 cases
+  green; the web app's types; lint on the changed web files; 27 of the 47 planted faults, 25 of them caught; and the enquiry form, walked
+  through in a browser at 1440 and 390 wide with made-up answers.
+- The red case is "brings what a send came to into view…" (`TwinEnquiryModal`), and the other two faults are its to catch. The test page
+  does not take the keyboard from a button that is switched off, as a browser does, so the case stops before it begins. It has to be put
+  right before this can go in.
+- The hosted checks run the rest before review: the other cases on master's code, the other twenty faults, the suites beside these, the
+  production build and four of the tour's five browser specs. The fifth measures the tour's speed, and the graphics check runs it once
+  the pull request is open.
 - For visitors who have not asked for reduced motion the dot still glows and fades, which redraws the dollhouse without pause. What that
   costs a phone has not been measured.
 - A send that fails before the 35 seconds shows the server's sentence or the app's own, such as "Network error — check your
