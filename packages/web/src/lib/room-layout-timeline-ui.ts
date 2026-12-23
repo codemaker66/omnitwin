@@ -1,4 +1,4 @@
-import type { CanonicalLayoutSnapshotV0, EventPhaseGraph } from "@omnitwin/types";
+import { layoutStackedObjectIds, type CanonicalLayoutSnapshotV0, type EventPhaseGraph } from "@omnitwin/types";
 import {
   boardRange,
   dayColumns,
@@ -206,10 +206,13 @@ export function layoutMetricsFromSnapshot(
   snapshot: CanonicalLayoutSnapshotV0,
 ): LayoutTimelineMetrics {
   const objects = snapshot.objects;
-  const chairs = objects.filter((object) => object.assetDefinition.category === "chair");
+  // Seats are counted over the pieces in use: a stored stack is stock (studio-bridge.md 8.1). Pieces and tables count it.
+  const stacked = layoutStackedObjectIds(objects);
+  const inUse = objects.filter((object) => !stacked.has(object.objectId));
+  const chairs = inUse.filter((object) => object.assetDefinition.category === "chair");
   const seatingBasis = chairs.length > 0
     ? chairs
-    : objects.filter((object) => object.assetDefinition.category === "table");
+    : inUse.filter((object) => object.assetDefinition.category === "table");
   const barsWithWitness = objects.filter(
     (object) => object.metadata?.["catalogueSlug"] === "bar-counter",
   );

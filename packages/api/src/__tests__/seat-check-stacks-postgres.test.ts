@@ -13,6 +13,7 @@ import {
   FreezePhaseLayoutSnapshotResponseSchema,
   LAYOUT_VALIDATOR_DIGEST,
   LayoutValidatorRunSchema,
+  RoomLayoutTimelineResponseSchema,
   canonicalLayoutSnapshotDigest,
   deterministicEventArchitectUuid,
   runLayoutValidator,
@@ -28,6 +29,8 @@ import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { phaseLayoutSnapshotRoutes } from "../routes/phase-layout-snapshots.js";
+import { roomLayoutTimelineRoutes } from "../routes/room-layout-timeline.js";
+import { loadInventorySources } from "../services/inventory-reservation-source.js";
 import { planningValidatorContext } from "../services/layout-planning-policy.js";
 import { phaseLayoutSnapshotAppendId, verifiedLayoutProofDigest } from "../services/phase-layout-snapshot.js";
 import { buildSavedLayoutSnapshot } from "../services/saved-layout-evidence.js";
@@ -41,9 +44,10 @@ import { buildSavedLayoutSnapshot } from "../services/saved-layout-evidence.js";
 // not seats (8.1). The seat check's rule moved to version 2 for it, and the
 // validator's own version did not move: a layout's evidence made before the
 // change is made again at its next freeze, never refused, and each layout
-// frozen before the change gets one more frozen row there, once.
+// frozen before the change gets one more frozen row there, once. The room's
+// timeline on the calendar states the same seats of what was frozen.
 //
-// Through the real freeze route on the migrated disposable platform database.
+// Through the real freeze and timeline routes on the migrated disposable platform database.
 // Never reads DATABASE_URL or an env file.
 // ---------------------------------------------------------------------------
 
@@ -65,6 +69,7 @@ const PROOF_DOMAIN_PREFIX = "venviewer.layout-proof.v0\n";
 
 const OUTLINE: FloorPlanPoint[] = [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }];
 const FreezeEnvelopeSchema = z.object({ data: FreezePhaseLayoutSnapshotResponseSchema }).strict();
+const TimelineEnvelopeSchema = z.object({ data: RoomLayoutTimelineResponseSchema }).strict();
 
 /**
  * A run of today's validator as the validator before stacks wrote it, for a
@@ -105,6 +110,7 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
     db = drizzle(pool, { schema });
     server = Fastify();
     await server.register(phaseLayoutSnapshotRoutes, { db, prefix: "/events" });
+    await server.register(roomLayoutTimelineRoutes, { db, prefix: "/calendar" });
     await server.ready();
   }, 300_000);
   afterAll(async () => { await server?.close(); await pool?.end(); });
@@ -281,6 +287,36 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
     expect(members).toHaveLength(9);
   });
 
+  it("the room's timeline opens on a day whose frozen layouts hold stacks, and says the seats the seat check counted", async () => {
+    const h = await hall();
+    const day = [
+      { name: "TEST ONLY two chairs beside ten stored", pieces: [{ kind: "chair", x: 5, z: 5 }, { kind: "chair", x: 6, z: 5 }, ...stackOfTen(2, 9)] satisfies Piece[],
+        capacity: { state: "available", value: 2, source: "frozen_snapshot", basis: "chair_objects" }, seats: 2 },
+      { name: "TEST ONLY a table and ten stored chairs", pieces: [{ kind: "table", x: 6, z: 5 }, ...stackOfTen(2, 9)] satisfies Piece[],
+        capacity: { state: "available", value: 10, source: "frozen_snapshot", basis: "table_seat_counts" }, seats: 10 },
+      { name: "TEST ONLY nothing but ten stored chairs", pieces: stackOfTen(2, 9),
+        capacity: { state: "unavailable", reason: "capacity_evidence_incomplete" }, seats: 0 },
+      { name: "TEST ONLY no stack", pieces: TABLE_AND_THREE_CHAIRS(),
+        capacity: { state: "available", value: 3, source: "frozen_snapshot", basis: "chair_objects" }, seats: 3 },
+    ];
+    for (const [index, one] of day.entries()) {
+      const frozen = await freeze(h, await phase(h, one.name, index + 1), await layout(h, 10, one.pieces));
+      expect(seating(await runOf(frozen.data.canonicalSnapshotId)).messageArgs, one.name)
+        .toEqual({ guestCount: 10, seatsProvided: one.seats, deficit: 10 - one.seats });
+    }
+
+    const response = await server.inject({
+      method: "GET", url: `/calendar/layout-timeline?venueId=${h.venueId}&spaceId=${h.roomId}&scope=day&anchorDate=2027-03-06`,
+      headers: { authorization: `Bearer ${JSON.stringify(h.staff)}` },
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const { frames } = TimelineEnvelopeSchema.parse(response.json()).data;
+    const said = new Map(frames.map((frame) => [frame.phaseName, {
+      capacity: frame.figures.seatedCapacity, pieces: frame.keyframe.state === "available" ? frame.keyframe.objectCount : null,
+    }]));
+    expect(said).toEqual(new Map(day.map((one) => [one.name, { capacity: one.capacity, pieces: one.pieces.length }])));
+  });
+
   it("a proof made before the change is made again at the layout's next freeze, not refused, and one made today is kept", async () => {
     // The earlier proof written here is the one the validator before stacks wrote: pinned on the shared fixture.
     const fixtureContext = {
@@ -342,12 +378,23 @@ describe.skipIf(target === undefined)("the seat check at a phase freeze leaves s
     const dancing = await phase(h, "TEST ONLY dancing", 2);
     const configurationId = await layout(h, 3, TABLE_AND_THREE_CHAIRS());
     const earlier = await frozenEarlier(h, dinner, configurationId, "before stacks");
+    // What an approval of the event's stock is compared with: it holds the newest frozen row of each phase and its proof.
+    const stockEvidence = async (): Promise<string> => {
+      const { sources } = await loadInventorySources(db, h.venueId, { startsAt: "2027-03-06T17:00:00.000Z", endsAt: "2027-03-06T21:00:00.000Z" });
+      expect(sources.map((source) => source.eventId)).toEqual([h.eventId]);
+      return sources[0]?.sourceDigest ?? "";
+    };
+    const stockBefore = await stockEvidence();
 
     const first = await freeze(h, dinner, configurationId);
     expect(first.status).toBe(201);
     expect(first.data).toMatchObject({ outcome: "created", supersedesSnapshotId: earlier.snapshotId });
+    // So an approval given before that freeze reads "Source changed — review required" after it, once.
+    const stockAfter = await stockEvidence();
+    expect(stockAfter).not.toBe(stockBefore);
 
     const second = await freeze(h, dinner, configurationId);
+    expect(await stockEvidence()).toBe(stockAfter);
     expect(second.status).toBe(200);
     expect(second.data).toMatchObject({ outcome: "already_current", snapshotId: first.data.snapshotId, canonicalSnapshotId: first.data.canonicalSnapshotId });
 

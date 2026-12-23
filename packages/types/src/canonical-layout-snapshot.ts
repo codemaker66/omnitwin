@@ -153,6 +153,32 @@ export const LayoutSnapshotPlacedObjectSchema = z.object({
 }).strict();
 export type LayoutSnapshotPlacedObject = z.infer<typeof LayoutSnapshotPlacedObjectSchema>;
 
+/**
+ * The pieces of a layout that stand stored in a stack: each piece whose
+ * `metadata.stackBaseId` names another piece of the same layout (a member),
+ * and each piece so named (a base with members). A stack is stock, not
+ * seating: ten stacked chairs are ten chairs kept on one spot, and they seat
+ * nobody. A `stackBaseId` that names no other piece of the layout makes no
+ * stack, so a stray key on an older plan's piece changes nothing.
+ *
+ * They are left out of the seats a frozen layout has: in the seat check at a
+ * phase freeze, and in the seated capacity of the room's timeline, both where
+ * the API works it out and where the answer's schema works it out again.
+ */
+export function layoutStackedObjectIds(
+  objects: readonly LayoutSnapshotPlacedObject[],
+): ReadonlySet<string> {
+  const ids = new Set(objects.map((object) => object.objectId));
+  const stacked = new Set<string>();
+  for (const object of objects) {
+    const baseId = object.metadata?.["stackBaseId"];
+    if (typeof baseId !== "string" || baseId === object.objectId || !ids.has(baseId)) continue;
+    stacked.add(object.objectId);
+    stacked.add(baseId);
+  }
+  return stacked;
+}
+
 export const LayoutSnapshotEventMetadataSchema = z.object({
   eventType: z.string().trim().min(1).max(120).nullable(),
   guestCount: z.number().int().nonnegative(),

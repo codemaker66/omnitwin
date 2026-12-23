@@ -5,6 +5,7 @@ import {
   RoomLayoutTimelineRevenueFigureSchema,
   UserIdSchema,
   canonicalLayoutSnapshotDigest,
+  layoutStackedObjectIds,
   type PhaseLayoutSnapshotStatus,
   type RoomLayoutTimelineFigures,
   type RoomLayoutTimelineInvalidReason,
@@ -109,12 +110,13 @@ export function deriveRoomLayoutTimelineSeatedCapacity(
   if (keyframe.state !== "available") {
     return { state: "unavailable", reason: "no_valid_frozen_keyframe" };
   }
-  const chairs = keyframe.payload.objects.filter(
-    (object) => object.assetDefinition.category === "chair",
-  );
-  const tables = keyframe.payload.objects.filter(
-    (object) => object.assetDefinition.category === "table",
-  );
+  // A stored stack is stock and seats nobody (studio-bridge.md 8.1). The
+  // answer's schema counts the same pieces by the same function, and refuses
+  // the whole timeline if the two ever differ.
+  const stacked = layoutStackedObjectIds(keyframe.payload.objects);
+  const inUse = keyframe.payload.objects.filter((object) => !stacked.has(object.objectId));
+  const chairs = inUse.filter((object) => object.assetDefinition.category === "chair");
+  const tables = inUse.filter((object) => object.assetDefinition.category === "table");
   const complete = (objects: typeof chairs): boolean => objects.length > 0
     && objects.every((object) => (
       object.assetDefinition.seatCount !== null

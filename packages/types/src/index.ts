@@ -545,6 +545,7 @@ export {
   LayoutSnapshotPolicyBundleReferenceSchema,
   LayoutSnapshotGeneratorProvenanceSchema,
   CanonicalLayoutSnapshotV0Schema,
+  layoutStackedObjectIds,
   normalizeCanonicalLayoutSnapshot,
   stableCanonicalJson,
   canonicalLayoutSnapshotJson,

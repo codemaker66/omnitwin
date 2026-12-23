@@ -8,8 +8,9 @@ import {
   type CanonicalLayoutSnapshotV0,
   type LayoutSnapshotPlacedObject,
 } from "../canonical-layout-snapshot.js";
-// Read through the module object, so that on the code before this change a
+// Read through the module objects, so that on the code before this change a
 // case that reaches for something new fails alone instead of the whole file.
+import * as snapshots from "../canonical-layout-snapshot.js";
 import * as validator from "../layout-validator.js";
 import type {
   LayoutValidatorContext,
@@ -176,20 +177,20 @@ describe("the seat check leaves stacked pieces out", () => {
     expect(witness.status).toBe("fail");
     expect(witness.messageKey).toBe("layout_seating_provision_shortfall");
     expect(witness.ruleVersion).toBe("2");
-    expect([...validator.layoutStackedObjectIds(ten)].sort()).toEqual(ten.map((object) => object.objectId).sort());
+    expect([...snapshots.layoutStackedObjectIds(ten)].sort()).toEqual(ten.map((object) => object.objectId).sort());
   });
 
   it("a base with members is stock, and the same chair alone is a seat", () => {
     const [base, member] = stack(20, 2);
     if (base === undefined || member === undefined) throw new Error("no stack");
     expect(seatCheck([base, member], 1).facts).toMatchObject({ seatsProvided: 0, basisObjectCount: 0, stackedObjectCount: 2 });
-    expect([...validator.layoutStackedObjectIds([base, member])].sort()).toEqual([base.objectId, member.objectId].sort());
+    expect([...snapshots.layoutStackedObjectIds([base, member])].sort()).toEqual([base.objectId, member.objectId].sort());
 
     // Its member taken away, the base is a chair standing in the room again.
     const alone = seatCheck([base], 1);
     expect(alone.status).toBe("pass");
     expect(alone.facts).toEqual({ guestCount: 1, seatsProvided: 1, deficit: 0, basis: "chair_objects", basisObjectCount: 1 });
-    expect(validator.layoutStackedObjectIds([base]).size).toBe(0);
+    expect(snapshots.layoutStackedObjectIds([base]).size).toBe(0);
   });
 
   it("beside a stack a loose chair is still a seat, and a stack key that names no other piece makes no stack", () => {
@@ -208,7 +209,7 @@ describe("the seat check leaves stacked pieces out", () => {
       guestCount: 6, seatsProvided: 6, deficit: 0,
       basis: "chair_objects", basisObjectCount: 6, stackedObjectCount: 4,
     });
-    expect([...validator.layoutStackedObjectIds([...four, ...loose])].sort()).toEqual(four.map((object) => object.objectId).sort());
+    expect([...snapshots.layoutStackedObjectIds([...four, ...loose])].sort()).toEqual(four.map((object) => object.objectId).sort());
   });
 
   it("a room of tables whose only chairs are stacked is seated by its tables, and stacked tables seat nobody", () => {
@@ -249,7 +250,7 @@ describe("the seat check leaves stacked pieces out", () => {
         .toEqual(seatFactsBeforeStacks(snapshot));
       expect(witness.derivation).toBe("layout.seating.chair_first_sum");
       expect(witness.ruleVersion).toBe("2");
-      expect(validator.layoutStackedObjectIds(objects).size).toBe(0);
+      expect(snapshots.layoutStackedObjectIds(objects).size).toBe(0);
       compared += 1;
     }
     expect(compared).toBe(400);
