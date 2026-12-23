@@ -42,7 +42,9 @@
   their own household) is deleted with them; one that is also on something the venue keeps stays there without their
   name. Every kind of thing a note can be on is asked for in one list there, by the compiler.
 - **Nothing about them is left where nobody will look.** An event made for an enquiry that goes, with nothing but notes
-  left on it, is in use no more: a note does not keep the name on it, and the notes on it alone go too. When the
+  left on it, is in use no more, and the notes on it alone go too. An erasure, and the pass for an enquiry with no
+  person, take the person's full name out of that event's name, with any copy of the enquiry's name, and leave what
+  else staff typed there; the pass that keeps the person replaces the name, whatever it holds. When the
   24-month pass keeps the person and removes only their old enquiry, a note that stays on what that enquiry led to is
   put on the person, so that their own erasure finds it.
 - **A note is no contact.** The privacy page promises that somebody is deleted 24 months after our last contact with
