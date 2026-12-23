@@ -34,14 +34,24 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/booking-event-bind-postgres.test.ts",
   // The spine's links migration (`*_event_spine_links`), on a database of its own: venue-pinned keys, a link moved never emptied, one open deal per event.
   "src/__tests__/event-spine-links-schema-postgres.test.ts",
-  // ...and its join of old records, run by the migrator over rows written before it: never a guess, and repeatable.
-  // It takes about 113 s on GitHub, where a file joins this list only under ten: the one exception, off the list once
-  // the join has run live (T-704).
-  "src/__tests__/event-spine-links-migration-postgres.test.ts",
   // ...and the bind: a hold joins its enquiry's own event first and keeps the enquiry's link in step.
   "src/__tests__/event-spine-bind-postgres.test.ts",
+  // ...and its join of old records, run by the migrator over rows written before it: never a guess, and repeatable.
+  // It takes about 113 s on GitHub, where a file joins this list only under ten: the one exception, off the list once
+  // its guard can name a suite run by hand (T-704). Its place, second of these, puts it in the lighter half (T-807).
+  "src/__tests__/event-spine-links-migration-postgres.test.ts",
+  // ...and the live writers beside the join, on every combination of what an enquiry reaches: never a step the join would not take.
+  "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+  // ...and the enquiry's own writer: an enquiry gets its event when someone first works it, deciding as the join decides.
+  "src/__tests__/event-spine-writers-postgres.test.ts",
+  // ...and a proposal's writer, beside the join in the same way.
+  "src/__tests__/event-spine-proposal-parity-postgres.test.ts",
+  // ...and that writer through the routes: made, sent, edited, announced, and beside other acts at the same moment.
+  "src/__tests__/event-spine-proposal-writers-postgres.test.ts",
   // ...and the count: records without their event, nine numbers that must read zero.
   "src/__tests__/event-spine-invariant-postgres.test.ts",
+  // ...and what an event was made for (`*_event_made_for`), on a database of its own: its locks, its columns, its check.
+  "src/__tests__/event-made-for-migration-postgres.test.ts",
   // ...and the operator's read the nightly run and a run by hand make: the join, both counts, one line of JSON.
   "src/__tests__/event-rules-check-postgres.test.ts",
   "src/__tests__/enquiry-bookings-postgres.test.ts",
@@ -176,6 +186,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/trades-hall-floors-migration-postgres.test.ts",
   // The Truth Mode summary answers a layout's owner and venue floor only, and counts only their layouts.
   "src/__tests__/truth-mode-summary-tenancy-postgres.test.ts",
+  // A review gate is decided once, by somebody still on the team; its pack is made once, whatever the case of the id.
+  "src/__tests__/review-gate-decisions-postgres.test.ts",
   // A pricing rule's dates are real calendar dates a date column holds: an impossible one is a 400, not a 500.
   "src/__tests__/pricing-rule-dates-postgres.test.ts",
   // Migration 0107: a venue manager's Ops review is stored as venue_manager; other roles and venues stay refused.

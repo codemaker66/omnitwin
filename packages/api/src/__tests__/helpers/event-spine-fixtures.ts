@@ -62,7 +62,7 @@ export async function openSpineDatabase(label: string): Promise<SpineDatabase> {
 export interface SpineDatabaseBefore {
   readonly pool: Pool;
   readonly url: string;
-  /** Runs the spine's migration and every one after it, with the real migrator and the repository's folder. */
+  /** Runs that migration and every one after it, with the real migrator and the repository's folder. */
   migrateToHead(): Promise<void>;
   /** Ends the pool and drops the database, once. */
   close(): Promise<void>;
@@ -72,16 +72,17 @@ const JournalSchema = z.object({ entries: z.array(z.object({ tag: z.string() }).
 
 /**
  * A database of the suite's own on the platform cluster, migrated up to the
- * entry before the spine's migration (found by its tag, `*_event_spine_links`,
- * so a renumbering does not break it), dropped by close(). It is migrated from
- * a temporary copy of the folder that ends there, removed once it is made.
+ * entry before a migration of the spine (the links' by default; found by the
+ * end of its tag, `*_event_spine_links`, so a renumbering does not break
+ * it), dropped by close(). It is migrated from a temporary copy of the folder
+ * that ends there, removed once it is made.
  */
-export async function openSpineDatabaseBefore(label: string): Promise<SpineDatabaseBefore> {
+export async function openSpineDatabaseBefore(label: string, tagEnd = "_event_spine_links"): Promise<SpineDatabaseBefore> {
   const journal = JournalSchema.parse(JSON.parse(await readFile(join(MIGRATIONS, "meta/_journal.json"), "utf8")));
-  const isSpine = (tag: string): boolean => tag.endsWith("_event_spine_links");
+  const isSpine = (tag: string): boolean => tag.endsWith(tagEnd);
   const spine = journal.entries.findIndex((entry) => isSpine(entry.tag));
   if (spine < 1 || journal.entries.filter((entry) => isSpine(entry.tag)).length !== 1) {
-    throw new Error("The journal must hold exactly one *_event_spine_links migration, after at least one other");
+    throw new Error(`The journal must hold exactly one *${tagEnd} migration, after at least one other`);
   }
   const kept = journal.entries.slice(0, spine);
   const opened = await (async (): Promise<ThrowawayDatabase> => {

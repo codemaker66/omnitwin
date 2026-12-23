@@ -2,13 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
-import {
-  AssumptionRecordSchema,
-  CheckResultSchema,
-  EvidenceItemSchema,
-  ReviewGateSchema,
-  type ConfigurationSheetSnapshot,
-} from "@omnitwin/types";
+import type { ConfigurationSheetSnapshot, EvidenceRuntimeStatus, EvidenceStaleness, ReviewGateStatus } from "@omnitwin/types";
 import {
   buildEvidencePackPayload,
   buildTruthModeSummary,
@@ -24,9 +18,6 @@ let server: FastifyInstance;
 const CONFIG_ID = "00000000-0000-4000-8000-000000000101";
 const SNAPSHOT_ID = "00000000-0000-4000-8000-000000000102";
 const USER_ID = "00000000-0000-4000-8000-000000000103";
-const EVIDENCE_ITEM_ID = "00000000-0000-4000-8000-000000000104";
-const CHECK_RESULT_ID = "00000000-0000-4000-8000-000000000105";
-const ASSUMPTION_ID = "00000000-0000-4000-8000-000000000106";
 const REVIEW_GATE_ID = "00000000-0000-4000-8000-000000000107";
 const NOW = "2026-06-11T10:00:00.000Z";
 const SNAPSHOT_HASH = "b".repeat(64);
@@ -124,81 +115,78 @@ describe("evidence runtime services", () => {
     expect(payload.humanReviewRequired).toBe(true);
   });
 
-  it("summarises selection evidence with stale and review state visible", () => {
-    const item = EvidenceItemSchema.parse({
-      id: EVIDENCE_ITEM_ID,
-      configId: CONFIG_ID,
-      targetType: "table",
-      targetId: "table-12",
-      itemType: "capacity_result",
-      sourceType: "system_generated",
-      sourceLabel: "Evidence generator v0",
-      confidence: "low",
-      status: "partial",
-      staleState: "review_due",
-      wording: "Capacity is planning evidence and requires human review.",
-      metadata: null,
-      createdAt: NOW,
-      updatedAt: NOW,
-    });
-    const check = CheckResultSchema.parse({
-      id: CHECK_RESULT_ID,
-      evidenceItemId: EVIDENCE_ITEM_ID,
-      configId: CONFIG_ID,
-      targetType: "table",
-      targetId: "table-12",
-      checkType: "capacity",
-      status: "requires_review",
-      severity: "warning",
-      message: "Capacity is planning evidence and requires human review.",
-      measuredValue: 120,
-      thresholdValue: null,
-      unit: "guests",
-      sourceLabel: "Frozen layout snapshot",
-      createdAt: NOW,
-    });
-    const assumption = AssumptionRecordSchema.parse({
-      id: ASSUMPTION_ID,
-      configId: CONFIG_ID,
-      targetType: "table",
-      targetId: "table-12",
-      assumptionType: "guest_count",
-      value: 120,
-      sourceLabel: "Frozen layout snapshot",
-      status: "active",
-      createdAt: NOW,
-    });
-    const gate = ReviewGateSchema.parse({
-      id: REVIEW_GATE_ID,
-      configId: CONFIG_ID,
-      targetType: "table",
-      targetId: "table-12",
-      gateType: "human_review_required",
-      status: "open",
-      title: "Human review required",
-      description: "This table evidence needs a venue review before operational use.",
-      requiredRole: "venue_staff",
-      decisionBy: null,
-      decisionAt: null,
-      decisionNote: null,
-      createdAt: NOW,
-      updatedAt: NOW,
-    });
+  const summaryOf = (
+    items: readonly (readonly [EvidenceRuntimeStatus, EvidenceStaleness])[],
+    gates: readonly ReviewGateStatus[],
+  ) => buildTruthModeSummary({
+    targetType: "configuration", targetId: CONFIG_ID,
+    evidenceItems: items.map(([status, staleState]) => ({ status, staleState })),
+    reviewGates: gates.map((status) => ({ status })),
+    checkResultCount: 2, assumptionCount: 3, staleEventCount: 0,
+  });
 
+  it("summarises selection evidence with stale and review state visible", () => {
     const summary = buildTruthModeSummary({
       targetType: "table",
       targetId: "table-12",
-      evidenceItems: [item],
-      checkResults: [check],
-      assumptions: [assumption],
-      reviewGates: [gate],
+      evidenceItems: [{ status: "partial", staleState: "review_due" }],
+      reviewGates: [{ status: "open" }],
+      checkResultCount: 1,
+      assumptionCount: 1,
       staleEventCount: 1,
     });
 
-    expect(summary.evidenceStatus).toBe("partial");
-    expect(summary.staleState).toBe("review_due");
-    expect(summary.humanReviewRequired).toBe(true);
-    expect(summary.counts.reviewGates).toBe(1);
+    expect(summary).toEqual({
+      targetType: "table", targetId: "table-12",
+      source: "1 evidence item(s) linked.", confidence: "low", assumption: "1 active assumption(s) linked.",
+      evidenceStatus: "partial", reviewGate: "1 open review gate(s).", staleState: "review_due",
+      safeWording: ["Planning evidence", "Evidence partial", "Human review required"], humanReviewRequired: true,
+      counts: { evidenceItems: 1, checkResults: 1, assumptions: 1, reviewGates: 1, staleEvents: 1 },
+    });
+  });
+
+  // What a generated pack leaves on a layout: neither item is current evidence.
+  const AS_GENERATED = [["partial", "review_due"], ["partial", "review_due"]] as const;
+
+  it("never calls a plan current because its reviews were refused, and says that they were", () => {
+    const summary = summaryOf(AS_GENERATED, ["rejected", "rejected"]);
+    expect(summary).toMatchObject({
+      evidenceStatus: "partial", confidence: "low", humanReviewRequired: true,
+      reviewGate: "No open review gate is linked. 2 review gate(s) rejected.",
+      safeWording: ["Planning evidence", "Evidence partial", "Human review required"],
+    });
+    expect(summary.counts.reviewGates).toBe(0);
+    // Nor when what it rests on is all current: the refusal stands beside it.
+    expect(summaryOf([["current", "current"]], ["rejected"])).toMatchObject({
+      evidenceStatus: "partial", confidence: "low", humanReviewRequired: true,
+    });
+  });
+
+  it("does not turn partial evidence into current by approving it", () => {
+    expect(summaryOf(AS_GENERATED, ["approved", "approved"])).toMatchObject({
+      evidenceStatus: "partial", confidence: "low", humanReviewRequired: true, reviewGate: "No open review gate is linked.",
+    });
+  });
+
+  it("names a waiver, and lets evidence that is all current be current", () => {
+    expect(summaryOf([["current", "current"]], ["approved", "waived"])).toMatchObject({
+      evidenceStatus: "current", confidence: "medium", humanReviewRequired: false,
+      reviewGate: "No open review gate is linked. 1 review gate(s) waived.",
+      safeWording: ["Planning evidence", "Purpose-fit evidence", "No open review gate is linked"],
+    });
+    expect(summaryOf([["current", "current"]], ["open", "waived", "rejected"]).reviewGate)
+      .toBe("1 open review gate(s). 1 review gate(s) rejected. 1 review gate(s) waived.");
+  });
+
+  it.each(["stale", "missing", "not_checked"] as const)("counts a %s item as unresolved", (status) => {
+    expect(summaryOf([["current", "current"], [status, "unknown"]], [])).toMatchObject({ evidenceStatus: "partial", humanReviewRequired: true });
+  });
+
+  it("says that nothing is linked when nothing is", () => {
+    expect(summaryOf([], [])).toMatchObject({
+      evidenceStatus: "missing", confidence: "unknown", humanReviewRequired: false,
+      safeWording: ["Planning evidence", "Evidence missing", "No open review gate is linked"],
+    });
   });
 });
 

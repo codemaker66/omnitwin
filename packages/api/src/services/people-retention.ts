@@ -3,6 +3,7 @@ import { contacts, enquiries } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { sqlStateOf } from "../utils/sql-state.js";
+import { eventsMadeFor } from "./events-made-for.js";
 import {
   ENQUIRY_FIELDS,
   eraseFoundPerson,
@@ -257,9 +258,9 @@ interface LapsedRow extends Record<string, unknown> {
  *     proposals' layouts and of their enquiries' holds, but never a near
  *     deal's event, nor a booking pencilled from their enquiry onto one;
  *   - the events their enquiries, deals and proposals (near ones included)
- *     point at themselves (the spine's links), and those the join made for
- *     one of them whose link has moved since (event_link_joins, as erasure's
- *     linkedEvents reads them): theirs, unless another live
+ *     point at themselves (the spine's links), and those made for one of
+ *     them, by a live writer or by the join, whose link has moved since
+ *     (eventsMadeFor, as erasure's linkedEvents reads them): theirs, unless another live
  *     person's record points at one too (tiedToAnotherPerson, the erasure's
  *     own expression), which makes it near. A booking pencilled from their
  *     enquiry onto an event near only for that reason is still theirs, and so
@@ -343,11 +344,14 @@ function lapsedPeople(cutoff: Date): SQL {
         union
         select lp."event_id" from "proposals" as lp where lp."id" = any(props."all") and lp."event_id" is not null
         union
-        select lj."event_id" from "event_link_joins" as lj join "events" as lje on lje."id" = lj."event_id"
-        where lj."event_made" and lj."undone_at" is null
-          and ((lj."subject_kind" = 'enquiry' and lj."subject_id" = any(linked."ids"))
-            or (lj."subject_kind" = 'opportunity' and lj."subject_id" = any(deals."own" || deals."near"))
-            or (lj."subject_kind" = 'proposal' and lj."subject_id" = any(props."all")))
+        select lm."event_id" from (${eventsMadeFor({
+          venueId: sql`c."venue_id"`,
+          records: {
+            enquiry: (id) => sql`${id} = any(linked."ids")`,
+            opportunity: (id) => sql`${id} = any(deals."own" || deals."near")`,
+            proposal: (id) => sql`${id} = any(props."all")`,
+          },
+        })}) as lm
       ) as "ids"
     ) as links
     cross join lateral (
@@ -412,7 +416,8 @@ function lapsedPeople(cutoff: Date): SQL {
         -- booking pencilled out of it or on its events (those of its bookings, of the
         -- layouts of its proposals and its own, of deals made out of it, and the
         -- events its own records point at: its link, its deals' and proposals'
-        -- links, and the events the join made for any of them), and a contract
+        -- links, and the events made for any of them, by a live writer or by
+        -- the join of old records, as eventsMadeFor reads them), and a contract
         -- or deposit on its proposals or events. Its deals and proposals, and the
         -- events its deals and layouts reach, are the person's venue's only, as
         -- the step reads them (around()): a row of another venue tied to it, which
@@ -462,17 +467,19 @@ function lapsedPeople(cutoff: Date): SQL {
                     or spe."opportunity_id" in (select sd3."id" from "opportunities" as sd3
                       where sd3."source_enquiry_id" = se."id" and sd3."venue_id" = c."venue_id"))
                 union
-                select sj."event_id" from "event_link_joins" as sj join "events" as sje on sje."id" = sj."event_id"
-                where sj."event_made" and sj."undone_at" is null
-                  and ((sj."subject_kind" = 'enquiry' and sj."subject_id" = se."id")
-                    or (sj."subject_kind" = 'opportunity' and sj."subject_id" in (
-                      select sd4."id" from "opportunities" as sd4 where sd4."source_enquiry_id" = se."id" and sd4."venue_id" = c."venue_id"))
-                    or (sj."subject_kind" = 'proposal' and sj."subject_id" in (
-                      select sp4."id" from "proposals" as sp4
+                select sm."event_id" from (${eventsMadeFor({
+                  venueId: sql`c."venue_id"`,
+                  records: {
+                    enquiry: (id) => sql`${id} = se."id"`,
+                    opportunity: (id) => sql`${id} in (select sd4."id" from "opportunities" as sd4
+                      where sd4."source_enquiry_id" = se."id" and sd4."venue_id" = c."venue_id")`,
+                    proposal: (id) => sql`${id} in (select sp4."id" from "proposals" as sp4
                       where sp4."venue_id" = c."venue_id"
                         and (sp4."enquiry_id" = se."id"
                           or sp4."opportunity_id" in (select sd5."id" from "opportunities" as sd5
-                            where sd5."source_enquiry_id" = se."id" and sd5."venue_id" = c."venue_id")))))
+                            where sd5."source_enquiry_id" = se."id" and sd5."venue_id" = c."venue_id")))`,
+                  },
+                })}) as sm
               ) as lk
               where lk."id" is not null
                 and not exists (select 1 from "events" as nde where nde."id" = lk."id" and nde."opportunity_id" = any(deals."near"))
