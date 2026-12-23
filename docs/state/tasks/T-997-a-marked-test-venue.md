@@ -34,7 +34,8 @@ On GitHub's runners (run 51218501701), joined with the default branch at 1e9ffcd
   (all 11 fail with the routes before), `deposits-postgres.test.ts` 21 of 21 and `client-file-postgres.test.ts` 30 of 30, with one case
   of each failing before. None skipped, none failed when repeated beside busy processes.
 - The migration on tables in use and from nothing, 114 of 114 applied, and both halves of the database gate: 738 and 687 cases.
-- 71 planted faults, five of them in the migration: 70 caught. The other only makes the code ask the database a needless question.
+- 71 planted faults, five of them in the migration: 70 caught. The other showed a rule that no case held: an email whose key names no
+  record goes as it always has, and is not lost because the database refuses the question. Two cases hold it now.
 
 Not run: a test venue on the live site. None exists.
 

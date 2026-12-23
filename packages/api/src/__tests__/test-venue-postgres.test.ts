@@ -277,6 +277,7 @@ describe.skipIf(target === undefined)("a marked test venue beside an ordinary on
     for (const kind of EMAIL_RECORDS.keys()) {
       expect(await testMailAddressFor(db, `${kind}:${records[kind] ?? "missing"}:more`), kind).toBe(CHECKS_MAIL);
       expect(await testMailAddressFor(db, `${kind}:${randomUUID()}`), kind).toBeNull();
+      expect(await testMailAddressFor(db, `${kind}:not-an-id`), kind).toBeNull();
     }
     expect(await testMailAddressFor(db, `enquiry-approved:${ordinary.enquiryId}`)).toBeNull();
   });

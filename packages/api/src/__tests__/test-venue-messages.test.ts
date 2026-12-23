@@ -116,7 +116,11 @@ describe("every other venue's email", () => {
 
   it("goes as it always has when its record is gone, or its key names none", async () => {
     for (const idempotencyKey of [`enquiry-approved:${RECORD}`, "enquiry-approved:not-an-id", `something-else:${RECORD}`]) {
-      const { db } = recordingDb();
+      // As PostgreSQL does: asked for a record by something that is no id, it refuses the question.
+      const { db } = recordingDb((statement) => {
+        if (isVenueRead(statement) && statement.params[0] !== RECORD) throw new Error("invalid input syntax for type uuid");
+        return [];
+      });
       expect(await testMailAddressFor(db, idempotencyKey), idempotencyKey).toBeNull();
       expect(await sendEmail(letter, { db, idempotencyKey }), idempotencyKey).toBe(true);
     }
