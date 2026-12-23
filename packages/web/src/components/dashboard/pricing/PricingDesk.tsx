@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import { competitorFieldsChangedSinceSeen, type PricingAdvice, type PricingAdviceItem } from "@omnitwin/types";
+import type { PricingAdvice, PricingAdviceItem } from "@omnitwin/types";
 import * as pricingApi from "../../../api/pricing.js";
 import type { CreatePricingRuleInput } from "../../../api/pricing.js";
 import {
@@ -16,18 +16,23 @@ import { ApiError } from "../../../api/client.js";
 import { uploadFile } from "../../../api/uploads.js";
 import { useMediaQuery } from "../../../hooks/use-media-query.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
+import { useToastStore } from "../../../stores/toast-store.js";
 import { ActivityStatus } from "../../shared/Activity.js";
+import { answerUnknown } from "../answer-unknown.js";
+import { keepWords, recallWords, useUnsavedRecords } from "../desk-words.js";
 import { deskGreeting } from "../enquiries/enquiry-desk-format.js";
+import { NotSavedYet, type NotSaved } from "../NotSavedYet.js";
 import { ruleSaveError } from "../pricing-rule-window.js";
-import { AdvicePanel, DeskOverview, RatePanel } from "./PricingPanels.js";
-import {
-  CaptureForm, CompetitorForm, CompetitorPanel, WatchOverview, type CompetitorChangeOutcome, type WatchBusy,
-} from "./CompetitorPanels.js";
+import { AdvicePanel, DeskOverview, PanelFrame, RatePanel } from "./PricingPanels.js";
+import { CaptureForm, CompetitorForm, CompetitorPanel, WatchOverview, type WatchBusy } from "./CompetitorPanels.js";
 import { notChangedWords, notSavedWords } from "../changed-elsewhere.js";
 import { CompetitorLedger, type WatchRead } from "./CompetitorWatch.js";
 import { MarketContextCard } from "./MarketContext.js";
 import { runWords } from "./competitor-watch-format.js";
 import { RateForm } from "./RateForm.js";
+import {
+  captureRecord, captureWordsTitle, competitorRecord, competitorWordsTitle, rateRecord, rateWordsTitle, withSavedRate, type RateOpened,
+} from "./pricing-unsaved.js";
 import {
   adviceKindWords,
   basisWords,
@@ -70,6 +75,11 @@ import "./CompetitorWatch.css";
 // controls and suggestions, and everyone else is told, by name, who to ask.
 // A suggestion is advice: it opens the form filled in, and nothing changes
 // until a person saves it.
+//
+// What is typed in a form stays theirs until it is saved or let go
+// (desk-words.ts): another row can be opened beside it, and the sheet lists
+// what is not saved yet. An answer that comes after the person has moved on
+// is said, and never takes the panel they have turned to.
 // ---------------------------------------------------------------------------
 
 const WIDE_DESK = "(min-width: 1180px)";
@@ -83,17 +93,7 @@ type AdviceRead =
   | { readonly status: "idle" | "loading" | "error" }
   | { readonly status: "ready"; readonly advice: PricingAdvice };
 
-type FormOpen = {
-  readonly kind: "form";
-  readonly mode: "create" | "edit";
-  readonly ruleId: string | null;
-  /** The rate as it stands, for a change; null for a new rate. */
-  readonly original: RateDraft | null;
-  /** What the form opens with: the rate, or a suggestion's figure on it. */
-  readonly initial: RateDraft;
-  readonly adviceKey: string | null;
-  readonly fromAdvice: string | null;
-};
+type FormOpen = RateOpened & { readonly kind: "form" };
 
 type Open =
   | { readonly kind: "rate"; readonly id: string }
@@ -115,6 +115,15 @@ type Notice =
 
 type Busy = "save" | "retire" | "restore" | "dismiss" | "undo" | null;
 
+/** The panel that is open, named so that an answer can tell whether the
+ *  person is still at it. The notice's own steps belong to none. */
+function placeOf(open: Open | null): string {
+  if (open === null) return "";
+  if (open.kind === "form") return `form/${open.mode}/${open.ruleId ?? "new"}/${open.adviceKey ?? ""}`;
+  if (open.kind === "capture-form") return `capture-form/${open.competitorId}/${open.replaces?.id ?? "new"}`;
+  return open.kind === "advice" ? `advice/${open.key}` : `${open.kind}/${open.id ?? "new"}`;
+}
+
 const MOVE_KEYS: Readonly<Record<string, (index: number, last: number) => number>> = {
   ArrowDown: (index, last) => Math.min(last, index + 1),
   j: (index, last) => Math.min(last, index + 1),
@@ -128,9 +137,16 @@ function errorWords(error: unknown, fallback: string): string {
   return error instanceof Error && error.message.trim() !== "" ? error.message : fallback;
 }
 
+/** No answer, or none that says what became of a save. */
+function unsureWords(where: string): string {
+  return `No answer came, so nobody can tell yet whether this was saved. ${where} is being read again: look there before you save it again.`;
+}
+
 export function PricingDesk(): ReactElement {
   const venueId = useAuthStore((state) => state.user?.venueId ?? null);
   const userName = useAuthStore((state) => state.user?.name ?? null);
+  const person = useAuthStore((state) => state.user?.id ?? "");
+  const addToast = useToastStore((state) => state.addToast);
   const wide = useMediaQuery(WIDE_DESK);
   const titleId = useId();
   const [nowMs] = useState(() => Date.now());
@@ -142,18 +158,30 @@ export function PricingDesk(): ReactElement {
   const [open, setOpen] = useState<Open | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
+  /** The panel that the step under way was taken from. */
+  const [busyAt, setBusyAt] = useState("");
   const [panelError, setPanelError] = useState<string | null>(null);
-  const [formDirty, setFormDirty] = useState(false);
   const [watchRead, setWatchRead] = useState<WatchRead>({ status: "idle" });
   const [watchReloads, setWatchReloads] = useState(0);
   const [watchBusy, setWatchBusy] = useState<WatchBusy | null>(null);
+  const [watchBusyAt, setWatchBusyAt] = useState("");
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   /** The row the open panel came from, for focus to return to. */
   const lastRow = useRef<string | null>(null);
-  const returnRowRef = useRef<string | null>(null);
+  const returning = useRef(false);
   const focusPanelRef = useRef(false);
+  const unsavedRates = useUnsavedRecords("rate");
+  const unsavedCompetitors = useUnsavedRecords("competitor");
+  const unsavedFigures = useUnsavedRecords("figure");
+
+  // Where the person is as an answer lands: null once the desk has gone.
+  const place = placeOf(open);
+  const placeNow = useRef<string | null>(null);
+  useEffect(() => { placeNow.current = place; }, [place]);
+  useEffect(() => () => { placeNow.current = null; }, []);
 
   // The list. A refresh keeps the list on screen while it is read again.
   useEffect(() => {
@@ -207,10 +235,11 @@ export function PricingDesk(): ReactElement {
       focusPanelRef.current = false;
       headingRef.current?.focus();
     }
-    if (open === null && returnRowRef.current !== null) {
-      const key = returnRowRef.current;
-      returnRowRef.current = null;
-      listRef.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`)?.focus();
+    if (open === null && returning.current) {
+      returning.current = false;
+      const key = lastRow.current;
+      const row = key === null ? null : listRef.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`);
+      (row ?? titleRef.current)?.focus();
     }
   }, [open]);
 
@@ -226,17 +255,43 @@ export function PricingDesk(): ReactElement {
   const openThing = (next: Open, rowKey: string | null): void => {
     focusPanelRef.current = true;
     setPanelError(null);
-    setFormDirty(false);
     lastRow.current = rowKey;
     setOpen(next);
   };
 
   const close = useCallback((): void => {
-    returnRowRef.current = lastRow.current;
+    returning.current = true;
     setPanelError(null);
-    setFormDirty(false);
     setOpen(null);
   }, []);
+
+  /** The step taken at `from` is done: on to what comes of it, unless the
+   *  person has turned to something else since. */
+  const goOn = (from: string, next: Open | null): void => {
+    if (placeNow.current !== from) return;
+    if (next === null) {
+      lastRow.current = null;
+      close();
+    } else openThing(next, next.kind === "rate" || next.kind === "competitor" ? `${next.kind}:${next.id}` : lastRow.current);
+  };
+
+  /** What came of a step, where the person is: under the counts, or as a
+   *  notice of their own once they have left the desk. */
+  const tell = (said: Notice, away: string): void => {
+    if (placeNow.current !== null) setNotice(said);
+    else addToast(away, said.kind === "failed" ? "error" : "success", said.kind === "failed" ? { person, stay: true } : { person });
+  };
+
+  /** A step that did not happen: said in the panel it was taken from, or by
+   *  name to somebody who has moved on, who cannot see what they typed. */
+  const notDone = (from: string, about: string, text: string, typed = false): void => {
+    if (from !== "" && placeNow.current === from) {
+      setPanelError(text);
+      return;
+    }
+    const away = `${about}: ${text}${typed ? " What you typed is kept on the Pricing desk." : ""}`;
+    tell({ kind: "failed", text: away }, away);
+  };
 
   const reloadAll = (): void => {
     setDeskReloads((count) => count + 1);
@@ -247,38 +302,50 @@ export function PricingDesk(): ReactElement {
 
   // --- Writes -------------------------------------------------------------
 
-  const save = (form: FormOpen, draft: RateDraft, body: CreatePricingRuleInput): void => {
-    if (venueId === null || busy !== null) return;
-    setBusy("save");
+  const start = (step: Exclude<Busy, null>, from: string): void => {
+    setBusy(step);
+    setBusyAt(from);
     setPanelError(null);
+  };
+
+  const save = (form: FormOpen, draft: RateDraft, body: CreatePricingRuleInput, standing: RateDraft | null): void => {
+    if (venueId === null || busy !== null) return;
+    const from = placeOf(form);
+    start("save", from);
     const followed = form.adviceKey === null ? {} : { adviceKey: form.adviceKey };
     const write = form.mode === "edit" && form.ruleId !== null
-      ? pricingApi.updatePricingRule(venueId, form.ruleId, { ...changeOf(form.original ?? form.initial, body, draft), ...followed })
+      ? pricingApi.updatePricingRule(venueId, form.ruleId, { ...changeOf(standing ?? form.initial, body, draft), ...followed })
       : pricingApi.createPricingRule(venueId, { ...body, ...followed });
     write
       .then((saved) => {
-        setNotice({ kind: "saved", name: saved.name });
-        setFormDirty(false);
-        focusPanelRef.current = true;
-        setOpen({ kind: "rate", id: saved.id });
+        keepWords(person, "rate", rateRecord(venueId, form), null);
+        tell({ kind: "saved", name: saved.name }, `Saved “${saved.name}”.`);
+        // On the list at once, so the panel that opens on it has it to show.
+        setRead((current) => current.status !== "ready" ? current
+          : { ...current, desk: withSavedRate(current.desk, saved, userName ?? "you", new Date().toISOString()) });
+        goOn(from, { kind: "rate", id: saved.id });
         reloadAll();
       })
-      .catch((error: unknown) => { setPanelError(ruleSaveError(error, "The rate could not be saved. Nothing was changed.")); })
+      .catch((error: unknown) => {
+        const unsure = error instanceof ApiError && answerUnknown(error);
+        notDone(from, draft.name.trim() === "" ? "The rate" : `“${draft.name.trim()}”`,
+          unsure ? unsureWords("The price list") : ruleSaveError(error, "The rate could not be saved. Nothing was changed."), true);
+        if (unsure) reloadAll();
+      })
       .finally(() => { setBusy(null); });
   };
 
   const retire = (rule: DeskRule): void => {
     if (venueId === null || busy !== null) return;
-    setBusy("retire");
-    setPanelError(null);
+    const from = place;
+    start("retire", from);
     pricingApi.deletePricingRule(venueId, rule.id)
       .then(() => {
-        setNotice({ kind: "retired", rule });
-        lastRow.current = null;
-        setOpen(null);
+        tell({ kind: "retired", rule }, `Retired “${rule.name}”.`);
+        goOn(from, null);
         reloadAll();
       })
-      .catch((error: unknown) => { setPanelError(errorWords(error, "The rate could not be retired. It is still in use.")); })
+      .catch((error: unknown) => { notDone(from, `“${rule.name}”`, errorWords(error, "The rate could not be retired. It is still in use.")); })
       .finally(() => { setBusy(null); });
   };
 
@@ -287,41 +354,39 @@ export function PricingDesk(): ReactElement {
    *  before someone has looked at it. */
   const restore = (rule: DeskRule, isActive: boolean, from: "notice" | "panel"): void => {
     if (venueId === null || busy !== null) return;
-    setBusy("restore");
-    setPanelError(null);
+    const at = place;
+    start("restore", at);
     pricingApi.restorePricingRule(venueId, rule.id, isActive)
       .then((back) => {
-        setNotice({ kind: "restored", name: back.name });
-        focusPanelRef.current = true;
-        setOpen({ kind: "rate", id: back.id });
+        tell({ kind: "restored", name: back.name }, `Brought back “${back.name}”.`);
+        goOn(at, { kind: "rate", id: back.id });
         reloadAll();
       })
       .catch((error: unknown) => {
-        const text = errorWords(error, "The rate could not be brought back. It is still retired.");
-        if (from === "notice") setNotice({ kind: "failed", text });
-        else setPanelError(text);
+        notDone(from === "notice" ? "" : at, `“${rule.name}”`, errorWords(error, "The rate could not be brought back. It is still retired."));
       })
       .finally(() => { setBusy(null); });
   };
 
   const dismiss = (item: PricingAdviceItem): void => {
     if (venueId === null || busy !== null) return;
-    setBusy("dismiss");
-    setPanelError(null);
+    const from = place;
+    start("dismiss", from);
     dismissPricingAdvice(venueId, item.key)
       .then(() => {
-        setNotice({ kind: "dismissed", item });
-        lastRow.current = null;
-        setOpen(null);
+        tell({ kind: "dismissed", item }, `Dismissed the suggestion for ${dayWords(item.date)}.`);
+        goOn(from, null);
         setAdviceReloads((count) => count + 1);
       })
-      .catch((error: unknown) => { setPanelError(errorWords(error, "The suggestion could not be dismissed. It is still listed.")); })
+      .catch((error: unknown) => {
+        notDone(from, `The suggestion for ${dayWords(item.date)}`, errorWords(error, "The suggestion could not be dismissed. It is still listed."));
+      })
       .finally(() => { setBusy(null); });
   };
 
   const undoDismiss = (item: PricingAdviceItem): void => {
     if (venueId === null || busy !== null) return;
-    setBusy("undo");
+    start("undo", "");
     restorePricingAdvice(venueId, item.key)
       .then(() => {
         setNotice(null);
@@ -331,18 +396,24 @@ export function PricingDesk(): ReactElement {
       .finally(() => { setBusy(null); });
   };
 
+  /** A rate's form: with what was typed in it before, if that is not saved. */
+  const openRateForm = (form: RateOpened, rowKey: string | null): void => {
+    const kept = venueId === null ? null : recallWords(person, "rate", rateRecord(venueId, form));
+    openThing({ kind: "form", ...(kept?.form ?? form) }, rowKey);
+  };
+
   const acceptAdvice = (item: PricingAdviceItem, rule: DeskRule): void => {
     const opened = draftFromAdvice(item, rule);
-    openThing({
-      kind: "form", mode: opened.mode, ruleId: opened.mode === "edit" ? rule.id : null,
+    openRateForm({
+      mode: opened.mode, ruleId: opened.mode === "edit" ? rule.id : null,
       original: opened.mode === "edit" ? draftOf(rule) : null, initial: opened.draft,
       adviceKey: item.key, fromAdvice: `From a suggestion for ${dayWords(item.date)}`,
     }, lastRow.current);
   };
 
   const addRate = (): void => {
-    openThing({
-      kind: "form", mode: "create", ruleId: null, original: null,
+    openRateForm({
+      mode: "create", ruleId: null, original: null,
       initial: { ...EMPTY_DRAFT, spaceId: rooms[0]?.id ?? "" }, adviceKey: null, fromAdvice: null,
     }, null);
   };
@@ -351,36 +422,37 @@ export function PricingDesk(): ReactElement {
 
   const watch: CompetitorWatch | null = watchRead.status === "ready" ? watchRead.watch : null;
 
+  const startWatch = (kind: WatchBusy, from: string): void => {
+    setWatchBusy(kind);
+    setWatchBusyAt(from);
+    setPanelError(null);
+  };
+
   /** One write to the watch: the answer is the watch as it now stands. */
   const watchWrite = (
     kind: WatchBusy,
+    /** What it is about, for somebody who has moved on; null for the set itself. */
+    about: string | null,
     write: () => Promise<{ readonly watch: CompetitorWatch; readonly said: string | null; readonly then: Open | null | "keep" }>,
     fallback: string,
   ): void => {
     if (venueId === null || watchBusy !== null) return;
-    setWatchBusy(kind);
-    setPanelError(null);
+    const from = place;
+    startWatch(kind, from);
     write()
       .then(({ watch: next, said, then }) => {
         setWatchRead({ status: "ready", watch: next, refreshing: false });
-        if (said !== null) setNotice({ kind: "said", text: said });
-        if (then !== "keep") {
-          setFormDirty(false);
-          if (then === null) {
-            lastRow.current = null;
-            setOpen(null);
-          } else {
-            focusPanelRef.current = true;
-            setOpen(then);
-          }
-        }
+        if (said !== null) tell({ kind: "said", text: said }, said);
+        if (then !== "keep") goOn(from, then);
       })
       .catch((error: unknown) => {
+        const unsure = (kind === "add" || kind === "capture") && error instanceof ApiError && answerUnknown(error);
+        const text = unsure ? unsureWords("The competitor set") : errorWords(error, fallback);
         // Starting the set and checking the pages are pressed from the sheet
         // or the overview, so their failures are said under the counts.
-        const text = errorWords(error, fallback);
-        if (kind === "start" || kind === "check") setNotice({ kind: "failed", text });
-        else setPanelError(text);
+        if (about === null) tell({ kind: "failed", text }, text);
+        else notDone(from, about, text, kind === "add" || kind === "capture");
+        if (unsure) setWatchReloads((count) => count + 1);
       })
       .finally(() => { setWatchBusy(null); setUploadPercent(null); });
   };
@@ -389,7 +461,7 @@ export function PricingDesk(): ReactElement {
 
   const startSuggested = (): void => {
     if (venueId === null) return;
-    watchWrite("start", async () => {
+    watchWrite("start", null, async () => {
       const next = await watchApi.startSuggestedSet(venueId);
       const added = next.competitors.length === 1 ? "1 venue" : `${String(next.competitors.length)} venues`;
       return { watch: next, said: `Added the suggested set: ${added}, each with its reason.`, then: "keep" };
@@ -400,8 +472,9 @@ export function PricingDesk(): ReactElement {
 
   const addCompetitor = (body: CompetitorCreate): void => {
     if (venueId === null) return;
-    watchWrite("add", async () => {
+    watchWrite("add", body.name, async () => {
       const added = await watchApi.addCompetitor(venueId, body);
+      keepWords(person, "competitor", competitorRecord(venueId, null), null);
       return { watch: added.watch, said: `Added ${body.name} to the set.`, then: { kind: "competitor", id: added.id } };
     }, "The venue could not be saved. Nothing was changed.");
   };
@@ -412,32 +485,37 @@ export function PricingDesk(): ReactElement {
    * since, nothing is written: the watch is shown as it stands, the form says
    * so and keeps the person's words beside what was saved.
    */
-  const changeCompetitor = async (id: string, body: CompetitorUpdate): Promise<CompetitorChangeOutcome> => {
-    if (venueId === null || watchBusy !== null) return { kind: "failed" };
-    setWatchBusy("change");
-    setPanelError(null);
+  const changeCompetitor = async (id: string, body: CompetitorUpdate): Promise<void> => {
+    if (venueId === null || watchBusy !== null) return;
+    const from = place;
+    const about = competitorById(id)?.name ?? "The venue";
+    startWatch("change", from);
     try {
       const changed = await watchApi.changeCompetitorAsSeen(venueId, id, body);
       const name = changed.watch.competitors.find((competitor) => competitor.id === id)?.name ?? body.name ?? "the venue";
+      keepWords(person, "competitor", competitorRecord(venueId, id), null);
       setWatchRead({ status: "ready", watch: changed.watch, refreshing: false });
-      setNotice({ kind: "said", text: changed.checkReset ? `Saved ${name}. Its weekly page check is off until it is allowed again.` : `Saved ${name}.` });
-      setFormDirty(false);
-      focusPanelRef.current = true;
-      setOpen({ kind: "competitor", id });
-      return { kind: "saved" };
+      const said = changed.checkReset ? `Saved ${name}. Its weekly page check is off until it is allowed again.` : `Saved ${name}.`;
+      tell({ kind: "said", text: said }, said);
+      goOn(from, { kind: "competitor", id });
     } catch (error: unknown) {
       const refused = await watchApi.competitorChangedSinceSeen(error, venueId, watchApi.getCompetitorWatch).catch(() => null);
-      const standing = refused?.watch.competitors.find((competitor) => competitor.id === id);
-      if (refused === null || standing === undefined) {
-        setPanelError(errorWords(error, "The venue could not be saved. Nothing was changed."));
-        return { kind: "failed" };
+      // The form reads the venue from the watch, so what was saved stands
+      // beside the person's words as soon as the watch is shown as it is.
+      if (refused !== null) {
+        setWatchRead({ status: "ready", watch: refused.watch, refreshing: false });
+        if (refused.watch.competitors.some((competitor) => competitor.id === id)) {
+          notDone(from, about, notSavedWords("venue", refused.changedAt, Date.now(), refused.watch.timezone), true);
+          return;
+        }
+        const text = `${about} is no longer in the set, so nothing was saved.`;
+        tell({ kind: "failed", text }, text);
+        goOn(from, null);
+        return;
       }
-      setWatchRead({ status: "ready", watch: refused.watch, refreshing: false });
-      setPanelError(notSavedWords("venue", refused.changedAt, Date.now(), refused.watch.timezone));
-      // A refusal whose details could not be read names no field: each the
-      // person changed and the venue no longer holds as they saw it is shown.
-      const fields = refused.fields.length > 0 ? refused.fields : competitorFieldsChangedSinceSeen(standing, body.seen ?? {}, {});
-      return { kind: "changed", fields, standing };
+      const unsure = error instanceof ApiError && answerUnknown(error);
+      notDone(from, about, unsure ? unsureWords("The competitor set") : errorWords(error, "The venue could not be saved. Nothing was changed."), true);
+      if (unsure) setWatchReloads((count) => count + 1);
     } finally {
       setWatchBusy(null);
     }
@@ -451,34 +529,35 @@ export function PricingDesk(): ReactElement {
    */
   const allowCheck = async (competitor: CompetitorWatch["competitors"][number]): Promise<void> => {
     if (venueId === null || watchBusy !== null) return;
-    setWatchBusy("allow");
-    setPanelError(null);
+    const from = place;
+    startWatch("allow", from);
     try {
       const next = await watchApi.allowPageCheck(venueId, competitor.id, { website: competitor.website, pricePageUrl: competitor.pricePageUrl });
       setWatchRead({ status: "ready", watch: next, refreshing: false });
-      setNotice({ kind: "said", text: `The weekly page check for ${competitor.name} is on, under your name.` });
+      const said = `The weekly page check for ${competitor.name} is on, under your name.`;
+      tell({ kind: "said", text: said }, said);
     } catch (error: unknown) {
       const refused = await watchApi.competitorChangedSinceSeen(error, venueId, watchApi.getCompetitorWatch).catch(() => null);
       if (refused === null) {
-        setPanelError(errorWords(error, "The check could not be turned on. It is still off."));
+        notDone(from, competitor.name, errorWords(error, "The check could not be turned on. It is still off."));
         return;
       }
       setWatchRead({ status: "ready", watch: refused.watch, refreshing: false });
-      setPanelError(notChangedWords("venue", refused.changedAt, Date.now(), refused.watch.timezone));
+      notDone(from, competitor.name, notChangedWords("venue", refused.changedAt, Date.now(), refused.watch.timezone));
     } finally {
       setWatchBusy(null);
     }
   };
 
   /** A step on the open venue; removing it closes the panel. */
-  const competitorStep = (kind: WatchBusy, step: () => Promise<CompetitorWatch>, said: string | null, fallback: string): void => {
-    watchWrite(kind, async () => ({ watch: await step(), said, then: kind === "remove" ? null : "keep" }), fallback);
+  const competitorStep = (kind: WatchBusy, about: string, step: () => Promise<CompetitorWatch>, said: string | null, fallback: string): void => {
+    watchWrite(kind, about, async () => ({ watch: await step(), said, then: kind === "remove" ? null : "keep" }), fallback);
   };
 
-  const saveCapture = (competitorId: string, body: CaptureCreateInput, evidence: File | null): void => {
+  const saveCapture = (competitorId: string, replaces: CompetitorCapture | null, body: CaptureCreateInput, evidence: File | null): void => {
     if (venueId === null) return;
     const name = competitorById(competitorId)?.name ?? "the venue";
-    watchWrite("capture", async () => {
+    watchWrite("capture", `${body.packageName} at ${name}`, async () => {
       let evidenceFileId: string | null = null;
       if (evidence !== null) {
         setUploadPercent(0);
@@ -494,13 +573,14 @@ export function PricingDesk(): ReactElement {
         }
       }
       const saved = await watchApi.recordCapture(venueId, competitorId, { ...body, evidenceFileId });
+      keepWords(person, "figure", captureRecord(venueId, competitorId, replaces), null);
       return { watch: saved.watch, said: `Recorded ${body.packageName} for ${name}.`, then: { kind: "competitor", id: competitorId } };
     }, "The figure could not be saved. Nothing was recorded.");
   };
 
   const checkPages = (): void => {
     if (venueId === null) return;
-    watchWrite("check", async () => {
+    watchWrite("check", null, async () => {
       const done = await watchApi.checkPagesNow(venueId);
       return { watch: done.watch, said: runWords(done.run), then: "keep" };
     }, "The pages could not be checked. Nothing was changed.");
@@ -521,9 +601,7 @@ export function PricingDesk(): ReactElement {
 
   const onDeskKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== "Escape" || event.defaultPrevented || open === null || busy !== null || watchBusy !== null) return;
-    if (open.kind === "form" && formDirty) return;
-    // A venue's or a figure's form is put away with Cancel, never by a stray key.
-    if (open.kind === "competitor-form" || open.kind === "capture-form") return;
+    // A form put away this way keeps what was typed in it.
     event.preventDefault();
     close();
   };
@@ -555,6 +633,39 @@ export function PricingDesk(): ReactElement {
   );
   const showSheet = wide || !showPanel;
   const layout = wide ? "wide" as const : "single" as const;
+  const savingHere = busy === "save" && busyAt === place;
+  const watchSavingHere = watchBusy !== null && watchBusyAt === place;
+
+  // What is typed and not saved, but for the form that is open now.
+  const notSaved: readonly NotSaved[] = !canSetPrices ? [] : [
+    ...unsavedRates.filter(({ words }) => words.venueId === venueId && placeOf({ kind: "form", ...words.form }) !== place).map(({ record, words }): NotSaved => {
+      const rule = words.form.ruleId === null ? undefined : ruleById(words.form.ruleId);
+      const listed = words.form.mode === "create" || (rule !== undefined && rule.deletedAt === null);
+      return {
+        key: `rate:${record}`, title: rateWordsTitle(words),
+        onOpen: listed ? () => { openRateForm(words.form, rule === undefined ? null : `rate:${rule.id}`); } : null,
+        ...(rule === undefined ? {} : { gone: "has been retired" }),
+        onLetGo: () => { keepWords(person, "rate", record, null); },
+      };
+    }),
+    ...(watch === null ? [] : unsavedCompetitors.filter(({ words }) => words.venueId === venueId && placeOf({ kind: "competitor-form", id: words.id }) !== place)
+      .map(({ record, words }): NotSaved => ({
+        key: `competitor:${record}`, title: competitorWordsTitle(words),
+        onOpen: words.id === null || competitorById(words.id) !== undefined ? () => { openCompetitorForm(words.id); } : null,
+        gone: "is no longer in the set",
+        onLetGo: () => { keepWords(person, "competitor", record, null); },
+      }))),
+    ...(watch === null ? [] : unsavedFigures
+      .filter(({ words }) => words.venueId === venueId && placeOf({ kind: "capture-form", competitorId: words.competitorId, replaces: words.replaces }) !== place)
+      .map(({ record, words }): NotSaved => ({
+        key: `figure:${record}`, title: captureWordsTitle(words),
+        onOpen: competitorById(words.competitorId) === undefined ? null : () => {
+          openThing({ kind: "capture-form", competitorId: words.competitorId, replaces: words.replaces }, `competitor:${words.competitorId}`);
+        },
+        gone: "is for a venue no longer in the set",
+        onLetGo: () => { keepWords(person, "figure", record, null); },
+      }))),
+  ];
 
   const stages: readonly { readonly filter: DeskFilter; readonly label: string; readonly count: number | null }[] = [
     { filter: "in_use", label: "In use", count: desk === null ? null : inUse.length },
@@ -575,7 +686,7 @@ export function PricingDesk(): ReactElement {
               <span>{greeting.greeting}</span>
             </p>
             <div className="pdk-head">
-              <h1 id={titleId}>Pricing</h1>
+              <h1 id={titleId} ref={titleRef} tabIndex={-1}>Pricing</h1>
               {canSetPrices && (
                 <button type="button" className="enq-button pdk-add" onClick={addRate} disabled={busy !== null}>Add a rate</button>
               )}
@@ -622,6 +733,9 @@ export function PricingDesk(): ReactElement {
             onUndoRetire={(rule) => { restore(rule, rule.isActive, "notice"); }}
             onUndoDismiss={undoDismiss}
             onDone={() => { setNotice(null); }} />
+          <div role="status">
+            <NotSavedYet intro="Not saved yet:" items={notSaved} />
+          </div>
           {read.status === "ready" && read.refreshing && <ActivityStatus className="enq-sheet__activity">Reading the price list again…</ActivityStatus>}
 
           {desk !== null && (
@@ -655,27 +769,23 @@ export function PricingDesk(): ReactElement {
       )}
 
       {showPanel && open.kind === "form" && (
-        <aside className="enq-panel pdk-panel" data-register="forest" aria-label={open.mode === "create" ? "Add a rate" : "Change a rate"}>
-          <div className="enq-panel__body">
-            <RateForm
-              key={`${open.mode}:${open.ruleId ?? "new"}:${open.adviceKey ?? ""}`}
-              mode={open.mode}
-              ruleName={open.ruleId === null ? null : ruleById(open.ruleId)?.name ?? null}
-              original={open.original}
-              initial={open.initial}
-              rooms={rooms}
-              currency={currency}
-              others={live.filter((rule) => rule.id !== open.ruleId)}
-              fromAdvice={open.fromAdvice}
-              saving={busy === "save"}
-              error={panelError}
-              headingRef={headingRef}
-              onCancel={close}
-              onSave={(draft, body) => { save(open, draft, body); }}
-              onDirtyChange={setFormDirty}
-            />
-          </div>
-        </aside>
+        <PanelFrame label={open.mode === "create" ? "Add a rate" : "Change a rate"} layout={layout} onClose={close}>
+          <RateForm
+            key={place}
+            venueId={venueId}
+            form={open}
+            rule={open.ruleId === null ? null : ruleById(open.ruleId) ?? null}
+            rooms={rooms}
+            currency={currency}
+            others={live.filter((rule) => rule.id !== open.ruleId)}
+            saving={savingHere}
+            waiting={busy !== null && !savingHere}
+            error={panelError}
+            headingRef={headingRef}
+            onCancel={close}
+            onSave={(draft, body, standing) => { save(open, draft, body, standing); }}
+          />
+        </PanelFrame>
       )}
       {showPanel && openRule !== null && (
         <RatePanel
@@ -686,14 +796,14 @@ export function PricingDesk(): ReactElement {
           canSetPrices={canSetPrices}
           setters={desk?.setters ?? []}
           retired={openRule.deletedAt !== null}
-          busy={busy === "retire" || busy === "restore" ? busy : null}
+          busy={busyAt === place && (busy === "retire" || busy === "restore") ? busy : null}
           error={panelError}
           layout={layout}
           headingRef={headingRef}
           onClose={close}
           onEdit={() => {
             const current = draftOf(openRule);
-            openThing({ kind: "form", mode: "edit", ruleId: openRule.id, original: current, initial: current, adviceKey: null, fromAdvice: null }, lastRow.current);
+            openRateForm({ mode: "edit", ruleId: openRule.id, original: current, initial: current, adviceKey: null, fromAdvice: null }, lastRow.current);
           }}
           onRetire={() => { retire(openRule); }}
           onRestore={() => { restore(openRule, false, "panel"); }}
@@ -731,60 +841,60 @@ export function PricingDesk(): ReactElement {
           onRecord={(replaces) => { openThing({ kind: "capture-form", competitorId: openCompetitor.id, replaces }, lastRow.current); }}
           onChange={() => { openCompetitorForm(openCompetitor.id); }}
           onReviewed={() => {
-            competitorStep("review", () => watchApi.markReviewed(venueId, openCompetitor.id), `Marked ${openCompetitor.name} reviewed.`, "The review could not be recorded. Nothing was changed.");
+            competitorStep("review", openCompetitor.name, () => watchApi.markReviewed(venueId, openCompetitor.id), `Marked ${openCompetitor.name} reviewed.`, "The review could not be recorded. Nothing was changed.");
           }}
           onRemove={() => {
-            competitorStep("remove", () => watchApi.removeCompetitor(venueId, openCompetitor.id), `Removed ${openCompetitor.name} from the set. Its figures are kept.`, "It could not be removed. It is still in the set.");
+            competitorStep("remove", openCompetitor.name, () => watchApi.removeCompetitor(venueId, openCompetitor.id), `Removed ${openCompetitor.name} from the set. Its figures are kept.`, "It could not be removed. It is still in the set.");
           }}
           onAllowCheck={() => { void allowCheck(openCompetitor); }}
           onStopCheck={() => {
-            competitorStep("stop", () => watchApi.stopPageCheck(venueId, openCompetitor.id), `The weekly page check for ${openCompetitor.name} is off.`, "The check could not be turned off. It is still on.");
+            competitorStep("stop", openCompetitor.name, () => watchApi.stopPageCheck(venueId, openCompetitor.id), `The weekly page check for ${openCompetitor.name} is off.`, "The check could not be turned off. It is still on.");
           }}
           onDismissChange={() => {
-            competitorStep("dismiss", () => watchApi.dismissPageChange(venueId, openCompetitor.id), `Noted: no real change on ${openCompetitor.name}'s page.`, "That could not be recorded. The change still stands.");
+            competitorStep("dismiss", openCompetitor.name, () => watchApi.dismissPageChange(venueId, openCompetitor.id), `Noted: no real change on ${openCompetitor.name}'s page.`, "That could not be recorded. The change still stands.");
           }}
           onSourceGone={(capture) => {
-            competitorStep("gone", () => watchApi.markSourceGone(venueId, openCompetitor.id, capture.id), `Marked the source of ${capture.packageName} gone.`, "That could not be recorded. The figure is unchanged.");
+            competitorStep("gone", openCompetitor.name, () => watchApi.markSourceGone(venueId, openCompetitor.id, capture.id), `Marked the source of ${capture.packageName} gone.`, "That could not be recorded. The figure is unchanged.");
           }}
         />
       )}
       {showPanel && open.kind === "competitor-form" && watch !== null && (
-        <aside className="enq-panel pdk-panel" data-register="forest" aria-label={open.id === null ? "Add a venue" : "Change a venue"}>
-          <div className="enq-panel__body">
-            <CompetitorForm
-              key={open.id ?? "new"}
-              competitor={formCompetitor}
-              today={watch.today}
-              saving={watchBusy === "add" || watchBusy === "change"}
-              error={panelError}
-              headingRef={headingRef}
-              onCancel={() => {
-                if (open.id === null) close();
-                else openThing({ kind: "competitor", id: open.id }, lastRow.current);
-              }}
-              onSave={addCompetitor}
-              onChange={(body) => open.id === null ? Promise.resolve<CompetitorChangeOutcome>({ kind: "failed" }) : changeCompetitor(open.id, body)}
-            />
-          </div>
-        </aside>
+        <PanelFrame label={open.id === null ? "Add a venue" : "Change a venue"} layout={layout} onClose={close}>
+          <CompetitorForm
+            key={open.id ?? "new"}
+            venueId={venueId}
+            competitor={formCompetitor}
+            today={watch.today}
+            saving={watchSavingHere}
+            waiting={watchBusy !== null && !watchSavingHere}
+            error={panelError}
+            headingRef={headingRef}
+            onCancel={() => {
+              if (open.id === null) close();
+              else openThing({ kind: "competitor", id: open.id }, lastRow.current);
+            }}
+            onSave={addCompetitor}
+            onChange={(body) => { if (open.id !== null) void changeCompetitor(open.id, body); }}
+          />
+        </PanelFrame>
       )}
       {showPanel && captureCompetitor !== null && open.kind === "capture-form" && watch !== null && (
-        <aside className="enq-panel pdk-panel" data-register="forest" aria-label={open.replaces === null ? "Record a figure" : "Record a newer figure"}>
-          <div className="enq-panel__body">
-            <CaptureForm
-              key={`${captureCompetitor.id}:${open.replaces?.id ?? "new"}`}
-              competitor={captureCompetitor}
-              replaces={open.replaces}
-              today={watch.today}
-              saving={watchBusy === "capture"}
-              uploadPercent={uploadPercent}
-              error={panelError}
-              headingRef={headingRef}
-              onCancel={() => { openThing({ kind: "competitor", id: captureCompetitor.id }, lastRow.current); }}
-              onSave={(body, evidence) => { saveCapture(captureCompetitor.id, body, evidence); }}
-            />
-          </div>
-        </aside>
+        <PanelFrame label={open.replaces === null ? "Record a figure" : "Record a newer figure"} layout={layout} onClose={close}>
+          <CaptureForm
+            key={`${captureCompetitor.id}:${open.replaces?.id ?? "new"}`}
+            venueId={venueId}
+            competitor={captureCompetitor}
+            replaces={open.replaces}
+            today={watch.today}
+            saving={watchSavingHere}
+            waiting={watchBusy !== null && !watchSavingHere}
+            uploadPercent={watchSavingHere ? uploadPercent : null}
+            error={panelError}
+            headingRef={headingRef}
+            onCancel={() => { openThing({ kind: "competitor", id: captureCompetitor.id }, lastRow.current); }}
+            onSave={(body, evidence) => { saveCapture(captureCompetitor.id, open.replaces, body, evidence); }}
+          />
+        </PanelFrame>
       )}
       {!showPanel && wide && filter === "competitors" && watch !== null && (
         <WatchOverview watch={watch} busy={watchBusy} onStart={startSuggested}

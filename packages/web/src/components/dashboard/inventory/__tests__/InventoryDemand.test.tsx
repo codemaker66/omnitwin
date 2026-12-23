@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { InventoryDemand } from "../InventoryDemand.js";
 import { ApiError } from "../../../../api/client.js";
+import { forgetAllDeskWords } from "../../desk-words.js";
 import { inventoryActionKey, writeInventoryAction } from "../inventory-action-pending.js";
 import { demandAssessment, demandRelease, demandRemedy, demandIds } from "./inventory-demand-fixtures.js";
 
@@ -19,7 +20,7 @@ beforeEach(() => { vi.clearAllMocks(); mocks.assess.mockReset().mockRejectedValu
   mocks.history.mockReset().mockResolvedValue([]);
   writeInventoryAction(inventoryActionKey(actorId, venueId), null);
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); forgetAllDeskWords(); });
 
 describe("InventoryDemand", () => {
   it("gates new choices until replay reconciliation refreshes the changed assessment digest", async () => {
