@@ -10,8 +10,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 // The planner makes a plan the first time a new visitor opens it, and both
 // routes allowed ten an hour per address, so on one shared connection (a
 // wedding fair on the venue's Wi-Fi, an office, a phone network) the eleventh
-// new visitor in an hour could not plan. A plan sends no email; an enquiry
-// does, so plans rise to sixty and enquiries stay at ten.
+// new visitor in an hour could not plan. A plan sends no email, so plans rose
+// to sixty. An enquiry does; since T-963 each sender has ten an hour (a plan
+// sent by the browser that made it, or one email address from one address)
+// and one address sixty, every sender together (services/enquiry-limits.ts).
 //
 // This drives the whole app, with its real rate limiter, on the migrated
 // database: only that shows what the limiter does. Everything it writes is in
@@ -166,12 +168,35 @@ describe.skipIf(target === undefined)("how many plans and enquiries one address 
     expect((await newPlan(address)).statusCode).toBe(201);
   }, 120_000);
 
-  it("still lets one address send ten enquiries in an hour, and refuses the eleventh", async () => {
+  it("lets one guest send ten enquiries in an hour from one address, refuses their eleventh, and takes the next guest's", async () => {
     const address = "198.51.100.10";
     const sent: number[] = [];
-    for (let n = 0; n < 10; n += 1) sent.push((await enquire(address, n)).statusCode);
+    for (let n = 0; n < 10; n += 1) sent.push((await enquire(address, 0)).statusCode);
     expect(sent).toEqual(Array.from({ length: 10 }, () => 201));
-    expect(refusal(await enquire(address, 10))).toEqual({ statusCode: 429, code: "RATE_LIMITED", withinTheHour: true });
+    expect(refusal(await enquire(address, 0))).toEqual({ statusCode: 429, code: "RATE_LIMITED", withinTheHour: true });
     expect(await storedAtVenue("enquiries")).toBe(10);
+    // Another guest on the same connection is counted apart (T-963).
+    expect((await enquire(address, 1)).statusCode).toBe(201);
+    expect(await storedAtVenue("enquiries")).toBe(11);
+  }, 120_000);
+
+  // T-963: an open evening on the venue's Wi-Fi. Each guest makes their plan
+  // on their own phone and sends it with the plan's claim secret, which only
+  // that browser holds; each then has ten an hour of their own, and one
+  // address sixty, so the eleventh guest on one connection is not refused.
+  it("lets eleven guests on one address each send the plan they made, with its secret", async () => {
+    const address = "198.51.100.111";
+    const statuses: number[] = [];
+    for (let n = 0; n < 11; n += 1) {
+      const made = await newPlan(address);
+      expect(made.statusCode).toBe(201);
+      const { id, claimSecret } = made.json<{ data: { id: string; claimSecret: string } }>().data;
+      const sent = await server.inject({
+        method: "POST", url: "/public/enquiries", remoteAddress: address, headers: { "x-plan-claim-secret": claimSecret },
+        payload: { configurationId: id, email: `test-only-limits-${run}-evening-${String(n)}@example.test`, eventType: "wedding" },
+      });
+      statuses.push(sent.statusCode);
+    }
+    expect(statuses).toEqual(Array.from({ length: 11 }, () => 201));
   }, 120_000);
 });

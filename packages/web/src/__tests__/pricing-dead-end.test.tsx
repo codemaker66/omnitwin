@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { ApiError } from "../api/client.js";
 
 // ---------------------------------------------------------------------------
 // The public dead end (goal 18 §2 line 26)
@@ -73,8 +74,50 @@ describe("PricingPage", () => {
     expect((await screen.findByText(/Thank you/)).textContent).toContain("venue@example.test");
   });
 
+  it("says which limit was met and when the enquiry can be sent again, in its own words, when the route refuses it for its limits (T-963)", async () => {
+    const words = "This enquiry was not sent. This email address has sent 10 enquiries in the last hour. You can send it again in 37 minutes.";
+    // The route's refusal: its details name the limit and the wait; its message is never shown.
+    submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "email", max: 10, retryAfterSeconds: 37 * 60 }));
+    show();
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "venue@example.test" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send enquiry" })); await Promise.resolve(); });
+
+    expect((await screen.findByRole("alert")).textContent?.trim()).toBe(words);
+    expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("venue@example.test");
+  });
+
+  it.each([
+    ["no answer came", new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")],
+    ["the server failed", new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR")],
+    ["the answer could not be read", new SyntaxError("Unexpected end of JSON input")],
+  ])("says that an enquiry may have arrived when %s, since sending it again may send it twice (T-963)", async (_case, failure) => {
+    submitGuestEnquiry.mockRejectedValueOnce(failure);
+    show();
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "venue@example.test" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send enquiry" })); await Promise.resolve(); });
+
+    expect((await screen.findByRole("alert")).textContent?.trim())
+      .toBe("We could not confirm that this enquiry arrived. Sending it again may send it twice.");
+    expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("venue@example.test");
+    expect(screen.getByRole("button", { name: "Send enquiry" })).toBeDefined();
+  });
+
+  it("says beside a refusal that the send before it, which had no answer, may have arrived (T-963)", async () => {
+    submitGuestEnquiry.mockRejectedValueOnce(new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR"));
+    submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "posts", max: 100, retryAfterSeconds: 40 }));
+    show();
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "venue@example.test" } });
+    for (const words of ["We could not confirm that this enquiry arrived. Sending it again may send it twice.",
+      "This enquiry was not sent. Too many enquiries are coming from this network just now. You can send it again in a minute. An earlier one you sent may have arrived."]) {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send enquiry" })); await Promise.resolve(); });
+      await waitFor(() => { expect(screen.getByRole("alert").textContent?.trim()).toBe(words); });
+    }
+  });
+
   it("keeps a failed enquiry retryable rather than silently dropping it", async () => {
-    submitGuestEnquiry.mockRejectedValueOnce(new Error("network"));
+    submitGuestEnquiry.mockRejectedValueOnce(new ApiError(400, "Validation failed", "VALIDATION_ERROR", []));
     show();
     fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "venue@example.test" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send enquiry" })); await Promise.resolve(); });

@@ -15,6 +15,7 @@ import {
 import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
+import { enquiryFailureTeller } from "../../api/enquiry-limit-words.js";
 import { isValidEmail } from "../../lib/email-validation.js";
 import { guestToday } from "../../lib/guest-today.js";
 import {
@@ -31,6 +32,7 @@ import {
   FRESH_ENQUIRY_EMAIL_LABEL,
   FRESH_ENQUIRY_EMAIL_REQUIRED,
   FRESH_ENQUIRY_ERROR,
+  FRESH_ENQUIRY_UNANSWERED,
   FRESH_ENQUIRY_EVENT_LABEL,
   FRESH_ENQUIRY_GUESTS_LABEL,
   FRESH_ENQUIRY_GUESTS_PROMPT,
@@ -153,6 +155,10 @@ export function FreshEnquiry(): ReactElement {
   const [phone, setPhone] = useState("");
   const [emailTouched, setEmailTouched] = useState(false);
   const [sendState, setSendState] = useState<EnquirySendState>("idle");
+  /** What the last Send that did not go is told, while sendState is "error". */
+  const [sendProblem, setSendProblem] = useState(FRESH_ENQUIRY_ERROR);
+  /** Gives those words; it remembers a Send with no answer, which a later refusal must not call unsent. */
+  const failureWords = useRef(enquiryFailureTeller({ refused: FRESH_ENQUIRY_ERROR, unanswered: FRESH_ENQUIRY_UNANSWERED }));
   /** Counts the sends that found no usable address since the guest last
    *  edited it; each takes focus to the field and says the problem again. */
   const [emailFocusRequests, setEmailFocusRequests] = useState(0);
@@ -302,7 +308,9 @@ export function FreshEnquiry(): ReactElement {
         .then(() => {
           setSendState("sent");
         })
-        .catch(() => {
+        .catch((error: unknown) => {
+          // Not sent only where the API refused it; a refusal for one of its limits says which, and when (T-963).
+          setSendProblem(failureWords.current(error));
           setSendState("error");
         });
     },
@@ -520,7 +528,7 @@ export function FreshEnquiry(): ReactElement {
             <>
               {sendState === "error" && (
                 <p className="fr-enq-problem fr-enq-problem-send" role="alert">
-                  {FRESH_ENQUIRY_ERROR}
+                  {sendProblem}
                 </p>
               )}
               <div className="fr-enq-actions">
