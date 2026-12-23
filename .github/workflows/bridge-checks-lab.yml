@@ -1,0 +1,122 @@
+# =============================================================================
+# Bridge checks: lab (T-923): measuring only, never merged
+# =============================================================================
+# Runs only on pushes to branches named claude/t923-checks-lab-*. It reads no
+# secret, deploys nothing and changes nothing outside its own runner. Each of
+# four jobs checks out the pushed commit, installs, builds the shared types and
+# runs one part of .checks-lab/plan.json: test files, lint and typechecks, or
+# the web tests against copies of the code with one decision changed
+# (.checks-lab/faults.json), each put back before the next.
+#
+# The artifact (14 days) holds every log and report; the run summary gets the
+# results.
+# =============================================================================
+
+name: "Bridge checks: lab"
+
+on:
+  push:
+    branches:
+      - "claude/t923-checks-lab-*"
+
+concurrency:
+  group: bridge-checks-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  part:
+    name: Part ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [1, 2, 3, 4]
+    services:
+      lab-postgres:
+        # postgres:16 by its digest on Google's public mirror of Docker Hub, as the repository's own CI uses it.
+        image: mirror.gcr.io/library/postgres:16@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: venviewer_route_atomicity_test
+        ports:
+          # Loopback only, as in CI.
+          - 127.0.0.1:55476:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d venviewer_route_atomicity_test"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4.4.0
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @omnitwin/types (required by the web test runtime)
+        run: pnpm --filter @omnitwin/types build
+
+      - name: Create the extra test databases this lane names
+        env:
+          PGPASSWORD: postgres
+        run: |
+          if [ -s .checks-lab/databases.txt ]; then
+            while IFS= read -r name; do
+              case "$name" in ""|*[!a-z0-9_]*) continue;; esac
+              psql --host=127.0.0.1 --port=55476 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command="CREATE DATABASE $name"
+            done < .checks-lab/databases.txt
+          fi
+
+      - name: Run this part
+        env:
+          # Disposable service on this runner only; never a real database.
+          LAB_PG: postgresql://postgres:postgres@127.0.0.1:55476
+          VENVIEWER_ROUTE_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:55476/venviewer_route_atomicity_test
+        run: |
+          set -o pipefail
+          if [ -s .checks-lab/env.txt ]; then
+            while IFS= read -r line; do
+              case "$line" in VENVIEWER_*_TEST_DATABASE_URL=venviewer_*|VENVIEWER_*_TEST_DATABASE_URL=omnitwin_*) export "${line%%=*}=$LAB_PG/${line#*=}";; esac
+            done < .checks-lab/env.txt
+          fi
+          export LAB_OUT="$RUNNER_TEMP/checks-lab"
+          echo "LAB_OUT=$LAB_OUT" >> "$GITHUB_ENV"
+          mkdir -p "$LAB_OUT"
+          node .checks-lab/run.mjs ${{ matrix.part }} 2>&1 | tee "$LAB_OUT/part-${{ matrix.part }}.out"
+
+      - name: Put the results in the run summary
+        if: always()
+        run: |
+          { echo "### Part ${{ matrix.part }}"; echo; echo '```'; cat "$LAB_OUT/results-${{ matrix.part }}.txt" 2>/dev/null || echo "no results were written"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the logs and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-checks-lab-${{ github.run_id }}-${{ github.run_attempt }}-part-${{ matrix.part }}
+          path: ${{ env.LAB_OUT }}/
+          if-no-files-found: warn
+          retention-days: 14

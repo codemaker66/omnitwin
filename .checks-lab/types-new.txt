@@ -1,0 +1,6 @@
+src/__tests__/layout-validator-stacks.test.ts
+src/__tests__/layout-validator-turns.test.ts
+src/__tests__/turned-footprint.test.ts
+src/__tests__/event-architect-engine.test.ts
+src/__tests__/sheet-brief.test.ts
+src/__tests__/room-layout-timeline.test.ts

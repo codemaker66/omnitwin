@@ -1,0 +1,372 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "platform-gate-half-1",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/2"
+    },
+    {
+     "name": "types-new-cases-on-masters-sources",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/types/src/canonical-layout-snapshot.ts",
+       "packages/types/src/layout-validator.ts",
+       "packages/types/src/room-layout-timeline.ts",
+       "packages/types/src/event-architect-engine.ts",
+       "packages/types/src/sheet-brief.ts",
+       "packages/types/src/solver/geometry.ts",
+       "packages/types/src/index.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-new-cases",
+     "tests": "types-new.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "types-every-test",
+     "dir": "packages/types",
+     "run": "node node_modules/vitest/vitest.mjs run --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/types-every-test.json\""
+    },
+    {
+     "name": "types-lint",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/event-architect-engine.test.ts src/__tests__/layout-validator-stacks.test.ts src/__tests__/layout-validator-turns.test.ts src/__tests__/room-layout-timeline.test.ts src/__tests__/stored-runs/read.ts src/__tests__/turned-footprint.test.ts src/canonical-layout-snapshot.ts src/event-architect-engine.ts src/index.ts src/layout-validator.ts src/room-layout-timeline.ts src/sheet-brief.ts src/solver/geometry.ts src/turned-footprint.ts"
+    },
+    {
+     "name": "types-typecheck",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "types-under-load",
+     "tests": "types-new.txt",
+     "pkg": "types",
+     "workers": 2,
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "types-new.txt",
+    "pkg": "types",
+    "workers": 2,
+    "names": [
+     "stacked-chairs-are-seats",
+     "a-base-with-members-is-a-seat",
+     "a-key-naming-no-piece-makes-a-stack",
+     "a-piece-naming-itself-is-stacked",
+     "the-validator-version-moves",
+     "the-rule-version-stays-at-1",
+     "a-stack-is-not-stated",
+     "the-seat-check-counts-as-on-master",
+     "the-seat-check-counts-stored-tables",
+     "the-schema-counts-as-on-master",
+     "the-schema-counts-stored-tables",
+     "the-schema-counts-stored-chairs",
+     "the-corners-turn-the-other-way",
+     "the-containment-rule-measures-the-mirror-image",
+     "the-clearance-rule-measures-the-mirror-image",
+     "the-clearance-rule-measures-one-of-the-two-mirrored",
+     "the-containment-rule-version-stays-at-1",
+     "the-clearance-rule-version-stays-at-1",
+     "the-containment-answer-says-version-1",
+     "the-clearance-answer-says-version-1",
+     "the-clearance-answer-of-one-table-says-version-1",
+     "the-definition-says-containment-version-1",
+     "the-definition-says-clearance-version-1",
+     "the-engine-fits-by-the-mirror-image",
+     "the-chairs-face-as-on-master",
+     "the-chairs-turn-their-backs",
+     "the-chairs-stand-side-on",
+     "the-engine-keeps-its-generator-name",
+     "the-brief-turns-the-other-way"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "platform-gate-half-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/2"
+    },
+    {
+     "name": "api-suites-on-databases-of-their-own",
+     "tests": "api-own-databases.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "api-importers",
+     "tests": "api-importers.txt",
+     "pkg": "api",
+     "workers": 4
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/phase-layout-snapshot-service.test.ts src/__tests__/room-layout-timeline-service.test.ts src/__tests__/seat-check-stacks-postgres.test.ts src/scripts/run-platform-postgres-tests.ts src/services/room-layout-timeline.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "api-route-cases-on-masters-sources",
+     "dir": "packages/api",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/types/src/canonical-layout-snapshot.ts",
+       "packages/types/src/layout-validator.ts",
+       "packages/types/src/room-layout-timeline.ts",
+       "packages/types/src/event-architect-engine.ts",
+       "packages/types/src/sheet-brief.ts",
+       "packages/types/src/solver/geometry.ts",
+       "packages/types/src/index.ts",
+       "packages/api/src/services/room-layout-timeline.ts"
+      ]
+     },
+     "expect": "fail",
+     "run": "(cd ../types && node ./node_modules/typescript/bin/tsc --project tsconfig.build.json) && EXPECT=fail bash ../../.checks-lab/platform-db.sh api-route-old 1 0 src/__tests__/seat-check-stacks-postgres.test.ts"
+    },
+    {
+     "name": "api-service-cases-on-masters-sources",
+     "dir": "packages/api",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/types/src/canonical-layout-snapshot.ts",
+       "packages/types/src/layout-validator.ts",
+       "packages/types/src/room-layout-timeline.ts",
+       "packages/types/src/event-architect-engine.ts",
+       "packages/types/src/sheet-brief.ts",
+       "packages/types/src/solver/geometry.ts",
+       "packages/types/src/index.ts",
+       "packages/api/src/services/room-layout-timeline.ts"
+      ]
+     },
+     "expect": "fail",
+     "run": "(cd ../types && node ./node_modules/typescript/bin/tsc --project tsconfig.build.json) && EXPECT=fail bash ../../.checks-lab/platform-db.sh api-service-old 1 0 src/__tests__/room-layout-timeline-service.test.ts"
+    },
+    {
+     "name": "types-built-again-from-this-change",
+     "dir": "packages/types",
+     "run": "node ./node_modules/typescript/bin/tsc --project tsconfig.build.json"
+    },
+    {
+     "name": "api-route-cases",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/platform-db.sh api-route-new 1 0 src/__tests__/seat-check-stacks-postgres.test.ts"
+    },
+    {
+     "name": "api-service-cases",
+     "tests": "api-service.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "api-route-under-load",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/platform-db.sh api-route-load 10 3 src/__tests__/seat-check-stacks-postgres.test.ts"
+    },
+    {
+     "name": "api-service-under-load",
+     "tests": "api-service.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    },
+    {
+     "name": "api-fault-the-schema-counts-as-on-master-route",
+     "run": "bash .checks-lab/api-fault.sh the-schema-counts-as-on-master src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-schema-counts-as-on-master-service",
+     "run": "bash .checks-lab/api-fault.sh the-schema-counts-as-on-master src/__tests__/room-layout-timeline-service.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-service-counts-as-on-master-route",
+     "run": "bash .checks-lab/api-fault.sh the-service-counts-as-on-master src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-service-counts-as-on-master-service",
+     "run": "bash .checks-lab/api-fault.sh the-service-counts-as-on-master src/__tests__/room-layout-timeline-service.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-schema-counts-stored-tables",
+     "run": "bash .checks-lab/api-fault.sh the-schema-counts-stored-tables src/__tests__/room-layout-timeline-service.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-schema-counts-stored-chairs",
+     "run": "bash .checks-lab/api-fault.sh the-schema-counts-stored-chairs src/__tests__/room-layout-timeline-service.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-service-counts-stored-tables",
+     "run": "bash .checks-lab/api-fault.sh the-service-counts-stored-tables src/__tests__/room-layout-timeline-service.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-service-counts-stored-chairs",
+     "run": "bash .checks-lab/api-fault.sh the-service-counts-stored-chairs src/__tests__/room-layout-timeline-service.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-stacked-chairs-are-seats",
+     "run": "bash .checks-lab/api-fault.sh stacked-chairs-are-seats src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-a-base-with-members-is-a-seat",
+     "run": "bash .checks-lab/api-fault.sh a-base-with-members-is-a-seat src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-validator-version-moves",
+     "run": "bash .checks-lab/api-fault.sh the-validator-version-moves src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-rule-version-stays-at-1",
+     "run": "bash .checks-lab/api-fault.sh the-rule-version-stays-at-1 src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-a-stack-is-not-stated",
+     "run": "bash .checks-lab/api-fault.sh a-stack-is-not-stated src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-seat-check-counts-as-on-master",
+     "run": "bash .checks-lab/api-fault.sh the-seat-check-counts-as-on-master src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-corners-turn-the-other-way",
+     "run": "bash .checks-lab/api-fault.sh the-corners-turn-the-other-way src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-clearance-rule-measures-the-mirror-image",
+     "run": "bash .checks-lab/api-fault.sh the-clearance-rule-measures-the-mirror-image src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-containment-rule-measures-the-mirror-image",
+     "run": "bash .checks-lab/api-fault.sh the-containment-rule-measures-the-mirror-image src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-validator-version-moves-stored-proof",
+     "run": "bash .checks-lab/api-fault.sh the-validator-version-moves src/__tests__/phase-layout-snapshot-service.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-gate-does-not-run-the-file",
+     "run": "bash .checks-lab/api-fault.sh the-gate-does-not-run-the-file src/__tests__/required-postgres-suites-check.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "web-new-case-on-masters-source",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/web/src/lib/room-layout-timeline-ui.ts",
+       "packages/web/src/pages/EventArchitectPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-new-case",
+     "tests": "web-new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-importers",
+     "tests": "web-importers.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "web-guards",
+     "tests": "web-guards.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/EventArchitectPage.test.tsx src/lib/__tests__/room-layout-timeline-ui.test.ts src/lib/__tests__/turned-corners.test.ts src/lib/room-layout-timeline-ui.ts src/pages/EventArchitectPage.tsx"
+    },
+    {
+     "name": "web-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "web-specs-typecheck",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "package-scope",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "web-new.txt",
+    "pkg": "web",
+    "workers": 2,
+    "names": [
+     "the-planner-counts-as-on-master",
+     "the-page-draws-by-plus-the-angle",
+     "the-planner-counts-stored-tables"
+    ]
+   }
+  }
+ }
+}

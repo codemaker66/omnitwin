@@ -1,0 +1,182 @@
+{
+ "stacked-chairs-are-seats": {
+  "file": "packages/types/src/canonical-layout-snapshot.ts",
+  "from": "    stacked.add(object.objectId);\n",
+  "to": "    // left out\n"
+ },
+ "a-base-with-members-is-a-seat": {
+  "file": "packages/types/src/canonical-layout-snapshot.ts",
+  "from": "    stacked.add(baseId);\n",
+  "to": "    // left out\n"
+ },
+ "a-key-naming-no-piece-makes-a-stack": {
+  "file": "packages/types/src/canonical-layout-snapshot.ts",
+  "from": " || !ids.has(baseId)) continue;",
+  "to": ") continue;"
+ },
+ "a-piece-naming-itself-is-stacked": {
+  "file": "packages/types/src/canonical-layout-snapshot.ts",
+  "from": " || baseId === object.objectId || ",
+  "to": " || "
+ },
+ "the-validator-version-moves": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "LAYOUT_VALIDATOR_VERSION = \"0.1.0\"",
+  "to": "LAYOUT_VALIDATOR_VERSION = \"0.2.0\""
+ },
+ "the-rule-version-stays-at-1": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "SEATING_PROVISION_RULE_VERSION = \"2\"",
+  "to": "SEATING_PROVISION_RULE_VERSION = \"1\""
+ },
+ "a-stack-is-not-stated": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "...(stacked.size === 0 ? {} : { stackedObjectCount: stacked.size }),",
+  "to": "...{},"
+ },
+ "the-seat-check-counts-as-on-master": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "  const inUse = snapshot.objects.filter((object) => !stacked.has(object.objectId));",
+  "to": "  const inUse = snapshot.objects;"
+ },
+ "the-seat-check-counts-stored-tables": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "    : inUse.filter((object) => object.assetDefinition.category === \"table\");",
+  "to": "    : snapshot.objects.filter((object) => object.assetDefinition.category === \"table\");"
+ },
+ "the-schema-counts-as-on-master": {
+  "file": "packages/types/src/room-layout-timeline.ts",
+  "from": "    const objects = frame.keyframe.payload.objects.filter((object) => !stacked.has(object.objectId));",
+  "to": "    const objects = stacked.size < 0 ? [] : frame.keyframe.payload.objects;"
+ },
+ "the-schema-counts-stored-tables": {
+  "file": "packages/types/src/room-layout-timeline.ts",
+  "from": "    const tables = objects.filter((object) => object.assetDefinition.category === \"table\");",
+  "to": "    const tables = frame.keyframe.payload.objects.filter((object) => object.assetDefinition.category === \"table\");"
+ },
+ "the-schema-counts-stored-chairs": {
+  "file": "packages/types/src/room-layout-timeline.ts",
+  "from": "    const chairs = objects.filter((object) => object.assetDefinition.category === \"chair\");",
+  "to": "    const chairs = frame.keyframe.payload.objects.filter((object) => object.assetDefinition.category === \"chair\");"
+ },
+ "the-service-counts-as-on-master": {
+  "file": "packages/api/src/services/room-layout-timeline.ts",
+  "from": "  const inUse = keyframe.payload.objects.filter((object) => !stacked.has(object.objectId));",
+  "to": "  const inUse = stacked.size < 0 ? [] : keyframe.payload.objects;"
+ },
+ "the-service-counts-stored-tables": {
+  "file": "packages/api/src/services/room-layout-timeline.ts",
+  "from": "  const tables = inUse.filter((object) => object.assetDefinition.category === \"table\");",
+  "to": "  const tables = keyframe.payload.objects.filter((object) => object.assetDefinition.category === \"table\");"
+ },
+ "the-service-counts-stored-chairs": {
+  "file": "packages/api/src/services/room-layout-timeline.ts",
+  "from": "  const chairs = inUse.filter((object) => object.assetDefinition.category === \"chair\");",
+  "to": "  const chairs = keyframe.payload.objects.filter((object) => object.assetDefinition.category === \"chair\");"
+ },
+ "the-gate-does-not-run-the-file": {
+  "file": "packages/api/src/scripts/run-platform-postgres-tests.ts",
+  "from": "  \"src/__tests__/seat-check-stacks-postgres.test.ts\",\n",
+  "to": ""
+ },
+ "the-planner-counts-as-on-master": {
+  "file": "packages/web/src/lib/room-layout-timeline-ui.ts",
+  "from": "  const inUse = objects.filter((object) => !stacked.has(object.objectId));",
+  "to": "  const inUse = stacked.size < 0 ? [] : objects;"
+ },
+ "the-corners-turn-the-other-way": {
+  "file": "packages/types/src/turned-footprint.ts",
+  "from": "{ x: piece.x + c * u + s * v, z: piece.z - s * u + c * v }",
+  "to": "{ x: piece.x + c * u - s * v, z: piece.z + s * u + c * v }"
+ },
+ "the-containment-rule-measures-the-mirror-image": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "layoutObjectCorners(object).some(",
+  "to": "layoutObjectCorners({ ...object, rotation: { ...object.rotation, y: -object.rotation.y } }).some("
+ },
+ "the-clearance-rule-measures-the-mirror-image": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "polygonDistance(layoutObjectCorners(left), layoutObjectCorners(right))",
+  "to": "polygonDistance(...([left, right].map((object) => layoutObjectCorners({ ...object, rotation: { ...object.rotation, y: -object.rotation.y } })) as [readonly Point2[], readonly Point2[]]))"
+ },
+ "the-clearance-rule-measures-one-of-the-two-mirrored": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "polygonDistance(layoutObjectCorners(left), ",
+  "to": "polygonDistance(layoutObjectCorners({ ...left, rotation: { ...left.rotation, y: -left.rotation.y } }), "
+ },
+ "the-containment-rule-version-stays-at-1": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "FOOTPRINT_CONTAINMENT_RULE_VERSION = \"2\"",
+  "to": "FOOTPRINT_CONTAINMENT_RULE_VERSION = \"1\""
+ },
+ "the-clearance-rule-version-stays-at-1": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "PRIMARY_CLEARANCE_RULE_VERSION = \"2\"",
+  "to": "PRIMARY_CLEARANCE_RULE_VERSION = \"1\""
+ },
+ "the-containment-answer-says-version-1": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "    ruleVersion: FOOTPRINT_CONTAINMENT_RULE_VERSION,\n",
+  "to": "    ruleVersion: \"1\",\n"
+ },
+ "the-clearance-answer-says-version-1": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "\n    ruleVersion: PRIMARY_CLEARANCE_RULE_VERSION,\n",
+  "to": "\n    ruleVersion: \"1\",\n"
+ },
+ "the-clearance-answer-of-one-table-says-version-1": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "\n      ruleVersion: PRIMARY_CLEARANCE_RULE_VERSION,\n",
+  "to": "\n      ruleVersion: \"1\",\n"
+ },
+ "the-definition-says-containment-version-1": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "{ id: \"layout.footprint_containment\", version: FOOTPRINT_CONTAINMENT_RULE_VERSION,",
+  "to": "{ id: \"layout.footprint_containment\", version: \"1\","
+ },
+ "the-definition-says-clearance-version-1": {
+  "file": "packages/types/src/layout-validator.ts",
+  "from": "{ id: \"layout.primary_furniture_clearance\", version: PRIMARY_CLEARANCE_RULE_VERSION,",
+  "to": "{ id: \"layout.primary_furniture_clearance\", version: \"1\","
+ },
+ "the-engine-fits-by-the-mirror-image": {
+  "file": "packages/types/src/event-architect-engine.ts",
+  "from": "z: point.y, rotationY, widthM",
+  "to": "z: point.y, rotationY: -rotationY, widthM"
+ },
+ "the-chairs-face-as-on-master": {
+  "file": "packages/types/src/event-architect-engine.ts",
+  "from": "rotationY: Math.PI / 2 - angle,",
+  "to": "rotationY: angle + Math.PI,"
+ },
+ "the-chairs-turn-their-backs": {
+  "file": "packages/types/src/event-architect-engine.ts",
+  "from": "rotationY: Math.PI / 2 - angle,",
+  "to": "rotationY: -Math.PI / 2 - angle,"
+ },
+ "the-chairs-stand-side-on": {
+  "file": "packages/types/src/event-architect-engine.ts",
+  "from": "rotationY: Math.PI / 2 - angle,",
+  "to": "rotationY: -angle,"
+ },
+ "the-engine-keeps-its-generator-name": {
+  "file": "packages/types/src/event-architect-engine.ts",
+  "from": "\"dinner_round_grid_v1\"",
+  "to": "\"dinner_round_grid_v0\""
+ },
+ "the-brief-turns-the-other-way": {
+  "file": "packages/types/src/sheet-brief.ts",
+  "from": "turnedCorners(other)",
+  "to": "turnedCorners({ ...other, rotationY: -other.rotationY })"
+ },
+ "the-page-draws-by-plus-the-angle": {
+  "file": "packages/web/src/pages/EventArchitectPage.tsx",
+  "from": "const degrees = -object.rotation.y",
+  "to": "const degrees = object.rotation.y"
+ },
+ "the-planner-counts-stored-tables": {
+  "file": "packages/web/src/lib/room-layout-timeline-ui.ts",
+  "from": "    : inUse.filter((object) => object.assetDefinition.category === \"table\");",
+  "to": "    : objects.filter((object) => object.assetDefinition.category === \"table\");"
+ }
+}

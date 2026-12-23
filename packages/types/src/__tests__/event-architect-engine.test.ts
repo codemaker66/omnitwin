@@ -3,6 +3,7 @@ import { CANONICAL_ASSETS } from "../asset-catalogue.js";
 import { canonicalLayoutSnapshotDigest } from "../canonical-layout-snapshot.js";
 import {
   CreateEventArchitectOpsReviewInputSchema,
+  EventArchitectRequestSchema,
   EventArchitectRunSchema,
   type EventArchitectRequest,
 } from "../event-architect.js";
@@ -10,6 +11,7 @@ import {
   EVENT_ARCHITECT_ENGINE_DIGEST,
   runEventArchitect,
 } from "../event-architect-engine.js";
+import { storedEventArchitectRun } from "./stored-runs/read.js";
 
 const TABLE_ID = "a1ef4d89-7786-5878-bee1-87b3fac28200";
 const CHAIR_ID = "4dfcae64-b6e3-54f8-817f-af041edab935";
@@ -305,5 +307,97 @@ describe("Event Architect deterministic engine", () => {
         kind: "reviewed_route_model",
       })),
     }).success).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The room turns a piece as three.js does (T-1027). The engine set its chairs
+// and measured them by the other turn, so in the planner no chair faced its table.
+// ---------------------------------------------------------------------------
+
+type Candidate = ReturnType<typeof runEventArchitect>["candidates"][number];
+type Placed = Candidate["snapshot"]["objects"][number];
+
+/** Where a point of a piece, `u` across it and `v` down it, stands on the floor: three.js's own turn about y. */
+function inTheRoom(object: Placed, u: number, v: number): { readonly x: number; readonly z: number } {
+  const [c, s] = [Math.cos(object.rotation.y), Math.sin(object.rotation.y)];
+  return { x: object.position.x + u * c + v * s, z: object.position.z - u * s + v * c };
+}
+
+function dinnerFor(guestCount: number, outline = BASE_REQUEST.room.floorPlanOutline): ReturnType<typeof runEventArchitect> {
+  return runEventArchitect({
+    ...BASE_REQUEST,
+    brief: { ...BASE_REQUEST.brief, guestCount },
+    room: { ...BASE_REQUEST.room, floorPlanOutline: outline },
+  });
+}
+
+describe("the Event Architect's chairs and tables as the room turns them", () => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])("round a table for %i, each chair has its front to the table", (guests) => {
+    for (const candidate of dinnerFor(guests).candidates) {
+      const [table, ...chairs] = candidate.snapshot.objects;
+      if (table === undefined) throw new Error("no table");
+      expect(table.assetDefinition.category).toBe("table");
+      expect(chairs).toHaveLength(guests);
+      expect(new Set(chairs.map((chair) => `${chair.position.x.toFixed(3)} ${chair.position.z.toFixed(3)}`)).size).toBe(guests);
+      for (const chair of chairs) {
+        expect(chair.assetDefinition.category).toBe("chair");
+        // A chair's front is its own -Z, as the planner's own ring of chairs has it.
+        const front = inTheRoom(chair, 0, -1);
+        const toTable = { x: table.position.x - chair.position.x, z: table.position.z - chair.position.z };
+        const cosine = ((front.x - chair.position.x) * toTable.x + (front.z - chair.position.z) * toTable.z) / Math.hypot(toTable.x, toTable.z);
+        expect(cosine).toBeCloseTo(1, 9);
+      }
+    }
+  });
+
+  it.each([
+    // The room's corner cut off by a slanted wall, from this far along one wall to this far along the next. Measured by
+    // its mirror image, the chair by that wall stands 0.07 m nearer to it, or farther from it, than it does.
+    ["sets the table that keeps clear of a slanted wall", { guests: 3, along: 1.6, down: 0.8, tables: 1 }],
+    ["leaves out the table whose chair would stand too near a slanted wall", { guests: 3, along: 1.1, down: 1.8, tables: 0 }],
+  ] as const)("%s", (_said, { guests, along, down, tables }) => {
+    const room = [{ x: along, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 6 }, { x: 0, y: 6 }, { x: 0, y: down }];
+    const balanced = dinnerFor(guests, room).candidates.find((candidate) => candidate.strategy === "balanced");
+    if (balanced === undefined) throw new Error("no balanced candidate");
+    const { objects } = balanced.snapshot;
+    expect(objects.filter((object) => object.assetDefinition.category === "table")).toHaveLength(tables);
+    expect(objects).toHaveLength(tables === 0 ? 0 : guests + 1);
+    for (const object of objects) for (const [u, v] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] as const) {
+      const corner = inTheRoom(object, u * object.assetDefinition.widthM, v * object.assetDefinition.depthM);
+      const fromSlantedWall = (down * corner.x + along * corner.z - along * down) / Math.hypot(along, down);
+      expect(Math.min(fromSlantedWall, corner.x, corner.z, 6 - corner.x, 6 - corner.z)).toBeGreaterThanOrEqual(balanced.strategyParameters.minWallOffsetM);
+    }
+  });
+});
+
+describe("an Event Architect run stored before its chairs faced their tables", () => {
+  const { request, run } = storedEventArchitectRun();
+
+  it("still reads as it was written, under the engine version it names", () => {
+    const before = EventArchitectRunSchema.parse(run);
+    expect(before).toEqual(run);
+    expect(before.engineVersion).toBe("0.2.0");
+    expect(before.engineDigest).toBe("bf38e741c0c4c88305f654468406ed6a971fd99ece354667248659c5e23285f4");
+    for (const candidate of before.candidates) {
+      expect(canonicalLayoutSnapshotDigest(candidate.snapshot)).toBe(candidate.snapshotDigest);
+      expect(candidate.validation.snapshotDigest).toBe(candidate.snapshotDigest);
+    }
+  });
+
+  it("is told from today's run of the same request by the engine's digest, and differs in how its chairs are turned", () => {
+    const before = EventArchitectRunSchema.parse(run);
+    const today = runEventArchitect(EventArchitectRequestSchema.parse(request));
+    expect(today.engineVersion).toBe("0.2.0");
+    expect(today.engineDigest).toBe("e74aab79c57a74274efae978d23c5ee0e57d7a2fde7f2e3203e290cc5c28b702");
+    expect(today.runId).toBe(before.runId);
+    const but = (turn: "turned" | "not turned") => (candidate: Candidate) => candidate.snapshot.objects.map((object) => ({
+      ...object, rotation: turn === "turned" ? object.rotation : null,
+    }));
+    expect(today.candidates.map(but("not turned"))).toEqual(before.candidates.map(but("not turned")));
+    expect(today.candidates.map(but("turned"))).not.toEqual(before.candidates.map(but("turned")));
+    // Its own checks answer as before: a banquet chair is square, and no candidate has a slanted table.
+    const statuses = (candidate: Candidate): string[] => candidate.validation.witnesses.map((witness) => `${witness.ruleId} ${witness.status}`);
+    expect(today.candidates.map(statuses)).toEqual(before.candidates.map(statuses));
   });
 });

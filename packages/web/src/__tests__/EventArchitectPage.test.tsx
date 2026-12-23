@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Object3D, Vector3 } from "three";
 import {
   CreateEventArchitectRunInputSchema,
   SelectEventArchitectCandidateInputSchema,
@@ -409,6 +410,87 @@ describe("EventArchitectPage", () => {
       fixture.run.runId,
       expect.any(AbortSignal),
     );
+  });
+
+  // The drawing against three.js itself, which turns the same pieces in the planner (T-1027): seen from above, x is
+  // the room's x and y down the page is its z.
+  describe("draws a slanted piece as it stands in the room", () => {
+    type Placed = PersistedEventArchitectRun["run"]["candidates"][number]["snapshot"]["objects"][number];
+
+    /** Where the point (u, v) of a piece, from its middle, stands in the planner's room. */
+    function inTheRoom(object: Placed, u: number, v: number): readonly [number, number] {
+      const piece = new Object3D();
+      piece.position.set(object.position.x, 0, object.position.z);
+      piece.rotation.y = object.rotation.y;
+      piece.updateMatrixWorld();
+      const point = new Vector3(u, 0, v).applyMatrix4(piece.matrixWorld);
+      return [point.x, point.z];
+    }
+
+    /** Where the drawing puts it: SVG's own rotate(degrees, cx, cy), clockwise as seen on the page. */
+    function onThePage(shape: Element, u: number, v: number): readonly [number, number] {
+      const [degrees = Number.NaN, cx = Number.NaN, cy = Number.NaN] = (/^rotate\(([^)]*)\)$/u.exec(shape.getAttribute("transform") ?? "")?.[1] ?? "").split(" ").map(Number);
+      const [c, s] = [Math.cos((degrees * Math.PI) / 180), Math.sin((degrees * Math.PI) / 180)];
+      return [cx + u * c - v * s, cy + u * s + v * c];
+    }
+
+    async function drawn(objects: readonly Placed[], fixture = persistedRun()): Promise<readonly Element[]> {
+      const run = { ...fixture.run, candidates: fixture.run.candidates.map((candidate) => ({ ...candidate, snapshot: { ...candidate.snapshot, objects: [...objects] } })) };
+      mockGetEventArchitectRun.mockResolvedValue({ ...fixture, run });
+      renderPage(`/event-architect/runs/${run.runId}`);
+      const [plan] = await screen.findAllByRole("img", { name: /top-down snapshot plan/i });
+      return [...(plan?.querySelectorAll(".event-architect-plan-object") ?? [])];
+    }
+
+    function piece(degrees: number, x: number, collisionType: Placed["assetDefinition"]["collisionType"]): Placed {
+      const [base] = persistedRun().run.candidates[0]?.snapshot.objects ?? [];
+      if (base === undefined) throw new Error("the engine placed nothing");
+      return {
+        ...base,
+        objectId: `00000000-0000-4000-8000-${String(x).padStart(12, "0")}`,
+        assetDefinition: { ...base.assetDefinition, widthM: 1.83, depthM: 0.76, collisionType },
+        position: { x, y: 0, z: 5 },
+        rotation: { x: 0, y: (degrees * Math.PI) / 180, z: 0 },
+      };
+    }
+
+    it("a trestle and an oval table at any turn, corner by corner", async () => {
+      const pieces = [30, 45, -15, 75, 200, 0, 90].flatMap((degrees, index) => [piece(degrees, 2 + index * 2, "box"), piece(degrees, 3 + index * 2, "cylinder")]);
+      const shapes = await drawn(pieces);
+      expect(shapes.map((shape) => shape.tagName.toLowerCase())).toEqual(pieces.map((_, index) => (index % 2 === 0 ? "rect" : "ellipse")));
+      for (const [index, object] of pieces.entries()) {
+        const shape = shapes[index];
+        if (shape === undefined) throw new Error("a piece is not drawn");
+        for (const [u, v] of [[-0.915, -0.38], [0.915, -0.38], [0.915, 0.38], [-0.915, 0.38]] as const) {
+          const [x, z] = inTheRoom(object, u, v);
+          const [left, top] = onThePage(shape, u, v);
+          expect(left, `piece ${String(index)}`).toBeCloseTo(x, 9);
+          expect(top, `piece ${String(index)}`).toBeCloseTo(z, 9);
+        }
+      }
+    });
+
+    it("the chairs the engine sets, with their fronts to their table on the page as in the room", async () => {
+      const fixture = persistedRun();
+      const objects = fixture.run.candidates[0]?.snapshot.objects ?? [];
+      const shapes = await drawn(objects, fixture);
+      const tables = objects.filter((object) => object.assetDefinition.category === "table");
+      expect(tables).toHaveLength(3);
+      let slanted = 0;
+      for (const [index, object] of objects.entries()) {
+        const shape = shapes[index];
+        if (object.assetDefinition.category !== "chair" || shape === undefined) continue;
+        const table = tables.find((candidate) => candidate.groupId === object.groupId);
+        if (table === undefined) throw new Error("a chair without its table");
+        // A chair's front is its own -Z. Its edge towards the table is the front one, and is square to the way there.
+        const away = Math.hypot(table.position.x - object.position.x, table.position.z - object.position.z);
+        const [x, z] = onThePage(shape, 0, -away);
+        expect(x).toBeCloseTo(table.position.x, 6);
+        expect(z).toBeCloseTo(table.position.z, 6);
+        if (Math.abs(Math.sin(2 * object.rotation.y)) > 0.01) slanted += 1;
+      }
+      expect(slanted).toBeGreaterThan(20);
+    });
   });
 
   // The form is offered exactly where POST
