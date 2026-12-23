@@ -10,8 +10,9 @@
 For the client, on their link:
 
 - **A lost answer is not a refusal.** A question, a request for changes, an acceptance, a signature: when no answer comes
-  back, the page reads the proposal or the contract again and says which it was, or that it cannot tell, with "Check again".
-  Only a refusal is called "not sent". A link that closed is told from a page that could not be reached.
+  back, the page reads the proposal or the contract again and says which it was, or that it cannot tell. A signature then has
+  "Check again"; a message, a request or an acceptance can safely be sent again. Only a refusal, or a read that shows it is
+  not there, is called "not sent". A link that closed is told from a page that could not be reached.
 - **A message goes once.** The page gives each message an id and keeps it until the message is known to be there. Sent again
   under it, the message is kept once, told to the team once, and answered as the first time, even after the proposal has
   moved on. An id that anything else holds is refused, and nothing is said of what holds it.
