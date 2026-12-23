@@ -74,7 +74,10 @@ const AnonymousPlannerDraftSchema = z.object({
   spaceId: z.string().min(1),
   venueId: z.string().min(1),
   baseRevision: z.number().int().min(1),
+  /** When the person last changed this work. */
   updatedAtMs: z.number().int().nonnegative(),
+  /** When it was last written here, which its age is counted from. Absent on older drafts. */
+  keptAtMs: z.number().int().nonnegative().optional(),
   hasUnsavedLocalChanges: z.boolean(),
   /** The signed-in person whose work this is; null or absent for a guest. */
   ownerUserId: z.string().min(1).nullable().optional(),
@@ -276,6 +279,7 @@ export function persistAnonymousPlannerDraft(
     venueId: input.venueId,
     baseRevision: input.configRevision,
     updatedAtMs: input.editedAtMs ?? Date.now(),
+    keptAtMs: Date.now(),
     hasUnsavedLocalChanges: true,
     ownerUserId: owner,
     ...(writer === undefined ? {} : { writerPageId: writer }),
@@ -334,7 +338,7 @@ export function readAnonymousPlannerDraft(
   }
 
   const draft = result.data;
-  const expired = Date.now() - draft.updatedAtMs > MAX_PLANNER_DRAFT_AGE_MS;
+  const expired = Date.now() - (draft.keptAtMs ?? draft.updatedAtMs) > MAX_PLANNER_DRAFT_AGE_MS;
   const mismatched =
     draft.configId !== configId
     || draft.spaceId !== expected.spaceId

@@ -2033,9 +2033,10 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       if (request !== configurationLoadRequest) return;
       // Neither saved nor kept here: it is lost with the switch, and the person
       // is told. A save that landed after the outgoing check had looked (the
-      // route unmounting flushes too) means nothing was lost after all.
+      // route unmounting flushes too) means nothing was lost after all, though
+      // their own version, set aside for a newer one, can wait on this device.
       const stillUnsaved = get().configId === leaving && hasUnsavedWork(get());
-      const lostOnLeaving = outgoingOutcome !== null && lostWithTheSwitch(outgoingOutcome) && stillUnsaved ? leftBehindFor(get(), false) : null;
+      const lostOnLeaving = outgoingOutcome !== null && lostWithTheSwitch(outgoingOutcome) && stillUnsaved ? leftBehindFor(get(), get().keptOnDevice) : null;
       // Unsaved work this device kept (another open page's stays that page's).
       const keptDraft = await draftNotHeldElsewhere(draftForLoad(config, isAuthenticated));
       if (request !== configurationLoadRequest) return;
@@ -3929,10 +3930,12 @@ function lostWithTheSwitch(outcome: LayoutChangeOutcome): boolean {
 }
 
 /** The last try for one document, so the slate's wait and the load after it
- *  do not try twice for work nobody has changed since. */
+ *  do not try twice for work nobody has changed since. Whether this device
+ *  kept the work then belongs to the answer: once that has changed, so has it. */
 let layoutChangeAttempt: {
   readonly session: number;
   readonly objects: readonly EditorObject[];
+  readonly keptOnDevice: boolean;
   readonly outcome: Promise<LayoutChangeOutcome>;
 } | null = null;
 
@@ -4000,6 +4003,29 @@ export function ownVersionKeptHere(state: Pick<EditorState, "configId"> = useEdi
   return waitingCopyStands(state);
 }
 
+/** The person's own version, set aside for a newer one, is on this page alone. */
+export function ownVersionOnlyHere(state: Pick<EditorState, "configId">): boolean {
+  return ownVersionWaiting(state) !== null && !waitingCopyStands(state);
+}
+
+/** How many versions wait on this page beside the person's own: newer ones they changed, each set aside for one newer still. */
+export function newerOnesWaiting(state: Pick<EditorState, "configId">): number {
+  return Math.max(0, versionsWaiting(state).length - 1);
+}
+
+/**
+ * The person's work on an earlier version, set aside while they look at a newer one, is open again with the choice between
+ * the two: what the last Undo does, without the steps before it, each of which is a change to the newer version that would
+ * save by itself. Where more than one waits it is the one they changed last, for that one stands over the others. Only
+ * where nothing on the newer version is unsaved, so nothing is lost by it.
+ */
+export function bringOwnVersionBack(): void {
+  const state = useEditorStore.getState();
+  const aside = versionsWaiting(state).at(0);
+  if (aside === undefined || state.isDirty || isLayoutTimelineMutationLocked()) return;
+  bringBackOwnVersion(aside);
+}
+
 /** A switch the slate had held goes on. If the person's own version stays here, the next layout says so, and what does not. */
 export function noteOwnVersionStays(): void {
   const state = useEditorStore.getState();
@@ -4061,11 +4087,11 @@ export function saveBeforeLayoutChange(timeoutMs: number = LAYOUT_CHANGE_SAVE_MS
   if (state.configId === null) return Promise.resolve("saved");
   if (!state.isDirty) return Promise.resolve(settledWithTheOpenOneSaved(state));
   const session = configurationSession;
-  if (layoutChangeAttempt?.session === session && layoutChangeAttempt.objects === state.objects) {
+  if (layoutChangeAttempt?.session === session && layoutChangeAttempt.objects === state.objects && layoutChangeAttempt.keptOnDevice === state.keptOnDevice) {
     return layoutChangeAttempt.outcome;
   }
   const outcome = settleOutgoingWork(session, timeoutMs, state.keptOnDevice);
-  layoutChangeAttempt = { session, objects: state.objects, outcome };
+  layoutChangeAttempt = { session, objects: state.objects, keptOnDevice: state.keptOnDevice, outcome };
   return outcome;
 }
 
@@ -4093,12 +4119,22 @@ export function closeLayout(): void {
   state.reset();
 }
 
-/** The page is going: write its unsaved work to this device now, a pointer
- *  gesture's frames included (they are otherwise written at its end). */
+/**
+ * The page is going: write its unsaved work to this device now, a pointer
+ * gesture's frames included (they are otherwise written at its end). The copy
+ * of the person's own version, set aside for a newer one, says the same as
+ * before; written again it is kept for its thirty days from now, when the
+ * layout was last open here. With no room for that it stands as it was.
+ */
 export function keepUnsavedWorkOnDevice(): void {
   const state = useEditorStore.getState();
   if (state.configId === null || signedOutHere() || !hasUnsavedWork(state)) return;
-  if (waitingCopyStands(state)) return;
+  if (waitingCopyStands(state)) {
+    const stood = copyHereIsOf;
+    keepWorkOnDevice(state);
+    copyHereIsOf = stood;
+    return;
+  }
   useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(state) });
 }
 
@@ -4177,7 +4213,8 @@ export function onPlannerDraftStorageChange(event: Pick<StorageEvent, "key" | "n
     useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(state) });
     return;
   }
-  if (state.keptOnDevice) useEditorStore.setState({ keptOnDevice: false });
+  // Written though it may say so already: with work unsaved in two versions it does, and which of them is here has changed.
+  useEditorStore.setState({ keptOnDevice: false });
 }
 
 if (typeof window !== "undefined") window.addEventListener("storage", onPlannerDraftStorageChange);

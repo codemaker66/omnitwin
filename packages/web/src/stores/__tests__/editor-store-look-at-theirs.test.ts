@@ -5,15 +5,18 @@ import { ApiError } from "../../api/client.js";
 import { leaveLosesWork } from "../../components/editor/EditorBridge.js";
 import { anonymousPlannerDraftKey, signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
 import { describeLayoutChange, leftBehindWords } from "../../lib/editor-save-status.js";
+import { sweepExpiredPlannerDrafts } from "../../lib/planner-draft-storage.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import { useLayoutTimelinePreviewStore } from "../layout-timeline-preview-store.js";
 import { usePlacementNoticeStore } from "../placement-notice-store.js";
 import {
   SERVER_COPY_READ_MS,
+  bringOwnVersionBack,
   currentPieceId,
   hasUnsavedWork,
   keepUnsavedWorkOnDevice,
   noteChangedOverColleague,
+  ownVersionKeptHere,
   placedObjectToEditor,
   putBackStandsFor,
   saveBeforeLayoutChange,
@@ -90,6 +93,8 @@ function refused(expectedRevision: number, currentRevision: number, changedBy: {
 const store = (): ReturnType<typeof useEditorStore.getState> => useEditorStore.getState();
 const at = (id: string): number | undefined => store().objects.find((piece) => piece.id === id)?.positionX;
 const lineSaid = (): string => usePlacementNoticeStore.getState().notice?.text ?? "";
+/** What the next layout says of the one left behind. */
+const saidNext = (): string => { const note = store().leftBehind; return note === null ? "" : leftBehindWords(note); };
 
 function open(objects: readonly EditorObject[], isDirty: boolean, baseObjects: readonly EditorObject[] = BASE, revision = 2): void {
   useEditorStore.setState({
@@ -346,17 +351,73 @@ describe("Undo brings my version back with everything this page knew about it", 
   });
 });
 
+describe("brought back in one press, without the steps between", () => {
+  /** On the newer version Table 4 went there and back, two steps, and that is saved: nothing on it is unsaved. */
+  async function thereAndBackSaved(): Promise<void> {
+    open(MINE, true);
+    await meet();
+    await show();
+    for (const positionX of [44, 4]) {
+      store().bumpHistoryEpoch();
+      store().updateObject(T4, { positionX });
+    }
+    storedAs(4);
+    expect(await store().saveToServer(true)).toBe(true);
+  }
+
+  it("opens my version with the choice against the newest one, and saves nothing", async () => {
+    await thereAndBackSaved();
+    requestedSaves.mockReset();
+
+    bringOwnVersionBack();
+
+    expect(store().objects).toEqual(MINE);
+    expect(store()).toMatchObject({ isDirty: true, saveErrorCode: "REVISION_CONFLICT" });
+    expect(store().saveConflict?.currentRevision).toBe(4);
+    expect(requestedSaves).not.toHaveBeenCalled();
+    expect(configApi.authBatchSave).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the newer version open while a move taken back on it is unsaved, for that would be gone with nobody asked", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    store().bumpHistoryEpoch();
+    store().updateObject(T4, { positionX: 44 });
+    storedAs(4);
+    expect(await store().saveToServer(true)).toBe(true);
+    store().undo();
+    expect(store().isDirty).toBe(true);
+    expect(ownVersionKeptHere()).toBe(true);
+
+    bringOwnVersionBack();
+
+    expect(store().objects).toEqual(THEIRS_OPEN);
+    expect(store()).toMatchObject({ isDirty: true, saveConflict: null });
+  });
+
+  it("does nothing where no version of mine waits", () => {
+    open(MINE, false);
+
+    bringOwnVersionBack();
+
+    expect(store().objects).toEqual(MINE);
+    expect(store()).toMatchObject({ isDirty: false, saveConflict: null });
+  });
+});
+
 describe("while the newer version is only looked at, my own is still what this device keeps", () => {
   it("opens as mine, with the choice asked again, when the page is closed before the Undo", async () => {
     open(MINE, true);
     await meet();
-    const kept = localStorage.getItem(DRAFT_KEY);
+    const copy = (): Record<string, unknown> => JSON.parse(localStorage.getItem(DRAFT_KEY) ?? "{}") as Record<string, unknown>;
+    const kept = copy();
     await show();
-    // A minute later the page goes. The copy still says when the person made their changes.
+    // A minute later the page goes. The copy still says when the person made their changes; it is kept from now on.
     const now = Date.now();
     vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
     keepUnsavedWorkOnDevice();
-    expect(localStorage.getItem(DRAFT_KEY)).toBe(kept);
+    expect(copy()).toEqual({ ...kept, keptAtMs: now + 60_000 });
     expect(store().keptOnDevice).toBe(true);
 
     await openAgain(onServer(3, THEIRS));
@@ -365,6 +426,61 @@ describe("while the newer version is only looked at, my own is still what this d
     expect(store()).toMatchObject({ isDirty: true, configRevision: 2, saveErrorCode: "REVISION_CONFLICT" });
     expect(store().saveConflict?.currentRevision).toBe(3);
     expect(requestedSaves).not.toHaveBeenCalled();
+  });
+
+  it("counts its thirty days from when the layout was last open here, not from when I looked", async () => {
+    const day = (date: number): number => Date.UTC(2026, 11, date, 9, 0, 0);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(day(1));
+    open(MINE, true);
+    await meet();
+    await show();
+    // The page stays open, and is hidden and seen again, until the 20th. Then nobody opens the layout before 4 January.
+    for (let date = 1; date <= 20; date += 1) {
+      clock.mockReturnValue(day(date));
+      keepUnsavedWorkOnDevice();
+    }
+    clock.mockReturnValue(day(35));
+    sweepExpiredPlannerDrafts();
+
+    await openAgain(onServer(3, THEIRS));
+
+    expect(store().objects).toEqual(MINE);
+    expect(store().restoredFromDevice?.editedAt.getTime()).toBe(day(1));
+  });
+
+  it("stands as it was, and is still said to, when the page goes and this device has no more room", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    const kept = localStorage.getItem(DRAFT_KEY);
+    deviceIsFull();
+
+    keepUnsavedWorkOnDevice();
+
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(kept);
+    expect(store().keptOnDevice).toBe(true);
+    expect(ownVersionKeptHere()).toBe(true);
+  });
+
+  it("is no longer said to be, and whoever reads the store hears of it, once another tab's copy stands in its place", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    store().bumpHistoryEpoch();
+    store().updateObject(T4, { positionX: 44 });
+    storedAs(4);
+    expect(await store().saveToServer(true)).toBe(true);
+    store().undo();
+    expect(store()).toMatchObject({ isDirty: true, keptOnDevice: false });
+    expect(ownVersionKeptHere()).toBe(true);
+    const heard = vi.fn();
+    onTestFinished(useEditorStore.subscribe(heard));
+
+    localStorage.setItem(DRAFT_KEY, "TEST ONLY another tab's copy");
+    window.dispatchEvent(new StorageEvent("storage", { key: DRAFT_KEY, newValue: "TEST ONLY another tab's copy" }));
+
+    expect(ownVersionKeptHere()).toBe(false);
+    expect(heard).toHaveBeenCalled();
   });
 
   it("keeps the work done on the newer version from the first change to it", async () => {
@@ -492,7 +608,66 @@ describe("while the newer version is only looked at, my own is still what this d
     await store().loadConfiguration(OTHER_CONFIG, true);
 
     expect(store().configId).toBe(OTHER_CONFIG);
-    expect(store().leftBehind).toMatchObject({ configId: CONFIG, kept: false, savesOnReturn: false });
+    expect(store().leftBehind?.configId).toBe(CONFIG);
+    expect(saidNext()).toBe("Your changes to that layout did not reach Venviewer, and this browser could not keep them.");
+  });
+
+  it("is all the next layout speaks of, when what I took back there is saved while that layout is still being read", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    store().bumpHistoryEpoch();
+    store().removeObject(T4);
+    storedAs(4);
+    expect(await store().saveToServer(true)).toBe(true);
+    store().undo();
+    expect(store()).toMatchObject({ isDirty: true, keptOnDevice: false });
+    vi.useFakeTimers();
+    vi.mocked(configApi.authBatchSave).mockImplementationOnce((_id, objects) => new Promise((resolve) => {
+      setTimeout(() => { resolve({ revision: 5, objects: rowsOf(objects) }); }, 2_500);
+    }));
+    vi.mocked(configApi.getConfig).mockImplementationOnce(() => new Promise((resolve) => {
+      setTimeout(() => { resolve({ ...onServer(1, []), id: OTHER_CONFIG }); }, 3_000);
+    }));
+
+    const opened = store().loadConfiguration(OTHER_CONFIG, true);
+    await vi.advanceTimersByTimeAsync(3_100);
+    await opened;
+
+    expect(store().configId).toBe(OTHER_CONFIG);
+    expect(saidNext()).toBe("Your changes to that layout are kept on this device.");
+    vi.useRealTimers();
+    await openAgain(onServer(5, THEIRS));
+    expect(store().objects).toEqual(MINE);
+  });
+
+  const DAY = 24 * 60 * 60_000;
+  const LOCKED = new ApiError(409, "This configuration is locked.", "CONFIG_LOCKED");
+  // Kept for thirty days from the last time it was open, as before: opened on day 20, it is not gone on day 31.
+  it.each<readonly [string, () => Promise<void>, () => configApi.Configuration]>([
+    ["a choice put off", () => meet(), () => onServer(3, THEIRS)],
+    ["a layout that is with the venue", async () => {
+      vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(LOCKED);
+      expect(await store().saveToServer(true)).toBe(false);
+    }, () => ({ ...onServer(2, [wire(T1, 1), wire(T2, 2), wire(T3, 3)]), reviewStatus: "submitted" })],
+  ])("is still there on day 31 when I opened it on day 20, and says when I made it: %s", async (_what, stops, server) => {
+    const made = Date.UTC(2026, 11, 1, 9, 0, 0);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(made);
+    open(MINE, true);
+    await stops();
+    for (const day of [20, 31]) {
+      clock.mockReturnValue(made + day * DAY);
+      sweepExpiredPlannerDrafts();
+      await openAgain(server());
+      store().putConflictAway();
+
+      expect(store().objects, `day ${String(day)}`).toEqual(MINE);
+      expect(store().restoredFromDevice?.editedAt.getTime()).toBe(made);
+    }
+    // Nobody opens it for thirty days and more: then it is forgotten.
+    clock.mockReturnValue(made + 62 * DAY);
+    await openAgain(server());
+    expect(store().objects).not.toEqual(MINE);
   });
 });
 
@@ -924,14 +1099,14 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
       const held = now.revision ?? 0;
       if (over !== held) return Promise.reject(refused(over ?? 0, held, { userId: ME.id, name: "TEST ONLY Me" }));
       now = onServer(held + 1, rowsOf(objects));
-      return Promise.resolve({ revision: held + 1, objects: [...now.objects] });
+      return Promise.resolve({ revision: held + 1, objects: [...now.objects ?? []] });
     });
 
     expect(await saveBeforeLayoutChange()).toBe("kept");
 
     // Theirs stands as they have it, with nothing left of a move that was taken back.
     const theirs = rows.map((row) => (row.id === T4 ? 4 : Number(row.positionX)));
-    expect(now.objects.map((row) => Number(row.positionX))).toEqual(theirs);
+    expect((now.objects ?? []).map((row) => Number(row.positionX))).toEqual(theirs);
     requestedSaves.mockClear();
     await openAgain(now);
     mineIsBack(now.revision ?? 0);

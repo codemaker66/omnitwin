@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
 import { Check, ChevronDown } from "lucide-react";
 import type { PublishedRoomSlug } from "@omnitwin/types";
-import { slateAside, slateSaveState, type SlateAside, type SlateSaveMark, type SlateSaveState } from "../../lib/editor-save-status.js";
+import { slateAside, slateSaveState, type CannotSave, type SlateAside, type SlateSaveMark, type SlateSaveState } from "../../lib/editor-save-status.js";
 import { customerEventPath } from "../../lib/event-access.js";
 import { refusedOverHeldNote } from "../../lib/guest-plan-notes.js";
 import { lastInputWasKeys, letter, usePlannerKeyBindings } from "../../lib/planner-keys.js";
@@ -13,7 +13,9 @@ import { useFreezePhaseLayoutSnapshot } from "../../hooks/use-freeze-phase-layou
 import { usePlannerVenueIdentity } from "../../hooks/use-planner-venue-identity.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
-import { noteOwnVersionStays, ownVersionKeptHere, saveBeforeLayoutChange, useEditorStore } from "../../stores/editor-store.js";
+import {
+  bringOwnVersionBack, hasUnsavedWork, newerOnesWaiting, noteOwnVersionStays, ownVersionKeptHere, ownVersionOnlyHere, saveBeforeLayoutChange, useEditorStore,
+} from "../../stores/editor-store.js";
 import { roomSwitchState } from "../../lib/planner-room-switch.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
@@ -47,13 +49,19 @@ const LazyClerkRouteProvider = lazy(() => import("../auth/ClerkRouteProvider.js"
 // layout. Status is always words; dots, the tick and colour repeat them.
 // ---------------------------------------------------------------------------
 
-export type SlateActionId = "try-again" | "show-theirs" | "keep-mine" | "sign-in" | "leave-anyway" | "dismiss" | "dismiss-note";
+export type SlateActionId = "try-again" | "show-theirs" | "keep-mine" | "sign-in" | "bring-back" | "leave-anyway" | "dismiss" | "dismiss-note";
 
 /** A way forward that runs a while (Dismiss is done at once: a refused clear's notice, or the note carrying one here). */
-type SlateBusyId = Exclude<SlateActionId, "dismiss" | "dismiss-note">;
+type SlateBusyId = Exclude<SlateActionId, "bring-back" | "dismiss" | "dismiss-note">;
 
 /** The notice under the plane, whose keys a Dismiss takes away with it. */
 const SLATE_NOTICE_CLASS = "pc-slate__notice";
+
+/** Another room or layout asked for. */
+interface LayoutSwitch {
+  readonly destination: string;
+  readonly go: () => void;
+}
 
 /** What each way forward is doing while it runs: the words the other keys wait on. */
 const BUSY_WORDS: Readonly<Record<SlateBusyId, string>> = {
@@ -286,6 +294,10 @@ export function Slate(): ReactElement {
     lastSavedAt: state.lastSavedAt,
     restoredFromDevice: state.restoredFromDevice,
     leftBehind: state.leftBehind,
+    ownVersion: ownVersionKeptHere(state) ? "kept" as const : ownVersionOnlyHere(state) ? "here" as const : null,
+    onNewerOnes: newerOnesWaiting(state),
+    ofAGuest: state.isPublicPreview,
+    leavingLoses: hasUnsavedWork(state) && !state.keptOnDevice,
   })));
   const user = useAuthStore((state) => state.user);
   const venue = usePlannerVenueIdentity(venueId);
@@ -307,7 +319,24 @@ export function Slate(): ReactElement {
   // held because its changes could be neither saved nor kept on this device.
   const [leaving, setLeaving] = useState(false);
   // While a choice between two versions stands it waits on that, since nothing saves before the choice is made.
-  const [held, setHeld] = useState<{ readonly destination: string; readonly ownVersionKept: boolean; readonly go: () => void } | null>(null);
+  const [held, setHeld] = useState<LayoutSwitch | null>(null);
+  // The one held last, for a save that Try again sent and that lands later.
+  const heldNow = useRef<LayoutSwitch | null>(null);
+  const holdSwitch = (next: LayoutSwitch | null): void => {
+    heldNow.current = next;
+    setHeld(next);
+  };
+  // What it waits for is read as it stands, for the person can go on working meanwhile. With nothing left to lose
+  // it holds nothing: chosen again, the other room opens.
+  const { isDirty, leavingLoses } = facts;
+  const cannotSave: CannotSave | null = facts.lockReason ?? (signedIn || facts.ofAGuest ? null : "signed-out");
+  const waits = held !== null && leavingLoses ? { destination: held.destination, ownVersion: facts.ownVersion, onNewerOnes: facts.onNewerOnes, inTheOpenOne: isDirty, cannotSave } : null;
+  useEffect(() => {
+    if (held === null || leavingLoses) return;
+    // Kept on this device after all, and still not saved: nothing on the screen says any more that a room waits, so none opens by itself.
+    if (isDirty) heldNow.current = null;
+    setHeld(null);
+  }, [held, isDirty, leavingLoses]);
   // A Dismiss takes its own key away with the notice (or with its line of the
   // notice), and focus on it would fall to the page: it goes to the save
   // status instead, which says where saving now stands (ruling (1) on #388,
@@ -342,14 +371,14 @@ export function Slate(): ReactElement {
       byYou: conflict.byYou,
       changedAt: conflict.changedAt,
       theirChange: conflict.theirChange,
-      switchWaits: held?.destination ?? null,
+      switchWaits: waits?.destination ?? null,
     },
     lockReason: facts.lockReason,
     lastSavedAt: facts.lastSavedAt,
     timeZone: event?.timeZone ?? undefined,
   });
   const aside = slateAside({
-    held: save.kind === "changed-elsewhere" ? null : held,
+    held: save.kind === "changed-elsewhere" ? null : waits,
     leftBehind: facts.leftBehind,
     restored: facts.restoredFromDevice === null ? null : {
       restored: facts.restoredFromDevice,
@@ -400,7 +429,7 @@ export function Slate(): ReactElement {
    */
   const leaveFor = (destination: string, go: () => void): void => {
     if (leaving) return;
-    setHeld(null);
+    holdSwitch(null);
     setLeaving(true);
     void saveBeforeLayoutChange().then((outcome) => {
       setLeaving(false);
@@ -411,7 +440,7 @@ export function Slate(): ReactElement {
           go();
           return;
         case "not-kept":
-          setHeld({ destination, ownVersionKept: ownVersionKeptHere(), go });
+          holdSwitch({ destination, go });
           return;
         default: {
           const exhausted: never = outcome;
@@ -428,7 +457,7 @@ export function Slate(): ReactElement {
     }
     if (id === "leave-anyway") {
       const going = held;
-      setHeld(null);
+      holdSwitch(null);
       noteOwnVersionStays();
       going?.go();
       return;
@@ -440,22 +469,24 @@ export function Slate(): ReactElement {
       else useEditorStore.setState({ leftBehind: null });
       return;
     }
-    const editor = useEditorStore.getState();
-    const waiting = id === "try-again" ? held : null;
-    if (waiting === null) setHeld(null);
     const pressed = document.activeElement?.closest(`.${SLATE_NOTICE_CLASS}`) === null ? null : document.activeElement;
+    if (id === "bring-back") {
+      bringOwnVersionBack();
+      setFocusFrom(pressed);
+      return;
+    }
+    const editor = useEditorStore.getState();
+    const waiting = id === "try-again" && held !== null;
+    if (!waiting) holdSwitch(null);
     setBusy(id);
     const running = id === "try-again" ? editor.saveToServer(signedIn)
       : id === "keep-mine" ? editor.keepMine(signedIn)
         : editor.showTheirVersion(signedIn);
     void running
       .then((done) => {
-        // The held switch goes as soon as its changes are saved.
-        if (waiting !== null && done && !useEditorStore.getState().isDirty) {
-          setHeld(null);
-          noteOwnVersionStays();
-          waiting.go();
-        }
+        // The held switch goes as soon as its changes are saved, unless leaving would lose something else still.
+        const going = heldNow.current;
+        if (waiting && done && going !== null && !useEditorStore.getState().isDirty) leaveFor(going.destination, going.go);
       })
       .finally(() => {
         setBusy(null);

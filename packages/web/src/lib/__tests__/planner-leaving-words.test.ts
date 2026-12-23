@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heldLayoutChange, leftBehindWords, restoreReceipt, type RestoreReceiptInput } from "../editor-save-status.js";
+import { heldLayoutChange, leftBehindWords, restoreReceipt, type CannotSave, type RestoreReceiptInput } from "../editor-save-status.js";
 
 // ---------------------------------------------------------------------------
 // What the planner says when work outlives the page or the layout it was made
@@ -88,7 +88,7 @@ describe("the note left by another layout opening", () => {
 
 describe("a switch held for changes that are neither saved nor kept", () => {
   it("says why, and offers to try again or to go without them", () => {
-    expect(heldLayoutChange("the Saloon")).toEqual({
+    expect(heldLayoutChange("the Saloon", { ownVersion: null, onNewerOnes: 0, inTheOpenOne: true, cannotSave: null })).toEqual({
       heading: "Your changes to this layout have not reached Venviewer yet.",
       body: "This browser cannot keep them on this device, so the Saloon waits until they are saved.",
       actions: [{ id: "try-again", label: "Try again" }, { id: "leave-anyway", label: "Open the Saloon without them" }],
@@ -96,10 +96,83 @@ describe("a switch held for changes that are neither saved nor kept", () => {
   });
 
   it("says that the person's own version is kept, where the changes are to a newer one", () => {
-    expect(heldLayoutChange("the Saloon", true)).toEqual({
+    expect(heldLayoutChange("the Saloon", { ownVersion: "kept", onNewerOnes: 0, inTheOpenOne: true, cannotSave: null })).toEqual({
       heading: "What you changed on the newer version has not reached Venviewer yet.",
       body: "Your version is kept on this device. This browser cannot keep both, so the Saloon waits until the changes are saved.",
       actions: [{ id: "try-again", label: "Try again" }, { id: "leave-anyway", label: "Open the Saloon without them" }],
     });
+  });
+
+  it("names the person's own version too, where that is on this page alone as well", () => {
+    expect(heldLayoutChange("the Saloon", { ownVersion: "here", onNewerOnes: 0, inTheOpenOne: true, cannotSave: null })).toEqual({
+      heading: "Your version of this layout, and what you changed on the newer one, have not reached Venviewer yet.",
+      body: "This browser cannot keep them on this device, so the Saloon waits.",
+      actions: [{ id: "try-again", label: "Try again" }, { id: "leave-anyway", label: "Open the Saloon without them" }],
+    });
+  });
+
+  it("offers no save that has nothing to send, where the version that is open is not what waits, and brings back what does", () => {
+    const actions = [{ id: "bring-back", label: "Bring it back" }, { id: "leave-anyway", label: "Open the Saloon without it" }];
+    expect(heldLayoutChange("the Saloon", { ownVersion: "here", onNewerOnes: 0, inTheOpenOne: false, cannotSave: null })).toEqual({
+      heading: "Your version of this layout has not reached Venviewer yet.",
+      body: "This browser cannot keep it on this device, so the Saloon waits. Bring it back to choose which version goes on.",
+      actions,
+    });
+    expect(heldLayoutChange("the Saloon", { ownVersion: "kept", onNewerOnes: 1, inTheOpenOne: false, cannotSave: null })).toEqual({
+      heading: "What you changed on a newer version has not reached Venviewer yet.",
+      body: "Your version is kept on this device. This browser cannot keep both, so the Saloon waits. Bring what you changed back to choose which version goes on.",
+      actions,
+    });
+  });
+
+  it("names every version that waits, and says which one comes back first", () => {
+    expect(heldLayoutChange("the Saloon", { ownVersion: "here", onNewerOnes: 1, inTheOpenOne: false, cannotSave: null })).toEqual({
+      heading: "Your version of this layout, and what you changed on a newer one, have not reached Venviewer yet.",
+      body: "This browser cannot keep them on this device, so the Saloon waits. Bring back what you changed last and choose which version goes on. Your own can be brought back after that.",
+      actions: [{ id: "bring-back", label: "Bring it back" }, { id: "leave-anyway", label: "Open the Saloon without them" }],
+    });
+    expect(heldLayoutChange("the Saloon", { ownVersion: "kept", onNewerOnes: 2, inTheOpenOne: false, cannotSave: null })).toEqual({
+      heading: "What you changed on newer versions has not reached Venviewer yet.",
+      body: "Your version is kept on this device. This browser cannot keep the rest, so the Saloon waits. Bring back what you changed last and choose which version goes on. The rest can be brought back after that.",
+      actions: [{ id: "bring-back", label: "Bring it back" }, { id: "leave-anyway", label: "Open the Saloon without them" }],
+    });
+  });
+
+  it("does not say that a save is all it waits for, where a version beneath is to be chosen after it", () => {
+    const said = (ownVersion: "kept" | "here"): readonly string[] => {
+      const held = heldLayoutChange("the Saloon", { ownVersion, onNewerOnes: 1, inTheOpenOne: true, cannotSave: null });
+      return [held.heading, held.body];
+    };
+    expect(said("here")).toEqual([
+      "Your version of this layout, and what you changed on newer ones, have not reached Venviewer yet.",
+      "This browser cannot keep them on this device, so the Saloon waits.",
+    ]);
+    expect(said("kept")).toEqual([
+      "What you changed on newer versions has not reached Venviewer yet.",
+      "Your version is kept on this device. This browser cannot keep the rest, so the Saloon waits.",
+    ]);
+  });
+
+  it("says why, and offers nothing that saves, while nothing can be saved", () => {
+    const said = (ownVersion: "kept" | "here" | null, inTheOpenOne: boolean, cannotSave: CannotSave, onNewerOnes = ownVersion === "kept" && !inTheOpenOne ? 1 : 0): readonly string[] => {
+      const held = heldLayoutChange("the Saloon", { ownVersion, onNewerOnes, inTheOpenOne, cannotSave });
+      return [held.body, ...held.actions.map((action) => action.label)];
+    };
+    expect(said("here", false, "in-review")).toEqual([
+      "This browser cannot keep it on this device, and it cannot be saved now that this layout has gone to the venue and is locked, so the Saloon waits.",
+      "Open the Saloon without it",
+    ]);
+    expect(said("kept", false, "signed-out")).toEqual([
+      "Your version is kept on this device. This browser cannot keep both, and what you changed cannot be saved until you sign in, so the Saloon waits.",
+      "Open the Saloon without it",
+    ]);
+    expect(said(null, true, "phase-preview")).toEqual([
+      "This browser cannot keep them on this device, and they cannot be saved until you leave the preview, so the Saloon waits.",
+      "Open the Saloon without them",
+    ]);
+    expect(said("kept", true, "in-review")).toEqual([
+      "Your version is kept on this device. This browser cannot keep both, and what you changed cannot be saved now that this layout has gone to the venue and is locked, so the Saloon waits.",
+      "Open the Saloon without them",
+    ]);
   });
 });
