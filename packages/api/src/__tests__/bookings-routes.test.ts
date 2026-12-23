@@ -255,12 +255,15 @@ describe("enquiry→hold conversion (T-496)", () => {
   });
 
   it("source contract: venue scope from the enquiry, hold kind, provenance link, no enquiry lifecycle change", async () => {
-    const source = await readFile(resolve("src/routes/bookings.ts"), "utf-8");
-    expect(source).toContain("canWriteBookings(request.user, enquiry.venueId)");
+    const source = await readFile(resolve("src/services/enquiry-hold.ts"), "utf-8");
+    expect(source).toContain("canWriteBookings(actor, enquiry.venueId)");
     expect(source).toContain('kind: "hold"');
     expect(source).toContain("enquiryId: enquiry.id");
     // Conversion must not touch the enquiry's own state machine.
     expect(source).not.toContain("update(enquiries)");
+    const route = await readFile(resolve("src/routes/bookings.ts"), "utf-8");
+    expect(route).toContain("holdFromEnquiryCore(");
+    expect(route).not.toContain("update(enquiries)");
   });
 });
 
@@ -438,10 +441,10 @@ describe("booking → event link (bookings.event_id, the bind)", () => {
   });
 
   it("the enquiry conversion writes its hold with the event it binds, in one transaction", async () => {
-    const source = await readFile(resolve("src/routes/bookings.ts"), "utf-8");
-    const conversion = source.slice(source.indexOf('server.post("/from-enquiry"'));
+    const source = await readFile(resolve("src/services/enquiry-hold.ts"), "utf-8");
+    const conversion = source.slice(source.indexOf("export async function holdFromEnquiryCore"));
     expect(conversion).not.toContain("eventId: null");
-    const transaction = conversion.indexOf("db.transaction(");
+    const transaction = conversion.indexOf("conn.transaction(");
     const bind = conversion.indexOf("bindBookingToEvent(tx,");
     const write = conversion.indexOf(".insert(bookings)");
     expect(transaction).toBeGreaterThan(-1);
@@ -469,7 +472,7 @@ describe("a hold's title from an enquiry with a blank name (blank-enquiry-name)"
 
   it("uses that name for both the conversion and the viewing titles, kept to 200 characters", async () => {
     const source = await readFile(resolve("src/routes/bookings.ts"), "utf-8");
-    const conversion = source.slice(source.indexOf('server.post("/from-enquiry"'), source.indexOf('server.post("/viewings"'));
+    const conversion = await readFile(resolve("src/services/enquiry-hold.ts"), "utf-8");
     const viewing = source.slice(source.indexOf('server.post("/viewings"'));
     // The conversion takes its default title from the one statement of the
     // naming, which titles by that name and cuts at a booking title's length

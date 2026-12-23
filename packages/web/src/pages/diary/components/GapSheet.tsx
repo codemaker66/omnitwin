@@ -8,6 +8,7 @@ import { ActivityIndicator, ActivityStatus } from "../../../components/shared/Ac
 import {
   changeoverDuration, changeoverDurationWords, confirmationWords, eventTypeLabel, parseMinutes, roomLabel,
 } from "../../../components/dashboard/changeovers/changeover-format.js";
+import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { resolveTurnaroundRule } from "../../../lib/turnaround-guidelines.js";
 import { BOARD_COPY } from "../board-copy.js";
 import { gapFit, type GapFit, type LaneGap } from "../lib/board-layout.js";
@@ -36,10 +37,17 @@ type Editing =
   | { readonly kind: "change"; readonly rule: TurnaroundRuleSetting; readonly minutes: string }
   | { readonly kind: "room"; readonly minutes: string };
 
+export type GapStanding = "shown" | "gone" | "elsewhere";
+
 export interface GapSheetProps {
   readonly venueId: string;
   readonly room: { readonly id: string; readonly name: string };
   readonly gap: LaneGap;
+  /** Whether the board still has these two functions one after the other: as
+   *  shown, no longer, or on dates it is not showing now. */
+  readonly standing: GapStanding;
+  /** The gap as it was when the sheet was opened. */
+  readonly opened: LaneGap;
   /** The venue's administrators change times; everyone else who reads the
    *  Diary sees them. The API enforces the same line. */
   readonly canEdit: boolean;
@@ -58,12 +66,12 @@ function fitWords(fit: GapFit): string | null {
   switch (fit.kind) {
     case "enough": return COPY.enough;
     case "short": return COPY.short(changeoverDuration(fit.byMinutes));
-    case "unchecked": return COPY.unchecked;
+    case "unchecked": return COPY.unchecked[fit.because];
     case "none": return null;
   }
 }
 
-export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: GapSheetProps): ReactElement {
+export function GapSheet({ venueId, room, gap, standing, opened, canEdit, onClose, onChanged }: GapSheetProps): ReactElement {
   const titleId = useId();
   const ruleHeadingId = useId();
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
@@ -119,7 +127,7 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
   const refused = (error: unknown, words: (duration: string) => string): void => {
     const current = ruleFromRefusal(error);
     if (current === null) {
-      setNotice(COPY.saveFailed);
+      setNotice(saveMayHaveLanded(error) ? COPY.unheard : COPY.saveFailed);
       return;
     }
     setLoad((previous) => previous.status !== "ready" ? previous
@@ -174,7 +182,13 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
     else onClose();
   };
 
-  const words = fitWords(fit);
+  // Whether two functions leave enough time is not said of two that no longer
+  // follow one another.
+  const words = standing === "gone" ? null : fitWords(fit);
+  const since = standing === "gone" ? COPY.gone(gap.before.title, gap.after.title)
+    : standing === "elsewhere" ? COPY.elsewhere
+      : gap.minutes !== opened.minutes ? COPY.changed(changeoverDuration(opened.minutes))
+        : gap.startMs !== opened.startMs ? COPY.movedTogether : null;
 
   return (
     <aside
@@ -193,13 +207,18 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
 
       <section className="diary-changeover-gap" aria-label={room.name}>
         <p className="diary-changeover-room">{room.name}</p>
-        <p className="diary-changeover-figure">
-          <span aria-hidden="true">{changeoverDuration(gap.minutes)}</span>
-          <span className="vv-sr-only">{changeoverDurationWords(gap.minutes)}</span>
-        </p>
-        <p className="diary-changeover-between">
-          {COPY.between(gap.before.title, formatWallTime(gap.startMs), gap.after.title, formatWallTime(gap.endMs))}
-        </p>
+        {standing === "gone" ? null : (
+          <>
+            <p className="diary-changeover-figure">
+              <span aria-hidden="true">{changeoverDuration(gap.minutes)}</span>
+              <span className="vv-sr-only">{changeoverDurationWords(gap.minutes)}</span>
+            </p>
+            <p className="diary-changeover-between">
+              {COPY.between(gap.before.title, formatWallTime(gap.startMs), gap.after.title, formatWallTime(gap.endMs))}
+            </p>
+          </>
+        )}
+        <p className="diary-changeover-since" role="status">{since}</p>
       </section>
 
       {load.status === "loading" ? <ActivityStatus>{COPY.loading}</ActivityStatus> : null}
@@ -214,7 +233,7 @@ export function GapSheet({ venueId, room, gap, canEdit, onClose, onChanged }: Ga
       ) : null}
 
       {data === null ? null : (
-        <section className="diary-changeover-rule" data-fit={fit.kind} aria-labelledby={ruleHeadingId}>
+        <section className="diary-changeover-rule" data-fit={standing === "gone" ? "none" : fit.kind} aria-labelledby={ruleHeadingId}>
           <h3 id={ruleHeadingId} className="diary-changeover-kicker">{COPY.ruleHeading}</h3>
           {rule === null ? (
             <p className="diary-changeover-none">{COPY.noRule(room.name)}</p>

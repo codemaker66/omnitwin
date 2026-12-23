@@ -166,7 +166,8 @@ Steps 1–6 are built on `claude/t635-enquiry-day`. Where the build settled what
 - **Published figures** are Trades Hall's constants, so they are shown only when the venue's slug is
   Trades Hall's (`isTradesHallVenueSlug`); formats follow the public composer's `ENQUIRY_EVENT_TYPES`:
   "seats 140 for dinner", "seats 80 theatre style", "holds 200 standing".
-- **Phases** follow the conflict engine: a timed phase uses a room unless its event has a booking there;
+- **Phases** follow the conflict engine: a timed phase uses a room, and is listed unless its event's own booking
+  there covers its hours;
   a phase of no length uses nothing; the night before's phase ending by 06:00 leaves the room free from
   then.
 - **A hold behind a confirmed booking** (the Diary leaves it out of the day's lines) still leads:

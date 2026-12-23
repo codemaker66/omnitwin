@@ -202,6 +202,23 @@ describe("executeDiaryCommand", () => {
     expect(result.changed).toBeNull();
   });
 
+  it("a refusal asked about again keeps its code, and says it was refused then and nothing was saved", async () => {
+    const d = deps({
+      recordCommand: vi.fn().mockResolvedValue("duplicate"),
+      readRecordedCommand: vi.fn().mockResolvedValue({
+        commandId: CREATE_COMMAND.commandId, venueId: VENUE, userId: ACTOR.id,
+        outcome: "rejected", statusCode: 409, errorCode: "INK_SLOT_TAKEN", bookingId: null,
+      }),
+    });
+    const result = await executeDiaryCommand(DB, ACTOR, VENUE, CREATE_COMMAND, d);
+    expect(ackToHttpReply("booking.create", result.ack)).toEqual({
+      status: 409,
+      replay: true,
+      body: { error: "This was refused when it was first sent, and nothing was saved.", code: "INK_SLOT_TAKEN" },
+    });
+    expect(result.changed).toBeNull();
+  });
+
   it("refuses to replay a colliding commandId recorded for ANOTHER venue (reviewer P0)", async () => {
     // The ledger PK is global — if Venue A's staff resend an id that Venue B
     // already used, the replay must deny, never serialize B's booking.

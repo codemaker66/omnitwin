@@ -55,7 +55,7 @@ describe.skipIf(target === undefined)("a booking stored with an empty title on t
   });
   afterAll(async () => { await server?.close(); await pool?.end(); });
 
-  async function venueWithRows(): Promise<{ venueId: string; headers: { authorization: string }; untitledId: string; titledId: string }> {
+  async function venueWithRows(): Promise<{ venueId: string; hallId: string; saloonId: string; headers: { authorization: string }; untitledId: string; titledId: string }> {
     const venueId = randomUUID();
     await db.insert(schema.venues).values({
       id: venueId, name: "TEST ONLY untitled booking", slug: `calendar-untitled-${venueId}`, address: "Disposable fixture",
@@ -87,7 +87,7 @@ describe.skipIf(target === undefined)("a booking stored with an empty title on t
     const titledId = titled.rows[0]?.id;
     if (untitledId === undefined || titledId === undefined) throw new Error("Booking fixtures missing");
     const headers = { authorization: `Bearer ${JSON.stringify({ id: userId, email: `${userId}@calendar-untitled.invalid`, role: "admin", venueId })}` };
-    return { venueId, headers, untitledId, titledId };
+    return { venueId, hallId: hall, saloonId: saloon, headers, untitledId, titledId };
   }
 
   async function readRange(venueId: string, headers: { authorization: string }): Promise<CalendarResponse> {
@@ -127,5 +127,25 @@ describe.skipIf(target === undefined)("a booking stored with an empty title on t
     expect(named.statusCode, named.body).toBe(200);
     const after = await readRange(v.venueId, v.headers);
     expect(after.entries.find((entry) => entry.id === v.untitledId)).toMatchObject({ title: "TEST ONLY Fraser enquiry" });
+  });
+
+  // The board shows a room's own photograph only for the venue it was taken
+  // in, and chooses a changeover's time by the kind of event that comes in.
+  it("says which venue its rooms are of, and what kind of event a room's set-up is for", async () => {
+    const v = await venueWithRows();
+    const booked = await server.inject({ method: "POST", url: "/bookings", headers: v.headers, payload: {
+      venueId: v.venueId, spaceId: v.hallId, kind: "ink", title: "TEST ONLY Fraser wedding", eventType: "wedding",
+      startsAt: "2031-09-19T14:00:00.000Z", endsAt: "2031-09-19T22:00:00.000Z",
+    } });
+    expect(booked.statusCode, booked.body).toBe(201);
+    const eventId = booked.json<{ data: { eventId: string | null } }>().data.eventId;
+    if (eventId === null) throw new Error("a confirmed booking has its event");
+    await db.insert(schema.eventPhases).values({
+      eventId, spaceId: v.saloonId, name: "TEST ONLY set-up", sortOrder: 90, startsAt: new Date("2031-09-19T09:00:00.000Z"), durationMinutes: 180,
+    });
+    const range = await readRange(v.venueId, v.headers);
+    expect(range.venueSlug).toBe(`calendar-untitled-${v.venueId}`);
+    expect(range.entries.find((entry) => entry.entryType === "phase" && entry.name === "TEST ONLY set-up"))
+      .toMatchObject({ spaceId: v.saloonId, eventId, eventType: "wedding", endsAt: "2031-09-19T12:00:00.000Z" });
   });
 });

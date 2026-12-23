@@ -30,6 +30,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   // A When ribbon marker move is saved whole or not at all: a colleague's save or a Diary move in between refuses it.
   "src/__tests__/event-phase-moves-postgres.test.ts",
   "src/__tests__/hold-promotion-postgres.test.ts",
+  // What a new hold is told of its date: its option, a closed enquiry, and the same request sent twice.
+  "src/__tests__/hold-options-postgres.test.ts",
   // The bind (migration 0090): zero holds or inks without an event.
   "src/__tests__/booking-event-bind-postgres.test.ts",
   // The spine's links migration (`*_event_spine_links`), on a database of its own: venue-pinned keys, a link moved never emptied, one open deal per event.

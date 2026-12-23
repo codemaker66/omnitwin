@@ -5,12 +5,14 @@ import {
   beginDrag,
   cancelDrag,
   dropDrag,
+  moveGhostOutside,
   moveGhostTo,
   nudgeGhost,
   type CommitPayload,
   type DragEnv,
   type DragState,
   type Ghost,
+  type GhostRect,
   type InkSpan,
   type NudgeDirection,
 } from "../lib/board-drag.js";
@@ -45,6 +47,10 @@ export interface BoardDragArgs {
   readonly writable: boolean;
   readonly onCommit: (payload: CommitPayload) => void;
   readonly onRejected: () => void;
+  /** A booking let go over no room: nothing moved. */
+  readonly onOutside: (title: string) => void;
+  /** A room, a day and its hours in words, for what the drag announces. */
+  readonly place: (rect: GhostRect) => string;
   /** Enter on an idle block opens it (the drawer); Space lifts for drag. */
   readonly onOpenBlock?: (blockId: string) => void;
 }
@@ -99,12 +105,14 @@ interface PointerSession {
   scrollHold: ScrollHold | null;
 }
 
-function laneFromPoint(clientX: number, clientY: number): string | null {
-  const stack = document.elementsFromPoint(clientX, clientY);
-  for (const element of stack) {
+/** The room's lane under a point; null over the rest of the page, and over
+ *  a panel that covers the lanes. */
+export function laneAt(clientX: number, clientY: number): { readonly spaceId: string; readonly element: HTMLElement } | null {
+  for (const element of document.elementsFromPoint(clientX, clientY)) {
     if (!(element instanceof HTMLElement)) continue;
-    const laneId = element.dataset["diaryLane"];
-    if (laneId !== undefined) return laneId;
+    if (element.getAttribute("role") === "dialog") return null;
+    const spaceId = element.dataset["diaryLane"];
+    if (spaceId !== undefined) return { spaceId, element };
   }
   return null;
 }
@@ -183,10 +191,12 @@ export function useBoardDrag(args: BoardDragArgs): BoardDrag {
   );
 
   const settle = useCallback(
-    (env: DragEnv): void => {
-      const outcome = dropDrag(stateRef.current, env);
+    (env: DragEnv, overNoRoom = false): void => {
+      const dropped = overNoRoom ? moveGhostOutside(stateRef.current) : stateRef.current;
+      const outcome = dropDrag(dropped, env);
       setState(outcome.state);
       if (outcome.effect === "commit") argsRef.current.onCommit(outcome.payload);
+      else if (outcome.effect === "outside" && dropped.phase !== "idle") argsRef.current.onOutside(dropped.context.title);
       else if (outcome.effect === "rejected") argsRef.current.onRejected();
     },
     [],
@@ -268,15 +278,16 @@ export function useBoardDrag(args: BoardDragArgs): BoardDrag {
           liftSession(session);
         }
         const env = envFor(session.block, event.shiftKey);
-        const current = stateRef.current;
-        const fallbackLane =
-          current.phase === "idle" ? session.block.spaceId : current.ghost.spaceId;
-        const lane = laneFromPoint(event.clientX, event.clientY) ?? fallbackLane;
+        const lane = laneAt(event.clientX, event.clientY);
+        if (lane === null) {
+          setState(moveGhostOutside);
+          return;
+        }
         const proposedStart =
           session.block.startMs + (dx / argsRef.current.pxPerHour) * MS_PER_HOUR;
         // moveGhostTo returns the previous state inside the same snapped
         // slot, so most pointermoves settle without a render.
-        setState((previous) => moveGhostTo(previous, lane, proposedStart, env));
+        setState((previous) => moveGhostTo(previous, lane.spaceId, proposedStart, env));
       },
       onPointerUp: (event) => {
         const session = pointerRef.current;
@@ -284,7 +295,7 @@ export function useBoardDrag(args: BoardDragArgs): BoardDrag {
         const { lifted } = session;
         endPointerSession();
         if (!lifted) return; // a click, or a press released early — open, don't drag
-        settle(envFor(session.block, event.shiftKey));
+        settle(envFor(session.block, event.shiftKey), laneAt(event.clientX, event.clientY) === null);
       },
       onPointerCancel: (event) => {
         const session = pointerRef.current;
@@ -373,7 +384,7 @@ export function useBoardDrag(args: BoardDragArgs): BoardDrag {
       ghost: state.phase === "idle" ? null : state.ghost,
       activeBlockId: state.phase === "idle" ? null : state.context.blockId,
       confirming: state.phase === "confirming",
-      announcement: announceDrag(state),
+      announcement: announceDrag(state, argsRef.current.place),
       handlersFor,
       confirmDrop,
       cancel,

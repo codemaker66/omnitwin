@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Booking, CalendarBookingEntry, CalendarRoom } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
+import { roomStanding } from "../../lib/lifecycle-ending.js";
 import { BookingDrawer } from "../BookingDrawer.js";
 
 // ---------------------------------------------------------------------------
@@ -23,6 +24,7 @@ const {
   convertEnquiryMock,
   bookViewingMock,
   createEventMock,
+  getBookingMock,
 } = vi.hoisted(() => ({
   createBookingMock: vi.fn(),
   updateBookingMock: vi.fn(),
@@ -30,19 +32,22 @@ const {
   convertEnquiryMock: vi.fn(),
   bookViewingMock: vi.fn(),
   createEventMock: vi.fn(),
+  getBookingMock: vi.fn(),
 }));
 
 // The writes are mocked; reading a refusal over a change made elsewhere
 // (changedSinceSeen) is the client's own. A drawer from before that saved
 // through updateBooking meets the same stand-in, so it fails on what it sent.
+// The id each write goes under is judged in BookingDrawer.unheard.test.tsx.
 vi.mock("../../../../api/diary.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../../../api/diary.js")>(),
   createBooking: createBookingMock,
   updateBooking: updateBookingMock,
-  updateBookingAsSeen: updateBookingMock,
-  transitionBooking: transitionBookingMock,
-  convertEnquiry: convertEnquiryMock,
+  updateBookingAsSeen: (...args: unknown[]): unknown => updateBookingMock(...args.slice(0, 2)),
+  transitionBooking: (...args: unknown[]): unknown => transitionBookingMock(...args.slice(0, 6)),
+  convertEnquiry: (...args: unknown[]): unknown => convertEnquiryMock(...args.slice(0, 1)),
   bookViewing: bookViewingMock,
+  getBooking: getBookingMock,
 }));
 
 vi.mock("../../../../api/events.js", () => ({
@@ -323,7 +328,8 @@ describe("BookingDrawer — ending a booking asks first (roadmap N3)", () => {
     return booking({ id, kind: "hold", state: "hold", title, rank, decisionAt: "2026-09-10T11:00:00.000Z" });
   }
 
-  function renderEnding(entry: CalendarBookingEntry, contested: readonly CalendarBookingEntry[], ladderRead = true): { onSaved: SavedSpy } {
+  /** The Friday the bookings stand on, read whole unless `others` is null. */
+  function renderEnding(entry: CalendarBookingEntry, others: readonly CalendarBookingEntry[] | null): { onSaved: SavedSpy } {
     const onSaved = vi.fn<(message: string) => void>();
     render(
       <BookingDrawer
@@ -333,8 +339,9 @@ describe("BookingDrawer — ending a booking asks first (roadmap N3)", () => {
         role="staff"
         onClose={vi.fn<() => void>()}
         onSaved={onSaved}
-        contested={contested}
-        ladderRead={ladderRead}
+        standing={others === null ? null : roomStanding(others, entry, {
+          fromMs: Date.parse("2026-09-17T23:00:00.000Z"), toMs: Date.parse("2026-09-18T23:00:00.000Z"),
+        })}
       />,
     );
     return { onSaved };
@@ -393,7 +400,7 @@ describe("BookingDrawer — ending a booking asks first (roadmap N3)", () => {
     const onClose = vi.fn<() => void>();
     render(
       <BookingDrawer mode={{ kind: "edit", booking: hold(BOOKING_ID, "MacLeod wedding", 1) }} rooms={ROOMS} venueId={VENUE}
-        role="staff" onClose={onClose} onSaved={vi.fn<(message: string) => void>()} contested={[]} />,
+        role="staff" onClose={onClose} onSaved={vi.fn<(message: string) => void>()} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Mark expired…" }));
     fireEvent.keyDown(screen.getByRole("group", { name: "Mark MacLeod wedding expired?" }), { key: "Escape" });
@@ -414,16 +421,48 @@ describe("BookingDrawer — ending a booking asks first (roadmap N3)", () => {
   });
 
   it("names no hold from a date the board has not read whole, where the 1st option may be missing", () => {
-    // The board holds only a 2nd option of that date; its 1st may lie outside the range read.
-    renderEnding(hold(BOOKING_ID, "Guild dinner", 1), [hold(ROBERTSON, "Robertson ceilidh", 3)], false);
+    // The board has not read that date: its 1st option may lie outside the range read.
+    renderEnding(hold(BOOKING_ID, "Guild dinner", 1), null);
     fireEvent.click(screen.getByRole("button", { name: "Release…" }));
     expect(screen.getByText(
       "Grand Hall, Fri 18 Sept 18:00–23:00: the provisional hold ends. Any hold behind it on that date moves up. Nothing is sent to the client.",
     )).toBeTruthy();
     cleanup();
-    renderEnding(booking(), [hold(ROBERTSON, "Robertson ceilidh", 2)], false);
+    renderEnding(booking(), null);
     fireEvent.click(screen.getByRole("button", { name: "Cancel the booking…" }));
     expect(screen.getByText("Grand Hall, Fri 18 Sept 18:00–23:00: the confirmed booking ends. Nothing is sent to the client.")).toBeTruthy();
+  });
+
+  // Fraser wedding lies under a second confirmed booking too: with the first
+  // cancelled the server still refuses to confirm it.
+  it("does not say a hold can be confirmed while another confirmed booking stands over it, before or after", async () => {
+    transitionBookingMock.mockResolvedValue({ booking: { title: "Chamber dinner" }, promotedToFirst: [] });
+    const late = booking({ id: ROBERTSON, title: "Late supper", startsAt: "2026-09-18T22:00:00.000Z", endsAt: "2026-09-18T23:00:00.000Z" });
+    const fraser = { ...hold(FRASER, "Fraser wedding", 1), endsAt: "2026-09-18T22:30:00.000Z" };
+    const { onSaved } = renderEnding(booking(), [fraser, late]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel the booking…" }));
+    expect(screen.getByText("Grand Hall, Fri 18 Sept 18:00–23:00: the confirmed booking ends. Nothing is sent to the client.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel the booking" }));
+    await waitFor(() => { expect(onSaved.mock.calls[0]?.[0]).toBe("Cancelled Chamber dinner."); });
+  });
+
+  it("calls a 2nd option a 2nd option when a cancelled booking frees it, before and after", async () => {
+    transitionBookingMock.mockResolvedValue({ booking: { title: "Chamber dinner" }, promotedToFirst: [] });
+    const { onSaved } = renderEnding(booking(), [hold(ROBERTSON, "Robertson ceilidh", 2)]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel the booking…" }));
+    expect(screen.getByText(
+      "Grand Hall, Fri 18 Sept 18:00–23:00: the confirmed booking ends. Robertson ceilidh, 2nd option, can then be confirmed. Nothing is sent to the client.",
+    )).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel the booking" }));
+    await waitFor(() => { expect(onSaved.mock.calls[0]?.[0]).toBe("Cancelled Chamber dinner. Robertson ceilidh, 2nd option, can now be confirmed."); });
+  });
+
+  it("says what is confirmed on the date a hold becomes 1st option for", () => {
+    renderEnding(hold(BOOKING_ID, "MacLeod wedding", 1), [hold(ROBERTSON, "Robertson ceilidh", 2), booking({ id: FRASER })]);
+    fireEvent.click(screen.getByRole("button", { name: "Release…" }));
+    expect(screen.getByText(
+      "Grand Hall, Fri 18 Sept 18:00–23:00: the provisional hold ends. Robertson ceilidh becomes 1st option. Chamber dinner is confirmed then; a hold cannot be confirmed while it stands. Nothing is sent to the client.",
+    )).toBeTruthy();
   });
 });
 
@@ -511,14 +550,8 @@ describe("BookingDrawer — a new hold's option follows the ladder (roadmap N3)"
     expect(screen.queryByRole("option", { name: "Choose a room" })).toBeNull();
   });
 
-  it("suggests nothing for a date the board has not read, and says so", () => {
-    renderCreate(() => ({ kind: "unread" }));
-    expect(screen.getByRole<HTMLInputElement>("spinbutton", { name: "Option" }).value).toBe("1");
-    expect(screen.getByText("The board has not read that date, so no option is suggested.")).toBeDefined();
-  });
-
   it("leaves an existing booking's option alone", () => {
-    const ladder = vi.fn<Ladder>(() => ({ kind: "read", rank: 4, holds: [], confirmed: [] }));
+    const ladder: Ladder = () => ({ kind: "read", rank: 4, holds: [], confirmed: [] });
     render(
       <BookingDrawer
         mode={{ kind: "edit", booking: fraser }}
@@ -531,7 +564,6 @@ describe("BookingDrawer — a new hold's option follows the ladder (roadmap N3)"
       />,
     );
     expect(screen.getByRole<HTMLInputElement>("spinbutton", { name: "Option" }).value).toBe("1");
-    expect(ladder).not.toHaveBeenCalled();
   });
 });
 
@@ -740,71 +772,6 @@ describe("BookingDrawer — extending a hold's decision (roadmap N3)", () => {
 // the viewing's own.
 // ---------------------------------------------------------------------------
 
-// hallkeeper-web-8: a save that failed without the server answering may
-// still have been written. Pressing Save again on the same booking resends
-// the same command id, so the server's ledger replays the first write rather
-// than adding a second hold and event; a new id goes out only when the
-// person asks for something else, or the server has said no.
-describe("BookingDrawer — one booking asked for is one command (hallkeeper-web-8)", () => {
-  const OWNER = "00000000-0000-4000-8000-0000000000aa";
-  const unanswered = (): ApiError => new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
-
-  function renderCreate(onSaved: SavedSpy = vi.fn<(message: string) => void>()): SavedSpy {
-    render(
-      <BookingDrawer
-        mode={{ kind: "create", spaceId: GRAND_HALL, dayStartMs: Date.parse("2026-09-17T23:00:00.000Z"), ownerUserId: OWNER }}
-        rooms={ROOMS}
-        venueId={VENUE}
-        role="staff"
-        onClose={vi.fn<() => void>()}
-        onSaved={onSaved}
-      />,
-    );
-    fireEvent.change(screen.getByRole("combobox", { name: "Commitment" }), { target: { value: "prospect" } });
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Fraser wedding" } });
-    return onSaved;
-  }
-
-  const save = async (calls: number): Promise<void> => {
-    fireEvent.click(screen.getByRole("button", { name: "Add to the diary" }));
-    await waitFor(() => { expect(createBookingMock).toHaveBeenCalledTimes(calls); });
-    await waitFor(() => { expect(screen.getByRole("button", { name: "Add to the diary" }).hasAttribute("disabled")).toBe(false); });
-  };
-  const commandIds = (): unknown[] => createBookingMock.mock.calls.map((call): unknown => call[1]);
-
-  it("sends the same command id when Save is pressed again after a failure the server never answered", async () => {
-    createBookingMock.mockRejectedValueOnce(unanswered()).mockResolvedValueOnce({ title: "Fraser wedding" });
-    const onSaved = renderCreate();
-    await save(1);
-    expect(screen.getByText("Network error — check your connection")).toBeTruthy();
-    await save(2);
-    const [first, second] = commandIds();
-    expect(first).toMatch(/^[0-9a-f-]{36}$/u);
-    expect(second).toBe(first);
-    expect(createBookingMock.mock.calls[1]?.[0]).toEqual(createBookingMock.mock.calls[0]?.[0]);
-    expect(onSaved).toHaveBeenCalledWith("Added Fraser wedding to the diary.");
-  });
-
-  it("sends a new command id once the booking asked for changes, or the server has refused it", async () => {
-    createBookingMock
-      .mockRejectedValueOnce(unanswered())
-      .mockRejectedValueOnce(new ApiError(409, "This booking changed while you were working — reload the diary and try again.", "STALE_WRITE"))
-      .mockResolvedValueOnce({ title: "Fraser wedding reception" });
-    renderCreate();
-    await save(1);
-    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Fraser wedding reception" } });
-    await save(2);
-    await save(3);
-    const [first, second, third] = commandIds();
-    expect(second).toMatch(/^[0-9a-f-]{36}$/u);
-    expect(second).not.toBe(first);
-    // Refused outright, nothing was written: asking again is a new request,
-    // never the ledger's replay of the refusal.
-    expect(third).toMatch(/^[0-9a-f-]{36}$/u);
-    expect(third).not.toBe(second);
-  });
-});
-
 // a11y-9: a field's error used to appear in red with nothing said and focus
 // left on the button, so a screen reader heard a Save that did nothing. As
 // the team and proposal forms do, each error is said as it appears and
@@ -848,6 +815,36 @@ describe("BookingDrawer — a field in error is said and focused (a11y-9)", () =
     // A new hold without its decision date, next action or its date.
     await waitFor(() => { expect(within(drawer).getAllByRole("alert").length).toBeGreaterThanOrEqual(3); });
     await waitFor(() => { expect(document.activeElement).toBe(within(drawer).getByLabelText(/^Decision date/u)); });
+  });
+});
+
+describe("BookingDrawer — a time the clocks skip", () => {
+  it("is refused under its field with focus on it, nothing sent and what was typed kept, until another is chosen", async () => {
+    createBookingMock.mockResolvedValue({ title: "Late ceilidh" });
+    render(
+      <BookingDrawer
+        mode={{ kind: "create", spaceId: GRAND_HALL, dayStartMs: Date.parse("2027-03-28T00:00:00.000Z"), ownerUserId: VENUE }}
+        rooms={ROOMS} venueId={VENUE} role="staff" onClose={vi.fn<() => void>()} onSaved={vi.fn<(message: string) => void>()}
+        ladderPlace={() => ({ kind: "read", rank: 1, holds: [], confirmed: [] })}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText("Commitment"), { target: { value: "ink" } });
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Late ceilidh" } });
+    const starts = screen.getByLabelText<HTMLInputElement>("Starts");
+    fireEvent.change(starts, { target: { value: "2027-03-28T01:30" } });
+    fireEvent.change(screen.getByLabelText("Ends"), { target: { value: "2027-03-28T04:00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to the diary" }));
+
+    expect(screen.getByRole("alert").textContent).toBe("The clocks go forward that night and skip this time. Choose an earlier or a later one.");
+    expect(starts.getAttribute("aria-invalid")).toBe("true");
+    await waitFor(() => { expect(document.activeElement).toBe(starts); });
+    expect(starts.value).toBe("2027-03-28T01:30");
+    expect(createBookingMock).not.toHaveBeenCalled();
+
+    fireEvent.change(starts, { target: { value: "2027-03-28T02:30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add to the diary" }));
+    await waitFor(() => { expect(createBookingMock).toHaveBeenCalledTimes(1); });
+    expect(createBookingMock.mock.calls[0]?.[0]).toMatchObject({ startsAt: "2027-03-28T01:30:00.000Z", endsAt: "2027-03-28T03:00:00.000Z" });
   });
 });
 
@@ -910,7 +907,7 @@ describe("BookingDrawer — viewings (migration 0100)", () => {
     const choice = screen.getByRole("group", { name: "For this enquiry" });
     expect(within(choice).getByRole<HTMLInputElement>("radio", { name: "Hold a date" }).checked).toBe(true);
     expect(within(choice).getByRole<HTMLInputElement>("radio", { name: "Book a viewing" }).checked).toBe(false);
-    expect(screen.getByText("A provisional date for Elaine Fraser. The enquiry stays in review.")).toBeTruthy();
+    expect(screen.getByText("A provisional date for Elaine Fraser. The enquiry stays at the stage it is at.")).toBeTruthy();
     expect(screen.getByRole("spinbutton", { name: "Option" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Hold the date" })).toBeTruthy();
   });
@@ -921,7 +918,7 @@ describe("BookingDrawer — viewings (migration 0100)", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Book a viewing" }));
 
     expect(screen.getByRole("dialog", { name: "Book a viewing for this enquiry" })).toBeTruthy();
-    expect(screen.getByText("A viewing of a room for Elaine Fraser. It does not hold the date, and the enquiry stays in review.")).toBeTruthy();
+    expect(screen.getByText("A viewing of a room for Elaine Fraser. It does not hold the date, and the enquiry stays at the stage it is at.")).toBeTruthy();
     expect(screen.queryByRole("spinbutton", { name: "Option" })).toBeNull();
     expect(screen.queryByLabelText("Decision date")).toBeNull();
     expect(screen.queryByLabelText("Event type")).toBeNull();
@@ -1947,6 +1944,107 @@ describe("BookingDrawer — a step refused over a booking ended elsewhere", () =
 // which fields are changed: the person saves or discards them first.
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// The server takes no change to a booking that has left the Diary. The drawer
+// offered one all the same, and a save over a booking ended since was met with
+// a refusal that said nothing of what had been typed.
+// ---------------------------------------------------------------------------
+describe("BookingDrawer — a booking that has ended is a record", () => {
+  const NOW = Date.parse("2026-09-16T15:00:00.000Z");
+  const guild = booking({ kind: "hold", state: "hold", title: "Guild dinner", rank: 1, decisionAt: "2026-09-30T11:00:00.000Z", notes: "Doors at 18:00" });
+  const notActive = (): ApiError => new ApiError(409, "This booking is no longer active.", "BOOKING_NOT_ACTIVE");
+  function saved(entry: CalendarBookingEntry, overrides: Partial<Booking> = {}): Booking {
+    return {
+      id: entry.id, venueId: VENUE, spaceId: entry.spaceId, eventId: entry.eventId, kind: entry.kind, status: entry.status,
+      state: entry.state, title: entry.title, eventType: entry.eventType, startsAt: entry.startsAt, endsAt: entry.endsAt,
+      rank: entry.rank, jointFlag: entry.jointFlag, decisionAt: entry.decisionAt, ownerUserId: entry.ownerUserId,
+      nextAction: entry.nextAction, nextActionDueAt: entry.nextActionDueAt, seriesId: entry.seriesId, notes: entry.notes ?? null,
+      createdBy: null, enquiryId: null, createdAt: "2026-09-01T09:00:00.000Z", updatedAt: "2026-09-16T14:32:00.000Z",
+      ...overrides,
+    };
+  }
+  function renderAt(entry: CalendarBookingEntry, onBehind: () => void = () => undefined, confirmed: readonly CalendarBookingEntry[] = []): void {
+    render(
+      <BookingDrawer mode={{ kind: "edit", booking: entry }} rooms={ROOMS} venueId={VENUE} role="staff" nowMs={NOW}
+        onClose={vi.fn<() => void>()} onSaved={vi.fn<(message: string) => void>()} onBehind={onBehind}
+        ladderPlace={() => ({ kind: "read", rank: 2, holds: [], confirmed })} />,
+    );
+  }
+  const titleField = (): HTMLInputElement => screen.getByRole<HTMLInputElement>("textbox", { name: "Title" });
+
+  it.each(["released", "expired", "cancelled", "lost"] as const)("opens one that was %s to be read: nothing to change, and focus on Close", (state) => {
+    renderAt(booking({ status: state, state }));
+    expect(screen.getByText("This booking has ended. It is kept as a record and can no longer be changed.")).toBeTruthy();
+    expect(titleField().closest("fieldset")?.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Next step" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
+    fireEvent.submit(document.querySelector("form") as HTMLFormElement);
+    expect(updateBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("says each thing typed for one that ended while it was open, shows the record, and offers no more changes", async () => {
+    updateBookingMock.mockRejectedValueOnce(notActive());
+    getBookingMock.mockResolvedValueOnce(saved(guild, { status: "released", state: "released" }));
+    renderAt(guild);
+    fireEvent.change(titleField(), { target: { value: "Guild supper" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes" }), { target: { value: "Doors at 18:00\nAllergy at table 4" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => { expect(screen.queryAllByRole("alert")).toHaveLength(2); });
+    const [refusal, unsent] = screen.getAllByRole("alert");
+    expect(refusal?.textContent).toBe("This booking was changed elsewhere at 15:32, so nothing was saved.");
+    expect(screen.getByText("This booking has ended. It is kept as a record and can no longer be changed.")).toBeTruthy();
+    expect(Array.from(unsent?.querySelectorAll("p") ?? []).map((line) => line.textContent)).toEqual([
+      "Not saved: Title, Guild supper", "Not saved: Notes, Doors at 18:00\nAllergy at table 4",
+    ]);
+    expect(getBookingMock).toHaveBeenCalledWith(BOOKING_ID);
+    expect(titleField().value).toBe("Guild dinner");
+    expect(titleField().closest("fieldset")?.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Next step" })).toBeNull();
+    expect(within(screen.getByLabelText("Booking summary")).getByText("Released")).toBeTruthy();
+  });
+
+  it("says it has ended and keeps what was typed when the record cannot be read, and has the board read again", async () => {
+    updateBookingMock.mockRejectedValueOnce(notActive());
+    getBookingMock.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    const onBehind = vi.fn<() => void>();
+    renderAt(guild, onBehind);
+    fireEvent.change(titleField(), { target: { value: "Guild supper" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("This booking has ended since you last saw it, so nothing was changed.");
+    expect(titleField().value).toBe("Guild supper");
+    expect(onBehind).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the confirmed bookings that have the room when Confirm is refused, and has the board read again", async () => {
+    const chamber = booking({ id: "00000000-0000-4000-8000-0000000000d1" });
+    const lodge = booking({ id: "00000000-0000-4000-8000-0000000000d2", title: "Lodge supper" });
+    const taken = (): ApiError => new ApiError(409, "That slot is taken.", "INK_SLOT_TAKEN");
+    for (const [confirmed, said] of [
+      [[chamber], "Chamber dinner is confirmed in Grand Hall at that time, so nothing was changed."],
+      [[chamber, lodge], "Chamber dinner and Lodge supper are confirmed in Grand Hall at that time, so nothing was changed."],
+      [[], "Another booking is confirmed in that room at that time, so nothing was changed."],
+    ] as const) {
+      const onBehind = vi.fn<() => void>();
+      transitionBookingMock.mockRejectedValueOnce(taken());
+      renderAt(guild, onBehind, confirmed);
+      fireEvent.click(screen.getByRole("button", { name: "Confirm it" }));
+      expect((await screen.findByRole("alert")).textContent).toBe(said);
+      expect(onBehind).toHaveBeenCalledTimes(1);
+      cleanup();
+    }
+  });
+
+  it("says before it is pressed what a provisional hold needs, on the fields themselves too", () => {
+    renderAt(guild);
+    expect(screen.getByText("A provisional hold needs a decision date, a next action and the day it is due.")).toBeTruthy();
+    const required = [...document.querySelectorAll("form [aria-required='true']")].map((field) => field.closest("label")?.textContent ?? field.id);
+    expect(required).toHaveLength(3);
+  });
+});
+
 describe("BookingDrawer — keeps what was typed: a next step waits for changes nobody saved", () => {
   // Wednesday 16 September 2026, 09:00 BST.
   const NOW = Date.parse("2026-09-16T08:00:00.000Z");
@@ -2289,7 +2387,8 @@ describe("BookingDrawer — keeps what was typed: the form is held while a save 
   const OWNER = "00000000-0000-4000-8000-0000000000aa";
   const guild = booking({ kind: "hold", state: "hold", rank: 1, title: "Guild dinner", notes: "Doors at 18:00",
     decisionAt: "2026-09-30T11:00:00.000Z" });
-  const offline = (): ApiError => new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  // One nobody answered keeps the form held: BookingDrawer.unheard.test.tsx.
+  const refusal = (): ApiError => new ApiError(400, "That note is too long.", "VALIDATION_ERROR");
 
   afterEach(() => {
     transitionBookingMock.mockReset();
@@ -2322,8 +2421,8 @@ describe("BookingDrawer — keeps what was typed: the form is held while a save 
       expect(field.closest("fieldset.diary-form-fields")).toBe(fields());
     }
 
-    fail(offline());
-    expect((await screen.findByRole("alert")).textContent).toBe("Network error — check your connection");
+    fail(refusal());
+    expect((await screen.findByRole("alert")).textContent).toBe("That note is too long.");
     // Not saved: the draft is as it was sent, and can be written in again.
     expect(fields().disabled).toBe(false);
     expect(notes.value).toBe("Doors at 18:00\nCake by the south door");
@@ -2356,7 +2455,7 @@ describe("BookingDrawer — keeps what was typed: the form is held while a save 
     fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Fraser wedding" } });
     fireEvent.click(screen.getByRole("button", { name: "Add to the diary" }));
     expect(fields().disabled).toBe(true);
-    fail(offline());
+    fail(refusal());
     await screen.findByRole("alert");
     expect(fields().disabled).toBe(false);
     expect(screen.getByLabelText<HTMLInputElement>("Title").value).toBe("Fraser wedding");
@@ -2374,7 +2473,7 @@ describe("BookingDrawer — keeps what was typed: the form is held while a save 
     // A browser takes focus from a field once it is held.
     notes.blur();
     expect(document.activeElement).toBe(document.body);
-    fail(offline());
+    fail(refusal());
     await screen.findByRole("alert");
     expect(document.activeElement).toBe(notes);
   });
@@ -2391,7 +2490,7 @@ describe("BookingDrawer — keeps what was typed: the form is held while a save 
       fireEvent.change(notes, { target: { value: "Doors at 18:30" } });
       fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
       elsewhere.focus();
-      fail(offline());
+      fail(refusal());
       await screen.findByRole("alert");
       expect(document.activeElement).toBe(elsewhere);
     } finally {
