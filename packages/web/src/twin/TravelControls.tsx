@@ -4,6 +4,7 @@ import { Mesh, Vector3 } from "three";
 import type { TwinScanNode } from "@omnitwin/types";
 import { e57PointToThree } from "./twin-basis.js";
 import { prefersReducedMotion } from "./reduced-motion.js";
+import { pressBelongsElsewhere } from "./tour-keys.js";
 import { pickTravelTarget, travelKeyToDirection, WASD_CONE_COS } from "./travel.js";
 
 // -----------------------------------------------------------------------------
@@ -51,18 +52,6 @@ export interface TravelControlsProps {
 }
 
 const scratchDir = new Vector3();
-
-/** Does focus sit on a control that owns the keyboard (typing / the minimap)? */
-function keyboardBusy(): boolean {
-  const active = document.activeElement;
-  return (
-    active instanceof HTMLElement &&
-    (active.tagName === "INPUT" ||
-      active.tagName === "TEXTAREA" ||
-      active.isContentEditable ||
-      active.getAttribute("role") === "listbox")
-  );
-}
 
 export function TravelControls({
   enabled,
@@ -112,8 +101,9 @@ export function TravelControls({
         return;
       }
       // Horizontal camera basis: forward (fx,fz); right = (-fz, fx) (y-up).
-      const dirX = (fx / flat) * move.forward + (-fz / flat) * -move.right;
-      const dirZ = (fz / flat) * move.forward + (fx / flat) * -move.right;
+      // Facing three's default −Z, right is +X: D and → step that way.
+      const dirX = (fx / flat) * move.forward + (-fz / flat) * move.right;
+      const dirZ = (fz / flat) * move.forward + (fx / flat) * move.right;
       const target = pickTravelTarget(
         here,
         [dirX, 0, dirZ],
@@ -253,7 +243,9 @@ export function TravelControls({
       return;
     }
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (travelKeyToDirection(event.key) === null || keyboardBusy()) {
+      // A shortcut, a press a control has used, a field's or a dialog's key:
+      // left alone and left uncancelled (tour-keys.ts).
+      if (travelKeyToDirection(event.key) === null || pressBelongsElsewhere(event)) {
         return;
       }
       event.preventDefault();
