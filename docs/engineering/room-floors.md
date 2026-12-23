@@ -306,7 +306,8 @@ the drawn floor (10:41 UTC) and that the app follows the floor and no size is gi
   keys on the venue's database slug alone (`TRADES_HALL_DATABASE_VENUE_SLUG`)
   and withholds the line until the venue read names another venue. The
   drawing keeps its scale, so its bounds (9.60 by 12.00 m) stay in the version's
-  data and in what the share link returns, though no surface states them. Other
+  data and in what the share link returns, with the corners it is drawn from
+  since T-1010, though no surface states them. Other
   rooms state their drawn floor: the Share lens's line gives a shaped room's
   drawn floor area (the Robert Adam Room 110 m², not its bounds' 145 m²).
   Versions already made keep what they say.

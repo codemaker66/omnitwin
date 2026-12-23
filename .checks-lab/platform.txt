@@ -1,0 +1,9 @@
+src/__tests__/proposal-conversation-postgres.test.ts
+src/__tests__/proposal-links-postgres.test.ts
+src/__tests__/proposal-next-version-postgres.test.ts
+src/__tests__/proposal-permissions-postgres.test.ts
+src/__tests__/quote-permissions-postgres.test.ts
+src/__tests__/client-file-postgres.test.ts
+src/__tests__/event-name-at-creation-postgres.test.ts
+src/__tests__/test-venue-postgres.test.ts
+src/__tests__/clerk-offboarding-postgres.test.ts

@@ -1,0 +1,6 @@
+src/__tests__/proposals-client-response-postgres.test.ts
+src/__tests__/proposal-send-records-postgres.test.ts
+src/__tests__/proposal-templates-postgres.test.ts
+src/__tests__/proposals-announcement-isolation-postgres.test.ts
+src/__tests__/proposals-desk-postgres.test.ts
+src/__tests__/route-atomicity-postgres.test.ts

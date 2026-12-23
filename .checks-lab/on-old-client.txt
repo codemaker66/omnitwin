@@ -1,0 +1,43 @@
+the document > ends the proposal, on paper, before what follows an acceptance
+the document > says a link copied short is not one it can open, as one withdrawn
+the document > never blames the link when the connection drops, and opens the proposal on another try
+the document > never blames the link when the server has a fault, and opens the proposal on another try
+the document > never blames the link when too many people ask at once, and opens the proposal on another try
+the decision > says an answer refused for another reason did not arrive, without reading the proposal again
+an answer whose own answer was lost > shows the version accepted when it was, though the connection drops
+an answer whose own answer was lost > shows the version accepted when it was, though the request times out
+an answer whose own answer was lost > shows the version accepted when it was, though a gateway gives up
+an answer whose own answer was lost > shows the version accepted when it was, though the answer cannot be read
+an answer whose own answer was lost > says it cannot tell when the proposal cannot be read either, and that accepting again is safe
+an answer whose own answer was lost > shows the newer version instead when the read finds one
+an answer whose own answer was lost > shows a request for changes as sent when the thread holds it
+an answer whose own answer was lost > does not take somebody else's request for this one
+an answer whose own answer was lost > sends a request again under the same id, and one with other words under a new one
+an answer whose own answer was lost > says a try past the hour's limit was not taken, and to try later
+a message whose own answer was lost > leaves the box empty when the thread shows it posted, though the connection drops
+a message whose own answer was lost > leaves the box empty when the thread shows it posted, though the request times out
+a message whose own answer was lost > leaves the box empty when the thread shows it posted, though a gateway gives up
+a message whose own answer was lost > leaves the box empty when the thread shows it posted, though the answer cannot be read
+a message whose own answer was lost > does not take an earlier message with the same words for this one
+a message whose own answer was lost > says it cannot tell when the thread cannot be read either, and sends it again under the same id
+a message whose own answer was lost > gives the same words written afresh after they posted an id of their own
+a message whose own answer was lost > takes a new id once the API would not keep the words under theirs
+a message whose own answer was lost > says a message past the hour's limit was not posted, and keeps it
+the client's contract > shows the signature the venue recorded when the contract cannot be read again after it
+the client's contract > shows the signature that is there though the connection drops
+the client's contract > shows the signature that is there though a gateway gives up
+the client's contract > shows the signature that is there though the answer cannot be read
+the client's contract > says nothing was signed only once the contract says so, and keeps the name and the tick
+the client's contract > says it cannot tell when the contract cannot be read either, and finds the signature on another look
+the client's contract > shows the newer version, untick and all, when that is what a lost answer's read finds
+the client's contract > says a try past the hour's limit signed nothing, and to try later
+the client's contract > says on paper that it is not signed, that the page could not tell, or who signed it
+the client's contract > says on paper that a contract which can no longer be signed is not signed
+the deposit section > takes away a request that was replaced until the deposit can be read again
+the deposit section > takes away a request that was gone until the deposit can be read again
+the deposit section > offers no second payment of one already on its way when the deposit cannot be read again
+the deposit section > says the venue withdrew the deposit when that is what the read finds, and does not just vanish
+the deposit section > says a try past the hour's limit opened nothing, and to try later
+ProposalLayoutVisual > turns rectangular footprints around their centre, the way the room itself has them
+ProposalLayoutVisual > draws the room by its own corners where the version kept them, and as a plain rectangle where it did not
+ProposalLayoutVisual > says when pieces of the layout are not in the drawing, to the eye and to a screen reader

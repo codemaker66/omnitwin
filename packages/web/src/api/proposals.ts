@@ -113,6 +113,8 @@ export async function commentOnProposalShare(
     readonly authorName?: string | null;
     readonly authorEmail?: string | null;
     readonly version?: number;
+    /** The message's own id, made on this page: sent again under it, it is kept once. */
+    readonly messageId?: string;
   },
 ): Promise<{ kind: string; authorName: string | null; body: string; createdAt: string }> {
   const CommentSchema = z.object({
