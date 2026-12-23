@@ -324,7 +324,7 @@ export type PromotionDraftResult =
 /** The client contact of record for a hold: the event's client account's
  *  main contact, else the enquirer. A main contact with no email (the People
  *  Book, 0098, lets a person have none) cannot be written to, so the enquirer
- *  is asked instead. */
+ *  is asked instead. Nobody, when the enquirer gave only a phone number. */
 async function recipientFor(
   db: Database,
   hold: { readonly eventId: string | null; readonly enquiryId: string | null; readonly venueId: string },
@@ -347,7 +347,7 @@ async function recipientFor(
       .from(enquiries)
       .where(and(eq(enquiries.id, hold.enquiryId), eq(enquiries.venueId, hold.venueId)))
       .limit(1);
-    if (enquiry !== undefined) return { ...enquiry, source: "enquiry" };
+    if (enquiry !== undefined && enquiry.email !== null) return { name: enquiry.name, email: enquiry.email, source: "enquiry" };
   }
   return null;
 }

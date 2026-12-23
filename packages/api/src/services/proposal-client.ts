@@ -1,6 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { contacts, enquiries, opportunities, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { isPhoneNumberAlone } from "./enquiry-contact.js";
 
 // ---------------------------------------------------------------------------
 // The client a proposal is addressed to (Plan 19 L5): the deal's primary
@@ -23,7 +24,7 @@ export async function proposalClient(
   db: Pick<Database, "select">,
   proposal: Pick<typeof proposals.$inferSelect, "venueId" | "opportunityId" | "enquiryId">,
 ): Promise<ProposalClient> {
-  let contact: { readonly name: string; readonly email: string | null } | undefined;
+  let contact: { readonly name: string; readonly email: string | null; readonly phone: string | null } | undefined;
   let sourceEnquiryId: string | null = null;
   if (proposal.opportunityId !== null) {
     const [deal] = await db.select({ contactId: opportunities.primaryContactId, sourceEnquiryId: opportunities.sourceEnquiryId })
@@ -32,7 +33,7 @@ export async function proposalClient(
       .limit(1);
     sourceEnquiryId = deal?.sourceEnquiryId ?? null;
     if (deal?.contactId !== undefined && deal.contactId !== null) {
-      [contact] = await db.select({ name: contacts.name, email: contacts.email }).from(contacts)
+      [contact] = await db.select({ name: contacts.name, email: contacts.email, phone: contacts.phone }).from(contacts)
         .where(and(eq(contacts.id, deal.contactId), eq(contacts.venueId, proposal.venueId), isNull(contacts.deletedAt)))
         .limit(1);
     }
@@ -42,10 +43,16 @@ export async function proposalClient(
   }
   const enquiryId = proposal.enquiryId ?? sourceEnquiryId;
   if (enquiryId !== null) {
-    const [enquiry] = await db.select({ name: enquiries.name, email: enquiries.email }).from(enquiries)
+    const [enquiry] = await db.select({ name: enquiries.name, email: enquiries.email, guestPhone: enquiries.guestPhone }).from(enquiries)
       .where(and(eq(enquiries.id, enquiryId), eq(enquiries.venueId, proposal.venueId)))
       .limit(1);
-    if (enquiry !== undefined && enquiry.email.trim() !== "") return { name: enquiry.name, email: enquiry.email.trim() };
+    const address = enquiry?.email?.trim() ?? "";
+    if (enquiry !== undefined && address !== "") return { name: enquiry.name, email: address };
+    // A caller who gave only a phone number: their name, when they gave one.
+    if (contact === undefined && enquiry !== undefined && !isPhoneNumberAlone(enquiry.name, enquiry.guestPhone)) {
+      return { name: enquiry.name, email: null };
+    }
   }
-  return { name: contact?.name ?? null, email: null };
+  // Someone filed under the number they rang from is named by nobody yet.
+  return { name: contact === undefined || isPhoneNumberAlone(contact.name, contact.phone) ? null : contact.name, email: null };
 }

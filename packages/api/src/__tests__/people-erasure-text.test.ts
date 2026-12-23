@@ -41,6 +41,25 @@ describe("taking an erased person's names out of kept text", () => {
     expect(withoutNames("Morag SMITH — Dinner", typed)).toBe("Morag SMITH — Dinner");
   });
 
+  // T-1024: a caller who gave no name is filed under their number, and a deal
+  // or a hold made for them is titled by it.
+  it("takes out a number somebody is filed under, whole, and no other number", () => {
+    const caller = namesToErase(["07700 900123"]);
+    expect(caller).toEqual(["07700 900123"]);
+    expect(withoutNames("Wedding — 07700 900123", caller)).toBe("Wedding — Erased");
+    // Written in one run, as a phone's own keypad gives it: one word, and still who they are.
+    expect(namesToErase(["07700900123"])).toEqual(["07700900123"]);
+    expect(withoutNames("Wedding — 07700900123", namesToErase(["07700900123"]))).toBe("Wedding — Erased");
+    expect(withoutNames("07700 900123 — Dinner", caller)).toBe("Erased — Dinner");
+    expect(withoutNames("Wedding — 07700 900124", caller)).toBe("Wedding — 07700 900124");
+    expect(withoutNames("Ref 107700 900123", caller)).toBe("Ref 107700 900123");
+    // With the extension it was written down with.
+    expect(namesToErase(["0141 552 2418 ext 4"])).toEqual(["0141 552 2418 ext 4"]);
+    expect(withoutNames("Wedding — 0141 552 2418 ext 4", namesToErase(["0141 552 2418 ext 4"]))).toBe("Wedding — Erased");
+    // Too few digits to ring: a year or a table, never a caller.
+    expect(namesToErase(["12", "2027", "07700"])).toEqual([]);
+  });
+
   it("matches whole words only, in any script", () => {
     expect(withoutNames("Grand Hall dinner", namesToErase(["Al Hall"]))).toBe("Grand Hall dinner");
     expect(withoutNames("Smithson ceilidh", morag)).toBe("Smithson ceilidh");

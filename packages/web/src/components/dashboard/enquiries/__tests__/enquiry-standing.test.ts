@@ -63,7 +63,10 @@ function own(of: CalendarBookingEntry): Booking {
 
 const ENQUIRY: StandingInput["enquiry"] = {
   state: "under_review", spaceId: HALL, roomChosen: true, estimatedGuests: 140, eventType: "wedding",
+  guestEmail: "isla@example.test", email: "isla@example.test",
 };
+/** A caller who gave only a phone number: a decision emails them nothing. */
+const RANG: Partial<StandingInput["enquiry"]> = { guestEmail: null, email: null };
 
 function standingFor(options: {
   readonly enquiry?: Partial<StandingInput["enquiry"]>;
@@ -107,6 +110,9 @@ describe("the room asked for, that day", () => {
     expect([standing.fact, standing.mark]).toEqual(["Confirmed, Smith wedding, 12:00–23:00", "taken"]);
     expect(standing.approve)
       .toBe("That day the Diary has the Grand Hall: Confirmed, Smith wedding, 12:00–23:00. The email does not mention it.");
+    // Nobody is emailed about a caller who gave no address, so no email is spoken of.
+    expect(standingFor({ entries: [entry({})], enquiry: RANG }).approve)
+      .toBe("That day the Diary has the Grand Hall: Confirmed, Smith wedding, 12:00–23:00.");
   });
 
   it("says several bookings briefly, their titles left to the list", () => {
@@ -175,6 +181,8 @@ describe("the enquiry's own bookings", () => {
     const standing = standingFor({ own: [own(hold)] });
     expect(standing.fact).toBe("1st option for this enquiry: Saloon, Fri 21 May 2027, decides Tue 1 Dec");
     expect(standing.approve).toBe("The Diary holds the Saloon on Fri 21 May 2027 for this enquiry (1st option), not the date the email names.");
+    expect(standingFor({ own: [own(hold)], enquiry: RANG }).approve)
+      .toBe("The Diary holds the Saloon on Fri 21 May 2027 for this enquiry (1st option), not the date they asked for.");
     expect(standing.elsewhere.map((line) => line.text)).toEqual([standing.fact]);
     // The day asked for is still listed, room by room.
     expect(standing.rooms.map((room) => room.name)[0]).toBe("Grand Hall");
@@ -185,6 +193,8 @@ describe("the enquiry's own bookings", () => {
     const standing = standingFor({ entries: [hold], own: [own(hold)] });
     expect(standing.fact).toBe("1st option for this enquiry: Saloon, Fri 14 May 2027");
     expect(standing.approve).toBe("The Diary holds the Saloon for this enquiry that day (1st option), not the Grand Hall, which the email names.");
+    expect(standingFor({ entries: [hold], own: [own(hold)], enquiry: RANG }).approve)
+      .toBe("The Diary holds the Saloon for this enquiry that day (1st option), not the Grand Hall, which they asked for.");
     expect(standing.rooms.find((room) => room.id === SALOON)?.lines[0]?.own).toBe(true);
   });
 

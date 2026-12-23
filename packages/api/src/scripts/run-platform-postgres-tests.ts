@@ -156,6 +156,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-enquiry-link-postgres.test.ts",
   // ... and is kept, with no person, when finding its person fails.
   "src/__tests__/people-enquiry-link-failure-postgres.test.ts",
+  // A call a colleague wrote down (migration 0120): kept once however often it is pressed, joined to its person, nobody emailed.
+  "src/__tests__/log-a-call-postgres.test.ts",
   // Merging two people: the preview, the merge, its record and the tombstone.
   "src/__tests__/people-merge-postgres.test.ts",
   // Erasing a person: every copy at the venue, the merged records, the booking a venue keeps.
@@ -208,22 +210,24 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/test-venue-postgres.test.ts",
   // The Reception Room checks see every column, rule and safety trigger of the published packages' table, and miss one that is switched off.
   "src/__tests__/reception-frontier-contract-postgres.test.ts",
+  // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text.
+  "src/__tests__/event-spine-links-migration-postgres.test.ts",
 ] as const;
+
+/** A suite no gate runs: why, and the database function it tests with the migration that wrote it. */
+export interface SuiteRunByHand {
+  readonly file: string;
+  readonly why: string;
+  readonly tests: { readonly sqlFunction: string; readonly definedIn: string };
+}
 
 /**
  * Suites no gate runs, each with why and when a person runs it, against the same disposable database as the list above:
  * `npx vitest run <file>` in packages/api. The guard of the lists (required-postgres-suites-check.test.ts) fails for a
- * database suite named in none of them, and for one here once a later migration redefines what it tests.
+ * database suite named in none of them, and for one here once a later migration changes what it tests: that change
+ * runs the suite and puts it back on the list above.
  */
-export const POSTGRES_TEST_FILES_RUN_BY_HAND = [
-  {
-    file: "src/__tests__/event-spine-links-migration-postgres.test.ts",
-    why: "The spine's join of old records, run by the migrator over rows written before it. It takes over a minute on "
-      + "GitHub, and the migration it tests is live and never edited again.",
-    // Run it, and put it back on the list above, in the change that redefines the join.
-    tests: { sqlFunction: "spine_join_old_records", definedIn: "_event_spine_links" },
-  },
-] as const;
+export const POSTGRES_TEST_FILES_RUN_BY_HAND: readonly SuiteRunByHand[] = [];
 
 /**
  * The files one shard of the gate runs. They are dealt out in turn, down the list: loading the app costs a file
