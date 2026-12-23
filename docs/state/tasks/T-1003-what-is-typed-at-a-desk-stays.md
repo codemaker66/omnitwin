@@ -38,7 +38,8 @@
   record, is not listed there as not saved, nor sent a second time. When the answer comes, the desk on screen is told
   (`dashboard/left-save.ts`) and reads its own list again. The form held for a new shift or a new person, and any at
   Pricing, goes on to what was saved, and is never a blank one to add it again. The form for leave is empty again, with
-  a line below it saying that the leave was recorded; another press of "Record" there records another.
+  a line below it saying that the leave was recorded; while that line stands, "Record" is off and says why, so that one
+  more press does not record leave nobody asked for. A change in the form turns it on again.
 - **Two administrators no longer overwrite each other's setup or billing record.** `PATCH
   /onboarding/projects/:projectId` and `PATCH /onboarding/entitlements/:entitlementId/provider-verification` take only
   what changed, with `seen`: what the page showed of those fields when Save was pressed. If one of them has been changed

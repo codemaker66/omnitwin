@@ -261,6 +261,40 @@ describe("StaffDrawer", () => {
     expect(changed).toHaveBeenCalledWith(null);
   });
 
+  it("does not record the same leave twice: Record is off, and says why, until the form is changed", async () => {
+    mocks.addLeave.mockResolvedValue(undefined);
+    render(<Drawer openPersonId={CALLUM} />);
+    const leave = screen.getByRole("region", { name: "Leave and unavailability" });
+    const recordButton = (): HTMLElement => within(leave).getByRole("button", { name: "Record" });
+    fireEvent.click(recordButton());
+    await within(leave).findByText("On leave recorded for Callum Reid. Shifts on those days now say so.");
+    fireEvent.click(recordButton());
+    // Enter in the form does not go round the button.
+    const form = recordButton().closest("form");
+    if (form !== null) fireEvent.submit(form);
+    expect(mocks.addLeave).toHaveBeenCalledTimes(1);
+    expect(recordButton().getAttribute("aria-disabled")).toBe("true");
+    const why = document.getElementById(recordButton().getAttribute("aria-describedby") ?? "");
+    expect(why?.textContent).toBe("To record something else, change the form first.");
+
+    fireEvent.change(within(leave).getByLabelText("Note"), { target: { value: "And the Tuesday" } });
+    expect(recordButton().getAttribute("aria-disabled")).not.toBe("true");
+    expect(recordButton().hasAttribute("aria-describedby")).toBe(false);
+    fireEvent.click(recordButton());
+    await waitFor(() => { expect(mocks.addLeave).toHaveBeenCalledTimes(2); });
+  });
+
+  it("keeps Record on after a leave was taken away", async () => {
+    mocks.removeLeave.mockResolvedValue(undefined);
+    const week = rotaWeek({ unavailability: [{ id: "00000000-0000-4000-8000-0000000000f9", staffMemberId: CALLUM, startsAt: "2026-10-06T23:00:00.000Z",
+      endsAt: "2026-10-07T23:00:00.000Z", reason: "leave", note: null }] });
+    render(<StaffDrawer venueId={VENUE} week={week} today="2026-10-05" openPersonId={CALLUM} onChanged={changed} onAside={onAside} onClose={onClose} />);
+    const leave = screen.getByRole("region", { name: "Leave and unavailability" });
+    fireEvent.click(within(leave).getByRole("button", { name: /^Remove on leave/u }));
+    await within(leave).findByText("Removed.");
+    expect(within(leave).getByRole("button", { name: "Record" }).getAttribute("aria-disabled")).not.toBe("true");
+  });
+
   it("asks before taking someone off the rota, and says their shifts stay", async () => {
     mocks.update.mockResolvedValue({ ...callum, isActive: false, revision: 2 });
     render(<Drawer openPersonId={CALLUM} />);

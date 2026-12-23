@@ -1195,6 +1195,14 @@ describe("RotaView left during a save and come back to", () => {
     expect(await within(staff()).findByRole("button", { name: /^Remove on leave/u })).toBeDefined();
   });
 
+  it("does not record a leave twice from the blank form that is there on return", async () => {
+    const sent = await recordLeave();
+    await sent.answer(undefined);
+    expect(within(staff()).getByLabelText<HTMLInputElement>("Note").value).toBe("");
+    fireEvent.click(inStaff("Record"));
+    expect(mocks.addLeave).toHaveBeenCalledTimes(1);
+  });
+
   it("warns beside the leave form when nobody can tell whether it was recorded, over a week read again", async () => {
     const sent = await recordLeave();
     const reads = mocks.week.mock.calls.length;

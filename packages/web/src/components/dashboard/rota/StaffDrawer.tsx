@@ -350,12 +350,14 @@ function PersonForm({ venueId, week, record, message, onSaved, onFailed, onBack 
   );
 }
 
-function LeaveSection({ venueId, week, record, message, onChanged, onFailed }: {
+function LeaveSection({ venueId, week, record, message, recorded, onChanged, onFailed }: {
   readonly venueId: string;
   readonly week: RotaWeek;
   readonly record: StaffRecord;
   readonly message: PanelMessage | null;
-  readonly onChanged: (message: PanelMessage) => void;
+  /** The message says that leave was recorded. */
+  readonly recorded: boolean;
+  readonly onChanged: (message: PanelMessage, recorded?: true) => void;
   readonly onFailed: (message: PanelMessage) => void;
 }): ReactElement {
   const formId = useId();
@@ -368,6 +370,9 @@ function LeaveSection({ venueId, week, record, message, onChanged, onFailed }: {
   // The section stays as it is when an action has spoken; focus goes to what
   // it said, which stops being true once the form is changed again.
   const [past, setPast] = useState<PanelMessage | null>(null);
+  // While it says that leave was recorded, the form is blank again: one more
+  // press would record leave that nobody asked for.
+  const justRecorded = recorded && message !== past;
   const noticeRef = useRef<HTMLParagraphElement>(null);
   useLayoutEffect(() => { if (message !== null) noticeRef.current?.focus(); }, [message]);
   const fromRef = useRef<HTMLInputElement>(null);
@@ -382,7 +387,7 @@ function LeaveSection({ venueId, week, record, message, onChanged, onFailed }: {
 
   const add = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    if (!valid || busy !== null) return;
+    if (!valid || busy !== null || justRecorded) return;
     keep({ title, draft: { from, to, reason, note }, sending: true });
     try {
       await addUnavailability(venueId, {
@@ -393,7 +398,7 @@ function LeaveSection({ venueId, week, record, message, onChanged, onFailed }: {
         note: note.trim() === "" ? null : note.trim(),
       });
       keepWords(person, "leave", record.id, null);
-      onChanged({ tone: "settled", text: `${STAFF_UNAVAILABILITY_LABELS[reason]} recorded for ${record.displayName}. Shifts on those days now say so.` });
+      onChanged({ tone: "settled", text: `${STAFF_UNAVAILABILITY_LABELS[reason]} recorded for ${record.displayName}. Shifts on those days now say so.` }, true);
     } catch (caught) {
       amendWords(person, "leave", record.id, (held) => ({ ...held, sending: false }));
       onFailed({ tone: "alert", text: answerUnknown(caught)
@@ -462,7 +467,8 @@ function LeaveSection({ venueId, week, record, message, onChanged, onFailed }: {
           <input type="text" maxLength={300} value={note} disabled={busy !== null} onChange={(event) => { update({ note: event.target.value }); }} />
         </label>
         <div className="rota-actions rota-field--wide">
-          <button type="submit" className="rota-button" disabled={!valid || busy !== null} aria-busy={busy === "add"}>
+          <button type="submit" className="rota-button" disabled={!valid || busy !== null} aria-busy={busy === "add"}
+            aria-disabled={justRecorded} aria-describedby={justRecorded ? `${formId}-recorded` : undefined}>
             {busy === "add" && <ActivityIndicator size={16} />}
             {busy === "add" ? "Recording…" : "Record"}
           </button>
@@ -471,6 +477,7 @@ function LeaveSection({ venueId, week, record, message, onChanged, onFailed }: {
               onClick={() => { keep(null); setPast(message); fromRef.current?.focus(); }}>Clear</button>
           )}
         </div>
+        {justRecorded && <p className="rota-field__hint rota-field--wide" id={`${formId}-recorded`}>To record something else, change the form first.</p>}
       </form>
       <Notice message={message === past ? null : message} noticeRef={noticeRef} />
     </section>
@@ -497,7 +504,7 @@ export function StaffDrawer({ venueId, week, today, openPersonId, onChanged, onA
   const [view, setView] = useState<DrawerView>(() => openPersonId === "new" ? { kind: "new" }
     : openPersonId === null ? { kind: "list" } : { kind: "person", id: openPersonId });
   const [said, setSaid] = useState<{ readonly message: PanelMessage | null; readonly turn: number }>({ message: null, turn: 0 });
-  const [leaveSaid, setLeaveSaid] = useState<PanelMessage | null>(null);
+  const [leaveSaid, setLeaveSaid] = useState<Pick<StaffEnd, "message" | "recorded"> | null>(null);
   const listButtons = useRef(new Map<string, HTMLButtonElement>());
   const leftPerson = useRef<string | null>(null);
   const record = view.kind === "person" ? week.records.find((candidate) => candidate.id === view.id) ?? null : null;
@@ -517,11 +524,11 @@ export function StaffDrawer({ venueId, week, today, openPersonId, onChanged, onA
     onScreen.current = view;
     return () => { onScreen.current = null; };
   }, [view]);
-  const sayHere = ({ at, form, message, saved }: StaffEnd): boolean => {
+  const sayHere = ({ at, form, message, saved, recorded }: StaffEnd): boolean => {
     const now = onScreen.current;
     if ((now?.kind === "person" ? now.id : now?.kind) !== at) return false;
     if (saved !== null && at === "new") setView({ kind: "person", id: saved.id });
-    if (form === "leave") setLeaveSaid(message);
+    if (form === "leave") setLeaveSaid({ message, recorded });
     else setSaid((last) => ({ message, turn: last.turn + 1 }));
     return true;
   };
@@ -613,8 +620,8 @@ export function StaffDrawer({ venueId, week, today, openPersonId, onChanged, onA
             onSaved={(saved, message) => { onChanged(saved); say(record.displayName, { at: record.id, form: "staff", message, saved }); }}
             onFailed={(message) => { onChanged(null); say(record.displayName, { at: record.id, form: "staff", message, saved: null }); }} />
           <LeaveSection key={`leave:${record.id}`} venueId={venueId} week={week} record={record}
-            message={leaveSaid}
-            onChanged={(message) => { onChanged(null); say(`Leave for ${record.displayName}`, { at: record.id, form: "leave", message, saved: null }); }}
+            message={leaveSaid?.message ?? null} recorded={leaveSaid?.recorded === true}
+            onChanged={(message, recorded) => { onChanged(null); say(`Leave for ${record.displayName}`, { at: record.id, form: "leave", message, saved: null, recorded }); }}
             onFailed={(message) => { onChanged(null); say(`Leave for ${record.displayName}`, { at: record.id, form: "leave", message, saved: null }); }} />
         </>
       )}

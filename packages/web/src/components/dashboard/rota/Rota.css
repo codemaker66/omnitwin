@@ -648,13 +648,14 @@ div.rota-shift {
   color: var(--reg-alert);
 }
 
-.rota-button:disabled {
+.rota-button:disabled,
+.rota-button[aria-disabled="true"] {
   cursor: default;
   opacity: 0.6;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .rota-button:hover:not(:disabled) {
+  .rota-button:hover:not(:disabled, [aria-disabled="true"]) {
     background: var(--reg-surface-hover);
   }
 
@@ -664,7 +665,7 @@ div.rota-shift {
   }
 }
 
-.rota-button:active:not(:disabled) {
+.rota-button:active:not(:disabled, [aria-disabled="true"]) {
   transform: scale(0.97);
 }
 

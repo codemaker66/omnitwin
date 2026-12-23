@@ -236,6 +236,8 @@ export interface StaffEnd {
   readonly form: "staff" | "leave";
   readonly message: PanelMessage;
   readonly saved: StaffRecord | null;
+  /** Leave that is recorded now: its form, blank again, is not to record it twice. */
+  readonly recorded?: true;
 }
 
 /** What a panel would have said, for somebody who no longer has the rota before them. */
