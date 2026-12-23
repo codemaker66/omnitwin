@@ -644,7 +644,7 @@ describe("RotaView says what became of a save, where it belongs", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add a shift for Jamie Kerr on Wednesday 7 October" }));
     type("Bring the long cable");
     press("Add shift");
-    expect(await within(panelNow()).findByText("No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed.")).toBeDefined();
+    expect(await within(panelNow()).findByText("No answer came, and no shift just like it is on the rota as it has just been read. Look first for one that somebody may have changed since, then add it again if it is still needed.")).toBeDefined();
     expect(note().value).toBe("Bring the long cable");
     expect(within(panelNow()).getByRole("button", { name: "Add shift" }).hasAttribute("disabled")).toBe(false);
   });
@@ -717,7 +717,7 @@ describe("RotaView says what became of a save, where it belongs", () => {
     expect(mocks.create).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Later week" }));
     await screen.findByText("Week of 12 October 2026");
-    expect(screen.getByText(`${NEW_SHIFT}: No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed.`)).toBeDefined();
+    expect(screen.getByText(`${NEW_SHIFT}: No answer came, and no shift just like it is on the rota as it has just been read. Look first for one that somebody may have changed since, then add it again if it is still needed.`)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: NEW_SHIFT }));
     await screen.findByText("Week of 5 October 2026");
     expect(note().value).toBe("Bring the long cable");
@@ -813,6 +813,30 @@ describe("RotaView says what became of a save, where it belongs", () => {
     act(() => { forgetDeskWords(person); });
     await first.refuse(new ApiError(403, "Only administrators plan the rota.", "FORBIDDEN"));
     expect(unsavedWordsNamed(person)).toEqual([]);
+  });
+
+  it("does not put older words back, or let go of the save, while a new shift is on its way", async () => {
+    mocks.create.mockReturnValue(held<RotaShift>().promise);
+    renderView();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a shift for Jamie Kerr on Wednesday 7 October" }));
+    type("Bring the long cable");
+    press("Undo my changes");
+    press("Add shift");
+    expect(within(panelNow()).getByRole("button", { name: "Bring them back" }).hasAttribute("disabled")).toBe(true);
+    press("Bring them back");
+    expect(within(panelNow()).getByRole("button", { name: "Saving…" }).hasAttribute("disabled")).toBe(true);
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays closed to a second save when Escape puts a reason away during the first", async () => {
+    mocks.update.mockReturnValue(held<RotaShift>().promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    press("Keep as it is…");
+    press("Save changes");
+    fireEvent.keyDown(within(panelNow()).getByLabelText("Why it stays as it is"), { key: "Escape" });
+    expect(within(panelNow()).getByRole("button", { name: "Saving…" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("says that a shift somebody removed is gone, and keeps the words typed on it", async () => {

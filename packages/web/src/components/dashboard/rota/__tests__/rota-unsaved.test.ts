@@ -108,7 +108,7 @@ describe("a save nobody answered", () => {
     for (const settled of [settleShift("new", twin, withAdded), settleShift("new", adding(), rotaWeek())]) {
       expect(settled?.added).toBeNull();
       expect(settled?.words).toBeNull();
-      expect(settled?.said).toEqual({ tone: "alert", text: "No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed." });
+      expect(settled?.said).toEqual({ tone: "alert", text: "No answer came, and no shift just like it is on the rota as it has just been read. Look first for one that somebody may have changed since, then add it again if it is still needed." });
     }
   });
 
@@ -123,10 +123,17 @@ describe("a save nobody answered", () => {
     }
     // With none like it, the week says so, whatever it had before.
     expect(settleShift("new", adding({ asked: { body: body(NEW), known: null, by: BY } }), rotaWeek())?.said?.text)
-      .toBe("No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed.");
+      .toBe("No answer came, and no shift just like it is on the rota as it has just been read. Look first for one that somebody may have changed since, then add it again if it is still needed.");
     // The person's own, among a colleague's, is still found.
     const own = { ...added, id: "00000000-0000-4000-8000-0000000000ba", updatedByName: BY };
     expect(settleShift("new", adding(), rotaWeek({ shifts: [...colleague.shifts, own] }))?.added?.id).toBe(own.id);
+  });
+
+  it("sends the person to look for one that a colleague has changed since, before it is added again", () => {
+    const changed = rotaWeek({ shifts: [...rotaWeek().shifts, { ...added, breakMinutes: 30, revision: 2, updatedByName: "Rhona Bell" }] });
+    const settled = settleShift("new", adding(), changed);
+    expect(settled?.added).toBeNull();
+    expect(settled?.said).toEqual({ tone: "alert", text: "No answer came, and no shift just like it is on the rota as it has just been read. Look first for one that somebody may have changed since, then add it again if it is still needed." });
   });
 
   it("takes what was typed since on to the shift that was added", () => {

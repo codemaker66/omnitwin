@@ -193,7 +193,7 @@ export function settleShift(record: string, words: ShiftWords, week: RotaWeek): 
     if (added === undefined) {
       return { added: null, words: kept({ ...words, asked: null }), said: { tone: "alert", text: alike.length > 0
         ? "No answer came. A shift just like it is on this week's rota, and nobody can tell whether it is this one or another: look before you add it again."
-        : "No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed." } };
+        : "No answer came, and no shift just like it is on the rota as it has just been read. Look first for one that somebody may have changed since, then add it again if it is still needed." } };
     }
     // Typed on after the answer was lost: those words are about the shift there is now.
     const recorded = draftFromShift(added, week.timeZone, []);

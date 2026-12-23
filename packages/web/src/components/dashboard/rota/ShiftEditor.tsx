@@ -165,8 +165,8 @@ export function ShiftEditor({
   const hold = (next: Partial<ShiftWords>): void => {
     const made: ShiftWords = {
       shift, from: shift === null ? base : null, title: shift === null ? newShiftTitle(week, base) : shiftTitle(week, shift),
-      week: words?.week ?? week.weekStart, changes, timesTouched, reasons: words?.reasons ?? [], sending: false, toldOf: words?.toldOf ?? null,
-      asked: words?.asked ?? null,
+      week: words?.week ?? week.weekStart, changes, timesTouched, reasons: words?.reasons ?? [], sending: words?.sending ?? false,
+      toldOf: words?.toldOf ?? null, asked: words?.asked ?? null,
       ...next,
     };
     keep(nothingKept(made) ? null : made);
@@ -584,7 +584,8 @@ export function ShiftEditor({
           {undone !== null && !unsaved && (
             <p className="rota-notice" role="status">
               <span>Your changes are undone.</span>
-              <button type="button" className="rota-link" ref={bringBackRef} onClick={() => { broughtBack.current = true; keep(undone); setUndone(null); }}>Bring them back</button>
+              <button type="button" className="rota-link" ref={bringBackRef} disabled={busy !== null}
+                onClick={() => { broughtBack.current = true; keep(undone); setUndone(null); }}>Bring them back</button>
             </p>
           )}
           <p className="rota-panel__consequence">
