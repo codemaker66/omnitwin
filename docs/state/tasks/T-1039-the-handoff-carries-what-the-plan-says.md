@@ -1,0 +1,54 @@
+# T-1039: the hallkeeper's handoff pack carries what the plan says
+
+- Status: built on 23 December 2026, not merged, not deployed.
+- Impact: 3. Effort: half a day. Dependencies: none.
+- Source: points of the December 2026 review of the Event Day board and the handoff pack, each read again against master
+  `7346bfcf8` before any change.
+
+## What was wrong
+
+- **A long instruction stopped before its end.** Every text of a pack was cut at 3,800 characters and ended in "...". A
+  setup task joins the notes of all the pieces in its row, and the event document (BEO) joins the special instructions
+  (up to 4,000 characters) and the client's notes (as many again) with its own lines. The last note, or the end of the
+  instructions, and with a long text the client's notes and the review note after it, were on the approved sheet and
+  not in the pack.
+- **Chairs at tables were missing from the pick list of an older plan.** A plan approved before 6 September 2026 was
+  frozen without its floor plan. Its chairs at tables stand only in the table's name ("Round Table with 8 chairs"), and
+  the pack counted the tables and not the chairs. The sheet's own store list has counted them since.
+- **Chiavari chairs asked for a technical supplier.** The search for technical items looked for "av" anywhere in a
+  name, and found it in "Chiavari".
+
+## What it does now (`packages/api/src/services/ops-compiler.ts`)
+
+- **Long notes go on in the next setup task.** The first task says "Its notes go on in the next task."; the next one is
+  named "Set 12 x Round Table: more notes (2 of 2)" and says that it is about the same pieces, not more of them. The
+  text is parted between two pieces' notes where it can be, else between lines, sentences or words. Nothing is left out.
+- **Long special instructions and client's notes go on in tasks of their own**, before the first piece is set: "Read the
+  rest of the special instructions (2 of 2)". The event document holds as much of both as fits, says "(the rest is in the
+  setup tasks)", and always keeps its review note and digest.
+- **Such a task is a setup task like any other.** It is on the Event Day board, it is ticked, it counts in the board's
+  progress, and its mark goes with it to a new pack while its words and its row stay the same (T-932). A row's further
+  notes stand after "Notes: ", where the nightly removal of piece notes finds them.
+- **An older plan's chairs are on the pick list** as "Chairs for the tables", the store list's own name for chairs whose
+  model was not recorded, and in the breakdown. The comparison with an earlier plan still says that chairs at tables can't
+  be compared with a plan frozen before that day.
+- **"av" is looked for as a word of its own.** The other technical words are looked for as before.
+
+No answer changes its shape, no text is longer than an open page or an earlier API accepts, and there is no migration.
+A pack that already stands is not rewritten: the next compile of a plan with a long text, of an older plan with chairs
+at tables, or of a plan with Chiavari chairs and nothing technical makes a new pack, and the floor's marks go with it.
+
+## Tests
+
+- `packages/api/src/__tests__/ops-compiler.test.ts`: nine long notes to the last word; the longest special instructions
+  and client's notes; one long and one short; two that fit; where a text is parted; the older plan's chairs; the
+  technical supplier.
+- `packages/api/src/__tests__/ops-handoff-recompile-postgres.test.ts`: the marks on both kinds of further task, on
+  PostgreSQL, over the same plan, a newly approved one, and one with a word changed.
+
+## Left open
+
+- The pack's words still go through the rule for public claims, also where only staff read them ("fire safe" in a note is
+  reworded). A layout's owner may read a pack bound to no event, so the rule stays until who may read it is decided.
+- A name that falls exactly where a text is parted at a space would be in two tasks. The removal of a person's details
+  looks for the name in one text.
