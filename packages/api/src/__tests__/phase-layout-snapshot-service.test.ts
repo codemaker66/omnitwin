@@ -286,17 +286,22 @@ describe("verifyFreezablePhaseLayoutSnapshot", () => {
 describe("a proof stored before the check's rules moved", () => {
   const stored = z.object({ snapshot: CanonicalLayoutSnapshotV0Schema, run: z.unknown() }).loose()
     .parse(JSON.parse(readFileSync(resolve("../types/src/__tests__/stored-runs", "layout-check-version-1.json"), "utf8")));
-  const run = LayoutValidatorRunSchema.parse(stored.run);
   const digest = canonicalLayoutSnapshotDigest(stored.snapshot);
-  const proof = { snapshotId: CANONICAL_ID, snapshotDigest: digest, proofDigest: run.proofDigest, payload: stored.run };
+  // Read inside each case, so that a check which no longer reads the text fails the case by name.
+  const storedProof = () => {
+    const run = LayoutValidatorRunSchema.parse(stored.run);
+    return { run, proof: { snapshotId: CANONICAL_ID, snapshotDigest: digest, proofDigest: run.proofDigest, payload: stored.run } };
+  };
 
   it("still proves itself, though today's check would write another", () => {
+    const { run, proof } = storedProof();
     expect(run.validatorDigest).not.toBe(LAYOUT_VALIDATOR_DIGEST);
     expect(verifiedLayoutProofDigest(proof, CANONICAL_ID, digest)).toBe(run.proofDigest);
     expect(verifyProof(proof, CANONICAL_ID, digest)).toBe(run.proofDigest);
   });
 
   it("is refused once a word of it is changed", () => {
+    const { run, proof } = storedProof();
     const altered = { ...run, witnesses: run.witnesses.map((witness) => ({ ...witness, ruleVersion: "2" })) };
     expect(verifiedLayoutProofDigest({ ...proof, payload: altered }, CANONICAL_ID, digest)).toBeNull();
   });
