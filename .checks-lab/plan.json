@@ -1,0 +1,23 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "picture-recorded-and-met-three-times",
+     "dir": ".",
+     "run": "bash .checks-lab/picture.sh"
+    }
+   ]
+  }
+ }
+}

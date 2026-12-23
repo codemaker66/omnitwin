@@ -17,6 +17,8 @@
 .pdk-notice-slot .enq-notice { justify-content: space-between; }
 .pdk-notice-slot .enq-notice p { flex: 1 1 18ch; }
 .pdk-notice__done { margin-left: auto; }
+/* Where the keyboard goes when a panel closes and its row is not listed. */
+.pdk-head h1:focus { outline: none; }
 
 /* A rate's row: the time it starts in the tile, its price beside it. */
 .pdk-time {

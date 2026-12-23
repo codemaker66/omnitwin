@@ -5,6 +5,7 @@ import type { Booking, CalendarBookingEntry, CalendarResponse } from "@omnitwin/
 import type { Enquiry, EnquiryListQuery, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { Space, VenueDetail } from "../../../api/spaces.js";
 import { ApiError, api } from "../../../api/client.js";
+import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 
 // ---------------------------------------------------------------------------
@@ -258,6 +259,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -852,7 +854,7 @@ describe("EnquiriesView decisions", () => {
     expect(working.getAttribute("aria-busy")).toBe("true");
     expect(working.querySelector("svg[data-activity-indicator]")).not.toBeNull();
 
-    await act(async () => { saving.reject(new Error("Unavailable")); await saving.promise.catch(() => undefined); });
+    await act(async () => { saving.reject(new ApiError(403, "Not allowed", "FORBIDDEN")); await saving.promise.catch(() => undefined); });
     expect(screen.getByRole("alert").textContent).toBe("The status could not be changed. Try again.");
     expect(screen.getByRole("button", { name: "Start review" }).hasAttribute("disabled")).toBe(false);
     expect(mocks.addToast).not.toHaveBeenCalled();
