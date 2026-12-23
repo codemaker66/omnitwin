@@ -1,0 +1,17 @@
+{
+ "a-key-that-names-no-record-is-looked-up": {
+  "file": "packages/api/src/services/email-venue.ts",
+  "from": "if (venueOf === undefined || !z.uuid().safeParse(recordId).success) return null;",
+  "to": "if (venueOf === undefined) return null;"
+ },
+ "db-a-key-that-names-no-record-is-looked-up": {
+  "file": "packages/api/src/services/email-venue.ts",
+  "from": "if (venueOf === undefined || !z.uuid().safeParse(recordId).success) return null;",
+  "to": "if (venueOf === undefined) return null;"
+ },
+ "the-email-goes-to-the-guest": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "    : { to: testMailTo, subject: `${TEST_VENUE_SUBJECT} ${asked.subject}`, html: asked.html };",
+  "to": "    : { to: asked.to, subject: `${TEST_VENUE_SUBJECT} ${asked.subject}`, html: asked.html };"
+ }
+}

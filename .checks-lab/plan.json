@@ -1,0 +1,100 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "what-it-sends-part-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "on-a-real-database-part-b",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "what-it-sends",
+     "tests": "messages.txt",
+     "pkg": "api"
+    }
+   ],
+   "faults": {
+    "against": "messages.txt",
+    "pkg": "api",
+    "names": [
+     "a-key-that-names-no-record-is-looked-up",
+     "the-email-goes-to-the-guest"
+    ]
+   }
+  },
+  "b": {
+   "steps": [
+    {
+     "name": "db-cases",
+     "tests": "db.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "db-cases-under-load",
+     "tests": "db.txt",
+     "pkg": "api",
+     "times": 4,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "db.txt",
+    "pkg": "api",
+    "names": [
+     "db-a-key-that-names-no-record-is-looked-up"
+    ]
+   }
+  }
+ }
+}

@@ -27,6 +27,7 @@ import { calculatePrice, type PricingRuleInput } from "../services/price-calcula
 import { sendEmailAsync } from "../services/email.js";
 import { enquiryApproved, enquiryRejected } from "../services/email-templates.js";
 import { lockFirstResponse, stampFirstResponse } from "../services/enquiry-funnel.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 import { outerColumn } from "../utils/outer-column.js";
 
 // ---------------------------------------------------------------------------
@@ -170,7 +171,8 @@ export async function enquiryRoutes(
     // pipeline. Decision 6b takes the hallkeeper's edit on venue, spaces and
     // pricing — not this read. Everyone else sees only their own enquiries.
     if (isPlatformAdmin(user)) {
-      // Admin sees all
+      // Every venue's, and a test venue's only when it is the venue asked for.
+      if (query.data.venueId === undefined) whereConditions.push(outsideTestVenues(enquiries.venueId));
     } else if (user.venueId !== null
       && (canManageVenue(user, user.venueId) || canManageCommercial(user, user.venueId))) {
       whereConditions.push(eq(enquiries.venueId, user.venueId));

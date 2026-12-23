@@ -143,7 +143,9 @@ export function drizzlePublicDiscoveryStore(db: Database): PublicDiscoveryStore 
       const [venue] = await db
         .select({ id: venues.id, slug: venues.slug, timeZone: venues.timezone })
         .from(venues)
-        .where(and(eq(venues.slug, slug), isNull(venues.deletedAt)))
+        // A test venue is never told to an assistant or a search engine, even
+        // one made under an allowlisted slug.
+        .where(and(eq(venues.slug, slug), isNull(venues.deletedAt), isNull(venues.testMailTo)))
         .limit(1);
       if (venue === undefined) return null;
       const rooms = await db
