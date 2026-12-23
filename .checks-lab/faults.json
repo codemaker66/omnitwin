@@ -1,0 +1,277 @@
+{
+ "letters-are-the-surname": {
+  "file": "packages/web/src/lib/guest-list/after-a-name.ts",
+  "from": "return LETTERS.has(bare) && end > 2 ? end - 1 : null;",
+  "to": "return null;"
+ },
+ "the-second-of-two-words-is-letters": {
+  "file": "packages/web/src/lib/guest-list/after-a-name.ts",
+  "from": "LETTERS.has(bare) && end > 2",
+  "to": "LETTERS.has(bare)"
+ },
+ "a-note-in-brackets-is-the-surname": {
+  "file": "packages/web/src/lib/guest-list/after-a-name.ts",
+  "from": "if (opening !== undefined) {",
+  "to": "if (opening === \"\") {"
+ },
+ "a-suffix-is-the-surname": {
+  "file": "packages/web/src/lib/guest-list/after-a-name.ts",
+  "from": "if (SUFFIX.test(bare) || SUFFIX.test(bare.toLowerCase())) return end - 1;",
+  "to": "if (SUFFIX.test(\"\")) return end - 1;"
+ },
+ "what-follows-a-name-is-lost-on-paper": {
+  "file": "packages/web/src/lib/guest-list/paper.ts",
+  "from": "return `${last}, ${[...words.slice(0, -1), ...after].join(\" \")}`;",
+  "to": "return `${last}, ${words.slice(0, -1).join(\" \")}`;"
+ },
+ "same-names-are-told-apart-by-a-party-they-share": {
+  "file": "packages/web/src/lib/guest-list/seating.ts",
+  "from": "const byParty = parties.size === same.length && !parties.has(\"\");",
+  "to": "const byParty = !parties.has(\"\");"
+ },
+ "saved-as-it-was-is-a-change": {
+  "file": "packages/web/src/lib/guest-list/seating.ts",
+  "from": "  if (cleanName === existing.name && cleanParty === existing.party) return list;\n",
+  "to": ""
+ },
+ "two-guests-on-one-seat": {
+  "file": "packages/web/src/lib/guest-list/seating.ts",
+  "from": "    if (sat.has(seatKey(table.id, seat))) return { tableId: null, seat: null };\n",
+  "to": ""
+ },
+ "a-table-too-small-for-its-seats": {
+  "file": "packages/web/src/lib/guest-list/seating.ts",
+  "from": "seats: clampInt(highest, SEATS_MIN, SEATS_MAX)",
+  "to": "seats: SEATS_DEFAULT"
+ },
+ "a-diet-is-a-name": {
+  "file": "packages/web/src/lib/guest-list/parse-paste.ts",
+  "from": "findColumn(header, (cell) => cell !== \"\" && !notAName(cell)) ??",
+  "to": "findColumn(header, (cell) => cell !== \"\") ??"
+ },
+ "a-short-row-joins-the-diets": {
+  "file": "packages/web/src/lib/guest-list/parse-paste.ts",
+  "from": "commas = commasDivide ?? headed ? \"divide\" : \"in-names\";",
+  "to": "commas = commasDivide === true ? \"divide\" : \"in-names\";"
+ },
+ "a-cell-on-two-lines-is-two-guests": {
+  "file": "packages/web/src/lib/guest-list/parse-paste.ts",
+  "from": "records = byComma.some(runsOverLines) ? byComma : linesOf(text);",
+  "to": "records = linesOf(text);"
+ },
+ "no-column-chosen-takes-the-first": {
+  "file": "packages/web/src/lib/guest-list/parse-paste.ts",
+  "from": "if (pick.nameColumn === null) {",
+  "to": "if (pick.nameColumn === -1) {"
+ },
+ "the-files-mark-is-in-the-heading": {
+  "file": "packages/web/src/lib/guest-list/parse-paste.ts",
+  "from": "const text = pasted.startsWith(\"\\uFEFF\") ? pasted.slice(1) : pasted;",
+  "to": "const text = pasted;"
+ },
+ "the-files-seats-are-dropped": {
+  "file": "packages/web/src/lib/guest-list/parse-paste.ts",
+  "from": "...(own ? placeIn(row) : {})",
+  "to": "...{}"
+ },
+ "the-apostrophe-stays": {
+  "file": "packages/web/src/lib/guest-list/export.ts",
+  "from": "return cell.startsWith(\"'\") && FORMULA_START.test(cell.slice(1)) ? cell.slice(1) : cell;",
+  "to": "return cell;"
+ },
+ "the-file-has-no-event-in-its-name": {
+  "file": "packages/web/src/lib/guest-list/export.ts",
+  "from": "[\"Guest list\", event, eventDate ?? \"\"]",
+  "to": "[\"Guest list\"]"
+ },
+ "a-number-for-other-tables-is-used": {
+  "file": "packages/web/src/components/guest-list/GuestPanel.tsx",
+  "from": "if (typed !== null && typed.tables !== tablesNow) {",
+  "to": "if (typed !== null && typed.tables === \"\") {"
+ },
+ "a-press-of-download-is-having-the-file": {
+  "file": "packages/web/src/components/guest-list/GuestPanel.tsx",
+  "from": "                setHandedOver(list);\n",
+  "to": "                setHandedOver(list);\n                props.onHaveFile();\n"
+ },
+ "the-old-file-still-counts": {
+  "file": "packages/web/src/components/guest-list/GuestPanel.tsx",
+  "from": "{!kept && handedOver === list && (",
+  "to": "{!kept && handedOver !== null && ("
+ },
+ "undo-drops-the-keyboard": {
+  "file": "packages/web/src/components/guest-list/GuestPanel.tsx",
+  "from": "aria-disabled={!canUndo}",
+  "to": "disabled={!canUndo}"
+ },
+ "a-changed-list-is-deleted-unasked": {
+  "file": "packages/web/src/pages/GuestListPage.tsx",
+  "from": "if (useGuestListStore.getState().takeUps !== shown) return \"changed\";",
+  "to": ""
+ },
+ "the-question-goes-when-the-list-changed": {
+  "file": "packages/web/src/components/guest-list/GuestPanel.tsx",
+  "from": "setAsking(again);",
+  "to": "setAsking(false);"
+ },
+ "the-page-is-open-while-a-delete-goes": {
+  "file": "packages/web/src/components/guest-list/GuestPanel.tsx",
+  "from": "element?.toggleAttribute(\"inert\", held);",
+  "to": "element?.toggleAttribute(\"inert\", false);"
+ },
+ "undo-says-nothing": {
+  "file": "packages/web/src/pages/GuestListPage.tsx",
+  "from": "setSaid(after === null || after === list ? \"\" : undoneWords(list, after));",
+  "to": "setSaid(\"\");"
+ },
+ "the-warning-is-the-first-one-always": {
+  "file": "packages/web/src/pages/GuestListPage.tsx",
+  "from": "<p>{earlierKept ? NOT_KEPT_CHANGES : NOT_KEPT}</p>",
+  "to": "<p>{NOT_KEPT}</p>"
+ },
+ "a-colleagues-words-are-written-over": {
+  "file": "packages/web/src/components/guest-list/GuestRows.tsx",
+  "from": "if (clash.length === 0) saveAs(editing);",
+  "to": "if (clash.length >= 0) saveAs(editing);"
+ },
+ "what-changed-again-is-not-shown": {
+  "file": "packages/web/src/components/guest-list/GuestRows.tsx",
+  "from": "if (shown !== null && clash.every((field) => shown[field] === guest[field])) saveAs(editing);",
+  "to": "if (shown !== null) saveAs(editing);"
+ },
+ "the-form-goes-with-the-filter": {
+  "file": "packages/web/src/components/guest-list/GuestRows.tsx",
+  "from": "if (filter === \"to-seat\" && seat !== null && !editing.has(guest.id)) continue;",
+  "to": "if (filter === \"to-seat\" && seat !== null) continue;"
+ },
+ "edit-on-another-guest-drops-the-words": {
+  "file": "packages/web/src/components/guest-list/GuestRows.tsx",
+  "from": "[...was.filter((one) => FIELDS.some((field) => one[field] !== null)), { guestId, name: null, party: null }]",
+  "to": "[...was.slice(was.length), { guestId, name: null, party: null }]"
+ },
+ "a-form-with-nothing-typed-stays-open": {
+  "file": "packages/web/src/components/guest-list/GuestRows.tsx",
+  "from": "was.filter((one) => FIELDS.some((field) => one[field] !== null))",
+  "to": "was.filter((one) => one.guestId !== guestId)"
+ },
+ "a-look-at-the-tables-drops-the-words": {
+  "file": "packages/web/src/pages/GuestListPage.tsx",
+  "from": "    setView(next);\n    setReturnView(null);\n",
+  "to": "    setView(next);\n    setEdits([]);\n    setReturnView(null);\n"
+ },
+ "coming-back-takes-the-keyboard": {
+  "file": "packages/web/src/components/guest-list/GuestRows.tsx",
+  "from": "useEffect(() => { if (takesFocus) nameRef.current?.focus(); }, []);",
+  "to": "useEffect(() => { nameRef.current?.focus(); }, []);"
+ },
+ "what-was-typed-for-a-gone-guest-is-lost": {
+  "file": "packages/web/src/components/guest-list/GuestRows.tsx",
+  "from": "const typedForGone = goneEdits.flatMap(",
+  "to": "const typedForGone = goneEdits.slice(goneEdits.length).flatMap("
+ },
+ "the-answers-go-at-every-letter": {
+  "file": "packages/web/src/components/guest-list/GuestPaste.tsx",
+  "from": "return (start + end) * 2 >= shorter;",
+  "to": "return false;"
+ },
+ "the-answers-outlast-another-text": {
+  "file": "packages/web/src/components/guest-list/GuestPaste.tsx",
+  "from": "return (start + end) * 2 >= shorter;",
+  "to": "return true;"
+ },
+ "same-names-look-alike": {
+  "file": "packages/web/src/components/guest-list/GuestTables.tsx",
+  "from": "{apart.has(guest.id) && ` (${apart.get(guest.id) ?? \"\"})`}",
+  "to": ""
+ },
+ "who-is-moving-is-not-told-apart": {
+  "file": "packages/web/src/pages/GuestListPage.tsx",
+  "from": "${chosenApart === undefined ? \"\" : ` (${chosenApart})`}",
+  "to": ""
+ },
+ "capitals-are-another-plan": {
+  "file": "packages/web/src/components/guest-list/KitGate.tsx",
+  "from": "children(code.toLowerCase())",
+  "to": "children(code)"
+ },
+ "nobody-hears-who-has-no-table": {
+  "file": "packages/web/src/pages/GuestPaperPage.tsx",
+  "from": "return notSeated === 0 ? null :",
+  "to": "return notSeated >= 0 ? null :"
+ },
+ "the-screen-does-not-say-it-changed": {
+  "file": "packages/web/src/pages/GuestPaperPage.tsx",
+  "from": "return versionLine(list) !== NOT_YET_PRINTED && list.changedSincePrint;",
+  "to": "return false;"
+ },
+ "a-list-not-read-is-nought-covers": {
+  "file": "packages/web/src/pages/GuestPaperPage.tsx",
+  "from": "} else if (unread && list.guests.length === 0 && list.tables.length === 0) {",
+  "to": "} else if (unread && list.guests.length < 0) {"
+ },
+ "whatever-sheet-is-open-is-printed": {
+  "file": "packages/web/src/pages/GuestPaperPage.tsx",
+  "from": "const stillHere = (): boolean => here.current && shown.current === pressedOn;",
+  "to": "const stillHere = (): boolean => here.current;"
+ },
+ "nothing-says-it-was-not-printed": {
+  "file": "packages/web/src/pages/GuestPaperPage.tsx",
+  "from": "if (!made && here.current && shown.current !== pressedOn) setOtherSheet(true);",
+  "to": ""
+ },
+ "the-browser-prints-the-address": {
+  "file": "packages/web/src/pages/GuestPaperPage.css",
+  "from": "@page { size: A4; margin: 0; }",
+  "to": "@page { size: A4; margin: 14mm; }"
+ },
+ "no-room-above-a-sheet": {
+  "file": "packages/web/src/pages/GuestPaperPage.css",
+  "from": "  .gp-margin { display: table-header-group; }\n",
+  "to": ""
+ },
+ "the-cards-start-at-the-edge": {
+  "file": "packages/web/src/pages/GuestPaperPage.css",
+  "from": "justify-content: center; padding-top: 11mm; }",
+  "to": "justify-content: center; }"
+ },
+ "the-sites-policy-does-not-come-back": {
+  "file": "packages/web/src/lib/guest-list/use-private-page-head.ts",
+  "from": "      document.head.append(site);\n      site.remove();\n",
+  "to": ""
+ },
+ "the-title-stays": {
+  "file": "packages/web/src/lib/guest-list/use-private-page-head.ts",
+  "from": "return () => { document.title = before; };",
+  "to": "return undefined;"
+ },
+ "a-tidy-up-can-reload-the-page": {
+  "file": "packages/web/src/main.tsx",
+  "from": "  void loadOptional(async () => {\n    const { sweepGuestListsAtBoot }",
+  "to": "  void (async () => {\n    const { sweepGuestListsAtBoot }"
+ },
+ "a-change-is-taken-while-a-delete-goes": {
+  "file": "packages/web/src/stores/guest-list-store.ts",
+  "from": "if (session === null || list === null || session.erasing) return;\n        let next: GuestList;",
+  "to": "if (session === null || list === null) return;\n        let next: GuestList;"
+ },
+ "undo-while-a-delete-goes": {
+  "file": "packages/web/src/stores/guest-list-store.ts",
+  "from": "if (session === null || list === null || session.erasing) return;\n        const previous",
+  "to": "if (session === null || list === null) return;\n        const previous"
+ },
+ "an-earlier-copy-is-not-said": {
+  "file": "packages/web/src/stores/guest-list-store.ts",
+  "from": "set({ kept: false, earlierKept: session.loaded !== null });",
+  "to": "set({ kept: false });"
+ },
+ "a-new-list-is-called-kept": {
+  "file": "packages/web/src/stores/guest-list-store.ts",
+  "from": "kept: refused === null && !session.unread,",
+  "to": "kept: true,"
+ },
+ "a-new-list-writes-over-one-not-seen": {
+  "file": "packages/web/src/stores/guest-list-store.ts",
+  "from": "        if (refused === \"not-kept\") session.unread = true;\n",
+  "to": ""
+ }
+}

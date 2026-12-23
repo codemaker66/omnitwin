@@ -1,0 +1,86 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/journeys/instrument/hands.check.ts e2e/journeys/support/hands.ts src/__tests__/startup-guardrails.test.ts src/components/guest-list/GuestPanel.tsx src/components/guest-list/GuestPaste.tsx src/components/guest-list/GuestRows.tsx src/components/guest-list/GuestTables.tsx src/components/guest-list/KitGate.tsx src/components/guest-list/__tests__/GuestPaste.test.tsx src/components/guest-list/__tests__/GuestRows.test.tsx src/components/guest-list/__tests__/GuestTables.test.tsx src/components/guest-list/words.ts src/lib/__tests__/event-layout-starts.test.ts src/lib/guest-list/__tests__/paper.test.ts src/lib/guest-list/__tests__/parse-paste.columns.test.ts src/lib/guest-list/__tests__/parse-paste.test.ts src/lib/guest-list/__tests__/seating.test.ts src/lib/guest-list/__tests__/table-ring-layout.test.ts src/lib/guest-list/after-a-name.ts src/lib/guest-list/export.ts src/lib/guest-list/model.ts src/lib/guest-list/paper.ts src/lib/guest-list/parse-paste.ts src/lib/guest-list/seating.ts src/lib/guest-list/table-ring-layout.ts src/lib/guest-list/use-private-page-head.ts src/main.tsx src/pages/GuestListPage.tsx src/pages/GuestPaperPage.tsx src/pages/__tests__/GuestListPage.test.tsx src/pages/__tests__/GuestPaperPage.test.tsx src/pages/__tests__/guest-paper-css.test.ts src/stores/__tests__/guest-list-store.test.ts src/stores/guest-list-store.ts"
+    },
+    {
+     "name": "state",
+     "tests": "state.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "small",
+     "tests": "small.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "paper",
+     "tests": "paper.txt",
+     "pkg": "web"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "the-journeys-own-instrument",
+     "dir": "packages/web",
+     "run": "xvfb-run --auto-servernum pnpm exec playwright test -c playwright.journeys-instrument.config.ts --reporter=list"
+    },
+    {
+     "name": "its-new-cases-ten-times",
+     "dir": "packages/web",
+     "run": "xvfb-run --auto-servernum pnpm exec playwright test -c playwright.journeys-instrument.config.ts -g 'answers still on their way' --repeat-each=10 --reporter=list"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "the-journey-and-the-portraits",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/guest-list-journey.spec.ts e2e/guest-list-portraits.spec.ts --reporter=list --retries=0 --repeat-each=2"
+    },
+    {
+     "name": "every-route-by-keyboard-and-contrast",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  }
+ }
+}

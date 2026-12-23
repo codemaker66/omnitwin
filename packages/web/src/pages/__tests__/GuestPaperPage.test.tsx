@@ -284,9 +284,23 @@ describe("the guest paper page: the switch and the address", () => {
     expect(document.title).toBe("Table plan and paper");
     expect(metas("robots").map((m) => m.content)).toEqual(["noindex, nofollow"]);
     expect(metas("referrer").map((m) => m.content)).toEqual(["no-referrer"]);
+    // Taking the tag away does not take the policy back: the site's own is set again as the page leaves.
+    const policies: string[] = [];
+    const append = document.head.append.bind(document.head);
+    vi.spyOn(document.head, "append").mockImplementation((...nodes) => {
+      for (const node of nodes) if (node instanceof HTMLMetaElement && node.name === "referrer") policies.push(node.content);
+      append(...nodes);
+    });
     view.unmount();
+    expect(policies).toEqual(["strict-origin-when-cross-origin"]);
     expect(metas("robots")).toHaveLength(0);
     expect(metas("referrer")).toHaveLength(0);
+    expect(document.title).toBe("before");
+  });
+
+  it("opens the one list however the plan's id is typed in the address", async () => {
+    open(`/plan/${PLAN_ID.toUpperCase()}/guests/paper?kit=on&sheet=covers`, await storeHolding(list180()));
+    expect(within(await paper("covers")).getByRole("heading", { level: 2 }).textContent).toBe("172 covers, 18 tables");
   });
 
   it("keeps the head private on the malformed-address sheet too", () => {
@@ -497,23 +511,38 @@ describe("the guest paper page: the other sheets", () => {
     expect(new Set(steps.values())).toEqual(new Set(["1", "2", "3"]));
   });
 
-  it("gives the place cards' pages their own margins while, and only while, the cards are shown", async () => {
+  it("sets no page margin of its own on any sheet: the stylesheet leaves the browser none to print the address in", async () => {
     open(`${PAPER}?kit=on&sheet=place-cards`, await storeHolding(list180()));
-    const sheet = await paper("place-cards");
-    const styles = Array.from(screen.getByTestId("guest-paper-page").querySelectorAll("style"));
-    expect(styles.map((style) => style.textContent)).toEqual(["@media print{@page{size:A4;margin:10mm 14mm}}"]);
-    expect(styles[0]?.closest("[data-sheet]")).toBe(sheet);
-    // Two columns of five 90 by 55 mm cards fit inside those margins on A4 (210 by 297 mm).
-    const margin = /margin:(\d+)mm (\d+)mm/u.exec(styles[0]?.textContent ?? "");
-    const [vertical, horizontal] = [Number(margin?.[1]), Number(margin?.[2])];
-    expect(2 * vertical + 5 * 55).toBeLessThanOrEqual(297);
-    expect(2 * horizontal + 2 * 90).toBeLessThanOrEqual(210);
-
-    for (const [name, other] of [["Table plan", "table-plan"], ["Guests by table", "by-table"], ["Covers for the caterer", "covers"]] as const) {
+    await paper("place-cards");
+    for (const [name, sheet] of SHEET_LINKS) {
       fireEvent.click(within(tools()).getByRole("link", { name }));
-      await paper(other);
+      const found = await paper(sheet);
       expect(screen.getByTestId("guest-paper-page").querySelectorAll("style")).toHaveLength(0);
+      // The room at the head of every printed page is a table's header group, which a browser repeats as it does the footer.
+      const heads = found.querySelectorAll('table > thead[aria-hidden="true"]');
+      expect(heads).toHaveLength(sheet === "place-cards" ? 0 : 1);
+      if (heads[0] !== undefined) expect(text(heads[0])).toBe("");
     }
+  });
+
+  it("says on the paper itself how many guests have no table, where the caterer and the door read it", async () => {
+    open(`${PAPER}?kit=on&sheet=covers`, await storeHolding(list180()));
+    const missing = within(await paper("covers")).getByText("8 more guests on the list have no table yet. They are not counted here.");
+    expect(missing.closest("[aria-hidden]")).toBeNull();
+    for (const [name, sheet] of [["Table plan", "table-plan"], ["Guests by table", "by-table"], ["Host & VIP guide", "host-guide"]] as const) {
+      fireEvent.click(within(tools()).getByRole("link", { name }));
+      expect(within(await paper(sheet)).getByText("8 guests on the list have no table yet, so they are not on this sheet.")).toBeTruthy();
+    }
+    fireEvent.click(within(tools()).getByRole("link", { name: "Place cards" }));
+    expect(text(await paper("place-cards"))).not.toMatch(/no table yet/u);
+  });
+
+  it("prints no such line when every guest has a table", async () => {
+    const all = list180();
+    open(`${PAPER}?kit=on&sheet=covers`, await storeHolding({ ...all, guests: all.guests.slice(0, 172) }));
+    expect(text(await paper("covers"))).not.toMatch(/no table yet/u);
+    fireEvent.click(within(tools()).getByRole("link", { name: "Table plan" }));
+    expect(text(await paper("table-plan"))).not.toMatch(/no table yet/u);
   });
 
   it("the covers sheet holds no guest's name", async () => {
@@ -757,7 +786,7 @@ describe("the guest paper page: printing", () => {
     const store = await storeHolding(list180({ paperVersion: 2, changedSincePrint: true, printedAt: "2026-11-10T09:00:00.000Z" }));
     open(`${PAPER}?kit=on&sheet=covers`, store);
     const sheet = await paper("covers");
-    expect(text(sheet.querySelector(".gp-foot"))).toBe("Version 2 · printed 10 November 2026");
+    expect(text(sheet.querySelector(".gp-foot"))).toBe("Version 2 · printed 10 November 2026 · changed since");
     // A listener added after the page's runs after it, as the browser's print
     // layout does: it reads what will be printed.
     let laidOut = "";
@@ -930,17 +959,16 @@ describe("the guest paper page: printing", () => {
     const words = within(tools()).getByText(
       "This browser is not keeping the list. It will be gone when you close this tab. Download it before you leave.",
     );
-    // Announced: an alert, in the tools' status region that is always on the page.
+    // Announced as an alert, by itself: inside the tools' status region it could be read twice.
     expect(words.getAttribute("role")).toBe("alert");
-    expect(words.parentElement?.getAttribute("role")).toBe("status");
-    expect(words.parentElement?.classList.contains("gp-tools__notices")).toBe(true);
+    expect(words.closest("[role='status']")).toBeNull();
   });
 
   it("keeps the tools' notices region on the page, announced as a status, while it holds no notice", async () => {
     open(`${PAPER}?kit=on`, await storeHolding(list180()));
     await paper("table-plan");
-    const notices = tools().querySelector(".gp-tools__notices");
-    expect(notices?.getAttribute("role")).toBe("status");
+    const notices = tools().querySelector(".gp-tools__notices[role='status']");
+    expect(notices).not.toBeNull();
     expect(notices?.children).toHaveLength(0);
   });
 
@@ -955,12 +983,73 @@ describe("the guest paper page: printing", () => {
       sweep: () => Promise.resolve([]),
     };
     open(`${PAPER}?kit=on`, unread);
-    await paper("table-plan");
-    const words = within(tools()).getByText(
-      "The list kept here for this plan could not be opened just now. Reload the page to try again. Anything added here is not being kept.",
-    );
+    const words = await screen.findByText("The list kept here for this plan could not be opened just now, so there is nothing to print yet.");
     expect(words.getAttribute("role")).toBe("alert");
-    expect(within(tools()).queryByText(/This browser is not keeping the list/)).toBeNull();
+    expect(screen.queryByText(/This browser is not keeping the list/)).toBeNull();
+    // Nothing is known of the list: no sheet of it is shown, and no "0 covers" can go to a caterer.
+    expect(screen.queryByTestId("guest-paper-sheet")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Print" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Back to the list" }).getAttribute("href")).toBe(`/plan/${PLAN_ID}/guests?kit=on`);
+    // Nor does the browser's own Print record a print of it.
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(currentList().paperVersion).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Tried again just now. It still could not be opened.")).toBeTruthy();
+  });
+
+  it("opens the sheet when a second try reads the list", async () => {
+    const real = await storeHolding(list180());
+    const device = { refuses: true };
+    open(`${PAPER}?kit=on&sheet=covers`, { ...real, open: (planId) => (device.refuses ? Promise.resolve({ kind: "not-kept" }) : real.open(planId)) });
+    await screen.findByText("The list kept here for this plan could not be opened just now, so there is nothing to print yet.");
+    device.refuses = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(within(await paper("covers")).getByRole("heading", { level: 2 }).textContent).toBe("172 covers, 18 tables");
+  });
+
+  it("says that an earlier copy is still kept here, when there is one", async () => {
+    const real = await storeHolding(list180());
+    open(`${PAPER}?kit=on`, { ...real, save: () => Promise.resolve({ kind: "not-kept" }) });
+    await paper("table-plan");
+    fireEvent.click(within(tools()).getByRole("button", { name: "Print" }));
+    await waitFor(() => { expect(printSpy).toHaveBeenCalledTimes(1); });
+    expect(within(tools()).getByRole("alert").textContent).toBe(
+      "This browser is not keeping your latest changes. They will be gone when you close this tab, and an earlier copy of this list stays in this browser. Download the list before you leave.",
+    );
+  });
+
+  it("says on the screen that the list has changed since the version it names, and not on the sheet that goes out", async () => {
+    open(`${PAPER}?kit=on`, await storeHolding(list180({ paperVersion: 6, changedSincePrint: true, printedAt: "2026-11-13T18:20:00.000Z" })));
+    const sheet = await paper("table-plan");
+    expect(text(tools().querySelector(".gp-tools__version"))).toBe("Version 6 · printed 13 November 2026");
+    expect(within(tools()).getByText("The list has changed since. The next print is version 7.")).toBeTruthy();
+    expect(text(sheet.querySelector(".gp-foot"))).toBe("Version 6 · printed 13 November 2026 · changed since");
+    let went = "";
+    printSpy.mockImplementation(() => { went = text(document.querySelector(".gp-running")); });
+    fireEvent.click(within(tools()).getByRole("button", { name: "Print" }));
+    await waitFor(() => { expect(printSpy).toHaveBeenCalledTimes(1); });
+    expect(went).toMatch(/^Version 7 · printed [^·]+$/u);
+    expect(within(tools()).queryByText(/The list has changed since/u)).toBeNull();
+  });
+
+  it("prints only the sheet Print was pressed on: moving to another sheet while it waits ends that press, and says so", async () => {
+    const fonts = deferred<undefined>();
+    fontsReady(fonts.promise);
+    open(`${PAPER}?kit=on&sheet=covers`, await storeHolding(list180()));
+    await paper("covers");
+    fireEvent.click(within(tools()).getByRole("button", { name: "Print" }));
+    fireEvent.click(within(tools()).getByRole("link", { name: "Guests by table" }));
+    await paper("by-table");
+    fonts.resolve(undefined);
+    const words = await within(tools()).findByText("You moved to another sheet before the print was ready, so nothing was printed. Press Print to print this one.");
+    expect(words.closest("[role='status']")).not.toBeNull();
+    expect(printSpy).not.toHaveBeenCalled();
+    expect(currentList().paperVersion).toBe(0);
+
+    fireEvent.click(within(tools()).getByRole("button", { name: "Print" }));
+    await waitFor(() => { expect(printSpy).toHaveBeenCalledTimes(1); });
+    expect(currentList().paperVersion).toBe(1);
+    expect(screen.queryByText(/You moved to another sheet/u)).toBeNull();
   });
 });
 
@@ -2014,8 +2103,8 @@ describe("the guest paper page: the Print button holds its print while another t
     await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
     expect(version).toBe("Version 1 · printed 15 November 2026");
     expect(within(tools()).queryByText(PRINT_HELD_WORDS)).toBeNull();
-    // The page says the list is not being kept, as it did before.
-    expect(within(tools()).getByText(/^This browser is not keeping the list\./).getAttribute("role")).toBe("alert");
+    // The page says this tab's changes are not being kept, and that the copy they were made to is.
+    expect(within(tools()).getByText(/^This browser is not keeping your latest changes\./).getAttribute("role")).toBe("alert");
   });
 
   // What one press recorded, met and saw is the press's own. So the browser's own Print command,

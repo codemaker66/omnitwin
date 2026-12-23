@@ -116,6 +116,44 @@ describe("sortKey and planLabel", () => {
     }
   });
 
+  it("files a name under its surname when letters, a suffix or a note in brackets come after it", () => {
+    for (const [name, key, label] of [
+      ["Deacon Ian Smith OBE", "Smith Deacon Ian OBE", "Smith, Deacon Ian OBE"],
+      ["Ian Smith, OBE", "Smith Ian OBE", "Smith, Ian OBE"],
+      ["Ian Smith O.B.E., DL", "Smith Ian O.B.E., DL", "Smith, Ian O.B.E., DL"],
+      ["Callum Reid Jr", "Reid Callum Jr", "Reid, Callum Jr"],
+      ["Callum Reid, Jr.", "Reid Callum Jr.", "Reid, Callum Jr."],
+      ["Ailsa Fraser (plus one)", "Fraser Ailsa (plus one)", "Fraser, Ailsa (plus one)"],
+      ["Fraser, Ailsa (plus one)", "Fraser Ailsa (plus one)", "Fraser, Ailsa (plus one)"],
+      ["Dr Mei Ling PhD [vegan]", "Ling Dr Mei PhD [vegan]", "Ling, Dr Mei PhD [vegan]"],
+      ["Henry Baird III", "Baird Henry III", "Baird, Henry III"],
+      ["Jane Kerr KC", "Kerr Jane KC", "Kerr, Jane KC"],
+      ["Mr Smith OBE", "Smith Mr OBE", "Smith, Mr OBE"],
+      ["IAN SMITH OBE", "SMITH IAN OBE", "SMITH, IAN OBE"],
+    ] as const) {
+      expect(sortKey(name, "last-word"), name).toBe(key);
+      expect(planLabel(name, "last-word"), name).toBe(label);
+      expect(planLabel(name, "first-word"), name).toBe(name);
+    }
+  });
+
+  it("never takes a surname for letters after a name", () => {
+    for (const [name, label] of [
+      ["Jack Ma", "Ma, Jack"],
+      ["Sandeep KC", "KC, Sandeep"],
+      ["SANDRA BEM", "BEM, SANDRA"],
+      ["ANA LUISA FRIAS", "FRIAS, ANA LUISA"],
+      ["LI WEI MENG", "MENG, LI WEI"],
+      ["Olivia Senior", "Senior, Olivia"],
+      ["Ondo Mba", "Mba, Ondo"],
+      ["Ian SMITH", "SMITH, Ian"],
+      ["(plus one)", "one), (plus"],
+      ["OBE", "OBE"],
+    ] as const) {
+      expect(planLabel(name, "last-word"), name).toBe(label);
+    }
+  });
+
   it("leaves a comma name as written for a first-word sort", () => {
     expect(sortKey("Fraser, Ailsa", "first-word")).toBe("Fraser, Ailsa");
     expect(planLabel("Fraser, Ailsa", "first-word")).toBe("Fraser, Ailsa");

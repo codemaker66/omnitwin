@@ -2,19 +2,21 @@ import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type Key
 import { flushSync } from "react-dom";
 import { getPublicConfig } from "../api/configurations.js";
 import { BulkPhotoMatch, type BulkOutcome, type BulkProgress } from "../components/guest-list/BulkPhotoMatch.js";
-import { GuestPanel, type RoomState } from "../components/guest-list/GuestPanel.js";
+import { GuestPanel, useHeldStill, type Erased, type RoomState } from "../components/guest-list/GuestPanel.js";
 import { GuestPaste, type PastedGuest } from "../components/guest-list/GuestPaste.js";
-import { GuestRows, type GuestFilter } from "../components/guest-list/GuestRows.js";
+import { GuestRows, type Editing, type GuestFilter } from "../components/guest-list/GuestRows.js";
 import { GuestTables } from "../components/guest-list/GuestTables.js";
 import { KitGate } from "../components/guest-list/KitGate.js";
 import {
   counted,
   DATE_REFUSED,
   NOT_KEPT,
+  NOT_KEPT_CHANGES,
   NOT_OPENED,
   noticeWords,
   seatedSentence,
   toSeatSentence,
+  undoneWords,
 } from "../components/guest-list/words.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import {
@@ -32,12 +34,14 @@ import {
   addGuests,
   linkTableToPlan,
   moveGuest,
+  newTableNumbers,
   seatEveryone,
   setGuestPhoto,
   setTables,
   setTableSeats,
   summary,
   swapSeats,
+  toldApart,
   type MoveRefusal,
 } from "../lib/guest-list/seating.js";
 import { PORTRAIT_PRUNE_GRACE_MS, guestListStore, guestPhotoStore, type GuestListStore, type GuestPhotoStore } from "../lib/guest-list/store.js";
@@ -215,9 +219,16 @@ function GuestDesk({
   useKeepWhenHidden();
   // Each delete draws the desk afresh, so nothing the planner typed, pasted or was told about a guest stays on the page.
   const [erasures, setErasures] = useState(0);
-  const erase = async (): Promise<void> => {
+  const erase = async (): Promise<Erased> => {
+    // The question gave a number. What another tab has kept since is taken up first, and the planner is
+    // asked again about the list as it is now. A change made here goes first, as a take-up never drops one.
+    const shown = useGuestListStore.getState().takeUps;
+    await useGuestListStore.getState().flush();
+    await useGuestListStore.getState().refresh();
+    if (useGuestListStore.getState().takeUps !== shown) return "changed";
     // Only a delete that took draws the desk afresh. One the browser refused leaves the list on the page, which says so.
     if (await useGuestListStore.getState().eraseList()) setErasures((n) => n + 1);
+    return "tried";
   };
 
   let body: ReactElement;
@@ -315,7 +326,7 @@ interface ReadyDeskProps {
   readonly list: GuestList;
   readonly room: RoomState;
   readonly photoStore?: GuestPhotoStore;
-  readonly onErase: () => Promise<void>;
+  readonly onErase: () => Promise<Erased>;
   /** This desk was drawn after a delete: the focus starts on the sheet's heading. */
   readonly afterErase: boolean;
 }
@@ -323,6 +334,9 @@ interface ReadyDeskProps {
 function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: ReadyDeskProps): ReactElement {
   const id = useId();
   const kept = useGuestListStore((s) => s.kept);
+  const earlierKept = useGuestListStore((s) => s.earlierKept);
+  const deleting = useGuestListStore((s) => s.deleting);
+  const still = useHeldStill(deleting);
   const unread = useGuestListStore((s) => s.unread);
   const notice = useGuestListStore((s) => s.notice);
   const canUndo = useGuestListStore((s) => s.canUndo);
@@ -334,10 +348,10 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
   );
   const photos = useGuestPhotos(planId, photoIds, photoStore);
   /** A delete first stops this desk's attaches and waits for them, so none stores a portrait after the list has gone. */
-  const eraseWithPortraits = async (): Promise<void> => {
+  const eraseWithPortraits = async (): Promise<Erased> => {
     await photos.stopAll();
     try {
-      await onErase();
+      return await onErase();
     } finally {
       // A delete that did not take keeps this desk, and its attaches run again; one that took draws a new desk.
       photos.resume();
@@ -347,6 +361,8 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
   const [view, setView] = useState<View>(() => (list.tables.length > 0 ? "tables" : "all"));
   const [openTableId, setOpenTableId] = useState<string | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
+  /** What is typed for the guests being edited: held here, so that a look at the tables does not lose it. */
+  const [edits, setEdits] = useState<readonly Editing[]>([]);
   const [returnView, setReturnView] = useState<View | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [said, setSaid] = useState("");
@@ -383,9 +399,10 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
   // A change from elsewhere (undo) shows in the field.
   useEffect(() => { setDateDraft(list.eventDate ?? ""); }, [list.eventDate]);
 
-  // A list taken up from another tab: the seat line and the date refusal spoke of the list before it.
+  // A list taken up from another tab: the seat line, the table notice and the date refusal spoke of the list before it.
   useEffect(() => {
     setSaid("");
+    setTableNotice(null);
     setDateRefused(false);
   }, [takeUps]);
 
@@ -420,10 +437,14 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
     const active = document.activeElement;
     tableNoticeFrom.current = active instanceof HTMLElement && active !== document.body ? active : null;
     setTableNotice(words);
+    // The status line may say where a guest sits who has just been sent back to seat.
+    setSaid("");
   };
 
   const chosen = moving === null ? undefined : list.guests.find((g) => g.id === moving);
   const movingId = chosen === undefined ? null : chosen.id;
+  /** Which of two guests of the same name is being moved. */
+  const chosenApart = chosen === undefined ? undefined : toldApart(list.guests).get(chosen.id);
 
   const finishMoving = (): void => {
     setMoving(null);
@@ -607,12 +628,17 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
 
   const addPasted = (guests: readonly PastedGuest[]): void => {
     const ids = guests.map(() => crypto.randomUUID());
-    const before = list.guests.length;
-    const next = addGuests(list, guests, ids);
-    apply((l) => addGuests(l, guests, ids));
+    // A list downloaded from this page brings its tables back, those that are not here already.
+    const tableIds = newTableNumbers(list, guests).map(() => crypto.randomUUID());
+    const next = addGuests(list, guests, ids, tableIds);
+    apply((l) => addGuests(l, guests, ids, tableIds));
     setPasteOpen(false);
     showView("all");
-    setSaid(`${counted(next.guests.length - before, "guest was", "guests were")} added.`);
+    const added = next.guests.slice(list.guests.length);
+    const seated = added.filter((guest) => guest.tableId !== null).length;
+    setSaid(`${counted(added.length, "guest was", "guests were")} added.${
+      guests.some((guest) => guest.table !== undefined) ? ` ${seated === added.length && seated > 1 ? "All" : String(seated)} of them ${seated === 1 ? "has a seat" : "have their seats"}.` : ""
+    }`);
     focusOn("next");
   };
 
@@ -767,7 +793,8 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
 
   return (
     <div className="gl-desk" data-testid="guest-list-desk">
-      <main className="gl-sheet">
+      {/* While a delete is going no change is taken, so nothing here offers one. */}
+      <main className="gl-sheet" ref={still}>
         <header className="gl-head">
           <h1 className="gl-eyebrow" ref={headingRef} tabIndex={-1}>Guest list</h1>
           <label className="gl-title">
@@ -833,17 +860,20 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
           ))}
         </dl>
 
-        {/* Always on the page, so a notice that appears in it is announced; the two that warn of losing work are alerts. */}
-        <div className="gl-notices" role="status">
+        {/* The warning that work may be lost is an alert, read out by itself: in the region below it, some screen readers would read it twice. */}
+        <div className="gl-notices">
           {unread ? (
             <div className="gl-notice" data-notice="unread" data-tone="alert" role="alert">
               <p>{NOT_OPENED}</p>
             </div>
           ) : !kept && (
             <div className="gl-notice" data-notice="not-kept" data-tone="alert" role="alert">
-              <p>{NOT_KEPT}</p>
+              <p>{earlierKept ? NOT_KEPT_CHANGES : NOT_KEPT}</p>
             </div>
           )}
+        </div>
+        {/* Always on the page, so a notice that appears in it is announced. */}
+        <div className="gl-notices" role="status">
           {notice !== null && (
             <div className="gl-notice" data-notice={notice.kind} data-tone="attention">
               <p>{noticeWords(notice)}</p>
@@ -872,7 +902,7 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
         {chosen !== undefined && (
           <div className="gl-moving" role="group" aria-labelledby={`${id}-moving`}>
             <p className="gl-moving__words" translate="no" id={`${id}-moving`} ref={movingRef} tabIndex={-1}>
-              {`Moving ${chosen.name}${chosenAt?.table === undefined ? "" : ` from table ${String(chosenAt.table)}, seat ${String(chosenAt.seat)}`}. Choose a free seat or a table.`}
+              {`Moving ${chosen.name}${chosenApart === undefined ? "" : ` (${chosenApart})`}${chosenAt?.table === undefined ? "" : ` from table ${String(chosenAt.table)}, seat ${String(chosenAt.seat)}`}. Choose a free seat or a table.`}
             </p>
             <p className="gl-moving__hint">Escape lets go.</p>
             <div className="gl-actions">
@@ -950,6 +980,8 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
                   moving={movingId}
                   onChoose={choose}
                   onChange={(change) => { apply(change); }}
+                  edits={edits}
+                  onEdits={setEdits}
                   photoUrls={photos.urls}
                   onAttachPhoto={attachGuestPhoto}
                   onRemovePhoto={removeGuestPhoto}
@@ -980,14 +1012,17 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
         onSeatEveryone={seatAll}
         onUndo={() => {
           undoLast();
-          // What the status line said (where a guest sits, how many were added) may no longer be true.
-          setSaid("");
+          const after = useGuestListStore.getState().list;
+          // What the status line and the table notice said may no longer be true: the line says what was taken back.
+          setSaid(after === null || after === list ? "" : undoneWords(list, after));
+          setTableNotice(null);
         }}
-        // Where this device is not keeping the list, the file now stands in for it: the page state stops
+        deleting={deleting}
+        // Where this device is not keeping the list, the file the planner has stands in for it: the page state stops
         // asking the browser before the tab goes, until the list next changes or the device is found to
         // be keeping it after all. (The file holds the guests' names, their parties, table numbers and
         // seats; not the event's name, its date or the tables' own names.)
-        onDownloaded={() => { useGuestListStore.getState().listDownloaded(); }}
+        onHaveFile={() => { useGuestListStore.getState().listDownloaded(); }}
         onErase={eraseWithPortraits}
       />
     </div>
