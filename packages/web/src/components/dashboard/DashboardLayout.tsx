@@ -240,6 +240,15 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     if (findOpen && navigationType !== NavigationType.Replace) setFindOpen(false);
   }
   useEffect(() => { setFindOpen(false); }, [user?.id, user?.venueId]);
+  // Find gives the keyboard back to what had it (use-focus-trap.ts). When that
+  // has gone meanwhile (an enquiry asked for before Find opened has taken the
+  // list's place), the page itself takes it, so that it is never nowhere.
+  const putFindAway = useRef(false);
+  useEffect(() => {
+    if (findOpen || !putFindAway.current) return;
+    putFindAway.current = false;
+    if (document.activeElement === null || document.activeElement === document.body) mainRef.current?.focus({ preventScroll: true });
+  }, [findOpen]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.repeat || event.isComposing) return;
@@ -249,6 +258,7 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
       if (!isK) return;
       if (findOpen) {
         event.preventDefault();
+        putFindAway.current = true;
         setFindOpen(false);
         return;
       }
@@ -286,7 +296,10 @@ function DashboardLayoutShell({ activeView, onViewChange, mainLabel, surface, fi
     // presses to leave it, as with the header's own links.
     void navigate(target.href, { replace: target.href === `${location.pathname}${location.search}` });
   }, [findSource, location.pathname, location.search, navigate]);
-  const closeFind = useCallback(() => { setFindOpen(false); }, []);
+  const closeFind = useCallback(() => {
+    putFindAway.current = true;
+    setFindOpen(false);
+  }, []);
   useEffect(() => {
     if (openMenu === null) return;
     const currentRef = openMenu === "more" ? moreRef : accountRef;

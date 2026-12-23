@@ -1,0 +1,36 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at-the-email",
+     "dir": ".",
+     "run": "cp .checks-lab/look-email.spec.ts packages/web/e2e/look-email.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-email.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "wording-and-the-forms-that-show-it",
+     "pkg": "packages/web",
+     "tests": [
+      "src/__tests__/activity-convention.test.ts",
+      "src/components/dashboard/__tests__/SetupKeptWords.test.tsx",
+      "src/components/dashboard/rota"
+     ]
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,110 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { PromotionDraft } from "@omnitwin/types";
+import { letPageGo } from "../../../lib/page-leave.js";
+import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
+import { forgetProposalMemory, rememberReply } from "../proposals/proposal-memory.js";
+import {
+  amendWords, forgetAllDeskWords, forgetDeskWords, hasUnsavedWords, keepWords, recallWords, unsavedRecords, unsavedWordsNamed, type DeskWords,
+} from "../desk-words.js";
+
+// ---------------------------------------------------------------------------
+// Words typed in a desk's form: kept per person and record, named at Sign
+// Out, and held against a reload only while any would be lost with the page.
+// ---------------------------------------------------------------------------
+
+const person: AuthUser = { id: "u1", email: "catherine@example.test", role: "sales", platformRole: "none", venueId: "v1", name: "Catherine Tait" };
+const from: PromotionDraft = { bookingId: "h1", to: null, subject: "Your date", body: "Dear Jane," };
+const email = (body: string, taken = false): DeskWords["email"] => ({ from, body, taken });
+
+function reloadHeld(): boolean {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+afterEach(() => {
+  forgetAllDeskWords();
+  forgetProposalMemory();
+  letPageGo(false);
+  useAuthStore.getState().setUser(null);
+});
+
+describe("words typed in a desk's form", () => {
+  it("are one person's, about one record, and nobody else's", () => {
+    keepWords("u1", "email", "h1", email("Mine"));
+    keepWords("u12", "email", "h1", email("Another's"));
+    expect(recallWords("u1", "email", "h1")?.body).toBe("Mine");
+    expect(recallWords("u12", "email", "h1")?.body).toBe("Another's");
+    expect(recallWords("u1", "email", "h2")).toBeNull();
+    expect(recallWords("u2", "email", "h1")).toBeNull();
+    expect(unsavedWordsNamed("u1")).toEqual(["an email to a client"]);
+    forgetDeskWords("u1");
+    expect(recallWords("u1", "email", "h1")).toBeNull();
+    expect(recallWords("u12", "email", "h1")?.body).toBe("Another's");
+  });
+
+  it("are named with how many there are, and not once they are in the person's own hands", () => {
+    keepWords("u1", "email", "h1", email("One"));
+    keepWords("u1", "email", "h2", email("Two"));
+    expect(unsavedWordsNamed("u1")).toEqual(["2 emails to clients"]);
+    keepWords("u1", "email", "h2", email("Two", true));
+    expect(unsavedWordsNamed("u1")).toEqual(["an email to a client"]);
+    expect(hasUnsavedWords("u1", "email", "h1")).toBe(true);
+    expect(hasUnsavedWords("u1", "email", "h2")).toBe(false);
+    keepWords("u1", "email", "h1", null);
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+    expect(recallWords("u1", "email", "h2")?.body).toBe("Two");
+  });
+
+  it("on the rota are named at Sign Out with the rest, and found again by the record they are about", () => {
+    const staff: DeskWords["staff"] = { title: "Callum Reid's record", changes: [{ field: "phone", was: "", now: "07700 900123" }], sending: false, toldOf: null };
+    const leave: DeskWords["leave"] = { title: "Leave for Callum Reid", draft: { from: "2026-10-07", to: "2026-10-08", reason: "leave", note: "" }, sending: false };
+    keepWords("u1", "email", "h1", email("One"));
+    keepWords("u1", "staff", "p1", staff);
+    keepWords("u1", "staff", "p2", { ...staff, changes: [] });
+    keepWords("u1", "leave", "p1", leave);
+    keepWords("u2", "staff", "p3", staff);
+    expect(unsavedWordsNamed("u1")).toEqual(["an email to a client", "a staff record", "leave for someone on the rota"]);
+    expect(unsavedRecords("u1", "staff")).toEqual([{ record: "p1", words: staff }]);
+    forgetDeskWords("u1");
+    expect(unsavedRecords("u1", "leave")).toEqual([]);
+    expect(unsavedRecords("u2", "staff")).toHaveLength(1);
+  });
+
+  it("can be changed by a late answer only while they are still kept", () => {
+    keepWords("u1", "email", "h1", email("One"));
+    amendWords("u1", "email", "h1", (words) => ({ ...words, taken: true }));
+    expect(recallWords("u1", "email", "h1")).toEqual(email("One", true));
+    keepWords("u1", "email", "h1", null);
+    amendWords("u1", "email", "h1", (words) => ({ ...words, taken: false }));
+    expect(recallWords("u1", "email", "h1")).toBeNull();
+  });
+
+  it("hold a reload while any are unsaved and someone is signed in, and let it go once none are", () => {
+    useAuthStore.getState().setUser(person);
+    expect(reloadHeld()).toBe(false);
+    keepWords("u1", "email", "h1", email("One"));
+    expect(reloadHeld()).toBe(true);
+    useAuthStore.getState().setUser(null);
+    expect(reloadHeld()).toBe(false);
+    useAuthStore.getState().setUser(person);
+    letPageGo(true);
+    expect(reloadHeld()).toBe(false);
+    letPageGo(false);
+    keepWords("u1", "email", "h1", email("One", true));
+    expect(reloadHeld()).toBe(false);
+  });
+
+  it("go on holding a reload when the Proposals desk's have gone, and its own when these have", () => {
+    useAuthStore.getState().setUser(person);
+    keepWords("u1", "email", "h1", email("One"));
+    rememberReply("u1", "p1", "A reply");
+    rememberReply("u1", "p1", "");
+    expect(reloadHeld()).toBe(true);
+    rememberReply("u1", "p1", "A reply");
+    keepWords("u1", "email", "h1", null);
+    expect(reloadHeld()).toBe(true);
+    rememberReply("u1", "p1", "");
+    expect(reloadHeld()).toBe(false);
+  });
+});
