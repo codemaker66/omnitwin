@@ -1315,6 +1315,13 @@ describe("AdminPanel left before the answer came", () => {
     await said("We could not confirm whether your changes to the space were saved. Open it again to see what it says now.");
   });
 
+  it("says so too when what stands there by then is a colleague's", async () => {
+    const go = await readyToSave();
+    mocks.getVenue.mockResolvedValueOnce(venueDetailFixture({ spaces: [spaceFixture({ heightM: "6.80" })] }));
+    await leaveDuring(mocks.updateSpace, go, LOST);
+    await said("We could not confirm whether your changes to the space were saved. Open it again to see what it says now.");
+  });
+
   it("says in a notice why a venue was not deleted", async () => {
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "Delete Venue" }));

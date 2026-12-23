@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
-import { useState } from "react";
-import { render, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { Profiler, useEffect, useState } from "react";
+import { render, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { FloorPlanPoint } from "@omnitwin/types";
 import { PolygonEditor } from "../PolygonEditor.js";
 
@@ -438,6 +438,27 @@ describe("PolygonEditor", () => {
       fireEvent.change(screen.getByLabelText(`Corner ${String(index + 1)}, down`), { target: { value: y } });
     }
     expect(readValue(container)).toEqual([{ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 4 }]);
+  });
+
+  it("gives the keyboard to a corner added the instant the plan appears", async () => {
+    // The plan arrives as a room's does, from an answer, and the press comes straight after it is on the page, before
+    // anything that waits for a quiet moment has run.
+    function Arriving(): React.ReactElement {
+      const [value, setValue] = useState<readonly FloorPlanPoint[]>([]);
+      useEffect(() => { void Promise.resolve().then(() => { setValue(RECTANGLE_10X10); }); }, []);
+      return <PolygonEditor value={value} onChange={setValue} />;
+    }
+    let pressed = false;
+    const pressAtOnce = (): void => {
+      queueMicrotask(() => {
+        if (pressed || screen.queryByLabelText("Corner 4, across") === null) return;
+        pressed = true;
+        screen.getByRole("button", { name: "Add a corner" }).click();
+      });
+    };
+    render(<Profiler id="plan" onRender={pressAtOnce}><Arriving /></Profiler>);
+    const fifth = await screen.findByLabelText("Corner 5, across");
+    await waitFor(() => { expect(document.activeElement).toBe(fifth); });
   });
 
   it("puts a new corner into the wall after the one in hand", () => {

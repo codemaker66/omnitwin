@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 import type { TurnaroundRuleSetting, TurnaroundRulesResponse } from "@omnitwin/types";
 import {
   CHANGEOVER_SETTERS, createTurnaroundRule, isPermissionRefusal, listTurnaroundRules, retireTurnaroundRule, ruleFromRefusal,
@@ -117,8 +117,10 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
   // Focus follows the reader: back to the row's control after an edit, a
   // keep or a cancelled removal; on to the next row after a removal. A control
   // held while a press is out takes it once that is answered, and someone who
-  // is typing another row's minutes keeps their place.
-  useEffect(() => {
+  // is typing another row's minutes keeps their place. Run with the render, not
+  // after it: a press that came in between would send focus to a control about
+  // to be held.
+  useLayoutEffect(() => {
     const target = focusNext.current;
     if (target === null || sectionRef.current === null) return;
     const selector = target.kind === "add"

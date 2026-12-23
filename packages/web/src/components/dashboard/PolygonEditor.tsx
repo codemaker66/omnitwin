@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactElement } from "react";
 import { polygonBoundingBox, type FloorPlanPoint } from "@omnitwin/types";
 import "./PolygonEditor.css";
 
@@ -225,7 +225,9 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
     [value],
   );
 
-  useEffect(() => {
+  // With the render, not after it: a press that came in between would look for
+  // a corner that is not there yet, and the focus would go nowhere.
+  useLayoutEffect(() => {
     const next = focusNext.current;
     if (next === null) return;
     focusNext.current = null;

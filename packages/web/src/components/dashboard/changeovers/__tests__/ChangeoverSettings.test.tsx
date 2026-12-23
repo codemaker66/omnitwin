@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TurnaroundRuleSetting, TurnaroundRulesResponse } from "@omnitwin/types";
@@ -364,6 +365,25 @@ describe("ChangeoverSettings when an answer never comes, or a colleague was ther
     await act(async () => { answer({ ...HALL_RULE, confirmedAt: LATER, updatedAt: LATER }); await Promise.resolve(); });
     await waitFor(() => { expect(screen.queryByRole("button", { name: "Keep 2 hours for Grand Hall, any event" })).toBeNull(); });
     expect(document.activeElement).toBe(typing);
+  });
+
+  it("keeps the keyboard's place for a press made the instant the times appear", async () => {
+    let answer: (saved: TurnaroundRuleSetting) => void = () => undefined;
+    mocks.update.mockImplementation(() => new Promise<TurnaroundRuleSetting>((resolve) => { answer = resolve; }));
+    // Straight after the times are on the page, before anything that waits for a quiet moment has run.
+    const pressAtOnce = (): void => {
+      queueMicrotask(() => {
+        if (mocks.update.mock.calls.length > 0) return;
+        screen.queryByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" })?.click();
+      });
+    };
+    render(<Profiler id="changeovers" onRender={pressAtOnce}><ChangeoverSettings venueId={VENUE} canEdit /></Profiler>);
+    await waitFor(() => { expect(mocks.update).toHaveBeenCalledOnce(); });
+    const change = screen.getByRole<HTMLButtonElement>("button", { name: "Change the time for All rooms, any event" });
+    expect(change.disabled).toBe(true);
+    expect(document.activeElement).not.toBe(change);
+    await act(async () => { answer({ ...ALL, confirmedAt: LATER, updatedAt: LATER }); await Promise.resolve(); });
+    await waitFor(() => { expect(document.activeElement).toBe(change); });
   });
 
   it("takes away a time a colleague has removed, and says that the change was not saved", async () => {
