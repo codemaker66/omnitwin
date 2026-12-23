@@ -1128,7 +1128,7 @@ describe("the guest list page: leaving with a change not yet kept", () => {
       fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
       expect(createSpy).toHaveBeenCalledTimes(1);
       expect(askToLeave().defaultPrevented).toBe(true);
-      expect(screen.getByText("Check that the file has been saved. This tab asks before it closes until you say so.")).toBeTruthy();
+      expect(screen.getByText("Check that the file has been saved before you close this tab.")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "I have the file" }));
       expect(askToLeave().defaultPrevented).toBe(false);
       expect(screen.queryByRole("button", { name: "I have the file" })).toBeNull();
@@ -2333,7 +2333,7 @@ describe("the guest list page: a browser that is not keeping the list", () => {
     // The file does not hold this change: having it would not keep what is on the page.
     fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor, again" } });
     expect(screen.queryByRole("button", { name: "I have the file" })).toBeNull();
-    expect(screen.queryByText("Check that the file has been saved. This tab asks before it closes until you say so.")).toBeNull();
+    expect(screen.queryByText("Check that the file has been saved before you close this tab.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
     expect(screen.getByRole("button", { name: "I have the file" })).toBeTruthy();
   });

@@ -139,9 +139,9 @@ describe("sortKey and planLabel", () => {
 
   it("never takes a surname for letters after a name", () => {
     for (const [name, label] of [
-      ["Jack Ma", "Ma, Jack"],
+      ["Hamish Ma", "Ma, Hamish"],
       ["Sandeep KC", "KC, Sandeep"],
-      ["SANDRA BEM", "BEM, SANDRA"],
+      ["MORAG BEM", "BEM, MORAG"],
       ["ANA LUISA FRIAS", "FRIAS, ANA LUISA"],
       ["LI WEI MENG", "MENG, LI WEI"],
       ["Olivia Senior", "Senior, Olivia"],

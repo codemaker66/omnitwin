@@ -105,7 +105,7 @@ export function noTableWords(guests: number, covers: boolean): string {
 }
 
 /** Beside the button that ends the question asked as the tab closes. The browser never says whether a file was saved. */
-export const FILE_ASKED = "Check that the file has been saved. This tab asks before it closes until you say so.";
+export const FILE_ASKED = "Check that the file has been saved before you close this tab.";
 
 /** The tables form was open, with a number typed, while the tables changed: another tab's list was taken up, or Undo pressed. */
 export function tablesChangedWords(tables: number): string {

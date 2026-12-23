@@ -32,7 +32,7 @@ function lastPart(words: readonly string[], end: number): number | null {
   }
   const bare = last.replace(/[.,]/gu, "");
   if (SUFFIX.test(bare) || SUFFIX.test(bare.toLowerCase())) return end - 1;
-  // The second of two words is the surname, whatever it looks like: "Sandeep KC", and "SANDRA BEM" in a list typed in capitals.
+  // The second of two words is the surname, whatever it looks like: "Sandeep KC", and "MORAG BEM" in a list typed in capitals.
   return LETTERS.has(bare) && end > 2 ? end - 1 : null;
 }
 
