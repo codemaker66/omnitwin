@@ -1,3 +1,4 @@
 EnquiriesView decisions > says a caller with no email has to be rung, for either decision, and offers no address to write to
 EnquiriesView decisions > writes to a caller who did leave an address, whose words are still a colleague's note
+a note for a decision > is said to be not saved, never not sent, when the enquiry holds no address to send it to
 an enquiry somebody rang in > lists the number they are reached on, where an address would stand

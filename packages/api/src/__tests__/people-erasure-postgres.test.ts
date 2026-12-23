@@ -697,6 +697,23 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(await count("contact_points WHERE contact_id = $1", [caller])).toBe(0);
   });
 
+  it("leaves the notice of a call that another caller, kept under the same number, could equally have made", async () => {
+    // Filed under somebody else at the desk, so theirs, though it holds only the number she rang from too.
+    const caller = await f.addPerson({ name: "0141 496 0603", phones: ["0141 496 0603"] });
+    const other = await f.addPerson({ name: "Brodie Borrowed Phone", emails: [`borrowed-${randomUUID().slice(0, 8)}@example.test`] });
+    peopleIds.push(caller, other);
+    const hers = await enquiry({ email: null, phone: "0141 496 0603", contactId: caller });
+    const theirs = await enquiry({ email: null, phone: "0141 496 0603", contactId: other });
+    const told = await notice({ body: "0141 496 0603 enquired by phone. People Book staff took the call. Open Enquiries to read it.",
+      actionPath: "/dashboard?view=enquiries", createdAt: await arrivedAt(hers) });
+
+    const erased = await post(`/people/${caller}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    expect(erased.json<{ data: { counts: { enquiries: number; notices: number } } }>().data.counts).toMatchObject({ enquiries: 1, notices: 0 });
+    expect(await count("enquiries WHERE id = $1", [theirs])).toBe(1);
+    expect(await count("event_plan_notifications WHERE id = $1", [told])).toBe(1);
+  });
+
   it("leaves what came from a number another live person holds: it may be theirs", async () => {
     // Filed under the number itself, which is the other's too.
     const leaving = await f.addPerson({ name: "0141 496 0602", phones: ["0141 496 0602"] });

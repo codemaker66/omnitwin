@@ -47,6 +47,9 @@ describe("taking an erased person's names out of kept text", () => {
     const caller = namesToErase(["07700 900123"]);
     expect(caller).toEqual(["07700 900123"]);
     expect(withoutNames("Wedding — 07700 900123", caller)).toBe("Wedding — Erased");
+    // Written in one run, as a phone's own keypad gives it: one word, and still who they are.
+    expect(namesToErase(["07700900123"])).toEqual(["07700900123"]);
+    expect(withoutNames("Wedding — 07700900123", namesToErase(["07700900123"]))).toBe("Wedding — Erased");
     expect(withoutNames("07700 900123 — Dinner", caller)).toBe("Erased — Dinner");
     expect(withoutNames("Wedding — 07700 900124", caller)).toBe("Wedding — 07700 900124");
     expect(withoutNames("Ref 107700 900123", caller)).toBe("Ref 107700 900123");

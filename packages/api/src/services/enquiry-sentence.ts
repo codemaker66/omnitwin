@@ -660,7 +660,10 @@ function readRun(today: Day, list: string, month: number, year: number | undefin
     // "30 to 31 June": the day there is, and what is wrong with the other.
     if (other === null) {
       const none = noSuchDay(part.day, lastMonth, year);
-      return none === null ? null : { day: reading.day, why: reasons(`${none}.`, reading.why) };
+      if (none !== null) return { day: reading.day, why: reasons(`${none}.`, reading.why) };
+      // "28 to 29 February", no year said: the year that has them both.
+      const leap = year === undefined ? nextOf(today, lastMonth, part.day) : null;
+      return leap === null ? null : readRun(today, list, month, leap.year, monthFirst);
     }
     if (serial(other) !== serial(reading.day)) others.push(other);
   }

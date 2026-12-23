@@ -267,6 +267,8 @@ const ROWS: readonly Row[] = [
   // One real day beside it is kept, as a guess.
   { sentence: "Conference 30 to 31 June for 90", occasion: "conference", date: "2027-06-30", guests: 90, guessed: ["date"], notUnderstood: [] },
   { sentence: "Dinner on 31 June or 2 July", occasion: "dinner", date: "2027-07-02", guessed: ["date"], notUnderstood: ["31 June"] },
+  // With no year said, the 29th puts both days in the next leap year.
+  { sentence: "Conference 28 to 29 February for 90", occasion: "conference", date: "2028-02-28", guests: 90, guessed: ["date"], notUnderstood: [] },
   // The month, then people.
   { sentence: "Dinner in June 31 guests", occasion: "dinner", guests: 31, notUnderstood: ["June"] },
   { sentence: "Dinner in June 14 guests", occasion: "dinner", guests: 14, notUnderstood: ["June"] },
@@ -328,6 +330,8 @@ const ROWS: readonly Row[] = [
   { sentence: "Hogmanay dinner on 30 December", occasion: "dinner", date: "2026-12-30", guessed: ["date"], notUnderstood: ["Hogmanay"] },
   // These are kept on a day near their own, so alone they are a guess, and beside a day they are not one.
   { sentence: "Burns Night for 200", occasion: "dinner", date: "2027-01-25", guests: 200, guessed: ["date"], notUnderstood: [] },
+  // A day's own name is nobody's: not a caller called Valentine.
+  { sentence: "It's Valentine's Day, dinner for 40", occasion: "dinner", date: "2027-02-14", guests: 40, guessed: ["date"], notUnderstood: [] },
   { sentence: "Burns Night on 23 January for 200", occasion: "dinner", date: "2027-01-23", guests: 200, notUnderstood: [] },
   { sentence: "Halloween dinner on Saturday 30 October", occasion: "dinner", date: "2027-10-30", notUnderstood: ["Halloween"] },
   // Somebody's daughter is not that somebody.
@@ -429,6 +433,14 @@ describe("one sentence read into an enquiry's fields", () => {
     // Nothing to say when the sentence has no day, or when one was read.
     expect(none("dinner for 80")).toEqual({ date: null, dayNotRead: null });
     expect(read("dinner on 14 June, not the 21st").dayNotRead).toBeNull();
+  });
+
+  it("keeps an address only as long as an enquiry can hold one, and gives a longer one back", () => {
+    const address = (length: number): string => `${"a".repeat(length - "@example.test".length)}@example.test`;
+    expect(read(`Dinner for 40, ${address(255)}`).email?.value).toBe(address(255));
+    const longer = read(`Dinner for 40, ${address(256)}`);
+    expect(longer.email).toBeNull();
+    expect(longer.notUnderstood).toEqual([address(256)]);
   });
 
   it("moves a day by the weeks said, whichever day of the week it is asked on", () => {

@@ -336,7 +336,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       const { enquiryId } = loggedCall(await press({ name: "Ewan Laird", phone: newNumber(), spoke: false }));
       for (const to of ["under_review", status]) {
         const res = await f.server.inject({
-          method: "PATCH", url: `/enquiries/${enquiryId}/status`, headers: f.bearer("manager"), payload: { status: to },
+          method: "POST", url: `/enquiries/${enquiryId}/transition`, headers: f.bearer("manager"), payload: { status: to },
         });
         expect(res.statusCode, res.body).toBe(200);
       }
@@ -353,12 +353,12 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
     const { enquiryId } = loggedCall(await press({ name: "Una Reid", phone: newNumber(), email, spoke: false }));
     for (const to of ["under_review", "approved"]) {
       const res = await f.server.inject({
-        method: "PATCH", url: `/enquiries/${enquiryId}/status`, headers: f.bearer("manager"), payload: { status: to },
+        method: "POST", url: `/enquiries/${enquiryId}/transition`, headers: f.bearer("manager"), payload: { status: to },
       });
       expect(res.statusCode, res.body).toBe(200);
     }
     expect(vi.mocked(sendEmailAsync).mock.calls.map(([message]) => message.to)).toEqual([email]);
-    expect((await stored(enquiryId)).first_response_channel).toBe("email");
+    expect((await stored(enquiryId)).first_response_channel).toBe("decision");
   });
 
   describe("pressed again", () => {

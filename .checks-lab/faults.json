@@ -209,6 +209,16 @@
   "from": "[enquiry.guestName, enquiry.email, enquiry.guestEmail, enquiry.guestPhone].flatMap",
   "to": "[enquiry.guestName, enquiry.email, enquiry.guestEmail].flatMap"
  },
+ "a-number-beside-an-address-keeps-anothers-notice": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "case when btrim(coalesce(rival.\"guest_name\", '')) = '' and ${holdsNoAddress(sql`rival.\"email\"`, sql`rival.\"guest_email\"`)}\n                then btrim(rival.\"guest_phone\") end]",
+  "to": "btrim(rival.\"guest_phone\")]"
+ },
+ "another-callers-notice-goes-with-hers": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "then btrim(rival.\"guest_phone\") end]",
+  "to": "then null end]"
+ },
  "a-number-for-a-name-stays-in-a-title": {
   "file": "packages/api/src/services/people-erasure-text.ts",
   "from": "if (isNumberForAName(name) || (words.length >= 2 && words.every(long))) seen.add(name);",
@@ -298,6 +308,11 @@
   "file": "packages/api/src/routes/bookings.ts",
   "from": "[enquiry.name, enquiry.email, enquiry.guestPhone].map",
   "to": "[enquiry.name, enquiry.email].map"
+ },
+ "a-number-written-in-one-run-is-nobodys-name": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "if (isNumberForAName(name) || (words.length >= 2 && words.every(long))) seen.add(name);",
+  "to": "if (words.length >= 2 && words.every(long)) seen.add(name);"
  },
  "a-year-is-a-number-for-a-name": {
   "file": "packages/api/src/services/people-erasure-text.ts",

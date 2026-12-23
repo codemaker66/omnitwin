@@ -1468,7 +1468,9 @@ async function eraseDecisionReasons(tx: PeopleTx, records: ErasureRecords, names
  * enquiry. The whole opening is matched, so "Jo" never matches "Jo Smith
  * enquired", and a notice another enquiry kept here could equally have
  * written (the same name within the same minutes, a partner's from the
- * shared inbox) stays: it may be theirs.
+ * shared inbox) stays: it may be theirs. A number opens a notice only for
+ * a caller who gave neither name nor address, so an enquiry that holds one
+ * of those beside the number did not write it.
  */
 async function removeEnquiryNotices(tx: PeopleTx, records: ErasureRecords): Promise<number> {
   const enquiryIds = records.enquiries.map((row) => row.id);
@@ -1498,7 +1500,8 @@ async function removeEnquiryNotices(tx: PeopleTx, records: ErasureRecords): Prom
           and ${createdAt} between rival."created_at" - interval '1 minute' and rival."created_at" + interval '10 minutes'
           and exists (
             select 1 from unnest(array[btrim(rival."guest_name"), btrim(rival."email"), btrim(rival."guest_email"),
-              btrim(rival."guest_phone")]) as shown(opening)
+              case when btrim(coalesce(rival."guest_name", '')) = '' and ${holdsNoAddress(sql`rival."email"`, sql`rival."guest_email"`)}
+                then btrim(rival."guest_phone") end]) as shown(opening)
             where starts_with(${body}, shown.opening || ' enquired ') or starts_with(${body}, shown.opening || ' asked ')
           )
       )`,
