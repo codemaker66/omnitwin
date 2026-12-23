@@ -12,9 +12,8 @@
 // web_vital_samples only and writes nothing.
 // ---------------------------------------------------------------------------
 
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { createDbConnection } from "../db/client.js";
+import { startedWithThisFile } from "../lib/operator-script.js";
 import { webVitalsP75, type WebVitalP75 } from "../services/web-vitals.js";
 
 /** What the figures leave out, printed above them (docs/engineering/web-vitals.md). */
@@ -52,8 +51,7 @@ async function main(): Promise<void> {
   }
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   main().catch((err: unknown) => {
     console.error("[web-vitals] Fatal error:", err instanceof Error ? err.message : String(err));
     process.exit(1);

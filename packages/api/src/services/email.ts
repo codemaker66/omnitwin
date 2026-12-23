@@ -120,6 +120,11 @@ export interface SendOptions {
    *  longer the one to tell). The send stops there, recorded as failed, so a
    *  later replay decides afresh. Absent, every retry goes. */
   readonly stillWanted?: () => Promise<boolean>;
+  /** Told when an earlier send under this key had already settled it (sent,
+   *  begun and not finished, or held back), so nothing went this time. Not
+   *  finished may mean never: see the known gaps above. The answer stays
+   *  true; a caller that counts what it sent needs the difference. */
+  readonly onSettledBefore?: () => void;
 }
 
 const RETRY_DELAYS_MS: readonly number[] = [250, 500, 1000, 2000];
@@ -327,6 +332,7 @@ export async function sendEmail(
         event: "email.dedup_skip",
         idempotencyKey,
       }, "email.dedup_skip");
+      options.onSettledBefore?.();
       return true;
     }
     recorded = reclaimed;

@@ -45,9 +45,8 @@
 // Exit codes: 0 = success, 1 = error
 // ---------------------------------------------------------------------------
 
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { createDb, type Database } from "../db/client.js";
+import { startedWithThisFile } from "../lib/operator-script.js";
 import { cleanupPreviewConfigurations, cleanupOrphanedFiles, type UploadObjectStore } from "../services/cleanup.js";
 import { uploadObjectStore, type UploadStorageEnv } from "../routes/uploads.js";
 import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
@@ -270,8 +269,7 @@ export function storageEnvFrom(source: Readonly<Record<string, string | undefine
 }
 
 // Runs only as the script itself, so tests can import runScheduledCleanup.
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   main().catch((err: unknown) => {
     // Never the error itself: its message can quote what a pass was removing.
     console.error(`[cleanup] Fatal error: ${describeFailure(err)}`);
