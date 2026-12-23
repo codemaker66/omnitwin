@@ -2495,7 +2495,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       setAside = {
         session, configId, step, conflict,
         document: { objects, baseObjects, configRevision, notesIncluded: mine.notesIncluded, isDirty, history, noteClearsRefused },
-        holdsWork: isDirty && (putBackMarksWait(objects) || changedBetween(baseObjects, objects).size > 0),
+        holdsWork: isDirty && changedBetween(baseObjects, objects).size > 0,
         serverCopy: { session, configId, revision: newer.revision, objects: asRead, config: newer },
         books: booksNow(), before: setAsideFor(mine), opened: theirs, workedOn: false, stepsGone: false,
       };

@@ -253,9 +253,9 @@ class Judge {
     return version.past.length === 0 && version.future.length === 0 && words(version.room) === this.#had.get(version.base);
   }
 
-  /** Whether this version is the server's own, whatever was done on it and taken back, with no table on it that was gone meanwhile. */
+  /** Whether this version is the server's own, whatever was done on it and taken back. */
   #asTheServerHasIt(version: Version): boolean {
-    return words(version.room) === this.#had.get(version.base) && version.returned.size === 0 && !version.markWaits;
+    return words(version.room) === this.#had.get(version.base);
   }
 
   /**

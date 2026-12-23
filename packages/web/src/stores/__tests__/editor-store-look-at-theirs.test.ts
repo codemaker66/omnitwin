@@ -651,7 +651,7 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
     expect(store()).toMatchObject({ isDirty: true, saveConflict: null });
   });
 
-  it("mine waits again after a table is lifted and returned, where a piece of that version goes by another id by then", async () => {
+  it("mine waits again after a move there is walked back, where a piece of that version goes by another id by then", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     // Revision 4 has Table 2 no more. Kept over it, revision 3 holds that table as a new piece; the save does not go through.
     const without = [wire(T1, 1), wire(T4, 4)];
@@ -662,10 +662,24 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
     vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(NO_CONNECTION);
     expect(await store().keepMine(true)).toBe(false);
     expect(store().objects.map((piece) => piece.id)).not.toContain(T2);
-    carry(4.2, 4);
+    step(4.5);
+    step(4);
     requestedSaves.mockClear();
 
     await openAgain(onServer(4, without));
+
+    mineIsBack(4);
+  });
+
+  it("mine waits again after a table is lifted and returned, where a colleague has changed that version while I looked", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    expect(store().adoptServerConfiguration(onServer(4, FOURTH)).status).toBe("adopted");
+    carry(4.2, 4);
+    requestedSaves.mockClear();
+
+    await openAgain(onServer(4, FOURTH));
 
     mineIsBack(4);
   });
