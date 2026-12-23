@@ -18,11 +18,14 @@ import {
   GUESTS_MAX,
   PARTY_MAX,
   ROUND_SEATS_MAX,
+  SEATS_DEFAULT,
   SEATS_MAX,
   SEATS_MIN,
   TABLES_MAX,
   effectiveTableShape,
+  firstChars,
   maxSeatsForShape,
+  oneLine,
   repairGuestList,
   type Guest,
   type GuestList,
@@ -50,10 +53,6 @@ function cutTo(text: string, max: number): string {
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
-function tidy(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
-
 /** True when a name is over the name limit, counted in characters (code points), as the schema and the paste reader count it. */
 function overNameLimit(name: string): boolean {
   return name.length > GUEST_NAME_MAX && Array.from(name).length > GUEST_NAME_MAX;
@@ -75,16 +74,57 @@ function byNumber(a: KitTable, b: KitTable): number {
 // Guests
 // ---------------------------------------------------------------------------
 
+/** A guest to add; with a table's number and a seat when a downloaded list holds them. */
+export interface GuestToAdd {
+  readonly name: string;
+  readonly party: string;
+  readonly table?: number;
+  readonly seat?: number;
+}
+
+/** The table numbers `taken` asks for that `list` has no table for, lowest first. */
+export function newTableNumbers(list: GuestList, taken: readonly GuestToAdd[]): readonly number[] {
+  const have = new Set(list.tables.map((t) => t.number));
+  const asked = taken.flatMap((entry) => (entry.table === undefined || entry.seat === undefined ? [] : [entry.table]));
+  return [...new Set(asked)]
+    .filter((number) => !have.has(number) && Number.isInteger(number) && number >= 1 && number <= TABLE_NUMBER_MAX)
+    .sort((a, b) => a - b);
+}
+
 /**
- * Add guests, unseated, one id each. Adds no more than there are ids and no
+ * Add guests, one id each. Adds no more than there are ids and no
  * more than the room left under the guest limit; the rest are ignored, as is
  * any name that is empty or over the name limit. A party is cut to its limit.
+ * They are unseated, but for those a downloaded list gives a table and a seat:
+ * a table that is not on the list is made (one of `tableIds` each, in the order
+ * of `newTableNumbers`), as large as its highest seat asks for; and a guest whose
+ * seat is taken, or past their table's last, is left to seat.
  */
 export function addGuests(
   list: GuestList,
-  taken: readonly { name: string; party: string }[],
+  taken: readonly GuestToAdd[],
   ids: readonly string[],
+  tableIds: readonly string[] = [],
 ): GuestList {
+  const tables = [...list.tables];
+  newTableNumbers(list, taken).forEach((number, at) => {
+    const id = tableIds[at];
+    if (id === undefined || tables.length >= TABLES_MAX) return;
+    const highest = Math.max(SEATS_DEFAULT, ...taken.flatMap((entry) => (entry.table === number && entry.seat !== undefined ? [entry.seat] : [])));
+    tables.push({ id, number, name: "", seats: clampInt(highest, SEATS_MIN, SEATS_MAX) });
+  });
+  const byTableNumber = new Map(tables.map((t) => [t.number, t]));
+  const seatKey = (tableId: string, seat: number): string => `${tableId}/${String(seat)}`;
+  const sat = new Set(list.guests.flatMap((g) => (g.tableId === null || g.seat === null ? [] : [seatKey(g.tableId, g.seat)])));
+  const placeOf = (entry: GuestToAdd): { readonly tableId: string | null; readonly seat: number | null } => {
+    const table = entry.table === undefined ? undefined : byTableNumber.get(entry.table);
+    const { seat } = entry;
+    if (table === undefined || seat === undefined || !Number.isInteger(seat) || seat < 1 || seat > table.seats) return { tableId: null, seat: null };
+    if (sat.has(seatKey(table.id, seat))) return { tableId: null, seat: null };
+    sat.add(seatKey(table.id, seat));
+    return { tableId: table.id, seat };
+  };
+
   const room = Math.max(0, GUESTS_MAX - list.guests.length);
   const added: Guest[] = [];
   for (const entry of taken) {
@@ -92,9 +132,32 @@ export function addGuests(
     const id = ids[added.length];
     if (id === undefined) break;
     if (entry.name.trim() === "" || overNameLimit(entry.name)) continue;
-    added.push({ id, name: entry.name, party: cutTo(entry.party.trim(), PARTY_MAX), tableId: null, seat: null });
+    added.push({ id, name: entry.name, party: firstChars(entry.party.trim(), PARTY_MAX), ...placeOf(entry) });
   }
-  return changed(list, { guests: [...list.guests, ...added] });
+  return changed(list, { guests: [...list.guests, ...added], tables });
+}
+
+/**
+ * For guests whose names are the same but for their case and spaces, what tells
+ * each apart: the party, where each has one of their own; else which of them it
+ * is, in list order ("1 of 2"). A guest nobody shares a name with is not in it.
+ */
+export function toldApart(guests: readonly Guest[]): ReadonlyMap<string, string> {
+  const byName = new Map<string, Guest[]>();
+  for (const guest of guests) {
+    const key = oneLine(guest.name).toLocaleLowerCase("en-GB");
+    const same = byName.get(key);
+    if (same === undefined) byName.set(key, [guest]);
+    else same.push(guest);
+  }
+  const told = new Map<string, string>();
+  for (const same of byName.values()) {
+    if (same.length < 2) continue;
+    const parties = new Set(same.map((guest) => guest.party.toLocaleLowerCase("en-GB")));
+    const byParty = parties.size === same.length && !parties.has("");
+    same.forEach((guest, at) => { told.set(guest.id, byParty ? guest.party : `${String(at + 1)} of ${String(same.length)}`); });
+  }
+  return told;
 }
 
 export function removeGuest(list: GuestList, guestId: string): GuestList {
@@ -105,7 +168,9 @@ export function removeGuest(list: GuestList, guestId: string): GuestList {
 /**
  * Trim the name and party and collapse runs of spaces. An empty name, or one
  * over the name limit, is refused and nothing changes. A party over its limit
- * is cut to its first 60 characters.
+ * is cut to its first 60 characters. A name and party that come out as the
+ * guest's own change nothing: the same list comes back, unmarked, so an Edit
+ * opened and saved as it was does not say the paper has changed.
  */
 export function renameGuest(
   list: GuestList,
@@ -113,10 +178,12 @@ export function renameGuest(
   name: string,
   party: string,
 ): GuestList | { readonly refused: "name" } {
-  if (!list.guests.some((g) => g.id === guestId)) return list;
-  const cleanName = tidy(name);
+  const existing = list.guests.find((g) => g.id === guestId);
+  if (existing === undefined) return list;
+  const cleanName = oneLine(name);
   if (cleanName === "" || overNameLimit(cleanName)) return { refused: "name" };
-  const cleanParty = cutTo(tidy(party), PARTY_MAX);
+  const cleanParty = firstChars(oneLine(party), PARTY_MAX);
+  if (cleanName === existing.name && cleanParty === existing.party) return list;
   return changed(list, {
     guests: list.guests.map((g) => (g.id === guestId ? { ...g, name: cleanName, party: cleanParty } : g)),
   });

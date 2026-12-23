@@ -158,10 +158,18 @@ describe("the paper page's stylesheet, on paper", () => {
     for (const selector of runningSelectors) expect(selector).not.toMatch(/gp-card/u);
   });
 
-  it("prints on A4 with 14 mm margins, in near-black ink", () => {
+  it("prints on A4 with 14 mm round the sheet, in near-black ink, and leaves the browser no margin to print the page's address in", () => {
     const page = cascaded(print, "@page");
     expect(page.get("size")).toBe("A4");
-    expect(page.get("margin")).toBe("14mm");
+    // The sheet goes on a door, and the address is the planner's own. A browser puts its header and footer in the page's margin.
+    expect(page.get("margin")).toBe("0");
+    expect(cascaded(print, ".gp-leaf").get("padding")).toBe("0 14mm");
+    expect(cascaded(print, ".gp-leaf--small").get("padding")).toBe("0 14mm");
+    // Head and foot come from the frame's header and footer groups, which a browser repeats on every page.
+    expect(cascaded(screen, ".gp-margin").get("display")).toBe("none");
+    expect(cascaded(print, ".gp-margin").get("display")).toBe("table-header-group");
+    expect(cascaded(print, ".gp-margin .gp-frame__cell").get("height")).toBe("14mm");
+    expect(cascaded(print, ".gp-running__line").get("margin")).toBe("6mm 0 14mm");
     expect(cascaded(print, ".gp *").get("color")).toBe("#111111 !important");
     expect(cascaded(print, ".gp").get("color")).toBe("#111111 !important");
   });
@@ -181,10 +189,12 @@ describe("the paper page's stylesheet, on paper", () => {
     expect(cardsPage.get("grid-auto-rows")).toBe("55mm");
     expect(cascaded(print, ".gp-cards-page:not(:last-child)").get("break-after")).toBe("page");
     expect(cascaded(print, ".gp-card").get("break-inside")).toBe("avoid");
-    // Two columns of 90 mm fit across A4 inside the sheet's 14 mm side margins.
-    expect(2 * mm(cascaded(print, "@page").get("margin")) + 2 * 90).toBeLessThanOrEqual(A4.width);
-    // The cards' own page margins come from the page while it shows them (see
-    // the page test), not from a named page, which some browsers ignore.
+    // Two columns of 90 mm fit across A4 inside 14 mm at each side, and five rows under the page's head with room at its foot.
+    expect(2 * 14 + 2 * 90).toBeLessThanOrEqual(A4.width);
+    const head = mm(cardsPage.get("padding-top"));
+    expect(head).toBeGreaterThanOrEqual(10);
+    expect(2 * head + 5 * 55).toBeLessThanOrEqual(A4.height);
+    // No named page: some browsers ignore one.
     expect(CSS).not.toMatch(/@page\s+[\w-]+/u);
     expect(CSS).not.toMatch(/(?:^|[;{\s])page\s*:/u);
   });

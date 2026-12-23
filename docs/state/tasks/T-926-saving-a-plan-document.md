@@ -1,11 +1,14 @@
 # T-926: a plan is saved as one document
 
-- Status: in review, in the pull request that adds this file: the first of the releases below, with saving closed. Its
-  figures (the checks, their counts and their times) are in that pull request's description.
+- Status: the first of the releases below, with saving closed, is on master (#744), and so is the second (T-993, #751).
+  In review, in the pull request that adds that section: stored chairs are no seats, together with
+  [T-1027](T-1027-a-slanted-piece-as-it-stands.md), a second fault in the same check. The figures of each (the checks,
+  their counts and their times) are in its own pull request's description.
 - Impact: 5. Effort: 8 days for this release. Dependencies: T-925 (a plan opened with one read, on master), T-923 (the
   platform on the Studio planner), of which this is the second slice's platform side.
-- Source: slice S2 of [the contract](../../engineering/studio-bridge.md), sections 3.10, 4 and 8. This change does not
-  edit the contract; what it owes the next draft is listed at the end.
+- Source: slice S2 of [the contract](../../engineering/studio-bridge.md), sections 3.10, 4 and 8. The first release
+  does not edit the contract; what it owes the next draft is listed at the end. The change to the seat check marks what it
+  settles in section 8.1 there.
 
 ## What this release is
 
@@ -140,6 +143,104 @@ as no document plan can exist, which is so in this release.
 
 If the migration fails, the database is as it was and the migration is still pending on master: the next deploy, whatever
 it is for, tries it again. So what to do about it is settled before anything else is merged.
+
+## Stored chairs are no seats (a change of its own, before saving opens)
+
+**For the venue.** Chairs nobody is sitting on are kept in stacks, up to ten on one spot, and a plan made in the
+Studio planner can hold such a stack. Once those plans can be saved, a stack of ten is stored as ten chairs, because ten
+have to be carried. Two places work out how many people a frozen layout seats, and both counted every chair in it:
+
+- the seat check, made when somebody freezes a phase's layout. Ten stored chairs read as ten seats, so a room ten seats
+  short would have passed;
+- the "Seated capacity" in the room's timeline, which would have said ten too many.
+
+Both now leave a stack out. A room whose only chairs are stored is counted by its tables; with no table either, the seat
+check says no seats and the timeline says that the capacity is unavailable. A layout without a stack gets the seats it got
+before. The setup sheet and the stock figures still count ten: they count pieces to carry.
+
+Nothing in Venviewer stores a stack until saving plan documents opens. The older routes accept extra keys on a piece, so
+a request made by hand could have stored one; nobody has looked whether any did.
+
+**What somebody does see**, once for this and T-1027 together. Take a phase that was frozen before this change and whose
+layout has not changed since. The next time somebody presses "Freeze current saved plan" for it, its frozen history
+gains one more entry with the same seats, and the planner says "Frozen layout saved." where it would have said "This
+frozen layout is already current." The press after that says it is current. If the event's stock was approved before the
+first of those presses, the stock page then says "Source changed — review required" and the approval has to be given
+again. That is for one event in one room, and each time a phase from before is frozen again after an approval: two phases
+of one room, frozen on two days with an approval between them, ask twice. A hire or inspection request that waits for its
+approval at the same time has to be prepared afresh too: the page then says "Facts changed. Prepare a fresh request
+before approval." Any freeze does that today; new is that nobody changed the layout. A layout nobody freezes again is left
+as it is.
+
+**The room's 3D package, in the same change.** What is kept with a frozen layout says which 3D package of the room stood
+at the time. For Trades Hall it said that there was none: its packages are filed under another slug than its venue's
+(`packages/api/src/lib/asset-venue-slug.ts`), and both the freeze and the Event Architect looked under the venue's. Both
+now find it, together, so that an option the Event Architect made is not written a second time when it is frozen
+unchanged. It is in this change because a phase frozen before gets its new entry for this as well: one entry, and one
+approval, for all of it. What follows is an older rule that now holds for Trades Hall too: when a newer 3D package of a
+room is made ready, the next freeze of an unchanged phase adds an entry, and an approval of the stock is asked for again.
+Nobody is told anything before that press.
+
+**How it is built.**
+
+- One function, `layoutStackedObjectIds` (`packages/types/src/canonical-layout-snapshot.ts`), names the pieces of a
+  layout that stand in a stack: each piece whose `metadata.stackBaseId` names another piece of the same layout, and each
+  piece so named. A stacked chair is stock. A stacked platform is not: Studio builds a raised stage that way, and it is
+  in use. The seats are counted from chairs and tables, so a stage changes them neither way. The seat check
+  (`layout-validator.ts`), the timeline's figure (`services/room-layout-timeline.ts`), the schema of the timeline's
+  answer (`packages/types/src/room-layout-timeline.ts`) and the planner's own reading of a frozen layout
+  (`packages/web/src/lib/room-layout-timeline-ui.ts`, whose seats no page draws) all use it.
+- The schema works the timeline's figure out again and refuses an answer that differs. So the two change together: with
+  one of them alone, a single layout with a stack would have closed the whole room's timeline.
+- A frozen proof says how many pieces it left out (`stackedObjectCount`), only where there is a stack.
+- The seat check's own rule is version 2, and with T-1027 so are the check's two rules of geometry.
+  `LAYOUT_VALIDATOR_VERSION` stays `0.1.0`, so every stored proof still reads and still proves itself. The validator's
+  digest moves, and that is what makes a layout's proof again once, at its next freeze. It moves once for all three rules,
+  so the cost above is asked for once and not three times.
+- No migration, and no stored row is changed.
+
+**Decisions**, 23 December 2026.
+
+- A `stackBaseId` makes a stack only where it names another piece of the same layout. Saving writes a stack's base and its
+  members into the same layout (the contract's 1.4), so on those plans this is the contract's own rule. On an older plan
+  a key that names none of its other pieces changes nothing.
+- Chairs in use are counted first, then tables, as before; a stack is taken out before that choice is made.
+- The function stands beside the layout's schema and not in the validator, so that the schema of the timeline's answer,
+  which the web app reads too, does not need the validator.
+
+**How it is proven.**
+
+- `layout-validator-stacks.test.ts`: the seat check with a stack, with a base and its members, with loose chairs beside
+  them, with tables, and with a stage two platforms high beside the chairs; 400 generated layouts without a stack, whose
+  seats are counted as before.
+- `phase-layout-snapshot-service.test.ts`: a proof that the check wrote before this change, kept as fixed text in
+  `packages/types/src/__tests__/stored-runs`, still reads and still proves itself, and is refused once a word of it is
+  altered.
+- `packages/types/src/__tests__/room-layout-timeline.test.ts`: the answer's schema takes the right figure for a layout with
+  a stack and refuses the old one.
+- `room-layout-timeline-service.test.ts`: for the same layouts the timeline's figure, the schema and the seat check agree.
+- `seat-check-stacks-postgres.test.ts`, in the platform's own gate, through the freeze route and the timeline route: a day
+  whose layouts hold stacks opens and says the seats the check counted; a proof made before this change is made again and
+  not refused; an unchanged layout gains one frozen row, once, for the three rules together, and its event's stock is
+  approved once more and then stays approved.
+- The same file, with two venues that each have a room of one slug and a package of its own: what a freeze keeps and what
+  the Event Architect makes name that venue's package, Trades Hall's under the slug it is filed by, and an option frozen
+  as it was made keeps the one row it had.
+- `room-layout-timeline-ui.test.ts`: the planner's reading counts a stack among the pieces and not among the seats.
+
+**Left as it is, for whoever owns it.**
+
+- The older planner counts every chair of an open plan as a seat, in its guest and cost panels among others. It drops the
+  key that names a stack when it reads a plan, so it cannot tell one. A plan saved as a document can only be looked at
+  there; those figures are to be put right, or left out for such a plan, before one can be opened.
+  The counters are `lib/seating-counts.ts` (and through it `lib/blueprint/adapt.ts`), `lib/slate-facts.ts`,
+  `lib/reference-scene-model.ts` and `SelectedFurnitureInspector.tsx`, in the web app.
+- A client's proposal describes its drawing in words for a screen reader, "N tables, N seats", and counts every chair. What
+  it is given does not say which chairs are stored (`ProposalLayoutVisual.tsx`). It belongs with what 8.1 asks of the
+  proposal's drawing before S5.
+- The setup sheet draws a stack as its pieces, on one spot (asked for in 8.1).
+- The older routes that write a piece accept any extra key with it, so a request made by hand could have stored one that
+  reads as a stack. No page sends it. Whether any stored piece has one has not been counted on the live database.
 
 ## Open
 

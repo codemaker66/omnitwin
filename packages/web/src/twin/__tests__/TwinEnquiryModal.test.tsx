@@ -7,8 +7,9 @@ import {
   TRADES_HALL_ENQUIRY_VENUE_SLUG,
 } from "@omnitwin/types";
 import { TwinEnquiryModal } from "../TwinEnquiryModal.js";
-import { TWIN_ENQUIRE_EMAIL_INVALID } from "../twin-copy.js";
+import { TWIN_ENQUIRE_EMAIL_INVALID, TWIN_ENQUIRE_GENERIC_ERROR, TWIN_ENQUIRE_UNANSWERED } from "../twin-copy.js";
 import { pressEnterIn } from "../../test/implicit-submit.js";
+import { ApiError } from "../../api/client.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../test/enquiry-trap.js";
 
 // -----------------------------------------------------------------------------
@@ -303,6 +304,100 @@ describe("TwinEnquiryModal", () => {
       const form = screen.getByTestId("twin-enquiry-form");
       expectOutOfReach(hiddenTrapIn(form), form);
     });
+  });
+
+  it("says when a refused guest can send again, with what they typed still in the form, and sends it then (T-963)", async () => {
+    const words = "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes.";
+    submitMock.mockReset();
+    // The route's refusal: its details name the limit and the wait; its message is never shown.
+    submitMock.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "network", max: 60, retryAfterSeconds: 40 * 60 }));
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+    fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Morag" } });
+    fireEvent.change(screen.getByLabelText("Guests"), { target: { value: "120" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: "Ceilidh after dinner." } });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+
+    expect(screen.getByLabelText<HTMLInputElement>(/^email/i).value).toBe("guest@example.test");
+    expect(screen.getByLabelText<HTMLInputElement>("Your name").value).toBe("Morag");
+    expect(screen.getByLabelText<HTMLInputElement>("Guests").value).toBe("120");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" }).value).toBe("Ceilidh after dinner.");
+
+    submitMock.mockResolvedValueOnce({ enquiryId: "e2", message: "ok" });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(2); });
+    expect(submitMock.mock.calls[1]?.[0]).toMatchObject({ email: "guest@example.test", name: "Morag", guestCount: 120, message: "Ceilidh after dinner." });
+    expect(await screen.findByText("guest@example.test")).toBeDefined();
+  });
+
+  it("writes nothing a guest types into the browser's storage, whatever becomes of the send (T-963)", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    try {
+      // The spy sees both storages here; without this, "not called" could mean "not watched".
+      sessionStorage.setItem("probe", "1");
+      localStorage.setItem("probe", "1");
+      expect(setItem).toHaveBeenCalledTimes(2);
+      setItem.mockClear();
+
+      submitMock.mockReset();
+      submitMock.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+        { limit: "email", max: 10, retryAfterSeconds: 60 }));
+      submitMock.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+      submitMock.mockResolvedValueOnce({ enquiryId: "e3", message: "ok" });
+      renderModal();
+      fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+      fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Morag" } });
+      for (const said of [/You can send it again in a minute/u, /may or may not have arrived/u]) {
+        fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+        expect(await screen.findByText(said)).toBeDefined();
+        await waitFor(() => { expect(screen.queryByRole("button", { name: /sending/i })).toBeNull(); });
+      }
+      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+      expect(await screen.findByText("guest@example.test")).toBeDefined();
+      expect(setItem).not.toHaveBeenCalled();
+    } finally {
+      setItem.mockRestore();
+      sessionStorage.removeItem("probe");
+      localStorage.removeItem("probe");
+    }
+  });
+
+  it("names on its thank-you the address the enquiry went to, whatever the field holds by then (T-963)", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    submitMock.mockReset();
+    submitMock.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+    fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+    await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(1); });
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "someone-else@example.test" } });
+    await act(async () => { answer({ enquiryId: "e4", message: "ok" }); await Promise.resolve(); });
+    expect(await screen.findByText("guest@example.test")).toBeDefined();
+    expect(screen.queryByText("someone-else@example.test")).toBeNull();
+  });
+
+  it("says a refusal that is not the route's limit in its own words, and a send with no answer as one that may have arrived, never in the API's or the client's (T-963)", async () => {
+    const failures = [
+      new ApiError(400, "Validation failed", "VALIDATION_ERROR", []),
+      new ApiError(404, "Venue not found", "NOT_FOUND"),
+      new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR"),
+      new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"),
+      new ApiError(0, "Server returned an unexpected response shape for POST /public/enquiries", "RESPONSE_VALIDATION_ERROR"),
+    ];
+    renderModal();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.test" } });
+    for (const failure of failures) {
+      submitMock.mockRejectedValueOnce(failure);
+      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+      const words = failure.status >= 400 && failure.status < 500 ? TWIN_ENQUIRE_GENERIC_ERROR : TWIN_ENQUIRE_UNANSWERED;
+      await waitFor(() => { expect(screen.getByRole("alert").textContent).toBe(words); });
+      expect(screen.queryByText(failure.message)).toBeNull();
+      await waitFor(() => { expect(screen.queryByRole("button", { name: /sending/i })).toBeNull(); });
+    }
+    expect(submitMock).toHaveBeenCalledTimes(failures.length);
+    expect(screen.getByLabelText<HTMLInputElement>(/^email/i).value).toBe("guest@example.test");
   });
 
   it("shows work during submission and removes it on failure", async () => {

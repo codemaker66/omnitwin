@@ -59,7 +59,7 @@ let cases = 0;
 const API_ACCESS = resolve(import.meta.dirname, "../../../../../api/src/utils/query.ts");
 const API_LAYOUTS = resolve(import.meta.dirname, "../../../../../api/src/routes/configurations.ts");
 const API_EVENTS = resolve(import.meta.dirname, "../../../../../api/src/routes/events.ts");
-const API_SERVER = resolve(import.meta.dirname, "../../../../../api/src/index.ts");
+const API_LIMITER = resolve(import.meta.dirname, "../../../../../api/src/middleware/rate-limits.ts");
 const source = (path: string): string => readFileSync(path, "utf8").replace(/\r\n/gu, "\n");
 const querySource = source(API_ACCESS);
 
@@ -490,9 +490,9 @@ describe("a stop is told in this screen's own words, from the status the route a
     expect(events).toContain('void reply.status(404).send({ error: "Event not found", code: "NOT_FOUND" });');
     expect(events).toContain('return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });');
     // The API's limit of requests a minute, for every route: its body, and that the window is a minute.
-    const index = source(API_SERVER);
-    expect(index).toContain('error: "Too many requests — please slow down.",\n      code: "RATE_LIMITED",\n      retryAfterSeconds: Math.ceil(context.ttl / 1000),');
-    expect(index).toMatch(/await server\.register\(rateLimit, \{\n {4}max: 100,\n {4}timeWindow: "1 minute",/u);
+    const limiter = source(API_LIMITER);
+    expect(limiter).toContain('error: "Too many requests — please slow down.",\n      code: "RATE_LIMITED",\n      retryAfterSeconds: Math.ceil(context.ttl / 1000),');
+    expect(limiter).toMatch(/await server\.register\(rateLimit, \{\n {4}max: 100,\n {4}timeWindow: "1 minute",/u);
   });
 
   it("says the room has changed when the create route no longer finds it, makes nothing, offers no start, and the keyboard goes to Check again", async () => {
