@@ -34,10 +34,8 @@ import {
   proposalVersions,
   proposalStatusHistory,
   quoteLineItems,
-  eventConfigurationLinks,
   enquiries,
   configurations,
-  events,
   opportunities,
   contacts,
   quotes,
@@ -52,6 +50,7 @@ import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { paginate } from "../utils/pagination.js";
 import { canManageCommercial, isVenueCommercialMember, roleReadsInternalEvents } from "../utils/query.js";
+import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import {
   PROPOSAL_STATES,
   canTransitionProposal,
@@ -61,7 +60,16 @@ import { generateUniqueShortCode } from "../services/shortcode.js";
 import { clientEvent, clientFacts, layoutChange, nextVersionBasis, takenAtSave } from "../services/proposal-taken.js";
 import { patchLinkRequest, resolveProposalLinks, type ProposalLinkRefusal } from "../services/proposal-links.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
-import { newestHandoffPack } from "../services/newest-handoff-pack.js";
+import {
+  PROPOSAL_EVENT_FIXED,
+  ProposalEventFixed,
+  ensureProposalEvent,
+  eventAfterEdit,
+  holdProposalEnquiries,
+  isSentProposalStatus,
+  proposalEventContext,
+  settleEditedProposal,
+} from "../services/proposal-event.js";
 import { COMMERCIAL_AUDIENCE_ROLES, notifyCommercialTeam, notifyVenueRoles } from "../services/commercial-notifications.js";
 import { clientAnswerNotice, proposalDeskPath } from "../services/client-answer-notice.js";
 import { canRenderPersistedLayout } from "../services/layout-coordinate-space.js";
@@ -74,6 +82,7 @@ import {
   recordProposalEngagement,
   stampFirstResponse,
 } from "../services/enquiry-funnel.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 import type { JwtUser } from "../middleware/auth.js";
 
 // ---------------------------------------------------------------------------
@@ -311,42 +320,6 @@ function toStaffCommentView(row: {
 
 type ProposalRow = typeof proposals.$inferSelect;
 
-export interface ProposalEventContext {
-  readonly eventId: string;
-  readonly venueId: string;
-  readonly handoffPackId: string | null;
-}
-
-
-
-export async function loadProposalEventContext(db: Database | ProposalTransaction, proposal: ProposalRow): Promise<ProposalEventContext | null> {
-  if (proposal.configurationId === null) return null;
-
-  const [linkedEvent] = await db
-    .select({ eventId: events.id, venueId: events.venueId })
-    .from(eventConfigurationLinks)
-    .innerJoin(events, eq(eventConfigurationLinks.eventId, events.id))
-    .where(and(
-      eq(eventConfigurationLinks.configurationId, proposal.configurationId),
-      eq(events.venueId, proposal.venueId),
-      isNull(events.deletedAt),
-    ))
-    .limit(1);
-
-  if (linkedEvent === undefined) return null;
-
-  // The pack that stands for the event, as the Event Day board shows it: a
-  // change is recorded against it and the hallkeeper asked to acknowledge
-  // it, never against a deleted layout's pack (T-695 review K1, I5).
-  const pack = await newestHandoffPack(db, { eventId: linkedEvent.eventId, venueId: linkedEvent.venueId });
-
-  return {
-    eventId: linkedEvent.eventId,
-    venueId: linkedEvent.venueId,
-    handoffPackId: pack?.id ?? null,
-  };
-}
-
 /**
  * A proposal's move moves its deal (services/deal-stage-from-proposal.ts):
  * sent to Proposal sent, changes asked for to Negotiation, accepted or
@@ -479,12 +452,12 @@ async function announceProposalChange(
   // What was being written when it failed, so the log says what was lost.
   let writing = "all of it: the proposal's event could not be read";
   try {
-    const context = await loadProposalEventContext(db, proposal);
+    const context = await proposalEventContext(db, proposal.id);
 
-    // No linked event means no operational change feed to write to — but for a
-    // CLIENT action it must not mean silence either. A proposal without a
-    // configuration is the ordinary case for a venue that quotes before it
-    // lays anything out, and a client accepting one used to notify nobody.
+    // The proposal's own event, never one found through its plan. None (a
+    // draft made from a plan alone, or one the join has listed for a person)
+    // means no operational change feed to write to, but for a CLIENT action it
+    // must not mean silence either: the team is told instead.
     //
     // Only client-originated changes raise it: a staff member saving a version
     // or moving a status does not need telling what they just did.
@@ -501,10 +474,14 @@ async function announceProposalChange(
       return;
     }
 
+    // The team's bell rings when a client acts, never for the team's own
+    // changes: those are kept on the event, and ring only for the hallkeeper
+    // of a plan already handed over, who has to acknowledge them.
+    //
     // The event's notices are only ever shown to roles that read internal
     // events. A role that works the pipeline but does not (sales) is told of
-    // a client's answer below without the event, as on a proposal with none;
-    // the team's own changes are not repeated to it.
+    // a client's answer below without the event, as on a proposal with none.
+    const clientActed = input.sourceKind !== "proposal";
     const eventReaders = COMMERCIAL_AUDIENCE_ROLES.filter((role) => roleReadsInternalEvents(role));
     const outsideEvents = COMMERCIAL_AUDIENCE_ROLES.filter((role) => !roleReadsInternalEvents(role));
     const notifyHallkeeper = input.includeHallkeeperWhenHandoffExists && context.handoffPackId !== null;
@@ -523,21 +500,23 @@ async function announceProposalChange(
       title: input.title,
       summary: input.summary,
       affectedSurfaces: [...input.affectedSurfaces],
-      // The commercial audience that reads events (staff, venue admin,
-      // manager) always hears; the hallkeeper is added only when there is a
-      // handoff pack to disturb. Before this, only "staff" was notified, so a
-      // venue admin watching the same proposal saw nothing.
+      // Every change is for the commercial audience that reads events (staff,
+      // venue admin, manager); the hallkeeper is added only when there is a
+      // handoff pack to disturb.
       audienceRoles: notifyHallkeeper
         ? [...eventReaders, "hallkeeper"]
         : [...eventReaders],
-      riskLevel: notifyHallkeeper ? "attention" : "info",
+      ...(clientActed ? {} : { noticeRoles: notifyHallkeeper ? ["hallkeeper"] : [] }),
+      // A client's answer is one the team acts on, with an event or without
+      // one, and is marked the same (the notice above).
+      riskLevel: notifyHallkeeper || input.sourceKind === "proposal_response" ? "attention" : "info",
       requiresHallkeeperAcknowledgement: notifyHallkeeper,
       // The hallkeeper is taken to the event it disturbs; otherwise everyone
       // is taken to the proposal itself.
       actionPath: notifyHallkeeper ? `/ops/events/${context.eventId}` : proposalDeskPath(proposal.id),
     });
 
-    if (input.sourceKind !== "proposal" && outsideEvents.length > 0) {
+    if (clientActed && outsideEvents.length > 0) {
       writing = "only the copy for roles that do not read events; the event's change and notices were written";
       await db.transaction((notices) => notifyVenueRoles(notices, {
         venueId: proposal.venueId,
@@ -609,7 +588,8 @@ export async function proposalRoutes(
     // else is refused, as on opening one: a proposal carries money, and who
     // made it grants nothing.
     if (isPlatformAdmin(user)) {
-      // Every venue.
+      // Every venue but a test one.
+      whereConditions.push(outsideTestVenues(proposals.venueId));
     } else if (user.venueId !== null && canManageCommercial(user, user.venueId)) {
       whereConditions.push(eq(proposals.venueId, user.venueId));
     } else {
@@ -649,7 +629,8 @@ export async function proposalRoutes(
     const user = request.user;
     const scope = [isNull(proposals.deletedAt)];
     if (isPlatformAdmin(user)) {
-      // Every venue.
+      // Every venue but a test one.
+      scope.push(outsideTestVenues(proposals.venueId));
     } else if (user.venueId !== null && canManageCommercial(user, user.venueId)) {
       scope.push(eq(proposals.venueId, user.venueId));
     } else {
@@ -699,14 +680,22 @@ export async function proposalRoutes(
     const linked = await resolveProposalLinks(db, parsed.data.venueId, parsed.data);
     if (!linked.ok) return reply.status(linked.status).send(linkRefusalBody(linked));
 
-    const [proposal] = await db.insert(proposals).values({
-      venueId: parsed.data.venueId,
-      ...linked.links,
-      title: parsed.data.title,
-      status: "draft",
-      currentVersion: 0,
-      createdBy: request.user.id,
-    }).returning();
+    // Made with its event: its deal's, else its enquiry's, in one transaction
+    // (services/proposal-event.ts). From a plan alone it has none until sent.
+    const proposal = await db.transaction(async (tx) => {
+      await holdProposalEnquiries(tx, [linked.links.enquiryId], parsed.data.venueId);
+      const [row] = await tx.insert(proposals).values({
+        venueId: parsed.data.venueId,
+        ...linked.links,
+        title: parsed.data.title,
+        status: "draft",
+        currentVersion: 0,
+        createdBy: request.user.id,
+      }).returning();
+      if (row === undefined) throw new Error("proposal insert returned no row");
+      return { ...row, eventId: await ensureProposalEvent(tx, row, request.user.id) };
+    }).catch((error: unknown) => retryAfterLockConflict(error, request.log));
+    if (proposal === "retry") return reply.status(409).send(RETRY_ANSWER);
 
     return reply.status(201).send({ data: proposal });
   });
@@ -806,29 +795,46 @@ export async function proposalRoutes(
       return reply.status(422).send({ error: "Proposal is not editable in its current status", code: "NOT_EDITABLE" });
     }
 
-    const updateData: Record<string, unknown> = { updatedAt: new Date() };
-    if (parsed.data.title !== undefined) updateData["title"] = parsed.data.title;
-    // Links sent are laid over those stored and checked together; a title
-    // alone reads and changes none of them.
-    const linkRequest = patchLinkRequest(parsed.data, proposal);
-    if (linkRequest !== null) {
-      const linked = await resolveProposalLinks(db, proposal.venueId, linkRequest);
-      if (!linked.ok) return reply.status(linked.status).send(linkRefusalBody(linked));
-      Object.assign(updateData, linked.links);
-    }
-
-    // Only from the status it was judged editable in: a move that lands first
-    // (a colleague's send, say) stands, and nothing is changed under it.
-    const [updated] = await db.update(proposals)
-      .set(updateData)
-      .where(and(eq(proposals.id, params.data.id), eq(proposals.status, proposal.status), isNull(proposals.deletedAt)))
-      .returning();
-
-    if (updated === undefined) return reply.status(409).send(STATUS_CHANGED);
+    // One transaction on the held row, only from the status it was judged
+    // editable in: a move that lands first (a colleague's send, say) stands,
+    // and nothing is changed under it. Links sent are laid over those the held
+    // row has and checked together; a title alone reads and changes none of
+    // them. The proposal's event moves with its deal or enquiry
+    // (services/proposal-event.ts).
+    const outcome = await db.transaction(async (tx) => {
+      const held = await holdProposal(tx, params.data.id);
+      if (held?.status !== proposal.status) return "changed" as const;
+      const title = parsed.data.title ?? held.title;
+      const linkRequest = patchLinkRequest(parsed.data, held);
+      if (linkRequest === null) {
+        const [row] = await tx.update(proposals).set({ title, updatedAt: new Date() }).where(eq(proposals.id, held.id)).returning();
+        if (row === undefined) throw new Error("proposal update returned no row");
+        return { held, row };
+      }
+      const linked = await resolveProposalLinks(tx, held.venueId, linkRequest);
+      if (!linked.ok) return linked;
+      await holdProposalEnquiries(tx, [held.enquiryId, linked.links.enquiryId], held.venueId);
+      const eventId = held.eventId === null ? null
+        : await eventAfterEdit(tx, { ...held, eventId: held.eventId }, { ...held, ...linked.links, title }, request.user.id);
+      const [row] = await tx.update(proposals)
+        .set({ ...linked.links, eventId, title, updatedAt: new Date() })
+        .where(eq(proposals.id, held.id))
+        .returning();
+      if (row === undefined) throw new Error("proposal update returned no row");
+      return { held, row: { ...row, eventId: await settleEditedProposal(tx, row, held, request.user.id) } };
+    }).catch((error: unknown) => {
+      if (error instanceof ProposalEventFixed) return "fixed" as const;
+      return retryAfterLockConflict(error, request.log);
+    });
+    if (outcome === "retry") return reply.status(409).send(RETRY_ANSWER);
+    if (outcome === "changed") return reply.status(409).send(STATUS_CHANGED);
+    if (outcome === "fixed") return reply.status(409).send(PROPOSAL_EVENT_FIXED);
+    if ("ok" in outcome) return reply.status(outcome.status).send(linkRefusalBody(outcome));
+    const { held, row: updated } = outcome;
 
     // The layout was touched when one was sent, or when the links worked out
     // to another.
-    const layoutTouched = parsed.data.configurationId !== undefined || updated.configurationId !== proposal.configurationId;
+    const layoutTouched = parsed.data.configurationId !== undefined || updated.configurationId !== held.configurationId;
     const affectedSurfaces = new Set<EventPlanChangeSurface>(["proposal"]);
     if (layoutTouched) affectedSurfaces.add("layout");
     await recordProposalLifecycleChange(db, updated, {
@@ -986,6 +992,9 @@ export async function proposalRoutes(
         note: unsignedNote ?? parsed.data.note ?? null,
       });
       if (parsed.data.status === "sent") await stampSendAsFirstReply(tx, row, request.user);
+      // Sent, or marked by an admin as answered without a send: the client has
+      // it, so it has an event from now, when it had none.
+      if (isSentProposalStatus(row.status)) await ensureProposalEvent(tx, row, request.user.id);
       // Answered as its row on the desk now reads, read with the move: the
       // figure that stands and whether the client's link opens change with it.
       const [withFacts] = await selectDeskProposals(tx).where(eq(proposals.id, params.data.id)).limit(1);
@@ -1246,6 +1255,8 @@ export async function proposalRoutes(
       // The desk sends by link: a send here is the same reply /transition
       // records (proposals-1).
       if (updateData["sentAt"] !== undefined) await stampSendAsFirstReply(tx, updated, request.user);
+      // And it gives the proposal its event, as /transition does.
+      if (isSentProposalStatus(updated.status)) await ensureProposalEvent(tx, updated, request.user.id);
 
       // Answered as its row on the desk now reads, the send included.
       const [withFacts] = await selectDeskProposals(tx).where(eq(proposals.id, proposal.id)).limit(1);
@@ -1674,6 +1685,15 @@ async function everAccepted(tx: ProposalTransaction, proposal: ProposalRecord): 
     .where(and(eq(proposalStatusHistory.proposalId, proposal.id), eq(proposalStatusHistory.toStatus, "accepted")))
     .limit(1);
   return accepted !== undefined;
+}
+
+/** "retry" for a write PostgreSQL rolled back whole for a lock conflict, to be answered RETRY_ANSWER; any other error is
+ *  thrown on. */
+function retryAfterLockConflict(error: unknown, logger: FastifyBaseLogger): "retry" {
+  const pgCode = lockConflictOf(error);
+  if (pgCode === null) throw error;
+  logger.warn({ event: "proposals.write.retry", pgCode }, "proposal write met a lock conflict");
+  return "retry";
 }
 
 /**

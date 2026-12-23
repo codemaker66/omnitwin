@@ -110,6 +110,16 @@ const ConfigurationResponseSchema = z.object({
   // Absent from an API before this, and from the signed-in routes; anything
   // but true is "not said", never "included".
   notesIncluded: z.boolean().optional().catch(undefined),
+  // The rest of the row that a write can change (the signed-in read returns
+  // all of it). Shown nowhere: Event details holds two readings of a layout
+  // against each other by them (lib/event-details-put-back, T-1016).
+  state: z.unknown().optional(),
+  layoutStyle: z.unknown().optional(),
+  guestCount: z.unknown().optional(),
+  visibility: z.unknown().optional(),
+  submittedAt: z.unknown().optional(),
+  approvedAt: z.unknown().optional(),
+  reviewNote: z.unknown().optional(),
 });
 
 export type Configuration = z.infer<typeof ConfigurationResponseSchema>;

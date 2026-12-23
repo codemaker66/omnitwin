@@ -118,13 +118,21 @@ export async function openPeopleFixture(
     // A guest lead names no venue, so it goes by the enquiry that opened it.
     // The calls and notes go before what they are on: one on a person alone
     // would keep them (activities_linked_check).
+    // The deal routes make an event with each deal (made by a fixture user),
+    // so the venues' events go after the deals and enquiries, whose keys to
+    // an event refuse its removal, and before the spaces, people, users and
+    // venues; their phases and other children go with them (ON DELETE CASCADE).
+    // What the audit log keeps of the users' acts (a deal given to another
+    // client) refuses the users' removal, so it goes first.
     for (const statement of [
       "DELETE FROM activities WHERE venue_id = ANY($1::uuid[])",
+      "DELETE FROM general_audit_log WHERE actor_user_id IN (SELECT id FROM users WHERE venue_id = ANY($1::uuid[]))",
       "DELETE FROM record_merges WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM opportunities WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM enquiry_status_history WHERE enquiry_id IN (SELECT id FROM enquiries WHERE venue_id = ANY($1::uuid[]))",
       "DELETE FROM guest_leads WHERE first_enquiry_id IN (SELECT id FROM enquiries WHERE venue_id = ANY($1::uuid[]))",
       "DELETE FROM enquiries WHERE venue_id = ANY($1::uuid[])",
+      "DELETE FROM events WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM spaces WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM contact_kept_apart WHERE venue_id = ANY($1::uuid[])",
       "UPDATE contacts SET merged_into_id = NULL, client_account_id = NULL WHERE venue_id = ANY($1::uuid[])",

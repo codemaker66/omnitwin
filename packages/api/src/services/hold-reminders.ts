@@ -92,8 +92,10 @@ export function selectOwnerlessDueReminders(
 
 /** `changed`: the hold was confirmed, released, deleted or given another
  *  decision date after the pass read it and before its reminder was to go,
- *  so the reminder as read was not sent. */
-export type ReminderOutcome = "sent" | "failed" | "dry_run" | "no_owner" | "changed";
+ *  so the reminder as read was not sent. `settled_before`: an earlier pass
+ *  had already settled it, so this one sent nothing. That pass sent it, or
+ *  began it and did not finish: its `email_sends` row says which. */
+export type ReminderOutcome = "sent" | "settled_before" | "failed" | "dry_run" | "no_owner" | "changed";
 
 /** One due reminder as the pass reports it — everything a person checking a
  *  dry run needs, and deliberately no email address (see the module note). */
@@ -116,7 +118,10 @@ export interface HoldReminderPassSummary {
   readonly scanned: number;
   /** Due reminders with an owner to tell. */
   readonly due: number;
+  /** Sent by this pass. */
   readonly sent: number;
+  /** Due, and already settled by an earlier pass: nothing went this time. */
+  readonly settledBefore: number;
   readonly failed: number;
   /** Due reminders on holds nobody owns: listed, never sent. */
   readonly noOwner: number;
@@ -231,6 +236,7 @@ export async function runHoldReminderPassOnHolds(
 
   const reminders: ReminderRecord[] = [];
   let sent = 0;
+  let settledBefore = 0;
   let failed = 0;
   // Due when the pass began, nobody's by the time theirs was to go.
   let noOwnerSince = 0;
@@ -323,8 +329,15 @@ export async function runHoldReminderPassOnHolds(
         const standing = await holdNow(reminder.hold);
         return standing !== "changed" && standing !== null && standing.email === told;
       };
-      const ok = await send({ to: told, subject, html }, { db, idempotencyKey, logger, ...(stillWanted === undefined ? {} : { stillWanted }) });
-      outcome = ok ? "sent" : "failed";
+      const earlier = { settledIt: false };
+      const ok = await send({ to: told, subject, html }, {
+        db,
+        idempotencyKey,
+        logger,
+        onSettledBefore: () => { earlier.settledIt = true; },
+        ...(stillWanted === undefined ? {} : { stillWanted }),
+      });
+      outcome = !ok ? "failed" : earlier.settledIt ? "settled_before" : "sent";
     } catch (err) {
       logger?.error(
         // `err`, not `err.message`: the logger's error serializer drops the
@@ -336,6 +349,7 @@ export async function runHoldReminderPassOnHolds(
     }
 
     if (outcome === "sent") sent += 1;
+    else if (outcome === "settled_before") settledBefore += 1;
     else failed += 1;
     reminders.push(record(reminder, idempotencyKey, outcome, ownerName));
   }
@@ -355,6 +369,7 @@ export async function runHoldReminderPassOnHolds(
     scanned: holds.length,
     due: due.length - noOwnerSince - changedSince,
     sent,
+    settledBefore,
     failed,
     noOwner: ownerless.length + noOwnerSince,
     changed: changedSince,

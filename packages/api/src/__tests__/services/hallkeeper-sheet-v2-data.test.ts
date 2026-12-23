@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { crowdedTradesHallDay, sheetTimes } from "@omnitwin/types";
+import {
+  HallkeeperSheetV2Schema, crowdedTradesHallDay, emptyDietarySummary, emptyEventInstructions, sheetTimes, type HallkeeperSheetV2,
+} from "@omnitwin/types";
 import {
   ApprovedSnapshotUnavailableError,
   bookingTiming,
@@ -8,6 +10,7 @@ import {
   doorsTiming,
   resolveApprovedSnapshotPayload,
   resolveGangwayReview,
+  resolveInstructions,
   parseStoredSnapshotPayload,
   type SheetRoomPhaseRow,
 } from "../../services/hallkeeper-sheet-v2-data.js";
@@ -74,6 +77,61 @@ const VALID_PAYLOAD: Record<string, unknown> = {
   generatedAt: "2026-04-15T10:00:00.000Z",
   approval: null,
 };
+
+// ---------------------------------------------------------------------------
+// resolveInstructions: what a layout holds under its Event details, as its
+// sheet carries it (T-1016). Until T-993 a person's erasure could leave one
+// field that no longer reads: an address with its middle gone, or a text a
+// letter past its limit. The page reads the whole sheet by one schema, so that
+// one field took the sheet away, and the snapshot of a submission with it.
+// ---------------------------------------------------------------------------
+
+describe("resolveInstructions", () => {
+  const ALLERGIES = "Table 5, seat 4: severe shellfish allergy.";
+  const held = {
+    ...emptyEventInstructions(),
+    specialInstructions: "The cake arrives at two.",
+    dayOfContact: { name: "Anna Reid", role: "Planner", phone: "0141 496 0000", email: "anna@example.test" },
+    phaseDeadlines: [{ phase: "final" as const, deadline: "2026-10-03T17:00:00.000Z", reason: "The band sets up." }],
+    dietary: { ...emptyDietarySummary(), otherAllergies: ALLERGIES },
+  };
+  /** The sheet as the page asks for it, with these details on it; a refusal is the page's error screen. */
+  const onTheSheet = (instructions: unknown): HallkeeperSheetV2["instructions"] =>
+    HallkeeperSheetV2Schema.parse({ ...VALID_PAYLOAD, instructions: resolveInstructions({ instructions }) }).instructions;
+
+  it("carries details that read as they are stored, and none where there are none", () => {
+    expect(onTheSheet(held)).toEqual(held);
+    for (const metadata of [null, {}, { instructions: null }, { instructions: emptyEventInstructions() }, { instructions: "a text" }]) {
+      expect(resolveInstructions(metadata)).toBeNull();
+    }
+  });
+
+  it("leaves out an address that no longer reads, and carries everything else", () => {
+    const { dayOfContact } = held;
+    expect(onTheSheet({ ...held, dayOfContact: { ...dayOfContact, email: "anna.Erased" } }))
+      .toEqual({ ...held, dayOfContact: { ...dayOfContact, email: "" } });
+  });
+
+  it.each([
+    { field: "the special instructions", most: 4000, stored: (text: string) => ({ ...held, specialInstructions: text }), read: (sheet: HallkeeperSheetV2["instructions"]) => sheet?.specialInstructions },
+    { field: "the allergy note", most: 1000, stored: (text: string) => ({ ...held, dietary: { ...held.dietary, otherAllergies: text } }), read: (sheet: HallkeeperSheetV2["instructions"]) => sheet?.dietary?.otherAllergies },
+  ])("carries as much of $field as fits when it is past its limit, and says that it is cut off", ({ most, stored, read }) => {
+    const text = `${ALLERGIES} ${"Seat her by the door. ".repeat(300)}`.slice(0, most + 1);
+    const sheet = onTheSheet(stored(text));
+    const shown = read(sheet) ?? "";
+    expect(shown.startsWith(ALLERGIES)).toBe(true);
+    expect(shown).toMatch(/\u2026 \[cut off here, ask the planner\]$/u);
+    expect(text.startsWith(shown.slice(0, shown.indexOf("\u2026")))).toBe(true);
+    // The words take the place of no more than they need.
+    expect(shown.length).toBeGreaterThan(most - 4);
+    expect(sheet?.dayOfContact).toEqual(held.dayOfContact);
+  });
+
+  it("keeps the room's Ready by when a deadline's reason is past its limit, or its time carries a UTC offset", () => {
+    const sheet = onTheSheet({ ...held, phaseDeadlines: [{ phase: "final", deadline: "2026-10-03T18:00:00+01:00", reason: "x".repeat(201) }] });
+    expect(sheet?.phaseDeadlines).toEqual([{ phase: "final", deadline: "2026-10-03T17:00:00.000Z", reason: `${"x".repeat(199)}\u2026` }]);
+  });
+});
 
 describe("parseStoredSnapshotPayload", () => {
   it("returns the parsed payload for a valid input", () => {

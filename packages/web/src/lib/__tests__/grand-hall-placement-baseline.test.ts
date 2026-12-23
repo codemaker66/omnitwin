@@ -24,6 +24,14 @@ import { computeGrandHallBaseline } from "./grand-hall-baseline.js";
 // 294, 268 where 280 with the doors kept clear, and the planner's own theatre
 // fill likewise; every other section is byte for byte the same. So the test
 // proves that this branch decides the Grand Hall exactly as master does.
+//
+// On 23 December 2026 nine of the ghost's 1,275 verdicts were changed by hand
+// (T-1028), all for one chair beside the chairs of a round, which stand at a
+// slant. They had been judged by the upright box round each: at four spots a
+// chair that touched nothing was pushed aside, and at five the refusal, which
+// is right, named a depth up to 4 cm too large. Each was held against the
+// corners of the pieces, worked out apart from the planner's code. Every other
+// figure is c85f60ac's.
 // ---------------------------------------------------------------------------
 
 function recorded(): Record<string, unknown> {

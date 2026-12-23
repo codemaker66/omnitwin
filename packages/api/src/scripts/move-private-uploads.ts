@@ -57,7 +57,6 @@
 // ---------------------------------------------------------------------------
 
 import { createHash } from "node:crypto";
-import { pathToFileURL } from "node:url";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -67,6 +66,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { z } from "zod";
+import { startedWithThisFile } from "../lib/operator-script.js";
 
 export const PRIVATE_KEY_PREFIX = "private/";
 
@@ -463,7 +463,7 @@ function main(): Promise<number> {
   });
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   main().then(
     (code) => { process.exit(code); },
     (error: unknown) => {

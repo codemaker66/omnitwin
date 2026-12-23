@@ -1,8 +1,7 @@
-import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { z } from "zod";
+import { startedWithThisFile } from "../lib/operator-script.js";
 
 // ---------------------------------------------------------------------------
 // The PostgreSQL suites CI's API Vitest step must run, and the check that it did.
@@ -400,21 +399,6 @@ export async function runFromArguments(argv: readonly string[]): Promise<number>
     return 2;
   }
   return checkRequiredPostgresSuitesInShard(resolve(reportPath), shard, resolve(receiptPath));
-}
-
-/**
- * Whether node was started with this file. Node names the main module by its
- * real path, so a start through a linked folder is compared by real path too:
- * taken for an import, the file would check nothing and still exit 0.
- */
-export function startedWithThisFile(entry: string | undefined, moduleUrl: string): boolean {
-  if (entry === undefined) return false;
-  if (moduleUrl === pathToFileURL(resolve(entry)).href) return true;
-  try {
-    return moduleUrl === pathToFileURL(realpathSync(resolve(entry))).href;
-  } catch {
-    return false;
-  }
 }
 
 if (startedWithThisFile(process.argv[1], import.meta.url)) {

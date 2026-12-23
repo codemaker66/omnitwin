@@ -144,4 +144,10 @@ describe("the chair brush, laying a row itself, keeps the doors clear", () => {
     expect(blocked()).toBe(0);
     expect(usePlacementNoticeStore.getState().notice?.text).toBe("Kept the main door clear.");
   });
+
+  it("sets nothing of a row that lies wholly in a door's space, and says why", () => {
+    expect(usePlacementStore.getState().placeChairBrush(CHAIR, -1, 4, 1, 4, 0)).toEqual([]);
+    expect(usePlacementStore.getState().placedItems).toEqual([]);
+    expect(usePlacementNoticeStore.getState().notice?.text).toBe("Kept the main door clear.");
+  });
 });

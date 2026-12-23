@@ -1111,6 +1111,7 @@ export {
   CreateEnquirySchema,
   GuestEnquirySchema,
   GuestEnquiryEmailSchema,
+  EnquiryEventResultSchema,
   GUEST_ENQUIRY_LIMITS,
   GUEST_ENQUIRY_LATEST_EVENT_DATE,
   GUEST_ENQUIRY_SOURCES,
@@ -1132,6 +1133,7 @@ export {
   type GuestEnquiry,
   type GuestEnquirySource,
   type EnquirySource,
+  type EnquiryEventResult,
 } from "./enquiry.js";
 
 export { eventDisplayName, eventNameFor, eventTitleFor, holdsEmailAddress, type EventNameInput, type NamedEvent } from "./event-name.js";
@@ -1569,6 +1571,14 @@ export {
   type ConfigurationMetadata,
   type PlacedObjectMetadata,
 } from "./hallkeeper-instructions.js";
+
+// Stored event details read field by field, for the sheet that edits them and the API that saves them (T-1016).
+export {
+  instructionsAsStored,
+  readEventInstructions,
+  type ReadInstructions,
+  type UnreadInstruction,
+} from "./event-instructions-read.js";
 
 export {
   PROTECTION_PROCEDURES,
@@ -2653,6 +2663,7 @@ export * from "./forward-book.js";
 // The bind (event-spine Phase A): every hold and ink has its event, whose
 // status follows its bookings.
 export * from "./event-binding.js";
+export * from "./event-spine.js";
 export * from "./diary-command.js";
 export * from "./room-layout-timeline.js";
 // T-637 slice B: the staff rota and its working-time checks.

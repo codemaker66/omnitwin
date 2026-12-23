@@ -113,7 +113,9 @@ export const EventMissionTaskSchema = z.object({
   revision: REVISION,
   assignedTo: UserIdSchema.nullable(),
   assigneeLabel: z.string().trim().min(1).max(160).nullable(),
-  spatialAnchors: z.array(EventMissionSpatialAnchorSchema).max(500),
+  /** One for each place the task covers: every chair of a large layout can be
+   *  one task, so the limit only stops a runaway, never a full room. */
+  spatialAnchors: z.array(EventMissionSpatialAnchorSchema).max(5_000),
   actualStartedAt: z.iso.datetime().nullable(),
   actualEndedAt: z.iso.datetime().nullable(),
   updatedBy: UserIdSchema.nullable(),

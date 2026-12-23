@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -39,11 +40,27 @@ import { paginate } from "../utils/pagination.js";
 import { canManageCommercial } from "../utils/query.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { nextActionForStage } from "../services/deal-next-action.js";
+import {
+  EVENT_HAS_OPEN_DEAL,
+  EventHasOpenDeal,
+  REOPENED_BESIDE_OPEN_DEAL,
+  enquiryFollowsDeal,
+  eventForNewDeal,
+  isOpenDealConflict,
+  lockEnquiriesOfEdit,
+  openDealAnswer,
+  openDealBeside,
+  openDealRefusedFor,
+  type DealEnquiry,
+} from "../services/event-links.js";
+import { followRecordsEnquiry } from "../services/people-erasure.js";
+import { keepWhoseItWas } from "../services/records-given-on.js";
 import { isNoteRefusal, keepNote, type NoteRow } from "../services/notes.js";
 import type { PeopleConn, PeopleTx } from "../services/people-records.js";
 import { mergedPerson } from "./people.js";
 import { lostToRefusal, recordLoss } from "../services/competitor-watch-data.js";
 import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 
 const IdParam = z.object({ id: z.uuid() });
 const TaskParam = z.object({ id: z.uuid(), taskId: z.uuid() });
@@ -280,7 +297,7 @@ export async function opportunityRoutes(
     }
 
     const conditions = [isNull(opportunities.deletedAt)];
-    if (scope.venueId !== null) conditions.push(eq(opportunities.venueId, scope.venueId));
+    conditions.push(scope.venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, scope.venueId));
     if (parsed.data.stage !== undefined) conditions.push(eq(opportunities.stage, parsed.data.stage));
     const where = and(...conditions);
 
@@ -309,13 +326,31 @@ export async function opportunityRoutes(
     type Created =
       | { kind: "refused"; refusal: LinkRefusal }
       | { kind: "created"; opportunity: typeof opportunities.$inferSelect; task: typeof followUpTasks.$inferSelect | null };
+    // The event the deal was to join, for naming an open deal the
+    // one-open-deal index met after the transaction has rolled back.
+    const joining: { eventId: string | null } = { eventId: null };
     const write = async (tx: PeopleTx): Promise<Created> => {
-      // The person first (refuseLinks → holdContact), then the deal: see
-      // holdContact for the lock order.
+      // The person first (refuseLinks → holdContact), then the enquiry
+      // (eventForNewDeal), then the deal: see holdContact for the lock order.
       const refusal = await refuseLinks(tx, parsed.data.venueId, parsed.data);
       if (refusal !== null) return { kind: "refused", refusal };
+      // Its event, in this transaction (services/event-links.ts); a refusal
+      // rolls the whole write back. The deal's id is chosen first: an event
+      // made for the deal records it.
+      const dealId = randomUUID();
+      const linked = await eventForNewDeal(tx, {
+        id: dealId,
+        venueId: parsed.data.venueId,
+        sourceEnquiryId: parsed.data.sourceEnquiryId ?? null,
+        title: parsed.data.title,
+        eventType: parsed.data.eventType ?? null,
+        createdBy: request.user.id,
+      });
+      if (!linked.ok) throw new EventHasOpenDeal(linked.dealId);
+      joining.eventId = linked.eventId;
       const nextAction = parsed.data.nextAction ?? nextActionForStage("new");
       const [opportunity] = await tx.insert(opportunities).values({
+        id: dealId,
         venueId: parsed.data.venueId,
         clientAccountId: parsed.data.clientAccountId ?? null,
         primaryContactId: parsed.data.primaryContactId ?? null,
@@ -323,6 +358,7 @@ export async function opportunityRoutes(
         ownerUserId: request.user.id,
         title: parsed.data.title,
         stage: "new",
+        eventId: linked.eventId,
         eventType: parsed.data.eventType ?? null,
         preferredDate: parsed.data.preferredDate ?? null,
         guestCount: parsed.data.guestCount ?? null,
@@ -356,6 +392,12 @@ export async function opportunityRoutes(
     try {
       created = await db.transaction(write);
     } catch (error) {
+      // The deal's event already has an open deal: refused by the check, or,
+      // when another writer put one there at the same moment, by the index.
+      const openDeal = await openDealRefusedFor(db, error, joining.eventId);
+      if (openDeal !== undefined) {
+        return reply.status(409).send(openDeal === null ? RETRY_ANSWER : openDealAnswer(EVENT_HAS_OPEN_DEAL, openDeal));
+      }
       // A deadlock or serialisation failure rolled the whole write back.
       const pgCode = lockConflictOf(error);
       if (pgCode === null) throw error;
@@ -592,6 +634,7 @@ export async function opportunityRoutes(
       | { kind: "stage_changed"; opportunity?: typeof opportunities.$inferSelect }
       | { kind: "changed_since_seen"; fields: OpportunitySeenField[]; opportunity: typeof opportunities.$inferSelect }
       | { kind: "not_found" }
+      | { kind: "retry" }
       | { kind: "updated"; opportunity: typeof opportunities.$inferSelect };
     // The deal, its stage move and who won are written together, or not at
     // all: a loss is never recorded without the reason it hangs on.
@@ -601,6 +644,26 @@ export async function opportunityRoutes(
       // the reverse of a merge's order (see holdContact).
       const refusal = await refuseLinks(tx, opportunity.venueId, parsed.data);
       if (refusal !== null) return { kind: "refused", refusal };
+      // An enquiry the edit names next, and the one it takes the deal from,
+      // FOR NO KEY UPDATE, before the deal's row (the person, the enquiry, the
+      // deal), so before either reading below that locks the deal: the named
+      // one may take the deal's event, and the other's name leaves it. The
+      // deal is then held, so its enquiry is the one just locked; when another
+      // edit changed it in between, this one is to be tried again.
+      const enquiryId = parsed.data.sourceEnquiryId;
+      let namedEnquiry: DealEnquiry | undefined;
+      let leftEnquiry: DealEnquiry | undefined;
+      if (enquiryId !== undefined) {
+        const enquiryOf = () => tx.select({ id: opportunities.sourceEnquiryId }).from(opportunities).where(eq(opportunities.id, opportunity.id)).limit(1);
+        const [before] = await enquiryOf();
+        if (before === undefined) return { kind: "not_found" };
+        const held = await lockEnquiriesOfEdit(tx, [before.id, enquiryId], opportunity.venueId);
+        const [now] = await enquiryOf().for("no key update");
+        if (now === undefined) return { kind: "not_found" };
+        if (now.id !== before.id) return { kind: "retry" };
+        namedEnquiry = enquiryId === null ? undefined : held.get(enquiryId);
+        leftEnquiry = now.id === null || now.id === enquiryId ? undefined : held.get(now.id);
+      }
       // A deal closed already, being closed again with a reason or a winner:
       // saved when it is the very closing on record, and otherwise refused
       // with the deal as it stands, so nobody's reason is called saved and
@@ -649,6 +712,10 @@ export async function opportunityRoutes(
           .filter((field) => setting[field] !== undefined);
         if (fields.length > 0) return { kind: "changed_since_seen", fields, opportunity: locked };
       }
+      // Whose the deal is as this change finds it, read under the same lock.
+      const [whose] = enquiryId === undefined && parsed.data.primaryContactId === undefined ? [] : await tx
+        .select({ enquiryId: opportunities.sourceEnquiryId, contactId: opportunities.primaryContactId }).from(opportunities)
+        .where(eq(opportunities.id, opportunity.id)).limit(1).for("no key update");
       // A stage is written only over the stage it was judged from: a move
       // that landed since (a colleague's, or the client's acceptance) stands,
       // and this one writes nothing, neither its history nor who won.
@@ -665,6 +732,28 @@ export async function opportunityRoutes(
           .where(eq(opportunities.id, opportunity.id))
           .limit(1);
         return still === undefined ? { kind: "not_found" } : { kind: "stage_changed" };
+      }
+      // The deal's event stays where it is; an enquiry it now names with no
+      // event takes it, as the join would (services/event-links.ts).
+      if (namedEnquiry !== undefined) await enquiryFollowsDeal(tx, namedEnquiry, updated.eventId);
+      // The client name on an event made for the deal follows the deal's enquiry.
+      if (leftEnquiry !== undefined) {
+        await followRecordsEnquiry(tx, {
+          venueId: opportunity.venueId,
+          record: { kind: "opportunity", id: updated.id, eventId: updated.eventId },
+          from: leftEnquiry,
+          to: namedEnquiry ?? null,
+        });
+      }
+      // Given to another client, the deal keeps its title and its story: whose it was is kept beside it.
+      if (whose !== undefined) {
+        await keepWhoseItWas(tx, {
+          venueId: opportunity.venueId, kind: "opportunity", id: updated.id, actorUserId: request.user.id,
+          from: {
+            enquiryId: whose.enquiryId === updated.sourceEnquiryId ? null : whose.enquiryId,
+            contactId: whose.contactId === updated.primaryContactId ? null : whose.contactId,
+          },
+        });
       }
 
       if (toStage !== undefined && toStage !== fromStage) {
@@ -693,6 +782,13 @@ export async function opportunityRoutes(
     try {
       outcome = await db.transaction(write);
     } catch (error) {
+      // A deal reopened beside another open deal on its event (a platform
+      // admin may move a deal to any stage): the one-open-deal index refused
+      // it, and the open deal is read afresh to name it.
+      if (isOpenDealConflict(error)) {
+        const openDeal = await openDealBeside(db, opportunity.id);
+        return reply.status(409).send(openDeal === null ? RETRY_ANSWER : openDealAnswer(REOPENED_BESIDE_OPEN_DEAL, openDeal));
+      }
       // A deadlock or serialisation failure rolled the whole write back.
       const pgCode = lockConflictOf(error);
       if (pgCode === null) throw error;
@@ -711,6 +807,7 @@ export async function opportunityRoutes(
         details: { fields: outcome.fields, opportunity: outcome.opportunity },
       });
       case "not_found": return reply.status(404).send({ error: "Opportunity not found", code: "NOT_FOUND" });
+      case "retry": return reply.status(409).send(RETRY_ANSWER);
       case "updated": return { data: outcome.opportunity };
     }
   });
