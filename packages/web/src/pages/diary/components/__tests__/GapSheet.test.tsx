@@ -140,7 +140,9 @@ describe("GapSheet", () => {
   it("says what the gap was when the board moved on under it, and nothing while it has not", () => {
     renderSheet({ gap: gap({ minutes: 60, startMs: Date.parse("2026-09-19T17:30:00Z") }), opened: gap() });
     expect(screen.getByText("1 h")).toBeDefined();
-    expect(screen.getByText("Changed while this was open. It was 2 h 30.")).toBeDefined();
+    // The hours and the minutes stay on one line, however narrow the sheet.
+    expect(screen.getByText("Changed while this was open. It was 2 h 30.").textContent)
+      .toBe("Changed while this was open. It was 2\u00a0h\u00a030.");
     cleanup();
     renderSheet();
     expect(screen.queryByText(/while this was open/u)).toBeNull();
@@ -212,7 +214,7 @@ describe("GapSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
     fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" }), { target: { value: "150" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Someone changed this a moment ago. It now says 3 h 20.")).toBeDefined();
+    expect((await screen.findByText("Someone changed this a moment ago. It now says 3 h 20.")).textContent).toContain("3\u00a0h\u00a020.");
     expect(within(await ruleCard()).getByText("3 h 20")).toBeDefined();
     expect(onChanged).toHaveBeenCalledTimes(1);
   });

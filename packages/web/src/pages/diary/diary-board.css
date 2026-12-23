@@ -520,6 +520,11 @@ button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(-
   .diary-title { font-size: 36px; }
   .diary-controls { gap: 8px; margin-top: 16px; }
   .diary-button { min-height: 44px; padding: 8px 11px; font-size: 12px; }
+  /* The row wraps here, so View may stand at either end of it: the panel
+     opens from the row's own edge, never past the side of the screen. */
+  .diary-controls-how { position: relative; }
+  .diary-view-menu { position: static; }
+  .diary-view-menu-panel { left: 0; right: auto; max-width: 100%; }
   .diary-range-title { order: -1; flex-basis: 100%; padding: 0 0 5px; }
   .diary-legend { gap: 8px 12px; font-size: 12px; }
   .diary-overview-intro { padding: 13px; }

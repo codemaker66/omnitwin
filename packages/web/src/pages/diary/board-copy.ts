@@ -51,6 +51,10 @@ export function ordinal(rank: number): string {
   return `${String(rank)}${suffix}`;
 }
 
+/** A length of time inside a sentence: "2 h 30" never ends one line and
+ *  begins the next. */
+const unbroken = (duration: string): string => duration.replace(/ /gu, "\u00a0");
+
 export const BOARD_COPY = {
   title: "The Diary",
  disclosure:
@@ -130,7 +134,7 @@ export const BOARD_COPY = {
       same_event: "Not checked between two days of one event",
     } as const,
     /** The board moved on under an open sheet. */
-    changed: (was: string): string => `Changed while this was open. It was ${was}.`,
+    changed: (was: string): string => `Changed while this was open. It was ${unbroken(was)}.`,
     movedTogether: "Changed while this was open. The gap is as long as it was.",
     gone: (before: string, after: string): string =>
       `${before} and ${after} no longer follow one another in this room.`,
@@ -145,9 +149,9 @@ export const BOARD_COPY = {
     save: "Save",
     saving: "Saving…",
     cancel: "Cancel",
-    saved: (scope: string, duration: string): string => `${scope} now needs ${duration}.`,
-    stale: (duration: string): string => `Someone changed this a moment ago. It now says ${duration}.`,
-    exists: (duration: string): string => `This room already has its own time: ${duration}. It is shown above.`,
+    saved: (scope: string, duration: string): string => `${scope} now needs ${unbroken(duration)}.`,
+    stale: (duration: string): string => `Someone changed this a moment ago. It now says ${unbroken(duration)}.`,
+    exists: (duration: string): string => `This room already has its own time: ${unbroken(duration)}. It is shown above.`,
     saveFailed: "The time could not be saved. Try again.",
     unheard: "The Diary did not say whether that time was saved. Save it again: the time you wrote is what will stand.",
     allTimes: "All changeover times",
