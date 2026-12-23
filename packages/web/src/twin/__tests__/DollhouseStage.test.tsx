@@ -272,6 +272,23 @@ describe("DollhouseStage — node dots", () => {
     expect(invalidate).toHaveBeenCalledTimes(1);
   });
 
+  it("asks the page for the preference once, not in every frame, and still follows it when it changes", () => {
+    const preference = { matches: false };
+    const asked = vi.fn(() => preference);
+    vi.stubGlobal("matchMedia", asked);
+    const { container } = mount();
+    const glow = standInDots(container);
+    for (const elapsed of [1, 2, 3, 4]) runFrames(elapsed);
+    expect(glow()).not.toBe(DOLLHOUSE_DOT_PULSE_BASE);
+    expect(asked).toHaveBeenCalledTimes(1);
+
+    // Turned on mid-session: the object that is held says so by itself.
+    preference.matches = true;
+    runFrames(5);
+    expect(glow()).toBe(DOLLHOUSE_DOT_PULSE_BASE);
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
   it("swallows a look-drag that ends over a dot (delta > 4 px)", () => {
     // Same event.delta contract as NavMarkers, exported pure so the guard is
     // testable without synthesising a real R3F raycast event.

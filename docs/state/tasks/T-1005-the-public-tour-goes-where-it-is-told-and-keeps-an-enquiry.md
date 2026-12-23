@@ -23,7 +23,8 @@
   that nobody can tell whether it arrived. An answer that comes later is still shown, or said when the form is next opened. When the
   guest has sent again by then, the form waits for the later answer, and says above it that the earlier one arrived. That sentence goes
   with the form that said it, so nobody reads it at the next opening as the answer to the later one.
-- **Reduced motion.** The gold dot in the dollhouse keeps still, and the view comes to rest.
+- **Reduced motion.** The gold dot in the dollhouse keeps still, and the view comes to rest. The tour asks the browser for that
+  preference once and reads it from there, so the dot no longer asks anew in every frame; a change of it still counts at once.
 
 ## Held by
 
