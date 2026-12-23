@@ -1238,6 +1238,21 @@ describe("AdminPanel after a press whose answer never came", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Trades Hall Glasgow" })).toBeTruthy();
   });
 
+  it("takes a venue or a space that is gone already as deleted, and asks nothing more", async () => {
+    await renderOpenedVenue();
+    mocks.deleteSpace.mockRejectedValue(new ApiError(404, "Space not found", "NOT_FOUND"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete space Grand Hall" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete Space" })).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("button", { name: "Undo: bring back Grand Hall" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Delete Space" })).toBeNull();
+
+    mocks.deleteVenue.mockRejectedValue(new ApiError(404, "Venue not found", "NOT_FOUND"));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Venue" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete Venue" })).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("heading", { name: "Venue Registry" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("not found");
+  });
+
   it("offers a space back once the venue, read again, shows it gone", async () => {
     await renderOpenedVenue();
     mocks.deleteSpace.mockRejectedValue(LOST);

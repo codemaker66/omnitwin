@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import { Pool } from "pg";
@@ -323,15 +323,17 @@ describe.skipIf(target === undefined)("rooms and venues on migrated PostgreSQL",
   });
 
   it("lists venues made at the same moment once each, page after page", async () => {
-    const at = new Date("2001-01-01T00:00:00.000Z");
+    // A moment of this run's own: the database may hold another run's venues.
+    const at = new Date(Date.UTC(2001, 0, 1) + randomInt(300 * 24 * 60 * 60 * 1000));
     const ids: readonly string[] = Array.from({ length: 9 }, () => randomUUID());
     await db.insert(schema.venues).values(ids.map((id) => ({ id, name: "TEST ONLY rooms", slug: id, address: "Disposable fixture", createdAt: at })));
     const seen: string[] = [];
-    for (let offset = 0; ; offset += 2) {
+    for (let offset = 0, total = 1; offset < total; offset += 2) {
       const res = await server.inject({ method: "GET", url: `/venues?limit=2&offset=${String(offset)}` });
       const page = JSON.parse(res.body) as { data: readonly { id: string }[]; meta: { total: number } };
+      total = page.meta.total;
       seen.push(...page.data.map((venue) => venue.id));
-      if (page.data.length === 0 || offset > 40) break;
+      if (ids.every((id) => seen.includes(id))) break;
     }
     expect(seen.filter((id) => ids.includes(id))).toEqual([...ids].sort());
   });
