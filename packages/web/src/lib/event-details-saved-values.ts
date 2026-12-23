@@ -54,8 +54,8 @@ interface Field {
   readonly section: SectionKey;
   /** The field's own label in its section, as the sheet writes it; null where the section is the field. */
   readonly label: string | null;
-  /** What a copy holds there, a line for each part; empty where it holds nothing. */
-  readonly words: (copy: EventInstructions) => string;
+  /** What a copy holds there, a line for each part, its times by the venue's clock; empty where it holds nothing. */
+  readonly words: (copy: EventInstructions, timeZone: string) => string;
   /** What one choice covers, where that is more than a single answer. */
   readonly whole?: "list" | "contact" | "entry" | "section";
 }
@@ -70,16 +70,17 @@ function filled(text: string | null | undefined): text is string {
   return text !== null && text !== undefined && text.trim() !== "";
 }
 
-/** A time as the sheet's own time fields show it, by this device's clock: "Sat 12 Dec, 16:30". */
-function time(iso: string | undefined): string {
-  return iso === undefined ? "" : formatBriefingTime(iso, Intl.DateTimeFormat().resolvedOptions().timeZone) ?? "";
+/** A time as the sheet's own time fields show it, by the venue's clock: "Sat 12 Dec, 16:30". */
+function time(iso: string | undefined, timeZone: string): string {
+  return iso === undefined ? "" : formatBriefingTime(iso, timeZone) ?? "no time yet";
 }
 
-const deadlineWords = ({ phase, deadline, reason }: PhaseDeadline): string => `${PHASE_METADATA[phase].label}: ${time(deadline)}${inBrackets(reason)}`;
+const deadlineWords = ({ phase, deadline, reason }: PhaseDeadline, timeZone: string): string =>
+  `${PHASE_METADATA[phase].label}: ${time(deadline, timeZone)}${inBrackets(reason)}`;
 
-function doorWords({ label, events }: DoorScheduleEntry): string {
-  const times = events.map(({ kind, at, note }) => `${kind === "open" ? "opens" : "locks"} ${time(at)}${inBrackets(note)}`);
-  return `${label}: ${times.length === 0 ? "no times" : times.join("; ")}`;
+function doorWords({ label, events }: DoorScheduleEntry, timeZone: string): string {
+  const times = events.map(({ kind, at, note }) => `${kind === "open" ? "opens" : "locks"} ${time(at, timeZone)}${inBrackets(note)}`);
+  return `${filled(label) ? label : "No label yet"}: ${times.length === 0 ? "no times" : times.join("; ")}`;
 }
 
 const ACCESSIBILITY: readonly { readonly key: keyof AccessibilityRequirements; readonly label: string; readonly words: (held: AccessibilityRequirements | null) => string }[] = [
@@ -115,7 +116,7 @@ const FIELDS: ReadonlyMap<string, Field> = new Map<string, Field>([
   ["dayOfContact.phone", { section: "dayOfContact", label: "Phone", words: (copy) => copy.dayOfContact?.phone ?? "" }],
   ["dayOfContact.email", { section: "dayOfContact", label: "Email", words: (copy) => copy.dayOfContact?.email ?? "" }],
   ["accessNotes", { section: "accessNotes", label: null, words: (copy) => copy.accessNotes }],
-  ["phaseDeadlines", { section: "phaseDeadlines", label: null, whole: "list", words: (copy) => lines(copy.phaseDeadlines.map(deadlineWords)) }],
+  ["phaseDeadlines", { section: "phaseDeadlines", label: null, whole: "list", words: (copy, timeZone) => lines(copy.phaseDeadlines.map((one) => deadlineWords(one, timeZone))) }],
   ["accessibility", {
     section: "accessibility", label: null, whole: "section",
     words: (copy) => lines(ACCESSIBILITY.map(({ key, label, words }) => part(label, words(copy.accessibility), copy.accessibility?.[key]))),
@@ -127,7 +128,7 @@ const FIELDS: ReadonlyMap<string, Field> = new Map<string, Field>([
   }],
   ...DIETARY.map(({ key, label }): [string, Field] => [`dietary.${key}`, { section: "dietary", label, words: (copy) => String(copy.dietary?.[key] ?? "") }]),
   ...["doorSchedule", "doorSchedule.entries"].map((at): [string, Field] => [at, {
-    section: "doorSchedule", label: null, whole: "list", words: (copy) => lines((copy.doorSchedule?.entries ?? []).map(doorWords)),
+    section: "doorSchedule", label: null, whole: "list", words: (copy, timeZone) => lines((copy.doorSchedule?.entries ?? []).map((one) => doorWords(one, timeZone))),
   }]),
   ["protectedPremises.responsiblePerson", { section: "protectedPremises", label: "Responsible person", words: (copy) => copy.protectedPremises?.responsiblePerson ?? "" }],
   ["protectedPremises.dutyLead", {
@@ -152,7 +153,7 @@ const FIELDS: ReadonlyMap<string, Field> = new Map<string, Field>([
       }],
     ];
   }),
-  ["protectedPremises.briefingAt", { section: "protectedPremises", label: "Team briefing time", words: (copy) => time(copy.protectedPremises?.briefingAt) }],
+  ["protectedPremises.briefingAt", { section: "protectedPremises", label: "Team briefing time", words: (copy, timeZone) => time(copy.protectedPremises?.briefingAt, timeZone) }],
   ["protectedPremises.doorSupervision.arranged", {
     section: "protectedPremises", label: "Door supervision",
     words: (copy) => {
@@ -198,9 +199,11 @@ function noteOn(field: Field, saved: string, mine: string): string | null {
 /**
  * The collided values in the sheet's words and order. `opened` is the copy the
  * sheet opened with, `refused` the one whose save was refused, `draft` the
- * sheet as it stands.
+ * sheet as it stands; `timeZone` is the venue's.
  */
-export function savedFields(collisions: readonly InstructionsCollision[], opened: EventInstructions, refused: EventInstructions, draft: EventInstructions): readonly SavedField[] {
+export function savedFields(
+  collisions: readonly InstructionsCollision[], opened: EventInstructions, refused: EventInstructions, draft: EventInstructions, timeZone: string,
+): readonly SavedField[] {
   const place = ({ at }: InstructionsCollision): number => FIELDS.has(at) ? ORDER.indexOf(at) : ORDER.length;
   return [...collisions].sort((a, b) => place(a) - place(b)).map((collision) => {
     const { at } = collision;
@@ -209,8 +212,8 @@ export function savedFields(collisions: readonly InstructionsCollision[], opened
     const section = field?.section ?? at.split(".")[0] ?? "";
     const named = isSection(section) ? { section, title: SECTION_TITLES[section] } : { section: null, title: "Another part of this sheet" };
     if (field === undefined || held === null) return { at, ...named, label: field?.label ?? null, words: NOT_SHOWN, mine: "", note: null };
-    const words = field.words(held);
-    const mine = field.words(draft);
+    const words = field.words(held, timeZone);
+    const mine = field.words(draft, timeZone);
     return { at, ...named, label: field.label, words: filled(words) ? words : NOW_EMPTY, mine: filled(mine) ? mine : "", note: noteOn(field, words, mine) };
   });
 }
@@ -232,6 +235,11 @@ export function placeInWords(path: readonly (string | number)[]): string | null 
   }
   const section = names[0];
   return section !== undefined && isSection(section) ? SECTION_TITLES[section] : null;
+}
+
+/** A place's own label in its section, as the sheet writes it; null where the section is the field, undefined for a place the sheet does not show. */
+export function fieldLabel(at: string): string | null | undefined {
+  return FIELDS.get(at)?.label;
 }
 
 /** The titles of the sections some fields are in, each once. */
