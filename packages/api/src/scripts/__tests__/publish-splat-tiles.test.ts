@@ -125,17 +125,20 @@ describe("collectPackage", () => {
     expect(collect).toThrow(/height-5cm\.i16: listed in floor-skin\.json but not staged as a file of its own/u);
   });
 
+  const NOT_A_LIST = /does not list the package's files with their SHA-256 checksums/u;
   it.each([
-    ["is not JSON", "{"],
-    ["names no files", { schema: "venviewer.floor-skin.v1" }],
-    ["names an empty list", { files: {} }],
-    ["names a file in another folder", { files: { "../secret.webp": sha("x") } }],
-    ["names a hidden file", { files: { ".env": sha("x") } }],
-    ["gives no checksum", { files: { "albedo-1024-0.webp": "abc" } }],
-    ["lists itself", { files: { "floor-skin.json": sha("x") } }],
-  ])("refuses a manifest that %s", (_what, manifest) => {
-    stagePackage(manifest);
-    expect(collect).toThrow();
+    ["is not JSON", "{", NOT_A_LIST],
+    ["names no files", { schema: "venviewer.floor-skin.v1" }, NOT_A_LIST],
+    ["names an empty list", { files: {} }, /lists no files/u],
+    ["names a file in another folder", { files: { "../secret.webp": sha("x") } }, NOT_A_LIST],
+    ["names a hidden file", { files: { ".env": sha("x") } }, NOT_A_LIST],
+    ["gives no checksum", { files: { "albedo-1024-0.webp": "abc" } }, NOT_A_LIST],
+    ["lists itself", { files: { "floor-skin.json": sha("x") } }, /a manifest cannot list itself/u],
+  ])("refuses a manifest that %s", (_what, manifest, words) => {
+    const pkg = stagePackage(manifest);
+    // Really there, with the bytes the manifest gives them: only the name is at fault.
+    for (const name of ["../secret.webp", ".env"]) writeFileSync(join(pkg, name), "x");
+    expect(collect).toThrow(words);
   });
 
   it("refuses a folder without its manifest, and returns nothing for a package that is not staged", () => {
