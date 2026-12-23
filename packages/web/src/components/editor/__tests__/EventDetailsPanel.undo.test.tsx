@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { emptyAccessibilityRequirements, emptyDietarySummary, type EventInstructions } from "@omnitwin/types";
+import { emptyAccessibilityRequirements, emptyDietarySummary, emptyEventInstructions, type EventInstructions } from "@omnitwin/types";
 import { EventDetailsPanel } from "../EventDetailsPanel.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
@@ -44,7 +44,7 @@ beforeEach(() => {
   useActionLogStore.getState().reset();
   useActionLogStore.getState().beginLog("cfg-evt");
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const footer = (): HTMLElement => screen.getByRole("contentinfo");
 const press = (name: string, after = 1000): void => {
@@ -191,6 +191,66 @@ describe("what was taken off the event details", () => {
     save();
     await saved();
     expect(layout.details()).toMatchObject({ specialInstructions: "New text", phaseDeadlines: [HELD.phaseDeadlines?.[0], { ...HELD.phaseDeadlines?.[1], reason: "Florist" }] });
+  });
+
+  it.each([
+    ["Remove contact", "Undo Day-of contact removed."],
+    ["Remove Door 1, Front door", "Undo Door removed: Front door."],
+    ["Remove Door 1, Front door, time 1", "Undo Time removed from Front door."],
+    ["Remove dietary block", "Undo Dietary removed."],
+  ])("%s, put back and then saved: the layout holds it as it did, beside what else was typed", async (button, undo) => {
+    await openSheet();
+    press(button);
+    press(undo);
+    type("New text");
+    save();
+    await saved();
+    expect(layout.details()).toEqual({ ...emptyEventInstructions(), ...HELD, specialInstructions: "New text" });
+  });
+
+  it("is no change of this person's once it is put back: what a colleague saved there meanwhile stays", async () => {
+    await openSheet();
+    press("Remove contact");
+    press("Remove Door 1, Front door");
+    const theirs: Partial<EventInstructions> = {
+      dayOfContact: { name: "Sarah Reid", role: "Planner", phone: "0141 496 0111", email: "" },
+      doorSchedule: { entries: [{ label: "Service door", events: [] }] },
+    };
+    layout.colleague(theirs);
+    press("Undo Door removed: Front door.");
+    press("Undo Day-of contact removed.");
+    type("New text");
+    save();
+    await saved();
+    expect(layout.details()).toMatchObject({ ...theirs, specialInstructions: "New text" });
+  });
+
+  it("asks, and writes over nothing, where it was put back and then changed after a colleague had saved there", async () => {
+    await openSheet();
+    press("Remove Door 1, Front door");
+    layout.colleague({ doorSchedule: { entries: [{ label: "Service door", events: [] }] } });
+    press("Undo Door removed: Front door.");
+    fireEvent.change(screen.getByLabelText("Door 1, Front door, time 1, note"), { target: { value: "Florist" } });
+    save();
+    await within(footer()).findByRole("button", { name: "Use what is saved" });
+    expect(layout.details().doorSchedule?.entries.map(({ label }) => label)).toEqual(["Service door"]);
+  });
+
+  it.each(["storedButLost", "neverArrives"] as const)("is on the layout again when it is put back after a save with no answer, which %s", async (how) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    await openSheet();
+    press("Remove contact");
+    press("Remove Door 1, Front door");
+    patchMock.mockImplementationOnce((...sent: Parameters<LayoutStandIn["lands"]>) => layout[how](...sent));
+    save();
+    await within(footer()).findByRole("alert");
+    expect(layout.details().dayOfContact === null).toBe(how === "storedButLost");
+    press("Undo Day-of contact removed.");
+    press("Undo Door removed: Front door.");
+    save();
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_500); });
+    await saved();
+    expect(layout.details()).toMatchObject({ dayOfContact: HELD.dayOfContact, doorSchedule: HELD.doorSchedule });
   });
 
   it("comes back one press at a time, the last first", async () => {
