@@ -30,8 +30,12 @@ const mocks = vi.hoisted(() => ({
   addToast: vi.fn(),
 }));
 
-vi.mock("../../../api/spaces.js", async (importOriginal) => ({
-  deletedRoomHoldingSlug: (await importOriginal<typeof import("../../../api/spaces.js")>()).deletedRoomHoldingSlug,
+vi.mock("../../../api/spaces.js", async (importOriginal) => {
+  // What a refusal carries is read by the page's own readers.
+  const { deletedRoomHoldingSlug, spaceFromRefusal } = await importOriginal<typeof import("../../../api/spaces.js")>();
+  return {
+  deletedRoomHoldingSlug,
+  spaceFromRefusal,
   listVenues: mocks.listVenues,
   getVenue: mocks.getVenue,
   createVenue: mocks.createVenue,
@@ -40,7 +44,8 @@ vi.mock("../../../api/spaces.js", async (importOriginal) => ({
   deleteSpace: mocks.deleteSpace,
   restoreSpace: mocks.restoreSpace,
   deleteVenue: mocks.deleteVenue,
-}));
+  };
+});
 
 vi.mock("../../../api/pricing.js", () => ({
   listPricingRules: mocks.listPricingRules,
@@ -332,6 +337,7 @@ describe("AdminPanel", () => {
       expect(mocks.updateSpace).toHaveBeenCalledWith(VENUE_ID, SPACE_ID, {
         name: "Grand Hall Updated",
         heightM: 7.5,
+        expected: { name: "Grand Hall", heightM: 7 },
       });
     });
   });
@@ -1065,5 +1071,255 @@ describe("AdminPanel keeps a rule being written when a room is brought back behi
     expect(within(dialog).getByLabelText<HTMLInputElement>("Applies until").value).toBe("23:00");
     expect(within(dialog).getByLabelText<HTMLSelectElement>("Space (optional)").value).toBe(SPACE_ID);
     expect(within(dialog).getByRole("button", { name: "Create Rule" })).toHaveProperty("disabled", false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The registry's rooms and venues when an answer never comes, and when two
+// people have one room open: only what the venue, read again, says is claimed.
+// ---------------------------------------------------------------------------
+describe("AdminPanel after a press whose answer never came", () => {
+  const LOST = new Error("Failed to fetch");
+  const NEW_SPACE = "00000000-0000-4000-8000-000000006005";
+
+  function openNewVenue(): void {
+    fireEvent.click(screen.getByRole("button", { name: "New Venue" }));
+    fireEvent.change(screen.getByLabelText("Venue Name"), { target: { value: "New Venue" } });
+    fireEvent.change(screen.getByLabelText("Address"), { target: { value: "1 Test Street" } });
+  }
+  async function openNewSpace(): Promise<void> {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "New Space" }));
+    fireEvent.change(screen.getByLabelText("Space Name"), { target: { value: "Reception Room" } });
+    fireEvent.change(screen.getByLabelText("Height (m)"), { target: { value: "4.2" } });
+    fireEvent.click(screen.getByRole("button", { name: "Reset to rectangle" }));
+  }
+  async function openEdit(): Promise<HTMLElement> {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit space Grand Hall" }));
+    return screen.getByRole("dialog", { name: "Edit Space" });
+  }
+  const sentSpace = (): CreateSpaceInput => mocks.createSpace.mock.calls[0]?.[1] as CreateSpaceInput;
+
+  it("calls a venue created when the registry, read again, has it", async () => {
+    render(<AdminPanel />);
+    await screen.findByRole("button", { name: "New Venue" });
+    mocks.createVenue.mockRejectedValue(LOST);
+    mocks.listVenues.mockResolvedValue([venueFixture(), venueFixture({ id: "v2", name: "New Venue", slug: "new-venue", address: "1 Test Street" })]);
+    openNewVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Create Venue" }));
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("Venue created", "success"); });
+    expect(screen.queryByRole("dialog", { name: "New Venue" })).toBeNull();
+    expect(mocks.addToast).not.toHaveBeenCalledWith(expect.anything(), "error");
+  });
+
+  it("keeps what was typed for a venue the registry does not list, and says that it is not there", async () => {
+    render(<AdminPanel />);
+    await screen.findByRole("button", { name: "New Venue" });
+    mocks.createVenue.mockRejectedValue(LOST);
+    openNewVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Create Venue" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("does not list it, so you can press Create Venue again");
+    expect(screen.getByLabelText<HTMLInputElement>("Venue Name").value).toBe("New Venue");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Create Venue" }).disabled).toBe(false);
+  });
+
+  it("says it cannot tell when the registry cannot be read either; a second press that finds the slug taken finds its own venue", async () => {
+    render(<AdminPanel />);
+    await screen.findByRole("button", { name: "New Venue" });
+    mocks.createVenue.mockRejectedValueOnce(LOST).mockRejectedValueOnce(new ApiError(409, "Slug already exists", "SLUG_EXISTS"));
+    mocks.listVenues.mockRejectedValueOnce(LOST).mockResolvedValue([venueFixture(), venueFixture({ id: "v2", name: "New Venue", slug: "new-venue", address: "1 Test Street" })]);
+    openNewVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Create Venue" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("We cannot tell whether this venue was created");
+    fireEvent.click(screen.getByRole("button", { name: "Create Venue" }));
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("Venue created", "success"); });
+    expect(mocks.addToast).not.toHaveBeenCalledWith("Slug already exists", "error");
+  });
+
+  it("does not take a colleague's venue of the same slug for this person's own", async () => {
+    render(<AdminPanel />);
+    await screen.findByRole("button", { name: "New Venue" });
+    mocks.createVenue.mockRejectedValue(LOST);
+    mocks.listVenues.mockResolvedValue([venueFixture(), venueFixture({ id: "v2", name: "New Venue", slug: "new-venue", address: "99 Another Street" })]);
+    openNewVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Create Venue" }));
+    await screen.findByRole("alert");
+    expect(mocks.addToast).not.toHaveBeenCalledWith("Venue created", "success");
+  });
+
+  it("calls a space created when the venue, read again, has just what was sent", async () => {
+    await openNewSpace();
+    mocks.createSpace.mockRejectedValue(LOST);
+    mocks.getVenue.mockImplementation(() => Promise.resolve(venueDetailFixture({
+      spaces: [spaceFixture(), spaceFixture({ id: NEW_SPACE, name: "Reception Room", slug: "reception-room", heightM: "4.20", floorPlanOutline: [...sentSpace().floorPlanOutline] })],
+    })));
+    fireEvent.click(screen.getByRole("button", { name: "Create Space" }));
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("Space created", "success"); });
+    expect(screen.queryByRole("dialog", { name: "New Space" })).toBeNull();
+  });
+
+  it("does not call a space created when the one of that name has another height", async () => {
+    await openNewSpace();
+    mocks.createSpace.mockRejectedValue(LOST);
+    mocks.getVenue.mockImplementation(() => Promise.resolve(venueDetailFixture({
+      spaces: [spaceFixture(), spaceFixture({ id: NEW_SPACE, name: "Reception Room", slug: "reception-room", heightM: "5.00", floorPlanOutline: [...sentSpace().floorPlanOutline] })],
+    })));
+    fireEvent.click(screen.getByRole("button", { name: "Create Space" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("We could not confirm that this space was created");
+    expect(mocks.addToast).not.toHaveBeenCalledWith("Space created", "success");
+  });
+
+  it("holds the form's fields while a space is on its way", async () => {
+    await openNewSpace();
+    mocks.createSpace.mockReturnValue(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Create Space" }));
+    await waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>("Space Name").disabled).toBe(true); });
+    expect(screen.getByLabelText<HTMLInputElement>("Height (m)").disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>("Corner 1, across").disabled).toBe(true);
+  });
+
+  it("calls a change saved when the space, read again, has it", async () => {
+    const dialog = await openEdit();
+    mocks.updateSpace.mockRejectedValue(LOST);
+    mocks.getVenue.mockResolvedValue(venueDetailFixture({ spaces: [spaceFixture({ heightM: "7.50" })] }));
+    fireEvent.change(within(dialog).getByLabelText("Height (m)"), { target: { value: "7.5" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("Space updated", "success"); });
+    expect(screen.queryByRole("dialog", { name: "Edit Space" })).toBeNull();
+  });
+
+  it("keeps the change in the form when the space, read again, does not have it", async () => {
+    const dialog = await openEdit();
+    mocks.updateSpace.mockRejectedValue(LOST);
+    fireEvent.change(within(dialog).getByLabelText("Height (m)"), { target: { value: "7.5" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("does not have your changes. They are still here");
+    expect(within(dialog).getByLabelText<HTMLInputElement>("Height (m)").value).toBe("7.5");
+  });
+
+  it("says that the space is gone when it was deleted under the form", async () => {
+    const dialog = await openEdit();
+    mocks.updateSpace.mockRejectedValue(new ApiError(404, "Space not found", "NOT_FOUND"));
+    fireEvent.change(within(dialog).getByLabelText("Height (m)"), { target: { value: "7.5" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("This space has been deleted since you opened it");
+  });
+
+  it.each([
+    ["gone", new ApiError(404, "Venue not found", "NOT_FOUND"), null],
+    ["still there", null, "Read again just now, it is still there"],
+    ["not to be read", new Error("Failed to fetch"), "We cannot tell whether this venue was deleted"],
+  ] as const)("says what stands after a venue's delete goes unanswered: %s", async (_state, read, words) => {
+    await renderOpenedVenue();
+    mocks.deleteVenue.mockRejectedValue(LOST);
+    if (read !== null) mocks.getVenue.mockRejectedValue(read);
+    fireEvent.click(screen.getByRole("button", { name: "Delete Venue" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete Venue" });
+    expect(dialog.textContent).toContain("A venue with bookings still to come cannot be deleted.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    if (words === null) expect(await screen.findByRole("heading", { name: "Venue Registry" })).toBeTruthy();
+    else expect((await within(dialog).findByRole("alert")).textContent).toContain(words);
+  });
+
+  it("offers a space back once the venue, read again, shows it gone", async () => {
+    await renderOpenedVenue();
+    mocks.deleteSpace.mockRejectedValue(LOST);
+    mocks.getVenue.mockResolvedValue(venueDetailFixture({ spaces: [] }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete space Grand Hall" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete Space" })).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("button", { name: "Undo: bring back Grand Hall" })).toBeTruthy();
+  });
+
+  it("says a space is still there when its delete went unanswered and did nothing", async () => {
+    await renderOpenedVenue();
+    mocks.deleteSpace.mockRejectedValue(LOST);
+    fireEvent.click(screen.getByRole("button", { name: "Delete space Grand Hall" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete Space" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("still has it. You can press Delete again");
+    expect(screen.queryByRole("button", { name: "Undo: bring back Grand Hall" })).toBeNull();
+  });
+
+  it("calls a space back when its Undo went unanswered and the venue has it again", async () => {
+    await renderOpenedVenue();
+    mocks.getVenue.mockResolvedValueOnce(venueDetailFixture({ spaces: [] })).mockResolvedValue(venueDetailFixture());
+    fireEvent.click(screen.getByRole("button", { name: "Delete space Grand Hall" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete Space" })).getByRole("button", { name: "Delete" }));
+    mocks.restoreSpace.mockRejectedValue(LOST);
+    fireEvent.click(await screen.findByRole("button", { name: "Undo: bring back Grand Hall" }));
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("\"Grand Hall\" is back", "success", expect.anything()); });
+  });
+});
+
+describe("AdminPanel when somebody else changed the room that is open", () => {
+  const changed = (details: Record<string, unknown>): ApiError => new ApiError(409, "This room changed while you had it open.", "SPACE_CHANGED", {
+    name: "Grand Hall", heightM: "7.00", floorPlanOutline: spaceFixture().floorPlanOutline, ...details,
+  });
+  async function editHeight(value: string): Promise<HTMLElement> {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit space Grand Hall" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Space" });
+    fireEvent.change(within(dialog).getByLabelText("Height (m)"), { target: { value } });
+    return dialog;
+  }
+  const save = (dialog: HTMLElement): HTMLButtonElement => within(dialog).getByRole<HTMLButtonElement>("button", { name: "Save Changes" });
+
+  it("holds Save until something is changed; the same height written another way is no change", async () => {
+    const dialog = await editHeight("7.00");
+    expect(save(dialog).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Height (m)"), { target: { value: "7.1" } });
+    expect(save(dialog).disabled).toBe(false);
+  });
+
+  it("shows both heights, saves nothing until one is chosen, and then sends the chosen one over what was shown", async () => {
+    const dialog = await editHeight("7.5");
+    mocks.updateSpace.mockRejectedValueOnce(changed({ changed: ["heightM"], heightM: "6.80" }));
+    fireEvent.click(save(dialog));
+    const question = await within(dialog).findByTestId("saved-or-yours");
+    expect(question.textContent).toContain("6.8 m");
+    expect(question.textContent).toContain("7.5 m");
+    expect(save(dialog).disabled).toBe(true);
+    expect(document.activeElement).toBe(question);
+    fireEvent.click(within(question).getByRole("button", { name: "Keep mine: Height" }));
+    expect(within(dialog).queryByTestId("saved-or-yours")).toBeNull();
+    expect(document.activeElement).toBe(save(dialog));
+    fireEvent.click(save(dialog));
+    await waitFor(() => { expect(mocks.updateSpace).toHaveBeenLastCalledWith(VENUE_ID, SPACE_ID, { heightM: 7.5, expected: { heightM: 6.8 } }); });
+  });
+
+  it("puts what is saved into the box when that is chosen, and has nothing left to save", async () => {
+    const dialog = await editHeight("7.5");
+    mocks.updateSpace.mockRejectedValueOnce(changed({ changed: ["heightM"], heightM: "6.80" }));
+    fireEvent.click(save(dialog));
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Use what is saved: Height" }));
+    expect(within(dialog).getByLabelText<HTMLInputElement>("Height (m)").value).toBe("6.80");
+    expect(save(dialog).disabled).toBe(true);
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
+  });
+
+  it("shows every corner of two floor plans that differ in their last one", async () => {
+    const dialog = await editHeight("7");
+    fireEvent.change(within(dialog).getByLabelText("Corner 4, down"), { target: { value: "6" } });
+    const theirs = [...spaceFixture().floorPlanOutline.slice(0, 3), { x: -10.5, y: 5.5 }];
+    mocks.updateSpace.mockRejectedValueOnce(changed({ changed: ["floorPlanOutline"], floorPlanOutline: theirs }));
+    fireEvent.click(save(dialog));
+    const question = await within(dialog).findByTestId("saved-or-yours");
+    expect(question.textContent).toContain("4: -10.5 m across, 5.5 m down");
+    expect(question.textContent).toContain("4: -10.5 m across, 6 m down");
+  });
+
+  it("goes over this dialog's own earlier press, whose answer never came, without asking", async () => {
+    const dialog = await editHeight("7.5");
+    mocks.updateSpace.mockRejectedValueOnce(new Error("Failed to fetch"));
+    mocks.getVenue.mockRejectedValueOnce(new Error("Failed to fetch"));
+    fireEvent.click(save(dialog));
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("We cannot tell whether that was saved");
+    // It had been saved after all; then a better figure is typed.
+    fireEvent.change(within(dialog).getByLabelText("Height (m)"), { target: { value: "7.6" } });
+    mocks.updateSpace.mockRejectedValueOnce(changed({ changed: ["heightM"], heightM: "7.50" })).mockResolvedValueOnce(spaceFixture({ heightM: "7.60" }));
+    fireEvent.click(save(dialog));
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("Space updated", "success"); });
+    expect(mocks.updateSpace).toHaveBeenLastCalledWith(VENUE_ID, SPACE_ID, { heightM: 7.6, expected: { heightM: 7.5 } });
   });
 });

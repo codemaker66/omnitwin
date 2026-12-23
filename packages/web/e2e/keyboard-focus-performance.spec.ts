@@ -1409,7 +1409,8 @@ test("admin nested space, pricing, and destructive dialogs stay accessible and k
   await page.getByLabel("Height (m)").fill("7.8");
   await page.getByRole("button", { name: "Save Changes" }).click();
   await expect(editSpaceDialog).toBeHidden();
-  await expect.poll(() => mockState.editedAdminSpaces).toContain("Grand Hall|7.8|0");
+  // Only the height was changed, so only the height is sent.
+  await expect.poll(() => mockState.editedAdminSpaces).toContain("|7.8|0");
 
   await page.getByRole("button", { name: "Delete pricing rule Grand Hall Half Day" }).click();
   await expect.poll(() => mockState.deletedPricingRules).toContain("00000000-0000-4000-8000-000000004038");

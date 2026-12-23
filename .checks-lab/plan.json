@@ -1,0 +1,120 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "own",
+          "tests": "own.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "beside",
+          "tests": "beside.txt",
+          "pkg": "web"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-every-package",
+          "dir": ".",
+          "run": "pnpm -r typecheck"
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/operational-state-visual-performance.spec.ts src/api/__tests__/spaces-shared-lists.test.ts src/api/client.ts src/api/spaces.ts src/api/turnaround-rules.ts src/components/dashboard/AdminPanel.tsx src/components/dashboard/PolygonEditor.tsx src/components/dashboard/SavedOrYours.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/__tests__/PolygonEditor.test.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/registry-lost-answer.test.ts src/components/dashboard/__tests__/venue-settings-form.test.ts src/components/dashboard/changeovers/ChangeoverSettings.tsx src/components/dashboard/changeovers/__tests__/ChangeoverSettings.test.tsx src/components/dashboard/forward-book/ForwardBookSettings.tsx src/components/dashboard/forward-book/__tests__/ForwardBookSettings.test.tsx src/components/dashboard/forward-book/__tests__/forward-book-format.test.ts src/components/dashboard/forward-book/forward-book-format.ts src/components/dashboard/registry-lost-answer.ts src/components/dashboard/venue-settings-form.ts src/lib/__tests__/saved-or-yours.test.ts src/lib/may-have-landed.ts src/lib/saved-or-yours.ts src/lib/unheard-save.ts"
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/forward-book-postgres.test.ts src/__tests__/room-delete-writers-postgres.test.ts src/__tests__/rooms-and-venues-postgres.test.ts src/__tests__/shown-values.test.ts src/__tests__/turnaround-rules-postgres.test.ts src/routes/forward-book.ts src/routes/spaces.ts src/routes/turnaround-rules.ts src/routes/venues.ts src/services/booked-ahead.ts src/services/room-liveness.ts src/utils/shown-values.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node ./node_modules/eslint/bin/eslint.js src/booking.ts src/forward-book.ts"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-settings.spec.ts packages/web/e2e/look-settings.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-settings.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "the-buttons",
+          "dir": "packages/web",
+          "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts -g \"admin registry view|venue settings direct\" --reporter=list --retries=0 --repeat-each=2"
+        },
+        {
+          "name": "the-keyboard",
+          "dir": "packages/web",
+          "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/keyboard-focus-performance.spec.ts -g \"admin\" --reporter=list --retries=0"
+        },
+        {
+          "name": "the-refused-venue",
+          "dir": "packages/web",
+          "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/operational-state-visual-performance.spec.ts -g \"admin venue-create\" --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route-beside",
+          "tests": "route-beside.txt",
+          "pkg": "api"
+        }
+      ]
+    }
+  }
+}
