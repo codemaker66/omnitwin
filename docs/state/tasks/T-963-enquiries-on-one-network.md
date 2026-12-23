@@ -1,4 +1,4 @@
-# T-963: guests on one network can each send their enquiry, and the team's email opens it
+# T-963: guests on one network are no longer refused after the tenth enquiry, and the team's email opens the enquiry
 
 - Status: in review, in the pull request that adds this file.
 - Impact: 3. Effort: 2 days. Dependencies: none.
@@ -19,8 +19,8 @@ came from, never by a signed-in token:
 | Posts | 100 a minute | Anything posted from the address, before the body is read or the database is asked |
 
 - The hourly limits count only enquiries that are kept. A post that cannot be read, a plan or venue that is not found,
-  a refused enquiry and one whose write fails count for nothing, so a guest pressing Send again and again uses up no
-  one else's share.
+  a refused enquiry and one whose write fails count for nothing. So a guest who presses Send again and again takes at
+  most their own ten of the network's sixty, and the presses that are refused take none of it.
 - A refusal stores nothing. Its body is `{ error, code: "RATE_LIMITED", details: { limit, max, retryAfterSeconds } }`,
   where `limit` is `plan`, `email`, `network` or `posts`, and `Retry-After` says the same wait. When the sender's and
   the network's limits are both full, the later of the two is named, and a network refused for its posts whose hour is
@@ -30,11 +30,14 @@ came from, never by a signed-in token:
 - The team's email about an enquiry linked `/dashboard`. Its button now opens that enquiry on the Enquiries desk
   (`/dashboard?view=enquiries&enquiry=<id>`), and for a plan sent from the planner it says that the layout opens from
   the enquiry.
+- The privacy policy said "ten submissions an hour from one source". It now says "ten enquiries an hour from one sender
+  and sixty an hour from one internet address", and it and the sitemap are dated 23 December 2026. By the page's own
+  rule that is to be the day the change goes live, so if that is another day, the date moves with it.
 
 ## Why these numbers
 
-The numbers stand in one place, `ENQUIRY_LIMITS`. Another one is a change of one line there and of the cases that say
-it.
+The numbers stand in one place, `ENQUIRY_LIMITS`. Another one is a change of one line there, of the cases that say it,
+and of the privacy policy's sentence, which a case holds to the two hourly numbers (`LegalPage.test.tsx`).
 
 - **Ten from one sender.** Ten an hour was the route's limit before; it now stops one person, or one stuck phone, and
   no longer the room. Different guests give different email addresses, so the website's form is counted apart as the
@@ -46,8 +49,10 @@ it.
 - **For somebody who sends junk:** they can invent email addresses and make plans, so the sender's ten does not stop
   them. The network's sixty does. From one network address at most 60 enquiries are kept, and can reach the team, in
   each hour counted from the first, where it was 10. The windows are fixed, so the end of one hour and the start of
-  the next can fall close together. While a flood lasts, and for up to a minute after, everyone on that network is
-  refused. The hidden trap still holds back the emails of an enquiry that sets it off.
+  the next can fall close together. The hidden trap still holds back the emails of an enquiry that sets it off.
+- **What one person can do to everyone else on the network.** With invented email addresses they can use up the sixty,
+  and then everyone there is refused until that hour ends; before, ten enquiries did the same. A flood of posts that
+  cannot be read uses up none of the sixty, but everyone there is refused while it lasts and for up to a minute after.
 - **The acknowledgement emails** keep their own limit, one a day to one address. So a network that may send sixty can
   cause at most sixty of them an hour, each to a different address, against ten before.
 
@@ -98,22 +103,24 @@ body. It is rounded up to whole minutes: "in a minute", "in 37 minutes", "in an 
 
 ## Checked
 
-On 23 December 2026, on hosted runners, at commit `593c18392` of this change, which has master `6038c470d` in it (run
-51321147985). The one commit after it changes this file alone.
+On 23 December 2026, on hosted runners, at commit `3145d0592` of this change, which has master `6038c470d` in it (run
+51337764316; the pictures of the privacy policy are from run 51346084493, at the same commit). The one commit after it
+changes this file alone.
 
 - **Without the change the cases fail.** With master's own code under them, 16 of the 66 cases of the route's and the
-  email's files fail, and 78 of the 489 of the forms'. Through the whole app, master refuses the eleventh guest of an
-  open evening.
-- **With it they pass:** 106 API cases in 5 files and 555 web cases in 13. The open evening
+  email's files fail, and 80 of the 554 of the forms' and the privacy policy's. Through the whole app, master refuses
+  the eleventh guest of an open evening.
+- **With it they pass:** 106 API cases in 5 files and 620 web cases in 14. The open evening
   (`public-enquiry-open-evening-postgres.test.ts`, 15 cases) runs on a real PostgreSQL behind the app's own limiter.
-  That file, the limits' own and the 13 web files ran ten times each beside three busy processes without a failure.
+  That file, the limits' own and the 14 web files ran ten times each beside three busy processes without a failure.
 - **What leans on it:** 744 test files that reach a changed module or read source (243 in the API, 501 in the web
   app), without a failure; the platform, integration and event access gates; lint and the typechecks.
-- **78 planted faults,** 32 in the API and 46 in the web app: at least one case caught each of them.
+- **82 planted faults,** 32 in the API and 50 in the web app: a failed expectation caught each of them, and none was
+  counted for a crash.
 - **In a browser:** 17 end-to-end specs that open the changed screens (204 cases passed; 3 of `public-config-flow`
-  skip themselves). Ten states of the front door, the planner's form and the request for access were photographed at
-  390 by 844 and 1366 by 768, before and after, and looked at one by one. The browser drew in software against a
-  stand-in API.
+  skip themselves). Ten states of the front door, the planner's form and the request for access, and the privacy
+  policy's sentence and date, were photographed at 390 by 844 and 1366 by 768, before and after, and looked at on
+  contact sheets. The browser drew in software against a stand-in API.
 
 Not checked: a real screen reader, a real phone, the browser against the real API, and the live site. The walkthrough
 and the pricing page were read and tested, not photographed.
@@ -123,6 +130,14 @@ and the pricing page were read and tested, not photographed.
 - **A second press after a lost answer makes a second enquiry when the first one arrived.** The route has no
   idempotency key and compares nothing with what it holds: it keeps each enquiry it can read, within the limits. The
   forms can only warn.
+- **An enquiry the email links and the desk cannot read** (it was erased, it belongs to another venue than the
+  signed-in one, or the connection dropped) gets a passing "Failed to load enquiry" and then the ordinary desk, with no
+  reason and no way to try again. The email now makes that somebody's first screen.
+- An enquiry with a character that the database cannot store passes `GuestEnquirySchema` and ends as a server error. It
+  counts for neither hourly limit, so only the hundred posts a minute holds a run of them, where ten an hour did. The
+  schema should refuse it.
+- Several guests who send the same plan from one tablet are one sender. The eleventh in an hour is told that the team
+  already has this plan, which is true, but the team has not had that guest's name. The eleventh was refused before too.
 - "In 37 minutes" is when the full limit clears for what it had counted. Others on the same network may have used its
   share again by then.
 - The walkthrough's form does not remember a send that had no answer: a refusal of the next press speaks of that press
@@ -142,6 +157,8 @@ and the pricing page were read and tested, not photographed.
   way, which drops the keyboard's focus in Chromium. The walkthrough's sentence about a message's length is heard
   twice by a screen reader. Both were so before this change.
 - What these sentences sound like in a real screen reader has not been heard.
-- Everyone on a network still shares its plan saves (60 a minute) and plan pictures (20 an hour).
+- Everyone on a network still shares its limits for making plans (60 an hour), saving them (60 a minute) and their
+  pictures (20 an hour). In the planner, Send saves the layout first. A guest who meets the limit on saves is told "Not
+  sent: your latest changes did not save. Send again to try once more.", with neither the limit nor the wait named.
 - "Open their layout" on the Enquiries desk still opens `/plan/<id>` in a new tab, and `?enquiry=` stays in the
   address while the person moves between enquiries.
