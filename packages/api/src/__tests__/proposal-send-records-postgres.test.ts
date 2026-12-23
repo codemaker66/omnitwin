@@ -2,11 +2,12 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
+import { getTableConfig } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { proposalRoutes, proposalShareRoutes, publicProposalRoutes } from "../routes/proposals.js";
+import { withEventWriterTables } from "./helpers/event-writer-tables.js";
 
 // ---------------------------------------------------------------------------
 // What each send and each acceptance records (T-635, X1), on isolated
@@ -57,13 +58,13 @@ describe.skipIf(testUrl === undefined)("what a send and an acceptance record, on
   // The older share-code path retires on a date; these tests use it as it
   // stands until then.
   const sunset = process.env["LEGACY_PROPOSAL_SHARE_CODE_SUNSET"];
-  const tables: PgTable[] = [
+  const tables = withEventWriterTables([
     schema.proposals, schema.proposalVersions, schema.proposalStatusHistory, schema.proposalComments,
     schema.proposalShareTokens, schema.packageSelections, schema.venues, schema.configurations,
     schema.opportunities, schema.opportunityStatusHistory, schema.events, schema.eventConfigurationLinks,
     schema.handoffPacks, schema.eventPlanChanges, schema.eventPlanNotifications, schema.contacts, schema.enquiries,
     schema.spaces,
-  ];
+  ]);
 
   beforeAll(async () => {
     process.env["LEGACY_PROPOSAL_SHARE_CODE_SUNSET"] = "2099-01-01T00:00:00.000Z";

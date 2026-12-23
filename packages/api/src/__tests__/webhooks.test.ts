@@ -157,7 +157,10 @@ describe("Clerk webhook runtime contract", () => {
   // with a usable name (the part of their email before the @), and the webhook
   // then replaced it with the placeholder "User": several such people were
   // indistinguishable on the Team tab and in the invitations they sent.
-  async function profileWrittenFor(names: { readonly first: string | null; readonly last: string | null }): Promise<ClerkUserUpdate> {
+  async function profileWrittenFor(
+    names: { readonly first: string | null; readonly last: string | null },
+    phones: readonly string[] = [],
+  ): Promise<ClerkUserUpdate> {
     const { parseClerkWebhookPayload, processClerkWebhookEvent } = await import("../routes/webhooks.js");
     const parsed = parseClerkWebhookPayload({
       type: "user.created",
@@ -167,7 +170,7 @@ describe("Clerk webhook runtime contract", () => {
         primary_email_address_id: "email_1",
         first_name: names.first,
         last_name: names.last,
-        phone_numbers: [],
+        phone_numbers: phones.map((phone) => ({ phone_number: phone })),
         public_metadata: {},
       },
     });
@@ -202,6 +205,37 @@ describe("Clerk webhook runtime contract", () => {
     expect(await profileWrittenFor({ first: "  ", last: "" })).not.toHaveProperty("name");
     expect(await profileWrittenFor({ first: " Jane ", last: "  " })).toMatchObject({ name: "Jane", displayName: "Jane" });
     expect(await profileWrittenFor({ first: "Jane", last: "Smith" })).toMatchObject({ name: "Jane Smith", displayName: "Jane Smith" });
+  });
+
+  it("leaves the number the account has alone when Clerk holds none, and writes the one it does hold", async () => {
+    const names = { first: "Jane", last: "Smith" };
+    expect(await profileWrittenFor(names)).not.toHaveProperty("phone");
+    expect(await profileWrittenFor(names, ["  "])).not.toHaveProperty("phone");
+    expect(await profileWrittenFor(names, [" +44 7700 900000 "])).toMatchObject({ phone: "+44 7700 900000" });
+  });
+
+  it("names nobody's address in the result it logs for somebody who was not invited", async () => {
+    const { parseClerkWebhookPayload, processClerkWebhookEvent } = await import("../routes/webhooks.js");
+    const eventFor = (status: string) => {
+      const parsed = parseClerkWebhookPayload({ type: "user.created", data: {
+        id: "clerk_uninvited",
+        email_addresses: [{ id: "email_1", email_address: "stranger@example.com", verification: { status } }],
+        primary_email_address_id: "email_1", first_name: "A", last_name: "Stranger",
+        phone_numbers: [{ phone_number: "+44 7700 900001" }], public_metadata: {},
+      } });
+      if (parsed.kind !== "supported") throw new Error("The payload was expected to be a supported event");
+      return parsed.event;
+    };
+    const nobody = {
+      resolveCreatedUser: (): Promise<{ readonly id: string } | null> => Promise.resolve(null),
+      updateUserById: (): Promise<void> => { throw new Error("Nobody is to be written"); },
+      updateUserByClerkId: (): Promise<void> => { throw new Error("Nobody is to be written"); },
+      unlinkUser: (): Promise<void> => Promise.resolve(),
+    } satisfies ClerkWebhookPersistence;
+    expect(await processClerkWebhookEvent(eventFor("verified"), nobody, new Date()))
+      .toEqual({ status: "ignored", clerkId: "clerk_uninvited", reason: "invitation_required" });
+    expect(await processClerkWebhookEvent(eventFor("unverified"), nobody, new Date()))
+      .toEqual({ status: "ignored", clerkId: "clerk_uninvited", reason: "verified_email_required" });
   });
 
   it("keeps processing failures retryable at the HTTP boundary", async () => {

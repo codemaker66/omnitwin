@@ -1,6 +1,7 @@
 # T-935: an Event details save changes only what that person changed
 
-- Status: in review.
+- Status: done. #742 merged on 22 December 2026 (master 23e85b771) and is live since 18:33 UTC that day. Its second change
+  is [T-1016](T-1016-event-details-second-pass.md).
 - Impact: 4. Effort: 1 day. Dependencies: none. Built on the Event details sheet as T-881 (#636) left it.
 - Source: a finding of the December 2026 review of the planner, taken by goal 22.
 
@@ -80,7 +81,7 @@ venue's staff had saved meanwhile.
   the foot of a notice taller than the footer into view and take the sentence out of it. The first field it is about
   scrolls into view above it. Somebody who has gone back to typing is left where they are, and the same sentence is
   said by the footer's status line instead. Once answered, the keyboard goes to Save, or to Close when nothing is left
-  to save.
+  to save. While Save is held for something still wanted, it takes no keyboard (T-1016, Open).
 - Save keeps the keyboard while it works, through any check of an earlier save before it: it says it is busy
   (aria-busy) and takes no press (aria-disabled), and is not switched off, which drops the keyboard to the page.
 - A save refused for any other reason is said in the sheet's own words, from the route's code, and never in the API's
@@ -123,7 +124,8 @@ venue's staff had saved meanwhile.
   gave up on that save, saying "Checking your last save first…" beside Save's working indicator, and reads the layout
   again. A reading begun before then is not trusted, however late it answers: it may be older than the landing. Nor is
   part of that save found on the layout: a colleague may have saved the same words, while the rest of it is still on its
-  way. A save pressed again with the same words is sent at once: landing late, the lost one would write the same.
+  way. A save pressed again with the same words is sent at once: landing late, the lost one would write the same. Since
+  T-1016 that is not so where a field may have been put back meanwhile: the sheet waits and reads again there too.
 - Where the layout holds neither, somebody has changed the field since, and whether the lost save came first cannot be
   known, nor whether the colleague's words were built on the person's. Whichever of the person's two values the sheet
   shows is sent as their change from the other, so the API refuses it and the notice asks. That holds whatever the
@@ -132,8 +134,9 @@ venue's staff had saved meanwhile.
   says: "Your last save had no answer, and the layout couldn't be read to check it. What you typed is still here and may
   not be saved: check your connection, then save again." Found stored with nothing left to add, the save is called
   saved, and recorded once in the planner's action log. A save the server answered with a refusal is not read again. A
-  colleague who has put the field back to exactly how it opened is the case this misses: the layout then reads as if the
-  lost save had never landed, and the person's own is saved over the colleague's with nobody asked (see Open).
+  colleague who had put the field back to exactly how it opened was the case this missed: the layout then reads as if the
+  lost save had never landed, and the person's own was saved over the colleague's with nobody asked. T-1016 asks there,
+  where the layout shows that something was written since.
 - The write is a conditional update. It lands only while the layout still holds exactly the instructions the save was
   merged onto. If they changed in between (another sheet's save, the allergy note's retention date, a person's
   erasure), the save reads them again and merges again, up to four times. No migration and no new lock.
@@ -260,8 +263,8 @@ three points on Chromium.
   seconds late, also after a dropped connection, with short values and long ones alike in part, judged by their own
   record ("Saved at" or "No unsaved changes" beside the person's own late words; a colleague's words replaced where a
   line of them that the person had not typed too was never on screen): none. On the notice that cut every long value, 10
-  of the same 480 replace such a line. In no walk does a colleague put a field back to how the sheet opened it (see
-  Open).
+  of the same 480 replace such a line. In no walk does a colleague put a field back to how the sheet opened it (T-1016
+  has walks where they do).
 - In Chromium, on a production build against a stand-in API, at 1366 by 641, 390 by 844, 320 by 568 and a phone on its
   side: 96 frames of this code, each meeting the rules that follow by its own measurements.
 - Of those, 28 are of long values: a line added at the end by each, the Dietary section removed while a colleague added
@@ -282,19 +285,14 @@ three points on Chromium.
 
 ## Open
 
-- Merge, deploy and a live check.
+- Two sheets open side by side on the live site. The check on 22 December read the API's commit and the page's own text,
+  and signed nobody in.
 - What the wait for a save with no answer does not cover: a request that a proxy holds and passes on to the API after
   the browser has given up on it; a write whose commit reaches the database more than two seconds after its time ran out
   (a stalled link to the database, or the API's process held up between the write and its commit, which the statement
   time limit does not reach); and time spent in the server's own first hooks before the route counts it, or on the way
   to the database to set that limit. Each would need the API to refuse a save the sheet has since moved on from, which
   would mean a token per save kept with the layout.
-- After a save with no answer, a colleague may put a field back to exactly how this sheet opened it. The note opened as
-  "Table 4: peanuts."; it is cleared here, that save lands and its answer is lost; a colleague types the same words
-  again; Save is pressed here once more, and the note is cleared again with nobody asked. The values alone cannot tell
-  that layout from one the lost save never reached. The time the layout was last written, which is already in that
-  reading, could: ask wherever it has been written since the sheet's copy was read. So could the token per save. Before
-  this change every pair of saves did the same.
 - Two long values that differ only near their end are both shown whole, up to 4,000 characters each, and nothing marks
   where they differ.
 - A refusal of "Replace with mine" always begins "These details changed again in the meantime". That is untrue where the
@@ -305,8 +303,6 @@ three points on Chromium.
   and for door supervision and its note. The sheet shows the result once the save lands, and nobody is asked.
 - An answer to a save that the page cannot read is said in the web client's own words, which are written for its
   developers ("Server returned an unexpected response shape for ...").
-- Stored instructions that do not read as event details are taken as empty, and the next save writes over them, as
-  before this change.
 - "More below" lies over the foot of the footer in a short window: over a line of a value until the footer is scrolled,
   and over Close where the notice is only a few pixels too tall for the window.
 - After "Use what is saved" the footer names the sections it put saved values in. Where the person changed another

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { proposalVersionPayloadDigest, type ClientDepositView, type DepositRequestView, type StaffDepositView } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { proposalDepositRoutes, proposalShareDepositRoutes } from "../routes/deposits.js";
+import { proposalRoutes } from "../routes/proposals.js";
 import { stripeWebhookRoutes } from "../routes/stripe-webhook.js";
 import type { DepositPayments } from "../services/payments/deposit-gateway.js";
 import {
@@ -49,6 +50,7 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
     const app = Fastify();
     await app.register(rawBody, { field: "rawBody", global: false, runFirst: true, encoding: false });
     await app.register(proposalDepositRoutes, { db, payments: config, prefix: "/proposals" });
+    await app.register(proposalRoutes, { db, prefix: "/proposals" });
     await app.register(proposalShareDepositRoutes, { db, payments: config, prefix: "/proposal-share" });
     await app.register(stripeWebhookRoutes, { db, payments: config, prefix: "/webhooks" });
     await app.ready();
@@ -128,6 +130,29 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
       const res = await ask(f, { basis: "amount", amountMinor: 50_000 });
       expect(res.status).toBe(201);
       expect(await requestEvent(res.body.data?.id ?? "")).toBeNull();
+    });
+
+    it("is its proposal's, when the proposal is moved to another event as the deposit is asked for", async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const f = await accepted();
+        // A deal of the proposal's own enquiry, on another event.
+        const elsewhere = randomUUID(), deal = randomUUID();
+        await pool.query("INSERT INTO events (id, venue_id, name) VALUES ($1, $2, 'The deal''s')", [elsewhere, f.venueId]);
+        await pool.query(`INSERT INTO opportunities (id, venue_id, title, source_enquiry_id, event_id)
+          SELECT $1, venue_id, 'Autumn gala', enquiry_id, $2 FROM proposals WHERE id = $3`, [deal, elsewhere, f.proposalId]);
+        const [asked, moved] = await Promise.all([
+          ask(f, { basis: "amount", amountMinor: 50_000 }),
+          server.inject({ method: "PATCH", url: `/proposals/${f.proposalId}`, headers: f.platformAdmin, payload: { opportunityId: deal } }),
+        ]);
+        expect(asked.status).toBe(201);
+        // Asked for first, the request holds the proposal where it is; moved first, the request is for where it went.
+        const refused = moved.statusCode === 409;
+        if (refused) expect(moved.json<{ code: string }>().code).toBe("PROPOSAL_EVENT_FIXED");
+        else expect(moved.statusCode, moved.body).toBe(200);
+        const { rows } = await pool.query<{ event_id: string | null }>("SELECT event_id FROM proposals WHERE id = $1", [f.proposalId]);
+        expect(rows[0]?.event_id).toBe(refused ? f.proposalEventId : elsewhere);
+        expect(await requestEvent(asked.body.data?.id ?? "")).toBe(rows[0]?.event_id);
+      }
     });
 
     it("is the event the proposal holds once its lock is had, not the one read before it", async () => {

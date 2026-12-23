@@ -312,6 +312,11 @@ export const RecordEventPlanChangeInputSchema = z.object({
   afterSummary: z.string().trim().min(1).max(1000).nullable().optional(),
   affectedSurfaces: z.array(EventPlanChangeSurfaceSchema).min(1),
   audienceRoles: z.array(EventPlanAudienceRoleSchema).min(1),
+  /**
+   * Which of the audience the bell rings for: all of them when left out, and
+   * none when empty. The change itself keeps its whole audience either way.
+   */
+  noticeRoles: z.array(EventPlanAudienceRoleSchema).optional(),
   riskLevel: EventPlanRiskLevelSchema.default("attention"),
   requiresHallkeeperAcknowledgement: z.boolean().default(false),
   actionPath: z.string().trim().min(1).max(500).nullable().optional(),

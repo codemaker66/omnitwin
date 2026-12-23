@@ -382,7 +382,8 @@ describe.skipIf(PLATFORM_TARGET === undefined)("deal writes during merges on the
       return { refused: answer, cycle: patchWaiting };
     }, { deadlockTimeout: "10s" });
 
-    expect(cycle.query).toMatch(/^update "opportunities"/iu);
+    // The deal is held as whose it was is read, just before it is written.
+    expect(cycle.query).toMatch(/^select "source_enquiry_id", "primary_contact_id" from "opportunities" .*for no key update$/iu);
     expect(refused.statusCode, refused.body).toBe(409);
     expect(refused.json()).toEqual(RETRY);
     expect(eventLines()).toEqual([{ event: "opportunities.update.retry", opportunityId: dealId, pgCode: "40P01" }]);

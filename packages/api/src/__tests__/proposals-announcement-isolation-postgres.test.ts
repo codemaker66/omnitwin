@@ -2,11 +2,12 @@ import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fast
 import { createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
+import { getTableConfig } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 import { proposalRoutes, proposalShareRoutes } from "../routes/proposals.js";
 import { notificationRoutes } from "../routes/event-plan-lifecycle.js";
+import { withEventWriterTables } from "./helpers/event-writer-tables.js";
 
 // ---------------------------------------------------------------------------
 // An announcement must never be able to fail a save.
@@ -77,7 +78,7 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
   /** What the routes log at error level, one JSON line each. */
   const errorLog: string[] = [];
   const fixtureSchema = `announce_isolation_${randomUUID().replaceAll("-", "")}`;
-  const tables: PgTable[] = [
+  const tables = withEventWriterTables([
     schema.proposals, schema.proposalVersions, schema.proposalStatusHistory,
     schema.proposalComments, schema.proposalShareTokens, schema.packageSelections,
     schema.venues, schema.configurations, schema.events, schema.eventConfigurationLinks,
@@ -89,7 +90,9 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
     // for a reason that has nothing to do with announcements, and the suite
     // would have "passed" its own premise while proving nothing.
     schema.spaces, schema.placedObjects, schema.assetDefinitions,
-  ];
+    // A proposal sent is answered as its row on the desk, with its client's name.
+    schema.contacts,
+  ]);
 
   beforeAll(async () => {
     pool = new Pool({
@@ -125,7 +128,7 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
   }, 120_000);
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE proposals, proposal_versions, proposal_status_history, proposal_comments, proposal_share_tokens, event_configuration_links, events, configurations, handoff_packs, event_plan_changes, event_plan_notifications, event_plan_notification_reads, event_plan_change_acknowledgements, venues, spaces, placed_objects, asset_definitions");
+    await pool.query("TRUNCATE enquiries, opportunities, event_phases, proposals, proposal_versions, proposal_status_history, proposal_comments, proposal_share_tokens, event_configuration_links, events, configurations, handoff_packs, event_plan_changes, event_plan_notifications, event_plan_notification_reads, event_plan_change_acknowledgements, venues, spaces, placed_objects, asset_definitions");
     await pool.query(
       "INSERT INTO venues (id, name, slug, address) VALUES ($1, 'Trades Hall Glasgow', 'trades-hall-glasgow', '85 Glassford Street')",
       [VENUE],
@@ -138,8 +141,8 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
       "INSERT INTO configurations (id, venue_id, space_id, is_public_preview, visibility) VALUES ($1, $2, $3, false, 'private')",
       [CONFIG, VENUE, SPACE],
     );
-    // A LINKED event is what sends the code down the event-linked branch —
-    // the one whose insert the deployed CHECK constrains.
+    // A proposal with an event of its own is what sends the code down the
+    // event's branch, the one whose insert the deployed CHECK constrains.
     await pool.query(
       "INSERT INTO events (id, venue_id, created_by, name) VALUES ($1, $2, $3, 'Autumn gala')",
       [EVENT, VENUE, STAFF],
@@ -149,9 +152,9 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
       [EVENT, CONFIG],
     );
     await pool.query(
-      `INSERT INTO proposals (id, venue_id, configuration_id, title, status, current_version)
-       VALUES ($1, $2, $3, 'Autumn gala — Grand Hall', 'draft', 0)`,
-      [PROPOSAL, VENUE, CONFIG],
+      `INSERT INTO proposals (id, venue_id, configuration_id, event_id, title, status, current_version)
+       VALUES ($1, $2, $3, $4, 'Autumn gala — Grand Hall', 'draft', 0)`,
+      [PROPOSAL, VENUE, CONFIG, EVENT],
     );
   }, 60_000);
 
@@ -209,20 +212,43 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
     expect(await changeCount()).toBe(1);
   });
 
-  it("takes the team to the proposal, and a change the hallkeeper must see to the event it disturbs", async () => {
-    const paths = async (): Promise<readonly (string | null)[]> => {
-      const rows = await pool.query<{ action_path: string | null }>("SELECT DISTINCT action_path FROM event_plan_notifications");
-      return rows.rows.map((row) => row.action_path);
-    };
-    expect((await createVersion()).statusCode).toBe(201);
-    expect(await paths()).toEqual([`/dashboard?view=proposals&proposal=${PROPOSAL}`]);
+  /** Whose bell rang, and where each notice takes them. */
+  async function rung(): Promise<readonly { audience_role: string; action_path: string | null }[]> {
+    return (await pool.query<{ audience_role: string; action_path: string | null }>(
+      "SELECT audience_role, action_path FROM event_plan_notifications ORDER BY audience_role")).rows;
+  }
 
-    // A new layout on an event with a handoff pack reaches the hallkeeper too.
-    await pool.query("TRUNCATE event_plan_notifications");
+  /** The event's change list: what was kept, for whom, and whether the hallkeeper must acknowledge it. */
+  async function kept(): Promise<readonly { title: string; audience: readonly string[]; acknowledge: boolean }[]> {
+    const { rows } = await pool.query<{ title: string; audience: string[]; acknowledge: boolean }>(`
+      SELECT title, audience_roles AS audience, requires_hallkeeper_acknowledgement AS acknowledge FROM event_plan_changes ORDER BY title`);
+    return rows.map((row) => ({ ...row, audience: [...row.audience].sort() }));
+  }
+
+  it("keeps what the team does to a proposal on its event, and rings nobody", async () => {
+    const team = ["admin", "manager", "staff"];
+    expect((await createVersion()).statusCode).toBe(201);
+    const retitled = await server.inject({ method: "PATCH", url: `/proposals/${PROPOSAL}`, headers: headers(), payload: { title: "Winter gala" } });
+    expect(retitled.statusCode, retitled.body).toBe(200);
+    const sent = await server.inject({ method: "POST", url: `/proposals/${PROPOSAL}/transition`, headers: headers(), payload: { status: "sent" } });
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(await kept()).toEqual([
+      { title: "Proposal status changed", audience: team, acknowledge: false },
+      { title: "Proposal updated", audience: team, acknowledge: false },
+      { title: "Proposal version created", audience: team, acknowledge: false },
+    ]);
+    expect(await rung()).toEqual([]);
+  });
+
+  it("rings for the hallkeeper alone, at the event, when the team changes a plan already handed over", async () => {
     await seedHandoffPack();
+    // A new version leaves the plan as it was: nothing to acknowledge, and nobody rung.
+    expect((await createVersion()).statusCode).toBe(201);
+    expect(await rung()).toEqual([]);
     const relaid = await server.inject({ method: "PATCH", url: `/proposals/${PROPOSAL}`, headers: headers(), payload: { configurationId: CONFIG } });
     expect(relaid.statusCode, relaid.body).toBe(200);
-    expect(await paths()).toEqual([`/ops/events/${EVENT}`]);
+    expect(await rung()).toEqual([{ audience_role: "hallkeeper", action_path: `/ops/events/${EVENT}` }]);
+    expect(await kept()).toContainEqual({ title: "Proposal updated", audience: ["admin", "hallkeeper", "manager", "staff"], acknowledge: true });
   });
 
   it("tells the hallkeeper when a deal named by PATCH brings the client's layout with it", async () => {
@@ -238,8 +264,7 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
       const linked = await server.inject({ method: "PATCH", url: `/proposals/${PROPOSAL}`, headers: headers(), payload: { opportunityId: deal } });
       expect(linked.statusCode, linked.body).toBe(200);
       expect(linked.json()).toMatchObject({ data: { opportunityId: deal, enquiryId: enquiry, configurationId: CONFIG } });
-      const rows = await pool.query<{ action_path: string | null }>("SELECT DISTINCT action_path FROM event_plan_notifications");
-      expect(rows.rows.map((row) => row.action_path)).toEqual([`/ops/events/${EVENT}`]);
+      expect(await rung()).toEqual([{ audience_role: "hallkeeper", action_path: `/ops/events/${EVENT}` }]);
     } finally {
       await pool.query("UPDATE proposals SET opportunity_id = NULL, enquiry_id = NULL, configuration_id = $2 WHERE id = $1", [PROPOSAL, CONFIG]);
     }
@@ -279,11 +304,6 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
   }
 
   it("tells sales of a client's answer on a proposal with an event, which the event's own notices never show them", async () => {
-    // The team's own changes are not repeated to sales, as on a proposal with no event.
-    expect((await createVersion()).statusCode).toBe(201);
-    expect(await shown("sales")).toEqual([]);
-
-    await pool.query("TRUNCATE event_plan_changes, event_plan_notifications");
     const token = await sentWithLink();
     const accepted = await server.inject({ method: "POST", url: `/proposal-share/${token}/approve`, payload: { authorName: "Elaine Crawford", version: 1 } });
     expect(accepted.statusCode, accepted.body).toBe(200);

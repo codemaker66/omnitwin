@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Vector3 } from "three";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HallkeeperFloorPlan, Phase } from "@omnitwin/types";
 import { HallkeeperSheetV2Schema } from "@omnitwin/types";
@@ -73,6 +74,25 @@ describe("InteractiveFloorPlan saved geometry", () => {
     expect(container.querySelectorAll("[data-footprint-id]")).toHaveLength(0);
     rerender(<InteractiveFloorPlan {...props} floorPlan={null} />);
     expect(container.querySelectorAll("circle")).toHaveLength(18);
+  });
+
+  // The line pointed to the other side of a slanted piece (T-1027). An unturned piece faces -Z; three.js turns it.
+  it.each([-90, -75, -45, -15, 0, 15, 30, 45, 60, 90, 135, 180])("on an older sheet, a piece turned %i degrees points the way it faces in the room", (degrees) => {
+    const rotationY = (degrees * Math.PI) / 180;
+    const turned: Phase[] = [{ phase: "furniture", zones: [{ zone: "Centre", rows: [{
+      key: "chair", name: "Banquet chair", category: "chair", qty: 1, afterDepth: 0, isAccessory: false, notes: "",
+      positions: [{ objectId: id(1), x: 3, z: 2, rotationY }],
+    }] }] }];
+    render(<InteractiveFloorPlan {...props} phases={turned} />);
+    const line = required(screen.getByRole("button", { name: "Find Banquet chair in the manifest" }).querySelector("line"));
+    const read = (name: string): number => Number(line.getAttribute(name));
+    const across = read("x2") - read("x1");
+    const down = read("y2") - read("y1");
+    const length = Math.hypot(across, down);
+    const faces = new Vector3(0, 0, -1).applyAxisAngle(new Vector3(0, 1, 0), rotationY);
+    expect(length).toBeGreaterThan(0);
+    expect(across / length).toBeCloseTo(faces.x, 6);
+    expect(down / length).toBeCloseTo(faces.z, 6);
   });
 
   it("treats a saved empty layout as authoritative instead of substituting manifest markers", () => {
