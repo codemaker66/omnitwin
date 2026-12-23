@@ -116,7 +116,10 @@ export async function openPeopleFixture(
     // routes write around a person, then the people. Tombstones point at
     // their survivors (ON DELETE RESTRICT), so the links go before the people.
     // A guest lead names no venue, so it goes by the enquiry that opened it.
+    // The calls and notes go before what they are on: one on a person alone
+    // would keep them (activities_linked_check).
     for (const statement of [
+      "DELETE FROM activities WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM record_merges WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM opportunities WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM enquiry_status_history WHERE enquiry_id IN (SELECT id FROM enquiries WHERE venue_id = ANY($1::uuid[]))",
