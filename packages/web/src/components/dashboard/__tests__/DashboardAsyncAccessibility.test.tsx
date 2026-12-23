@@ -134,7 +134,8 @@ describe("EnquiriesView async ownership", () => {
 
     await act(async () => { request.resolve(enquiryPage([])); await request.promise; });
     expect(screen.queryByText("Loading enquiries…")).toBeNull();
-    expect(screen.queryByRole("status")).toBeNull();
+    // The desk's own line for news stands empty until there is some.
+    expect(screen.getByRole("status").textContent).toBe("");
     expect(screen.getByText("No enquiries yet")).toBeDefined();
   });
 
