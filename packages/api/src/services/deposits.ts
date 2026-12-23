@@ -53,11 +53,15 @@ export async function acceptedVersion(db: Reader, proposal: Pick<ProposalRow, "i
   return { version: row.version, sourceHash: row.sourceHash, title: payload.data.title, quote: payload.data.quote };
 }
 
-/** Whether deposits are on for this venue: the one venue whose Stripe account the key belongs to. */
+/**
+ * Whether deposits are on for this venue: the one venue whose Stripe account the key belongs to. Never for a test
+ * venue, whatever its slug and whichever key is set: every route that asks for, opens or takes a payment asks here
+ * first, so nothing done in one can reach Stripe.
+ */
 export async function depositAvailability(db: Reader, payments: DepositPayments, venueId: string): Promise<DepositAvailability> {
   if (payments.status !== "ready") return "off";
-  const [venue] = await db.select({ slug: venues.slug }).from(venues).where(eq(venues.id, venueId)).limit(1);
-  if (venue?.slug !== payments.venueSlug) return "off";
+  const [venue] = await db.select({ slug: venues.slug, testMailTo: venues.testMailTo }).from(venues).where(eq(venues.id, venueId)).limit(1);
+  if (venue === undefined || venue.testMailTo !== null || venue.slug !== payments.venueSlug) return "off";
   return payments.gateway.mode;
 }
 
