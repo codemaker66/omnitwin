@@ -50,7 +50,9 @@ A save that meets a newer revision which is not this page's own raises
 of a save control lets go of anything: each asks for the choice
 (`lib/save-clash.ts` `goToSaveClash`). Today's chrome asks in
 `components/editor/SaveClashNotice.tsx`, the heads-up chromes on their slate,
-both in the words of `conflictNotice` (`lib/editor-save-status.ts`).
+both in the words of `conflictNotice` (`lib/editor-save-status.ts`). The
+phone's bar says its heading in a line that is always on the page, because a
+notice that arrives with its words is not reliably announced.
 `reloadAfterConflict`, which drops the unsaved work, is called by no screen.
 
 - **Keep mine** (`keepMine`) saves the open document over exactly the revision
