@@ -26,11 +26,11 @@
   A new shift that was added is opened as the shift it now is, never as a blank one to add again. An enquiry, and a
   client's setup, are read again and said as they stand. For a person, leave, a rate, a venue or a figure the desk says
   that nobody can tell, and where to look before doing it again.
-- **An answer that comes late does not move the person**, and never takes the panel or the note they have turned to
-  since. One that failed, or that nobody can tell of, is said by name above the desk or, once the desk has been left, in
-  a notice that stays. One that succeeded is said above the desk, or in a notice that passes; at Enquiries it may show
-  only on the enquiry's row. A stock decision's end is shown at the stock desk when the person comes back to it. One
-  enquiry's slow change no longer shows as saving on the next.
+- **An answer that comes late never takes the panel or the note that the person has turned to since.** Between the two
+  forms of one staff record it does take the keyboard, to its message; what was typed stays. One that failed, or that
+  nobody can tell of, is said by name above the desk or in a notice that stays. One that succeeded is said above the
+  desk, or in a notice that passes; at Enquiries it may show only on the enquiry's row. A stock decision's end is shown
+  at the stock desk when the person comes back to it. One enquiry's slow change no longer shows as saving on the next.
 - **A desk left during a save and come back to knows of it.** A form still being saved, for a shift, a staff record,
   leave, a rate, a venue, a figure, or a client's setup review or billing record, is not listed there as not saved, nor
   sent a second time. When the answer comes, the desk on screen is told (`dashboard/left-save.ts`) and reads its own
