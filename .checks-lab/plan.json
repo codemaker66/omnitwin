@@ -1,0 +1,472 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "the-setup-routes-part-a",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-the-routes-part-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "faults-in-the-rules-part-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "faults-in-the-shared-memory-part-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "new-web-cases-on-old-code",
+     "tests": "on-old.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "e1c84f690fd1f94ec57e267ff4e791dbeeae1c7d",
+      "paths": [
+       "packages/web/src/components/dashboard/EnquiriesView.tsx",
+       "packages/web/src/components/dashboard/OnboardingSetupControls.tsx",
+       "packages/web/src/components/dashboard/OnboardingView.tsx",
+       "packages/web/src/components/dashboard/PromotionDraft.tsx",
+       "packages/web/src/components/dashboard/inventory/InventoryRemedyReview.tsx",
+       "packages/web/src/components/dashboard/inventory/stock-unsaved.ts",
+       "packages/web/src/components/dashboard/pricing/CompetitorPanels.tsx",
+       "packages/web/src/components/dashboard/pricing/PricingDesk.tsx",
+       "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+       "packages/web/src/components/dashboard/pricing/pricing-unsaved.ts",
+       "packages/web/src/components/dashboard/rota/Rota.css",
+       "packages/web/src/components/dashboard/rota/RotaView.tsx",
+       "packages/web/src/components/dashboard/rota/ShiftEditor.tsx",
+       "packages/web/src/components/dashboard/rota/StaffDrawer.tsx",
+       "packages/web/src/components/dashboard/rota/rota-unsaved.ts",
+       "packages/web/src/components/dashboard/setup-unsaved.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-web-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/new-web-cases-on-old-code.json\" \"$LAB_OUT/results-2.txt\" new-web.txt"
+    },
+    {
+     "name": "web-cases",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-cases-around",
+     "tests": "around.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-cases-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "faults-in-the-stock-part-f",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "faults-in-the-rota-part-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "faults-in-the-enquiries-part-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "button-action-audit",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "keyboard-focus-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/keyboard-focus-performance.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "operational-state-visual-performance",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/operational-state-visual-performance.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "faults-in-the-prices-part-h",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs h"
+    },
+    {
+     "name": "faults-in-the-setup-part-i",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs i"
+    }
+   ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "new-api-cases-on-old-code",
+     "tests": "api.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/api/src/routes/onboarding.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-api-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/new-api-cases-on-old-code.json\" \"$LAB_OUT/results-a.txt\" new-api.txt"
+    },
+    {
+     "name": "api-cases",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "api-cases-around",
+     "tests": "around-api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-api-case-was-skipped",
+     "dir": ".",
+     "run": "[ \"$(grep -c -E '^api-cases(-around)? exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-a.txt\")\" = 2 ]"
+    },
+    {
+     "name": "api-cases-under-load",
+     "tests": "api.txt",
+     "pkg": "api",
+     "times": 4,
+     "busy": 3
+    },
+    {
+     "name": "types-cases",
+     "tests": "types.txt",
+     "pkg": "types"
+    }
+   ]
+  },
+  "b": {
+   "faults": {
+    "against": "api.txt",
+    "pkg": "api",
+    "names": [
+     "ap-review-not-judged",
+     "ap-review-judged-without-a-lock",
+     "ap-billing-not-judged",
+     "ap-billing-judged-without-a-lock",
+     "ap-verified-with-no-reference",
+     "ap-verified-afresh-by-any-change",
+     "ap-older-page-refused",
+     "ap-refusal-without-the-record"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "ty-sent-again-is-a-conflict",
+     "ty-blank-is-not-empty",
+     "ty-seen-of-other-fields"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "core.txt",
+    "pkg": "web",
+    "names": [
+     "tw-anyones-words",
+     "tw-sent-email-still-guarded",
+     "tw-put-aside-note-guarded",
+     "tw-never-guarded",
+     "tw-guarded-for-ever",
+     "tw-let-go-comes-back",
+     "tw-sign-out-forgets-everyones",
+     "tw-sign-out-forgets-nothing",
+     "tw-lists-everyones",
+     "tw-setup-not-named-at-sign-out",
+     "tw-put-back-is-still-a-change",
+     "tw-first-seen-forgotten",
+     "tw-both-changed-not-told",
+     "tw-every-change-called-both",
+     "tw-asks-after-sign-out",
+     "tw-asks-on-the-way-out",
+     "tw-sign-out-does-not-ask",
+     "tw-sign-out-keeps-the-words",
+     "tw-email-back-to-the-draft",
+     "tw-email-lost-without-a-draft",
+     "tw-email-new-draft-not-said",
+     "tw-email-copied-is-not-taken",
+     "tw-email-put-away-for-good",
+     "tw-email-copy-takes-newer-letters",
+     "tw-email-newer-letters-called-taken",
+     "tw-view-marks-it-read",
+     "tw-mark-read-does-not-ask",
+     "tw-late-answer-takes-new-words",
+     "tw-read-elsewhere-takes-it-away",
+     "tw-find-leaves-the-keyboard-nowhere",
+     "ls-another-persons-save-heard",
+     "ls-another-venues-save-heard",
+     "ls-gone-desk-goes-on-hearing",
+     "ls-heard-as-it-first-stood"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "rota.txt",
+    "pkg": "web",
+    "names": [
+     "ro-lost-answer-taken-for-not-added",
+     "ro-one-there-before-taken-for-it",
+     "ro-any-new-shift-taken-for-it",
+     "ro-older-one-in-another-week-taken-for-it",
+     "ro-a-colleagues-shift-taken-for-it",
+     "ro-week-on-screen-remembered-for-another",
+     "ro-senders-name-not-kept",
+     "ro-one-like-it-called-not-there",
+     "ro-told-to-add-again-without-looking",
+     "ro-judged-from-another-week",
+     "ro-settled-while-sending",
+     "ro-lost-save-called-saved",
+     "ro-typed-since-is-dropped",
+     "ro-a-note-said-to-be-told",
+     "ro-answer-takes-the-open-panel",
+     "ro-held-panel-left-blank",
+     "ro-held-new-panel-stays-blank",
+     "ro-told-rota-takes-the-open-panel",
+     "ro-shown-with-another-week",
+     "ro-put-in-every-week",
+     "ro-focus-lost-on-closing",
+     "ro-week-does-not-settle",
+     "ro-kept-words-not-listed",
+     "ro-shift-on-its-way-listed",
+     "ro-person-or-leave-on-its-way-listed",
+     "ro-opened-in-the-wrong-week",
+     "ro-removed-shift-stays",
+     "ro-rota-on-screen-not-told",
+     "ro-left-save-ends-in-silence",
+     "ro-left-failure-goes-by-itself",
+     "ro-left-save-week-not-read-again",
+     "ro-staff-drawer-on-screen-not-told",
+     "ro-left-person-said-twice",
+     "ro-drawer-form-stays-blank",
+     "ro-sent-to-words-not-here",
+     "ro-kept-claimed-of-words-gone",
+     "ro-replaces-unseen",
+     "ro-added-twice",
+     "ro-added-again-from-another-week",
+     "ro-reason-names-the-wrong-week",
+     "ro-button-does-not-say-why",
+     "ro-older-words-brought-back-during-a-save",
+     "ro-a-change-lets-go-of-the-hold",
+     "ro-refusal-drops-the-words",
+     "ro-lost-answer-called-refused",
+     "ro-answer-brings-back-let-go",
+     "ro-keeping-a-warning-drops-the-form",
+     "ro-headed-by-what-is-typed",
+     "ro-consequence-of-a-note",
+     "ro-nobody-for-a-named-person",
+     "ro-undo-for-good",
+     "ro-staff-replaces-unseen",
+     "ro-staff-refusal-drops-the-words",
+     "ro-staff-answer-on-the-next-person",
+     "ro-leave-lost-on-a-refusal",
+     "ro-staff-lost-answer-called-refused",
+     "ro-removal-takes-words-typed-since",
+     "ro-cancelling-takes-words-typed-since",
+     "ro-week-read-again-taken-for-typing",
+     "ro-reason-on-its-way-not-marked",
+     "ro-reason-said-on-save",
+     "ro-reason-put-away-comes-back",
+     "ro-refused-reason-held-for-ever",
+     "ro-leave-recorded-twice",
+     "ro-leave-recorded-twice-by-enter",
+     "ro-come-back-to-does-not-know-it-was-recorded",
+     "ro-record-off-for-good",
+     "ro-record-off-after-a-removal",
+     "ro-record-off-without-a-reason",
+     "ro-late-record-answer-takes-the-keyboard",
+     "ro-late-leave-answer-takes-the-keyboard",
+     "ro-message-never-takes-the-focus"
+    ]
+   }
+  },
+  "f": {
+   "faults": {
+    "against": "stock.txt",
+    "pkg": "web",
+    "names": [
+     "st-reason-lost-on-changed-facts",
+     "st-reason-kept-after-it-is-recorded",
+     "st-listed-for-another-venue",
+     "st-opened-in-the-wrong-period",
+     "st-keyboard-left-nowhere",
+     "st-hire-offered-for-no-shortage",
+     "st-opens-on-a-hire-for-nothing",
+     "st-earlier-request-forgotten",
+     "st-another-period-not-said",
+     "st-reason-hidden-when-undecidable",
+     "st-newer-words-written-over"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "enq.txt",
+    "pkg": "web",
+    "names": [
+     "en-deal-taken-over-the-person",
+     "en-saving-shown-on-the-next",
+     "en-panel-behind-its-row",
+     "en-question-left-that-cannot-be-answered",
+     "en-note-lost-with-a-refusal",
+     "en-note-kept-after-it-went",
+     "en-plain-button-takes-the-note",
+     "en-lost-answer-called-refused",
+     "en-landed-move-not-read",
+     "en-never-read-again",
+     "en-read-again-at-once",
+     "en-late-open-takes-the-keyboard",
+     "en-cancel-loses-the-note",
+     "en-refusal-said-to-anyone",
+     "en-kept-notes-not-listed",
+     "en-words-past-use-hidden",
+     "en-one-note-for-every-decision",
+     "en-stale-row-lands",
+     "en-first-reply-forgotten",
+     "en-note-changed-since-let-go",
+     "en-open-deal-told-to-try-again",
+     "en-open-deal-notice-without-the-way-out"
+    ]
+   }
+  },
+  "h": {
+   "faults": {
+    "against": "price.txt",
+    "pkg": "web",
+    "names": [
+     "pr-answer-takes-the-open-panel",
+     "pr-refusal-said-in-another-form",
+     "pr-kept-after-it-is-saved",
+     "pr-saving-shown-on-another",
+     "pr-saved-rate-not-on-the-list",
+     "pr-whole-rate-sent-as-opened",
+     "pr-lost-answer-called-refused",
+     "pr-kept-rates-of-another-venue",
+     "pr-form-opens-without-its-words",
+     "pr-figure-kept-after-it-is-saved",
+     "pr-away-is-said-to-anyone",
+     "pr-colleagues-price-hidden",
+     "pr-both-changed-not-said",
+     "pr-saved-on-a-retired-rate",
+     "pr-half-a-date-forgotten",
+     "pr-screenshot-lost",
+     "pr-discard-keeps-it",
+     "pr-rate-on-its-way-listed",
+     "pr-venue-on-its-way-listed",
+     "pr-figure-on-its-way-listed",
+     "pr-rate-on-its-way-sent-again",
+     "pr-venue-on-its-way-sent-again",
+     "pr-figure-on-its-way-sent-again",
+     "pr-refused-rate-held-for-ever",
+     "pr-refused-venue-or-figure-held-for-ever",
+     "pr-refused-change-to-a-venue-held-for-ever",
+     "pr-suggestion-saved-as-it-stands-not-kept",
+     "pr-date-field-closing-sends-again",
+     "pr-desk-on-screen-not-told-of-a-rate",
+     "pr-desk-on-screen-not-told-of-a-new-venue-or-figure",
+     "pr-desk-on-screen-not-told-of-a-changed-venue",
+     "pr-told-price-list-not-read-again",
+     "pr-told-set-not-read-again",
+     "pr-told-blank-rate-form-left-open",
+     "pr-told-watch-form-left-open",
+     "pr-desk-tells-itself",
+     "pr-told-desk-takes-the-open-panel"
+    ]
+   }
+  },
+  "i": {
+   "faults": {
+    "against": "setup.txt",
+    "pkg": "web",
+    "names": [
+     "se-whole-review-sent",
+     "se-whole-billing-sent",
+     "se-access-ended-unseen",
+     "se-access-outlives-the-provider",
+     "se-lost-answer-always-landed",
+     "se-refusal-does-not-show-the-record",
+     "se-kept-after-it-is-saved",
+     "se-lost-answer-called-refused",
+     "se-saved-said-once-typed-again",
+     "se-two-saves-at-once",
+     "se-access-ended-not-said",
+     "se-away-is-told-nothing",
+     "se-both-changed-not-said",
+     "se-keyboard-left-nowhere",
+     "se-form-closed-over-kept-words",
+     "se-other-clients-not-listed",
+     "se-saved-record-not-shown",
+     "se-older-server-not-asked-again",
+     "se-older-server-gets-half-a-record",
+     "se-any-refusal-is-an-older-server",
+     "se-save-on-its-way-not-marked",
+     "se-refused-save-held-for-ever",
+     "se-page-on-screen-not-told",
+     "se-told-page-does-not-read-again",
+     "se-told-page-shows-the-older-value",
+     "se-on-its-way-listed-over-another-client",
+     "se-on-its-way-called-not-saved",
+     "se-review-read-lets-go-of-the-hold",
+     "se-billing-read-lets-go-of-the-hold"
+    ]
+   }
+  }
+ }
+}

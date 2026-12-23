@@ -1,12 +1,14 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 import type { InventoryAssessment, InventoryReservationRelease, InventoryReservationSource } from "@omnitwin/types";
 import { getInventoryReservationHistory } from "../../../api/venue-inventory-demand.js";
 import { ActivityStatus } from "../../shared/Activity.js";
+import { useDeskWords } from "../desk-words.js";
 import { InventoryAvailability, InventoryInterval } from "./InventoryDemandEvidence.js";
 import { inventoryErrorMessage } from "./inventory-form.js";
 import { inventoryTime } from "./inventory-window.js";
 import type { InventoryPendingAction } from "./inventory-action-pending.js";
 import { inventoryRoleWords } from "./inventory-roles.js";
+import { reservationName, reservationRecord } from "./stock-unsaved.js";
 
 export function ReservationReceipt({ release, actorId, timeZone }: {
   readonly release: InventoryReservationRelease; readonly actorId: string; readonly timeZone: string;
@@ -52,16 +54,25 @@ export function InventoryReservationReview({ source, assessment, actorId, busy, 
   readonly source: InventoryReservationSource; readonly assessment: InventoryAssessment; readonly actorId: string;
   readonly busy: boolean; readonly onAction: (action: InventoryPendingAction) => void; readonly onClose: () => void;
 }): ReactElement {
-  const [reason, setReason] = useState("");
+  // The reason stays the person's until it is recorded or let go; the
+  // confirmation is asked afresh each time, of the facts then on show.
+  const { eventId, spaceId } = source;
+  const [words, keep] = useDeskWords("reservation", reservationRecord(assessment.venueId, eventId, spaceId));
+  const reason = words?.reason ?? "";
+  const setReason = (value: string): void => {
+    keep(value === "" ? null : { venueId: assessment.venueId, eventId, spaceId, name: reservationName(source),
+      window: source.occupiedWindow ?? assessment.window, reason: value });
+  };
+  const reasonField = useRef<HTMLTextAreaElement>(null);
   const [confirmed, setConfirmed] = useState(false);
   const historicalFootprint = source.proposalImpact.some((item) => item.unavailableReason === "historical_unsupported");
   const canApprove = source.occupiedWindow !== null && ["unapproved", "stale", "revoked"].includes(source.state)
     && assessment.coverage !== "historical_unsupported" && !historicalFootprint;
   const submit = (kind: "reserve" | "revoke"): void => {
     if (busy || reason.trim() === "" || (kind === "reserve" && (!confirmed || !canApprove))) return;
-    const input = { commandId: crypto.randomUUID(), eventId: source.eventId, spaceId: source.spaceId,
+    const input = { commandId: crypto.randomUUID(), eventId, spaceId,
       window: assessment.window, expectedSourceDigest: source.sourceDigest, expectedAssessmentDigest: assessment.assessmentDigest, reason: reason.trim() };
-    const title = `${source.eventName} · ${source.spaceName}`;
+    const title = reservationName(source);
     onAction(kind === "reserve" ? { kind, title, input: { ...input, occupiedWindowConfirmed: true } } : { kind, title, input });
   };
   return <>
@@ -90,12 +101,16 @@ export function InventoryReservationReview({ source, assessment, actorId, busy, 
         onChange={(event) => { setConfirmed(event.target.checked); }} />
         <span>I confirm these recorded times cover equipment setup through return.</span></label></> : null}
     {(canApprove || source.approvedRelease !== null) ? <label className="inventory-field"><span>Reason for reservation decision</span>
-      <textarea rows={3} maxLength={1000} value={reason} disabled={busy} onChange={(event) => { setReason(event.target.value); }} /></label> : null}
+      <textarea ref={reasonField} rows={3} maxLength={1000} value={reason} disabled={busy} onChange={(event) => { setReason(event.target.value); }} /></label>
+      : reason !== "" ? <div className="inventory-notice"><p>This reservation cannot be decided as the records stand. The reason you typed is kept:</p>
+        <p className="inventory-kept-words">{reason}</p></div> : null}
     <div className="inventory-actions">
       {canApprove ? <button type="button" className="inventory-button inventory-button--primary" disabled={busy || !confirmed || reason.trim() === ""}
         onClick={() => { submit("reserve"); }}>Approve reservation</button> : null}
       {source.approvedRelease !== null ? <button type="button" className="inventory-button" disabled={busy || reason.trim() === ""}
         onClick={() => { submit("revoke"); }}>Revoke reservation</button> : null}
+      {reason !== "" ? <button type="button" className="inventory-button" disabled={busy}
+        onClick={() => { keep(null); if (reasonField.current === null) onClose(); else reasonField.current.focus(); }}>Discard reason</button> : null}
       <button type="button" className="inventory-button" disabled={busy} onClick={onClose}>Close review</button>
     </div>
     <ReservationHistory venueId={assessment.venueId} source={source} actorId={actorId} timeZone={assessment.timeZone} />

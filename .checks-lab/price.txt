@@ -1,0 +1,3 @@
+src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx
+src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx
+src/components/dashboard/pricing/__tests__/CompetitorWatch.test.tsx

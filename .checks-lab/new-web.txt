@@ -1,0 +1,52 @@
+RotaView says what became of a save, where it belongs > offers to add it again once the week shows that it was not added
+RotaView says what became of a save, where it belongs > takes no older shift for one lost in another week: that week says there is one just like it, and the words stay
+RotaView says what became of a save, where it belongs > goes on to the shift that was added when the new one is opened again from another week, never to a blank one
+RotaView says what became of a save, where it belongs > cannot add a shift again whose answer was lost, for another week either, until its own week has been read
+RotaView says what became of a save, where it belongs > does not put older words back, or let go of the save, while a new shift is on its way
+RotaView says what became of a save, where it belongs > stays closed to a second save when Escape puts a reason away during the first
+RotaView left during a save and come back to > goes on to the shift that was added, says so by name, and reads the week again
+RotaView left during a save and come back to > never offers a shift again whose answer was lost: the week is read, and it is there
+RotaView left during a save and come back to > leaves the shift that was opened meanwhile alone
+RotaView left during a save and come back to > says a refusal by name in a notice that stays, and has the words there on return
+RotaView left during a save and come back to > goes on to the person who was added, and has no blank form to add them again
+RotaView left during a save and come back to > warns where the person is, and in a notice that stays, when nobody can tell whether they were added
+RotaView left during a save and come back to > says beside the leave form that it was recorded, and lists it, rather than leaving a blank form without a word
+RotaView left during a save and come back to > warns beside the leave form when nobody can tell whether it was recorded, over a week read again
+RotaView left during a save and come back to > goes on to the shift that was added while a link had led to another week, never to a blank new one
+RotaView left during a save and come back to > goes on to a person added while the drawer was closed and opened again, and says it once, there
+StaffDrawer > says on the page, by name, what became of a record left before its answer came, and moves nothing
+what became of a save whose rota has been left > sends nobody to what is "here", and says once that what they typed is kept
+what became of a save whose rota has been left > claims nothing kept where nothing is, and adds nothing to a success
+a save nobody answered > had not when the only one like it was there already, or none is
+a save nobody answered > claims nothing of one just like it when nobody knows what its week had before, or when somebody else made it
+a save nobody answered > sends the person to look for one that a colleague has changed since, before it is added again
+a note for a decision > is not thrown away by the plain button beside it, which sends none: the words are shown, and said not to have been saved
+the words a person has changed in the drafted email > keep the letters typed while the clipboard is still taking the ones before them
+a setup change whose save ends otherwise than well > is held, not called unsaved, on the page come back to, which is read again once it is saved
+a setup change whose save ends otherwise than well > is listed again on the page come back to, over the record read again, when no answer came
+a setup change whose save ends otherwise than well > is not listed over another client while it is on its way
+an internal request > made afresh from another has that one's reason again when it is taken up later, and still follows it
+a rate being saved > is not listed as not saved, nor sent a second time, on the desk come back to before its answer
+a rate being saved > is not sent a second time either when a suggestion is being saved just as it stands
+a rate whose desk was left before its answer, and come back to > is opened and on the list at once when it was saved, with no blank form left to add it again
+a rate whose desk was left before its answer, and come back to > is on the list the person is sent to look at when the answer was lost
+a rate whose desk was left before its answer, and come back to > does not move the person from the rate they have opened since
+the competitor watch's words > are not listed or sent a second time while they are being saved, on the desk come back to, and are there again when that fails
+the competitor watch's words > show the set as it now stands once 'a venue added' is saved on the desk come back to, and leave no form open to send it again
+the competitor watch's words > show the set as it now stands once 'a venue changed' is saved on the desk come back to, and leave no form open to send it again
+the competitor watch's words > show the set as it now stands once 'a figure recorded' is saved on the desk come back to, and leave no form open to send it again
+the competitor watch's words > have the set read again, on the desk come back to, when no answer came to 'a venue added'
+the competitor watch's words > have the set read again, on the desk come back to, when no answer came to 'a venue changed'
+the competitor watch's words > have the set read again, on the desk come back to, when no answer came to 'a figure recorded'
+a decision that is slow to answer > leaves a note alone that was changed since, on a desk come back to
+a deal made for an enquiry > passes on what the server says of an open deal to somebody who has moved on, never to try again
+RotaView says what became of a save, where it belongs > keeps what was typed on a draft that was opened again while it was being removed
+RotaView says what became of a save, where it belongs > keeps what was typed on a shift that was opened again while it was being cancelled, and shows it there
+RotaView says what became of a save, where it belongs > holds the reason for keeping a warning while it is on its way: not called unsaved, and not sent twice
+RotaView says what became of a save, where it belongs > does not bring back a reason put away while the one for another warning was on its way
+RotaView left during a save and come back to > does not record a leave twice from the blank form that is there on return
+StaffDrawer > does not record the same leave twice: Record is off, and says why, until the form is changed
+StaffDrawer > leaves the keyboard with somebody typing leave when the answer for the record comes
+StaffDrawer > leaves the keyboard with somebody typing on the record when the answer for the leave comes
+a setup change whose save ends otherwise than well > is still held on the page come back to when the record shows it before its answer has come
+a setup change whose save ends otherwise than well > holds a billing record the same way while its answer is on its way

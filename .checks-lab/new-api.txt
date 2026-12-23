@@ -1,0 +1,5 @@
+managed onboarding on isolated PostgreSQL > a client's setup, changed by two administrators > keeps one's note when the other changes the step, and refuses a second change of the note with what stands
+managed onboarding on isolated PostgreSQL > a client's setup, changed by two administrators > judges a change against the one that was being saved as it came, never beside it
+managed onboarding on isolated PostgreSQL > a client's setup, changed by two administrators > changes one reference of a billing record and leaves every other field, its verification and its standing alone
+managed onboarding on isolated PostgreSQL > a client's setup, changed by two administrators > refuses a reference changed by both, and a verification whose last reference the other took away
+managed onboarding on isolated PostgreSQL > a client's setup, changed by two administrators > judges a change to a billing record against the one that was being saved as it came, never beside it

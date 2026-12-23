@@ -1,0 +1,3 @@
+src/components/dashboard/inventory/__tests__/InventoryKeptWords.test.tsx
+src/components/dashboard/inventory/__tests__/InventoryDemand.test.tsx
+src/components/dashboard/inventory/__tests__/InventoryImpact.test.tsx

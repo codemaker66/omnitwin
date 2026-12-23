@@ -1,0 +1,5 @@
+src/components/dashboard/__tests__/EnquiriesKeptWork.test.tsx
+src/components/dashboard/__tests__/EnquiriesView.test.tsx
+src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx
+src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx
+src/components/dashboard/enquiries/__tests__/enquiry-landing.test.ts
