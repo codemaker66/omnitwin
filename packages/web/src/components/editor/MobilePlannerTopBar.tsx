@@ -4,6 +4,7 @@ import { ActivityIndicator } from "../shared/Activity.js";
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import {
+  conflictNotice,
   copyForEditorSaveStatus,
   deriveEditorSaveStatus,
 } from "../../lib/editor-save-status.js";
@@ -219,10 +220,13 @@ export function MobilePlannerTopBar({
   // for a screen reader: that notice is inserted already holding it, which is
   // not reliably announced, and a phone has no room header whose status says it
   // (delta review of #388 at 713dc3f1, C5). It goes into a region that stays.
+  // A save clash is said there in the same way, for as long as the choice waits.
   const refusedPiece = useEditorStore((s) => (s.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(s) : null));
-  const refusalSaid = refusedForHeldNote && saveError !== null
-    ? refusedPiece === null ? saveError : `${refusedPiece}: ${saveError}`
-    : "";
+  const refusalSaid = saveConflict !== null
+    ? conflictNotice({ ...saveConflict, changedByName: saveConflict.changedBy?.name ?? null }).heading
+    : refusedForHeldNote && saveError !== null
+      ? refusedPiece === null ? saveError : `${refusedPiece}: ${saveError}`
+      : "";
 
   const retrySave = (): void => {
     if (timelinePreviewActive || isLayoutTimelineMutationLocked()) return;
