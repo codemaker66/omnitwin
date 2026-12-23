@@ -288,6 +288,24 @@ describe("a decision that is slow to answer", () => {
     await first.refuse(new ApiError(403, "Not allowed", "FORBIDDEN"));
     expect(mocks.addToast).toHaveBeenCalledWith("Client 1’s status could not be changed.", "error", { person: "user-elaine", stay: true });
   });
+
+  it("leaves a note alone that was changed since, on a desk come back to", async () => {
+    const LATER = "The Saloon has gone too. Would the Sunday do?";
+    const first = held<Enquiry>();
+    mocks.transitionEnquiry.mockReturnValueOnce(first.promise);
+    const { unmount } = render(<EnquiriesView />);
+    await open(1);
+    press("Decline…");
+    type(FULL);
+    press("Decline and email");
+    unmount();
+    render(<EnquiriesView />);
+    await open(1);
+    press("Decline…");
+    type(LATER);
+    await first.answer(moved(1, "rejected"));
+    expect(note().value).toBe(LATER);
+  });
 });
 
 describe("a decision that nobody answers", () => {

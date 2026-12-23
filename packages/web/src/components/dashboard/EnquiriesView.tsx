@@ -707,7 +707,8 @@ export function EnquiriesView({
     const stillOpen = (): boolean => shownRef.current && selectedIdRef.current === enquiry.id;
     /** The move was made: its note went with it. */
     const made = (updated: Enquiry, said: string): void => {
-      if (record !== null) keepWords(keeper, "decision", record, null);
+      // Only the note that was sent: one written since, on the desk come back to, stays.
+      if (record !== null && recallWords(keeper, "decision", record)?.note.trim() === note) keepWords(keeper, "decision", record, null);
       moveLanded(updated, from);
       setStamp((previous) => ({ id: updated.id, key: (previous?.key ?? 0) + 1 }));
       setMoved((count) => count + 1);
