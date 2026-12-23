@@ -50,7 +50,7 @@ import { lockGuestLead } from "./guest-lead-lock.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames } from "./people-erasure-plan.js";
 import { deepWithoutNames, ERASED_TEXT, isAddress, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
-import { liveContact, type PeopleTx } from "./people-records.js";
+import { liveContact, type PeopleConn, type PeopleTx } from "./people-records.js";
 import { recordsGivenOnBy } from "./records-given-on.js";
 
 // ---------------------------------------------------------------------------
@@ -627,19 +627,19 @@ function uuidArray(ids: readonly string[]): SQL {
  *  were named from the record and keep that name when a writer or a repair
  *  by hand has moved the record's link since. */
 async function linkedEvents(
-  tx: PeopleTx,
+  conn: PeopleConn,
   venueId: string,
   enquiryIds: readonly string[],
   dealIds: readonly string[],
   proposalIds: readonly string[],
 ): Promise<readonly string[]> {
-  const fromEnquiries = enquiryIds.length === 0 ? [] : await tx.select({ id: enquiries.eventId }).from(enquiries)
+  const fromEnquiries = enquiryIds.length === 0 ? [] : await conn.select({ id: enquiries.eventId }).from(enquiries)
     .where(inArray(enquiries.id, [...enquiryIds]));
-  const fromDeals = dealIds.length === 0 ? [] : await tx.select({ id: opportunities.eventId }).from(opportunities)
+  const fromDeals = dealIds.length === 0 ? [] : await conn.select({ id: opportunities.eventId }).from(opportunities)
     .where(inArray(opportunities.id, [...dealIds]));
-  const fromProposals = proposalIds.length === 0 ? [] : await tx.select({ id: proposals.eventId }).from(proposals)
+  const fromProposals = proposalIds.length === 0 ? [] : await conn.select({ id: proposals.eventId }).from(proposals)
     .where(inArray(proposals.id, [...proposalIds]));
-  const made = enquiryIds.length + dealIds.length + proposalIds.length === 0 ? [] : (await tx.execute<{ id: string }>(sql`
+  const made = enquiryIds.length + dealIds.length + proposalIds.length === 0 ? [] : (await conn.execute<{ id: string }>(sql`
     select distinct "made"."event_id" as "id" from (${eventsMadeFor({
       venueId: sql`${venueId}::uuid`,
       records: {
@@ -649,6 +649,97 @@ async function linkedEvents(
       },
     })}) as "made"`)).rows;
   return idsOf([...fromEnquiries, ...fromDeals, ...fromProposals, ...made]);
+}
+
+/** Of the events, those a record of another live person points at too. */
+async function tiedEvents(conn: PeopleConn, eventIds: readonly string[], theirs: readonly string[]): Promise<readonly string[]> {
+  return eventIds.length === 0 ? [] : idsOf(await conn.select({ id: events.id }).from(events)
+    .where(allOf(inArray(events.id, [...eventIds]), tiedToAnotherPerson(outerColumn(events.id), uuidArray(theirs)))));
+}
+
+/** An event, and whether what leads to it is the person's own. */
+interface EventReached {
+  readonly id: string;
+  readonly own: boolean;
+}
+
+/** The events around somebody's records, by how each was reached. */
+interface EventsReached {
+  /** Of a deal: theirs, or one made from their enquiry that another live person leads. Or of an organisation of theirs. */
+  readonly held: readonly EventReached[];
+  /** Laid out from a layout of their enquiries or proposals, or of such a deal's proposals. */
+  readonly laidOut: readonly EventReached[];
+  /** With a booking of one of their enquiries in it. */
+  readonly booked: readonly string[];
+  /** Pointed at by their records, or made for one (linkedEvents). */
+  readonly linked: readonly string[];
+  /** Those of the linked that a record of another live person points at too (tiedEvents). */
+  readonly tied: readonly string[];
+}
+
+/**
+ * Whose the events are: the one rule, for an erasure (around) and for what a
+ * person's file and notes show (eventsTheyPointAt). An event of their deal or
+ * their organisation, or laid out from a layout of theirs, is theirs. So is
+ * one a booking of their enquiry sits in, or a record of theirs points at,
+ * unless it is another live person's: their deal's, laid out from their
+ * proposal and not from one of the person's own, or pointed at by a record
+ * of theirs.
+ */
+function whoseEvents(reached: EventsReached): { readonly own: readonly string[]; readonly ofOthersDeals: ReadonlySet<string> } {
+  const ownLaidOut = new Set(reached.laidOut.filter((event) => event.own).map((event) => event.id));
+  const ofOthersDeals = new Set([
+    ...reached.held.filter((event) => !event.own).map((event) => event.id),
+    ...reached.laidOut.filter((event) => !event.own && !ownLaidOut.has(event.id)).map((event) => event.id),
+  ]);
+  const others = new Set([...ofOthersDeals, ...reached.tied]);
+  return {
+    own: distinct([
+      ...reached.booked.filter((id) => !others.has(id)),
+      ...reached.held.filter((event) => event.own).map((event) => event.id),
+      ...ownLaidOut,
+      ...reached.linked.filter((id) => !others.has(id)),
+    ]),
+    ofOthersDeals,
+  };
+}
+
+/** A person's records that may point at an event, as their file gathers them
+ *  (client-file.ts): their enquiries, and the deals and proposals those and
+ *  they lead to, each theirs or another live person's. */
+export interface RecordsThatPoint {
+  readonly personIds: readonly string[];
+  readonly enquiries: readonly { readonly id: string; readonly layoutId: string | null }[];
+  readonly deals: readonly { readonly id: string; readonly own: boolean }[];
+  readonly proposals: readonly { readonly id: string; readonly layoutId: string | null; readonly own: boolean }[];
+}
+
+/**
+ * The events their records point at themselves, or that were made for one,
+ * and that are theirs: found and judged as an erasure finds and judges them
+ * (linkedEvents, whoseEvents), so that a person's file and notes hold what
+ * their erasure counts as their own. One that a record of another live person
+ * points at too is in neither's file by this path: it is read on the event.
+ */
+export async function eventsTheyPointAt(conn: PeopleConn, venueId: string, records: RecordsThatPoint): Promise<readonly string[]> {
+  const linked = await linkedEvents(conn, venueId, records.enquiries.map((row) => row.id), records.deals.map((row) => row.id),
+    records.proposals.map((row) => row.id));
+  if (linked.length === 0) return [];
+  const ownDeals = new Map(records.deals.map((row) => [row.id, row.own]));
+  const held = await conn.select({ id: events.id, dealId: events.opportunityId }).from(events)
+    .where(allOf(inArray(events.id, [...linked]), among(events.opportunityId, [...ownDeals.keys()])));
+  const nearLayouts = new Set(records.proposals.flatMap((row) => (row.own || row.layoutId === null ? [] : [row.layoutId])));
+  const layouts = distinct([...records.enquiries, ...records.proposals].flatMap((row) => (row.layoutId === null ? [] : [row.layoutId])));
+  const laidOut = await conn.select({ id: eventConfigurationLinks.eventId, layoutId: eventConfigurationLinks.configurationId })
+    .from(eventConfigurationLinks)
+    .where(allOf(inArray(eventConfigurationLinks.eventId, [...linked]), among(eventConfigurationLinks.configurationId, layouts)));
+  return whoseEvents({
+    held: held.map((row) => ({ id: row.id, own: row.dealId !== null && ownDeals.get(row.dealId) === true })),
+    laidOut: laidOut.map((row) => ({ id: row.id, own: !nearLayouts.has(row.layoutId) })),
+    booked: [],
+    linked,
+    tied: await tiedEvents(conn, linked, records.personIds),
+  }).own;
 }
 
 /** A booking was written, one of their records was linked to an event, or one
@@ -879,7 +970,6 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
     .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
     .where(allOf(inArray(eventConfigurationLinks.configurationId, proposalLayoutIds), eq(events.venueId, base.venueId)));
   const nearLayouts = new Set(proposalRows.flatMap((row) => (!onOwnDeal(row.dealId) && row.layoutId !== null ? [row.layoutId] : [])));
-  const ownLaidOut = new Set(laidOut.filter((link) => !nearLayouts.has(link.layoutId)).map((link) => link.id));
   const accounts = new Set(base.accountIds);
   const ownEvent = (event: { readonly dealId: string | null; readonly accountId: string | null }): boolean =>
     (event.accountId !== null && accounts.has(event.accountId)) || onOwnDeal(event.dealId);
@@ -898,33 +988,24 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
   // proposal's title, which their names are taken out of) are near them,
   // unless theirs by another path.
   const elsewhere = await findAnswersElsewhere(tx, base, proposalIds);
-  const answeredOn = (await linkedEvents(tx, base.venueId, [], [], elsewhere.proposalIds)).map((id) => ({ id }));
+  const answeredOn = await linkedEvents(tx, base.venueId, [], [], elsewhere.proposalIds);
   // What was theirs once is near them too, unless it is theirs or near by another path.
   const once = await findGivenOn(tx, base.venueId, enquiryIds, base.ids);
   const givenDealIds = once.dealIds.filter((id) => !dealsFound.includes(id));
   const givenProposalIds = once.proposalIds.filter((id) => !proposalsFound.includes(id));
-  const tied = linked.length === 0 ? [] : (await tx.select({ id: events.id }).from(events)
-    .where(allOf(inArray(events.id, [...linked]), tiedToAnotherPerson(outerColumn(events.id), uuidArray([...theirs])))))
-    .map((row) => row.id);
   // The event a hold from their enquiry was pencilled onto is theirs, unless
-  // it is another live person's: their deal's, laid out from their proposal
-  // and not from one of the person's own, or pointed at by a record of theirs.
-  const othersDealEvents = new Set([
-    ...evented.filter((event) => !ownEvent(event)).map((event) => event.id),
-    ...laidOut.filter((link) => nearLayouts.has(link.layoutId) && !ownLaidOut.has(link.id)).map((link) => link.id),
-  ]);
-  const othersEvents = new Set([...othersDealEvents, ...tied]);
-  const booked = await tx.selectDistinct({ id: bookings.eventId }).from(bookings)
-    .where(allOf(among(bookings.enquiryId, enquiryIds), isNotNull(bookings.eventId)));
-  const linkedRows = linked.map((id) => ({ id }));
-  const eventIds = idsOf([
-    ...booked.filter((row) => row.id !== null && !othersEvents.has(row.id)),
-    ...evented.filter(ownEvent),
-    ...laidOut.filter((link) => ownLaidOut.has(link.id)),
-    ...linkedRows.filter((row) => !othersEvents.has(row.id)),
-  ]);
+  // it is another live person's (whoseEvents).
+  const booked = idsOf(await tx.selectDistinct({ id: bookings.eventId }).from(bookings)
+    .where(allOf(among(bookings.enquiryId, enquiryIds), isNotNull(bookings.eventId))));
+  const { own: eventIds, ofOthersDeals: othersDealEvents } = whoseEvents({
+    held: evented.map((event) => ({ id: event.id, own: ownEvent(event) })),
+    laidOut: laidOut.map((link) => ({ id: link.id, own: !nearLayouts.has(link.layoutId) })),
+    booked,
+    linked,
+    tied: await tiedEvents(tx, linked, [...theirs]),
+  });
   const ownEvents = new Set(eventIds);
-  const nearOtherwise = idsOf([...evented, ...laidOut, ...booked, ...linkedRows, ...answeredOn]).filter((id) => !ownEvents.has(id));
+  const nearOtherwise = distinct([...idsOf([...evented, ...laidOut]), ...booked, ...linked, ...answeredOn]).filter((id) => !ownEvents.has(id));
   const givenEventIds = once.eventIds.filter((id) => !ownEvents.has(id) && !nearOtherwise.includes(id));
   const nearEventIds = [...nearOtherwise, ...givenEventIds];
   // A booking from their own enquiry stays theirs in an event that is near
@@ -936,7 +1017,7 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
   // points at it. Each of these is locked below with the rest.
   const guardEventIds = distinct([
     ...eventIds,
-    ...booked.flatMap((row) => (row.id === null || othersDealEvents.has(row.id) ? [] : [row.id])),
+    ...booked.filter((id) => !othersDealEvents.has(id)),
   ]);
   const ownBooking = ownBookings(enquiryIds, eventIds, dealEventIds);
   const nearBooking = among(bookings.eventId, nearEventIds);

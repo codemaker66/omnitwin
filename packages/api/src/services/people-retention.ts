@@ -521,14 +521,33 @@ function personDue(cutoff: Date): SQL {
 }
 
 /** An enquiry linked to nobody, untouched since the cutoff (nor its bookings,
- *  proposals or the client's answers on them, nor a call or a note kept on it
- *  or on one of those bookings), never booked or contracted,
- *  from an address no live person at its venue holds (such an enquiry goes
- *  with that person). */
+ *  proposals or the client's answers on them, nor a call or a note kept on it,
+ *  on one of those bookings or on an event it reaches: a booking's, or one
+ *  that it, a deal made from it or a proposal of either points at or that was
+ *  made for one, as erasure's linkedEvents reads them), never booked or
+ *  contracted, from an address no live person at its venue holds (such an
+ *  enquiry goes with that person). */
 function loneEnquiryDue(cutoff: Date): SQL {
   const id = outerColumn(enquiries.id);
+  const venueId = outerColumn(enquiries.venueId);
   const asked = sql`(lower(${outerColumn(enquiries.email)}), lower(${outerColumn(enquiries.guestEmail)}))`;
   const itsProposals = sql`select lp."id" from "proposals" as lp where lp."enquiry_id" = ${id}`;
+  const itsDeals = sql`select lde."id" from "opportunities" as lde where lde."venue_id" = ${venueId} and lde."source_enquiry_id" = ${id}`;
+  const theirOffers = sql`select lpe."id" from "proposals" as lpe
+    where lpe."venue_id" = ${venueId} and (lpe."enquiry_id" = ${id} or lpe."opportunity_id" in (${itsDeals}))`;
+  const itsEvents = sql`
+    select le1."event_id" from "bookings" as le1 where le1."enquiry_id" = ${id}
+    union all select le2."event_id" from "enquiries" as le2 where le2."id" = ${id}
+    union all select le3."event_id" from "opportunities" as le3 where le3."id" in (${itsDeals})
+    union all select le4."event_id" from "proposals" as le4 where le4."id" in (${theirOffers})
+    union all select le5."event_id" from (${eventsMadeFor({
+      venueId,
+      records: {
+        enquiry: (madeFor) => sql`${madeFor} = ${id}`,
+        opportunity: (madeFor) => sql`${madeFor} in (${itsDeals})`,
+        proposal: (madeFor) => sql`${madeFor} in (${theirOffers})`,
+      },
+    })}) as le5`;
   return and(
     isNull(enquiries.contactId),
     before(sql`greatest(
@@ -537,7 +556,8 @@ function loneEnquiryDue(cutoff: Date): SQL {
       (select max(greatest(lq."created_at", lq."updated_at", lq."sent_at")) from "proposals" as lq where lq."enquiry_id" = ${id}),
       (select max(lc."created_at") from "proposal_comments" as lc where lc."proposal_id" in (${itsProposals})),
       (select max(ln."created_at") from "activities" as ln where ln."enquiry_id" = ${id}),
-      (select max(lbn."created_at") from "bookings" as lbk join "activities" as lbn on lbn."booking_id" = lbk."id" where lbk."enquiry_id" = ${id})
+      (select max(lbn."created_at") from "bookings" as lbk join "activities" as lbn on lbn."booking_id" = lbk."id" where lbk."enquiry_id" = ${id}),
+      (select max(len."created_at") from "activities" as len where len."event_id" in (${itsEvents}))
     )`, cutoff),
     sql`not exists (
       select 1 from "bookings" as kb
@@ -548,12 +568,12 @@ function loneEnquiryDue(cutoff: Date): SQL {
     sql`not exists (select 1 from "proposal_deposit_requests" as ldr where ldr."proposal_id" in (${itsProposals}))`,
     sql`not exists (
       select 1 from "contacts" as holder
-      where holder."venue_id" = ${outerColumn(enquiries.venueId)} and ${livePerson("holder")}
+      where holder."venue_id" = ${venueId} and ${livePerson("holder")}
         and lower(holder."email") in ${asked}
     )`,
     sql`not exists (
       select 1 from "contact_points" as point join "contacts" as holder on holder."id" = point."contact_id"
-      where point."venue_id" = ${outerColumn(enquiries.venueId)} and point."kind" = 'email'
+      where point."venue_id" = ${venueId} and point."kind" = 'email'
         and ${livePerson("holder")} and lower(point."value") in ${asked}
     )`,
   ) ?? sql`false`;

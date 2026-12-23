@@ -38,6 +38,7 @@ import { dealWasWonSql } from "./commercial-pipeline.js";
 import { storedDocument } from "./contracts.js";
 import { paymentView, requestView } from "./deposits.js";
 import { NOTE_ON, notesOnAny, type NoteThings } from "./note-links.js";
+import { eventsTheyPointAt } from "./people-erasure.js";
 import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
 import { canSeeRequest } from "./requests.js";
 
@@ -818,22 +819,26 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
   const ownDeal = (dealId: string | null): boolean => dealId === null || dealIds.includes(dealId);
 
   // Proposals: of their deals, or naming one of their enquiries. Read only to
-  // link events through their layouts, unless the caller is on the
-  // commercial team. A proposal made for a deal is the deal's person's,
-  // whichever enquiry it names.
+  // link events, unless the caller is on the commercial team. A proposal made
+  // for a deal is the deal's person's, whichever enquiry it names. Those of
+  // the deals another live person leads are read to say whose an event is,
+  // and are in no other part of this.
   const proposalReach: SQL[] = [];
-  if (dealIds.length > 0) proposalReach.push(inArray(proposals.opportunityId, dealIds));
+  if (dealsReached.length > 0) proposalReach.push(inArray(proposals.opportunityId, idsOf(dealsReached)));
   if (enquiryIds.length > 0) proposalReach.push(inArray(proposals.enquiryId, enquiryIds));
-  const proposalRows = (proposalReach.length === 0 ? [] : await db.select({
+  const proposalsReached = proposalReach.length === 0 ? [] : await db.select({
     id: proposals.id, title: proposals.title, status: proposals.status, createdAt: proposals.createdAt,
     dealId: proposals.opportunityId, layoutId: proposals.configurationId, sentAt: proposals.sentAt, sentVersion: proposals.sentVersion,
-  }).from(proposals).where(and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt), or(...proposalReach))))
-    .filter((row) => ownDeal(row.dealId));
+  }).from(proposals).where(and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt), or(...proposalReach)));
+  const proposalRows = proposalsReached.filter((row) => ownDeal(row.dealId));
 
-  // Events: of their deals, holding a booking made from their enquiries, or
-  // laid out from a layout of theirs (one they own here, or the layout of one
-  // of their enquiries or proposals), linked as the client's own events page
-  // reads a link (client-home.ts).
+  // Events: of their deals, holding a booking made from their enquiries, laid
+  // out from a layout of theirs (one they own here, or the layout of one of
+  // their enquiries or proposals), linked as the client's own events page
+  // reads a link (client-home.ts), or pointed at by one of their enquiries,
+  // deals or proposals itself, or made for one. Whose such an event is, the
+  // erasure says (eventsTheyPointAt), so that what it counts as theirs is
+  // what their file and their notes show.
   const bookingsFromEnquiries = enquiryIds.length === 0 ? [] : await db.select({ eventId: bookings.eventId }).from(bookings)
     .where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), inArray(bookings.enquiryId, enquiryIds)));
   const ownedLayouts = userIds.length === 0 ? [] : await db.select({
@@ -869,20 +874,27 @@ async function historyOf(db: PeopleConn, venueId: string, links: PersonLinks) {
         ),
       ),
     ));
+  const pointedAt = await eventsTheyPointAt(db, venueId, {
+    personIds: linkedContactIds,
+    enquiries: enquiryRows,
+    deals: dealsReached.map((deal) => ({ id: deal.id, own: ownDeal(deal.id) })),
+    proposals: proposalsReached.map((row) => ({ id: row.id, layoutId: row.layoutId, own: ownDeal(row.dealId) })),
+  });
   const eventReach: SQL[] = [];
   if (dealIds.length > 0) eventReach.push(inArray(events.opportunityId, dealIds));
   const reachedEventIds = [...new Set([
     ...bookingsFromEnquiries.flatMap((row) => (row.eventId === null ? [] : [row.eventId])),
     ...laidOut.map((row) => row.eventId),
+    ...pointedAt,
   ])];
   if (reachedEventIds.length > 0) eventReach.push(inArray(events.id, reachedEventIds));
-  // An event of another person's deal is theirs, though a booking from one
-  // of these enquiries was pencilled onto it.
+  // An event of another person's deal is that person's, though a booking from
+  // one of these enquiries was pencilled onto it.
   const eventRows = (eventReach.length === 0 ? [] : await db.select({
     id: events.id, name: events.name, status: events.status, startsAt: events.startsAt, endsAt: events.endsAt, createdAt: events.createdAt,
     dealId: events.opportunityId,
   }).from(events).where(and(eq(events.venueId, venueId), isNull(events.deletedAt), or(...eventReach))))
-    .filter((row) => ownDeal(row.dealId));
+    .filter((row) => ownDeal(row.dealId) || pointedAt.includes(row.id));
   const eventIds = idsOf(eventRows);
 
   const bookingReach: SQL[] = [];

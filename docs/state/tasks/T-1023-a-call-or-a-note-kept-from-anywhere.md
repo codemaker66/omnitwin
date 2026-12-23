@@ -28,6 +28,10 @@
   direction, words, writer ("a former colleague" once their account has gone), when, and what else it is on, as far as
   this reader may see that. A person's notes are the notes on whatever is theirs, each once, found the way their file
   finds it.
+- **An event that only a record of theirs points at is theirs too**, in their notes, in their file and in the 24-month
+  pass's reading: one their enquiry, deal or proposal names itself, or that was made for one. Whose it is, is decided in
+  one place, the erasure's. One that a record of somebody else points at as well is neither's: its notes are read on the
+  event.
 - **The client's file shows them all**, where it showed a deal's notes. Each keeps the kind it had (`deal-note`), so the
   page that is live today shows them; it links the ones on a deal, as it did.
 - **A deal's notes are kept by the same code**, and the deal's own route answers as before. Two things are new there: a

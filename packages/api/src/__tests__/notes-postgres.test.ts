@@ -65,8 +65,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("calls and notes, on migrated Pos
 
   afterAll(async () => {
     if (f === undefined) return;
-    // The bookings and events this suite makes; the fixture removes the rest.
-    for (const table of ["activities", "bookings", "events"]) {
+    // The bookings and proposals this suite makes; the fixture removes the rest,
+    // the events last, since an enquiry or a deal that points at one refuses its removal.
+    for (const table of ["activities", "bookings", "proposals"]) {
       await f.pool.query(`DELETE FROM ${table} WHERE venue_id = ANY($1::uuid[])`, [[f.venueId, f.otherVenueId]]);
     }
     await f.close();
@@ -278,6 +279,27 @@ describe.skipIf(PLATFORM_TARGET === undefined)("calls and notes, on migrated Pos
     await keep("staff", "Dana took it over", { deal: taken });
     expect(wordsOf(await page("staff", `contact=${t.contact}`))).not.toContain("Dana took it over");
     expect(wordsOf(await page("staff", `contact=${director}`))).toEqual(["Dana took it over"]);
+  });
+
+  it("finds a person's notes on an event that only their enquiry, deal or proposal points at, until somebody else's record points at it too", async () => {
+    const t = await things();
+    const another = await things();
+    const offer = (await one<{ id: string }>(
+      "INSERT INTO proposals (venue_id, title, status, opportunity_id) VALUES ($1, 'Murray offer', 'draft', $2) RETURNING id", [f.venueId, t.deal],
+    )).id;
+    for (const [table, record] of [["enquiries", t.enquiry], ["opportunities", t.deal], ["proposals", offer]] as const) {
+      // No booking of theirs is in it, it is not their deal's own, and no layout leads to it.
+      const event = (await one<{ id: string }>("INSERT INTO events (venue_id, name) VALUES ($1, 'Murray supper') RETURNING id", [f.venueId])).id;
+      await f.pool.query(`UPDATE ${table} SET event_id = $1 WHERE id = $2`, [event, record]);
+      const words = `on the event of the ${table}`;
+      await keep("staff", words, { event });
+      expect(wordsOf(await page("staff", `contact=${t.contact}`)), table).toContain(words);
+      expect(wordsOf(await page("staff", `contact=${another.contact}`)), table).not.toContain(words);
+      // Whose the event is then, the erasure says: neither's alone. The note is read on the event.
+      await f.pool.query("UPDATE enquiries SET event_id = $1 WHERE id = $2", [event, another.enquiry]);
+      for (const person of [t.contact, another.contact]) expect(wordsOf(await page("staff", `contact=${person}`)), table).not.toContain(words);
+      expect(wordsOf(await page("staff", `event=${event}`)), table).toEqual([words]);
+    }
   });
 
   it("reads fifty at a time, newest first, and goes on from where it stopped though many were written at once", async () => {

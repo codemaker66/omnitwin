@@ -745,6 +745,28 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect((await linesFor(`contact/${another.person}`, "staff"))[notes.both]).toBe(`Call · Rang for both of them > /enquiries/${another.enquiry}`);
   });
 
+  it("shows an event that only her enquiry points at, with its booking and the notes on it, and not once somebody else's enquiry points at it too", async () => {
+    const db = drizzle(pool, { schema });
+    const hers = await clientHere("Senga", "Auchterlonie");
+    const his = await clientHere("Ruaridh", "Balquhidder");
+    const event = only(await db.insert(schema.events).values({ venueId, name: "Auchterlonie supper" }).returning({ id: schema.events.id }), "event").id;
+    const booking = only(await db.insert(schema.bookings).values({
+      venueId, spaceId: id("space"), eventId: event, kind: "ink", title: "Auchterlonie supper",
+      startsAt: new Date("2027-04-16T18:00:00.000Z"), endsAt: new Date("2027-04-16T23:00:00.000Z"),
+    }).returning({ id: schema.bookings.id }), "booking").id;
+    const note = only(await db.insert(schema.activities).values({ venueId, eventId: event, body: "They want the side door" })
+      .returning({ id: schema.activities.id }), "note").id;
+    const shown = async (person: string): Promise<string[]> =>
+      (await file(`contact/${person}`)).entries.map((entry) => entry.id).filter((entry) => [event, booking, note].includes(entry)).sort();
+    expect(await shown(hers.person)).toEqual([]);
+
+    await db.update(schema.enquiries).set({ eventId: event }).where(eq(schema.enquiries.id, hers.enquiry));
+    expect(await shown(hers.person)).toEqual([event, booking, note].sort());
+    expect(await shown(his.person)).toEqual([]);
+    await db.update(schema.enquiries).set({ eventId: event }).where(eq(schema.enquiries.id, his.enquiry));
+    expect([await shown(hers.person), await shown(his.person)]).toEqual([[], []]);
+  });
+
   it("lists no proposal of another venue that names this venue's enquiry or deal, nor any version of it", async () => {
     const db = drizzle(pool, { schema });
     const ours = await clientHere("Innes", "Quillbank");

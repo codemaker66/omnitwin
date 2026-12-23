@@ -594,7 +594,10 @@ join has no name to copy back.
   linked to it, a booking of their enquiry in it, or it is their deal's); then it is
   near them, as the event of a deal another live person leads is. An event made for
   the person's record, with nothing tying it to another live person, is theirs. Own
-  or near, the event is kept and loses only the erased person's names.
+  or near, the event is kept and loses only the erased person's names. The rule is
+  written once (`whoseEvents`): the person's file, and so their calls and notes, ask
+  erasure which of the events found through a link are theirs (`eventsTheyPointAt`,
+  read by `recordsOfPerson` in `services/client-file.ts`).
 - What refuses the erasure is read apart from own and near, and the links never
   make it refuse less than before them: a confirmed booking or live hold, or a
   deposit request naming the event, in an event of theirs (an own event, or any
@@ -758,7 +761,8 @@ does to an event made for a removed enquiry it does to these. The join keeps its
   in-force made row of `event_link_joins`, of the venue it is given. The venue is a
   required argument and is tested inside, on the event and on the join's row, so an
   id that names another venue's record never selects an event. Erasure's finder
-  (`linkedEvents`), the pass's reading (`lapsedPeople`), the pass's rename
+  (`linkedEvents`), the pass's readings (`lapsedPeople`, and `loneEnquiryDue` for an
+  enquiry with no person), the pass's rename
   (`unnameLeftEvents`), an edit's carry (`followEnquiryName`, and
   `followRecordsEnquiry` when a record changes enquiry) and a proposal's edit asking
   whether its event is its alone (`isItsAlone`) all read through it, and it tells each which source made an event (`made_by`: the writer or the
