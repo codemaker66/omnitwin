@@ -675,6 +675,60 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     for (const text of [withHer, note, followUp, fromHerEnquiry, "Harbourside"]) expect(body, text).not.toContain(text);
   });
 
+  it("shows a call or a note kept on anything of hers, once, to whoever may read a thing of hers it is on, and opens it there", async () => {
+    const db = drizzle(pool, { schema });
+    const hers = await clientHere("Iona", "Fernbrae");
+    const another = await clientHere("Catriona", "Glenmoriston");
+    const account = randomUUID();
+    await db.insert(schema.users).values({ id: account, email: `iona-account-${venueId}@file.invalid`, name: "Iona Fernbrae", role: "client" });
+    await pool.query("UPDATE enquiries SET user_id = $1 WHERE id = $2", [account, hers.enquiry]);
+    const event = only(await db.insert(schema.events).values({ venueId, name: "Fernbrae supper", opportunityId: hers.deal })
+      .returning({ id: schema.events.id }), "her event").id;
+    const booking = only(await db.insert(schema.bookings).values({
+      venueId, spaceId: id("space"), eventId: event, enquiryId: hers.enquiry, kind: "ink", title: "Fernbrae supper",
+      startsAt: new Date("2027-04-09T18:00:00.000Z"), endsAt: new Date("2027-04-09T23:00:00.000Z"),
+    }).returning({ id: schema.bookings.id }), "her booking").id;
+    const kept = async (on: Partial<typeof schema.activities.$inferInsert>, body: string): Promise<string> =>
+      only(await db.insert(schema.activities).values({ venueId, type: "call", direction: "in", body, ...on }).returning({ id: schema.activities.id }), body).id;
+    const notes = {
+      person: await kept({ contactId: hers.person }, "Rang about parking\nand a second line"),
+      enquiry: await kept({ enquiryId: hers.enquiry }, "Rang about the date"),
+      deal: await kept({ opportunityId: hers.deal }, "Rang about the price"),
+      event: await kept({ eventId: event }, "Rang about the doors"),
+      booking: await kept({ bookingId: booking }, "Rang about the room"),
+      // On three things of hers, still one line; on another person's enquiry and her event, hers and theirs.
+      several: await kept({ contactId: hers.person, enquiryId: hers.enquiry, eventId: event }, "Rang about it all"),
+      both: await kept({ eventId: event, enquiryId: another.enquiry }, "Rang for both of them"),
+    };
+    await kept({ contactId: another.person }, "Someone else's call");
+
+    const linesFor = async (ref: string, role: string): Promise<Record<string, string>> => {
+      const entries = (await file(ref, role)).entries.filter((entry) => entry.kind === "deal-note");
+      expect(new Set(entries.map((entry) => entry.id)).size, `${role} ${ref}: each once`).toBe(entries.length);
+      return Object.fromEntries(entries.map((entry) => [entry.id, `${entry.summary} > ${entry.route}`]));
+    };
+    const inOffice = {
+      [notes.person]: `Call · Rang about parking > /people/${hers.person}`,
+      [notes.enquiry]: `Call · Rang about the date > /enquiries/${hers.enquiry}`,
+      [notes.deal]: `Call · Rang about the price > /opportunities/${hers.deal}`,
+      [notes.several]: `Call · Rang about it all > /enquiries/${hers.enquiry}`,
+    };
+    const onTheFloor = {
+      [notes.event]: `Call · Rang about the doors > /events/${event}`,
+      [notes.booking]: `Call · Rang about the room > /bookings/${booking}`,
+      [notes.both]: `Call · Rang for both of them > /events/${event}`,
+    };
+    for (const role of ["admin", "manager", "staff"]) {
+      expect(await linesFor(`contact/${hers.person}`, role), role).toEqual({ ...inOffice, ...onTheFloor });
+    }
+    // Sales reads what the office works, and nothing written on the event or the booking alone.
+    expect(await linesFor(`contact/${hers.person}`, "sales")).toEqual(inOffice);
+    // A hallkeeper reads the event's and the booking's, from her account, and is sent to them, not to her enquiry.
+    expect(await linesFor(`user/${account}`, "hallkeeper")).toEqual({ ...onTheFloor, [notes.several]: `Call · Rang about it all > /events/${event}` });
+    // The other person's file has the one written for both, opened from their own enquiry.
+    expect((await linesFor(`contact/${another.person}`, "staff"))[notes.both]).toBe(`Call · Rang for both of them > /enquiries/${another.enquiry}`);
+  });
+
   it("lists no proposal of another venue that names this venue's enquiry or deal, nor any version of it", async () => {
     const db = drizzle(pool, { schema });
     const ours = await clientHere("Innes", "Quillbank");
