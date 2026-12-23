@@ -292,15 +292,17 @@ repository variable, and its log says its own state.
 The nightly cleanup (`scripts/run-cleanup.ts`, `services/people-retention.ts`) runs the same erasure:
 - for every person we have not been in touch with for 24 calendar months (the run's time minus 24 months, counted
   by the database: 1 March 2028 reaches back to 1 March 2026, 731 days). "In touch" is any contact about anything of theirs: the People Book's last contact, and their
-  enquiries, deals, the calls and notes kept on any of these, on their events and bookings, on them or on a household
-  or organisation of theirs, proposals (made, changed or sent), client comments and answers, and Diary
+  enquiries, deals and every note on one, the calls, emails and meetings kept on them, on their enquiries, events and
+  bookings or on a household or organisation of theirs, proposals (made, changed or sent), client comments and answers, and Diary
   bookings, and work on a deal another live person leads that was made from their enquiry. Their enquiries are those
   linked to them and those linked to nobody from an address only they hold. An edit to their record alone does not
-  count;
+  count, and nor does a remark (a note) kept about them on anything but a deal: it is the team's own word, not contact
+  with them;
 - for a person kept for a booking or a contract: their enquiries that never became one are deleted, with the calls and
   notes that were on nothing else, and the person is kept, never half-erased;
 - for every enquiry linked to nobody, sent from an address no live person at its venue holds, last touched more
-  than 24 months ago (a call or a note kept on it or on a hold it had is a touch) and never booked or contracted, with
+  than 24 months ago (a call kept on it, on a hold it had or on an event it reaches is a touch, a remark is not) and
+  never booked or contracted, with
   its receipts, notices, guest lead and the calls and notes that were on nothing else.
 
 Who is looked at is decided from their own records first: someone in touch through those is not a candidate, and

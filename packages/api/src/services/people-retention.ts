@@ -9,6 +9,7 @@ import {
   eraseFoundPerson,
   findEnquiryRecords,
   findPersonRecords,
+  inTouchKind,
   keptRecord,
   lastInTouch,
   removeEnquiryRecords,
@@ -24,12 +25,13 @@ import type { PeopleTx } from "./people-records.js";
 //   - erases each person we have not been in touch with for 24 months,
 //     through the erase route's own erasure (services/people-erasure.ts), one
 //     person per transaction. "In touch" is any contact about anything of
-//     theirs: the People Book's last contact, and their enquiries, deals,
-//     the calls and notes kept about any of it (on the person, an enquiry, a
-//     deal, an event, a booking, or an organisation or household of theirs),
-//     proposals, client answers and Diary bookings (lastInTouch), so a
-//     person the team is still working with is never taken, and a staff edit
-//     to their record alone does not hold them;
+//     theirs: the People Book's last contact, and their enquiries, deals
+//     with the notes on them, the calls, emails and meetings kept on anything
+//     of theirs (the person, an enquiry, an event, a booking, or an
+//     organisation or household of theirs), proposals, client answers and
+//     Diary bookings (lastInTouch), so a person the team is still working
+//     with is never taken, and a staff edit to their record, or a remark
+//     kept about them anywhere but on a deal, does not hold them alone;
 //   - keeps a person with a booking or a contract the venue must keep, never
 //     half-erased, but deletes their enquiries that never became one (an
 //     event the join made from one loses the name and client name it copied
@@ -399,14 +401,15 @@ function lapsedPeople(cutoff: Date): SQL {
           (select max(greatest(e2."created_at", e2."updated_at")) from "enquiries" as e2 where e2."id" = any(linked."ids")),
           (select max(greatest(o2."created_at", o2."updated_at")) from "opportunities" as o2 where o2."id" = any(deals."own" || deals."near")),
           -- The calls and notes, by each thing one can be on (theirNotes,
-          -- people-erasure.ts), each through its own index.
+          -- people-erasure.ts), each through its own index: every one on a
+          -- deal, and on anything else those that are contact (inTouchKind).
           (select max(a1."created_at") from "activities" as a1 where a1."opportunity_id" = any(deals."own" || deals."near")),
-          (select max(a2."created_at") from "activities" as a2 where a2."contact_id" = c."id"),
-          (select max(a3."created_at") from "activities" as a3 where a3."enquiry_id" = any(linked."ids")),
-          (select max(a4."created_at") from "activities" as a4 where a4."event_id" = any(own_events."ids" || near_events."ids")),
+          (select max(a2."created_at") from "activities" as a2 where a2."contact_id" = c."id" and ${inTouchKind(sql`a2."type"`)}),
+          (select max(a3."created_at") from "activities" as a3 where a3."enquiry_id" = any(linked."ids") and ${inTouchKind(sql`a3."type"`)}),
+          (select max(a4."created_at") from "activities" as a4 where a4."event_id" = any(own_events."ids" || near_events."ids") and ${inTouchKind(sql`a4."type"`)}),
           (select max(a5."created_at") from "bookings" as b5 join "activities" as a5 on a5."booking_id" = b5."id"
-            where b5."enquiry_id" = any(linked."ids") or b5."event_id" = any(own_events."ids" || near_events."ids")),
-          (select max(a6."created_at") from "activities" as a6 where a6."client_account_id" = any(accounts."ids")),
+            where (b5."enquiry_id" = any(linked."ids") or b5."event_id" = any(own_events."ids" || near_events."ids")) and ${inTouchKind(sql`a5."type"`)}),
+          (select max(a6."created_at") from "activities" as a6 where a6."client_account_id" = any(accounts."ids") and ${inTouchKind(sql`a6."type"`)}),
           (select max(greatest(p2."created_at", p2."updated_at", p2."sent_at")) from "proposals" as p2 where p2."id" = any(props."all")),
           (select max(pc."created_at") from "proposal_comments" as pc where pc."proposal_id" = any(props."all")),
           (select max(greatest(b2."created_at", b2."updated_at")) from "bookings" as b2
@@ -521,12 +524,12 @@ function personDue(cutoff: Date): SQL {
 }
 
 /** An enquiry linked to nobody, untouched since the cutoff (nor its bookings,
- *  proposals or the client's answers on them, nor a call or a note kept on it,
- *  on one of those bookings or on an event it reaches: a booking's, or one
- *  that it, a deal made from it or a proposal of either points at or that was
- *  made for one, as erasure's linkedEvents reads them), never booked or
- *  contracted, from an address no live person at its venue holds (such an
- *  enquiry goes with that person). */
+ *  proposals or the client's answers on them, nor a call, an email or a
+ *  meeting (inTouchKind) kept on it, on one of those bookings or on an event it
+ *  reaches: a booking's, or one that it, a deal made from it or a proposal of
+ *  either points at or that was made for one, as erasure's linkedEvents reads
+ *  them), never booked or contracted, from an address no live person at its
+ *  venue holds (such an enquiry goes with that person). */
 function loneEnquiryDue(cutoff: Date): SQL {
   const id = outerColumn(enquiries.id);
   const venueId = outerColumn(enquiries.venueId);
@@ -555,9 +558,9 @@ function loneEnquiryDue(cutoff: Date): SQL {
       (select max(greatest(lb."created_at", lb."updated_at")) from "bookings" as lb where lb."enquiry_id" = ${id}),
       (select max(greatest(lq."created_at", lq."updated_at", lq."sent_at")) from "proposals" as lq where lq."enquiry_id" = ${id}),
       (select max(lc."created_at") from "proposal_comments" as lc where lc."proposal_id" in (${itsProposals})),
-      (select max(ln."created_at") from "activities" as ln where ln."enquiry_id" = ${id}),
-      (select max(lbn."created_at") from "bookings" as lbk join "activities" as lbn on lbn."booking_id" = lbk."id" where lbk."enquiry_id" = ${id}),
-      (select max(len."created_at") from "activities" as len where len."event_id" in (${itsEvents}))
+      (select max(ln."created_at") from "activities" as ln where ln."enquiry_id" = ${id} and ${inTouchKind(sql`ln."type"`)}),
+      (select max(lbn."created_at") from "bookings" as lbk join "activities" as lbn on lbn."booking_id" = lbk."id" where lbk."enquiry_id" = ${id} and ${inTouchKind(sql`lbn."type"`)}),
+      (select max(len."created_at") from "activities" as len where len."event_id" in (${itsEvents}) and ${inTouchKind(sql`len."type"`)})
     )`, cutoff),
     sql`not exists (
       select 1 from "bookings" as kb

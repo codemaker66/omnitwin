@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { eventNameFor, NOTE_LINK_KINDS, proposalVersionPayloadDigest, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
+import { eventNameFor, NOTE_LINK_KINDS, proposalVersionPayloadDigest, type ActivityType, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
 import { z } from "zod";
 import {
   accountMemberships,
@@ -1334,14 +1334,26 @@ function notesOnlyAboutThem(records: ErasureRecords): SQL {
   );
 }
 
+/** The kinds of note that are contact with somebody. The rest are the team's
+ *  own words about them, as an edit to their record is, and are none. */
+const CONTACT_KINDS = ["call", "email", "meeting"] as const satisfies readonly ActivityType[];
+
+/** Whether a note of this kind (activities.type) is contact: for the last
+ *  contact here, and for who the 24-month pass looks at (people-retention.ts).
+ *  A deal's notes are not asked: each has always counted, whatever its kind. */
+export function inTouchKind(kind: SQLWrapper): SQL {
+  return inArray(kind, [...CONTACT_KINDS]);
+}
+
 /**
  * The last time we were in touch about anything of theirs: the People Book's
- * last contact (or the record's creation), and every enquiry, deal, call or
- * note, proposal (made, changed or sent), client comment or answer, and Diary
- * booking of theirs, or of a deal made from their enquiry that another live
- * person now leads. A staff edit to the person's own record is not contact
- * and does not count, nor does anything done with what was theirs once and
- * was given on (givenOn).
+ * last contact (or the record's creation), and every enquiry, deal and note on
+ * one, call, email or meeting kept on anything else, proposal (made, changed
+ * or sent), client comment or answer, and Diary booking of theirs, or of a
+ * deal made from their enquiry that another live person now leads. A staff
+ * edit to the person's own record is not contact and does not count, nor does
+ * a remark kept on them or on anything of theirs but a deal, nor anything
+ * done with what was theirs once and was given on (givenOn).
  */
 export async function lastInTouch(tx: PeopleTx, records: ErasureRecords): Promise<Date | null> {
   const enquiryIds = records.enquiries.map((row) => row.id);
@@ -1358,7 +1370,10 @@ export async function lastInTouch(tx: PeopleTx, records: ErasureRecords): Promis
   const [deal] = dealIds.length === 0 ? [] : await tx.select({ made: max(opportunities.createdAt), changed: max(opportunities.updatedAt) })
     .from(opportunities).where(inArray(opportunities.id, dealIds));
   const [note] = await tx.select({ made: max(activities.createdAt) }).from(activities)
-    .where(theirNotes(records, { dealIds: nearNow("dealIds"), eventIds: nearNow("eventIds"), bookingIds: nearNow("bookingIds") }));
+    .where(or(
+      among(activities.opportunityId, dealIds),
+      allOf(inTouchKind(activities.type), theirNotes(records, { dealIds: [], eventIds: nearNow("eventIds"), bookingIds: nearNow("bookingIds") })),
+    ));
   const [proposal] = proposalIds.length === 0 ? [] : await tx.select({
     made: max(proposals.createdAt), changed: max(proposals.updatedAt), sent: max(proposals.sentAt),
   }).from(proposals).where(inArray(proposals.id, proposalIds));

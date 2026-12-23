@@ -40,8 +40,11 @@
 - **Two records of one person joined** bring the notes along, and separating them gives each their own back.
 - **An erasure reaches a note by whatever it is on.** One about the person alone (on them, on an enquiry that goes, on
   their own household) is deleted with them; one that is also on something the venue keeps stays there without their
-  name. Every kind of thing a note can be on is asked for in one list there, by the compiler. The 24-month pass counts a call or a note on anything of theirs as being in touch.
-  [The runbook](../../operations/erasure-requests.md) says the same, and what to do by hand.
+  name. Every kind of thing a note can be on is asked for in one list there, by the compiler.
+- **A note is no contact.** The privacy page promises that somebody is deleted 24 months after our last contact with
+  them. A call kept on anything of theirs counts as that (and an email or a meeting, which the page does not write yet);
+  a remark about them does not, as an edit to their record does not. A deal's own notes count as they always did,
+  whatever their kind. [The runbook](../../operations/erasure-requests.md) says the same, and what to do by hand.
 
 ## The table
 
@@ -89,6 +92,8 @@ still writes a deal's note without a venue, so the database fills that in from t
 - A deal's own page still lists the deal's notes alone, without a call's direction or what else a note is on.
 - A note cannot be corrected or taken back. The deals' notes never could.
 - Sales reads a booking in the Diary, but not the notes on it: those are the floor's, by the table above.
+- A remark kept on a deal still counts as being in touch for the 24 months, as it did before this change, and one kept
+  on anything else does not. Whether the deals should follow is not settled.
 - The privacy page does not say yet that the team writes down calls and notes about people. The deals' notes were such
   notes already. Its words are to be agreed before the page that writes one from a person goes live.
 - A note that names somebody but is on none of their things is not found by their erasure, nor is one on something

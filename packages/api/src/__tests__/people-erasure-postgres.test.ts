@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { LightMyRequestResponse } from "fastify";
+import { ACTIVITY_TYPES, type ActivityType } from "@omnitwin/types";
 import { Client, Pool } from "pg";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
@@ -19,7 +20,7 @@ import { guestLeadLockKey } from "../services/guest-lead-lock.js";
 import { removeLapsedPieceNotes } from "../services/piece-note-retention.js";
 import { createEventDayIssue, updateOpsTaskStatus } from "../services/event-day-ops.js";
 import { approveSnapshot, createSnapshot } from "../services/sheet-snapshot.js";
-import { eraseLockedPerson } from "../services/people-erasure.js";
+import { eraseLockedPerson, findPersonRecords, lastInTouch } from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
 import { eraseLapsedPeople, PEOPLE_RETENTION_START_VARIABLE } from "../services/people-retention.js";
 import { openPeopleFixture, PLATFORM_TARGET, type PeopleFixture, type PeopleFixtureUser } from "./support/people-platform-fixture.js";
@@ -202,8 +203,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
   }
 
   /** A call the team kept on these, as services/notes.ts writes one. */
-  async function noted(on: NoteOn, body: string, options: { venueId?: string; at?: Date } = {}): Promise<string> {
-    return only(await f.db.insert(schema.activities).values({ venueId: options.venueId ?? f.venueId, ...on, type: "call", direction: "in", body,
+  async function noted(on: NoteOn, body: string, options: { venueId?: string; at?: Date; kind?: ActivityType } = {}): Promise<string> {
+    const type = options.kind ?? "call";
+    return only(await f.db.insert(schema.activities).values({ venueId: options.venueId ?? f.venueId, ...on, type, direction: type === "call" ? "in" : null, body,
       createdBy: f.users.staff, ...(options.at === undefined ? {} : { createdAt: options.at }) }).returning({ id: schema.activities.id }), "note").id;
   }
 
@@ -2400,7 +2402,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     await f.pool.query("UPDATE bookings SET updated_at = $2 WHERE event_id = $1", [rebookedEvent, freshAt]);
     const dealt = await personWithEnquiry("Dealt", lapsedAt);
     await deal({ primaryContactId: dealt.person, at: freshAt });
-    // A call or a note kept last week, on any one thing of theirs.
+    // A call kept last week, on any one thing of theirs.
     const noteworthy: (typeof lapsed)[] = [];
     for (const on of ["person", "enquiry", "event", "booking", "organisation"] as const) {
       const rang = await personWithEnquiry(`Rang${on}`, lapsedAt);
@@ -2638,5 +2640,56 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       { venueId: f.venueId, personId: keptUnlinked.person },
     ]));
     expect(await count("general_audit_log WHERE target_id = $1", [lapsed.person])).toBe(1);
+  });
+
+  it("a remark of last week holds nobody who was last in touch 25 months ago; a call, an email or a meeting does, and so does any note on a deal", async () => {
+    const now = new Date("2028-03-01T12:00:00Z");
+    const longAgo = new Date("2026-02-01T12:00:00Z");
+    const lastWeek = new Date("2028-02-23T12:00:00Z");
+    /** Something of theirs as old as they are, and a hold on it released as long ago. */
+    async function hold(enquiryId: string): Promise<{ eventId: string; bookingId: string }> {
+      const eventId = await bookedEvent({ enquiryId, kind: "hold", status: "released" });
+      await f.pool.query("UPDATE bookings SET created_at = $2, updated_at = $2 WHERE event_id = $1", [eventId, longAgo]);
+      return { eventId, bookingId: String(await value("SELECT id AS value FROM bookings WHERE event_id = $1", [eventId])) };
+    }
+    const email = `quiet-${randomUUID().slice(0, 8)}@example.test`;
+    leadEmails.push(email);
+    const person = await f.addPerson({ name: "Quinn Quiet", emails: [email] });
+    peopleIds.push(person);
+    await f.pool.query("UPDATE contacts SET created_at = $2, updated_at = $2, last_contact_at = $2 WHERE id = $1", [person, longAgo]);
+    const asked = await enquiry({ email, contactId: person, createdAt: longAgo });
+    const led = await f.addOrganisation({ name: "TEST ONLY their quiet society", kind: "organisation" });
+    await f.pool.query("UPDATE client_accounts SET primary_contact_id = $1 WHERE id = $2", [person, led]);
+    const theirDeal = await deal({ primaryContactId: person, at: longAgo });
+    const lone = await enquiry({ email: `quiet-lone-${randomUUID().slice(0, 8)}@example.test`, createdAt: longAgo });
+    const held = await hold(asked);
+    const loneHeld = await hold(lone);
+
+    // Who the night would look at, and what the step then reads of this person, each asked by itself.
+    const due = async () => (await eraseLapsedPeople(f.db, { now, dryRun: true, limits: { people: 0, enquiries: 0 } })).deferred;
+    const last = async (): Promise<Date | null> => f.db.transaction(async (tx) => {
+      const row = only(await tx.select().from(schema.contacts).where(sql`${schema.contacts.id} = ${person}::uuid`), "person");
+      return lastInTouch(tx, await findPersonRecords(tx, row));
+    });
+    const quiet = await due();
+    expect(await last()).toEqual(longAgo);
+
+    // Every kind on the person; on anything else a remark and a call.
+    const contact: readonly ActivityType[] = ["call", "email", "meeting"];
+    const things: readonly [NoteOn, "people" | "enquiries"][] = [
+      [{ contactId: person }, "people"], [{ enquiryId: asked }, "people"], [{ clientAccountId: led }, "people"],
+      [{ eventId: held.eventId }, "people"], [{ bookingId: held.bookingId }, "people"], [{ opportunityId: theirDeal }, "people"],
+      [{ enquiryId: lone }, "enquiries"], [{ eventId: loneHeld.eventId }, "enquiries"], [{ bookingId: loneHeld.bookingId }, "enquiries"],
+    ];
+    for (const [on, whose] of things) {
+      for (const kind of "contactId" in on ? ACTIVITY_TYPES : ["note", "call"] as const) {
+        const kept = await noted(on, "TEST ONLY prefers the side door", { at: lastWeek, kind });
+        const holds = "opportunityId" in on || contact.includes(kind);
+        const which = `${kind} on ${Object.keys(on).join()}`;
+        expect(await due(), which).toEqual(holds ? { ...quiet, [whose]: quiet[whose] - 1 } : quiet);
+        if (whose === "people") expect(await last(), which).toEqual(holds ? lastWeek : longAgo);
+        await f.pool.query("DELETE FROM activities WHERE id = $1", [kept]);
+      }
+    }
   });
 });
