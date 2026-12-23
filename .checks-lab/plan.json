@@ -1,0 +1,106 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at-the-words",
+     "dir": ".",
+     "run": "cp .checks-lab/look-words.spec.ts packages/web/e2e/look-words.spec.ts && cd packages/web && { E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-words.spec.ts --reporter=list --retries=0; came=$?; for one in test-results/*/*.png; do [ -e \"$one\" ] && cp \"$one\" \"$LAB_OUT/$(basename \"$(dirname \"$one\")\").png\"; done; exit $came; }"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "pages-changed",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/event-day-offline.spec.ts e2e/pipeline-desk.spec.ts e2e/ops-handoff-print.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "desks-beside",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/clients-desk.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/staff-shell.spec.ts e2e/living-timetable-slot.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "every-button",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "floor-cases-on-old-code",
+     "tests": "floor.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
+      "paths": [
+       "packages/web/src/pages/EventDayOpsPage.tsx",
+       "packages/web/src/pages/HallkeeperPage.tsx",
+       "packages/web/src/lib/idb-cache.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "floor-cases",
+     "tests": "floor.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "floor-cases-under-load",
+     "tests": "floor.txt",
+     "pkg": "web",
+     "times": 4,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "floor.txt",
+    "pkg": "web",
+    "names": [
+     "board-says-a-tasks-failure-in-the-issue-form",
+     "board-says-a-tasks-failure-after-its-send-in-the-issue-form",
+     "sheet-sends-a-row-a-tap-holds-first",
+     "sheet-waits-for-a-hung-send"
+    ]
+   }
+  }
+ }
+}

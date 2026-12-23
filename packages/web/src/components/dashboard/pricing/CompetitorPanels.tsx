@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactElement, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement, type RefObject } from "react";
 import {
   CAPTURE_INCLUDES,
   SUGGESTED_COMPETITOR_SET,
@@ -23,7 +23,10 @@ import {
 import { getEvidenceLinks } from "../../../api/competitor-watch.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { LEFT_BLANK, savedElsewhereWords } from "../changed-elsewhere.js";
+import { useDeskWords } from "../desk-words.js";
+import { changedByBoth, changeRecord, withChanges } from "../record-changes.js";
 import { PanelFrame } from "./PricingPanels.js";
+import { captureRecord, competitorRecord } from "./pricing-unsaved.js";
 import {
   ATTENTION_WORDS,
   FRESHNESS_HINTS,
@@ -512,18 +515,18 @@ function fieldsOfDraft(draft: CompetitorDraft): CompetitorFields {
 
 const SEEN_FIELDS: readonly CompetitorSeenField[] = ["name", "website", "pricePageUrl", "tier", "reason"];
 
-/** How a change to a venue in the set ended: saved; not saved (said in the
- *  form); or refused because a colleague changed one of its fields since,
- *  with those fields and the venue as it now stands. */
-export type CompetitorChangeOutcome =
-  | { readonly kind: "saved" }
-  | { readonly kind: "failed" }
-  | { readonly kind: "changed"; readonly fields: readonly CompetitorSeenField[]; readonly standing: Competitor };
-
-export function CompetitorForm({ competitor, today, saving, error, headingRef, onCancel, onSave, onChange }: {
+/**
+ * What is typed stays when the form is put away (desk-words.ts), over the
+ * venue as it then stands: a colleague's change shows in every field left
+ * alone, and under the person's own words in one they both changed.
+ */
+export function CompetitorForm({ venueId, competitor, today, saving, waiting, error, headingRef, onCancel, onSave, onChange }: {
+  readonly venueId: string;
   readonly competitor: Competitor | null;
   readonly today: string;
   readonly saving: boolean;
+  /** Another change is being saved, and this one waits for it. */
+  readonly waiting: boolean;
   readonly error: string | null;
   readonly headingRef: RefObject<HTMLHeadingElement>;
   readonly onCancel: () => void;
@@ -531,27 +534,37 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
   readonly onSave: (body: CompetitorCreate) => void;
   /** Changes the venue open: only the fields the person changed, with what
    *  they saw of each. */
-  readonly onChange: (body: CompetitorUpdate) => Promise<CompetitorChangeOutcome>;
+  readonly onChange: (body: CompetitorUpdate) => void;
 }): ReactElement {
-  const [draft, setDraft] = useState<CompetitorDraft>(() => draftOfCompetitor(competitor));
-  // The venue as the form was opened on it, or as last shown beside it: what
-  // a change says the person saw. A colleague's change saved since stands
-  // under the person's own words.
-  const [base, setBase] = useState<CompetitorFields | null>(() => competitor === null ? null : fieldsOfCompetitor(competitor));
-  const [elsewhere, setElsewhere] = useState<Readonly<Partial<Record<CompetitorSeenField, string>>>>({});
+  const [kept, keep] = useDeskWords("competitor", competitorRecord(venueId, competitor?.id ?? null));
+  const standing = draftOfCompetitor(competitor);
+  const changes = kept?.changes ?? [];
+  const draft = withChanges(standing, changes);
+  // The venue as it is shown beside what was typed: what a change says the
+  // person saw.
+  const base = competitor === null ? null : fieldsOfCompetitor(competitor);
+  const both = base === null ? [] : changedByBoth(standing, changes).map(({ field }) => field);
   const formId = useId();
   const [tried, setTried] = useState(false);
   const problem = competitorDraftProblem(draft);
-  const set = <K extends keyof CompetitorDraft>(key: K, value: CompetitorDraft[K]): void => { setDraft((now) => ({ ...now, [key]: value })); };
+  const set = <K extends keyof CompetitorDraft>(key: K, value: CompetitorDraft[K]): void => {
+    const next = changeRecord(standing, changes, { [key]: value });
+    keep(next.length === 0 ? null : { venueId, id: competitor?.id ?? null, name: competitor?.name ?? null, changes: next });
+  };
+  const letGo = (): void => {
+    keep(null);
+    onCancel();
+  };
   const typed = fieldsOfDraft(draft);
   const addressChanged = base !== null && (typed.website !== base.website || typed.pricePageUrl !== base.pricePageUrl);
   const hintId = (field: CompetitorSeenField): string => `${formId}-${field}-elsewhere`;
   /** The field is described by the hint that speaks of it, once there is one. */
-  const describedBy = (field: CompetitorSeenField): string | undefined => elsewhere[field] === undefined ? undefined : hintId(field);
-  const savedElsewhere = (field: CompetitorSeenField): ReactElement | null => {
-    const words = elsewhere[field];
-    return words === undefined ? null : <p className="pdk-quiet pdk-field--wide" id={hintId(field)} data-testid={`competitor-${field}-elsewhere`}>{words}</p>;
-  };
+  const describedBy = (field: CompetitorSeenField): string | undefined => both.includes(field) ? hintId(field) : undefined;
+  const savedElsewhere = (field: CompetitorSeenField): ReactElement | null => !both.includes(field) ? null : (
+    <p className="pdk-quiet pdk-field--wide" id={hintId(field)} data-testid={`competitor-${field}-elsewhere`}>
+      {savedElsewhereWords(standing[field].trim() === "" ? LEFT_BLANK : standing[field])}
+    </p>
+  );
   const consequence = competitor === null
     ? `Adds ${draft.name.trim() === "" ? "the venue" : draft.name.trim()} to the set, to be reviewed again on ${dateWords(reviewDueFrom(today))}. Its page check stays off until you allow it.`
     : addressChanged && competitor.pageCheck.allowedAt !== null
@@ -560,7 +573,7 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
 
   const save = (): void => {
     setTried(true);
-    if (problem !== null || saving) return;
+    if (problem !== null || saving || waiting) return;
     if (base === null) {
       onSave({ name: typed.name, website: typed.website, pricePageUrl: typed.pricePageUrl, tier: typed.tier, reason: typed.reason });
       return;
@@ -570,7 +583,7 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
     // never put back.
     const changed = SEEN_FIELDS.filter((field) => typed[field] !== base[field]);
     if (changed.length === 0) {
-      onCancel();
+      letGo();
       return;
     }
     const body: CompetitorUpdate = {
@@ -587,23 +600,7 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
       ...(changed.includes("tier") ? { tier: base.tier } : {}),
       ...(changed.includes("reason") ? { reason: base.reason } : {}),
     };
-    void onChange({ ...body, seen }).then((outcome) => {
-      if (outcome.kind !== "changed") return;
-      const standing = fieldsOfCompetitor(outcome.standing);
-      // What the person changed stays as written, with the colleague's value
-      // under each field both changed; a field they left alone takes the
-      // saved value. What is shown is what the next change says it saw.
-      setElsewhere(Object.fromEntries(outcome.fields.filter((field) => changed.includes(field))
-        .map((field) => [field, savedElsewhereWords(field === "tier" ? tierWords(standing.tier) : standing[field] ?? LEFT_BLANK)])));
-      setDraft((now) => ({
-        name: changed.includes("name") ? now.name : outcome.standing.name,
-        website: changed.includes("website") ? now.website : outcome.standing.website ?? "",
-        pricePageUrl: changed.includes("pricePageUrl") ? now.pricePageUrl : outcome.standing.pricePageUrl ?? "",
-        tier: changed.includes("tier") ? now.tier : outcome.standing.tier,
-        reason: changed.includes("reason") ? now.reason : outcome.standing.reason,
-      }));
-      setBase(standing);
-    });
+    onChange({ ...body, seen });
   };
 
   return (
@@ -628,7 +625,8 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
             onChange={(event) => { set("pricePageUrl", event.target.value); }} />
         </label>
         {savedElsewhere("pricePageUrl")}
-        <fieldset className="pdk-pair pdk-field--wide" aria-describedby={describedBy("tier")}>
+        {/* Of two, a choice that both have changed is the same choice. */}
+        <fieldset className="pdk-pair pdk-field--wide">
           <legend>In the set as</legend>
           {(["primary", "secondary"] as const).map((tier) => (
             <label key={tier} className="pdk-check">
@@ -637,7 +635,6 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
             </label>
           ))}
         </fieldset>
-        {savedElsewhere("tier")}
         <label className="pdk-field pdk-field--wide">
           <span>Why it is in the set</span>
           <textarea className="cw-textarea" rows={3} value={draft.reason} maxLength={400} disabled={saving}
@@ -649,12 +646,13 @@ export function CompetitorForm({ competitor, today, saving, error, headingRef, o
       {tried && problem !== null && <p className="pdk-problem" role="alert">{problem}</p>}
       {error !== null && <p className="enq-confirm__error" role="alert">{error}</p>}
       <p className="enq-confirm__consequence pdk-consequence">{consequence}</p>
+      {waiting && <p className="pdk-problem">Waiting for the other change to save.</p>}
       <div className="enq-actions pdk-form__actions">
-        <button type="submit" className="enq-cta" disabled={saving} aria-busy={saving}>
+        <button type="submit" className="enq-cta" disabled={saving || waiting} aria-busy={saving}>
           {saving && <ActivityIndicator size={18} />}
           {saving ? "Saving…" : competitor === null ? "Add to the set" : "Save the change"}
         </button>
-        <button type="button" className="enq-quiet" disabled={saving} onClick={onCancel}>Cancel</button>
+        <button type="button" className="enq-quiet" disabled={saving} onClick={letGo}>{kept === null ? "Cancel" : "Discard changes"}</button>
       </div>
     </form>
   );
@@ -731,11 +729,16 @@ function evidenceProblem(file: File | null): string | null {
   return null;
 }
 
-export function CaptureForm({ competitor, replaces, today, saving, uploadPercent, error, headingRef, onCancel, onSave }: {
+/** What is seen is kept as it is typed (desk-words.ts), its screenshot too,
+ *  until the figure is saved or let go. */
+export function CaptureForm({ venueId, competitor, replaces, today, saving, waiting, uploadPercent, error, headingRef, onCancel, onSave }: {
+  readonly venueId: string;
   readonly competitor: Competitor;
   readonly replaces: CompetitorCapture | null;
   readonly today: string;
   readonly saving: boolean;
+  /** Another change is being saved, and this one waits for it. */
+  readonly waiting: boolean;
   /** Measured upload progress while a screenshot goes up; null otherwise. */
   readonly uploadPercent: number | null;
   readonly error: string | null;
@@ -743,20 +746,30 @@ export function CaptureForm({ competitor, replaces, today, saving, uploadPercent
   readonly onCancel: () => void;
   readonly onSave: (body: CaptureCreateInput, evidence: File | null) => void;
 }): ReactElement {
-  const [draft, setDraft] = useState<CaptureDraft>(() => captureDraft(competitor, replaces, today));
-  const [file, setFile] = useState<File | null>(null);
+  const [kept, keep] = useDeskWords("figure", captureRecord(venueId, competitor.id, replaces));
+  const [opened] = useState(() => captureDraft(competitor, replaces, today));
+  const draft = kept?.draft ?? opened;
+  const file = kept?.file ?? null;
+  // A file kept from before cannot be put back in the browser's own control,
+  // which would say that none is chosen: it is named in its place.
+  const [pickedHere, setPickedHere] = useState(false);
+  const focusFile = useRef(false);
   const [tried, setTried] = useState(false);
   const read = readCaptureDraft(draft, competitor.website, today);
   const fileProblem = evidenceProblem(file);
   const problem = "problem" in read ? read.problem : fileProblem;
-  const set = <K extends keyof CaptureDraft>(key: K, value: CaptureDraft[K]): void => { setDraft((now) => ({ ...now, [key]: value })); };
+  const hold = (next: CaptureDraft, evidence: File | null): void => {
+    const asOpened = evidence === null && JSON.stringify(next) === JSON.stringify(opened);
+    keep(asOpened ? null : { venueId, competitorId: competitor.id, competitorName: competitor.name, replaces, draft: next, file: evidence });
+  };
+  const set = <K extends keyof CaptureDraft>(key: K, value: CaptureDraft[K]): void => { hold({ ...draft, [key]: value }, file); };
   const toggleInclude = (entry: CaptureInclude): void => {
-    setDraft((now) => ({ ...now, includes: now.includes.includes(entry) ? now.includes.filter((item) => item !== entry) : [...now.includes, entry] }));
+    set("includes", draft.includes.includes(entry) ? draft.includes.filter((item) => item !== entry) : [...draft.includes, entry]);
   };
 
   const save = (): void => {
     setTried(true);
-    if (saving || !("body" in read) || fileProblem !== null) return;
+    if (saving || waiting || !("body" in read) || fileProblem !== null) return;
     onSave({ ...read.body, supersedesId: replaces?.id ?? null }, file);
   };
 
@@ -827,10 +840,28 @@ export function CaptureForm({ competitor, replaces, today, saving, uploadPercent
             </label>
           ))}
         </fieldset>
-        <label className="pdk-field pdk-field--wide">
-          <span>A screenshot or the brochure (optional)</span>
-          <input type="file" accept={EVIDENCE_TYPES.join(",")} disabled={saving} onChange={(event) => { setFile(event.target.files?.[0] ?? null); }} />
-        </label>
+        {file !== null && !pickedHere ? (
+          <div className="pdk-field pdk-field--wide">
+            <span>A screenshot or the brochure (optional)</span>
+            <p className="pdk-quiet">{file.name}</p>
+            <button type="button" className="enq-quiet" disabled={saving} aria-label={`Take out ${file.name}`}
+              onClick={() => { focusFile.current = true; hold(draft, null); }}>Take it out</button>
+          </div>
+        ) : (
+          <label className="pdk-field pdk-field--wide">
+            <span>A screenshot or the brochure (optional)</span>
+            <input type="file" accept={EVIDENCE_TYPES.join(",")} disabled={saving}
+              ref={(input) => {
+                if (input === null || !focusFile.current) return;
+                focusFile.current = false;
+                input.focus();
+              }}
+              onChange={(event) => {
+                setPickedHere(true);
+                hold(draft, event.target.files?.[0] ?? null);
+              }} />
+          </label>
+        )}
         <label className="pdk-field pdk-field--wide">
           <span>Note (optional)</span>
           <input value={draft.note} maxLength={1000} disabled={saving} onChange={(event) => { set("note", event.target.value); }} />
@@ -843,12 +874,14 @@ export function CaptureForm({ competitor, replaces, today, saving, uploadPercent
         Saving adds this figure, seen {seen}, to {competitor.name}'s record under your name. It is never edited afterwards; a newer figure replaces it.
         {replaces !== null ? ` It replaces the figure seen ${dateWords(replaces.seenOn)}.` : ""}
       </p>
+      {waiting && <p className="pdk-problem">Waiting for the other change to save.</p>}
       <div className="enq-actions pdk-form__actions">
-        <button type="submit" className="enq-cta" disabled={saving} aria-busy={saving}>
+        <button type="submit" className="enq-cta" disabled={saving || waiting} aria-busy={saving}>
           {saving && <ActivityIndicator size={18} />}
           {saving ? "Saving…" : "Save the figure"}
         </button>
-        <button type="button" className="enq-quiet" disabled={saving} onClick={onCancel}>Cancel</button>
+        <button type="button" className="enq-quiet" disabled={saving}
+          onClick={() => { keep(null); onCancel(); }}>{kept === null ? "Cancel" : "Discard this figure"}</button>
       </div>
     </form>
   );

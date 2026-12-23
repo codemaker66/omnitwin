@@ -4,6 +4,7 @@ import type { RecordFirstResponseResult, ReplyAlarm } from "@omnitwin/types";
 import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
+import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 
 // ---------------------------------------------------------------------------
@@ -164,6 +165,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });

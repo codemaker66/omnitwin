@@ -10,10 +10,13 @@ import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
+import { answerUnknown } from "./answer-unknown.js";
+import { amendWords, keepWords, recallWords, useUnsavedRecords } from "./desk-words.js";
 import {
   appendEnquiryPage, describeEnquiryCount, ENQUIRY_PAGE_SIZE, firstPageWindow, hasMoreEnquiries,
   nextPageWindow, withoutListedEnquiry, type ListedEnquiries,
 } from "./enquiry-list-paging.js";
+import { NotSavedYet } from "./NotSavedYet.js";
 import { EnquiryStages } from "./enquiries/EnquiryStages.js";
 import { EnquiryLedger, enquiryName, type LedgerStamp } from "./enquiries/EnquiryLedger.js";
 import { EnquiryPanel, type ConfirmTarget, type PanelDiary, type PanelReply, type TransitionTarget } from "./enquiries/EnquiryPanel.js";
@@ -25,7 +28,10 @@ import { formatWallTime } from "../../pages/diary/lib/board-time.js";
 import { dayAnswer } from "../../pages/diary/lib/day-answer.js";
 import { canHoldDateFor, diaryHoldHref, holdRefusal } from "../../pages/diary/lib/enquiry-link.js";
 import { deskGreeting, deskSummary, requestKind, stageLabel, type DeskFilter } from "./enquiries/enquiry-desk-format.js";
+import { noteRecord } from "./enquiries/decision-note.js";
 import { pendingFocusReady, type PendingFocus } from "./enquiries/desk-focus.js";
+import { fresher, landPage, REREAD_LIMIT, rereadLimit, rereadList } from "./enquiries/enquiry-landing.js";
+import { keyboardInUse } from "./enquiries/keyboard-in-use.js";
 import { replyAlarmSummary } from "./enquiries/reply-format.js";
 import { useReplyAlarm } from "./enquiries/use-reply-alarm.js";
 import "./enquiries/EnquiriesDesk.css";
@@ -48,6 +54,9 @@ const LIST_ORDER: EnquiryListOrder = "created_desc";
 const WIDE_DESK = "(min-width: 1180px)";
 /** A Diary answer older than this says when it was read. */
 const DIARY_STALE_MS = 2 * 60_000;
+/** Coming back to the desk reads its list and counts again once they are older
+ *  than this: never on a short timer, for the reason use-reply-alarm.ts gives. */
+const DESK_FRESH_MS = 5 * 60_000;
 
 /** The list for one load of one stage filter. */
 interface EnquiryListState extends ListedEnquiries {
@@ -73,6 +82,8 @@ interface CountsState {
   readonly status: "loading" | "ready" | "error";
   /** The latest counts; kept while they are refreshed. */
   readonly value: EnquiryStageCounts | null;
+  /** When they were read. */
+  readonly readAtMs: number | null;
 }
 
 interface HistoryState {
@@ -90,6 +101,32 @@ type CountedState = (typeof enquiriesApi.COUNTED_ENQUIRY_STATES)[number];
 function isCountedState(state: string): state is CountedState {
   return (enquiriesApi.COUNTED_ENQUIRY_STATES as readonly string[]).includes(state);
 }
+
+/** A change on its way for one enquiry. */
+interface Move {
+  readonly to: TransitionTarget;
+  /** The status it was decided from. */
+  readonly from: string;
+  /** It was confirmed first, so its question is what the panel shows. */
+  readonly asked: boolean;
+}
+
+/** A deal made for an enquiry the person had already moved on from. */
+interface ReadyDeal {
+  readonly enquiryId: string;
+  readonly name: string;
+  readonly opportunityId: string;
+}
+
+/** "in review", "approved", "done": where an enquiry is, said in a sentence. */
+function stateWords(enquiry: Enquiry): string {
+  return stageLabel(enquiry.state, requestKind(enquiry.eventType) !== null).toLowerCase();
+}
+
+/** What each move is called where nobody can tell whether it was made. */
+const MOVED_WORDS: Readonly<Record<TransitionTarget, string>> = {
+  under_review: "put in review", approved: "approved", rejected: "declined", archived: "marked done", submitted: "reopened",
+};
 
 /** The counts once one enquiry has moved between stages here, until the
  *  server's own counts replace them. */
@@ -190,7 +227,7 @@ export function EnquiriesView({
   const [reloadCount, setReloadCount] = useState(0);
   const generationRef = useRef(0);
   const loadMoreRef = useRef<AbortController | null>(null);
-  const [counts, setCounts] = useState<CountsState>({ status: "loading", value: null });
+  const [counts, setCounts] = useState<CountsState>({ status: "loading", value: null, readAtMs: null });
   const [countsVersion, setCountsVersion] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
   // The enquiry the panel shows: the opened row, or the independent fetch
@@ -204,12 +241,18 @@ export function EnquiriesView({
   // The status the enquiry showed when its confirmation was opened: the one
   // the person decided from, whatever a read landing meanwhile shows.
   const confirmFromRef = useRef<string | null>(null);
-  const [saving, setSaving] = useState<TransitionTarget | null>(null);
+  // Changes on their way, each for its own enquiry: one that is slow never
+  // stands in the way of the next enquiry opened.
+  const [moves, setMoves] = useState<ReadonlyMap<string, Move>>(new Map());
+  const saving = selectedId === null ? null : moves.get(selectedId)?.to ?? null;
   const [failure, setFailure] = useState<string | null>(null);
   const [stamp, setStamp] = useState<LedgerStamp | null>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const [moved, setMoved] = useState(0);
-  const [creatingOpportunity, setCreatingOpportunity] = useState(false);
+  // The enquiries whose deal is being made, and deals made since for an
+  // enquiry the person had moved on from: said here, never opened over them.
+  const [creating, setCreating] = useState<ReadonlySet<string>>(new Set());
+  const [ready, setReady] = useState<readonly ReadyDeal[]>([]);
   // Said beside the button that failed, for the enquiry it failed on.
   const [opportunityFailure, setOpportunityFailure] = useState<{ readonly enquiryId: string; readonly message: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -227,13 +270,60 @@ export function EnquiriesView({
   // The reply-time alarm, read again after every change made here.
   const [alarmVersion, setAlarmVersion] = useState(0);
   const replyAlarm = useReplyAlarm(replyVenueId, alarmVersion);
-  const [openingFlagged, setOpeningFlagged] = useState(false);
-  // The read "Open the longest unanswered" waits on; opening anything else,
-  // or leaving the desk, cancels it, so a late answer never takes the panel.
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  // The read an enquiry named outside the list waits on ("Open the longest
+  // unanswered", a note not saved); opening anything else, or leaving the
+  // desk, cancels it, so a late answer never takes the panel.
   const flaggedReadRef = useRef<AbortController | null>(null);
   useEffect(() => () => { flaggedReadRef.current?.abort(); }, []);
 
   useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
+  // Whether the desk is still on screen: an answer that lands after the person
+  // has left it is told by a notice, and never brings them back.
+  const shownRef = useRef(true);
+  useEffect(() => {
+    shownRef.current = true;
+    return () => { shownRef.current = false; };
+  }, []);
+  // What an answer landing later must see as it is then, not as it was when asked.
+  const openedRef = useRef(openedEnquiry);
+  const confirmingRef = useRef(confirming);
+  const movesRef = useRef(moves);
+  const openOpportunityRef = useRef(onOpenOpportunity);
+  useEffect(() => {
+    openedRef.current = openedEnquiry;
+    confirmingRef.current = confirming;
+    movesRef.current = moves;
+    openOpportunityRef.current = onOpenOpportunity;
+  });
+  // The newest copy of every enquiry changed or read by itself here.
+  const knownRef = useRef(new Map<string, Enquiry>());
+  const listReadMsRef = useRef(Date.now());
+  const notes = useUnsavedRecords("decision").filter(({ words }) => !words.sending && words.enquiryId !== selectedId);
+  const notSaved = [...new Map(notes.map(({ words }) => [words.enquiryId, words.title]))];
+
+  // A page of the list holds the open enquiry too: when a colleague has moved
+  // it on, the panel and what it offers follow, and a question no longer worth
+  // asking is put away with the reason.
+  const landRows = useCallback((page: enquiriesApi.EnquiryPage, filter: DeskFilter): enquiriesApi.EnquiryPage => {
+    const landed = landPage(page, filter, knownRef.current);
+    const held = openedRef.current;
+    const row = held === null ? undefined : page.rows.find((one) => one.id === held.id);
+    if (held === null || row === undefined) return landed;
+    const next = fresher(held, row);
+    if (next === held) return landed;
+    setOpenedEnquiry(next);
+    if (next.state === held.state) return landed;
+    setHistoryVersion((version) => version + 1);
+    if (movesRef.current.has(next.id) || selectedIdRef.current !== next.id) return landed;
+    if (confirmingRef.current === null) setAnnouncement(`It is ${stateWords(next)} now.`);
+    else {
+      setConfirming(null);
+      setFailure(`This ${requestKind(next.eventType) === null ? "enquiry" : "request"} was moved on while you were deciding. It is ${stateWords(next)} now.`);
+      if (!keyboardInUse(deskRef.current)) pendingFocusRef.current = { kind: "panel", id: next.id };
+    }
+    return landed;
+  }, []);
 
   // "2 hours ago" stays true while the desk is open all day.
   useEffect(() => {
@@ -256,8 +346,10 @@ export function EnquiriesView({
       rows: previous.filter === statusFilter ? previous.rows : [],
     }));
     void enquiriesApi.listEnquiryPage({ ...listQuery(statusFilter), ...firstPageWindow() }, controller.signal)
-      .then((page) => {
+      .then((read) => {
         if (controller.signal.aborted) return;
+        listReadMsRef.current = Date.now();
+        const page = landRows(read, statusFilter);
         setList((previous) => previous.generation !== generation ? previous : {
           ...previous, status: "ready", rows: page.rows, nextOffset: page.offset + page.rows.length,
           total: page.total, order: page.order,
@@ -273,7 +365,7 @@ export function EnquiriesView({
       loadMoreRef.current?.abort();
       loadMoreRef.current = null;
     };
-  }, [statusFilter, reloadCount, addToast]);
+  }, [statusFilter, reloadCount, addToast, landRows]);
 
   // The pipeline counts, refreshed after every change made here.
   useEffect(() => {
@@ -281,7 +373,7 @@ export function EnquiriesView({
     setCounts((previous) => ({ ...previous, status: "loading" }));
     void enquiriesApi.countEnquiryStages(controller.signal)
       .then((value) => {
-        if (!controller.signal.aborted) setCounts({ status: "ready", value });
+        if (!controller.signal.aborted) setCounts({ status: "ready", value, readAtMs: Date.now() });
       })
       .catch(() => {
         if (!controller.signal.aborted) setCounts((previous) => ({ ...previous, status: "error" }));
@@ -298,8 +390,9 @@ export function EnquiriesView({
     setList((previous) => previous.generation !== generation ? previous
       : { ...previous, loadingMore: true, moreFailed: false });
     void enquiriesApi.listEnquiryPage({ ...listQuery(filter), ...nextPageWindow(list) }, controller.signal)
-      .then((page) => {
+      .then((read) => {
         if (controller.signal.aborted) return;
+        const page = landRows(read, filter);
         setList((previous) => {
           if (previous.generation !== generation) return previous;
           const appended = appendEnquiryPage(previous, page);
@@ -321,7 +414,7 @@ export function EnquiriesView({
       .finally(() => {
         if (loadMoreRef.current === controller) loadMoreRef.current = null;
       });
-  }, [list]);
+  }, [list, landRows]);
 
   // Working through a stage empties its listed rows; when more wait on the
   // server, they follow without another click.
@@ -336,6 +429,47 @@ export function EnquiriesView({
     setAlarmVersion((version) => version + 1);
   };
 
+  // Read again without a word when the desk is looked at after a while, and
+  // along with the reply alarm's own reads: the rows stay on screen until the
+  // new ones land, and stay if none do.
+  const listRef = useRef(list);
+  useEffect(() => { listRef.current = list; });
+  const quietRef = useRef<AbortController | null>(null);
+  useEffect(() => () => { quietRef.current?.abort(); }, [statusFilter, reloadCount]);
+  const readAgain = useCallback((): void => {
+    const held = listRef.current;
+    if (Date.now() - listReadMsRef.current < DESK_FRESH_MS || held.status === "loading" || held.loadingMore) return;
+    listReadMsRef.current = Date.now();
+    if (held.status === "error") {
+      // Reads the counts again too.
+      setReloadCount((count) => count + 1);
+      return;
+    }
+    setCountsVersion((version) => version + 1);
+    quietRef.current?.abort();
+    const controller = new AbortController();
+    quietRef.current = controller;
+    void enquiriesApi.listEnquiryPage({ ...listQuery(held.filter), offset: 0, limit: rereadLimit(held, ENQUIRY_PAGE_SIZE) }, controller.signal)
+      .then((read) => {
+        if (controller.signal.aborted) return;
+        const page = landRows(read, held.filter);
+        setList((previous) => {
+          if (previous.generation !== held.generation || previous.loadingMore) return previous;
+          const { changedBelow, ...reread } = rereadList(previous, page);
+          return { ...previous, ...reread, interrupted: changedBelow || (previous.interrupted && previous.nextOffset > REREAD_LIMIT) };
+        });
+      })
+      // The rows on screen stay; coming back again reads again.
+      .catch(() => { if (!controller.signal.aborted) listReadMsRef.current = 0; });
+  }, [landRows]);
+  useEffect(() => {
+    const onVisible = (): void => { if (document.visibilityState === "visible") readAgain(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { document.removeEventListener("visibilitychange", onVisible); };
+  }, [readAgain]);
+  const { wakes } = replyAlarm;
+  useEffect(() => { if (wakes > 0) readAgain(); }, [wakes, readAgain]);
+
   // When pre-selected via initialSelectedId, fetch the enquiry directly so
   // the panel can render regardless of the active stage filter.
   useEffect(() => {
@@ -348,7 +482,7 @@ export function EnquiriesView({
     setSelectedId(initialSelectedId);
     void enquiriesApi.getEnquiry(initialSelectedId, controller.signal)
       .then((enquiry) => {
-        if (!controller.signal.aborted) setOpenedEnquiry(enquiry);
+        if (!controller.signal.aborted) setOpenedEnquiry(fresher(knownRef.current.get(enquiry.id), enquiry));
       })
       .catch(() => {
         if (!controller.signal.aborted) addToast("Failed to load enquiry", "error");
@@ -395,7 +529,9 @@ export function EnquiriesView({
     if (pending.kind === "panel") {
       if (panelHeadingRef.current === null) return;
       pendingFocusRef.current = null;
-      panelHeadingRef.current.focus();
+      // An enquiry that took its time to open leaves the keyboard with what the
+      // person has turned to since: Find, or a field.
+      if (!keyboardInUse(deskRef.current)) panelHeadingRef.current.focus();
       return;
     }
     pendingFocusRef.current = null;
@@ -497,7 +633,10 @@ export function EnquiriesView({
     setOpenedIndex(list.rows.findIndex((row) => row.id === enquiry.id));
     setSelectedId(enquiry.id);
     setOpenedEnquiry(enquiry);
-    setConfirming(null);
+    // Come back to while its decision is on its way: the question, as it was left.
+    const move = moves.get(enquiry.id);
+    if (move !== undefined) confirmFromRef.current = move.from;
+    setConfirming(move !== undefined && move.asked && move.to !== "submitted" ? move.to : null);
     setFailure(null);
     setAnnouncement(null);
     openedAtRef.current = Date.now();
@@ -535,6 +674,7 @@ export function EnquiriesView({
   };
 
   const applyUpdated = (updated: Enquiry): void => {
+    knownRef.current.set(updated.id, updated);
     // A stage-filtered list drops an enquiry that no longer matches, and its
     // later pages shift up one; "all" keeps it with its new status.
     setList((previous) => previous.filter === "all" || updated.state === previous.filter
@@ -543,57 +683,101 @@ export function EnquiriesView({
     setOpenedEnquiry((opened) => opened !== null && opened.id === updated.id ? updated : opened);
   };
 
-  const runTransition = async (enquiry: Enquiry, to: TransitionTarget, note: string | undefined, from: string = enquiry.state): Promise<void> => {
+  /** The enquiry has moved: every part of the desk that counts or lists it follows. */
+  const moveLanded = (updated: Enquiry, from: string): void => {
+    applyUpdated(updated);
+    setCounts((previous) => previous.value === null ? previous
+      : { ...previous, value: countsAfterMove(previous.value, updated.id, from, updated.state) });
+    setCountsVersion((version) => version + 1);
+    setHistoryVersion((version) => version + 1);
+    setAlarmVersion((version) => version + 1);
+  };
+
+  const runTransition = async (enquiry: Enquiry, to: TransitionTarget, note: string | undefined, from: string, asked: boolean): Promise<void> => {
     // The person making the move, taken now: a notice naming the enquiry, said if
     // they have moved on by the time it fails, is shown to them alone.
     const person = viewerId;
-    setSaving(to);
+    const keeper = viewerId ?? "";
+    const record = to === "submitted" ? null : noteRecord(enquiry.id, to);
+    const name = enquiryName(enquiry);
+    setMoves((previous) => new Map(previous).set(enquiry.id, { to, from, asked }));
     setFailure(null);
-    const stillOpen = (): boolean => selectedIdRef.current === enquiry.id;
+    if (record !== null) amendWords(keeper, "decision", record, (words) => ({ ...words, sending: true, setAside: false }));
+    const stillOpen = (): boolean => shownRef.current && selectedIdRef.current === enquiry.id;
+    /** The move was made: its note went with it. */
+    const made = (updated: Enquiry, said: string): void => {
+      if (record !== null) keepWords(keeper, "decision", record, null);
+      moveLanded(updated, from);
+      setStamp((previous) => ({ id: updated.id, key: (previous?.key ?? 0) + 1 }));
+      setMoved((count) => count + 1);
+      if (!stillOpen()) return;
+      setConfirming(null);
+      setAnnouncement(said);
+      if (!keyboardInUse(deskRef.current)) panelHeadingRef.current?.focus();
+    };
+    /** It was not, or nobody can tell: said beside the enquiry, or by a notice
+     *  that stays when the person is no longer there to read it. */
+    const refused = (here: string, away: string, ask = asked): void => {
+      const kept = record !== null && recallWords(keeper, "decision", record) !== null;
+      if (stillOpen()) {
+        if (!ask) setConfirming(null);
+        setFailure(here);
+      } else addToast(`${away}${kept ? " Your note is kept with it." : ""}`, "error", { person, stay: true });
+    };
     try {
       // Decided from what this screen showed: if the enquiry has moved on
       // since, nothing is done and it is read again.
       const updated = await enquiriesApi.transitionEnquiry(enquiry.id, to, note, from);
-      applyUpdated(updated);
-      setCounts((previous) => previous.value === null ? previous
-        : { ...previous, value: countsAfterMove(previous.value, enquiry.id, from, updated.state) });
-      setCountsVersion((version) => version + 1);
-      setHistoryVersion((version) => version + 1);
-      setAlarmVersion((version) => version + 1);
-      setStamp((previous) => ({ id: updated.id, key: (previous?.key ?? 0) + 1 }));
-      setMoved((count) => count + 1);
-      if (stillOpen()) {
-        setConfirming(null);
-        setAnnouncement(ANNOUNCEMENTS[updated.state] ?? `${stageLabel(updated.state)}.`);
-        panelHeadingRef.current?.focus();
-      }
+      made(updated, ANNOUNCEMENTS[updated.state] ?? `${stageLabel(updated.state)}.`);
     } catch (error) {
-      if (error instanceof ApiError && (error.code === "INVALID_TRANSITION" || error.code === "ENQUIRY_STATUS_CHANGED"
-        || error.code === "NOT_A_BOOKING")) {
-        // Someone else moved it on first (before this was sent, or while it
-        // was on its way), or it turned out to be a request: show where it
-        // really is, and the steps it really has.
-        try {
-          const current = await enquiriesApi.getEnquiry(enquiry.id);
-          applyUpdated(current);
-          setCountsVersion((version) => version + 1);
-          setHistoryVersion((version) => version + 1);
-          setAlarmVersion((version) => version + 1);
-          if (stillOpen()) {
-            setConfirming(null);
-            setFailure(error.code === "NOT_A_BOOKING"
-              ? "This is a request, not a booking, so it is marked done rather than approved or declined."
-              : `This enquiry had already moved on. It is ${stageLabel(current.state, requestKind(current.eventType) !== null).toLowerCase()} now.`);
-          }
-        } catch {
-          if (stillOpen()) setFailure("The status could not be changed. Reload the list to see where this enquiry is.");
-        }
-      } else if (stillOpen()) {
-        setFailure("The status could not be changed. Try again.");
+      const unknown = answerUnknown(error);
+      const elsewhere = error instanceof ApiError && (error.code === "INVALID_TRANSITION" || error.code === "ENQUIRY_STATUS_CHANGED"
+        || error.code === "NOT_A_BOOKING");
+      if (!unknown && !elsewhere) {
+        refused("The status could not be changed. Try again.", `${name}’s status could not be changed.`);
+        return;
       }
-      if (!stillOpen()) addToast(`${enquiryName(enquiry)}’s status could not be changed`, "error", { person });
+      // Someone else moved it on first (before this was sent, or while it was
+      // on its way), it turned out to be a request, or no answer came: show
+      // where it really is, and the steps it really has.
+      let current: Enquiry;
+      try {
+        current = await enquiriesApi.getEnquiry(enquiry.id);
+      } catch {
+        if (unknown) {
+          // The server moves an enquiry only from the status it was decided
+          // from, so a second press can neither move nor email twice.
+          refused(`No answer came, so nobody can tell yet whether it was ${MOVED_WORDS[to]}. Press again when the connection is back: nothing is sent twice.`,
+            `No answer came for ${name}, so nobody can tell yet whether it was ${MOVED_WORDS[to]}. Open it again to see.`);
+        } else {
+          refused("The status could not be changed. Reload the list to see where this enquiry is.", `${name}’s status could not be changed.`, false);
+        }
+        return;
+      }
+      if (unknown && current.state === to) {
+        made(current, `The answer was lost, but it is ${stateWords(current)} now.`);
+        if (stillOpen()) setFailure(null);
+        return;
+      }
+      if (unknown && current.state === from) {
+        // Still where it was when read: what was sent may yet arrive, so no more is said.
+        applyUpdated(current);
+        refused(`No answer came, and it is still ${stateWords(current)}. Press again: nothing is sent twice.`,
+          `No answer came for ${name}, and it is still ${stateWords(current)}.`);
+        return;
+      }
+      moveLanded(current, from);
+      refused(error instanceof ApiError && error.code === "NOT_A_BOOKING"
+        ? "This is a request, not a booking, so it is marked done rather than approved or declined."
+        : `This enquiry had already moved on. It is ${stateWords(current)} now.`,
+      `${name}’s status could not be changed: it is ${stateWords(current)} now.`, false);
     } finally {
-      setSaving(null);
+      if (record !== null) amendWords(keeper, "decision", record, (words) => ({ ...words, sending: false }));
+      setMoves((previous) => {
+        const left = new Map(previous);
+        left.delete(enquiry.id);
+        return left;
+      });
     }
   };
 
@@ -607,11 +791,15 @@ export function EnquiriesView({
     };
     setList((previous) => ({ ...previous, rows: previous.rows.map((row) => row.id === result.enquiryId ? { ...row, ...reply } : row) }));
     setOpenedEnquiry((opened) => opened !== null && opened.id === result.enquiryId ? { ...opened, ...reply } : opened);
+    const known = knownRef.current.get(result.enquiryId);
+    if (known !== undefined) knownRef.current.set(result.enquiryId, { ...known, ...reply });
     setAlarmVersion((version) => version + 1);
   };
 
-  // The alarm's longest-waiting enquiry, opened whether or not the list holds it.
-  const openFlagged = async (id: string): Promise<void> => {
+  // An enquiry named outside the list (the alarm's longest-waiting one, one
+  // with a note not saved), opened whether or not the list holds it.
+  const openById = async (id: string): Promise<void> => {
+    if (openingId === id) return;
     const listed = list.rows.find((row) => row.id === id);
     if (listed !== undefined) {
       open(listed);
@@ -620,16 +808,16 @@ export function EnquiriesView({
     flaggedReadRef.current?.abort();
     const controller = new AbortController();
     flaggedReadRef.current = controller;
-    setOpeningFlagged(true);
+    setOpeningId(id);
     try {
       const enquiry = await enquiriesApi.getEnquiry(id, controller.signal);
-      if (!controller.signal.aborted) open(enquiry);
+      if (!controller.signal.aborted) open(fresher(knownRef.current.get(id), enquiry));
     } catch {
       if (!controller.signal.aborted) addToast("Failed to load enquiry", "error");
     } finally {
       if (flaggedReadRef.current === controller) {
         flaggedReadRef.current = null;
-        setOpeningFlagged(false);
+        setOpeningId(null);
       }
     }
   };
@@ -642,7 +830,7 @@ export function EnquiriesView({
     // nothing and happens at once, unless a note is wanted; reopening a
     // request takes none.
     if (to === "submitted" || (!withNote && to !== "approved" && to !== "rejected")) {
-      void runTransition(selected, to, undefined);
+      void runTransition(selected, to, undefined, selected.state, false);
       return;
     }
     confirmFromRef.current = selected.state;
@@ -657,30 +845,64 @@ export function EnquiriesView({
   const confirmTransition = (note: string): void => {
     if (selected === undefined || confirming === null || saving !== null) return;
     const trimmed = note.trim();
-    void runTransition(selected, confirming, trimmed === "" ? undefined : trimmed, confirmFromRef.current ?? selected.state);
+    void runTransition(selected, confirming, trimmed === "" ? undefined : trimmed, confirmFromRef.current ?? selected.state, true);
   };
 
   const cancelTransition = (): void => {
     if (saving !== null || confirming === null) return;
     pendingFocusRef.current = { kind: "action", to: confirming };
+    // Cancelled, not lost: the note is there if the question is asked again.
+    if (selectedId !== null) {
+      amendWords(viewerId ?? "", "decision", noteRecord(selectedId, confirming), (words) => ({ ...words, setAside: true }));
+    }
     setConfirming(null);
     setFailure(null);
   };
 
+  const letNoteGo = (to: ConfirmTarget): void => {
+    if (selectedId === null) return;
+    keepWords(viewerId ?? "", "decision", noteRecord(selectedId, to), null);
+    panelHeadingRef.current?.focus();
+  };
+
   const handleCreateOpportunity = async (enquiry: Enquiry): Promise<void> => {
-    if (creatingOpportunity) return;
-    setCreatingOpportunity(true);
+    if (creating.has(enquiry.id)) return;
+    const person = viewerId;
+    const name = enquiryName(enquiry);
+    setCreating((previous) => new Set(previous).add(enquiry.id));
     setOpportunityFailure(null);
+    setReady((previous) => previous.filter((deal) => deal.enquiryId !== enquiry.id));
     try {
       const result = await createOpportunityFromEnquiry(enquiry.id);
       // A second press finds the deal the first made; either way the press
-      // lands on it, selected in the pipeline.
-      if (onOpenOpportunity !== undefined) onOpenOpportunity(result.opportunity.id);
-      else addToast(result.created ? "Opportunity created. It is in the pipeline." : "This enquiry's opportunity is already in the pipeline.", "success");
-    } catch {
-      setOpportunityFailure({ enquiryId: enquiry.id, message: "The opportunity could not be created. Nothing was changed; try again." });
+      // lands on it, selected in the pipeline, while the person is waiting
+      // for it. Once they have turned to something else it is said instead.
+      if (!shownRef.current) {
+        addToast(`The opportunity for ${name} is in the pipeline.`, "success", { person });
+      } else if (openOpportunityRef.current === undefined) {
+        addToast(result.created ? "Opportunity created. It is in the pipeline." : "This enquiry's opportunity is already in the pipeline.", "success", { person });
+      } else if (selectedIdRef.current === enquiry.id && confirmingRef.current === null && !keyboardInUse(deskRef.current)) {
+        openOpportunityRef.current(result.opportunity.id);
+      } else {
+        setReady((previous) => [...previous, { enquiryId: enquiry.id, name, opportunityId: result.opportunity.id }]);
+      }
+    } catch (error) {
+      // Asking again is safe either way: the server keeps one deal an enquiry.
+      const unknown = answerUnknown(error);
+      if (shownRef.current && selectedIdRef.current === enquiry.id) {
+        setOpportunityFailure({ enquiryId: enquiry.id, message: unknown
+          ? "No answer came, so the opportunity may have been made. Press again: it opens the one there is, or makes it."
+          : "The opportunity could not be created. Nothing was changed; try again." });
+      } else {
+        addToast(unknown ? `No answer came, so the opportunity for ${name} may have been made. The pipeline shows it if it was.`
+          : `The opportunity for ${name} could not be created.`, "error", { person, stay: true });
+      }
     } finally {
-      setCreatingOpportunity(false);
+      setCreating((previous) => {
+        const left = new Set(previous);
+        left.delete(enquiry.id);
+        return left;
+      });
     }
   };
 
@@ -737,6 +959,25 @@ export function EnquiriesView({
   };
   const [emptyHeading, emptyDetail] = EMPTY_WORDS[list.filter];
   const greeting = deskGreeting(nowMs, userName);
+  // What the desk has to say of enquiries other than the open one. The region
+  // stays mounted, wherever it shows, so what appears in it is read out.
+  const news = (
+    <div className="enq-news" role="status">
+      {ready.map((deal) => (
+        <div key={deal.enquiryId} className="enq-notice">
+          <p>The opportunity for {deal.name} is in the pipeline.</p>
+          <button type="button" className="enq-button" onClick={() => { onOpenOpportunity?.(deal.opportunityId); }}>Open the opportunity</button>
+          <button type="button" className="enq-link" aria-label={`Dismiss: the opportunity for ${deal.name}`}
+            onClick={() => { setReady((previous) => previous.filter((one) => one !== deal)); }}>Dismiss</button>
+        </div>
+      ))}
+      {showSheet && (
+        <NotSavedYet intro="You have a note not saved yet for:" items={notSaved.map(([id, title]) => ({
+          key: id, title, opening: openingId === id, onOpen: () => { void openById(id); },
+        }))} />
+      )}
+    </div>
+  );
 
   return (
     <div ref={deskRef} className={`enq-desk${wide ? "" : " enq-desk--single"}`} data-register="ivory" onKeyDown={onDeskKeyDown}>
@@ -763,9 +1004,9 @@ export function EnquiriesView({
                   {alarmSummary.map((part, index) => typeof part === "string" ? part
                     : <strong key={index} data-tone={part.tone}>{part.strong}</strong>)}
                 </p>
-                <button type="button" className="enq-button" onClick={() => { void openFlagged(longestFlagged.id); }}
-                  disabled={openingFlagged} aria-busy={openingFlagged}>
-                  {openingFlagged && <ActivityIndicator size={16} />}
+                <button type="button" className="enq-button" onClick={() => { void openById(longestFlagged.id); }}
+                  aria-disabled={openingId === longestFlagged.id} aria-busy={openingId === longestFlagged.id}>
+                  {openingId === longestFlagged.id && <ActivityIndicator size={16} />}
                   Open the longest unanswered
                 </button>
               </div>
@@ -780,6 +1021,8 @@ export function EnquiriesView({
               </div>
             )}
           </div>
+
+          {news}
 
           <EnquiryStages filter={statusFilter} counts={counts.value} onFilter={chooseFilter} />
 
@@ -844,7 +1087,7 @@ export function EnquiriesView({
           stampKey={stamp !== null && stamp.id === selected.id ? stamp.key : null}
           announcement={announcement ?? diarySaid}
           canCreateOpportunity={canCreateOpportunity}
-          creatingOpportunity={creatingOpportunity}
+          creatingOpportunity={creating.has(selected.id)}
           opportunityFailure={opportunityFailure !== null && opportunityFailure.enquiryId === selected.id ? opportunityFailure.message : null}
           diary={panelDiary}
           canDraftWithAI={canDraftWithAI}
@@ -858,9 +1101,11 @@ export function EnquiriesView({
             onStep: step,
           }}
           headingRef={panelHeadingRef}
+          news={showSheet ? null : news}
           onRequest={requestTransition}
           onConfirm={confirmTransition}
           onCancel={cancelTransition}
+          onLetNoteGo={letNoteGo}
           onCreateOpportunity={() => { void handleCreateOpportunity(selected); }}
         />
       ) : opening ? (
@@ -872,6 +1117,7 @@ export function EnquiriesView({
       ) : wide ? (
         <EnquiryOverview
           counts={counts.value}
+          countedAtMs={counts.readAtMs}
           nowMs={nowMs}
           moved={moved}
           room={roomOf}

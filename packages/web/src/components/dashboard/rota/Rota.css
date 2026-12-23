@@ -743,6 +743,72 @@ div.rota-shift {
   background: var(--reg-surface);
 }
 
+/* What is typed and not saved: each opens where it was left. */
+.rota-unsaved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  margin: 16px 0 0;
+  padding: 8px 14px;
+  border-left: 3px solid var(--reg-attention);
+  background: var(--reg-raised);
+  color: var(--reg-text-1);
+  font-size: 14px;
+}
+
+.rota-unsaved ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The same thing changed by two people, both values whole. */
+.rota-both {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--reg-attention);
+  background: var(--reg-surface);
+}
+
+.rota-both h3,
+.rota-both dl,
+.rota-both dd {
+  margin: 0;
+}
+
+.rota-both h3 {
+  color: var(--reg-text-1);
+  font: 600 15px/1.35 var(--house-sans);
+}
+
+.rota-both dl {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rota-both dt {
+  color: var(--reg-text-3);
+  font-size: 13px;
+}
+
+.rota-both dd {
+  color: var(--reg-text-1);
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.rota-both dd span {
+  color: var(--reg-text-2);
+}
+
 /* Publishing: the one next step, with its consequence under it. */
 .rota-publish {
   display: grid;
