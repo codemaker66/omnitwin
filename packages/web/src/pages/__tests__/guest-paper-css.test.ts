@@ -161,7 +161,7 @@ describe("the paper page's stylesheet, on paper", () => {
   it("prints on A4 with 14 mm round the sheet, in near-black ink, and leaves the browser no margin to print the page's address in", () => {
     const page = cascaded(print, "@page");
     expect(page.get("size")).toBe("A4");
-    // Whoever holds that address can open the plan. A browser puts its own header and footer in the page's margin.
+    // The sheet goes on a door, and the address is the planner's own. A browser puts its header and footer in the page's margin.
     expect(page.get("margin")).toBe("0");
     expect(cascaded(print, ".gp-leaf").get("padding")).toBe("0 14mm");
     expect(cascaded(print, ".gp-leaf--small").get("padding")).toBe("0 14mm");
