@@ -43,5 +43,6 @@ function KitPage({ title, children }: KitGateProps): ReactElement {
       </main>
     );
   }
-  return <>{children(code)}</>;
+  // One spelling of the id, whatever the address's: a list is kept and found under exactly this text.
+  return <>{children(code.toLowerCase())}</>;
 }
