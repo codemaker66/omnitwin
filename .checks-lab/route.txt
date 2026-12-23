@@ -1,0 +1,13 @@
+src/__tests__/phone-enquiries-migration-postgres.test.ts
+src/__tests__/enquiry-source-migration-postgres.test.ts
+src/__tests__/enquiry-funnel-migration-postgres.test.ts
+src/__tests__/enquiry-funnel-postgres.test.ts
+src/__tests__/enquiry-intake-postgres.test.ts
+src/__tests__/enquiry-files-postgres.test.ts
+src/__tests__/enquiry-summary-draft-postgres.test.ts
+src/__tests__/enquiries-acknowledgement-postgres.test.ts
+src/__tests__/people-book-migration-postgres.test.ts
+src/__tests__/crm-postgres.test.ts
+src/__tests__/opportunities-postgres.test.ts
+src/__tests__/client-home-postgres.test.ts
+src/__tests__/proposal-client-page-postgres.test.ts

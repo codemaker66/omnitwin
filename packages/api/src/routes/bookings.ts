@@ -372,14 +372,16 @@ export async function bookingRoutes(
     // length, and the client name for the event, which the Diary card and the
     // handoff pack carry: none when the enquiry's name is an email address
     // (N7, A4), since a guest who gave no name is filed under their email and
-    // a name can hold another address. One statement of it, shared with the
+    // a name can hold another address; none either for a caller filed under the
+    // number they rang from. One statement of it, shared with the
     // event an enquiry gets when it is first worked (enquiryEventNaming).
     const naming = enquiryEventNaming(enquiry);
     const clientName = naming.clientName;
     const title = input.title ?? naming.title;
     // A new event takes the hold's title unless it holds an email address,
     // which eventNameFor counts as no title (the bind itself drops only an
-    // address cut at 200 characters, titleWithoutEnquiryEmail): the event is
+    // address cut at 200 characters, titleWithoutEnquiryEmail, and a caller's
+    // number, titleWithoutCallersNumber): the event is
     // then named by its occasion and day.
     const eventType = input.eventType ?? enquiry.eventType;
     const startsAt = new Date(input.startsAt);
@@ -482,6 +484,7 @@ export async function bookingRoutes(
         roomChosen: enquiries.roomChosen,
         name: enquiries.name,
         email: enquiries.email,
+        guestPhone: enquiries.guestPhone,
         state: enquiries.state,
         eventType: enquiries.eventType,
       })
