@@ -60,7 +60,7 @@ export type ItemShape = "round" | "rect" | "dancefloor" | "bar";
 interface BaseItem {
   readonly id: string;
   readonly kind: ItemKind;
-  /** Optional explicit rotation in degrees (0 = aligned with room axes). */
+  /** Optional explicit rotation in degrees, clockwise on the page as SVG turns (0 = aligned with room axes). */
   readonly rotationDeg?: number;
   /** When true, the item can't be dragged, resized, rotated, or deleted. */
   readonly locked?: boolean;
