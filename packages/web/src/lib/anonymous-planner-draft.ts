@@ -119,6 +119,8 @@ export interface PersistAnonymousPlannerDraftInput {
   readonly identities?: ReadonlyMap<string, string>;
   /** The pieces put back whose marks are still to be stored, by id. */
   readonly putBacks?: ReadonlyMap<string, PutBack>;
+  /** When the person last changed this work, where that is not now: work kept again as it was says its own time. */
+  readonly editedAtMs?: number;
 }
 
 export interface ReadPlannerDraftExpectation {
@@ -159,18 +161,30 @@ function removeKey(key: string): void {
   }
 }
 
-/** The page that wrote the draft under this key; undefined when none says. */
-function storedWriter(storage: Storage, key: string): string | undefined {
+/** One field of the draft under this key, as it is written there; undefined when there is none to read. */
+function storedField(storage: Storage, key: string, field: "writerPageId" | "baseRevision"): unknown {
   try {
     const raw = storage.getItem(key);
     if (raw === null) return undefined;
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) return undefined;
-    const writer: unknown = Reflect.get(parsed, "writerPageId");
-    return typeof writer === "string" ? writer : undefined;
+    return typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, field) : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** The page that wrote the draft under this key; undefined when none says. */
+function storedWriter(storage: Storage, key: string): string | undefined {
+  const writer = storedField(storage, key, "writerPageId");
+  return typeof writer === "string" ? writer : undefined;
+}
+
+/** The revision this layout's copy on this device goes on from; null when there is no copy. */
+export function plannerDraftKeptFrom(configId: string | null, ownerUserId: string | null): number | null {
+  const storage = storageAvailable();
+  if (storage === null || configId === null) return null;
+  const revision = storedField(storage, draftKey(configId, ownerUserId), "baseRevision");
+  return typeof revision === "number" ? revision : null;
 }
 
 /** Remove this page's own copy; another page's in-progress work is left alone. */
@@ -261,7 +275,7 @@ export function persistAnonymousPlannerDraft(
     spaceId: input.spaceId,
     venueId: input.venueId,
     baseRevision: input.configRevision,
-    updatedAtMs: Date.now(),
+    updatedAtMs: input.editedAtMs ?? Date.now(),
     hasUnsavedLocalChanges: true,
     ownerUserId: owner,
     ...(writer === undefined ? {} : { writerPageId: writer }),

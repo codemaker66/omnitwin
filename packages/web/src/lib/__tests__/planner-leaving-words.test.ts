@@ -79,6 +79,11 @@ describe("the note left by another layout opening", () => {
     expect(leftBehindWords({ roomName: "Grand Hall", kept: false, savesOnReturn: false }))
       .toBe("Your changes to the Grand Hall layout did not reach Venviewer, and this browser could not keep them.");
   });
+
+  it("says that the person's own version is kept, where only what they changed on a newer one is not", () => {
+    expect(leftBehindWords({ roomName: "Grand Hall", kept: false, savesOnReturn: false, ownVersionKept: true }))
+      .toBe("Your version of the Grand Hall layout is kept on this device. What you changed on the newer version did not reach Venviewer, and this browser could not keep it.");
+  });
 });
 
 describe("a switch held for changes that are neither saved nor kept", () => {
@@ -86,6 +91,14 @@ describe("a switch held for changes that are neither saved nor kept", () => {
     expect(heldLayoutChange("the Saloon")).toEqual({
       heading: "Your changes to this layout have not reached Venviewer yet.",
       body: "This browser cannot keep them on this device, so the Saloon waits until they are saved.",
+      actions: [{ id: "try-again", label: "Try again" }, { id: "leave-anyway", label: "Open the Saloon without them" }],
+    });
+  });
+
+  it("says that the person's own version is kept, where the changes are to a newer one", () => {
+    expect(heldLayoutChange("the Saloon", true)).toEqual({
+      heading: "What you changed on the newer version has not reached Venviewer yet.",
+      body: "Your version is kept on this device. This browser cannot keep both, so the Saloon waits until the changes are saved.",
       actions: [{ id: "try-again", label: "Try again" }, { id: "leave-anyway", label: "Open the Saloon without them" }],
     });
   });
