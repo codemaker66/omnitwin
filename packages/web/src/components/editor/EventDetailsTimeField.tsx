@@ -13,7 +13,10 @@ export interface EventDetailsTimeFieldProps {
   readonly onChange: (at: string) => void;
   /** The field is left, with only part of a date and time in it or not. The browser gives such a part as nothing at all. */
   readonly onLeft?: (unfinished: boolean) => void;
+  readonly className?: string;
   readonly style?: CSSProperties;
+  readonly "aria-label"?: string;
+  readonly "data-cell"?: string;
   readonly "aria-describedby"?: string;
   readonly "aria-invalid"?: boolean;
 }

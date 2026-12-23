@@ -1,0 +1,2 @@
+src/components/editor/__tests__/EventDetailsPanel.undo.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.easy.test.tsx

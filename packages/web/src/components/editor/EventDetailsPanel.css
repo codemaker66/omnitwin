@@ -1,0 +1,70 @@
+/*
+ * The sizes on the Event details sheet: its fields, its rows and what is
+ * pressed on it. Colours stay with the sheet (constants/ui-palette).
+ *
+ * With a mouse it is the dense sheet it was. By touch a field's words are
+ * 16 px, below which an iPhone zooms the page when the field is tapped, what is
+ * pressed is 44 px high, and a row that has no room beside itself stands in
+ * two lines, or three on a narrow phone, in the order the keyboard goes.
+ */
+
+.event-details { color-scheme: dark; }
+
+.event-details__title { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.event-details__label { font-size: 11px; }
+
+.event-details__field { box-sizing: border-box; width: 100%; min-width: 0; padding: 6px 8px; font-size: 13px; }
+textarea.event-details__field { min-height: 60px; resize: vertical; }
+/* TEXT_SEC: an example is read before anything is typed over it. */
+.event-details__field::placeholder { color: #9a9690; opacity: 1; }
+
+.event-details__quiet { padding: 6px 12px; font-size: 12px; }
+.event-details__remove { width: 28px; height: 28px; padding: 0; font-size: 14px; }
+.event-details__close { padding: 6px; font-size: 18px; }
+
+.event-details__item { margin-bottom: 6px; }
+.event-details__row { display: grid; gap: 6px; align-items: center; }
+.event-details__row--door { grid-template-columns: minmax(0, 1fr) 28px; }
+.event-details__row--deadline { grid-template-columns: 120px 160px minmax(0, 1fr) 28px; }
+.event-details__row--time { grid-template-columns: 90px 160px minmax(0, 1fr) 28px; }
+
+.event-details__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.event-details__counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+
+.event-details__choice { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; font-size: 12px; }
+.event-details__check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+
+.event-details__taken-off { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0; padding: 6px 6px 6px 12px; font-size: 12px; line-height: 1.45; }
+.event-details__taken-off > span { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+
+@media (pointer: coarse), (max-width: 640px) {
+  .event-details__title, .event-details__label { font-size: 12px; }
+
+  .event-details__field { min-height: 44px; padding: 9px 10px; font-size: 16px; }
+  .event-details__quiet { min-height: 44px; padding: 8px 14px; font-size: 14px; }
+  .event-details__remove, .event-details__close { flex: none; width: 44px; height: 44px; padding: 0; font-size: 20px; }
+
+  .event-details__item { margin-bottom: 16px; }
+  .event-details__row--door { grid-template-columns: minmax(0, 1fr) 44px; }
+  .event-details__row--deadline, .event-details__row--time {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 44px;
+    grid-template-areas: "kind at at" "words words remove";
+  }
+  .event-details__row > [data-cell="kind"] { grid-area: kind; }
+  .event-details__row > [data-cell="at"] { grid-area: at; }
+  .event-details__row > [data-cell="words"] { grid-area: words; }
+  .event-details__row > [data-cell="remove"] { grid-area: remove; }
+
+  .event-details__choice { min-height: 44px; box-sizing: border-box; padding: 4px 14px; font-size: 14px; }
+  .event-details__check { min-height: 44px; font-size: 14px; }
+  .event-details__check > input { width: 20px; height: 20px; }
+}
+
+@media (max-width: 480px) {
+  .event-details__row--deadline, .event-details__row--time {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-areas: "kind kind" "at at" "words remove";
+  }
+  .event-details__pair { grid-template-columns: minmax(0, 1fr); }
+  .event-details__counts { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); }
+}
