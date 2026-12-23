@@ -10,9 +10,9 @@ import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-p
 // A save that met someone else's change leaves a choice to the person. Today's
 // planner used to offer Reload alone, which threw their own work away.
 
-const ELAINES: EditorSaveConflict = {
+const THEIRS: EditorSaveConflict = {
   expectedRevision: 2, currentRevision: 3, message: "Layout changed on the server. Reload before saving again.",
-  changedBy: { userId: "user-elaine", name: "Elaine" }, changedAt: new Date("2026-10-20T20:58:00.000Z"), byYou: false,
+  changedBy: { userId: "user-colleague", name: "TEST ONLY Colleague" }, changedAt: new Date("2026-10-20T20:58:00.000Z"), byYou: false,
   theirChange: { moved: [{ noun: "table", label: "Table 3" }], added: [], removed: [], restyled: [] },
 };
 
@@ -21,7 +21,7 @@ const keepMine = vi.fn<typeof original.keepMine>();
 const showTheirVersion = vi.fn<typeof original.showTheirVersion>();
 
 /** The choice open in front of the person, as a refused save leaves it. */
-function clash(conflict: EditorSaveConflict = ELAINES): void {
+function clash(conflict: EditorSaveConflict = THEIRS): void {
   useEditorStore.setState({
     configId: "plan", isDirty: true, saveConflict: conflict,
     saveError: "This layout changed in another tab. Reload the server copy before saving again.", saveErrorCode: "REVISION_CONFLICT",
@@ -52,9 +52,9 @@ describe("SaveClashNotice", () => {
   it("says who changed the layout, when and how, and what each choice does", () => {
     clash();
     render(<SaveClashNotice />);
-    expect(within(notice()).getByRole("heading").textContent).toBe("Elaine changed this layout at 21:58.");
-    expect(notice().textContent).toContain("Elaine moved Table 3. Look at that version first if you like: until you leave this layout, Undo brings yours back. Keeping yours replaces that version.");
-    expect(within(notice()).getAllByRole("button").map((one) => one.textContent)).toEqual(["Show Elaine's version", "Keep mine", "Not now"]);
+    expect(within(notice()).getByRole("heading").textContent).toBe("TEST ONLY Colleague changed this layout at 21:58.");
+    expect(notice().textContent).toContain("TEST ONLY Colleague moved Table 3. Look at that version first if you like: until you leave this layout, Undo brings yours back. Keeping yours replaces that version.");
+    expect(within(notice()).getAllByRole("button").map((one) => one.textContent)).toEqual(["Show TEST ONLY Colleague's version", "Keep mine", "Not now"]);
     // The old words asked for a reload, and counted revisions.
     expect(notice().textContent).not.toMatch(/reload|revision|server/iu);
   });
@@ -65,7 +65,7 @@ describe("SaveClashNotice", () => {
   });
 
   it.each([
-    ["Show Elaine's version", showTheirVersion, keepMine, "Opening the newer version…"],
+    ["Show TEST ONLY Colleague's version", showTheirVersion, keepMine, "Opening the newer version…"],
     ["Keep mine", keepMine, showTheirVersion, "Saving your version…"],
   ] as const)("does what %s says once, as the person is signed in, and says that it is under way", async (name, asked, other, working) => {
     let answer: (done: boolean) => void = () => undefined;
@@ -85,7 +85,7 @@ describe("SaveClashNotice", () => {
     expect(pressed.getAttribute("aria-busy")).toBe("true");
     expect(pressed.querySelector("[data-activity-indicator]")).not.toBeNull();
     expect(within(notice()).getAllByRole("status").map((line) => line.textContent)).toContain(working);
-    for (const one of ["Show Elaine's version", "Keep mine"]) {
+    for (const one of ["Show TEST ONLY Colleague's version", "Keep mine"]) {
       expect(button(one).getAttribute("aria-disabled")).toBe("true");
       expect(button(one).hasAttribute("disabled")).toBe(false);
       fireEvent.click(button(one));
@@ -107,7 +107,7 @@ describe("SaveClashNotice", () => {
     showTheirVersion.mockReturnValueOnce(new Promise<boolean>((resolve) => { answer = resolve; }));
     clash();
     render(<SaveClashNotice />);
-    fireEvent.click(button("Show Elaine's version"));
+    fireEvent.click(button("Show TEST ONLY Colleague's version"));
     fireEvent.click(button("Not now"));
     expect(screen.queryByRole("region")).toBeNull();
 
@@ -118,7 +118,7 @@ describe("SaveClashNotice", () => {
     });
 
     expect(within(notice()).getByRole("alert").textContent).toBe("The newer version could not be read, so yours is still open. Try again.");
-    expect(button("Show Elaine's version").hasAttribute("aria-disabled")).toBe(false);
+    expect(button("Show TEST ONLY Colleague's version").hasAttribute("aria-disabled")).toBe(false);
   });
 
   it("hands a keyboard that was on it to the room when it goes, by a press or by itself, and takes none from elsewhere", () => {
@@ -166,7 +166,7 @@ describe("SaveClashNotice", () => {
     act(() => { useEditorStore.setState({ saveError: "The newer version could not be read, so yours is still open. Try again.", saveErrorCode: null }); });
 
     expect(within(notice()).getByRole("alert").textContent).toBe("The newer version could not be read, so yours is still open. Try again.");
-    expect(button("Show Elaine's version")).toBeTruthy();
+    expect(button("Show TEST ONLY Colleague's version")).toBeTruthy();
   });
 
   it("names the piece when keeping mine was refused over a note that cannot be shown here", () => {
@@ -191,7 +191,7 @@ describe("SaveClashNotice", () => {
     render(<SaveClashNotice />);
     fireEvent.click(button("Not now"));
     expect(screen.queryByRole("region")).toBeNull();
-    expect(useEditorStore.getState().saveConflict).toBe(ELAINES);
+    expect(useEditorStore.getState().saveConflict).toBe(THEIRS);
     expect(keepMine).not.toHaveBeenCalled();
     expect(showTheirVersion).not.toHaveBeenCalled();
 
@@ -205,7 +205,7 @@ describe("SaveClashNotice", () => {
     clash();
     render(<SaveClashNotice />);
     fireEvent.click(button("Not now"));
-    act(() => { useEditorStore.setState({ saveConflict: { ...ELAINES, currentRevision: 4, changedBy: null, changedAt: null } }); });
+    act(() => { useEditorStore.setState({ saveConflict: { ...THEIRS, currentRevision: 4, changedBy: null, changedAt: null } }); });
     expect(within(notice()).getByRole("heading").textContent).toBe("This layout was changed elsewhere.");
   });
 
@@ -213,7 +213,7 @@ describe("SaveClashNotice", () => {
     useLayoutTimelinePreviewStore.getState().showScheduleGap("No room phase is scheduled now.");
     clash();
     render(<SaveClashNotice />);
-    for (const name of ["Show Elaine's version", "Keep mine"]) {
+    for (const name of ["Show TEST ONLY Colleague's version", "Keep mine"]) {
       expect(button(name).getAttribute("aria-disabled")).toBe("true");
       fireEvent.click(button(name));
     }
