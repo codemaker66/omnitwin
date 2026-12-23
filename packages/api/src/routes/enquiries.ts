@@ -26,6 +26,7 @@ import { canTransition, enquiryKind, ENQUIRY_STATES, isCustomerMove } from "../s
 import { calculatePrice, type PricingRuleInput } from "../services/price-calculator.js";
 import { sendEmailAsync } from "../services/email.js";
 import { enquiryApproved, enquiryRejected } from "../services/email-templates.js";
+import { enquiryAddress } from "../services/enquiry-contact.js";
 import { lockFirstResponse, stampFirstResponse } from "../services/enquiry-funnel.js";
 import { outsideTestVenues } from "../services/test-venue.js";
 import { outerColumn } from "../utils/outer-column.js";
@@ -109,19 +110,24 @@ function canWorkEnquiry(user: JwtUser, enquiry: { readonly userId: string | null
 }
 
 type EnquiryRow = typeof enquiries.$inferSelect;
-type CustomerEnquiry = Omit<EnquiryRow, (typeof ENQUIRY_FUNNEL_FIELDS)[number]>;
+type TeamEnquiry = Omit<EnquiryRow, "idempotencyKey">;
+type CustomerEnquiry = Omit<TeamEnquiry, (typeof ENQUIRY_FUNNEL_FIELDS)[number] | "loggedByUserId">;
 
-const FUNNEL_FIELDS: ReadonlySet<string> = new Set(ENQUIRY_FUNNEL_FIELDS);
+/** What only the venue's team reads: its own measurements, and which
+ *  colleague wrote a call down. */
+const TEAM_FIELDS: ReadonlySet<string> = new Set([...ENQUIRY_FUNNEL_FIELDS, "loggedByUserId"]);
 
 /**
  * An enquiry as its reader may see it. When and how the venue first replied,
  * and where the person was found, are the venue's own measurements (migration
- * 0100): its team and Venviewer's admins read the whole row, and the
- * enquiry's customer reads it without them.
+ * 0100): its team and Venviewer's admins read them, and the
+ * enquiry's customer reads it without them. The press that logged a call is
+ * nobody's to read.
  */
-function asSeenBy(user: JwtUser, row: EnquiryRow): EnquiryRow | CustomerEnquiry {
-  if (isPlatformAdmin(user) || canManageVenue(user, row.venueId) || canManageCommercial(user, row.venueId)) return row;
-  return Object.fromEntries(Object.entries(row).filter(([field]) => !FUNNEL_FIELDS.has(field))) as CustomerEnquiry;
+function asSeenBy(user: JwtUser, row: EnquiryRow): TeamEnquiry | CustomerEnquiry {
+  const { idempotencyKey: _press, ...seen } = row;
+  if (isPlatformAdmin(user) || canManageVenue(user, row.venueId) || canManageCommercial(user, row.venueId)) return seen;
+  return Object.fromEntries(Object.entries(seen).filter(([field]) => !TEAM_FIELDS.has(field))) as CustomerEnquiry;
 }
 
 /** Who may date a reported reply further back than the report window. */
@@ -371,6 +377,10 @@ export async function enquiryRoutes(
 
     const fromStatus = enquiry.state;
 
+    // Where the decision is emailed; null for a caller who gave only a phone
+    // number. Nothing is sent to them, so nothing here says it was.
+    const recipientEmail = enquiryAddress(enquiry);
+
     // The move and its history commit together, and only from the status it
     // was judged from (the person's own screen's, when it says): a move that
     // landed first (a colleague's decision, the client's withdrawal) stands,
@@ -390,7 +400,9 @@ export async function enquiryRoutes(
       });
       // A decision is emailed to the guest below, so it is a reply Venviewer
       // sends itself: the enquiry's first unless an earlier one is recorded.
-      if (parsed.data.status === "approved" || parsed.data.status === "rejected") {
+      // One about a caller with no address reaches nobody until somebody
+      // rings them, so it is no reply.
+      if (recipientEmail !== null && (parsed.data.status === "approved" || parsed.data.status === "rejected")) {
         await stampFirstResponse(tx, {
           enquiryId: row.id,
           venueId: row.venueId,
@@ -410,14 +422,14 @@ export async function enquiryRoutes(
     // Send notification emails on approval/rejection. The decision is
     // recorded above and is what the request is for: an email that cannot be
     // prepared is logged, never answered as a decision that failed (a retry
-    // would be refused, the decision having been made).
-    if (parsed.data.status === "approved" || parsed.data.status === "rejected") {
+    // would be refused, the decision having been made). A caller who gave no
+    // address is sent nothing: the desk says so before the press.
+    if (recipientEmail !== null && (parsed.data.status === "approved" || parsed.data.status === "rejected")) {
       // Beside the request (db/connection-wait.ts): a busy minute delays the
       // email rather than dropping it, and the decision is answered by the
       // request's own deadline.
       await besideTheRequest(async () => {
         try {
-          const recipientEmail = enquiry.guestEmail ?? enquiry.email;
           // A guest who named no room is never told they asked for the room the
           // enquiry is filed under; nor for a room that can no longer be read.
           const [space] = enquiry.roomChosen

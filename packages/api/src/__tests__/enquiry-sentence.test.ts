@@ -63,8 +63,8 @@ const ROWS: readonly Row[] = [
   // Phone numbers whose digits look like a day and a month, or a guest count.
   { sentence: "Her number is 0141 496 0123, a drinks reception for 90",
     phone: "01414960123", occasion: "reception", guests: 90, notUnderstood: [] },
-  { sentence: "Ring 0141 496 1403 about a christening, 14 guests",
-    phone: "01414961403", occasion: "private", guests: 14, notUnderstood: [] },
+  { sentence: "Ring 0141 496 0014 about a christening, 14 guests",
+    phone: "01414960014", occasion: "private", guests: 14, notUnderstood: [] },
   { sentence: "+44 7700 900456, email tom.reid@example.test, conference on 12 June 2027 for 300",
     phone: "07700900456", email: "tom.reid@example.test", occasion: "conference", date: "2027-06-12", guests: 300, notUnderstood: [] },
   // No month: the next 14th that falls on a Saturday.
@@ -129,9 +129,50 @@ const ROWS: readonly Row[] = [
   // Two rooms: the first is kept, and the other is named. A lone number is taken as guests, as a guess.
   { sentence: "Grand Hall and the Saloon, wedding, 300",
     room: GRAND_HALL, occasion: "wedding", guests: 300, guessed: ["room", "guests"], notUnderstood: [] },
-  // Notes typed in a hurry: no word says the name is a name.
+  // Notes typed in a hurry, as on a pad: the name comes first, and no word says it is one.
   { sentence: "Sarah Jones 07700900123 wedding 14/3 120 Grand Hall",
-    phone: "07700900123", occasion: "wedding", date: "2027-03-14", guests: 120, room: GRAND_HALL, guessed: ["guests"], notUnderstood: ["Sarah Jones"] },
+    name: "Sarah Jones", phone: "07700900123", occasion: "wedding", date: "2027-03-14", guests: 120, room: GRAND_HALL, guessed: ["guests"], notUnderstood: [] },
+  { sentence: "Mhairi MacLeod-Reid, 07700 900461, wedding on 14 June, asked about dogs",
+    name: "Mhairi MacLeod-Reid", phone: "07700900461", occasion: "wedding", date: "2027-06-14", notUnderstood: ["dogs"] },
+  { sentence: "Jan van der Berg (tel. 07700 900461) dinner for 40",
+    name: "Jan van der Berg", phone: "07700900461", occasion: "dinner", guests: 40, notUnderstood: [] },
+  { sentence: "07700 900461 Ellen March, dinner for 40", name: "Ellen March", phone: "07700900461", occasion: "dinner", guests: 40, notUnderstood: [] },
+  { sentence: "Tom Reid tom.reid@example.test, conference for 300",
+    name: "Tom Reid", email: "tom.reid@example.test", occasion: "conference", guests: 300, notUnderstood: [] },
+  { sentence: "Ring Sarah Jones on 07700 900123 about a dinner", name: "Sarah Jones", phone: "07700900123", occasion: "dinner", notUnderstood: [] },
+  { sentence: "Sarah Jones rang about a wedding for 80", name: "Sarah Jones", occasion: "wedding", guests: 80, notUnderstood: [] },
+  { sentence: "Sarah Jones would like the Saloon for a dinner", name: "Sarah Jones", occasion: "dinner", room: SALOON, notUnderstood: [] },
+  // One word, two people, or a comma alone: read, and said to be a guess.
+  { sentence: "Sarah, 07700 900123, a dinner", name: "Sarah", phone: "07700900123", occasion: "dinner", guessed: ["name"], notUnderstood: [] },
+  { sentence: "Sarah Hay and Tom Reid, 07700 900123, wedding",
+    name: "Sarah Hay and Tom Reid", phone: "07700900123", occasion: "wedding", guessed: ["name"], notUnderstood: [] },
+  { sentence: "Sarah Jones, wedding for 80", name: "Sarah Jones", occasion: "wedding", guests: 80, guessed: ["name"], notUnderstood: [] },
+  { sentence: "Sarah Jones", name: "Sarah Jones", guessed: ["name"], notUnderstood: [] },
+  // Who they ring for is not their name.
+  { sentence: "Sarah Jones from Barclays, 07700 900123, dinner for 80",
+    name: "Sarah Jones", phone: "07700900123", occasion: "dinner", guests: 80, guessed: ["name"], notUnderstood: ["Barclays"] },
+  { sentence: "Fiona Baird of Clyde Dance School, fiona@example.test, a ceilidh for 80",
+    name: "Fiona Baird", email: "fiona@example.test", occasion: "private", guests: 80, guessed: ["name"], notUnderstood: ["Clyde Dance School"] },
+  // A visit to see the rooms has a day of its own, and it may not be the event's.
+  { sentence: "Mr Hay rang, wants to come and see the Saloon on Wednesday",
+    name: "Mr Hay", room: SALOON, date: "2026-12-23", guessed: ["date"], notUnderstood: ["come and see"] },
+  { sentence: "Mrs Hay, a wedding, viewing on 14 January", name: "Mrs Hay", occasion: "wedding", date: "2027-01-14", guessed: ["date"], notUnderstood: ["viewing"] },
+  { sentence: "Mrs Hay on Wednesday for a quick look round", name: "Mrs Hay", date: "2026-12-23", guessed: ["date"], notUnderstood: ["quick look round"] },
+  { sentence: "Mrs Hay would like a viewing, wedding on 14 June", name: "Mrs Hay", occasion: "wedding", date: "2027-06-14", notUnderstood: ["viewing"] },
+  { sentence: "Mrs Hay, wedding on 14 June, and would like a viewing", name: "Mrs Hay", occasion: "wedding", date: "2027-06-14", notUnderstood: ["viewing"] },
+  // What opens a note and is nobody's name.
+  { sentence: "Barclays, dinner for 80", occasion: "dinner", guests: 80, notUnderstood: ["Barclays"] },
+  { sentence: "Edinburgh Council rang about a conference", occasion: "conference", notUnderstood: ["Edinburgh Council"] },
+  { sentence: "Bride rang, 07700 900123, a wedding", phone: "07700900123", occasion: "wedding", notUnderstood: ["Bride"] },
+  { sentence: "Called 07700 900123 about a dinner", phone: "07700900123", occasion: "dinner", notUnderstood: [] },
+  { sentence: "Burns Supper, 200 guests", occasion: "dinner", guests: 200, notUnderstood: [] },
+  { sentence: "Product Launch 07700 900123", phone: "07700900123", occasion: "corporate", notUnderstood: [] },
+  { sentence: "June, 07700 900123, a dinner", phone: "07700900123", occasion: "dinner", notUnderstood: ["June"] },
+  { sentence: "Sarah Jones' mum rang, 07700 900123, a wedding", phone: "07700900123", occasion: "wedding", notUnderstood: ["Sarah Jones' mum"] },
+  { sentence: "07700 900123 Sarah Jones' mum, a wedding", phone: "07700900123", occasion: "wedding", notUnderstood: ["Sarah Jones' mum"] },
+  // A name that is said to be one comes before a name that only opens the note.
+  { sentence: "Sarah Jones, 07700 900123, a dinner, caller is Tom Reid",
+    name: "Tom Reid", phone: "07700900123", occasion: "dinner", notUnderstood: ["Sarah Jones"] },
   { sentence: "Graduation for 1,200 guests in the Grand Hall", occasion: "ceremony", guests: 1200, room: GRAND_HALL, notUnderstood: [] },
   { sentence: "Two hundred guests for a gala dinner on 5 Dec", guests: 200, occasion: "dinner", date: "2027-12-05", notUnderstood: [] },
   { sentence: "Recital on Wed 14 April, about fifty people", occasion: "concert", date: "2027-04-14", guests: 50, notUnderstood: [] },
@@ -257,6 +298,89 @@ const ROWS: readonly Row[] = [
   // One word after "call from" may be a company or a place.
   { sentence: "Call from Barclays, dinner for 80", name: "Barclays", occasion: "dinner", guests: 80, guessed: ["name"], notUnderstood: [] },
   { sentence: "Enquiry from Edinburgh about a wedding", name: "Edinburgh", occasion: "wedding", guessed: ["name"], notUnderstood: [] },
+  // A day no month has is not a guest count, and its words come back.
+  { sentence: "Wedding on 31 June", occasion: "wedding", notUnderstood: ["31 June"] },
+  { sentence: "Dinner for 80 on 31 June", occasion: "dinner", guests: 80, notUnderstood: ["31 June"] },
+  { sentence: "Dinner June 31, 90 guests", occasion: "dinner", guests: 90, notUnderstood: ["June 31"] },
+  { sentence: "Dinner 31/11 for 60", occasion: "dinner", guests: 60, notUnderstood: ["31/11"] },
+  { sentence: "Dinner on 29 February 2027 for 40", occasion: "dinner", guests: 40, notUnderstood: ["29 February 2027"] },
+  { sentence: "Wedding 2027-02-30 for 70", occasion: "wedding", guests: 70, notUnderstood: ["2027-02-30"] },
+  // One real day beside it is kept, as a guess.
+  { sentence: "Conference 30 to 31 June for 90", occasion: "conference", date: "2027-06-30", guests: 90, guessed: ["date"], notUnderstood: [] },
+  { sentence: "Dinner on 31 June or 2 July", occasion: "dinner", date: "2027-07-02", guessed: ["date"], notUnderstood: ["31 June"] },
+  // With no year said, the 29th puts both days in the next leap year.
+  { sentence: "Conference 28 to 29 February for 90", occasion: "conference", date: "2028-02-28", guests: 90, guessed: ["date"], notUnderstood: [] },
+  // The month, then people.
+  { sentence: "Dinner in June 31 guests", occasion: "dinner", guests: 31, notUnderstood: ["June"] },
+  { sentence: "Dinner in June 14 guests", occasion: "dinner", guests: 14, notUnderstood: ["June"] },
+  // How a guest count is typed on a pad.
+  { sentence: "Dinner, 120pax", occasion: "dinner", guests: 120, notUnderstood: [] },
+  { sentence: "Dinner, 120 pax", occasion: "dinner", guests: 120, notUnderstood: [] },
+  { sentence: "Dinner for 120ish on 14 June", occasion: "dinner", guests: 120, date: "2027-06-14", notUnderstood: [] },
+  { sentence: "Dinner, 120-ish guests", occasion: "dinner", guests: 120, notUnderstood: [] },
+  { sentence: "Dinner, 80-100ish people", occasion: "dinner", guests: 100, guessed: ["guests"], notUnderstood: [] },
+  { sentence: "Wedding for a hundred-ish", occasion: "wedding", guests: 100, notUnderstood: [] },
+  { sentence: "Wedding, 120ish", occasion: "wedding", guests: 120, guessed: ["guests"], notUnderstood: [] },
+  // "Ish" after a small number is as likely a time.
+  { sentence: "Dinner for 60, they arrive at 7ish", occasion: "dinner", guests: 60, notUnderstood: ["arrive at 7ish"] },
+  { sentence: "Drinks for 8ish on 14 June", occasion: "reception", date: "2027-06-14", notUnderstood: ["8ish"] },
+  { sentence: "Drinks for 12ish on 14 June", occasion: "reception", date: "2027-06-14", guests: 12, guessed: ["guests"], notUnderstood: [] },
+  // More people than a guest count holds is not one.
+  { sentence: "Concert for 900,000 people", occasion: "concert", notUnderstood: ["900,000"] },
+  // Year first, as a computer writes it, is one day and no guess.
+  { sentence: "Wedding 2027-03-14 for 120", occasion: "wedding", date: "2027-03-14", guests: 120, notUnderstood: [] },
+  { sentence: "2027-03-04 07700 900123 wedding", occasion: "wedding", date: "2027-03-04", phone: "07700900123", notUnderstood: [] },
+  { sentence: "Wedding 2027/03/04", occasion: "wedding", date: "2027-03-04", notUnderstood: [] },
+  // A bound is not the day.
+  { sentence: "Dinner before 14 June for 80", occasion: "dinner", guests: 80, notUnderstood: ["before 14 June"] },
+  { sentence: "Dinner any time after 14 June", occasion: "dinner", notUnderstood: ["any time after 14 June"] },
+  { sentence: "Dinner on or after the 14th", occasion: "dinner", notUnderstood: ["on or after the 14th"] },
+  { sentence: "Dinner no later than 14 June", occasion: "dinner", notUnderstood: ["no later than 14 June"] },
+  { sentence: "Dinner, not before 14/6", occasion: "dinner", notUnderstood: ["not before 14/6"] },
+  { sentence: "Dinner from 14 June, 80 guests", occasion: "dinner", guests: 80, notUnderstood: ["from 14 June"] },
+  { sentence: "Dinner 14 June onwards", occasion: "dinner", notUnderstood: ["14 June onwards"] },
+  { sentence: "Dinner 14 June or later", occasion: "dinner", notUnderstood: ["14 June or later"] },
+  { sentence: "Dinner, she will ring back by tomorrow", occasion: "dinner", notUnderstood: ["will ring back by tomorrow"] },
+  { sentence: "Dinner any date except 14 June", occasion: "dinner", notUnderstood: ["any date except 14 June"] },
+  { sentence: "Dinner, not 14 June or 21 June", occasion: "dinner", notUnderstood: ["not 14 June or 21 June"] },
+  { sentence: "Wedding, they can't do 14 June", occasion: "wedding", notUnderstood: ["can't do 14 June"] },
+  { sentence: "Wedding, they don't want 14 June", occasion: "wedding", notUnderstood: ["don't want 14 June"] },
+  { sentence: "Wedding, 14 June is no good", occasion: "wedding", notUnderstood: ["14 June is no good"] },
+  // A day the sentence names beside a bound is kept.
+  { sentence: "Dinner 14 June, not the 21st", occasion: "dinner", date: "2027-06-14", notUnderstood: ["not the 21st"] },
+  { sentence: "Dinner 14 June or any day after 1 July", occasion: "dinner", date: "2027-06-14", guessed: ["date"], notUnderstood: ["any day after 1 July"] },
+  { sentence: "Wedding on 14 June for 80, wants a reply by this Friday",
+    occasion: "wedding", date: "2027-06-14", guests: 80, notUnderstood: ["reply by this Friday"] },
+  { sentence: "If not 14 June then 21 June, dinner", occasion: "dinner", date: "2027-06-14", guessed: ["date"], notUnderstood: ["If not"] },
+  // Not bounds: small words of another thought, a run of days, a stay.
+  { sentence: "By the way, 14 June for dinner", occasion: "dinner", date: "2027-06-14", notUnderstood: ["way"] },
+  { sentence: "Conference from 14 June to 16 June", occasion: "conference", date: "2027-06-14", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Conference 14 June until 16 June", occasion: "conference", date: "2027-06-14", guessed: ["date"], notUnderstood: [] },
+  { sentence: "Conference from 14 June for 3 days", occasion: "conference", date: "2027-06-14", guessed: ["date"], notUnderstood: ["3 days"] },
+  { sentence: "Meeting the day after tomorrow", occasion: "conference", date: "2026-12-23", guessed: ["occasion"], notUnderstood: [] },
+  // Days with a name of their own, in the year they next fall.
+  { sentence: "Hogmanay dinner for 200", occasion: "dinner", date: "2026-12-31", guests: 200, notUnderstood: [] },
+  { sentence: "Dinner on Thursday, Hogmanay", occasion: "dinner", date: "2026-12-31", notUnderstood: [] },
+  { sentence: "Dinner on Friday, Hogmanay", occasion: "dinner", date: "2026-12-31", guessed: ["date"], notUnderstood: [] },
+  { sentence: "It's Hogmanay they want, dinner", occasion: "dinner", date: "2026-12-31", notUnderstood: [] },
+  { sentence: "New Year's Day lunch for 60", occasion: "dinner", date: "2027-01-01", guests: 60, notUnderstood: [] },
+  { sentence: "Wedding on Boxing Day 2027", occasion: "wedding", date: "2027-12-26", notUnderstood: [] },
+  { sentence: "Wedding on Boxing Day next year", occasion: "wedding", date: "2027-12-26", notUnderstood: [] },
+  { sentence: "Drinks any day before Christmas Eve", occasion: "reception", notUnderstood: ["any day before Christmas Eve"] },
+  // The written day wins over the name of the party.
+  { sentence: "Hogmanay dinner on 30 December", occasion: "dinner", date: "2026-12-30", guessed: ["date"], notUnderstood: ["Hogmanay"] },
+  // These are kept on a day near their own, so alone they are a guess, and beside a day they are not one.
+  { sentence: "Burns Night for 200", occasion: "dinner", date: "2027-01-25", guests: 200, guessed: ["date"], notUnderstood: [] },
+  // A day's own name is nobody's: not a caller called Valentine.
+  { sentence: "It's Valentine's Day, dinner for 40", occasion: "dinner", date: "2027-02-14", guests: 40, guessed: ["date"], notUnderstood: [] },
+  { sentence: "Burns Night on 23 January for 200", occasion: "dinner", date: "2027-01-23", guests: 200, notUnderstood: [] },
+  { sentence: "Halloween dinner on Saturday 30 October", occasion: "dinner", date: "2027-10-30", notUnderstood: ["Halloween"] },
+  // Somebody's daughter is not that somebody.
+  { sentence: "Call from Mr Smith's daughter, wedding for 80", occasion: "wedding", guests: 80, notUnderstood: ["Mr Smith's daughter"] },
+  { sentence: "This is Sarah's mum, 07700 900123, a wedding", phone: "07700900123", occasion: "wedding", notUnderstood: ["Sarah's mum"] },
+  { sentence: "It's Mrs Jones' daughter about a dinner", occasion: "dinner", notUnderstood: ["Mrs Jones' daughter"] },
+  { sentence: "Mr Smith's daughter rang, her name is Anna Smith, wedding",
+    name: "Anna Smith", occasion: "wedding", notUnderstood: ["Mr Smith's daughter"] },
 ];
 
 const FIELDS: readonly Field[] = ["name", "phone", "email", "date", "guests", "occasion", "room"];
@@ -322,6 +446,42 @@ describe("one sentence read into an enquiry's fields", () => {
     expect(read("3rd to 5th May").date?.why).toBe("Several days, 3 May to 5 May 2027: the first is kept.");
     expect(read("the 14th or 21st of March").date?.why).toBe("The sentence names 21 March 2027 too.");
     expect(read("this Friday or Saturday").date?.why).toBe("The sentence names Saturday 26 December too.");
+    expect(read("30 to 31 June").date?.why).toBe("There is no 31 June.");
+    expect(read("31 June or 2 July").date?.why).toBe("There is no 31 June, which the sentence says too.");
+    expect(read("14 June or any day after 1 July").date?.why).toBe("The sentence says \"any day after 1 July\" too, which was not used.");
+    expect(read("from 14 June for 3 days").date?.why).toBe("It may be the first of several days.");
+    expect(read("on Friday, Hogmanay").date?.why).toBe("31 December 2026 is a Thursday, not a Friday.");
+    expect(read("Hogmanay dinner on 30 December").date?.why).toBe("The sentence says \"Hogmanay\" too, which was not used.");
+    expect(read("Hogmanay dinner this Saturday").date?.why).toBe("The sentence says \"this Saturday\" too, which was not used.");
+    expect(read("Burns Night").date?.why).toBe("\"Burns Night\" read as 25 January 2027; the event may be on a day near it.");
+    expect(read("drinks for 12ish").guests?.why).toBe("\"12ish\" may be a time.");
+  });
+
+  it("says why no day was read from words that are about one", () => {
+    const none = (sentence: string): { readonly date: unknown; readonly dayNotRead: unknown } => {
+      const { date, dayNotRead } = read(sentence);
+      return { date, dayNotRead };
+    };
+    expect(none("wedding on 31 June")).toEqual({ date: null, dayNotRead: { from: "31 June", why: "There is no 31 June." } });
+    expect(none("on 29 February 2027")).toEqual({ date: null, dayNotRead: { from: "29 February 2027", why: "There is no 29 February 2027." } });
+    expect(none("dinner on 31/11")).toEqual({ date: null, dayNotRead: { from: "31/11", why: "There is no 31 November." } });
+    expect(none("dinner before 14 June")).toEqual({
+      date: null, dayNotRead: { from: "before 14 June", why: "\"before 14 June\" does not say which day." },
+    });
+    expect(none("any date except 14 June")).toEqual({
+      date: null, dayNotRead: { from: "any date except 14 June", why: "\"any date except 14 June\" does not say which day." },
+    });
+    // Nothing to say when the sentence has no day, or when one was read.
+    expect(none("dinner for 80")).toEqual({ date: null, dayNotRead: null });
+    expect(read("dinner on 14 June, not the 21st").dayNotRead).toBeNull();
+  });
+
+  it("keeps an address only as long as an enquiry can hold one, and gives a longer one back", () => {
+    const address = (length: number): string => `${"a".repeat(length - "@example.test".length)}@example.test`;
+    expect(read(`Dinner for 40, ${address(255)}`).email?.value).toBe(address(255));
+    const longer = read(`Dinner for 40, ${address(256)}`);
+    expect(longer.email).toBeNull();
+    expect(longer.notUnderstood).toEqual([address(256)]);
   });
 
   it("moves a day by the weeks said, whichever day of the week it is asked on", () => {
@@ -363,6 +523,8 @@ describe("one sentence read into an enquiry's fields", () => {
     read("for for for for ".repeat(125));
     read("a week on the 3rd to 5th of next year in June or ".repeat(40));
     read("1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-1-".repeat(50));
+    read("any date except not before on or after the 14th or 21 June onwards, ".repeat(28));
+    read("on Thursday, Hogmanay or New Year's Eve ".repeat(50));
     expect(performance.now() - started).toBeLessThan(1000);
   });
 });

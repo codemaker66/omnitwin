@@ -232,6 +232,22 @@
   color: #454d43;
 }
 
+/* What became of a press, under what was pressed. Always in the page, so that
+   a screen reader hears it speak; while it is empty it takes no room, nor the
+   gap its form or row would leave for it. */
+.event-day-said {
+  color: #3a453b;
+  flex-basis: 100%;
+  font-size: 0.875rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.event-day-said:empty { position: absolute; }
+.event-day-said:not(:empty) { margin-top: 10px; }
+.event-day-issue-form .event-day-said:not(:empty),
+.event-day-issue-list .event-day-said:not(:empty) { margin-top: 0; }
+
 /* A change feed that could not be read: said in place, with a way to try
    again, above whatever was last read. */
 .event-day-feed-notice {

@@ -12,7 +12,7 @@ import {
   type EnquiryAttributionRecord,
   type EnquirySource,
 } from "@omnitwin/types";
-import { eq, and, isNull, asc, inArray, like, notInArray, sql } from "drizzle-orm";
+import { eq, and, isNull, inArray, like, notInArray, sql } from "drizzle-orm";
 import { enquiries, enquiryStatusHistory, configurations, emailSends, spaces, users, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
@@ -20,7 +20,8 @@ import { resolveEmailReplyTo, sendEmailAsync, type SendLimit } from "../services
 import { enquiryAcknowledgement, newEnquiryNotification } from "../services/email-templates.js";
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { acquisitionContextFor, funnelBrowserSignalsEnabled, recordEnquiryEngagement } from "../services/enquiry-funnel.js";
-import { lockGuestLead } from "../services/guest-lead-lock.js";
+import { flagshipRoom } from "../services/flagship-room.js";
+import { keepGuestLead } from "../services/guest-lead-lock.js";
 import { cutToCharacters } from "../lib/cut-text.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { linkEnquiryToPerson, type LinkOutcome } from "../services/people-link.js";
@@ -148,17 +149,6 @@ function trapHit(reading: { readonly trap?: string; readonly openMs?: number }):
  *  is, and so never counted against that address's day. */
 function heldBack(limit: SendLimit): SendLimit {
   return { lockKey: limit.lockKey, allows: () => Promise.resolve(false) };
-}
-
-/** The venue's first room in use (lowest sortOrder, then the oldest): where
- *  an enquiry that names no room is filed. */
-async function flagshipRoom(db: Database, venueId: string): Promise<{ id: string; name: string } | undefined> {
-  const [flagship] = await db.select({ id: spaces.id, name: spaces.name })
-    .from(spaces)
-    .where(and(eq(spaces.venueId, venueId), isNull(spaces.deletedAt)))
-    .orderBy(asc(spaces.sortOrder), asc(spaces.createdAt))
-    .limit(1);
-  return flagship;
 }
 
 /** How a notice says where an enquiry came from, when it names no room. */
@@ -421,18 +411,12 @@ export async function publicEnquiryRoutes(
         }
       }
 
-      // The guest lead is written once, by the first enquiry from that exact
-      // email, and never changed afterwards. It names no venue, so updating
-      // it let any venue's enquiry overwrite the name and phone another
-      // venue's guest gave. An erasure deletes it under the same lock
-      // (services/guest-lead-lock.ts), so it never deletes the lead of an
-      // enquiry it could not yet see.
-      await lockGuestLead(tx, parsed.data.email);
-      await tx.execute(sql`
-        INSERT INTO guest_leads (email, phone, name, first_enquiry_id)
-        SELECT ${parsed.data.email}::text, ${parsed.data.phone ?? null}::text, ${parsed.data.name ?? null}::text, ${enquiry.id}::uuid
-        WHERE NOT EXISTS (SELECT 1 FROM guest_leads WHERE email = ${parsed.data.email}::text)
-      `);
+      await keepGuestLead(tx, {
+        email: parsed.data.email,
+        phone: parsed.data.phone ?? null,
+        name: parsed.data.name ?? null,
+        enquiryId: enquiry.id,
+      });
 
       // What happened before the person sent it (a 30-second walk of the
       // twin), attached to this enquiry and nothing else, under the same rule

@@ -3,6 +3,7 @@ import * as spacesApi from "../../api/spaces.js";
 import * as loadoutsApi from "../../api/loadouts.js";
 import type { Space } from "../../api/spaces.js";
 import type { Loadout } from "../../api/loadouts.js";
+import { useUnsavedRecords } from "./desk-words.js";
 import { LoadoutDetail } from "./LoadoutDetail.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
@@ -101,6 +102,9 @@ export function LoadoutsView(): React.ReactElement {
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const createModalRef = useFocusTrap<HTMLDivElement>(showCreate);
+
+  // Captions written on a loadout and not saved, each with its way back to it.
+  const captions = useUnsavedRecords("caption").filter(({ words }) => words.venueId === venueId);
 
   // Load spaces. Punch list #36: the early return for empty venueId must
   // also clear the loading flag — otherwise users without a venue
@@ -231,6 +235,24 @@ export function LoadoutsView(): React.ReactElement {
             {s.name}
           </button>
         ))}
+      </div>
+
+      <div role="status">
+        {captions.length > 0 && (
+          <div style={alertStyle}>
+            Captions not confirmed as saved:
+            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
+              {captions.map(({ record, words }) => (
+                <li key={record}>
+                  <button type="button" onClick={() => { setSelectedSpaceId(words.spaceId); setSelectedLoadoutId(words.loadoutId); }}
+                    style={{ background: "none", border: "none", padding: "4px 0", font: "inherit", color: "#ffd89a", textAlign: "left", textDecoration: "underline", cursor: "pointer" }}>
+                    {words.filename} on {words.loadoutName}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <div style={{ ...panelStyle, padding: 18, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>

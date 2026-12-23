@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Loadout, LoadoutDetail as LoadoutDetailData, LoadoutDetailPhoto, LoadoutPhoto } from "../../../api/loadouts.js";
 import type { Space } from "../../../api/spaces.js";
+import { forgetAllDeskWords } from "../desk-words.js";
 import { LoadoutDetail } from "../LoadoutDetail.js";
 import { LoadoutsView } from "../LoadoutsView.js";
 
@@ -177,9 +178,26 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
 });
 
 describe("LoadoutsView", () => {
+  it("names a caption that did not save, and opens its loadout again", async () => {
+    mocks.updatePhoto.mockRejectedValueOnce(new Error("caption write rejected"));
+    render(<LoadoutsView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Open reference loadout/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Main entrance" }));
+    fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: "Keep main route clear" } });
+    fireEvent.blur(screen.getByLabelText("Caption for main.jpg"));
+    await screen.findByTestId("loadout-action-error");
+    fireEvent.click(screen.getByRole("button", { name: /Back to loadouts/ }));
+
+    expect(within(screen.getByRole("status")).getByText(/not confirmed as saved/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^main\.jpg on / }));
+    expect(await screen.findByRole("button", { name: "Keep main route clear" })).toBeTruthy();
+  });
+
+
   it("shows a no-venue state instead of spinning forever", () => {
     authState.user = {
       id: "00000000-0000-4000-8000-000000008010",

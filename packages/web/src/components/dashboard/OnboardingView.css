@@ -88,6 +88,12 @@
 .onboarding-error { background: #f8e9de; border: 1px solid #cfa587; color: #783a26; padding: 16px 20px; font-size: .84rem; line-height: 1.6; margin-top: 16px !important; }
 .onboarding-error button { margin-top: 12px; }
 .onboarding-success { background: #e9efdf; border: 1px solid #acbea1; color: #305537; padding: 15px 20px; font-size: .85rem; line-height: 1.6; margin-top: 16px !important; }
+.onboarding-kept { background: #f2ebdb; border-left: 3px solid #ad7248; padding: 15px 20px; font-size: .85rem; line-height: 1.6; }
+.onboarding-kept ul { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+.onboarding-kept-link { min-height: 44px; padding: 4px 0; border: 0; background: transparent; color: #17382d; font: 550 .85rem/1.5 Inter, sans-serif; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.onboarding-unsaved { display: inline-block; margin-left: 10px; padding: 2px 7px; border: 1px solid #dca475; border-radius: 3px; background: #f2e8d0; color: #735328; font-size: .75rem; line-height: 1.4; font-weight: 600; }
+.onboarding-field .onboarding-elsewhere { color: #6b3a22; white-space: pre-wrap; overflow-wrap: anywhere; }
+.onboarding-form-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .onboarding-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 @media (max-width: 1100px) {
   .onboarding-access-grid { grid-template-columns: minmax(0, 1fr) minmax(240px, .85fr); gap: 24px; }
