@@ -160,7 +160,8 @@ function ContractBody({ proposal, view, stale, readOnly, onChanged, onOutOfDate 
         <p className="enq-next__hint" data-testid="contract-blocked">{blocked}</p>
       ) : latest === null || editing ? (
         <PrepareContract proposal={proposal} person={person} acceptedVersion={acceptedVersion} latest={latest} stale={stale} unheard={unheard !== null}
-          onUnheard={async (sent) => { await onOutOfDate(); setUnheard(sent); }}
+          // The form stays open over what the read finds, until that is the version this save made.
+          onUnheard={async (sent) => { setEditing(true); await onOutOfDate(); setUnheard(sent); }}
           onPressed={() => { setUnheard(null); }}
           onDone={(made) => { setEditing(false); onChanged(made); }}
           // The form stays open over the version found, a colleague's first one included.

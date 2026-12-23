@@ -356,6 +356,35 @@ describe("a save whose answer was lost", () => {
     const terms = screen.getByTestId("contract-terms");
     expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
   });
+
+  it("keeps a first version's form and words, and says they are not on record, when a colleague prepared one meanwhile", async () => {
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([VERSION]));
+    mockPrepare.mockRejectedValue(new Error("offline"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.change(await screen.findByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    await waitFor(() => { expect(screen.getByTestId("contract-version").textContent).toContain("Version 1, prepared"); });
+    await waitFor(() => {
+      expect(alerts()).toEqual([
+        "Version 1 is on record now, and these terms were not begun from it, so what it says may be missing from them. Save yours as version 2, or keep version 1.",
+        "No answer came back, and no version on record has these terms. Please save them again.",
+      ]);
+    });
+    const terms = screen.getByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+  });
+
+  it("closes a first version's form when the version found is the one it made", async () => {
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([VERSION]));
+    mockPrepare.mockRejectedValue(new Error("offline"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    fireEvent.change(await screen.findByTestId("contract-terms"), { target: { value: VERSION.document.terms } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    await waitFor(() => { expect(screen.getByTestId("contract-change")).toBeTruthy(); });
+    expect(screen.getByTestId("contract-version").textContent).toContain("Version 1, prepared");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    expect(alerts()).toEqual([]);
+  });
 });
 
 describe("a version read whole", () => {
