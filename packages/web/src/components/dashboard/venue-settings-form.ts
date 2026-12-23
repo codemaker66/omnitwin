@@ -67,15 +67,21 @@ export function changedFields(desk: VenueDesk): readonly VenueField[] {
   return VENUE_FIELDS.filter((field) => !same(field, typed, desk.venue));
 }
 
-/** A save was stored. A box that still says what it said at the press shows
- *  the stored value; one typed in since keeps what was typed. */
+/** A save was stored, and its answer is the whole venue. A box that still says
+ *  what it said at the press shows the stored value; one typed in since keeps
+ *  what was typed. What stands there now and was neither shown here nor sent
+ *  from here is a colleague's: over words typed since, it is asked about. */
 export function afterSave(desk: VenueDesk, stored: VenueFormValues, pressed: VenueForm): VenueDesk {
   const boxes = boxesOf(stored);
-  const kept = (field: VenueField): string => desk.form[field] === pressed[field] ? boxes[field] : desk.form[field];
+  const sent = typedValues(pressed);
+  const typed = typedValues(desk.form);
+  const untouched = (field: VenueField): boolean => desk.form[field] === pressed[field];
+  const kept = (field: VenueField): string => untouched(field) ? boxes[field] : desk.form[field];
   return {
     venue: { ...desk.venue, ...storedValues(stored) },
     form: { name: kept("name"), address: kept("address"), brandColour: kept("brandColour"), logoUrl: kept("logoUrl") },
-    asked: [],
+    asked: VENUE_FIELDS.filter((field) => !untouched(field)
+      && !same(field, stored, desk.venue) && !same(field, stored, sent) && !same(field, stored, typed)),
   };
 }
 

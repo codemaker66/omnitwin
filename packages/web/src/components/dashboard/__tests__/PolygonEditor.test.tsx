@@ -291,7 +291,29 @@ describe("PolygonEditor", () => {
     fireEvent.click(svg, { clientX: 100, clientY: 100 });
     const after = readValue(container);
     expect(after).toHaveLength(4);
-    expect(at(after, 0).x).toBeCloseTo(-3.61, 5);
+    // As far as the finger went (25 px), not to where the finger is.
+    expect(at(after, 0)).toEqual({ x: -4.1, y: -4.1 });
+  });
+
+  it("moves nothing for a tap on a corner, though a fingertip never rests quite still", () => {
+    const { container, getByRole, getByTestId } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const svg = getByRole("application");
+    fireEvent.pointerDown(svg, { button: 0, pointerType: "touch", clientX: 75, clientY: 75 });
+    fireEvent.pointerMove(svg, { pointerType: "touch", clientX: 78, clientY: 77 });
+    fireEvent.pointerUp(svg);
+    expect(readValue(container)).toEqual(RECTANGLE_10X10);
+    expect(getByTestId("polygon-vertex-0").getAttribute("data-lit")).toBe("true");
+  });
+
+  it("follows the finger that took the corner, not a second one on the drawing", () => {
+    const { container, getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const svg = getByRole("application");
+    fireEvent.pointerDown(svg, { button: 0, pointerId: 1, pointerType: "touch", clientX: 75, clientY: 75 });
+    fireEvent.pointerMove(svg, { pointerId: 2, pointerType: "touch", clientX: 300, clientY: 300 });
+    fireEvent.pointerUp(svg, { pointerId: 2, pointerType: "touch" });
+    expect(readValue(container)).toEqual(RECTANGLE_10X10);
+    fireEvent.pointerMove(svg, { pointerId: 1, pointerType: "touch", clientX: 100, clientY: 100 });
+    expect(at(readValue(container), 0)).toEqual({ x: -4.1, y: -4.1 });
   });
 
   it("adds nothing for a finger that only passes over the drawing to scroll", () => {
@@ -352,6 +374,49 @@ describe("PolygonEditor", () => {
     expect(across.value).toBe("-5");
     expect(readValue(container)).toEqual(RECTANGLE_10X10);
     expect(screen.getByRole("status").textContent).toBe("\u201cfive\u201d is not a distance in metres, so corner 1 stays where it was.");
+  });
+
+  it("puts the corner back as soon as what is typed is no distance: half of it is nobody's", () => {
+    const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const across = screen.getByLabelText<HTMLInputElement>("Corner 2, across");
+    for (const soFar of ["3", "3'", "3'6"]) fireEvent.change(across, { target: { value: soFar } });
+    expect(readValue(container)).toEqual(RECTANGLE_10X10);
+    fireEvent.blur(across);
+    expect(across.value).toBe("5");
+    expect(screen.getByRole("status").textContent).toBe("\u201c3'6\u201d is not a distance in metres, so corner 2 stays where it was.");
+  });
+
+  it("puts the corner back when the box is left empty, and says so", () => {
+    const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const across = screen.getByLabelText<HTMLInputElement>("Corner 1, across");
+    for (const left of ["-", ""]) fireEvent.change(across, { target: { value: left } });
+    fireEvent.blur(across);
+    expect(readValue(container)).toEqual(RECTANGLE_10X10);
+    expect(across.value).toBe("-5");
+    expect(screen.getByRole("status").textContent).toBe("Nothing was typed, so corner 1 stays where it was.");
+  });
+
+  it.each([["12,5", 12.5], ["12.5 m", 12.5], ["-3,25m", -3.25], ["\u22124", -4], [",5", 0.5], ["-0", 0]])("reads %s as a distance", (typed, metres) => {
+    const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    fireEvent.change(screen.getByLabelText("Corner 2, across"), { target: { value: typed } });
+    expect(at(readValue(container), 1)).toEqual({ x: metres, y: -5 });
+  });
+
+  it("asks for no keypad of digits: an iPhone's has no minus, and half the corners need one", () => {
+    render(<TestHarness initial={RECTANGLE_10X10} />);
+    expect(screen.getByLabelText("Corner 1, across").getAttribute("inputmode")).toBeNull();
+  });
+
+  it("crosses its lines where both distances are nought, and says when that is outside the drawing", () => {
+    const { container, getByTestId, unmount } = render(<TestHarness initial={[{ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 4 }]} />);
+    const [upright, level] = [...container.querySelectorAll(".polygon-editor__axis")];
+    const corner = getByTestId("polygon-vertex-0");
+    expect(upright?.getAttribute("x1")).toBe(corner.getAttribute("cx"));
+    expect(level?.getAttribute("y1")).toBe(corner.getAttribute("cy"));
+    expect(screen.getByText(/measured from/u).textContent).toContain("measured from the crossed lines.");
+    unmount();
+    render(<TestHarness initial={[{ x: 40, y: 40 }, { x: 46, y: 40 }, { x: 46, y: 44 }]} />);
+    expect(screen.getByText(/measured from/u).textContent).toContain("measured from the room's zero point, which lies outside this drawing.");
   });
 
   it("says how long each wall is, back to the first corner", () => {

@@ -93,3 +93,14 @@ export const UNCONFIRMED = {
     unread: "We cannot tell whether the space came back: no answer came, and the venue could not be read again. Bringing it back again is safe.",
   },
 } as const;
+
+/** What a press made here came to, for somebody who had left the registry by
+ *  then: said in a notice, which names no button they can no longer press. */
+export const LEFT_BEFORE_ANSWER = {
+  createVenue: "We could not confirm whether your venue was created. Look for it in the registry before you create it again.",
+  createSpace: "We could not confirm whether your space was created. Look for it under its venue before you create it again.",
+  editSpace: "We could not confirm whether your changes to the space were saved. Open it again to see what it says now.",
+  editSpaceChanged: "Someone changed the space while you had it open, so your changes were not saved. Open it again to see what it says now.",
+  deleteVenue: "We could not confirm whether the venue was deleted. Look in the registry to see whether it is still there.",
+  deleteSpace: "We could not confirm whether the space was deleted. Look under its venue to see whether it is still there.",
+} as const;

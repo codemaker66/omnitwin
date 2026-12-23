@@ -28,6 +28,10 @@ const CANVAS_MARGIN_PX = 20;
 const VERTEX_HIT_RADIUS_PX = 10;
 /** A fingertip's reach, in pixels of the screen. */
 const TOUCH_HIT_RADIUS_PX = 24;
+/** How far a press goes before it moves the corner, in pixels of the screen: a
+ *  hand, and a fingertip most of all, never rests quite still. */
+const DRAG_START_PX = 3;
+const TOUCH_DRAG_START_PX = 8;
 const VERTEX_DRAW_RADIUS_PX = 6;
 /** How far a corner's number stands from it, away from the room's middle. */
 const NUMBER_OFFSET_PX = 20;
@@ -131,9 +135,12 @@ function shownMetres(value: number): string {
   return String(Number(value.toFixed(3)));
 }
 
-/** A distance as it was typed, or null while it is not a number. */
+/** A distance as it was typed, with a point or a comma, with or without its
+ *  "m"; null while it is not a number. */
 function readMetres(text: string): number | null {
-  return /^-?(\d+(\.\d*)?|\.\d+)$/u.test(text.trim()) ? Number(text.trim()) : null;
+  const read = /^([-\u2212]?)(\d+(?:[.,]\d*)?|[.,]\d+)\s*m?$/iu.exec(text.trim());
+  if (read === null) return null;
+  return Number(`${read[1] === "" ? "" : "-"}${(read[2] ?? "").replace(",", ".")}`) + 0;
 }
 
 /** The corner a new one starts as: halfway along the wall it is put into, or
@@ -157,25 +164,29 @@ interface DistanceFieldProps {
 }
 
 /** One distance of one corner. What is typed stays as typed while the box is
- *  in use ("12." on the way to 12.5); the drawing follows every number. */
+ *  in use ("12." on the way to 12.5); the drawing follows every number, and
+ *  goes back to where the corner stood before the typing began as soon as what
+ *  is typed is no number: half of "3'6" is not a distance anyone meant. */
 function DistanceField({ label, corner, value, disabled, onChange, onUnreadable }: DistanceFieldProps): ReactElement {
   const [typed, setTyped] = useState<string | null>(null);
+  const before = useRef(value);
   const unreadable = typed !== null && readMetres(typed) === null;
   return (
     <label className="polygon-editor__distance">
       <span>{label}</span>
       <input
+        // No keypad of digits is asked for: an iPhone's has no minus, and about
+        // half of a room's corners lie before its zero.
         type="text"
-        inputMode="decimal"
         autoComplete="off"
         value={typed ?? shownMetres(value)}
         disabled={disabled}
         aria-label={`Corner ${String(corner)}, ${label}`}
         aria-invalid={unreadable ? true : undefined}
         onChange={(event) => {
+          if (typed === null) before.current = value;
           setTyped(event.target.value);
-          const metres = readMetres(event.target.value);
-          if (metres !== null) onChange(metres);
+          onChange(readMetres(event.target.value) ?? before.current);
         }}
         onBlur={() => {
           if (typed !== null && readMetres(typed) === null) onUnreadable(typed);
@@ -197,6 +208,9 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
   const [note, setNote] = useState<string | null>(null);
   /** A press that took hold of a corner is not also a click on the drawing. */
   const tookCorner = useRef(false);
+  /** The press that holds the corner: whose it is, where it began, how far from
+   *  the corner it took hold, and whether it has begun to move it. */
+  const grip = useRef({ pointerId: 0, clientX: 0, clientY: 0, start: 0, dx: 0, dy: 0, moving: false });
   /** Where the focus goes once the next render has it. */
   const focusNext = useRef<number | "add" | null>(null);
 
@@ -250,22 +264,33 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
     // Right-click is handled by onContextMenu (remove).
     if (disabled || e.button !== 0) return;
     const hit = cornerAt(e.clientX, e.clientY, e.pointerType === "touch");
-    if (hit === null) return;
+    const corner = hit === null ? undefined : value[hit];
+    if (hit === null || corner === undefined) return;
+    const { x, y } = onCanvas(e.clientX, e.clientY);
+    const { cx, cy } = worldToCanvas(corner, viewport);
+    grip.current = {
+      pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY,
+      start: e.pointerType === "touch" ? TOUCH_DRAG_START_PX : DRAG_START_PX, dx: cx - x, dy: cy - y, moving: false,
+    };
     tookCorner.current = true;
     setSelected(hit);
     setDraggingIndex(hit);
     setDragViewport(viewport);
-  }, [cornerAt, disabled, viewport]);
+  }, [cornerAt, disabled, onCanvas, value, viewport]);
 
   const handlePointerMove = useCallback((e: PointerEvent<SVGSVGElement>) => {
-    if (disabled || draggingIndex === null) return;
+    const held = grip.current;
+    if (disabled || draggingIndex === null || e.pointerId !== held.pointerId) return;
+    if (!held.moving && Math.hypot(e.clientX - held.clientX, e.clientY - held.clientY) < held.start) return;
+    held.moving = true;
     const { x, y } = onCanvas(e.clientX, e.clientY);
-    const world = canvasToWorld(x, y, viewport);
+    // The corner keeps its distance from the finger that took it: it never jumps under it.
+    const world = canvasToWorld(x + held.dx, y + held.dy, viewport);
     onChange(value.map((p, i) => (i === draggingIndex ? world : p)));
   }, [disabled, draggingIndex, onCanvas, viewport, value, onChange]);
 
-  const endDrag = useCallback(() => {
-    if (draggingIndex === null) return;
+  const endDrag = useCallback((e: PointerEvent<SVGSVGElement>) => {
+    if (draggingIndex === null || e.pointerId !== grip.current.pointerId) return;
     setDraggingIndex(null);
     setDragViewport(null);
   }, [draggingIndex]);
@@ -339,6 +364,8 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
     cx: drawn.reduce((sum, p) => sum + p.cx, 0) / Math.max(1, drawn.length),
     cy: drawn.reduce((sum, p) => sum + p.cy, 0) / Math.max(1, drawn.length),
   };
+  const zero = worldToCanvas({ x: 0, y: 0 }, viewport);
+  const zeroDrawn = zero.cx >= 0 && zero.cx <= CANVAS_PX && zero.cy >= 0 && zero.cy <= CANVAS_PX;
 
   return (
     <div ref={editorRef} data-testid="polygon-editor" className="polygon-editor">
@@ -360,9 +387,9 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
         onContextMenu={handleContextMenu}
         onKeyDown={handleKeyDown}
       >
-        {/* Origin crosshair */}
-        <line className="polygon-editor__axis" x1={CANVAS_PX / 2} y1={0} x2={CANVAS_PX / 2} y2={CANVAS_PX} />
-        <line className="polygon-editor__axis" x1={0} y1={CANVAS_PX / 2} x2={CANVAS_PX} y2={CANVAS_PX / 2} />
+        {/* The room's own zero, where the typed distances are measured from. */}
+        <line className="polygon-editor__axis" x1={zero.cx} y1={0} x2={zero.cx} y2={CANVAS_PX} />
+        <line className="polygon-editor__axis" x1={0} y1={zero.cy} x2={CANVAS_PX} y2={zero.cy} />
 
         {/* Filled polygon (closed shape when ≥ 3 points) */}
         {value.length >= MIN_POLYGON_POINTS && (
@@ -427,7 +454,9 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
       </div>
 
       <p id={helpId} className="polygon-editor__help">
-        Drag a corner to move it, or type its distances in metres. Across and down are measured from the crossed lines.
+        Drag a corner to move it, or type its distances in metres. Across and down are measured from {zeroDrawn
+          ? "the crossed lines."
+          : "the room's zero point, which lies outside this drawing."}
       </p>
 
       {value.length > 0 && (
@@ -437,7 +466,7 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
             const wall = value.length > 1 && next !== undefined && !(value.length === 2 && i === 1)
               ? `${Math.hypot(next.x - point.x, next.y - point.y).toFixed(2)} m to corner ${String(((i + 1) % value.length) + 1)}` : "";
             const change = (moved: FloorPlanPoint): void => { setNote(null); onChange(value.map((p, index) => index === i ? moved : p)); };
-            const unreadable = (typed: string): void => { setNote(`“${typed.trim()}” is not a distance in metres, so corner ${String(i + 1)} stays where it was.`); };
+            const unreadable = (typed: string): void => { setNote(`${typed.trim() === "" ? "Nothing was typed" : `“${typed.trim()}” is not a distance in metres`}, so corner ${String(i + 1)} stays where it was.`); };
             return (
               <li key={i} data-corner={i} data-lit={i === selected} onFocus={() => { setSelected(i); }}>
                 <span className="polygon-editor__badge" aria-hidden="true">{String(i + 1)}</span>

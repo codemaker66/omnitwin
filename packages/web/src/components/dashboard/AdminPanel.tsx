@@ -14,7 +14,7 @@ import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { PolygonEditor } from "./PolygonEditor.js";
 import { SavedOrYours } from "./SavedOrYours.js";
 import {
-  changedRoomFields, outlineWords, pickRoomFields, roomStanding, sameRoomField, storedRoom, UNCONFIRMED,
+  changedRoomFields, outlineWords, LEFT_BEFORE_ANSWER, pickRoomFields, roomStanding, sameRoomField, storedRoom, UNCONFIRMED,
   type RoomField, type RoomFormValues,
 } from "./registry-lost-answer.js";
 import { clockFace, describeWindow, readWindowDraft, ruleSaveError, WINDOW_COPY } from "./pricing-rule-window.js";
@@ -53,7 +53,8 @@ const ROOM_FIELD_LABELS: Readonly<Record<RoomField, string>> = { name: "Space na
 
 function roomFieldWords(field: RoomField, values: RoomFormValues): string {
   if (field === "name") return values.name;
-  return field === "heightM" ? `${String(values.heightM)} m` : outlineWords(values.floorPlanOutline);
+  if (field === "floorPlanOutline") return outlineWords(values.floorPlanOutline);
+  return Number.isFinite(values.heightM) ? `${String(values.heightM)} m` : "Nothing typed";
 }
 
 /** What a new rule was sent as, to find it in the venue's rules read again. */
@@ -332,6 +333,12 @@ export function AdminPanel(): ReactElement {
   const [restoringSpace, setRestoringSpace] = useState(false);
   // A press whose answer never came, said in the dialog it was made in.
   const [doubt, setDoubt] = useState<Doubt | null>(null);
+  /** False once the registry has been left: nobody would read what is said in its dialogs. */
+  const onScreen = useRef(true);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
   // Fields of the room being edited that someone else changed too, waiting
   // to be settled; and what this dialog has sent without an answer.
   const [editSpaceAsked, setEditSpaceAsked] = useState<readonly RoomField[]>([]);
@@ -487,8 +494,16 @@ export function AdminPanel(): ReactElement {
       });
   }, [addToast, loadPricingRules, pricingRequest, venueRequest]);
 
+  /** What a press came to when it did not simply go through: in its own dialog,
+   *  or in a notice for the person who pressed once the registry has been left. */
+  const tell = (person: string | null, about: Doubt["about"], words: string, left: string = words): void => {
+    if (onScreen.current) setDoubt({ about, words });
+    else addToast(left, "error", { person });
+  };
+
   const handleCreateVenue = async (): Promise<void> => {
     if (createVenueDisabled) return;
+    const person = viewerId;
     const sent = { name: venueName.trim(), slug: generatedVenueSlug, address: venueAddress.trim() };
     // The venues as they stood at the press, so one read back can be told apart.
     const known = new Set(venues.map((venue) => venue.id));
@@ -517,7 +532,7 @@ export function AdminPanel(): ReactElement {
       } else if (isSlugTaken(error)) {
         addToast(actionError(error, "Failed to create venue"), "error");
       } else {
-        setDoubt({ about: "createVenue", words: UNCONFIRMED.createVenue[now === null ? "unread" : "missing"] });
+        tell(person, "createVenue", UNCONFIRMED.createVenue[now === null ? "unread" : "missing"], LEFT_BEFORE_ANSWER.createVenue);
       }
     } finally {
       setCreatingVenue(false);
@@ -563,7 +578,7 @@ export function AdminPanel(): ReactElement {
       } else if (isSlugTaken(error)) {
         refused(error);
       } else {
-        setDoubt({ about: "createSpace", words: UNCONFIRMED.createSpace[now === null ? "unread" : "missing"] });
+        tell(person, "createSpace", UNCONFIRMED.createSpace[now === null ? "unread" : "missing"], LEFT_BEFORE_ANSWER.createSpace);
       }
     } finally {
       setCreatingSpace(false);
@@ -609,6 +624,7 @@ export function AdminPanel(): ReactElement {
 
   const handleDeleteVenue = async (): Promise<void> => {
     if (selectedVenue === null || deletingVenue) return;
+    const person = viewerId;
     const deleted = (): void => {
       venueRequest.invalidate();
       pricingRequest.invalidate();
@@ -632,11 +648,11 @@ export function AdminPanel(): ReactElement {
         deleted();
       } else if (!saveMayHaveLanded(error)) {
         // Said in the question itself: a notice would be gone before what still holds the venue is read.
-        setDoubt({ about: "deleteVenue", words: actionError(error, "The venue could not be deleted.") });
+        tell(person, "deleteVenue", actionError(error, "The venue could not be deleted."));
       } else {
         const now = await spacesApi.getVenue(selectedVenue.id).then(() => "there" as const, (failure: unknown) => isMissing(failure) ? "gone" as const : "unread" as const);
         if (now === "gone") deleted();
-        else setDoubt({ about: "deleteVenue", words: UNCONFIRMED.deleteVenue[now === "there" ? "missing" : "unread"] });
+        else tell(person, "deleteVenue", UNCONFIRMED.deleteVenue[now === "there" ? "missing" : "unread"], LEFT_BEFORE_ANSWER.deleteVenue);
       }
     } finally {
       setDeletingVenue(false);
@@ -709,9 +725,10 @@ export function AdminPanel(): ReactElement {
     } catch (error: unknown) {
       const changed = spacesApi.spaceFromRefusal(error);
       if (changed !== null) {
-        meet(changed);
+        if (onScreen.current) meet(changed);
+        else addToast(LEFT_BEFORE_ANSWER.editSpaceChanged, "error", { person });
       } else if (isMissing(error)) {
-        setDoubt({ about: "editSpace", words: UNCONFIRMED.editSpace.gone });
+        tell(person, "editSpace", UNCONFIRMED.editSpace.gone);
       } else if (!saveMayHaveLanded(error)) {
         addToast(actionError(error, "Failed to update space"), "error", { person });
       } else {
@@ -719,13 +736,13 @@ export function AdminPanel(): ReactElement {
         const now = await spacesApi.getVenue(selectedVenue.id).catch(() => null);
         const room = now?.spaces.find((space) => space.id === editingSpace.id);
         if (now === null) {
-          setDoubt({ about: "editSpace", words: UNCONFIRMED.editSpace.unread });
+          tell(person, "editSpace", UNCONFIRMED.editSpace.unread, LEFT_BEFORE_ANSWER.editSpace);
         } else if (room === undefined) {
-          setDoubt({ about: "editSpace", words: UNCONFIRMED.editSpace.gone });
+          tell(person, "editSpace", UNCONFIRMED.editSpace.gone);
         } else if (editSpaceChanges.every((field) => sameRoomField(field, storedRoom(room), typed))) {
           saved();
-        } else if (meet(room).length === 0) {
-          setDoubt({ about: "editSpace", words: UNCONFIRMED.editSpace.missing });
+        } else if (!onScreen.current || meet(room).length === 0) {
+          tell(person, "editSpace", UNCONFIRMED.editSpace.missing, LEFT_BEFORE_ANSWER.editSpace);
         }
       }
     } finally {
@@ -752,11 +769,11 @@ export function AdminPanel(): ReactElement {
         deleted();
       } else if (!saveMayHaveLanded(error)) {
         // In the question itself, as for a venue, and only to the person who pressed: the server's words name the room.
-        if ((useAuthStore.getState().user?.id ?? null) === person) setDoubt({ about: "deleteSpace", words: actionError(error, "The space could not be deleted.") });
+        if ((useAuthStore.getState().user?.id ?? null) === person) tell(person, "deleteSpace", actionError(error, "The space could not be deleted."));
       } else {
         const now = await spacesApi.getVenue(selectedVenue.id).catch(() => null);
         if (now !== null && now.spaces.every((space) => space.id !== spaceId)) deleted();
-        else setDoubt({ about: "deleteSpace", words: UNCONFIRMED.deleteSpace[now === null ? "unread" : "missing"] });
+        else tell(person, "deleteSpace", UNCONFIRMED.deleteSpace[now === null ? "unread" : "missing"], LEFT_BEFORE_ANSWER.deleteSpace);
       }
     } finally {
       setDeletingSpace(false);

@@ -299,6 +299,35 @@ describe("ChangeoverSettings when an answer never comes, or a colleague was ther
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false);
   });
 
+  it("checks an open row against the time it was opened on, though the list was read again for another row", async () => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change the time for Grand Hall, any event" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, any event" }), { target: { value: "105" } });
+    const newer = { ...HALL_RULE, minutes: 150, updatedAt: LATER };
+    mocks.update.mockRejectedValueOnce(LOST);
+    mocks.list.mockResolvedValue(response([ALL, newer, WEDDING]));
+    await keepAll();
+    await screen.findByText(/We could not confirm that save/u);
+    mocks.update.mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", newer));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Someone changed this a moment ago. It now says 2 h 30. Nothing of yours has been saved.")).toBeDefined();
+    expect(mocks.update).toHaveBeenLastCalledWith(VENUE, expect.objectContaining({ id: HALL_RULE.id, updatedAt: HALL_RULE.updatedAt }), 105);
+  });
+
+  it("checks a removal against the time it was asked about, though the list was read again for another row", async () => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the time for Grand Hall, wedding" }));
+    const newer = { ...WEDDING, minutes: 240, updatedAt: LATER };
+    mocks.update.mockRejectedValueOnce(LOST);
+    mocks.list.mockResolvedValue(response([ALL, HALL_RULE, newer]));
+    await keepAll();
+    await screen.findByText(/We could not confirm that save/u);
+    mocks.retire.mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", newer));
+    fireEvent.click(within(screen.getByRole("group", { name: "Remove the time for Grand Hall, wedding?" })).getByRole("button", { name: "Remove" }));
+    expect(await screen.findByText("Someone changed this a moment ago. It now says 4 h. It has not been removed.")).toBeDefined();
+    expect(mocks.retire).toHaveBeenLastCalledWith(VENUE, expect.objectContaining({ id: WEDDING.id, updatedAt: WEDDING.updatedAt }));
+  });
+
   it("does not remove one time while another is being kept", async () => {
     let answer: (saved: TurnaroundRuleSetting) => void = () => undefined;
     mocks.update.mockReturnValueOnce(new Promise<TurnaroundRuleSetting>((resolve) => { answer = resolve; }));

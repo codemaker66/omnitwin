@@ -70,8 +70,11 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
   const formId = useId();
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
   const [reloadCount, setReloadCount] = useState(0);
-  const [editing, setEditing] = useState<{ readonly id: string; readonly minutes: string } | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
+  /** The row open for a change or a removal, with its time as it stood when the
+   *  row was opened: that is what the press is checked against, also when the
+   *  list has been read again meanwhile and shows a colleague's newer one. */
+  const [editing, setEditing] = useState<{ readonly rule: TurnaroundRuleSetting; readonly minutes: string } | null>(null);
+  const [removing, setRemoving] = useState<TurnaroundRuleSetting | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<RowNotice | null>(null);
   const [draft, setDraft] = useState<Draft>(NEW_DRAFT);
@@ -157,8 +160,8 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
   };
   /** Closes what is open on one row; what is being typed in another stays. */
   const closeRow = (ruleId: string): void => {
-    setEditing((open) => open?.id === ruleId ? null : open);
-    setRemoving((open) => open === ruleId ? null : open);
+    setEditing((open) => open?.rule.id === ruleId ? null : open);
+    setRemoving((open) => open?.id === ruleId ? null : open);
   };
 
   /** Takes a time off the list: on to the next row, or to the add form. */
@@ -337,7 +340,7 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
               {data.rules.map((rule) => {
                 const scope = scopeWords(rule);
                 const saving = busy === rule.id;
-                const draftEdit = editing?.id === rule.id ? editing : null;
+                const draftEdit = editing?.rule.id === rule.id ? editing : null;
                 const editMinutes = draftEdit === null ? null : parseMinutes(draftEdit.minutes);
                 return (
                   <li key={rule.id} className="changeovers__row" data-state={rule.confirmedAt === null ? "unconfirmed" : "confirmed"}>
@@ -350,7 +353,7 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
                       <span className="vv-sr-only">{changeoverDurationWords(rule.minutes)}</span>
                     </p>
                     <p className="changeovers__confirmation">{confirmationWords(rule)}</p>
-                    {canEdit && draftEdit === null && removing !== rule.id && (
+                    {canEdit && draftEdit === null && removing?.id !== rule.id && (
                       <div className="changeovers__actions">
                         {rule.confirmedAt === null && (
                           <button type="button" className="changeovers__primary" disabled={busy !== null} aria-busy={saving}
@@ -363,13 +366,13 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
                         <button type="button" className="changeovers__quiet" disabled={busy !== null}
                           data-rule-id={rule.id} data-rule-action="change"
                           aria-label={`Change the time for ${scope}`}
-                          onClick={() => { setNotice(null); setRemoving(null); setEditing({ id: rule.id, minutes: String(rule.minutes) }); }}>
+                          onClick={() => { setNotice(null); setRemoving(null); setEditing({ rule, minutes: String(rule.minutes) }); }}>
                           Change
                         </button>
                         <button type="button" className="changeovers__quiet" disabled={busy !== null}
                           data-rule-id={rule.id} data-rule-action="remove"
                           aria-label={`Remove the time for ${scope}`}
-                          onClick={() => { setNotice(null); setEditing(null); setRemoving(rule.id); }}>
+                          onClick={() => { setNotice(null); setEditing(null); setRemoving(rule); }}>
                           Remove
                         </button>
                       </div>
@@ -378,13 +381,13 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
                       <form className="changeovers__edit" noValidate
                         onSubmit={(event) => {
                           event.preventDefault();
-                          if (editMinutes !== null && busy === null) void save(rule, editMinutes);
+                          if (editMinutes !== null && busy === null) void save(draftEdit.rule, editMinutes);
                         }}>
                         <label>
                           <span>Minutes</span>
                           <input type="number" inputMode="numeric" min={0} max={1440} step={5} value={draftEdit.minutes}
                             aria-label={`Minutes for ${scope}`} disabled={saving} autoFocus
-                            onChange={(event) => { setEditing({ id: rule.id, minutes: event.target.value }); }}
+                            onChange={(event) => { setEditing({ rule: draftEdit.rule, minutes: event.target.value }); }}
                             onKeyDown={(event) => {
                               if (event.key !== "Escape") return;
                               event.preventDefault();
@@ -405,12 +408,12 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
                         </button>
                       </form>
                     )}
-                    {removing === rule.id && (
+                    {removing?.id === rule.id && (
                       <div className="changeovers__confirm" role="group" aria-label={`Remove the time for ${scope}?`}>
                         <p>{removalConsequence(rule, data.rules, roomNames)}</p>
                         <div className="changeovers__actions">
                           <button type="button" className="changeovers__primary" disabled={busy !== null} aria-busy={saving}
-                            onClick={() => { void remove(rule); }}>
+                            onClick={() => { void remove(removing); }}>
                             {saving && <ActivityIndicator size={14} />}
                             {saving ? "Removing…" : "Remove"}
                           </button>

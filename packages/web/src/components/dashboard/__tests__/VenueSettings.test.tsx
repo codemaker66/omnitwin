@@ -359,6 +359,21 @@ describe("VenueSettings with somebody else at the same details", () => {
     expect(save().disabled).toBe(false);
   });
 
+  it("asks about a colleague's address that comes back with the save of another box, when an address was typed meanwhile", async () => {
+    let answer: (venue: Venue) => void = () => undefined;
+    mocks.updateVenue.mockReturnValueOnce(new Promise<Venue>((resolve) => { answer = resolve; }));
+    await open();
+    type("Venue name", "Trades Hall");
+    fireEvent.click(save());
+    type("Address", "Mine");
+    await act(async () => { answer({ ...venueFixture(), name: "Trades Hall", address: "Theirs" }); await Promise.resolve(); });
+    const question = await screen.findByTestId("saved-or-yours");
+    expect(question.textContent).toContain("Theirs");
+    expect(question.textContent).toContain("Mine");
+    expect(save().disabled).toBe(true);
+    expect(mocks.updateVenue).toHaveBeenCalledTimes(1);
+  });
+
   it("calls it saved when the answer was lost and the venue, read again, has it", async () => {
     await open();
     type("Venue name", "Trades Hall");

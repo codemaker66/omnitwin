@@ -1283,6 +1283,48 @@ describe("AdminPanel after a press whose answer never came", () => {
   });
 });
 
+describe("AdminPanel left before the answer came", () => {
+  const LOST = new Error("Failed to fetch");
+  const CHANGED = new ApiError(409, "This room changed while you had it open.", "SPACE_CHANGED", {
+    name: "Grand Hall", heightM: "6.80", floorPlanOutline: spaceFixture().floorPlanOutline, changed: ["heightM"],
+  });
+  /** Presses, leaves the registry, and only then lets the press be answered. */
+  async function leaveDuring(press: { mockReturnValueOnce: (value: Promise<never>) => unknown }, go: () => void, failure: Error): Promise<void> {
+    let answer: (error: Error) => void = () => undefined;
+    press.mockReturnValueOnce(new Promise<never>((_resolve, reject) => { answer = reject; }));
+    go();
+    cleanup();
+    await act(async () => { answer(failure); await Promise.resolve(); });
+  }
+  async function readyToSave(): Promise<() => void> {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit space Grand Hall" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Space" });
+    fireEvent.change(within(dialog).getByLabelText("Height (m)"), { target: { value: "7.5" } });
+    return () => { fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" })); };
+  }
+  const said = (words: string): Promise<void> => waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith(words, "error", { person: null }); });
+
+  it("says in a notice that a colleague's change kept the save out", async () => {
+    await leaveDuring(mocks.updateSpace, await readyToSave(), CHANGED);
+    await said("Someone changed the space while you had it open, so your changes were not saved. Open it again to see what it says now.");
+  });
+
+  it("says in a notice that a save could not be confirmed, with no word of a button that is gone", async () => {
+    await leaveDuring(mocks.updateSpace, await readyToSave(), LOST);
+    await said("We could not confirm whether your changes to the space were saved. Open it again to see what it says now.");
+  });
+
+  it("says in a notice why a venue was not deleted", async () => {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Delete Venue" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete Venue" });
+    await leaveDuring(mocks.deleteVenue, () => { fireEvent.click(within(dialog).getByRole("button", { name: "Delete" })); },
+      new ApiError(409, "Two bookings are still to come.", "VENUE_IN_USE"));
+    await said("Two bookings are still to come.");
+  });
+});
+
 describe("AdminPanel when somebody else changed the room that is open", () => {
   const changed = (details: Record<string, unknown>): ApiError => new ApiError(409, "This room changed while you had it open.", "SPACE_CHANGED", {
     name: "Grand Hall", heightM: "7.00", floorPlanOutline: spaceFixture().floorPlanOutline, ...details,
