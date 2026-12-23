@@ -8,8 +8,9 @@ import { venueCalendarDate, venueDate, venueSince } from "./enquiries/enquiry-de
 // typed is lost: what was saved stands beside it.
 // ---------------------------------------------------------------------------
 
-/** What was changed: a deal on the Pipeline desk, a venue in the set. */
-export type ChangedRecord = "deal" | "venue";
+/** What was changed: a deal on the Pipeline desk, a venue in the set, a
+ *  client's setup review or billing record. */
+export type ChangedRecord = "deal" | "venue" | "setup review" | "billing record";
 
 /** "at 15:32" when the change was on the venue's today, else
  *  "on Tue 22 Sep at 15:32"; empty when the moment cannot be read. */

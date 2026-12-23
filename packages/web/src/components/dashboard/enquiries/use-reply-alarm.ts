@@ -32,6 +32,9 @@ export interface ReplyAlarmState {
   readonly alarm: ReplyAlarm | null;
   /** When each flagged enquiry arrived, by id. */
   readonly overdueSince: ReadonlyMap<string, number>;
+  /** Counts the reads the alarm asked for itself (a crossing, a retry, a
+   *  return), so the desk can read its list and counts along with them. */
+  readonly wakes: number;
 }
 
 /** How long to wait before reading the alarm again: until a beat after the
@@ -101,5 +104,5 @@ export function useReplyAlarm(replyVenueId: string | null, version: number): Rep
       .filter(([, ms]) => Number.isFinite(ms)));
   }, [alarm]);
 
-  return { alarm, overdueSince };
+  return { alarm, overdueSince, wakes };
 }

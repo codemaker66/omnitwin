@@ -65,6 +65,12 @@ const ADDED: Readonly<Record<string, readonly string[]>> = {
   enquiries: ["contact_id"],
 };
 
+/** What later migrations added to the tables it only reads: the schema declares
+ *  them, and the table it ran on had none of them (activity_notes_anywhere). */
+const ADDED_SINCE: Readonly<Record<string, readonly string[]>> = {
+  activities: ["venue_id", "contact_id", "client_account_id", "enquiry_id", "event_id", "booking_id", "direction", "idempotency_key"],
+};
+
 /** The keys, rules and indexes the migration adds to tables that already exist. */
 const ADDED_RULES: Readonly<Record<string, readonly string[]>> = {
   contacts: [
@@ -105,8 +111,8 @@ function declaredDefault(column: PgColumn): string | null {
 /** The table as the release before the migration defined it. */
 function legacyTable(table: PgTable): string {
   const config = getTableConfig(table);
-  const added = ADDED[config.name] ?? [];
-  expect(config.columns.map((column) => column.name)).toEqual(expect.arrayContaining([...added]));
+  const added = [...(ADDED[config.name] ?? []), ...(ADDED_SINCE[config.name] ?? [])];
+  expect(config.columns.map((column) => column.name)).toEqual(expect.arrayContaining(added));
   const columns = config.columns.filter((column) => !added.includes(column.name)).map((column) => {
     if (column.name === "id") return `"id" ${column.getSQLType()} PRIMARY KEY DEFAULT gen_random_uuid()`;
     const value: unknown = column.default;

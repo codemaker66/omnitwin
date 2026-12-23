@@ -10,6 +10,7 @@ import * as schema from "../db/schema.js";
 import { enquiryRoutes, writeEnquiryEdit } from "../routes/enquiries.js";
 import { opportunityRoutes } from "../routes/opportunities.js";
 import { proposalRoutes } from "../routes/proposals.js";
+import { recordsOfPerson } from "../services/client-file.js";
 import { enquiryTitleName } from "../services/enquiry-event.js";
 import {
   ErasureMovedOn,
@@ -2259,6 +2260,130 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await erase(v, cora)).toMatchObject({ ok: true });
     expect(await namedAnywhere(v, "Cora Meanwhile")).toBe(0);
     if (given && made !== undefined) expect(await names(made.eventId)).toEqual({ name: "TEST ONLY a dinner", client_name: "Dov Stayshere" });
+  });
+
+  it("a person's file and notes take in an event their records point at, or that was made for one, exactly when erasure counts it as theirs", async () => {
+    const v = await venueIn(pool, "the file, the links");
+    const una = await person(v, "Una Pointsat");
+    const ewan = await person(v, "Ewan Pointstoo");
+    const asked = await enquiry(v, { contactId: una, name: "Una Pointsat" });
+    const led = await deal(v, { title: "TEST ONLY her dinner", leadId: una });
+    const offer = await proposal(v, { title: "TEST ONLY her offer", status: "draft", dealId: led });
+    const own: string[] = [];
+    for (const [table, record] of [["enquiries", asked], ["opportunities", led], ["proposals", offer]] as const) {
+      const pointedAt = await event(v, "TEST ONLY hers", null);
+      await link(pool, table, record, pointedAt);
+      own.push(pointedAt);
+    }
+    // Made for an enquiry of hers, whose link has moved to another event since.
+    const moved = await enquiry(v, { contactId: una, name: "Una Pointsat" });
+    own.push(await openAsEvent(v, moved));
+    await link(pool, "enquiries", moved, own[0] ?? null);
+    // Another live person's enquiry points at this one too.
+    const shared = await event(v, "TEST ONLY shared", null);
+    await link(pool, "enquiries", await enquiry(v, { contactId: una, name: "Una Pointsat" }), shared);
+    await link(pool, "enquiries", await enquiry(v, { contactId: ewan, name: "Ewan Pointstoo" }), shared);
+    // And this one is laid out from the proposal of a deal he leads, made from her enquiry.
+    const taken = await enquiry(v, { contactId: una, name: "Una Pointsat" });
+    const his = await proposal(v, { title: "TEST ONLY his offer", status: "draft", enquiryId: taken,
+      dealId: await deal(v, { title: "TEST ONLY his dinner", leadId: ewan, enquiryId: taken }) });
+    const laid = await event(v, "TEST ONLY his, laid out", null);
+    await planOn(v, laid);
+    await pool.query("UPDATE proposals SET configuration_id = (SELECT configuration_id FROM event_configuration_links WHERE event_id = $2) WHERE id = $1", [his, laid]);
+    await link(pool, "enquiries", taken, laid);
+
+    const found = await classified(v, una);
+    expect([...found.own].sort()).toEqual([...own].sort());
+    expect([...found.near].sort()).toEqual([shared, laid].sort());
+    expect([...(await recordsOfPerson(db, v.venueId, una)).event ?? []].sort()).toEqual([...own].sort());
+  });
+
+  it.each([
+    ["it points at itself", "enquiry"], ["a deal made from it points at", "deal"], ["a proposal of that deal points at", "proposal"],
+    ["was made for it, though its link has moved since", "made"], ["a date it once held is in", "booking"],
+  ] as const)("the 24-month pass takes an enquiry with no person off the night's list for a call kept since on an event that %s", async (_which, by) => {
+    const v = await venueIn(pool, `retention, a lone enquiry's event by ${by}`);
+    const lone = await enquiry(v, { name: "Xanthe Nobodys", at: longAgo });
+    const its = by === "made" ? await openAsEvent(v, lone) : await event(v, "TEST ONLY its event", null);
+    const itsDeal = await deal(v, { title: "TEST ONLY its deal", enquiryId: lone, at: longAgo });
+    if (by === "enquiry") await link(pool, "enquiries", lone, its);
+    if (by === "deal") await link(pool, "opportunities", itsDeal, its);
+    if (by === "proposal") await link(pool, "proposals", await proposal(v, { title: "TEST ONLY its offer", status: "draft", dealId: itsDeal, at: longAgo }), its);
+    if (by === "made") await link(pool, "enquiries", lone, await event(v, "TEST ONLY where its link went", null));
+    if (by === "booking") await booking(v, { eventId: its, enquiryId: lone, kind: "hold", status: "released", at: longAgo });
+    await longSince("enquiries", lone);
+    const listed = async (): Promise<number> => (await eraseLapsedPeople(db, { now: passNow, dryRun: true, limits: { examined: 0 } })).deferred.enquiries;
+    const before = await listed();
+    // The step looks again before it deletes, so the list is asked by itself.
+    await pool.query("INSERT INTO activities (venue_id, event_id, type, body) VALUES ($1, $2, 'call', 'TEST ONLY rang')", [v.venueId, its]);
+    expect(await listed()).toBe(before - 1);
+  });
+
+  /** A call kept on these long ago, as the notes' route writes one. */
+  async function rang(v: SpineVenue, words: string, on: { readonly event?: string; readonly enquiry?: string; readonly booking?: string; readonly person?: string }): Promise<string> {
+    return id(`INSERT INTO activities (venue_id, event_id, enquiry_id, booking_id, contact_id, type, direction, body, created_at)
+      VALUES ($1, $2, $3, $4, $5, 'call', 'in', $6, $7) RETURNING id`,
+    [v.venueId, on.event ?? null, on.enquiry ?? null, on.booking ?? null, on.person ?? null, words, longAgo]);
+  }
+
+  /** What a note is on now, and what it says; undefined when it has gone. */
+  async function noteNow(noteId: string): Promise<unknown> {
+    return value(`SELECT row_to_json(a) AS value FROM (SELECT contact_id, event_id, enquiry_id, booking_id, body FROM activities WHERE id = $1) a`, [noteId]);
+  }
+
+  it("a kept person's enquiry goes with the notes on the event it leaves to nobody; a note on one still in use is put on the person, and their own erasure finds it", async () => {
+    const v = await venueIn(pool, "retention, notes on a made event");
+    const { personId: una, booked } = await keptByAnInk(v, "Una Keptwell");
+    // Nothing but notes is left on this one. Staff typed its name, which a note must not keep on it.
+    const { made: alone } = await spareAndMade(v, una, "Una Keptwell");
+    await pool.query("UPDATE events SET name = 'TEST ONLY Una K party' WHERE id = $1", [alone]);
+    const onItAlone = await rang(v, "Una Keptwell asked about the side door", { event: alone });
+    const onHerToo = await rang(v, "Una Keptwell prefers mornings", { event: alone, person: una });
+    // A hold that was released is left on this one.
+    const { spare, made: inUse } = await spareAndMade(v, una, "Una Keptwell");
+    const hold = await booking(v, { eventId: inUse, enquiryId: spare, kind: "hold", status: "released", at: longAgo });
+    const onEvent = await rang(v, "Una Keptwell asked for a quieter room", { event: inUse });
+    const onHold = await rang(v, "Una Keptwell let the date go", { booking: hold });
+    const onEnquiryToo = await rang(v, "Una Keptwell wants the same again", { enquiry: spare, event: inUse });
+
+    await passKeeps(v, una);
+    expect(await noteNow(onItAlone)).toBeUndefined();
+    expect(await names(alone)).toEqual({ name: "Event", client_name: null });
+    expect(await noteNow(onHerToo)).toMatchObject({ contact_id: una, event_id: null });
+    // Nothing takes a kept person's name out, so each that stays leads back to her.
+    expect(await noteNow(onEvent)).toMatchObject({ contact_id: una, event_id: inUse });
+    expect(await noteNow(onHold)).toMatchObject({ contact_id: una, booking_id: hold });
+    expect(await noteNow(onEnquiryToo)).toMatchObject({ contact_id: una, enquiry_id: null, event_id: inUse });
+
+    // Her booking falls through and she asks to be erased.
+    await pool.query("UPDATE bookings SET deleted_at = now() WHERE enquiry_id = $1", [booked]);
+    expect(await erase(v, una)).toMatchObject({ ok: true });
+    expect(await count("activities WHERE venue_id = $1 AND body LIKE '%Una%'", [v.venueId])).toBe(0);
+    expect(await noteNow(onHerToo)).toBeUndefined();
+    expect(await noteNow(onEvent)).toMatchObject({ event_id: inUse, body: "Erased asked for a quieter room" });
+  });
+
+  it("an erasure, and the pass for an enquiry with no person, take the notes on an event they leave to nobody, and only the name from those on one in use", async () => {
+    const v = await venueIn(pool, "erasure, notes on a made event");
+    for (const whose of ["person", "nobody"] as const) {
+      const name = whose === "person" ? "Vera Goeswell" : "Xena Goeswell";
+      const theirs = whose === "person" ? await person(v, name, longAgo) : null;
+      const asked = async (): Promise<string> => enquiry(v, { ...(theirs === null ? {} : { contactId: theirs }), name, at: longAgo });
+      const left = await openAsEvent(v, await asked());
+      const inUse = await openAsEvent(v, await asked());
+      await planOn(v, inUse);
+      const goes = await rang(v, "Rang about the side door", { event: left });
+      const stays = await rang(v, `${name} rang about the side door`, { event: inUse });
+      if (theirs === null) {
+        for (const made of [left, inUse]) await pool.query("UPDATE enquiries SET created_at = $2, updated_at = $2 WHERE event_id = $1", [made, longAgo]);
+        expect(await eraseLapsedPeople(db, { now: passNow, startsOn: new Date("2024-01-01T00:00:00Z") })).toMatchObject({ enquiries: 2, failed: 0 });
+      } else {
+        // The one that goes is counted as deleted and not as reworded.
+        expect(await erase(v, theirs)).toMatchObject({ ok: true, counts: { notes: 1, enquiries: 2 } });
+      }
+      expect(await noteNow(goes), whose).toBeUndefined();
+      expect(await noteNow(stays), whose).toMatchObject({ event_id: inUse, body: "Erased rang about the side door" });
+    }
   });
 
   /** How many people, at every venue, the pass reads as due before any step (a dry run that looks at nobody). */

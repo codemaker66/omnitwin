@@ -110,6 +110,20 @@ export async function lockPerson(tx: PeopleTx, scopeVenueId: string | null, pers
   return stateOf(row);
 }
 
+/**
+ * What lockPerson would answer, holding the person only as much as a write
+ * that points at them needs: FOR KEY SHARE, what its foreign key takes
+ * anyway, or FOR NO KEY UPDATE when it is about to change their row too. A
+ * merge, its undo or an erasure (FOR UPDATE) waits for either, or is waited
+ * for and then seen.
+ */
+export async function holdPerson(
+  tx: PeopleTx, venueId: string, personId: string, strength: "key share" | "no key update",
+): Promise<PersonLock> {
+  const [row] = await tx.select().from(contacts).where(personAt(venueId, personId)).limit(1).for(strength);
+  return stateOf(row);
+}
+
 /** What lockPerson would answer, read without a lock: for a preview, which
  *  writes nothing and so needs no lock. */
 export async function readPersonState(db: PeopleConn, scopeVenueId: string | null, personId: string): Promise<PersonLock> {

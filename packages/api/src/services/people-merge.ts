@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
-import { alias, type AnyPgColumn, type PgUpdateSetSource } from "drizzle-orm/pg-core";
+import { alias, type PgUpdateSetSource } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import {
   MERGE_FILLED_FIELDS,
@@ -18,8 +18,9 @@ import {
   type RecordMergeSnapshot,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
+import { exactTime, timeOf } from "../utils/exact-time.js";
 import { outerColumn } from "../utils/outer-column.js";
-import { accountMemberships, clientAccounts, contactPoints, contacts, enquiries, opportunities, recordMerges } from "../db/schema.js";
+import { accountMemberships, activities, clientAccounts, contactPoints, contacts, enquiries, opportunities, recordMerges } from "../db/schema.js";
 import {
   adoptLegacyMirror,
   legacyAdoption,
@@ -39,8 +40,8 @@ import {
 // The record that closes (L, the merged) hands everything to the one that
 // stays (S, the survivor), in one transaction: its points and memberships,
 // the enquiries and deals that name it, the organisations whose primary
-// contact it is, and the tombstones of earlier merges into it, so every
-// tombstone stays one hop from a live record. Points and memberships S
+// contact it is, the tombstones of earlier merges into it, so every tombstone
+// stays one hop from a live record, and the calls and notes on it. Points and memberships S
 // already holds are removed rather than moved, and live on in the record's
 // snapshot. S's empty fields are filled from L; S's mirrors are refreshed,
 // and L's, which now hold nothing. L becomes a tombstone (merged_into_id and
@@ -147,9 +148,9 @@ function countAll(): SQL<number> {
   return sql<number>`count(*)::int`.mapWith(Number);
 }
 
-/** What points at the person by enquiry, deal, organisation and tombstone. */
+/** What points at the person by enquiry, deal, organisation, tombstone and note. */
 async function pointingCounts(db: PeopleConn, venueId: string, personId: string): Promise<{
-  enquiries: number; deals: number; organisations: number; tombstones: number;
+  enquiries: number; deals: number; organisations: number; tombstones: number; notes: number;
 }> {
   const [enquiryCount] = await db.select({ n: countAll() }).from(enquiries)
     .where(and(eq(enquiries.contactId, personId), eq(enquiries.venueId, venueId)));
@@ -159,11 +160,14 @@ async function pointingCounts(db: PeopleConn, venueId: string, personId: string)
     .where(and(eq(clientAccounts.primaryContactId, personId), eq(clientAccounts.venueId, venueId)));
   const [tombstoneCount] = await db.select({ n: countAll() }).from(contacts)
     .where(and(eq(contacts.mergedIntoId, personId), eq(contacts.venueId, venueId)));
+  const [noteCount] = await db.select({ n: countAll() }).from(activities)
+    .where(and(eq(activities.contactId, personId), eq(activities.venueId, venueId)));
   return {
     enquiries: enquiryCount?.n ?? 0,
     deals: dealCount?.n ?? 0,
     organisations: organisationCount?.n ?? 0,
     tombstones: tombstoneCount?.n ?? 0,
+    notes: noteCount?.n ?? 0,
   };
 }
 
@@ -225,14 +229,20 @@ export async function previewPersonMerge(
       "opportunities.primary_contact_id": pointing.deals,
       "client_accounts.primary_contact_id": pointing.organisations,
       "contacts.merged_into_id": pointing.tombstones,
+      "activities.contact_id": pointing.notes,
     },
     alreadyHeld: { contactPoints: heldPoints, memberships: heldMemberships },
   };
 }
 
+/** What a merge made before a call or a note could be on a person moved none
+ *  of, and does not name: its record reads as it always has. */
+const ADDED_SINCE: MergeMoveTarget = "activities.contact_id";
+
 function countsOf(moves: readonly RecordMergeMove[]): MergeMoves {
   const countOf = (target: MergeMoveTarget): number => {
     const move = moves.find((entry) => entry.target === target);
+    if (move === undefined && target === ADDED_SINCE) return 0;
     if (move === undefined) throw new Error(`A merge record has no ${target} move`);
     return move.ids.length;
   };
@@ -243,6 +253,7 @@ function countsOf(moves: readonly RecordMergeMove[]): MergeMoves {
     "opportunities.primary_contact_id": countOf("opportunities.primary_contact_id"),
     "client_accounts.primary_contact_id": countOf("client_accounts.primary_contact_id"),
     "contacts.merged_into_id": countOf("contacts.merged_into_id"),
+    "activities.contact_id": countOf("activities.contact_id"),
   };
 }
 
@@ -303,22 +314,11 @@ async function idsWritten(tx: PeopleTx, statement: SQL): Promise<string[]> {
 // PostgreSQL keeps a timestamp to the microsecond; a JavaScript Date keeps
 // milliseconds. So no time a merge record keeps, and no time a merge or undo
 // writes from one, ever passes through a Date: each is read in SQL as UTC
-// text with six fractional digits (exactTime), kept as that text, and written
-// back by casting it (`::timestamptz`), which parses the text exactly, in any
-// session time zone. A merge undone puts every row back as it was, not a
-// fraction of a millisecond off.
+// text with six fractional digits (exactTime, utils/exact-time.ts), kept as
+// that text, and written back by casting it (timeOf), which parses the text
+// exactly, in any session time zone. A merge undone puts every row back as it
+// was, not a fraction of a millisecond off.
 // ---------------------------------------------------------------------------
-
-/** A stored time as UTC text to the microsecond, "2026-10-01T09:00:00.123456Z";
- *  NULL stays NULL. */
-function exactTime(column: AnyPgColumn): SQL<string | null> {
-  return sql<string | null>`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-}
-
-/** The time exactTime read, written back exactly. */
-function timeOf(text: string): SQL {
-  return sql`${text}::timestamptz`;
-}
 
 const survivorAlias = alias(contacts, "survivor");
 
@@ -448,6 +448,11 @@ async function mergeLocked(tx: PeopleTx, closing: ContactRow, survivor: ContactR
   const movedTombstoneIds = (await tx.update(contacts).set({ mergedIntoId: S })
     .where(and(eq(contacts.mergedIntoId, L), eq(contacts.venueId, venueId)))
     .returning({ id: contacts.id })).map((row) => row.id);
+  // The calls and notes on L. One being written holds L first
+  // (services/notes.ts), so it is here, or it is refused with S.
+  const movedNoteIds = (await tx.update(activities).set({ contactId: S })
+    .where(and(eq(activities.contactId, L), eq(activities.venueId, venueId)))
+    .returning({ id: activities.id })).map((row) => row.id);
 
   // 10. S's empty fields, filled from L; the later last contact of the two,
   // decided in SQL and copied exactly.
@@ -491,6 +496,7 @@ async function mergeLocked(tx: PeopleTx, closing: ContactRow, survivor: ContactR
     "opportunities.primary_contact_id": movedDealIds,
     "client_accounts.primary_contact_id": movedOrganisationIds,
     "contacts.merged_into_id": movedTombstoneIds,
+    "activities.contact_id": movedNoteIds,
   };
   const moves: RecordMergeMove[] = MERGE_MOVE_TARGETS.map((target) => ({ target, ids: moved[target] }));
   // Every time in it is exact text (exactTime); the schema checks each one.
@@ -632,7 +638,8 @@ interface ReadableMerge {
 /**
  * The record's moves and snapshot, parsed with their schemas and checked
  * against the record itself before anything is written from them: every
- * target once; the snapshot of the merged person, at the record's venue, with
+ * target once (but for one added since, ADDED_SINCE, which a merge made
+ * before it leaves out); the snapshot of the merged person, at the record's venue, with
  * every point and membership theirs and there; and every removed row in the
  * snapshot. Anything else is an unreadable record.
  */
@@ -648,7 +655,8 @@ function readMerge(record: {
     row.venueId === record.venueId && row.contactId === record.mergedId;
   const pointIds = new Set(kept.contactPoints.map((point) => point.id));
   const membershipIds = new Set(kept.memberships.map((membership) => membership.id));
-  const agrees = moves.data.length === MERGE_MOVE_TARGETS.length && byTarget.size === MERGE_MOVE_TARGETS.length
+  const agrees = moves.data.length === byTarget.size
+    && MERGE_MOVE_TARGETS.every((target) => target === ADDED_SINCE || byTarget.has(target))
     && kept.person.id === record.mergedId && kept.person.venueId === record.venueId
     && kept.contactPoints.every(theirs) && kept.memberships.every(theirs)
     && kept.removed.contactPointIds.every((id) => pointIds.has(id))
@@ -722,6 +730,10 @@ async function moveBack(tx: PeopleTx, merge: ReadableMerge, target: MergeMoveTar
       return (await tx.update(contacts).set({ mergedIntoId: L })
         .where(and(inArray(contacts.id, ids), eq(contacts.mergedIntoId, S), eq(contacts.venueId, venueId)))
         .returning({ id: contacts.id })).map((row) => row.id);
+    case "activities.contact_id":
+      return (await tx.update(activities).set({ contactId: L })
+        .where(and(inArray(activities.id, ids), eq(activities.contactId, S), eq(activities.venueId, venueId)))
+        .returning({ id: activities.id })).map((row) => row.id);
   }
 }
 
@@ -904,6 +916,7 @@ async function undoLocked(tx: PeopleTx, merge: ReadableMerge, actorId: string): 
     "opportunities.primary_contact_id": back.get("opportunities.primary_contact_id")?.length ?? 0,
     "client_accounts.primary_contact_id": back.get("client_accounts.primary_contact_id")?.length ?? 0,
     "contacts.merged_into_id": back.get("contacts.merged_into_id")?.length ?? 0,
+    "activities.contact_id": back.get("activities.contact_id")?.length ?? 0,
   };
   const report = MergeUndoReportSchema.parse({ restored, skipped });
   await tx.update(recordMerges).set({ undoneAt: sql`now()`, undoneBy: actorId, undoReport: report })
