@@ -835,6 +835,108 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
     mineIsBack(revision);
   });
 
+  /**
+   * Table 4 is moved on the newer version and put back again, for each way the saves around that can have gone: what the
+   * server holds by then, and whether the browser asks before the page closes. It does not ask while the answer to a save
+   * of the move is still out. So it is on every layout: the first of the older faults in T-883's record.
+   */
+  type Standing = { readonly revision: number; readonly rows: readonly PlacedObject[]; readonly asks: boolean };
+  const movedTo9 = [wire(T1, 1), wire(T2, 20), wire(T4, 9)];
+  const SAVES_AROUND_IT: readonly (readonly [string, (takeBack: () => void) => Promise<Standing>])[] = [
+    ["my save of the move landed", async (takeBack) => {
+      step(9);
+      await saved(4);
+      takeBack();
+      return { revision: 4, rows: movedTo9, asks: true };
+    }],
+    ["the answer to my save of the move came after I took it back", async (takeBack) => {
+      step(9);
+      let answer: (value: configApi.BatchSaveResponse) => void = () => undefined;
+      vi.mocked(configApi.authBatchSave).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      const saving = store().saveToServer(true);
+      takeBack();
+      answer({ objects: [...movedTo9], revision: 4 });
+      await saving;
+      return { revision: 4, rows: movedTo9, asks: true };
+    }],
+    ["my save of the move was not stored, and no answer came", async (takeBack) => {
+      step(9);
+      await unanswered();
+      takeBack();
+      return { revision: 3, rows: THEIRS, asks: false };
+    }],
+    ["my save of the move was stored, and no answer came", async (takeBack) => {
+      step(9);
+      await unanswered();
+      takeBack();
+      return { revision: 4, rows: movedTo9, asks: false };
+    }],
+    ["their next save had come before the move", (takeBack) => {
+      theySave(FOURTH, 4, "adopted");
+      step(9);
+      takeBack();
+      return Promise.resolve({ revision: 4, rows: FOURTH, asks: false });
+    }],
+    ["their next save came after mine of the move had landed", async (takeBack) => {
+      step(9);
+      await saved(4);
+      const rows = [wire(T1, 1), wire(T2, 25), wire(T4, 9)];
+      theySave(rows, 5, "adopted");
+      takeBack();
+      return { revision: 5, rows, asks: true };
+    }],
+    ["their next save came under the move, before it was saved", (takeBack) => {
+      step(9);
+      theySave(FOURTH, 4, "rebased");
+      takeBack();
+      return Promise.resolve({ revision: 4, rows: FOURTH, asks: false });
+    }],
+  ];
+  const TAKING_IT_BACK: readonly (readonly [string, () => void])[] = [
+    ["Undo", () => { store().undo(); }],
+    ["hand", () => { step(4); }],
+  ];
+  const EVERY_WAY = SAVES_AROUND_IT.flatMap(([how, around]) => TAKING_IT_BACK.map(([by, takeBack]) => [how, by, around, takeBack] as const));
+
+  it.each(EVERY_WAY)("where %s, and the move is taken back by %s, a page closed then opens with mine and the choice", async (_how, _by, around, takeBack) => {
+    open(MINE, true);
+    await meet();
+    await show();
+    const { revision, rows, asks } = await around(takeBack);
+    expect(at(T4)).toBe(4);
+    expect(hasUnsavedWork(store())).toBe(true);
+    expect(leaveLosesWork(store())).toBe(asks);
+    requestedSaves.mockClear();
+
+    await openAgain(onServer(revision, rows));
+
+    mineIsBack(revision);
+  });
+
+  it.each(EVERY_WAY)("where %s, and the move is taken back by %s, that has reached the server before another layout opens, and mine stays here", async (_how, _by, around, takeBack) => {
+    open(MINE, true);
+    await meet();
+    await show();
+    const { revision, rows } = await around(takeBack);
+    let now = onServer(revision, rows);
+    vi.mocked(configApi.getConfig).mockImplementation(() => Promise.resolve(now));
+    vi.mocked(configApi.authBatchSave).mockImplementation((_id, objects, over) => {
+      const held = now.revision ?? 0;
+      if (over !== held) return Promise.reject(refused(over ?? 0, held, { userId: ME.id, name: "TEST ONLY Me" }));
+      now = onServer(held + 1, rowsOf(objects));
+      return Promise.resolve({ revision: held + 1, objects: [...now.objects] });
+    });
+
+    expect(await saveBeforeLayoutChange()).toBe("kept");
+
+    // Theirs stands as they have it, with nothing left of a move that was taken back.
+    const theirs = rows.map((row) => (row.id === T4 ? 4 : Number(row.positionX)));
+    expect(now.objects.map((row) => Number(row.positionX))).toEqual(theirs);
+    requestedSaves.mockClear();
+    await openAgain(now);
+    mineIsBack(now.revision ?? 0);
+  });
+
   it("the browser asks where a table I took away there is back, and the save that may have taken it off had no answer", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     open(MINE, true);
