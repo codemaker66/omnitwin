@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { DepositRequestView, StaffDepositView } from "@omnitwin/types";
+import type { DepositPaymentView, DepositRequestView, StaffDepositView } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { DeskProposalSchema, type DeskProposal } from "../../../../api/proposals.js";
 import { DepositPanel } from "../DepositPanel.js";
@@ -88,6 +88,136 @@ describe("the deposit on the desk", () => {
     render(<DepositPanel proposal={PROPOSAL} />);
     expect(await screen.findByText(/Deposits are not set up for this venue/u)).toBeTruthy();
     expect(screen.queryByTestId("deposit-ask")).toBeNull();
+  });
+});
+
+describe("what a press on the deposit leaves said", () => {
+  const PAGE: DepositPaymentView = {
+    id: "2a6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11", state: "open", amountMinor: 62_500, currency: "GBP", amountReceivedMinor: null,
+    amountRefundedMinor: 0, failureMessage: null, createdAt: new Date(Date.now() - 5 * 60_000).toISOString(), paidAt: null, lastEventAt: null,
+  };
+  const OPENED: DepositRequestView = { ...REQUEST, payments: [PAGE] };
+  const GONE: DepositRequestView = { ...OPENED, state: "cancelled", cancelledAt: "2026-10-27T12:00:00.000Z" };
+  const NOT_CLOSED = "Withdrawn, but Stripe could not be reached to close the payment page the client has open. If they pay on it, the payment is recorded and shown here.";
+  const STALE = "The deposit could not be read again just now, so what shows here may be out of date.";
+  const alerts = (): readonly (string | null)[] => screen.queryAllByRole("alert").map((alert) => alert.textContent);
+  const list = (): HTMLDetailsElement | null => screen.getByText("Earlier requests (1)").closest("details");
+  const press = async (): Promise<void> => { fireEvent.click(await screen.findByTestId("deposit-withdraw")); };
+
+  it("keeps saying a payment page may still be open after the request has moved to the earlier ones, until Stripe says", async () => {
+    mockGet.mockResolvedValueOnce(view([OPENED])).mockResolvedValueOnce(view([GONE])).mockResolvedValue(view([{ ...GONE, payments: [{ ...PAGE, state: "expired" }] }]));
+    mockCancel.mockRejectedValue(new ApiError(502, NOT_CLOSED, "PAYMENT_PROVIDER_UNAVAILABLE"));
+    const { rerender } = render(<DepositPanel proposal={PROPOSAL} readKey={0} />);
+    await press();
+    expect(await screen.findByTestId("deposit-ask")).toBeTruthy();
+    expect(alerts()).toEqual([NOT_CLOSED]);
+    expect(list()?.open).toBe(true);
+    rerender(<DepositPanel proposal={PROPOSAL} readKey={1} />);
+    await waitFor(() => { expect(alerts()).toEqual([]); });
+    expect(list()?.open).toBe(false);
+  });
+
+  it("keeps saying the client paid as it was withdrawn until the payment itself shows, in sight", async () => {
+    const paid = "The client paid as this was withdrawn. The payment stays on record and shows here once Stripe confirms it; refund it in Stripe if it should not stand.";
+    mockGet.mockResolvedValueOnce(view([OPENED])).mockResolvedValueOnce(view([GONE]))
+      .mockResolvedValue(view([{ ...GONE, state: "paid", payments: [{ ...PAGE, state: "paid", amountReceivedMinor: 62_500, paidAt: "2026-10-27T12:00:00.000Z" }] }]));
+    mockCancel.mockRejectedValue(new ApiError(409, paid, "DEPOSIT_PAID_AS_WITHDRAWN"));
+    const { rerender } = render(<DepositPanel proposal={PROPOSAL} readKey={0} />);
+    await press();
+    expect(await screen.findByTestId("deposit-ask")).toBeTruthy();
+    expect(alerts()).toEqual([paid]);
+    rerender(<DepositPanel proposal={PROPOSAL} readKey={1} />);
+    await waitFor(() => { expect(alerts()).toEqual([]); });
+    expect(list()?.open).toBe(true);
+    expect(list()?.textContent).toMatch(/Withdrawn .*\. Paid /u);
+  });
+
+  it("says a page may still be open to whoever reads the deposit later, and not where Stripe answered that it was closed", async () => {
+    mockGet.mockResolvedValue(view([GONE]));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await waitFor(() => { expect(list()?.open).toBe(true); });
+    expect(list()?.textContent).toMatch(/Stripe has not yet said that the payment page opened .+ is closed\. It closes by itself within an hour/u);
+    cleanup();
+
+    mockGet.mockResolvedValueOnce(view([OPENED])).mockResolvedValue(view([GONE]));
+    mockCancel.mockResolvedValue(GONE);
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await press();
+    expect(await screen.findByTestId("deposit-ask")).toBeTruthy();
+    expect(list()?.textContent).not.toContain("Stripe has not yet said");
+    expect(alerts()).toEqual([]);
+  });
+
+  it("shows the request it made, and the one it withdrew, when the deposit cannot be read again after it", async () => {
+    mockGet.mockResolvedValueOnce(view([])).mockRejectedValue(new Error("offline"));
+    mockRequest.mockResolvedValue(REQUEST);
+    mockCancel.mockResolvedValue({ ...REQUEST, state: "cancelled", cancelledAt: "2026-10-27T12:00:00.000Z" });
+    render(<DepositPanel proposal={PROPOSAL} />);
+    fireEvent.change(await screen.findByTestId("deposit-value"), { target: { value: "25" } });
+    fireEvent.click(screen.getByTestId("deposit-ask-button"));
+    expect((await screen.findByTestId("deposit-asked")).textContent).toBe("£625.00, 25% of version 1's £2,500.00");
+    await waitFor(() => { expect(alerts()).toEqual([STALE]); });
+    await press();
+    expect(await screen.findByTestId("deposit-ask")).toBeTruthy();
+    expect(list()?.textContent).toMatch(/Withdrawn/u);
+    // Read at last: nothing is out of date any more.
+    mockGet.mockReset();
+    mockGet.mockResolvedValue(view([]));
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    await waitFor(() => { expect(alerts()).toEqual([]); });
+  });
+
+  it("reads the deposit again for a request nobody answered, and says which it was", async () => {
+    const ask = async (): Promise<void> => {
+      fireEvent.change(await screen.findByTestId("deposit-value"), { target: { value: "25" } });
+      fireEvent.click(screen.getByTestId("deposit-ask-button"));
+    };
+    mockRequest.mockRejectedValue(new Error("offline"));
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([REQUEST]));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await ask();
+    expect(await screen.findByTestId("deposit-asked")).toBeTruthy();
+    expect(alerts()).toEqual([]);
+    cleanup();
+
+    mockGet.mockReset();
+    mockGet.mockResolvedValueOnce(view([])).mockResolvedValue(view([]));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await ask();
+    await waitFor(() => { expect(alerts()).toEqual(["No answer came back, and no request is on record. Ask again if you still want one: there is never more than one at a time."]); });
+    const value = screen.getByTestId("deposit-value");
+    expect(value instanceof HTMLInputElement && value.value).toBe("25");
+    cleanup();
+
+    mockGet.mockReset();
+    mockGet.mockResolvedValueOnce(view([])).mockRejectedValue(new Error("offline"));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await ask();
+    await waitFor(() => { expect(alerts()).toEqual([STALE, "No answer came back, so this page cannot tell whether the deposit was asked for."]); });
+  });
+
+  it("reads the deposit again for a withdrawal nobody answered, and says which it was", async () => {
+    mockCancel.mockRejectedValue(new ApiError(504, "Gateway timeout", "UPSTREAM"));
+    mockGet.mockResolvedValueOnce(view([REQUEST])).mockResolvedValue(view([{ ...REQUEST, state: "cancelled", cancelledAt: "2026-10-27T12:00:00.000Z" }]));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await press();
+    expect(await screen.findByTestId("deposit-ask")).toBeTruthy();
+    expect(alerts()).toEqual([]);
+    cleanup();
+
+    mockGet.mockReset();
+    mockGet.mockResolvedValue(view([REQUEST]));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await press();
+    await waitFor(() => { expect(alerts()).toEqual(["No answer came back, and the request still stands. Withdraw it again if you still want to."]); });
+    expect(screen.getByTestId("deposit-withdraw").hasAttribute("disabled")).toBe(false);
+    cleanup();
+
+    mockGet.mockReset();
+    mockGet.mockResolvedValueOnce(view([REQUEST])).mockRejectedValue(new Error("offline"));
+    render(<DepositPanel proposal={PROPOSAL} />);
+    await press();
+    await waitFor(() => { expect(alerts()).toEqual([STALE, "No answer came back, so this page cannot tell whether the request was withdrawn."]); });
   });
 });
 

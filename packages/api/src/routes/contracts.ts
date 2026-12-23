@@ -24,6 +24,7 @@ import {
   contractSource,
   latestContractVersion,
   latestShownContractVersion,
+  signatureRecord,
   staffContractVersions,
   storedDocument,
 } from "../services/contracts.js";
@@ -167,7 +168,11 @@ export async function proposalContractRoutes(server: FastifyInstance, opts: { db
       const next = contractDocument(source, client, body.data.terms, (latest?.version ?? 0) + 1, new Date());
       // The same contract again is the version already prepared, not a new one.
       const latestDocument = latest === undefined ? null : storedDocument(latest);
-      if (latest !== undefined && latestDocument !== null && sameContractContent(latestDocument, next)) return { row: latest, created: false };
+      // Its signature comes with it: the client may have signed since the desk was read.
+      if (latest !== undefined && latestDocument !== null && sameContractContent(latestDocument, next)) {
+        const [signature] = await tx.select().from(proposalContractSignatures).where(eq(proposalContractSignatures.contractVersionId, latest.id)).limit(1);
+        return { row: latest, created: false, signature: signature === undefined ? null : signatureRecord(signature) };
+      }
       // Terms begun from an earlier version would put a colleague's newer ones aside unseen, and the client
       // signs the latest alone. Asked under the proposal's hold, so two people pressing at once are told apart;
       // and of the version staff are shown, so one whose document cannot be read stops nobody for good.
@@ -188,7 +193,7 @@ export async function proposalContractRoutes(server: FastifyInstance, opts: { db
         createdByLabel: request.user.email,
       }).returning();
       if (row === undefined) throw new Error("contract version insert returned no row");
-      return { row, created: true };
+      return { row, created: true, signature: null };
     });
     if (outcome === "changed") return reply.status(409).send(VERSION_CHANGED);
     if (outcome.newer !== undefined) return reply.status(409).send(newerContractVersion(outcome.newer));
@@ -203,7 +208,7 @@ export async function proposalContractRoutes(server: FastifyInstance, opts: { db
         documentHash: outcome.row.documentHash,
         createdAt: outcome.row.createdAt.toISOString(),
         createdByLabel: outcome.row.createdByLabel,
-        signature: null,
+        signature: outcome.signature,
       },
     });
   });

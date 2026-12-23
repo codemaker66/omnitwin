@@ -1,0 +1,6 @@
+QuoteSchema / QuoteWithLineItemsSchema > takes a valid-until date only when the calendar has it
+ProposalLayoutSnapshotSchema (T-427 phase 7) > keeps the room's corners and the count of pieces left out, and reads a version saved without either
+ProposalVersionContentSchema: a version as it is written > refuses an unsupported claim in a quote line or in what is included, naming the place
+ProposalVersionContentSchema: a version as it is written > still reads a version stored before those texts were checked, so its client can open, sign and pay
+commercial spine schemas > takes a deal's date only when the calendar has it
+revenue analytics contracts > blocks every phrase a proposal refuses, from the one list

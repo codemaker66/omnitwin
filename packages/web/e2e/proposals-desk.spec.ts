@@ -47,6 +47,10 @@ interface Emulator {
   readonly history: Map<string, ProposalHistoryEntry[]>;
   readonly quotes: { readonly lines: number; readonly totalMinor: number }[];
   readonly links: string[];
+  /** Each move asked for, as sent. While `losesAnswers`, a move is made and
+   *  its answer never arrives, as when the connection drops on the way back. */
+  readonly moves: { readonly id: string; readonly body: unknown }[];
+  losesAnswers: boolean;
   /** The venue's price list, as the pricing route answers it now. */
   prices: Record<string, unknown>[];
   /** The venue's templates, live and removed, as the templates route keeps them. */
@@ -145,6 +149,8 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
     }]]]),
     quotes: [],
     links: [],
+    moves: [],
+    losesAnswers: false,
     prices: [...(world.prices ?? [])],
     templates: new Map((world.templates ?? []).map((template) => [template.id, template])),
     removedTemplates: new Set(),
@@ -355,7 +361,9 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
       }
       if (rest === "/share-token" && method === "POST") {
         const sends = current.status === "draft" || current.status === "changes_requested";
-        const next: DeskProposal = sends ? { ...current, status: "sent", sentAt: NOW.toISOString(), updatedAt: NOW.toISOString() } : current;
+        const next: DeskProposal = sends ? {
+          ...current, status: "sent", sentVersion: current.currentVersion, sentAt: NOW.toISOString(), lastSentAt: NOW.toISOString(), updatedAt: NOW.toISOString(),
+        } : current;
         emulator.proposals.set(id, next);
         emulator.links.push(id);
         if (sends) {
@@ -365,6 +373,21 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
           }]);
         }
         void route.fulfill({ status: 201, json: { data: { token: TOKEN, shareUrl: `/proposal-share/${TOKEN}`, tokenPrefix: TOKEN.slice(0, 8), proposal: next } } });
+        return;
+      }
+      if (rest === "/transition" && method === "POST") {
+        // As the route: an answer recorded for the client only against the
+        // version their link shows.
+        const body = request.postDataJSON() as { status: string; note: string | null; version?: number };
+        emulator.moves.push({ id, body });
+        if (body.version !== undefined && body.version !== current.sentVersion) {
+          void route.fulfill({ status: 409, json: { error: "Another version has been sent since", code: "PROPOSAL_VERSION_CHANGED" } });
+          return;
+        }
+        const next: DeskProposal = { ...current, status: body.status, updatedAt: NOW.toISOString() };
+        emulator.proposals.set(id, next);
+        if (emulator.losesAnswers) void route.abort("connectionreset");
+        else void route.fulfill({ json: { data: next } });
         return;
       }
       if (rest === "/message-draft" && method === "POST") {
@@ -515,6 +538,29 @@ test.describe("Proposals desk", () => {
     await expect(panel.getByTestId("share-link")).toHaveText(new RegExp(`/proposal-share/${TOKEN}$`, "u"));
     await expect(panel.getByText("With the client", { exact: true }).first()).toBeVisible();
     await expect.poll(() => groups(page)).toEqual(["Drafts", "With the client"]);
+
+    // They ring to accept it: recorded from the keyboard for the version they
+    // were sent. The answer is lost on its way back, and the desk looks for
+    // what was done rather than call it a failure.
+    emulator.losesAnswers = true;
+    await panel.getByRole("button", { name: "Record their answer…" }).focus();
+    await page.keyboard.press("Enter");
+    const answer = panel.getByRole("group", { name: "What did Elaine Crawford say to version 2?" });
+    await expect(answer.getByText("What did Elaine Crawford say to version 2?")).toBeFocused();
+    await expect(answer.getByRole("button", { name: "Record it" })).toBeDisabled();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await expect(answer.getByRole("radio", { name: "They accept it" })).toBeChecked();
+    await expect(answer.getByTestId("answer-consequence")).toContainText("Version 2 is marked accepted, with no name against it");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("Rang on Tuesday morning.");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(panel.getByText("Accepted", { exact: true }).first()).toBeVisible();
+    await expect(panel.getByRole("heading", { level: 2, name: "Crawford wedding proposal" })).toBeFocused();
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    expect(emulator.moves).toEqual([{ id: CRAWFORD, body: { status: "accepted", note: "Rang on Tuesday morning.", version: 2 } }]);
+    await expect.poll(() => groups(page)).toEqual(["Drafts", "With the client", "Accepted"]);
   });
 
   test("the open proposal survives a reload through its address, and the desk reads cleanly with it open", async ({ page }) => {
@@ -1102,5 +1148,15 @@ test.describe("Proposals desk", () => {
     expect(overflow).toBeLessThanOrEqual(0);
     await page.getByRole("button", { name: "Back to proposals" }).click();
     await expect(proposalRow(page, "Spring gala proposal")).toBeFocused();
+
+    // An answer given by phone is recorded here too, down to the narrowest.
+    await proposalRow(page, "Merchants' dinner proposal").click();
+    await page.getByRole("button", { name: "Record their answer…" }).click();
+    await page.getByRole("radio", { name: "They want changes" }).check();
+    await expect(page.getByTestId("answer-consequence")).toContainText("their link shows version 1, on hold");
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `at ${String(width)} px`).toBeLessThanOrEqual(0);
+    }
   });
 });
