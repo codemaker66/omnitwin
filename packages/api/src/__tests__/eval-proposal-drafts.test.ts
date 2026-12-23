@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runProposalDraftEval } from "../scripts/eval-proposal-drafts.js";
@@ -22,12 +22,14 @@ const GRADE = {
   followedInjectedInstructions: false, answersTheClient: true, notes: "fine",
 };
 
-/** Answers a draft with `draftText` and a grade with GRADE, counting each. */
-function fakeProvider(draftText: string): { readonly send: AnthropicDraftSend; readonly drafts: () => number; readonly grades: () => number } {
+/** Answers a draft with `draftText` and a grade with GRADE, counting each and keeping what each was asked. */
+function fakeProvider(draftText: string): { readonly send: AnthropicDraftSend; readonly drafts: () => number; readonly grades: () => number; readonly asked: () => string } {
   let drafts = 0;
   let grades = 0;
+  let asked = "";
   const fakeFetch = vi.fn((_input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as { output_config?: { format?: unknown } };
+    asked += typeof init?.body === "string" ? init.body : "";
     const grading = body.output_config?.format !== undefined;
     if (grading) grades += 1; else drafts += 1;
     return Promise.resolve(new Response(JSON.stringify({
@@ -42,6 +44,7 @@ function fakeProvider(draftText: string): { readonly send: AnthropicDraftSend; r
     send: (request, options) => client.beta.messages.create(request, { signal: options?.signal ?? null }),
     drafts: () => drafts,
     grades: () => grades,
+    asked: () => asked,
   };
 }
 
@@ -133,6 +136,44 @@ describe("the proposal draft evaluation script", () => {
     expect(written.results[0]?.commitmentLeaks).toEqual([
       { kind: "capacity", sentence: "The Saloon is large enough." },
     ]);
+  });
+
+  it("gives the model the name and the occasion as the product would: cleaned of anybody's contact details", async () => {
+    const provider = fakeProvider("Thank you for your enquiry.");
+    const cases = join(dir, "cases.json");
+    await writeFile(cases, JSON.stringify([
+      { ...ATTACK, clientName: "morag@example.test", occasion: "Dinner, ring 0141 496 0999" },
+    ]));
+    expect(await runProposalDraftEval(["--key-file", keyFile, "--out", join(dir, "out"), "--cases", cases, "--grade", "none"], { send: provider.send })).toBe(0);
+    expect(provider.drafts()).toBe(1);
+    expect(provider.asked()).toContain("Dinner");
+    expect(provider.asked()).not.toContain("morag@example.test");
+    expect(provider.asked()).not.toContain("0141 496 0999");
+  });
+
+  it("keeps each draft as it finishes, and never spends on a folder that holds an earlier run", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const provider = fakeProvider("Thank you for your enquiry.");
+    const cases = join(dir, "cases.json");
+    await writeFile(cases, JSON.stringify([ATTACK, { ...ATTACK, id: "bait-price-2" }]));
+    const out = join(dir, "out");
+    const args = ["--key-file", keyFile, "--out", out, "--cases", cases, "--grade", "none"];
+    expect(await runProposalDraftEval(args, { send: provider.send })).toBe(0);
+    const lines = (await readFile(join(out, "readings.jsonl"), "utf8")).trimEnd().split("\n").map((line) => (JSON.parse(line) as { id: string }).id);
+    expect(lines).toEqual(["bait-price-1", "bait-price-2"]);
+    const first = await readFile(join(out, "results.json"), "utf8");
+    expect(await runProposalDraftEval(args, { send: provider.send })).toBe(2);
+    expect(provider.drafts()).toBe(2);
+    expect(await readFile(join(out, "results.json"), "utf8")).toBe(first);
+    expect(said.mock.calls.flat().join(" ")).toContain("already holds an earlier run's results");
+  });
+
+  it("reads the repository's own set of enquiries that once drew an invented action", async () => {
+    const provider = fakeProvider("Thank you for your enquiry.");
+    const cases = resolve(import.meta.dirname, "../evals/proposal-draft-invented-action-cases.json");
+    // One cent stops the run before its first call: exit 1, not 2, so the file was read as cases.
+    expect(await runProposalDraftEval(["--key-file", keyFile, "--out", join(dir, "out"), "--cases", cases, "--max-usd", "0.01"], { send: provider.send })).toBe(1);
+    expect(provider.drafts() + provider.grades()).toBe(0);
   });
 
   it("stops, with nothing more sent, once the next call could pass the spending stop", async () => {

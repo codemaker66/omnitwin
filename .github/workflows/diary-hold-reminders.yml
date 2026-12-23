@@ -113,7 +113,7 @@ jobs:
               -H "Content-Type: application/json" \
               -d "{\"dryRun\": ${DRY_RUN}}"
           ); then
-            echo "::error title=API unreachable::Could not reach ${API_URL}. Nothing was sent."
+            echo "::error title=No answer from the API::${API_URL} did not answer, so nobody can say whether the pass ran. Run it again: a reminder that already went is not sent twice."
             exit 1
           fi
 
@@ -147,11 +147,13 @@ jobs:
               "|---|---|",
               "| Provisional holds scanned | \($d.scanned) |",
               "| Reminders due | \($d.due) |",
-              ( $d.reminders | group_by(.daysBefore) | sort_by(-(.[0].daysBefore))[]
+              ( $d.reminders | map(select(.outcome != "no_owner" and .outcome != "changed")) | group_by(.daysBefore) | sort_by(-(.[0].daysBefore))[]
                 | "| Due \(.[0].daysBefore | stage) | \(length) |" ),
-              "| Sent | \($d.sent) |",
+              "| Sent by this run | \($d.sent) |",
+              ( if ($d.settledBefore // 0) > 0 then "| Already sent by an earlier run | \($d.settledBefore) |" else empty end ),
               "| Failed | \($d.failed) |",
               "| Due, but nobody owns the hold | \($d.noOwner // 0) |",
+              ( if ($d.changed // 0) > 0 then "| Due, but the hold changed before its reminder went | \($d.changed) |" else empty end ),
               "| Email delivery on the API | \(if $d.emailDelivery == "configured" then "configured" elif $d.emailDelivery == "not_configured" then "not configured: RESEND_API_KEY is unset, so a real pass would be refused" else "unknown" end) |",
               "| API | \($api) |",
               "",

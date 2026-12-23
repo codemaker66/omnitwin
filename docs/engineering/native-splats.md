@@ -341,10 +341,13 @@ measured surface rather than splats.
   `venviewer.com` or its subdomains whatever the build, so aliasing a preview
   build to the product domain cannot lift the hold.
 - **Publishing a package.** `publish-splat-tiles.ts --package <room>/<package>/v<n>`
-  uploads one version directory: content types per file, immutable caching, the
-  SHA-256 in object metadata, the manifest last (withheld if any file failed),
-  and a refusal to overwrite a published version with different bytes. A rebuilt
-  package is published as the next version.
+  uploads one version directory: the files its manifest (`<package>.json`) names
+  with their SHA-256 and nothing else in the folder, and nothing at all while one
+  of them is missing or different. Each goes up with its content type, immutable
+  caching and its SHA-256 in object metadata, the manifest last (withheld if any
+  file failed). Nothing published is ever written over, a tile no more than a
+  package: different bytes are reported, and a rebuilt package is published as
+  the next version.
 - **Devices.** Phones cap at the low tier and tablets (iPad, Android) at medium
   (`classifyDeviceInContext`); a device never rises above its GPU tier.
 

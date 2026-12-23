@@ -1,5 +1,10 @@
 # Diary production rollout — 0050 + 0051 (owner-run)
 
+> **A record since 23 December 2026.** Both migrations have long been applied.
+> The script this describes, `apply-diary-rollout.ts`, left the repository on
+> that day, so nothing below can be run as written; git history at `da3cb9d89`
+> holds it.
+
 > **STATUS (2026-07-16, post-reconciliation): superseded for the standard
 > path by [`diary-deploy-checklist.md`](diary-deploy-checklist.md).** The
 > branch↔master reconciliation (T-523) made the committed journal coherent,

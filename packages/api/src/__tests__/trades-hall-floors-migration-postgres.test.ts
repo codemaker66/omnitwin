@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   TRADES_HALL_DATABASE_VENUE_SLUG,
   TRADES_HALL_ENQUIRY_VENUE_SLUG,
@@ -132,6 +132,11 @@ async function forwardWhen(): Promise<number> {
   const entry = journal.entries.find((candidate) => candidate.tag === tag);
   if (entry === undefined) throw new Error(`${tag} is not journaled`);
   return entry.when;
+}
+
+/** The checksum drizzle's migrator writes beside it: of the file's own text. */
+async function forwardHash(): Promise<string> {
+  return createHash("sha256").update(await readFile(resolve(`drizzle/${await tagEndingWith(SUFFIX)}.sql`), "utf8")).digest("hex");
 }
 
 describe("the Trades Hall floors migration and its reverse, as written", () => {
@@ -394,7 +399,7 @@ describe.skipIf(target === undefined)("the Trades Hall floors migration against 
     await client.query("CREATE TABLE configurations (space_id uuid NOT NULL REFERENCES spaces (id))");
     // The migrator's ledger as drizzle keeps it, holding this migration: the reverse runs only where the forward ran.
     await client.query("CREATE TABLE __drizzle_migrations (id serial PRIMARY KEY, hash text NOT NULL, created_at bigint)");
-    await client.query("INSERT INTO __drizzle_migrations (hash, created_at) VALUES ('fixture', $1)", [await forwardWhen()]);
+    await client.query("INSERT INTO __drizzle_migrations (hash, created_at) VALUES ($2, $1)", [await forwardWhen(), await forwardHash()]);
     await client.query(INSERT_VENUE, [TRADES_HALL, "TEST ONLY Trades Hall", TRADES_HALL_DATABASE_VENUE_SLUG]);
     await client.query(INSERT_VENUE, [OTHER_VENUE, "TEST ONLY other venue", `other-venue-${randomUUID()}`]);
     rooms = { saloon: seedRow("saloon"), "reception-room": seedRow("reception-room"), "robert-adam-room": seedRow("robert-adam-room") };
@@ -732,6 +737,9 @@ describe.skipIf(target === undefined)("the Trades Hall floors migration against 
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
+    // A database whose ledger holds another file at that time.
+    await client.query("UPDATE __drizzle_migrations SET hash = 'another file'");
+    await expect(runReverse(client, tag, { apply: true, ledger })).rejects.toThrow("holds another file at");
     // A database whose ledger never recorded the migration, or has no ledger at all.
     await client.query("TRUNCATE __drizzle_migrations");
     await expect(runReverse(client, tag, { apply: true, ledger })).rejects.toThrow("was never applied to this database");

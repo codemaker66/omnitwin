@@ -10,8 +10,9 @@ import type { EventBriefRoom } from "../services/event-brief-draft.js";
 // venue team receives them, with what a careful reader should take from each.
 //
 // Every description is synthetic; names, numbers and email addresses are
-// invented, and phone numbers use Ofcom's drama range. Room sizes are the
-// seed's (src/db/seed.ts), not surveyed measurements. Expectations are the
+// invented, and phone numbers use Ofcom's drama range. Room sizes are round
+// figures kept as they were written, so that one run can be set beside another;
+// the rooms' own sizes are in src/db/seed.ts. Expectations are the
 // fields a person would agree on; a field left undefined is not scored,
 // because more than one reading is fair (a "conference" may or may not
 // imply theatre rows). `unsupported` lists words that must appear in some
