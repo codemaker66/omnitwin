@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { proposalRoutes, proposalShareRoutes, publicProposalRoutes } from "../routes/proposals.js";
+import { COMMERCIAL_AUDIENCE_ROLES } from "../services/commercial-notifications.js";
 
 // ---------------------------------------------------------------------------
 // The client's proposal page (roadmap X1) on isolated PostgreSQL.
@@ -538,18 +539,23 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
   const write = (payload: Record<string, unknown>) => server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/comment`, payload });
   const kept = async (): Promise<{ id: string; body: string }[]> =>
     (await pool.query<{ id: string; body: string }>("SELECT id, body FROM proposal_comments ORDER BY created_at")).rows;
+  // The role on every notice written. notices() folds a second notice of the same message into the first; this does not.
+  const told = async (): Promise<string[]> =>
+    (await pool.query<{ audience_role: string }>("SELECT audience_role FROM event_plan_notifications")).rows.map((row) => row.audience_role).sort();
+  const EACH_ROLE_ONCE = [...COMMERCIAL_AUDIENCE_ROLES].sort();
 
   it("keeps a message sent again under its id once, tells the team once, and answers it as the first time, even once accepted", async () => {
     const message = { messageId: randomUUID(), kind: "comment", authorName: "Elaine Crawford", body: "Is there parking nearby?", version: 1 };
     const first = await write(message);
     expect(first.statusCode, first.body).toBe(201);
+    expect(await told()).toEqual(EACH_ROLE_ONCE);
     const again = await write(message);
     expect([again.statusCode, again.json()]).toEqual([200, first.json()]);
     await pool.query("UPDATE proposals SET status = 'accepted', sent_version = 1 WHERE id = $1", [PROPOSAL]);
     const later = await write(message);
     expect([later.statusCode, later.json()]).toEqual([200, first.json()]);
     expect(await kept()).toEqual([{ id: message.messageId, body: message.body }]);
-    expect(await notices()).toHaveLength(1);
+    expect(await told()).toEqual(EACH_ROLE_ONCE);
     // The same words without the id are another message, and wait for the proposal to be open to them.
     expect((await write({ kind: "comment", body: message.body, version: 1 })).statusCode).toBe(422);
   });
@@ -568,7 +574,7 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     const answers = await Promise.all([write(message), write(message), write(message)]);
     expect(answers.map((answer) => answer.statusCode).sort(), answers.map((answer) => answer.body).join(" ")).toEqual([200, 200, 201]);
     expect(await stored()).toEqual({ status: "changes_requested", moves: ["changes_requested"], notes: ["request_changes"] });
-    expect(await notices()).toHaveLength(1);
+    expect(await told()).toEqual(EACH_ROLE_ONCE);
   });
 
   it("refuses an id that any other message holds, keeps nothing under it, and says nothing of what it holds", async () => {
