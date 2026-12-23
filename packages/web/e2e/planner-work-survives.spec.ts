@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type BrowserContextOptions, type Locator, type Page } from "@playwright/test";
 import {
   PlannerSaveServer,
   SAVE_GRAND_HALL,
@@ -34,7 +34,7 @@ import {
 // Edits go through the planner's own store, by importing the module Vite
 // serves to the app (one module instance per URL): the very gesture calls a
 // drag ends in. The layouts live in an in-memory server the browsers share.
-// The other page of the T-883 case saves through the app's own API module, with
+// The other page of the T-883 cases saves through the app's own API module, with
 // no room drawn on it: two rooms drawn at once in software take a runner a minute.
 // ---------------------------------------------------------------------------
 
@@ -111,12 +111,19 @@ async function moveTable(page: Page, x: number, table = TABLE): Promise<void> {
   }, { tableId: table, to: x });
 }
 
+const SOON_MS = 300;
+
 /** For a case that is not about how long the autosave waits. */
 async function savesSoon(page: Page): Promise<void> {
-  await page.evaluate(async () => {
+  await page.evaluate(async (delay) => {
     const bridge = await import("/src/components/editor/EditorBridge.tsx") as BridgeModule;
-    bridge.setAutoSaveDelayOverride(300);
-  });
+    bridge.setAutoSaveDelayOverride(delay);
+  }, SOON_MS);
+}
+
+/** Twice as long as that autosave waits, by the page's own clock: on a slow page its timers fall due in the same order. */
+async function wellPastTheAutosave(page: Page): Promise<void> {
+  await page.evaluate((delay) => new Promise<void>((done) => { setTimeout(done, delay); }), 2 * SOON_MS);
 }
 
 /** A thumb reaches nothing until the arrival's curtain has gone. */
@@ -131,9 +138,16 @@ async function reviewPanelOpens(context: BrowserContext): Promise<void> {
   await context.route(/\/review\/history/u, (route) => route.fulfill({ json: { data: { configurationId, entries: [] } } }));
 }
 
-/** Another signed-in page reads the layout and saves it with one table moved, by the calls the planner itself makes. */
-async function savesElsewhere(page: Page, x: number, table: string): Promise<number> {
+/** Another signed-in page, with nothing drawn on it and the planner's own API module loaded. */
+async function pageElsewhere(browser: Browser, server: PlannerSaveServer): Promise<Page> {
+  const page = await (await signedInContext(browser, server)).newPage();
   await page.goto("/robots.txt");
+  await page.evaluate(async () => { await import("/src/api/configurations.ts"); });
+  return page;
+}
+
+/** That page reads the layout and saves it with one table moved, by the calls the planner itself makes. */
+async function savesElsewhere(page: Page, x: number, table: string): Promise<number> {
   return page.evaluate(async ({ layout, tableId, to }) => {
     const api = await import("/src/api/configurations.ts") as ConfigurationsModule;
     const read = await api.getConfig(layout);
@@ -262,83 +276,84 @@ test("v2: a switch the save cannot make in time still opens the Saloon, and says
   await context.close();
 });
 
-test("v1 on a phone: a newer version saved from another page opens with this one an Undo away, and only Keep mine replaces it", async ({ browser }) => {
+interface MetANewerVersion { readonly server: PlannerSaveServer; readonly phone: BrowserContext; readonly page: Page; readonly choice: Locator }
+
+/** Both tables, as the page draws them. */
+async function tables(page: Page): Promise<(number | null)[]> {
+  return [await tableX(page), await tableX(page, OTHER_TABLE)];
+}
+
+/** The versions the saves so far were made over, and both tables as they are stored. */
+function stored(server: PlannerSaveServer): unknown[] {
+  return [server.saves.map((save) => save.expectedRevision), storedTableX(server), storedTableX(server, OTHER_TABLE)];
+}
+
+/** Whether each of these takes a touch at its middle: nothing lies over it there. */
+async function onTop(parts: Locator): Promise<boolean[]> {
+  return parts.evaluateAll((nodes) => nodes.map((node) => {
+    const box = node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2));
+  }));
+}
+
+/**
+ * Somebody saves the layout elsewhere, with one table moved; then a phone, which has not seen that, moves another. Its own
+ * save meets the newer version, and the choice comes. Nothing has been let go of.
+ */
+async function phoneMeetsANewerVersion(browser: Browser, prepare?: (phone: BrowserContext) => Promise<void>): Promise<MetANewerVersion> {
   const server = newServer();
   const phone = await signedInContext(browser, server, { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
-  await reviewPanelOpens(phone);
+  await prepare?.(phone);
   const page = await phone.newPage();
-  await openLayout(page, GRAND_HALL_LAYOUT, "v1");
+  const [elsewhere] = await Promise.all([pageElsewhere(browser, server), openLayout(page, GRAND_HALL_LAYOUT, "v1")]);
   await savesSoon(page);
-
-  // Somebody saves the layout elsewhere, with one table moved; then the phone, which has not seen that, moves another.
-  const elsewhere = await signedInContext(browser, server);
-  expect(await savesElsewhere(await elsewhere.newPage(), 8, OTHER_TABLE)).toBe(2);
-  await elsewhere.close();
+  expect(await savesElsewhere(elsewhere, 8, OTHER_TABLE)).toBe(2);
+  await elsewhere.context().close();
   expect(storedTableX(server, OTHER_TABLE)).toBe("8.000");
   await moveTable(page, 7.25);
-
-  // The phone's own save meets the newer version, and the choice comes. Nothing has been let go of.
   const choice = page.locator(".save-clash");
   await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible({ timeout: 15_000 });
-  expect([await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([7.25, 9]);
-
+  expect(await tables(page)).toEqual([7.25, 9]);
   await arrived(page);
+  return { server, phone, page, choice };
+}
+
+test("v1 on a phone: a newer version saved from another page opens with this one an Undo away, and only Keep mine replaces it", async ({ browser }) => {
+  const { server, phone, page, choice } = await phoneMeetsANewerVersion(browser, reviewPanelOpens);
+
   // On a small phone the review panel, open, reaches down to the notice: every key of the choice is over it.
-  await expect(page.getByTestId("submit-for-review-button")).toBeVisible();
-  for (const name of ["Show the newer version", "Keep mine", "Not now"]) await choice.getByRole("button", { name }).tap({ trial: true, timeout: 10_000 });
+  const reviewPanel = page.getByTestId("submit-for-review-button");
+  await expect(reviewPanel).toBeVisible();
+  const answers = choice.getByRole("button", { name: /^(Show the newer version|Keep mine|Not now)$/u });
+  await expect.poll(() => onTop(answers)).toEqual([true, true, true]);
   await page.setViewportSize({ width: 390, height: 844 });
 
   // While the choice waits the person goes on, and well past the autosave nothing of theirs has gone over the other's.
   await moveTable(page, 7.5);
-  await page.waitForTimeout(1_000);
+  await wellPastTheAutosave(page);
   await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible();
-  expect([server.saves.map((save) => save.expectedRevision), storedTableX(server), storedTableX(server, OTHER_TABLE)]).toEqual([[1], "5.000", "8.000"]);
+  expect(stored(server)).toEqual([[1], "5.000", "8.000"]);
 
   await choice.getByRole("button", { name: "Show the newer version" }).tap();
-  await expect.poll(async () => [await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([5, 8]);
+  await expect.poll(() => tables(page)).toEqual([5, 8]);
   await expect(choice).toHaveCount(0);
 
   // The receipt's Undo brings the phone's version back, and with it the choice. Going back has saved nothing either.
   await page.getByTestId("placement-notice").getByRole("button", { name: "Undo", exact: true }).tap();
-  await expect.poll(async () => [await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([7.5, 9]);
-  await page.waitForTimeout(1_000);
+  await expect.poll(() => tables(page)).toEqual([7.5, 9]);
+  await wellPastTheAutosave(page);
   await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible();
-  expect([server.saves.map((save) => save.expectedRevision), storedTableX(server), storedTableX(server, OTHER_TABLE)]).toEqual([[1], "5.000", "8.000"]);
-
-  // Keep mine meets no connection, the newer version is looked at once more, and the page closes on it.
-  server.dropSaves = true;
-  const cutOff = page.waitForEvent("requestfailed", (request) => request.method() === "POST" && request.url().endsWith(`/${GRAND_HALL_LAYOUT}/objects/batch`));
-  await choice.getByRole("button", { name: "Keep mine" }).tap();
-  await cutOff;
-  const show = choice.getByRole("button", { name: "Show the newer version" });
-  await expect(show).not.toHaveAttribute("aria-disabled", "true");
-  await show.tap();
-  await expect.poll(async () => [await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([5, 8]);
-  await page.close();
-  server.dropSaves = false;
-
-  // Opened again it holds the phone's version and asks which goes on. Nothing has been saved over the other page's.
-  const again = await phone.newPage();
-  await openLayout(again, GRAND_HALL_LAYOUT, "v1");
-  await savesSoon(again);
-  await arrived(again);
-  const askedAgain = again.locator(".save-clash");
-  await expect(askedAgain.getByRole("button", { name: "Keep mine" })).toBeVisible({ timeout: 15_000 });
-  await again.waitForTimeout(1_000);
-  expect([await tableX(again), await tableX(again, OTHER_TABLE)]).toEqual([7.5, 9]);
-  expect([server.saves.map((save) => save.expectedRevision), storedTableX(server), storedTableX(server, OTHER_TABLE)]).toEqual([[1], "5.000", "8.000"]);
+  expect(stored(server)).toEqual([[1], "5.000", "8.000"]);
 
   // Keep mine is the only save over the other page's version, and it names that version.
-  await askedAgain.getByRole("button", { name: "Keep mine" }).tap();
-  await expect.poll(() => [storedTableX(server), storedTableX(server, OTHER_TABLE)]).toEqual(["7.500", "9.000"]);
-  await expect(askedAgain).toHaveCount(0);
-  expect(server.saves.map((save) => save.expectedRevision)).toEqual([1, 2]);
+  await choice.getByRole("button", { name: "Keep mine" }).tap();
+  await expect.poll(() => stored(server)).toEqual([[1, 2], "7.500", "9.000"]);
+  await expect(choice).toHaveCount(0);
 
   // A save that plainly fails says so across the phone, its keys under the words and big enough for a thumb.
-  await again.setViewportSize({ width: 390, height: 844 });
   server.dropSaves = true;
-  await moveTable(again, 6);
-  const failure = again.locator(".save-error");
+  await moveTable(page, 6);
+  const failure = page.locator(".save-error");
   await expect(failure.getByRole("button", { name: "Retry" })).toBeVisible({ timeout: 15_000 });
   const drawn = await failure.evaluate((node) => {
     const box = node.getBoundingClientRect();
@@ -348,10 +363,42 @@ test("v1 on a phone: a newer version saved from another page opens with this one
   });
   expect(drawn, JSON.stringify(drawn)).toMatchObject({ margins: [16, 16], keysUnderTheWords: true });
   expect(drawn.smallestKey).toBeGreaterThanOrEqual(44);
-  await again.setViewportSize({ width: 320, height: 568 });
-  await expect.poll(() => failure.locator(".save-error__words").evaluate((words) => {
-    const box = words.getBoundingClientRect();
-    return words.contains(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2));
-  })).toBe(true);
+  // On a small phone it is over the review panel too.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(reviewPanel).toBeVisible();
+  await expect.poll(() => onTop(failure.locator(".save-error__words"))).toEqual([true]);
+  await phone.close();
+});
+
+test("v1 on a phone: a Keep mine that met no connection has chosen nothing, and the page opened again asks once more", async ({ browser }) => {
+  const { server, phone, page, choice } = await phoneMeetsANewerVersion(browser);
+
+  // Keep mine meets no connection, the newer version is looked at, and the page closes on it.
+  server.dropSaves = true;
+  const cutOff = page.waitForEvent("requestfailed", (request) => request.method() === "POST" && request.url().endsWith(`/${GRAND_HALL_LAYOUT}/objects/batch`));
+  await choice.getByRole("button", { name: "Keep mine" }).tap();
+  await cutOff;
+  const show = choice.getByRole("button", { name: "Show the newer version" });
+  await expect(show).not.toHaveAttribute("aria-disabled", "true");
+  await show.tap();
+  await expect.poll(() => tables(page)).toEqual([5, 8]);
+  await page.close();
+  server.dropSaves = false;
+
+  // Opened again it holds the phone's version and asks which goes on. Nothing has been saved over the other page's.
+  const again = await phone.newPage();
+  await openLayout(again, GRAND_HALL_LAYOUT, "v1");
+  await savesSoon(again);
+  const askedAgain = again.locator(".save-clash").getByRole("button", { name: "Keep mine" });
+  await expect(askedAgain).toBeVisible({ timeout: 15_000 });
+  await wellPastTheAutosave(again);
+  expect(await tables(again)).toEqual([7.25, 9]);
+  expect(stored(server)).toEqual([[1], "5.000", "8.000"]);
+
+  // The answer given there goes over the version it was asked about.
+  await arrived(again);
+  await askedAgain.tap();
+  await expect.poll(() => stored(server)).toEqual([[1, 2], "7.250", "9.000"]);
+  await expect(askedAgain).toHaveCount(0);
   await phone.close();
 });
