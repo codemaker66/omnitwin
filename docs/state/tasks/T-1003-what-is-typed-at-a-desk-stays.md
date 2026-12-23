@@ -19,27 +19,28 @@
 - **What is kept is what changed, not a copy of the form** (`record-changes.ts`). A colleague's newer value shows in
   every field the person left alone. Where both changed the same field, both are shown whole, and theirs is replaced
   only by a press made knowing it. For a rate this holds once the price list has been read again.
-- **A save of one of them that nobody answered is called neither saved nor failed.** On the rota the shift's own week,
-  read again, says whether it was added or the change was made. Until then it cannot be added a second time, whichever
-  week is on screen, and the form says why. One just like it that may be another, a colleague's or an older one in a
-  week that was not on screen, is not taken for it: the desk says that it is there, and to look before adding it again.
-  A new shift that was added is opened as the shift it now is, never as a blank one to add again. An enquiry, and a
-  client's setup, are read again and said as they stand. For a person, leave, a rate, a venue or a figure the desk says
-  that nobody can tell, and where to look before doing it again.
+- **A save of one of them that nobody answered is never called saved or failed on the silence alone.** On the rota the
+  shift's own week, read again, says whether it was added or the change was made. Until then it cannot be added a second
+  time, whichever week is on screen, and the form says why. One just like it that may be another, a colleague's or an
+  older one in a week that was not on screen, is not taken for it: the desk says that it is there, and to look before
+  adding it again. A new shift that was added is opened as the shift it now is, never as a blank one to add again. An
+  enquiry, and a client's setup, are read again and said as they stand. For a person, leave, a rate, a venue or a figure
+  the desk says that nobody can tell, and where to look before doing it again.
 - **An answer that comes late never takes the panel or the note that the person has turned to since**, nor the keyboard
   from somebody typing in the other form of one staff record. A note that was changed after its decision was sent stays,
-  and so does what was typed on a shift opened again while it was being removed or cancelled. An answer that failed, or
+  and so does what was typed on a shift opened again while it was being removed or cancelled. A save that failed, or
   that nobody can tell of, is said by name above the desk or in a notice that stays. One that succeeded is said above
   the desk, or in a notice that passes; at Enquiries it may show only on the enquiry's row. A stock decision's end is
   shown at the stock desk when the person comes back to it. One enquiry's slow change no longer shows as saving on the
   next.
-- **A desk left during a save and come back to knows of it.** A form still being saved, for a shift, the reason for
-  keeping a warning on one, a staff record, leave, a rate, a venue, a figure, or a client's setup review or billing
-  record, is not listed there as not saved, nor sent a second time. When the answer comes, the desk on screen is told
-  (`dashboard/left-save.ts`) and reads its own list again. The form held for a new shift or a new person, and any at
-  Pricing, goes on to what was saved, and is never a blank one to add it again. The form for leave is empty again, with
-  a line below it saying that the leave was recorded; while that line stands, "Record" is off and says why, so that one
-  more press does not record leave nobody asked for. A change in the form turns it on again.
+- **On the rota, at Pricing and in a client's setup, a desk left during a save and come back to knows of it.** A form
+  still being saved (a shift, the reason for keeping a warning on one, a staff record, leave, a rate, a venue, a figure,
+  or a client's setup review or billing record) is not listed there as not saved, nor sent a second time. When the
+  answer comes, the desk on screen is told (`dashboard/left-save.ts`) and reads its own list again. The form held for a
+  new shift or a new person, and any at Pricing, goes on to what was saved, and is never a blank one to add it again.
+  The form for leave is empty again, with a line below it saying that the leave was recorded; while that line stands,
+  "Record" is off and says why, so that one more press does not record leave nobody asked for. A change in the form
+  turns it on again.
 - **Two administrators no longer overwrite each other's setup or billing record.** `PATCH
   /onboarding/projects/:projectId` and `PATCH /onboarding/entitlements/:entitlementId/provider-verification` take only
   what changed, with `seen`: what the page showed of those fields when Save was pressed. If one of them has been changed
