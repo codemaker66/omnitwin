@@ -22,7 +22,8 @@ Git history at `da3cb9d89` holds them all. The three admin routes the June comma
 
 - **The stock import** never writes its plan over the intake, by any name or link; takes a number for a count only when the
   intake says it is one; refuses an item counted twice, a storage place or a reason the stock service would refuse, before
-  the first write; and reads the account it records as again before every item.
+  the first write; and reads the account it records as again before every item. When it stops, it says that the item under
+  way may have been recorded all the same, unless that item was refused.
 - **The tile publisher** refuses an option it does not know or one without its value (a lost `--package` published every
   tile); sends only the files a package's manifest names, and none while one is missing or different; never writes over what
   is published; and takes only a 404 for "not there".

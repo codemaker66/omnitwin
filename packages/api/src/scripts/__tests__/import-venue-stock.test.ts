@@ -5,18 +5,23 @@ import { describe, expect, it, vi } from "vitest";
 import { getCanonicalAssetBySlug } from "@omnitwin/types";
 
 const writeVenueInventory = vi.hoisted(() => vi.fn());
-vi.mock("../../services/venue-inventory.js", () => ({ writeVenueInventory }));
+vi.mock("../../services/venue-inventory.js", async (original) => ({
+  ...await original<typeof import("../../services/venue-inventory.js")>(),
+  writeVenueInventory,
+}));
 
 const {
   EquipmentIntakeSchema,
   SOURCE_TO_CATALOGUE_SLUG,
   applyStockImport,
   deterministicUuid,
+  importStock,
   parseCliOptions,
   planStockImport,
   stockActor,
   writePlan,
 } = await import("../import-venue-stock.js");
+const { VenueInventoryError } = await import("../../services/venue-inventory.js");
 type EquipmentIntake = Awaited<ReturnType<typeof import("../import-venue-stock.js").readIntake>>;
 
 const VENUE = "11111111-1111-4111-8111-111111111111";
@@ -205,7 +210,7 @@ describe("stockActor", () => {
   it("is what the import records its receipts as", async () => {
     const source = await readFile(resolve("src/scripts/import-venue-stock.ts"), "utf-8");
     expect(source).toContain("const actorNow = (): Promise<InventoryActor> => stockActor(connection.db, options.actorUserId, options.venueId);");
-    expect(source).toContain("applyStockImport(connection.db, actorNow, plan,");
+    expect(source).toContain("importStock(connection.db, actorNow, plan,");
     expect(source).not.toMatch(/role: "admin"/u);
   });
 
@@ -305,5 +310,46 @@ describe("applyStockImport reporting", () => {
       keeper, twoItemPlan(),
       (outcome) => { replays.push(outcome.replayed); });
     expect(replays).toEqual([true, false]);
+  });
+
+  // A write and its receipt are one transaction, and an answer that never came
+  // says nothing about it: only a refusal, by the account's check or by the
+  // stock service itself, says the item under way was not recorded.
+  const lost = new Error("Connection terminated unexpectedly");
+  const conflict = new VenueInventoryError(409, "INVENTORY_REVISION_CONFLICT", "Inventory has changed");
+  const barred = () => Promise.reject(new Error("cannot change its stock"));
+  const none = "STOPPED before the first item: no stock was recorded.";
+  const one = "STOPPED after 1 of 2 item(s). Those receipts are written and a re-run replays them rather than counting twice.";
+  const again = "may have been recorded all the same: run the same command with the same reason, which replays it rather than counting it twice.";
+  it.each([
+    ["the first write gets no answer", [lost], [keeper], `STOPPED before any item was confirmed. The first ${again}`],
+    ["the second write gets no answer", [receipt(1), lost], [keeper, keeper], `${one} The next ${again}`],
+    ["the account may not record before the first", [], [barred], none],
+    ["the account may no longer record the second", [receipt(1)], [keeper, barred], one],
+    ["the stock service refuses the first", [conflict], [keeper], none],
+    ["the stock service refuses the second", [receipt(1), conflict], [keeper, keeper], one],
+  ])("says what stands, and no more than it knows, when %s", async (_what, answers, checks, words) => {
+    writeVenueInventory.mockReset();
+    for (const answer of answers) {
+      if (answer instanceof Error) writeVenueInventory.mockRejectedValueOnce(answer);
+      else writeVenueInventory.mockResolvedValueOnce(answer);
+    }
+    const remaining = [...checks];
+    const said: string[] = [];
+    await expect(importStock({} as never, () => (remaining.shift() ?? barred)(), twoItemPlan(), "br-123", (line) => { said.push(line); }))
+      .rejects.toThrow();
+    expect(said.at(-1)?.trim()).toBe(words);
+  });
+
+  it("says each receipt as it lands, and what the whole import recorded", async () => {
+    writeVenueInventory.mockReset();
+    writeVenueInventory.mockResolvedValueOnce(receipt(3, true)).mockResolvedValueOnce(receipt(1));
+    const said: string[] = [];
+    await importStock({} as never, keeper, twoItemPlan(), "br-123", (line) => { said.push(line.trim()); });
+    expect(said).toEqual([
+      `[1/2] recorded ${chair?.slug ?? ""} at revision 3 (replay)`,
+      `[2/2] recorded ${table?.slug ?? ""} at revision 1`,
+      "Recorded 2 item(s) against backup br-123.",
+    ]);
   });
 });

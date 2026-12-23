@@ -14,7 +14,7 @@ import {
 import { createDbConnection } from "../db/client.js";
 import { users } from "../db/schema.js";
 import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
-import { writeVenueInventory } from "../services/venue-inventory.js";
+import { VenueInventoryError, writeVenueInventory } from "../services/venue-inventory.js";
 
 // ---------------------------------------------------------------------------
 // Import Trades Hall's counted equipment into venue inventory.
@@ -357,6 +357,49 @@ export async function applyStockImport(
   return outcomes;
 }
 
+/**
+ * Records the plan and says each receipt the moment it lands, so if item n
+ * throws the operator still has the list of the n-1 before it, on screen, in
+ * order. When it stops it says what stands before the failure propagates, and
+ * claims no more than it knows: an item whose write was begun and never
+ * answered may be recorded all the same. Only a refusal, by the account's
+ * check or by the stock service itself, says that it is not.
+ */
+export async function importStock(
+  db: Parameters<typeof writeVenueInventory>[0],
+  actorNow: () => Promise<InventoryActor>,
+  plan: StockImportPlan,
+  backupBranch: string | null,
+  say: (words: string) => void,
+): Promise<void> {
+  const total = String(plan.adjustments.length);
+  let recorded = 0;
+  const underWay = { begun: false };
+  const actorThenBegun = async (): Promise<InventoryActor> => {
+    const actor = await actorNow();
+    underWay.begun = true;
+    return actor;
+  };
+  try {
+    const outcomes = await applyStockImport(db, actorThenBegun, plan, (outcome) => {
+      underWay.begun = false;
+      recorded += 1;
+      say(`  [${String(recorded)}/${total}] recorded ${outcome.catalogueSlug}`
+        + ` at revision ${String(outcome.revision)}${outcome.replayed ? " (replay)" : ""}`);
+    });
+    say(`\nRecorded ${String(outcomes.length)} item(s) against backup ${backupBranch ?? "unknown"}.`);
+  } catch (error) {
+    const unanswered = underWay.begun && !(error instanceof VenueInventoryError);
+    const stands = recorded > 0
+      ? `STOPPED after ${String(recorded)} of ${total} item(s). Those receipts are written and a re-run replays them rather than counting twice.`
+      : unanswered ? "STOPPED before any item was confirmed." : "STOPPED before the first item: no stock was recorded.";
+    say(`\n${stands}${unanswered
+      ? ` The ${recorded > 0 ? "next" : "first"} may have been recorded all the same: run the same command with the same reason, which replays it rather than counting it twice.`
+      : ""}`);
+    throw error;
+  }
+}
+
 export interface CliOptions {
   readonly source: string;
   readonly venueId: string;
@@ -450,26 +493,9 @@ async function main(): Promise<void> {
     return;
   }
   const connection = createDbConnection(options.databaseUrl);
-  let recorded = 0;
   try {
-    // Print each receipt the moment it lands. If item n throws, the operator
-    // still has the list of the n-1 already written, on screen, in order.
     const actorNow = (): Promise<InventoryActor> => stockActor(connection.db, options.actorUserId, options.venueId);
-    const outcomes = await applyStockImport(connection.db, actorNow, plan, (outcome) => {
-      recorded += 1;
-      process.stdout.write(
-        `  [${String(recorded)}/${String(plan.adjustments.length)}] recorded ${outcome.catalogueSlug}`
-        + ` at revision ${String(outcome.revision)}${outcome.replayed ? " (replay)" : ""}\n`);
-    });
-    process.stdout.write(`\nRecorded ${String(outcomes.length)} item(s) against backup ${options.backupBranch ?? "unknown"}.\n`);
-  } catch (error) {
-    // Say what stands before the failure propagates, so the operator does not
-    // have to reconstruct it from the database mid-window.
-    process.stdout.write(recorded === 0
-      ? "\nSTOPPED before the first item: no stock was recorded.\n"
-      : `\nSTOPPED after ${String(recorded)} of ${String(plan.adjustments.length)} item(s).`
-        + ` Those receipts are written and a re-run replays them rather than counting twice.\n`);
-    throw error;
+    await importStock(connection.db, actorNow, plan, options.backupBranch, (words) => { process.stdout.write(`${words}\n`); });
   } finally {
     await connection.close();
   }
