@@ -2084,7 +2084,7 @@ describe("the guest list page: deleting", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Delete 1 name for good" }));
     expect(await within(panel).findByText("This list was changed in another tab, so nothing was deleted. Delete the 3 names it has now? Undo cannot bring them back.")).toBeTruthy();
     expect((await store.open(PLAN_ID)).kind).toBe("ready");
-    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Keep the list" }));
+    await waitFor(() => { expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Keep the list" })); });
 
     fireEvent.click(within(panel).getByRole("button", { name: "Delete 3 names for good" }));
     expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
@@ -2198,7 +2198,7 @@ describe("the guest list page: deleting", () => {
     });
     expect(await within(panel).findByText("This list was also changed in another tab. This tab's version was kept, and nothing was deleted. Delete the 1 name it has? Undo cannot bring it back.")).toBeTruthy();
     expect(await store.open(PLAN_ID)).toMatchObject({ kind: "ready", list: { title: "Dinner", guests: [{ name: "Ailsa Fraser" }] } });
-    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Keep the list" }));
+    await waitFor(() => { expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Keep the list" })); });
 
     // Asked about the list as it is now, the delete is of that list.
     fireEvent.click(within(panel).getByRole("button", { name: "Delete 1 name for good" }));
