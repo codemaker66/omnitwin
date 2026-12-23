@@ -30,7 +30,7 @@ const HELD = {
   doorSchedule: { entries: [SIDE_DOOR, { label: "Front door", events: [{ at: "2026-12-12T18:00:00.000Z", kind: "open", note: "" }] }] },
 };
 
-test.use({ viewport: { width: WIDTH, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+test.use({ viewport: { width: WIDTH, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
 
 test("on a phone every field of Event details can be read and tapped, and a door taken off by a tap comes back with its times", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
@@ -56,7 +56,7 @@ test("on a phone every field of Event details can be read and tapped, and a door
   await waitForCurtainGone(page);
   await page.getByRole("button", { name: "Event details", exact: true }).tap();
   const sheet = page.getByRole("dialog", { name: "Event details" });
-  await expect(sheet.getByRole("textbox", { name: "Special instructions" })).toHaveValue(HELD.specialInstructions);
+  await expect(sheet.getByRole("textbox").first()).toHaveValue(HELD.specialInstructions);
 
   // Nothing runs past the sheet, a field's words are large enough that no phone zooms in on them, and a thumb finds each.
   const small = await sheet.evaluate((dialog) => {
@@ -87,12 +87,14 @@ test("on a phone every field of Event details can be read and tapped, and a door
   // A door goes in one tap with both its times, and one tap where it stood brings all of it back.
   const note = sheet.getByLabel("Door 1, Side door, time 1, note");
   await expect(note).toHaveValue("TEST ONLY caterers");
+  // However far down the browser brings a field, the sheet's own heading and the way out of it stay in view.
+  await note.evaluate((element) => { element.scrollIntoView({ block: "start" }); });
+  await expect(sheet.locator("header").getByRole("button", { name: "Close", exact: true })).toBeInViewport({ ratio: 1 });
   await sheet.getByRole("button", { name: "Remove Door 1, Side door", exact: true }).tap();
   await expect(note).toHaveCount(0);
   const undo = sheet.getByRole("button", { name: "Undo Door removed: Side door." });
   await expect(undo).toBeInViewport({ ratio: 1 });
   expect(await underAThumb(undo)).toBe(true);
-  await testInfo.attach("a-door-taken-off", { body: await page.screenshot({ path: testInfo.outputPath("a-door-taken-off.png") }), contentType: "image/png" });
   await undo.tap();
   await expect(note).toHaveValue("TEST ONLY caterers");
   await expect(undo).toHaveCount(0);

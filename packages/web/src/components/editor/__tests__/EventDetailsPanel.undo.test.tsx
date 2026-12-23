@@ -191,9 +191,12 @@ describe("what was taken off the event details", () => {
 
   it("is not offered on a sheet opened again", async () => {
     const { reopen } = await openSheet();
+    press("Remove Door 1, Front door");
     press("Remove contact");
     await reopen();
+    // The front door is there again as it is saved: an Undo left over would put a second one beside it.
     expect(undos()).toEqual([]);
+    expect(screen.getAllByDisplayValue("Front door")).toHaveLength(1);
     expect(screen.getByLabelText("Phone")).toHaveProperty("value", "0141 496 0000");
   });
 });

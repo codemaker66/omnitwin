@@ -43,7 +43,7 @@ export function firstRows<T>(list: readonly T[]): Rows<T> {
 }
 
 /** A key for each row of a list, which stays the row's own while others come and go and while what is in it changes. */
-export function useRowKeys<T>(list: readonly T[]): readonly number[] {
+export function useRowKeys(list: readonly unknown[]): readonly number[] {
   const [rows, setRows] = useState(() => firstRows(list));
   if (rows.list === list) return rows.keys;
   const after = rowsAfter(rows, list);

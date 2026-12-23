@@ -1177,8 +1177,9 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         </header>
 
         <div ref={formRef} style={{
-          // It gives way before the footer does.
-          flex: "1 1000 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",
+          // It gives way before the footer does. What is hidden for the eye alone (vv-sr-only) is placed absolutely: without a
+          // position of its own here it would reach past the sheet, and the whole sheet, its heading too, would scroll away.
+          position: "relative", flex: "1 1000 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",
           padding: FORM_PADDING, display: "flex", flexDirection: "column", gap: 18,
         }}>
           {signInRequired && (
@@ -1384,7 +1385,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
         {/* What the footer asks, and why a save was refused, are said where the person is, and Save is always in reach. */}
         <footer ref={footerRef} onScroll={lookBelow} style={{
-          display: "flex", flexDirection: "column", gap: 12,
+          position: "relative", display: "flex", flexDirection: "column", gap: 12,
           padding: FOOTER_PADDING, borderTop: `1px solid ${BORDER}`, borderRadius: "0 0 12px 12px", background: "#17171a",
           ...(choosing ? { flex: "0 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" } : {}),
         }}>
