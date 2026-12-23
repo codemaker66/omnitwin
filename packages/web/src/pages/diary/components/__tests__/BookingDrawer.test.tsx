@@ -1978,9 +1978,23 @@ describe("BookingDrawer — a booking that has ended is a record", () => {
     expect(titleField().closest("fieldset")?.disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Next step" })).toBeNull();
+    // Close, and nothing that reads as if it would throw the booking away.
+    expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["Close"]);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close" }));
     fireEvent.submit(document.querySelector("form") as HTMLFormElement);
     expect(updateBookingMock).not.toHaveBeenCalled();
+  });
+
+  it("opens the plan of one that has ended, and promises none to interest that was lost", () => {
+    renderAt(booking({ status: "released", state: "released", eventId: EVENT_ID }));
+    expect(screen.getByRole("link", { name: "Open the plan" })).toBeTruthy();
+    cleanup();
+    renderAt(booking({ status: "lost", state: "lost", kind: "prospect", eventId: null, rank: null }));
+    expect(screen.queryByRole("heading", { name: "Floor plan" })).toBeNull();
+    cleanup();
+    // While it lives, interest still says when its plan starts.
+    renderAt(booking({ kind: "prospect", state: "prospect", eventId: null, rank: null }));
+    expect(screen.getByText("The floor plan starts when this date is made provisional or confirmed.")).toBeTruthy();
   });
 
   it("says each thing typed for one that ended while it was open, shows the record, and offers no more changes", async () => {

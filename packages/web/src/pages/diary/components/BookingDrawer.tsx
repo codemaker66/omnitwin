@@ -1739,21 +1739,24 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
         {stepError === null ? notSavedLines : null}
         {unheardLine("form")}
 
-        <div className="diary-drawer-actions">
-          {canEdit ? <button type="submit" className="diary-button is-primary" disabled={held}>
+        {/* Read only, there is nothing to save and nothing to discard: the
+            way out is Close. */}
+        {canEdit ? <div className="diary-drawer-actions">
+          <button type="submit" className="diary-button is-primary" disabled={held}>
             {mode.kind === "convert" && isViewing ? BOARD_COPY.drawer.submit.viewing : BOARD_COPY.drawer.submit[mode.kind]}
-          </button> : null}
+          </button>
           <button type="button" className="diary-button" onClick={onClose} disabled={busy}>
             {BOARD_COPY.drawer.cancel}
           </button>
-        </div>
+        </div> : null}
       </form>
 
       {/* The plan is the booking's event (the bind, migration 0090): a
           provisional or confirmed date always has one, made with it, so the
           link simply opens it. Interest only gets its event once it is made
-          provisional or confirmed; a house block never has a plan. */}
-      {mode.kind === "edit" && canOpenPlan && (mode.booking.eventId !== null || mode.booking.kind === "prospect") ? (
+          provisional or confirmed, which it never is once it has ended; a
+          house block never has a plan. */}
+      {mode.kind === "edit" && canOpenPlan && (mode.booking.eventId !== null || (mode.booking.kind === "prospect" && !ended)) ? (
         <div className="diary-drawer-plan">
           <h3 className="diary-checks-title">{BOARD_COPY.drawer.planTitle}</h3>
           {mode.booking.eventId === null ? (
