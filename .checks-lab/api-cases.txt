@@ -1,0 +1,8 @@
+src/__tests__/admin-jobs-postgres.test.ts
+src/__tests__/admin-jobs-refusals.test.ts
+src/__tests__/jobs-alerts.test.ts
+src/__tests__/jobs-failure-text.test.ts
+src/__tests__/jobs-health.test.ts
+src/__tests__/jobs-runtime-postgres.test.ts
+src/__tests__/jobs-worker-postgres.test.ts
+src/__tests__/pool-work-after-a-commit.test.ts

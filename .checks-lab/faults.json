@@ -1,0 +1,192 @@
+{
+ "dead-alert-grouped-by-the-job": {
+  "file": "packages/api/src/services/jobs/alerts.ts",
+  "from": "fingerprint: [\"job.dead\", job.kind],",
+  "to": "fingerprint: [\"job.dead\", job.id],"
+ },
+ "lost-claim-grouped-by-the-kind": {
+  "file": "packages/api/src/services/jobs/alerts.ts",
+  "from": "fingerprint: [\"job.claim-lost\", job.id],",
+  "to": "fingerprint: [\"job.claim-lost\", job.kind],"
+ },
+ "statement-stored": {
+  "file": "packages/api/src/services/jobs/failure-text.ts",
+  "from": "export function handlerFailureText(error: unknown): string {\n",
+  "to": "export function handlerFailureText(error: unknown): string {\n  return ownTextOf(error);\n"
+ },
+ "statement-stored-when-no-code": {
+  "file": "packages/api/src/services/jobs/failure-text.ts",
+  "from": "    if (holdsQueryError(error)) return \"A statement of the handler's failed without a code from the server.\";\n",
+  "to": ""
+ },
+ "late-failure-logged-as-the-statement": {
+  "file": "packages/api/src/services/jobs/worker.ts",
+  "from": "{ ...jobFields(job), error: handlerFailureText(error) },",
+  "to": "{ ...jobFields(job), error: String(error) },"
+ },
+ "workers-own-statement-in-the-fault": {
+  "file": "packages/api/src/services/jobs/worker.ts",
+  "from": "throw new WorkerDatabaseError(databaseFailureText(what, raced.error));",
+  "to": "throw new WorkerDatabaseError(String(raced.error));"
+ },
+ "socket-code-taken-for-the-servers": {
+  "file": "packages/api/src/services/jobs/failure-text.ts",
+  "from": "SQLSTATE_SHAPE.test(code) && typeof severity === \"string\" ? code : null;",
+  "to": "SQLSTATE_SHAPE.test(code) ? code : null;"
+ },
+ "preparation-logged-as-the-statement": {
+  "file": "packages/api/src/services/jobs/store.ts",
+  "from": "row.venue_id, handlerFailureText(cause), serverCode);",
+  "to": "row.venue_id, String(cause), serverCode);"
+ },
+ "try-again-leaves-no-audit-row": {
+  "file": "packages/api/src/services/jobs/store.ts",
+  "from": "      await recordManualAction(tx, \"job.retried\", { id, kind: row.kind, venueId: row.venue_id }, byUserId);\n",
+  "to": ""
+ },
+ "close-leaves-no-audit-row": {
+  "file": "packages/api/src/services/jobs/store.ts",
+  "from": "      await recordManualAction(tx, \"job.closed\", { id, kind: row.kind, venueId: row.venue_id }, byUserId);\n",
+  "to": ""
+ },
+ "try-again-without-the-bound": {
+  "file": "packages/api/src/services/jobs/store.ts",
+  "from": "return inBoundedTransaction(db, MANUAL_ACTION_LIMIT_MS, async (tx): Promise<RetryOutcome> => {",
+  "to": "return db.transaction(async (tx): Promise<RetryOutcome> => {"
+ },
+ "close-without-the-bound": {
+  "file": "packages/api/src/services/jobs/store.ts",
+  "from": "return inBoundedTransaction(db, MANUAL_ACTION_LIMIT_MS, async (tx): Promise<\"closed\" | \"not-found\" | NotDead> => {",
+  "to": "return db.transaction(async (tx): Promise<\"closed\" | \"not-found\" | NotDead> => {"
+ },
+ "busy-try-again-answered-as-done": {
+  "file": "packages/api/src/routes/admin-jobs.ts",
+  "from": "logBusy(request.log, params.data.id, \"retry\", busy, error);\n        return reply.status(409).send(JOB_BUSY);",
+  "to": "logBusy(request.log, params.data.id, \"retry\", busy, error);\n        return { data: { id: params.data.id } };"
+ },
+ "busy-close-answered-as-done": {
+  "file": "packages/api/src/routes/admin-jobs.ts",
+  "from": "logBusy(request.log, params.data.id, \"close\", busy, error);\n      return reply.status(409).send(JOB_BUSY);",
+  "to": "logBusy(request.log, params.data.id, \"close\", busy, error);\n      return { data: { id: params.data.id } };"
+ },
+ "ended-statement-not-counted-as-busy": {
+  "file": "packages/api/src/routes/admin-jobs.ts",
+  "from": "new Set([\"55P03\", \"57014\"])",
+  "to": "new Set([\"55P03\"])"
+ },
+ "busy-preparation-said-as-a-failure": {
+  "file": "packages/api/src/routes/admin-jobs.ts",
+  "from": "error instanceof JobRetryPreparationError ? error.serverCode : serverCodeOf(error);",
+  "to": "error instanceof JobRetryPreparationError ? null : serverCodeOf(error);"
+ },
+ "busy-leaves-no-trace": {
+  "file": "packages/api/src/routes/admin-jobs.ts",
+  "from": "      logBusy(request.log, params.data.id, \"close\", busy, error);\n",
+  "to": ""
+ },
+ "busy-words-name-the-other-button": {
+  "file": "packages/api/src/routes/admin-jobs.ts",
+  "from": "\"The server could not finish this in time, so nothing was changed. If the job is still listed in a moment, do it again.\"",
+  "to": "\"Something else is using this job just now. Try again in a moment.\""
+ },
+ "dead-again-said-to-be-on-the-list": {
+  "file": "packages/api/src/routes/admin-jobs.ts",
+  "from": "  if (state === \"dead\") return { error: \"This job was tried again and gave up again.\", code: \"JOB_NOT_STUCK\" };\n",
+  "to": ""
+ },
+ "closed-said-to-be-someone-elses-doing": {
+  "file": "packages/api/src/routes/admin-jobs.ts",
+  "from": "\"This job has already been closed.\"",
+  "to": "\"Someone has already closed this job.\""
+ },
+ "kinds-refusal-keeps-an-address": {
+  "file": "packages/api/src/routes/admin-jobs.ts",
+  "from": "error: withoutEmailAddresses(error.message), code: error.code",
+  "to": "error: error.message, code: error.code"
+ },
+ "second-send-taken-as-confirmed": {
+  "file": "packages/api/src/routes/admin-jobs.ts",
+  "from": "confirmedSecondSend: body.data.confirmedSecondSend ?? false,",
+  "to": "confirmedSecondSend: true,"
+ },
+ "fourth-fact-told-to-the-public": {
+  "file": "packages/api/src/services/jobs/health.ts",
+  "from": "body: { worker: \"on\", started: status.started, well: statusCode === 200 }",
+  "to": "body: { worker: \"on\", started: status.started, well: statusCode === 200, fault: status.fault }"
+ },
+ "always-said-to-be-well": {
+  "file": "packages/api/src/services/jobs/health.ts",
+  "from": "well: statusCode === 200 }",
+  "to": "well: true }"
+ },
+ "lost-answer-said-as-a-refusal": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "  return error.status === 0 || error.status >= 500;",
+  "to": "  return error.status > 500;"
+ },
+ "server-failure-said-as-a-refusal": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "  return error.status === 0 || error.status >= 500;",
+  "to": "  return error.status === 0;"
+ },
+ "refusal-said-as-untold": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "  return error.status === 0 || error.status >= 500;",
+  "to": "  return error.status === 0 || error.status >= 400;"
+ },
+ "unreadable-answer-said-as-a-refusal": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "  if (!(error instanceof ApiError)) return true;",
+  "to": "  if (!(error instanceof ApiError)) return false;"
+ },
+ "known-failure-said-as-untold": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "  if (error.code === \"JOB_RETRY_PREPARATION_FAILED\" || NO_CONNECTION.has(error.code)) return false;",
+  "to": "  if (NO_CONNECTION.has(error.code)) return false;"
+ },
+ "too-busy-said-as-untold": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "  if (error.code === \"JOB_RETRY_PREPARATION_FAILED\" || NO_CONNECTION.has(error.code)) return false;",
+  "to": "  if (error.code === \"JOB_RETRY_PREPARATION_FAILED\") return false;"
+ },
+ "too-busy-names-the-other-button": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "  if (error instanceof ApiError && NO_CONNECTION.has(error.code)) {",
+  "to": "  if (error instanceof ApiError && error.code === \"\") {"
+ },
+ "unread-list-taken-as-read": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "  if (reading === failure.before) return `${untold} Read the list again to see.`;\n",
+  "to": ""
+ },
+ "old-reading-taken-for-a-new-one": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "untold: work, before: latestReading.current };",
+  "to": "untold: work, before: null };"
+ },
+ "gone-job-said-to-be-still-stuck": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "failureWords(failure, reading, false)",
+  "to": "failureWords(failure, reading, true)"
+ },
+ "listed-job-said-to-be-gone": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "failureWords(failure, reading, true)",
+  "to": "failureWords(failure, reading, false)"
+ },
+ "other-action-named": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "failure.untold === \"retry\" ? \"put back on the list\" : \"closed\"",
+  "to": "failure.untold === \"close\" ? \"put back on the list\" : \"closed\""
+ },
+ "untold-said-before-the-list-is-read": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "      if (mayHaveBeenDone(error)) untold = { kind: job.kind, untold: work, before: latestReading.current };\n",
+  "to": "      if (mayHaveBeenDone(error)) setFailures((current) => new Map(current).set(job.id, { kind: job.kind, untold: work, before: latestReading.current }));\n"
+ },
+ "words-under-a-row-do-not-wrap": {
+  "file": "packages/web/src/components/dashboard/StuckJobRow.tsx",
+  "from": "className=\"admin-panel-row-detail\"",
+  "to": "className=\"\""
+ }
+}
