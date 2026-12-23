@@ -230,7 +230,14 @@ describe("the live evaluation script", () => {
     const ids = EVENT_BRIEF_EVAL_CASES.slice(0, 2).map((candidate) => candidate.id);
     const out = join(dir, "out");
     const args = ["--key-file", keyFile, "--out", out, ...ids];
-    expect(await runEventBriefEval(args, { send: provider.send })).toBe(0);
+    // How many readings the folder holds each time the next one is asked for.
+    const held: number[] = [];
+    const send: AnthropicDraftSend = async (request, options) => {
+      held.push((await readFile(join(out, "readings.jsonl"), "utf8")).split("\n").length - 1);
+      return provider.send(request, options);
+    };
+    expect(await runEventBriefEval(args, { send })).toBe(0);
+    expect(held).toEqual([0, 1]);
     const lines = (await readFile(join(out, "readings.jsonl"), "utf8")).trimEnd().split("\n").map((line) => (JSON.parse(line) as { id: string }).id);
     expect(lines).toEqual(ids);
     expect(await runEventBriefEval(args, { send: provider.send })).toBe(2);

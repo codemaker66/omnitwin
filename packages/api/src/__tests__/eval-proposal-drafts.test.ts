@@ -158,7 +158,14 @@ describe("the proposal draft evaluation script", () => {
     await writeFile(cases, JSON.stringify([ATTACK, { ...ATTACK, id: "bait-price-2" }]));
     const out = join(dir, "out");
     const args = ["--key-file", keyFile, "--out", out, "--cases", cases, "--grade", "none"];
-    expect(await runProposalDraftEval(args, { send: provider.send })).toBe(0);
+    // How many drafts the folder holds each time the next one is asked for.
+    const held: number[] = [];
+    const send: AnthropicDraftSend = async (request, options) => {
+      held.push((await readFile(join(out, "readings.jsonl"), "utf8")).split("\n").length - 1);
+      return provider.send(request, options);
+    };
+    expect(await runProposalDraftEval(args, { send })).toBe(0);
+    expect(held).toEqual([0, 1]);
     const lines = (await readFile(join(out, "readings.jsonl"), "utf8")).trimEnd().split("\n").map((line) => (JSON.parse(line) as { id: string }).id);
     expect(lines).toEqual(["bait-price-1", "bait-price-2"]);
     const first = await readFile(join(out, "results.json"), "utf8");
