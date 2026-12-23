@@ -58,6 +58,8 @@
   bottom: 0;
   z-index: 72;
   width: 100vw;
+  /* The cockpit's cards keep a margin; one as wide as the screen would be pushed past its edge by it. */
+  margin-inline: 0;
   box-sizing: border-box;
 }
 
@@ -311,6 +313,44 @@
   align-items: center;
   justify-self: end;
   gap: 5px;
+}
+
+/* What came of a freeze whose own button has gone from the bar: a line of its
+   own under the bar's, the whole width, so a phone has room for it. Until
+   there are words it is in place, out of sight, for them to arrive in. */
+.layout-freeze-news {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--house-text-1, #f4efe6);
+  font: 500 11px/1.35 "Inter", system-ui, sans-serif;
+}
+
+.layout-freeze-news svg { flex: none; color: var(--house-accent-copper, #c98a5b); }
+
+.layout-freeze-news.is-quiet {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.cockpit-bottom:not(.is-collapsed):has(> .layout-freeze-news:not(.is-quiet)) { grid-template-rows: 40px auto minmax(0, 1fr); }
+
+.cockpit-bottom.is-collapsed:has(> .layout-freeze-news:not(.is-quiet)) {
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 4px;
+  padding-block: 8px;
+}
+
+/* A phone's folded bar is 96px (MobilePlannerChrome.css), and the line wraps to two there: it adds its own height. */
+.cockpit-shell.is-mobile:has(> .cockpit-bottom.is-collapsed > .layout-freeze-news:not(.is-quiet)) { --cockpit-bottom-height: 132px; }
+
+.cockpit-shell.is-mobile > .cockpit-bottom.is-collapsed:has(> .layout-freeze-news:not(.is-quiet)) {
+  height: var(--cockpit-bottom-height);
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 .layout-exit-preview {
@@ -883,6 +923,8 @@
     padding-inline: 10px;
   }
 
+  .cockpit-bottom:not(.is-collapsed):has(> .layout-freeze-news:not(.is-quiet)) { grid-template-rows: 70px auto minmax(0, 1fr); }
+
   .layout-timeline__header {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
@@ -934,6 +976,8 @@
     gap: 5px;
     padding: 7px 8px 8px;
   }
+
+  .cockpit-bottom:not(.is-collapsed):has(> .layout-freeze-news:not(.is-quiet)) { grid-template-rows: 102px auto minmax(0, 1fr); }
 
   .layout-timeline__header {
     grid-template-rows: 34px 60px;

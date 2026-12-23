@@ -6,6 +6,7 @@ import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 import { opportunityRoutes } from "../routes/opportunities.js";
+import { nextActionForStage } from "../services/deal-next-action.js";
 
 // ---------------------------------------------------------------------------
 // Opportunity list and detail on isolated PostgreSQL.
@@ -439,6 +440,26 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     expect(body.meta.total).toBe(4);
   });
 
+  // Deals are in pounds. A migrated database refuses any other currency
+  // itself (opportunities_currency_check); the routes refuse it first, with
+  // the reason, so nobody meets a server error, and nothing is written.
+  it("refuses a deal in another currency with the reason, new or changed, and writes nothing", async () => {
+    const poundsOnly = { path: ["currency"], message: "Deals are in pounds (GBP). No other currency can be saved." };
+    const created = await server.inject({
+      method: "POST", url: "/opportunities", headers: headers(), payload: { venueId: VENUE, title: "Euro wedding", currency: "EUR" },
+    });
+    expect(created.statusCode, created.body).toBe(400);
+    expect(created.json<{ details: readonly unknown[] }>().details).toEqual([expect.objectContaining(poundsOnly)]);
+    expect((await pool.query("SELECT 1 FROM opportunities WHERE title = 'Euro wedding'")).rowCount).toBe(0);
+
+    const deal = () => pool.query("SELECT * FROM opportunities WHERE id = $1", [opportunityId(1)]);
+    const before = (await deal()).rows;
+    const changed = await change({ currency: "EUR", estimatedValueMinor: 250_000 });
+    expect(changed.statusCode, changed.body).toBe(400);
+    expect(changed.json<{ details: readonly unknown[] }>().details).toEqual([expect.objectContaining(poundsOnly)]);
+    expect((await deal()).rows).toEqual(before);
+  });
+
   it("rejects a role the commercial API does not serve", async () => {
     const res = await server.inject({ method: "GET", url: "/opportunities", headers: headers("planner", null) });
     expect(res.statusCode).toBe(403);
@@ -575,5 +596,361 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     expect((await change({ nextAction: "Ask for final numbers" })).statusCode).toBe(200);
     expect((await stored()).next_action).toBe("Ask for final numbers");
     expect((await change({ nextAction: "Call", seen: { estimatedValueMinor: 100_000 } })).statusCode).toBe(400);
+  });
+
+  // -------------------------------------------------------------------------
+  // A move replaces the deal's next step with its stage's own and clears the
+  // date unless it names them. A move therefore says what it saw of the step
+  // and its date, and is refused, with the deal as it stands, when a colleague
+  // changed either since: nothing of the move is written.
+  // -------------------------------------------------------------------------
+
+  const DUE = "2026-10-01T12:00:00.000Z";
+  const SEEN_MOVE = { nextAction: "Follow up", nextActionDueAt: DUE };
+  const WINNER = { competitorId: null, otherName: "TEST ONLY rival rooms", clientFigureMinor: null, clientFigureBasis: null };
+
+  /** Every way the desk moves a deal: a step on, drafting a proposal (the move
+   *  that goes with it), closing as won and as lost with who won, archiving. */
+  const MOVES = [
+    { kind: "a step to the next stage", from: "new", to: "qualified", payload: { stage: "qualified" } },
+    { kind: "drafting a proposal", from: "qualified", to: "proposal_drafting", payload: { stage: "proposal_drafting", note: "Proposal draft created" } },
+    { kind: "closing as won", from: "proposal_sent", to: "won", payload: { stage: "won", note: "Accepted the proposal" } },
+    { kind: "closing as lost with who won", from: "proposal_sent", to: "lost", payload: { stage: "lost", note: "Chose another venue", lostTo: WINNER } },
+    { kind: "archiving", from: "won", to: "archived", payload: { stage: "archived" } },
+  ] as const;
+
+  /** The deal as the person read it: at a stage, with its step and a date. */
+  async function readAs(stage: string, id = opportunityId(1)): Promise<void> {
+    await pool.query("TRUNCATE opportunity_status_history, competitor_losses");
+    await pool.query(
+      "UPDATE opportunities SET stage = $2, next_action = 'Follow up', next_action_due_at = $3, closed_at = NULL WHERE id = $1",
+      [id, stage, DUE],
+    );
+  }
+
+  /** What a move writes besides the step: the stage, its closing date, its line of history and who won. */
+  async function moveWritten(id = opportunityId(1)): Promise<{ stage: string; closed: boolean; history: number; losses: number }> {
+    const result = await pool.query<{ stage: string; closed: boolean; history: number; losses: number }>(
+      `SELECT o.stage, o.closed_at IS NOT NULL AS closed,
+              (SELECT count(*)::int FROM opportunity_status_history WHERE opportunity_id = o.id) AS history,
+              (SELECT count(*)::int FROM competitor_losses WHERE opportunity_id = o.id) AS losses
+         FROM opportunities o WHERE o.id = $1`, [id],
+    );
+    const row = result.rows[0];
+    if (row === undefined) throw new Error("the deal is gone");
+    return row;
+  }
+
+  /** Waits until this many requests of this suite are waiting for a row lock. */
+  async function waitingForLocks(count: number): Promise<void> {
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const waiting = await pool.query<{ count: number }>(
+        "SELECT count(*)::int AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [fixtureSchema],
+      );
+      if ((waiting.rows[0]?.count ?? 0) >= count) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error("the moves never waited for the deal's lock");
+  }
+
+  it("keeps a colleague's next step and its date when a move made on the step as it was arrives after it, whichever the move", async () => {
+    for (const move of MOVES) {
+      await readAs(move.from);
+      const landed = await change({ ...COLLEAGUE, seen: SEEN_MOVE });
+      expect(landed.statusCode, move.kind).toBe(200);
+
+      const refused = await change({ ...move.payload, seen: SEEN_MOVE });
+
+      expect(refused.statusCode, move.kind).toBe(409);
+      const body = refused.json<ChangedSinceSeenBody>();
+      expect(body.code, move.kind).toBe("OPPORTUNITY_CHANGED_SINCE_SEEN");
+      expect(body.details.fields, move.kind).toEqual(["nextAction", "nextActionDueAt"]);
+      expect(body.details.opportunity.nextAction, move.kind).toBe(COLLEAGUE.nextAction);
+      const now = await stored();
+      expect(now.next_action, move.kind).toBe(COLLEAGUE.nextAction);
+      expect(now.next_action_due_at?.toISOString(), move.kind).toBe(COLLEAGUE.nextActionDueAt);
+      // Nothing of the move was written: not its stage, closing date, history or who won.
+      expect(await moveWritten(), move.kind).toEqual({ stage: move.from, closed: false, history: 0, losses: 0 });
+    }
+  });
+
+  it("refuses a colleague's step saved on the step as it was once a move has replaced it", async () => {
+    await readAs("new");
+    const moved = await change({ stage: "qualified", seen: SEEN_MOVE });
+    expect(moved.statusCode).toBe(200);
+    const refused = await change({ ...COLLEAGUE, seen: SEEN_MOVE });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json<ChangedSinceSeenBody>().details.fields).toEqual(["nextAction", "nextActionDueAt"]);
+    expect((await stored()).next_action).toBe(nextActionForStage("qualified"));
+  });
+
+  it("moves a deal as before when no colleague changed its step or date since: the stage's own step, no date, one line of history", async () => {
+    for (const move of MOVES) {
+      await readAs(move.from);
+
+      const moved = await change({ ...move.payload, seen: SEEN_MOVE });
+
+      expect(moved.statusCode, move.kind).toBe(200);
+      const now = await stored();
+      expect(now.next_action, move.kind).toBe(nextActionForStage(move.to));
+      expect(now.next_action_due_at, move.kind).toBeNull();
+      expect(await moveWritten(), move.kind).toEqual({
+        stage: move.to, closed: move.to === "won" || move.to === "lost", history: 1, losses: move.to === "lost" ? 1 : 0,
+      });
+    }
+  });
+
+  it("judges a step and its date as one thing for a move, and lets a move through over what a colleague left as it would", async () => {
+    // A date a colleague set alone is kept: the step beside it is the stage's own, but the date was theirs.
+    await readAs("new");
+    await pool.query("UPDATE opportunities SET next_action_due_at = NULL WHERE id = $1", [opportunityId(1)]);
+    expect((await change({ nextActionDueAt: DUE, seen: { nextActionDueAt: null } })).statusCode).toBe(200);
+    const refused = await change({ stage: "qualified", seen: { nextAction: "Follow up", nextActionDueAt: null } });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json<ChangedSinceSeenBody>().details.fields).toEqual(["nextActionDueAt"]);
+    expect(await moveWritten()).toMatchObject({ stage: "new", history: 0 });
+    expect((await stored()).next_action_due_at?.toISOString()).toBe(DUE);
+
+    // A colleague who set the very step the stage brings has lost nothing to the move.
+    await readAs("new");
+    await pool.query("UPDATE opportunities SET next_action_due_at = NULL WHERE id = $1", [opportunityId(1)]);
+    expect((await change({ nextAction: nextActionForStage("qualified"), seen: { nextAction: "Follow up" } })).statusCode).toBe(200);
+    const sameStep = await change({ stage: "qualified", seen: { nextAction: "Follow up", nextActionDueAt: null } });
+    expect(sameStep.statusCode, sameStep.body).toBe(200);
+    expect((await stored()).next_action).toBe(nextActionForStage("qualified"));
+
+    // A colleague who cleared the date the person saw has lost nothing either: the move clears it.
+    await readAs("new");
+    expect((await change({ nextActionDueAt: null, seen: { nextActionDueAt: DUE } })).statusCode).toBe(200);
+    const cleared = await change({ stage: "qualified", seen: SEEN_MOVE });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect((await moveWritten()).stage).toBe("qualified");
+  });
+
+  it("judges a move under the deal's lock, so a colleague's step that lands while it waits is kept", async () => {
+    await readAs("qualified");
+    const colleague = await pool.connect();
+    try {
+      await colleague.query("BEGIN");
+      await colleague.query("SELECT 1 FROM opportunities WHERE id = $1 FOR UPDATE", [opportunityId(1)]);
+      const waiting = change({ stage: "proposal_drafting", seen: SEEN_MOVE });
+      await waitingForLock();
+      await colleague.query("UPDATE opportunities SET next_action = $2, next_action_due_at = $3, updated_at = now() WHERE id = $1",
+        [opportunityId(1), COLLEAGUE.nextAction, COLLEAGUE.nextActionDueAt]);
+      await colleague.query("COMMIT");
+      const refused = await waiting;
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json<ChangedSinceSeenBody>().code).toBe("OPPORTUNITY_CHANGED_SINCE_SEEN");
+    } finally {
+      // After the commit this only warns; a move that never waited leaves the colleague's lock to be let go here.
+      await colleague.query("ROLLBACK");
+      colleague.release();
+    }
+    expect((await stored()).next_action).toBe(COLLEAGUE.nextAction);
+    expect(await moveWritten()).toMatchObject({ stage: "qualified", history: 0 });
+  });
+
+  it("lets exactly one of two moves made at once through, and refuses the other as a move the deal has left, not as a colleague's step", async () => {
+    await readAs("proposal_sent");
+    const holder = await pool.connect();
+    let sent: Promise<LightMyRequestResponse[]> | undefined;
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM opportunities WHERE id = $1 FOR UPDATE", [opportunityId(1)]);
+      sent = Promise.all([
+        change({ stage: "won", note: "Accepted the proposal", seen: SEEN_MOVE }),
+        change({ stage: "lost", note: "Chose another venue", seen: SEEN_MOVE }),
+      ]);
+      await waitingForLocks(2);
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    if (sent === undefined) throw new Error("the moves were never sent");
+    const answers = await sent;
+    expect(answers.map((answer) => answer.statusCode).sort()).toEqual([200, 409]);
+    expect(answers.find((answer) => answer.statusCode === 409)?.json<{ code: string }>().code).toBe("OPPORTUNITY_STAGE_CHANGED");
+    expect((await moveWritten()).history).toBe(1);
+  });
+
+  it("judges nothing of the step or date for a press on the stage the deal already has, which writes neither", async () => {
+    await readAs("qualified");
+    expect((await change({ ...COLLEAGUE, seen: SEEN_MOVE })).statusCode).toBe(200);
+
+    const pressed = await change({ stage: "qualified", seen: SEEN_MOVE });
+
+    expect(pressed.statusCode, pressed.body).toBe(200);
+    const now = await stored();
+    expect(now.next_action).toBe(COLLEAGUE.nextAction);
+    expect(now.next_action_due_at?.toISOString()).toBe(COLLEAGUE.nextActionDueAt);
+    expect(await moveWritten()).toMatchObject({ stage: "qualified", history: 0 });
+  });
+
+  it("moves a deal from a page that says nothing of what it saw as before, putting the stage's own step over a colleague's", async () => {
+    await readAs("qualified");
+    expect((await change({ ...COLLEAGUE, seen: SEEN_MOVE })).statusCode).toBe(200);
+
+    const moved = await change({ stage: "proposal_drafting" });
+
+    expect(moved.statusCode, moved.body).toBe(200);
+    const now = await stored();
+    expect(now.next_action).toBe(nextActionForStage("proposal_drafting"));
+    expect(now.next_action_due_at).toBeNull();
+  });
+
+  // -------------------------------------------------------------------------
+  // A deal closed already: a closing sent for the stage it has is saved only
+  // when the reason on record is this same person's, in these words and with
+  // this winner (their first press landed, its answer lost). Anyone else's
+  // reason, or other words, is refused with the deal as it stands, never
+  // called saved and thrown away.
+  // -------------------------------------------------------------------------
+
+  const COLLEAGUE_ID = "33333333-3333-4333-8333-333333333444";
+  const FIGURE = { ...WINNER, clientFigureMinor: 900_000, clientFigureBasis: "fixed" };
+  const asColleague = (venueId = VENUE): { authorization: string } => ({
+    authorization: `Bearer ${JSON.stringify({ id: COLLEAGUE_ID, email: "colleague@example.test", role: "staff", platformRole: "none", venueId })}`,
+  });
+
+  function close(payload: Record<string, unknown>, as = headers()): Promise<LightMyRequestResponse> {
+    return server.inject({ method: "PATCH", url: `/opportunities/${opportunityId(1)}`, headers: as, payload: { ...payload, seen: SEEN_MOVE } });
+  }
+
+  /** Every reason on the deal's record, with who gave it and who they said won. */
+  async function reasons(): Promise<readonly { by: string; note: string | null; won: string | null }[]> {
+    const result = await pool.query<{ by: string; note: string | null; won: string | null }>(
+      `SELECT h.changed_by AS by, h.note, l.other_name AS won
+         FROM opportunity_status_history h LEFT JOIN competitor_losses l ON l.status_history_id = h.id
+        WHERE h.opportunity_id = $1 ORDER BY h.created_at, h.id`, [opportunityId(1)],
+    );
+    return result.rows;
+  }
+
+  it("answers a person's own closing sent again as saved, won or lost, with or without who won, and writes it once", async () => {
+    for (const closing of [
+      { stage: "won", note: "Accepted the proposal" },
+      { stage: "lost", note: "Chose another venue" },
+      { stage: "lost", note: "Chose another venue", lostTo: WINNER },
+      { stage: "lost", note: "Chose another venue", lostTo: FIGURE },
+    ]) {
+      await readAs("proposal_sent");
+      expect((await close(closing)).statusCode).toBe(200);
+      const first = await pool.query("SELECT * FROM opportunities WHERE id = $1", [opportunityId(1)]);
+
+      // Its answer was lost, so the page presses again; space around the words is not other words.
+      const again = await close({ ...closing, note: ` ${closing.note}\n` });
+
+      expect(again.statusCode, again.body).toBe(200);
+      expect(again.json<{ data: { stage: string } }>().data.stage).toBe(closing.stage);
+      expect(await reasons()).toEqual([{ by: STAFF, note: closing.note, won: "lostTo" in closing ? WINNER.otherName : null }]);
+      expect((await pool.query("SELECT * FROM opportunities WHERE id = $1", [opportunityId(1)])).rows).toEqual(first.rows);
+    }
+  });
+
+  it("still writes what else a closing sent again changes", async () => {
+    await readAs("proposal_sent");
+    const closing = { stage: "lost", note: "Chose another venue" };
+    expect((await close(closing)).statusCode).toBe(200);
+    const again = await change({ ...closing, estimatedValueMinor: 250_000, seen: { ...SEEN_MOVE, estimatedValueMinor: 100_000 } });
+    expect(again.statusCode, again.body).toBe(200);
+    expect((await stored()).estimated_value_minor).toBe(250_000);
+    expect(await reasons()).toEqual([{ by: STAFF, note: closing.note, won: null }]);
+  });
+
+  it("refuses a colleague's closing of a deal closed already, with the deal as it stands, and keeps the first reason as the only one", async () => {
+    for (const second of [
+      { stage: "lost", note: "They wanted a later licence" },
+      // The very same words are still another person's: nothing says they said them.
+      { stage: "lost", note: "Chose another venue", lostTo: WINNER },
+      { stage: "lost", note: "They wanted a later licence", lostTo: FIGURE },
+    ]) {
+      await readAs("proposal_sent");
+      expect((await close({ stage: "lost", note: "Chose another venue", lostTo: WINNER })).statusCode).toBe(200);
+
+      const refused = await close(second, asColleague());
+
+      expect(refused.statusCode, refused.body).toBe(409);
+      const body = refused.json<{ code: string; details: { opportunity: { id: string; stage: string } } }>();
+      expect(body.code).toBe("OPPORTUNITY_STAGE_CHANGED");
+      expect(body.details.opportunity).toMatchObject({ id: opportunityId(1), stage: "lost" });
+      expect(await reasons()).toEqual([{ by: STAFF, note: "Chose another venue", won: WINNER.otherName }]);
+    }
+    // Another venue's person is told nothing of the deal.
+    const stranger = await close({ stage: "lost", note: "They wanted a later licence" }, asColleague(OTHER_VENUE));
+    expect(stranger.statusCode).toBe(403);
+    expect(stranger.json<Record<string, unknown>>()).not.toHaveProperty("details");
+  });
+
+  it("refuses a person's own closing in other words, or with another winner, once the deal is closed", async () => {
+    // Two venues the competitor watch knows: a loss to one of them carries its id and no name of its own.
+    const watched = (await pool.query<{ id: string }>(
+      `INSERT INTO competitor_venues (venue_id, name, tier, reason, review_due_on)
+       SELECT $1, name, 'primary', 'TEST ONLY', '2027-01-01' FROM unnest(ARRAY['TEST ONLY first rival', 'TEST ONLY second rival']) AS name RETURNING id`, [VENUE],
+    )).rows.map((row) => ({ ...WINNER, competitorId: row.id, otherName: null }));
+    const [oneRival, anotherRival] = watched;
+    const first = { stage: "lost", note: "Chose another venue", lostTo: WINNER };
+    for (const [on, other, won] of [
+      [first, { ...first, note: "Chose another venue, nearer home" }, WINNER.otherName],
+      [first, { ...first, lostTo: { ...WINNER, otherName: "TEST ONLY other rooms" } }, WINNER.otherName],
+      [first, { ...first, lostTo: FIGURE }, WINNER.otherName],
+      [first, { stage: first.stage, note: first.note }, WINNER.otherName],
+      [{ ...first, lostTo: FIGURE }, { ...first, lostTo: { ...FIGURE, clientFigureMinor: 910_000 } }, WINNER.otherName],
+      [{ ...first, lostTo: oneRival }, { ...first, lostTo: anotherRival }, null],
+    ] as const) {
+      await readAs("proposal_sent");
+      const closed = await close(on);
+      expect(closed.statusCode, closed.body).toBe(200);
+      const refused = await close(other);
+      expect(refused.statusCode, JSON.stringify(other)).toBe(409);
+      expect(refused.json<{ code: string }>().code).toBe("OPPORTUNITY_STAGE_CHANGED");
+      expect(await reasons()).toEqual([{ by: STAFF, note: first.note, won }]);
+    }
+  });
+
+  it("weighs a closing sent again against the newest reason on the record, not an older one of the same person's", async () => {
+    await readAs("proposal_sent");
+    const first = { stage: "lost", note: "Chose another venue" };
+    expect((await close(first)).statusCode).toBe(200);
+    // Opened again since, and closed by a colleague for a reason of their own.
+    await pool.query("UPDATE opportunities SET stage = 'proposal_sent' WHERE id = $1", [opportunityId(1)]);
+    expect((await change({ stage: "lost", note: "The date went", seen: { nextAction: nextActionForStage("lost"), nextActionDueAt: null } })).statusCode).toBe(200);
+    await pool.query("UPDATE opportunity_status_history SET changed_by = $2 WHERE opportunity_id = $1 AND note = 'The date went'", [opportunityId(1), COLLEAGUE_ID]);
+
+    expect((await close(first)).statusCode).toBe(409);
+    expect(await reasons()).toHaveLength(2);
+  });
+
+  it("answers both of a person's two identical closings pressed at once as saved, with one reason on the record", async () => {
+    await readAs("proposal_sent");
+    const holder = await pool.connect();
+    let sent: Promise<LightMyRequestResponse[]> | undefined;
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM opportunities WHERE id = $1 FOR UPDATE", [opportunityId(1)]);
+      const closing = { stage: "lost", note: "Chose another venue", lostTo: WINNER };
+      sent = Promise.all([close(closing), close(closing)]);
+      await waitingForLocks(2);
+    } finally {
+      await holder.query("ROLLBACK");
+      holder.release();
+    }
+    if (sent === undefined) throw new Error("the closings were never sent");
+    expect((await sent).map((answer) => answer.statusCode)).toEqual([200, 200]);
+    expect(await reasons()).toEqual([{ by: STAFF, note: "Chose another venue", won: WINNER.otherName }]);
+  });
+
+  it("answers a closing as before from a page that says nothing of what it saw, and a press that gives no reason", async () => {
+    await readAs("proposal_sent");
+    expect((await close({ stage: "lost", note: "Chose another venue" })).statusCode).toBe(200);
+
+    const older = await change({ stage: "lost", note: "They wanted a later licence" });
+    expect(older.statusCode, older.body).toBe(200);
+    const olderWithWinner = await change({ stage: "lost", note: "They wanted a later licence", lostTo: WINNER });
+    expect(olderWithWinner.statusCode).toBe(422);
+    expect(olderWithWinner.json<{ code: string }>().code).toBe("LOST_TO_WITHOUT_LOSS");
+    expect((await server.inject({
+      method: "PATCH", url: `/opportunities/${opportunityId(1)}`, headers: asColleague(), payload: { stage: "lost", seen: SEEN_MOVE },
+    })).statusCode).toBe(200);
+    expect(await reasons()).toEqual([{ by: STAFF, note: "Chose another venue", won: null }]);
   });
 });

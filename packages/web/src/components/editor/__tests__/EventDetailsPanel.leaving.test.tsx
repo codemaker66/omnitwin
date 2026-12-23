@@ -253,6 +253,34 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
     expect(at()).toBe("/plan/abc");
   });
 
+  // T-935: a save with no answer may be on the layout all the same, though the sheet reads as it opened. Back asks then,
+  // as Close does.
+  it("asks when the last save had no answer, though the words were put back as the sheet opened", async () => {
+    patchMock.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    const { at, go } = await openPlanner();
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    await within(footer()).findByRole("alert");
+    await act(async () => { fireEvent.change(screen.getByDisplayValue(TYPED), { target: { value: "Old text" } }); await Promise.resolve(); });
+
+    await go(-1);
+
+    expect(at()).toBe("/plan/abc");
+    expect(question().textContent).toContain("Save before leaving?Your last save had no answer, so it may or may not be on the layout. Saving now checks that first.");
+  });
+
+  it("offers no saving while the person still has to choose between theirs and what is saved now, and says so", async () => {
+    patchMock.mockRejectedValueOnce(new ApiError(409, "Nothing was saved.", "INSTRUCTIONS_CHANGED", { sections: ["specialInstructions"], collisions: [{ at: "specialInstructions", stored: "Their text" }] }));
+    const { at, go } = await openPlanner();
+    fireEvent.click(within(footer()).getByRole("button", { name: "Save" }));
+    await within(footer()).findByRole("group", { name: /^These details changed/u });
+
+    await go(-1);
+
+    expect(at()).toBe("/plan/abc");
+    expect(question().textContent).toContain("Leave without saving?What you typed is not saved. Keep editing to choose between yours and what is saved now.");
+    expect(within(question()).getAllByRole("button").map((button) => button.textContent)).toEqual(["Keep editing", "Discard changes"]);
+  });
+
   it("asks the same when a link is followed", async () => {
     const { at } = await openPlanner();
 

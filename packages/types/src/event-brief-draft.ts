@@ -296,7 +296,8 @@ function closingTagSpans(normalised: string): (readonly [number, number])[] {
 /** Whether the words are the planner's own, as written in the description.
  *  Words that take in any part of a closing description tag never are, with
  *  or without the neutraliser, so such a quote is treated the same whether
- *  or not the model copied the invisible character. */
+ *  or not the model copied the invisible character. Nor are words cut out of
+ *  a longer word or number: "50 guests" is not what "150 guests" says. */
 function foundIn(description: string, words: string | null): boolean {
   if (words === null) return false;
   const needle = normaliseWords(words);
@@ -305,9 +306,55 @@ function foundIn(description: string, words: string | null): boolean {
   const tags = closingTagSpans(haystack);
   for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, at + 1)) {
     const end = at + needle.length;
-    if (!tags.some(([start, stop]) => at < stop && end > start)) return true;
+    if (!cutFromLonger(haystack, at, end) && !tags.some(([start, stop]) => at < stop && end > start)) return true;
   }
   return false;
+}
+
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+
+/** Whether text[at, end) begins or ends inside a word or a number ("250" in
+ *  "1,250" and in "250.50" included). */
+function cutFromLonger(text: string, at: number, end: number): boolean {
+  const joined = (left: string, right: string): boolean => LETTER_OR_DIGIT.test(left.slice(-1)) && LETTER_OR_DIGIT.test(right.slice(0, 1));
+  const [before, words, after] = [text.slice(0, at), text.slice(at, end), text.slice(end)];
+  return joined(before, words) || joined(words, after)
+    || (/\d[.,]$/u.test(before) && /^\d/u.test(words)) || (/\d$/u.test(words) && /^[.,]\d/u.test(after));
+}
+
+const TIMES: Readonly<Record<string, number>> = { k: 1000, grand: 1000, thousand: 1000, m: 1_000_000, million: 1_000_000 };
+
+/** The numbers written in digits in some words, to two places: "1,250" is 1250, "12.5k" and "5 grand" are thousands,
+ *  "1.2m" is a million and more. */
+function amountsIn(words: string): number[] {
+  return [...normaliseWords(words).matchAll(/(\d[\d,]*(?:\.\d+)?)(?:\s*(k|grand|thousand|m|million)(?!\p{L}))?/gu)]
+    .map(([, digits = "", times]) => Math.round(Number(digits.replaceAll(",", "")) * (times === undefined ? 1 : TIMES[times] ?? 1) * 100) / 100);
+}
+
+/** Whether quoted words can give a number: it is among theirs, or they give none in digits ("eighty guests"). */
+function givesAmount(words: string, value: number): boolean {
+  const said = amountsIn(words);
+  return said.length === 0 || said.includes(value);
+}
+
+/** Runs of digits alone, for dates and times: "12/06/27" is 12, 6 and 27. */
+function digitsIn(words: string): number[] {
+  return [...words.matchAll(/\d+/gu)].map(([digits]) => Number(digits));
+}
+
+/** Whether quoted words can give a date: its day is among their numbers, or they give no number at all ("next Saturday"). */
+function givesDate(words: string, date: string): boolean {
+  const said = digitsIn(words);
+  return said.length === 0 || said.includes(Number(date.slice(8, 10)));
+}
+
+/** The same for a time: its hour on either clock, "1900", or the hour it runs up to ("quarter to 8"). */
+function givesTime(words: string, time: string): boolean {
+  const said = digitsIn(words);
+  const [hour, minute] = [Number(time.slice(0, 2)), Number(time.slice(3, 5))];
+  const twelve = (value: number): number => value % 12 === 0 ? 12 : value % 12;
+  const hours = minute > 30 ? [hour, hour + 1] : [hour];
+  return said.length === 0 || said.includes(hour * 100 + minute) || hours.some((value) => said.includes(value) || said.includes(twelve(value)));
 }
 
 function clip(text: string, max: number): string {
@@ -381,17 +428,20 @@ function addUnsupported(builder: Builder, item: {
 }
 
 /** Accepts a read value: an assumption is recorded when it was inferred, or
- *  said to be stated in words that are not in the description. */
-function accept<T>(builder: Builder, field: EventBriefDraftField, reading: Reading<unknown>, value: T): T {
-  const statedAsWritten = reading.source === "stated" && foundIn(builder.description, reading.words);
-  if (!statedAsWritten) {
+ *  said to be stated in words that are not in the description or that do not
+ *  give the value (`gives`; by default they do). */
+function accept<T>(builder: Builder, field: EventBriefDraftField, reading: Reading<unknown>, value: T, gives: (words: string) => boolean = () => true): T {
+  const found = reading.source === "stated" && foundIn(builder.description, reading.words);
+  if (!found || !gives(reading.words ?? "")) {
     const words = cleanText(reading.words);
     builder.assumptions.push({
       field,
       accessibilityRequirement: null,
       words: words === null ? null : clip(words, QUOTE_MAX_LENGTH),
       basis: reading.source === "stated"
-        ? modelNote(null, "Read from the description, but the words could not be found as written.")
+        ? modelNote(null, found
+          ? "Read from the description, but the words quoted do not give this value."
+          : "Read from the description, but the words could not be found as written.")
         : modelNote(reading.basis, `The ${FIELD_WORDS[field]} was not stated; this value was inferred.`),
     });
   }
@@ -437,7 +487,7 @@ function readGuests(builder: Builder, reading: Reading<number>): number | null {
       `The Event Architect plans for ${String(EVENT_BRIEF_MIN_GUESTS)} to ${String(EVENT_BRIEF_MAX_GUESTS)} guests; this asks for ${String(count)}.`,
       `${String(count)} guests`);
   }
-  return accept(builder, "guestCount", reading, count);
+  return accept(builder, "guestCount", reading, count, (words) => givesAmount(words, count));
 }
 
 function readBudget(builder: Builder, reading: Reading<number>): number | null {
@@ -448,7 +498,7 @@ function readBudget(builder: Builder, reading: Reading<number>): number | null {
     return heldBack(builder, "budgetLimitMinor", reading, "beyond_limits",
       "The budget must be a positive amount in pounds.", `a budget of ${String(pounds)}`);
   }
-  return accept(builder, "budgetLimitMinor", reading, minor);
+  return accept(builder, "budgetLimitMinor", reading, minor, (words) => givesAmount(words, pounds));
 }
 
 function readFormatted(
@@ -461,7 +511,7 @@ function readFormatted(
   const text = cleanText(reading.value);
   if (text === null) return null;
   if (!valid(text)) return heldBack(builder, field, reading, "needs_exact_value", needs, text);
-  return accept(builder, field, reading, text);
+  return accept(builder, field, reading, text, (words) => field === "preferredDate" ? givesDate(words, text) : givesTime(words, text));
 }
 
 function readChoice<T extends string>(

@@ -11,6 +11,7 @@ import {
   placedObjects,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
@@ -399,10 +400,16 @@ async function removeLayoutPieceNotes(
   lockTimeoutMs: number,
 ): Promise<PieceNoteCounts> {
   // The locks a real run takes, in this order (a dry run takes none):
-  //   1. the layout FOR KEY SHARE, which no planner edit waits on but an
-  //      undeclared signed-in save of a guest plan, which holds the layout
-  //      FOR UPDATE (routes/placed-objects.ts). A writer holding the layout
-  //      FOR UPDATE (an approval, an erasure, and that save) has committed
+  //   1. the layout FOR NO KEY UPDATE, the lock an update of its row takes:
+  //      the pass updates that row at its end (the count of removals), and
+  //      takes that update's lock here, first, so it never has to strengthen
+  //      a weaker one while another writer holds the row and waits for a
+  //      piece. Every write that takes the layout's row (a save's advance of
+  //      its revision, a change of its details, a single piece written, a
+  //      claim, a review, an erasure) waits for the pass until it commits,
+  //      and the pass waits for such a write, lockTimeoutMs at most. A row
+  //      that only refers to the layout (a new history entry, a handoff
+  //      pack) does not wait. A writer that held the layout has committed
   //      before anything below is read, so nothing it changed is written
   //      back, and its row order never meets this one (people-erasure.ts);
   //   2. the logged rows FOR UPDATE, a batch at a time in ordinal order,
@@ -429,7 +436,7 @@ async function removeLayoutPieceNotes(
   // pack before this pass reads the sheet, and so before it reads the tasks.
   if (!dryRun) {
     await setLockTimeout(tx, lockTimeoutMs);
-    await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for("key share");
+    await tx.select({ id: configurations.id }).from(configurations).where(eq(configurations.id, configurationId)).for("no key update");
   }
   const found = { pieces: 0, revisions: 0, sheets: 0, actionLog: 0, opsTasks: 0 };
   const writing = <T>(write: (json: string) => Promise<T>): ((json: string) => Promise<T>) | null => (dryRun ? null : write);
@@ -460,6 +467,11 @@ async function removeLayoutPieceNotes(
     const [noted] = await tx.select({ n: count() }).from(placedObjects).where(notedPieces);
     found.pieces = noted?.n ?? 0;
   } else {
+    // The database refuses a write to the rows of a plan kept as one
+    // document unless its transaction has said which of their writers it is
+    // (the row guard, lib/plan-rows-guard.ts). Said before the write, for
+    // this transaction only; it changes nothing for a plan kept as rows.
+    await declarePlanRowsWriter(tx, "retention");
     found.pieces = await changedBy(tx, sql`update ${placedObjects} set metadata = ${placedObjects.metadata} - 'notes' where ${notedPieces}`);
   }
 
@@ -521,6 +533,16 @@ async function removeLayoutPieceNotes(
 
   const any = Object.values(found).some((n) => n > 0);
   if (!dryRun && any) {
+    // Words were taken out of the plan, so its count of removals goes up by
+    // one, and the count at this pass's last removal with it. A save that
+    // compares the count with the one its copy was read at can then tell
+    // that words have gone since, and not store them again; no save reads
+    // the count yet. Both right sides read the row as it was. On the row
+    // held since lock 1, in this transaction: a pass that fails counts
+    // nothing. The plan's revision and its time do not move.
+    await tx.update(configurations)
+      .set({ removals: sql`${configurations.removals} + 1`, notesRemovedAt: sql`${configurations.removals} + 1` })
+      .where(eq(configurations.id, configurationId));
     await tx.insert(generalAuditLog).values({
       actorUserId: null,
       action: "retention.piece_notes_removed",

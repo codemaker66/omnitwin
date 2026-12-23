@@ -29,7 +29,7 @@ import { openPaymentsDatabase, paymentsTestUrl, seedAcceptedProposal, type Accep
 
 process.env["NODE_ENV"] = "test";
 
-interface Reply<T> { readonly status: number; readonly body: { readonly data?: T; readonly code?: string } }
+interface Reply<T> { readonly status: number; readonly body: { readonly data?: T; readonly code?: string; readonly error?: string; readonly latestVersion?: number } }
 
 const TERMS = "1. The deposit is 25% of the hire fee.\n2. Cancellation within 90 days of the event forfeits the deposit.";
 const BROWSER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
@@ -37,9 +37,10 @@ const BROWSER = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/605.1.
 describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signature on migrated PostgreSQL", () => {
   let pool: Pool;
   let server: FastifyInstance;
+  const connectionName = `contracts_${randomUUID()}`;
 
   beforeAll(async () => {
-    const opened = await openPaymentsDatabase(`contracts_${randomUUID()}`);
+    const opened = await openPaymentsDatabase(connectionName);
     pool = opened.pool;
     server = Fastify();
     await server.register(proposalContractRoutes, { db: opened.db, prefix: "/proposals" });
@@ -59,6 +60,13 @@ describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signat
 
   const prepare = (f: AcceptedProposalFixture, terms = TERMS, headers = f.staff) =>
     call<StaffContractVersion>("POST", `/proposals/${f.proposalId}/contract`, headers, { terms, version: 1 });
+  /** Terms that say which contract version they were begun from. */
+  const prepareFrom = (f: AcceptedProposalFixture, basedOn: number, terms: string) =>
+    call<StaffContractVersion>("POST", `/proposals/${f.proposalId}/contract`, f.staff, { terms, version: 1, basedOn });
+  const kept = async (f: AcceptedProposalFixture): Promise<[number, string][]> => {
+    const staff = (await call<StaffContractView>("GET", `/proposals/${f.proposalId}/contract`, f.staff)).body.data;
+    return (staff?.versions ?? []).map((v) => [v.version, v.document.terms]);
+  };
   const read = (f: AcceptedProposalFixture) => call<ClientContractView>("GET", `/proposal-share/${f.token}/contract`);
   const sign = (f: AcceptedProposalFixture, version: StaffContractVersion, name = "Ada Client", extra: Record<string, unknown> = {}) =>
     call<{ signerName: string; signedAt: string; already: boolean }>("POST", `/proposal-share/${f.token}/contract/sign`, { "user-agent": BROWSER },
@@ -168,6 +176,100 @@ describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signat
     expect((await sign(f, first)).body.code).toBe("CONTRACT_VERSION_CHANGED");
     const staff = (await call<StaffContractView>("GET", `/proposals/${f.proposalId}/contract`, f.staff)).body.data;
     expect(staff?.versions.map((v) => [v.version, v.signature?.signerName ?? null])).toEqual([[2, null], [1, "Ada Client"]]);
+  });
+
+  it("refuses terms begun before a colleague's newer version, stores nothing, and names that version", async () => {
+    const f = await seedAcceptedProposal(pool);
+    await prepareFrom(f, 0, "1. Deposit 25%.");
+    // Two people have version 1 open. The first saves; the second still has version 1 before them.
+    expect((await prepareFrom(f, 1, "1. Deposit 30%.")).status).toBe(201);
+    const second = await prepareFrom(f, 1, "1. Deposit 25%.\n2. Music ends at midnight.");
+    expect(second.status).toBe(409);
+    expect(second.body).toEqual({
+      error: "Nothing was saved. Version 2 is on record now, and these terms were not begun from it, so what it says may be missing from them.",
+      code: "NEWER_CONTRACT_VERSION",
+      latestVersion: 2,
+    });
+    expect(await kept(f)).toEqual([[2, "1. Deposit 30%."], [1, "1. Deposit 25%."]]);
+    // Read, and saved on purpose: begun from version 2 now.
+    expect((await prepareFrom(f, 2, "1. Deposit 30%.\n2. Music ends at midnight.")).body.data?.version).toBe(3);
+  });
+
+  it("refuses them too when the client signed the newer version meanwhile: the signed version stays the contract", async () => {
+    const f = await seedAcceptedProposal(pool);
+    await prepareFrom(f, 0, "1. Deposit 25%.");
+    const newer = (await prepareFrom(f, 1, "1. Deposit 30%.")).body.data as StaffContractVersion;
+    await sign(f, newer);
+    expect((await prepareFrom(f, 1, "1. Deposit 20%.")).body).toMatchObject({ code: "NEWER_CONTRACT_VERSION", latestVersion: 2 });
+    expect((await read(f)).body.data?.contract).toMatchObject({ version: 2, signature: { signerName: "Ada Client" } });
+  });
+
+  it("refuses a first version begun when there was none, once a colleague has prepared one", async () => {
+    const f = await seedAcceptedProposal(pool);
+    await prepareFrom(f, 0, "1. Deposit 25%.");
+    expect((await prepareFrom(f, 0, "1. Deposit 40%.")).body).toMatchObject({ code: "NEWER_CONTRACT_VERSION", latestVersion: 1 });
+    expect(await kept(f)).toEqual([[1, "1. Deposit 25%."]]);
+  });
+
+  it("answers a save repeated after a lost answer with the version it made, though that is newer than it was begun from", async () => {
+    const f = await seedAcceptedProposal(pool);
+    await prepareFrom(f, 0, "1. Deposit 25%.");
+    const made = await prepareFrom(f, 1, "1. Deposit 30%.");
+    const again = await prepareFrom(f, 1, "1. Deposit 30%.");
+    expect([again.status, again.body.data?.id]).toEqual([200, made.body.data?.id]);
+    expect(await kept(f)).toHaveLength(2);
+  });
+
+  it("stores one of two saves begun from the same version and pressed at once, and refuses the other", async () => {
+    const f = await seedAcceptedProposal(pool);
+    await prepareFrom(f, 0, "1. Deposit 25%.");
+    // Both have read version 1 as the latest and wait for the proposal, one behind the other, before it is let go.
+    const waiting = async (): Promise<number> => Number((await pool.query<{ held: string }>(
+      "SELECT count(*) AS held FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'", [connectionName])).rows[0]?.held);
+    const holder = await pool.connect();
+    const pressed: Promise<Reply<StaffContractVersion>>[] = [];
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM proposals WHERE id = $1 FOR UPDATE", [f.proposalId]);
+      for (const terms of ["1. Deposit 30%.", "1. Deposit 35%."]) {
+        pressed.push(prepareFrom(f, 1, terms));
+        await expect.poll(waiting, { timeout: 10_000 }).toBe(pressed.length);
+      }
+      await holder.query("COMMIT");
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+      await Promise.allSettled(pressed);
+    }
+    const [first, second] = await Promise.all(pressed);
+    expect([first?.status, second?.status], JSON.stringify([first?.body, second?.body])).toEqual([201, 409]);
+    expect(second?.body.latestVersion).toBe(2);
+    expect(await kept(f)).toEqual([[2, "1. Deposit 30%."], [1, "1. Deposit 25%."]]);
+  }, 30_000);
+
+  it("stores terms that do not say what they were begun from, as before", async () => {
+    const f = await seedAcceptedProposal(pool);
+    await prepare(f, "1. Deposit 25%.");
+    await prepare(f, "1. Deposit 30%.");
+    const third = await prepare(f, "1. Deposit 20%.");
+    expect([third.status, third.body.data?.version]).toEqual([201, 3]);
+  });
+
+  it("goes by the newest version staff are shown when the latest one's document no longer matches its hash", async () => {
+    const f = await seedAcceptedProposal(pool);
+    await prepareFrom(f, 0, "1. Deposit 25%.");
+    await prepareFrom(f, 1, "1. Deposit 30%.");
+    // Version 3 as a damaged row: staff are shown version 2 as the latest.
+    await pool.query(
+      `INSERT INTO proposal_contract_versions (venue_id, proposal_id, version, proposal_version, proposal_version_hash, document, document_hash, created_by, created_by_label)
+       SELECT venue_id, proposal_id, 3, proposal_version, proposal_version_hash, document, $2, created_by, created_by_label
+       FROM proposal_contract_versions WHERE proposal_id = $1 AND version = 2`,
+      [f.proposalId, "0".repeat(64)],
+    );
+    expect((await prepareFrom(f, 1, "1. Deposit 20%.")).body).toMatchObject({ code: "NEWER_CONTRACT_VERSION", latestVersion: 2 });
+    expect((await prepareFrom(f, 2, "1. Deposit 20%.")).body.data?.version).toBe(4);
+    // Begun from a version no longer shown, above every one that is: nothing newer is put aside.
+    expect((await prepareFrom(f, 9, "1. Deposit 15%.")).body.data?.version).toBe(5);
   });
 
   it("is prepared from the accepted version even after a platform admin saves another on the accepted proposal", async () => {

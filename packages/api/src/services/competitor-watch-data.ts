@@ -22,6 +22,7 @@ import {
   type MarketContext,
   type MarketContextLine,
   type OpportunityLostTo,
+  type PageChange,
   type PageCheckResult,
   type PageCheckRun,
 } from "@omnitwin/types";
@@ -130,7 +131,7 @@ function sortSet<T extends { readonly tier: string; readonly name: string }>(row
   return [...rows].sort((a, b) => (a.tier === b.tier ? a.name.localeCompare(b.name, "en-GB") : a.tier === "primary" ? -1 : 1));
 }
 
-function captureOut(row: CaptureRow, supersededBy: ReadonlyMap<string, string>, names: ReadonlyMap<string, string>, today: string, changedOn: string | null): CompetitorCapture {
+function captureOut(row: CaptureRow, supersededBy: ReadonlyMap<string, string>, names: ReadonlyMap<string, string>, today: string, changed: PageChange | null): CompetitorCapture {
   return {
     id: row.id,
     competitorId: row.competitorId,
@@ -154,7 +155,7 @@ function captureOut(row: CaptureRow, supersededBy: ReadonlyMap<string, string>, 
     supersededById: supersededBy.get(row.id) ?? null,
     sourceGoneAt: iso(row.sourceGoneAt),
     sourceGoneByName: row.sourceGoneBy === null ? null : names.get(row.sourceGoneBy) ?? null,
-    freshness: captureFreshness({ seenOn: row.seenOn, priceYear: row.priceYear, sourceGoneAt: iso(row.sourceGoneAt) }, today, changedOn),
+    freshness: captureFreshness({ seenOn: row.seenOn, priceYear: row.priceYear, sourceGoneAt: iso(row.sourceGoneAt), capturedAt: row.capturedAt.toISOString() }, today, changed),
   };
 }
 
@@ -207,7 +208,7 @@ export async function loadCompetitorWatch(db: Executor, venueId: string, now: Da
   const competitors: Competitor[] = set.map((row) => {
     const own = captures.filter((capture) => capture.competitorId === row.id);
     const change = standingChange(row);
-    const changedOn = change === null ? null : venueToday(change, venue.timezone);
+    const changed = change === null ? null : { on: venueToday(change, venue.timezone), at: change.toISOString() };
     const unanswered = change !== null && !own.some((capture) => capture.capturedAt > change);
     const lost = losses.filter((loss) => loss.competitorId === row.id);
     return {
@@ -232,7 +233,7 @@ export async function loadCompetitorWatch(db: Executor, venueId: string, now: Da
         nextCheckAfter: iso(row.nextCheckAfter),
         changedAt: unanswered ? iso(change) : null,
       },
-      captures: own.map((capture) => captureOut(capture, supersededBy, names, today, changedOn)),
+      captures: own.map((capture) => captureOut(capture, supersededBy, names, today, changed)),
       losses: {
         count: lost.length,
         recent: lost.slice(0, LOSSES_LISTED).map((loss) => ({ at: loss.at.toISOString(), dealTitle: loss.dealTitle, reason: loss.reason })),
@@ -285,9 +286,9 @@ export async function loadMarketContext(db: Database, venueId: string, year: num
     if (competitor === undefined || replaced.has(row.id) || row.priceYear === null) continue;
     const change = standingChange(competitor);
     const freshness = captureFreshness(
-      { seenOn: row.seenOn, priceYear: row.priceYear, sourceGoneAt: null },
+      { seenOn: row.seenOn, priceYear: row.priceYear, sourceGoneAt: null, capturedAt: row.capturedAt.toISOString() },
       today,
-      change === null ? null : venueToday(change, venue.timezone),
+      change === null ? null : { on: venueToday(change, venue.timezone), at: change.toISOString() },
     );
     if (freshness === "check_due") checkDue += 1;
     if (freshness !== "current") continue;
@@ -723,7 +724,8 @@ async function inTurn<T, R>(items: readonly T[], limit: number, work: (item: T) 
 
 /**
  * Runs the page check for one venue's set (`venueId`) or, for the
- * unattended pass, every venue's allowed and due pages (`venueId` null).
+ * unattended pass, every venue's allowed and due pages (`venueId` null), a
+ * test venue's left out: made-up competitors send no other business a visit.
  * Each page is claimed before it is read, read at most weekly, and its
  * result written with the check's log row in one transaction. A venue's
  * own run reports every competitor, with why one was not checked.
@@ -742,6 +744,7 @@ export async function runPageChecks(db: Database, options: {
       isNotNull(competitorVenues.checksAllowedAt),
       isNotNull(competitorVenues.pricePageUrl),
       or(isNull(competitorVenues.nextCheckAfter), lte(competitorVenues.nextCheckAfter, now)),
+      isNull(venues.testMailTo),
     )
     : and(eq(competitorVenues.venueId, options.venueId), isNull(competitorVenues.removedAt));
   const candidates = await db.select({

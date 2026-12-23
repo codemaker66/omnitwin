@@ -148,6 +148,85 @@ describe.skipIf(target === undefined)("reference loadouts list through the real 
   // photo with those (it draws the picture from the key), so each successful
   // link, caption and reorder was reported as a failure, and a retry linked the
   // same photo twice.
+  it("gives photos added at once a place each, and one cover", async () => {
+    const { venueId, spaceId, userId } = await seedRoom();
+    const loadoutId = randomUUID();
+    await db.insert(schema.referenceLoadouts).values({ id: loadoutId, venueId, spaceId, name: "TEST ONLY photos at once", createdBy: userId });
+    const added = await Promise.all(Array.from({ length: 6 }, async (_, n) => {
+      const [file] = await db.insert(schema.files).values({
+        fileKey: `private/venues/${venueId}/loadouts/${loadoutId}/${randomUUID()}.jpg`, filename: `photo-${String(n)}.jpg`, contentType: "image/jpeg", context: "loadout", contextId: loadoutId, uploadedBy: userId,
+      }).returning({ id: schema.files.id });
+      if (file === undefined) throw new Error("File fixture was not inserted");
+      return file.id;
+    }));
+    // Someone else holds the loadout until all six are waiting for it, so they overlap.
+    const holder = await pool.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT id FROM reference_loadouts WHERE id = $1 FOR UPDATE", [loadoutId]);
+      const answers = added.map((fileId) => server.inject({ method: "POST", url: `/loadouts/${loadoutId}/photos`, headers: staffHeaders(userId, venueId), payload: { fileId } }));
+      await new Promise((resolve) => { setTimeout(resolve, 300); });
+      await holder.query("COMMIT");
+      expect((await Promise.all(answers)).map((answer) => answer.statusCode)).toEqual([201, 201, 201, 201, 201, 201]);
+    } finally {
+      holder.release();
+    }
+    const places = (await pool.query<{ sort_order: number }>("SELECT sort_order FROM reference_photos WHERE loadout_id = $1 ORDER BY sort_order", [loadoutId])).rows.map((row) => row.sort_order);
+    expect(places).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it("shows the earlier first, in the list and in the loadout, where two photos already share a place", async () => {
+    const { venueId, spaceId, userId } = await seedRoom();
+    const loadoutId = randomUUID();
+    await db.insert(schema.referenceLoadouts).values({ id: loadoutId, venueId, spaceId, name: "TEST ONLY shared place", createdBy: userId });
+    const keys = [await addPhoto(venueId, loadoutId, userId, 0), await addPhoto(venueId, loadoutId, userId, 0)];
+    // The one linked second is dated first.
+    await pool.query("UPDATE reference_photos SET created_at = now() - interval '1 hour' WHERE file_id = (SELECT id FROM files WHERE file_key = $1)", [keys[1]]);
+    const listed = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts`, headers: staffHeaders(userId, venueId) });
+    expect(listed.json<{ data: ListedLoadout[] }>().data[0]?.coverFileKey).toBe(keys[1]);
+    const detail = await server.inject({ method: "GET", url: `/venues/${venueId}/spaces/${spaceId}/loadouts/${loadoutId}`, headers: staffHeaders(userId, venueId) });
+    expect(detail.json<{ data: { photos: { fileKey: string }[] } }>().data.photos.map((photo) => photo.fileKey)).toEqual([keys[1], keys[0]]);
+  });
+
+  // The web says "Done" beside a photo once it is on the loadout, and sends the same upload again when the answer never
+  // came. Every upload is a file of its own, so the same file twice is always the same press answered late.
+  it("answers an upload sent again with the photo it already is, once on the loadout, also when both are sent at once", async () => {
+    const { venueId, spaceId, userId } = await seedRoom();
+    const loadoutId = randomUUID();
+    await db.insert(schema.referenceLoadouts).values({ id: loadoutId, venueId, spaceId, name: "TEST ONLY photo sent again", createdBy: userId });
+    const uploaded = async (filename: string): Promise<string> => {
+      const [file] = await db.insert(schema.files).values({
+        fileKey: `private/venues/${venueId}/loadouts/${loadoutId}/${randomUUID()}.jpg`, filename, contentType: "image/jpeg", context: "loadout", contextId: loadoutId, uploadedBy: userId,
+      }).returning({ id: schema.files.id });
+      if (file === undefined) throw new Error("File fixture was not inserted");
+      return file.id;
+    };
+    const [door, stage] = [await uploaded("door.jpg"), await uploaded("stage.jpg")];
+    const add = (fileId: string) => server.inject({ method: "POST", url: `/loadouts/${loadoutId}/photos`, headers: staffHeaders(userId, venueId), payload: { fileId } });
+    const standing = async (): Promise<string[]> => (await pool.query<{ file_id: string }>("SELECT file_id FROM reference_photos WHERE loadout_id = $1 ORDER BY sort_order", [loadoutId])).rows.map((one) => one.file_id);
+
+    const first = await add(door);
+    expect(first.statusCode, first.body).toBe(201);
+    const captioned = await server.inject({ method: "PATCH", url: `/loadouts/${loadoutId}/photos/${first.json<{ data: { id: string } }>().data.id}`, headers: staffHeaders(userId, venueId), payload: { caption: "From the door" } });
+    expect(captioned.statusCode, captioned.body).toBe(200);
+    const again = await add(door);
+    expect(again.statusCode, again.body).toBe(200);
+    // The photo as it stands now, the caption given it since included.
+    expect(again.json<{ data: unknown }>().data).toEqual(captioned.json<{ data: unknown }>().data);
+    expect(await standing()).toEqual([door]);
+
+    const both = await Promise.all([add(stage), add(stage)]);
+    expect(both.map((one) => one.statusCode).sort()).toEqual([200, 201]);
+    expect(new Set(both.map((one) => one.json<{ data: { id: string } }>().data.id)).size).toBe(1);
+    expect(await standing()).toEqual([door, stage]);
+
+    // Taken off and given again, it is added again.
+    const taken = await server.inject({ method: "DELETE", url: `/loadouts/${loadoutId}/photos/${first.json<{ data: { id: string } }>().data.id}`, headers: staffHeaders(userId, venueId) });
+    expect(taken.statusCode, taken.body).toBeLessThan(300);
+    expect((await add(door)).statusCode).toBe(201);
+    expect(await standing()).toEqual([stage, door]);
+  });
+
   it("answers each photo write with the photo as the detail read gives it, its file's key, name and type included (contract-a-2)", async () => {
     const { venueId, spaceId, userId } = await seedRoom();
     const headers = { authorization: `Bearer ${JSON.stringify({ id: userId, email: `${userId}@loadouts.invalid`, name: "Fixture", role: "staff", venueId })}` };

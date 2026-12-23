@@ -36,13 +36,14 @@ export const VENUE_TEAM_ROLE_LABELS: Readonly<Record<VenueTeamRole, string>> = {
 
 /** What each role opens, in a line, mirroring the API's capability gates
  *  (packages/api/src/utils/query.ts). Shown beside the role choice and in the
- *  email, so nobody grants access without seeing what it is. */
+ *  email, so nobody grants access without seeing what it is. The API's
+ *  venue-team-role-words test holds each line to what its role may do. */
 export const VENUE_TEAM_ROLE_SUMMARIES: Readonly<Record<VenueTeamRole, string>> = {
   admin: "Everything at the venue, including inviting its team",
-  manager: "The venue's settings, inventory, rota and operations",
-  staff: "Enquiries, the Diary, layouts and reviews",
+  manager: "Enquiries, the Diary, and the venue's settings, inventory, rota and operations",
+  staff: "Enquiries, the Diary, layouts and reviews, and the venue's details and rooms",
   sales: "The enquiry pipeline and proposals",
-  hallkeeper: "The room on the day: sheets, setup and requests",
+  hallkeeper: "The room on the day (sheets, setup and requests), and approving or declining enquiries",
   caterer: "Only the events they are invited to",
 };
 

@@ -22,7 +22,7 @@ import { configurationRoutes } from "./routes/configurations.js";
 import { placedObjectRoutes } from "./routes/placed-objects.js";
 import { actionLogRoutes } from "./routes/action-log.js";
 import { enquiryRoutes } from "./routes/enquiries.js";
-import { uploadRoutes } from "./routes/uploads.js";
+import { uploadObjectStore, uploadRoutes } from "./routes/uploads.js";
 import { pricingRuleRoutes } from "./routes/pricing-rules.js";
 import { pricingDeskRoutes } from "./routes/pricing-desk.js";
 import { competitorWatchRoutes } from "./routes/competitor-watch.js";
@@ -31,6 +31,7 @@ import { forwardBookRoutes } from "./routes/forward-book.js";
 import { proposalTemplateRoutes } from "./routes/proposal-templates.js";
 import { proposalMessageDraftRoutes } from "./routes/proposal-message-draft.js";
 import { enquirySummaryDraftRoutes } from "./routes/enquiry-summary-draft.js";
+import { enquiryIntakeRoutes } from "./routes/enquiry-intake.js";
 import { decisionRoutes } from "./routes/decisions.js";
 import { rotaRoutes } from "./routes/rota.js";
 import { venueTeamRoutes } from "./routes/venue-team.js";
@@ -38,7 +39,8 @@ import { referenceLoadoutRoutes } from "./routes/reference-loadouts.js";
 import { referencePhotoRoutes } from "./routes/reference-photos.js";
 import { publicConfigRoutes } from "./routes/public-configs.js";
 import { publicPlanViewRoutes } from "./routes/public-plan-views.js";
-import { layoutRoutes } from "./routes/layouts.js";
+import { layoutRoutes, PLAN_CODE_LIMIT } from "./routes/layouts.js";
+import { planRoutes } from "./routes/plans.js";
 import { publicEnquiryRoutes } from "./routes/public-enquiries.js";
 import { drizzleQuizRunStore, publicQuizRunRoutes } from "./routes/public-quiz-runs.js";
 import { publicSheetCheckRoutes } from "./routes/public-sheet-check.js";
@@ -62,6 +64,7 @@ import { adminAssetRoutes, assetRoutes } from "./routes/assets.js";
 import { runtimePackagePreviewRoutes } from "./routes/runtime-package-previews.js";
 import { eventPhaseRoutes, eventRoutes } from "./routes/events.js";
 import { clientEventScheduleRoutes } from "./routes/client-event-schedule.js";
+import { eventPlanningContextRoutes } from "./routes/event-planning-context.js";
 import { clientHomeRoutes } from "./routes/client-home.js";
 import { windowProposalRoutes } from "./routes/window-proposals.js";
 import { roomDayRoutes } from "./routes/room-day.js";
@@ -107,7 +110,8 @@ import { createReconstructionFoundryService } from "./services/reconstruction-fo
 import { registerLayoutSocket } from "./ws/layout-socket.js";
 import { registerDiaryLive } from "./ws/diary-live.js";
 import websocket from "@fastify/websocket";
-import { initSentry, buildSentryCapture } from "./observability/sentry.js";
+import { captureBackgroundError, initSentry, buildSentryCapture } from "./observability/sentry.js";
+import { unhandledRejectionHandler } from "./observability/unhandled-rejection.js";
 import { apiLoggerOptions, type LogLineStream } from "./observability/health-redaction.js";
 import { registerDefaultSubscribers } from "./observability/subscribers.js";
 import { registerSecurityHeaders } from "./middleware/security-headers.js";
@@ -515,6 +519,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(placedObjectRoutes, { db, prefix: "/configurations/:configId/objects" });
   await server.register(actionLogRoutes, { db, prefix: "/configurations/:configId/actions" });
   await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
+  // A caller's sentence read into an enquiry's fields for the venue's own team; writes nothing (T-941).
+  await server.register(enquiryIntakeRoutes, { db, prefix: "/venues" });
   await server.register(uploadRoutes, { db, env, prefix: "/uploads" });
   await server.register(pricingRuleRoutes, { db, prefix: "/venues/:venueId/pricing" });
   await server.register(pricingDeskRoutes, { db, prefix: "/venues/:venueId/pricing-desk" });
@@ -534,7 +540,12 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   // A visitor's view-only links (fix-first item 11): the organiser makes and
   // stops them with the plan's id; a recipient only reads through the token.
   await server.register(publicPlanViewRoutes, { db, prefix: "/public" });
-  await server.register(layoutRoutes, { db, prefix: "/layouts" });
+  // A plan's six-character code is tried on either of these, and one limiter
+  // counts both: each would otherwise have an allowance of its own.
+  const codeLimit = server.rateLimit(PLAN_CODE_LIMIT);
+  await server.register(layoutRoutes, { db, codeLimit, prefix: "/layouts" });
+  // Opening a plan with one read, with an account or without (T-925).
+  await server.register(planRoutes, { db, codeLimit, prefix: "/plans" });
   await server.register(publicEnquiryRoutes, { db, prefix: "/public" });
   await server.register(publicWebVitalsRoutes, { db, prefix: "/public", ...options.webVitals });
   await server.register(publicQuizRunRoutes, { store: drizzleQuizRunStore(db), prefix: "/public" });
@@ -553,7 +564,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(clientRoutes, { db, prefix: "/clients" });
   // A client's remembered allergy notes, for their own account only.
   await server.register(dietaryMemoryRoutes, { db, prefix: "/account/dietary-notes" });
-  await server.register(adminRoutes, { db, prefix: "/admin" });
+  await server.register(adminRoutes, { db, uploadObjects: uploadObjectStore(env), prefix: "/admin" });
   // Stuck work (T-702): the dead jobs of the job list, for platform administrators.
   await server.register(adminJobsRoutes, { db, registry: jobs.registry, prefix: "/admin/jobs" });
   await server.register(adminAssetRoutes, { db, env, prefix: "/admin/assets" });
@@ -597,6 +608,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(roomLayoutTimelineRoutes, { db, prefix: "/calendar" });
   await server.register(eventRoutes, { db, prefix: "/events" });
   await server.register(clientEventScheduleRoutes, { db, prefix: "/events" });
+  await server.register(eventPlanningContextRoutes, { db, prefix: "/events" });
   await server.register(clientHomeRoutes, { db, prefix: "/client-home" });
   await server.register(windowProposalRoutes, { db, prefix: "/events" });
   await server.register(roomDayRoutes, { db, prefix: "/events" });
@@ -750,4 +762,8 @@ if (isDirectRun) {
 
   process.on("SIGTERM", () => { shutdown("SIGTERM"); });
   process.on("SIGINT", () => { shutdown("SIGINT"); });
+  process.on("unhandledRejection", unhandledRejectionHandler({
+    log: (fields, message) => { server.log.error(fields, message); },
+    report: captureBackgroundError,
+  }));
 }

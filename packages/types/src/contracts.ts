@@ -71,12 +71,22 @@ export function sameContractContent(a: ContractDocument, b: ContractDocument): b
   return content(a) === content(b);
 }
 
-/** The venue prepares a version: its terms, against the accepted version the screen showed. */
+/**
+ * The venue prepares a version: its terms, against the accepted proposal
+ * version the screen showed, and the contract version the terms were begun
+ * from (0 when there was none). Terms begun from a version that is no longer
+ * the latest are refused, so a colleague's newer terms are never put aside
+ * unseen; without `basedOn` they are stored as before.
+ */
 export const PrepareContractSchema = z.object({
   terms: Storable(MAX_CONTRACT_TERMS_LENGTH),
   version: z.number().int().positive(),
+  basedOn: z.number().int().nonnegative().optional(),
 }).strict();
 export type PrepareContract = z.infer<typeof PrepareContractSchema>;
+
+/** The code of that refusal; its answer carries the newer version's number as `latestVersion`. */
+export const NEWER_CONTRACT_VERSION = "NEWER_CONTRACT_VERSION";
 
 /**
  * The client signs the exact version and document their page showed, and

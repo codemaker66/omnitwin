@@ -11,6 +11,7 @@ import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 import { configurations } from "../db/schema.js";
+import { isRowPlanFormat } from "../lib/plan-format.js";
 import { canAccessResource } from "../utils/query.js";
 import { isPlatformAdmin, type JwtUser } from "./auth.js";
 
@@ -64,22 +65,37 @@ export function editableAtWrite(user: Pick<JwtUser, "role" | "venueId" | "platfo
   return canOverrideReviewLock(user, venueId) ? undefined : inArray(configurations.reviewStatus, EDITABLE_STATUSES);
 }
 
-/** The lock for a write that leaves the layout's own row alone (one placed
- *  object): holds the layout's state to the end of the caller's transaction
- *  (FOR SHARE, so a submit waits for this write, and this write for a submit
- *  under way) and says whether the user may write now. A transaction, never
- *  the pool: on the pool the hold would end before the write. */
-export async function holdEditable(
+/**
+ * The lock for a write that leaves the layout's own row alone (one placed
+ * object): holds the layout's row to the end of the caller's transaction
+ * (FOR SHARE, so a submit waits for this write, and this write for a submit
+ * under way) and says whether the user may write now. A transaction, never
+ * the pool: on the pool the hold would end before the write.
+ *
+ * Only a row plan takes such a write, so the same read tells the plan's
+ * format as well. A plan kept as one document is refused here, in the read
+ * that holds the row: a plan turned into one while this read waited is seen,
+ * and none is turned into one before the caller's write commits. The format
+ * is named before the lock: a layout these routes cannot write is not said to
+ * be waiting for a review.
+ */
+export async function holdEditableRowPlan(
   tx: Transaction,
   configId: string,
   user: Pick<JwtUser, "role" | "venueId" | "platformRole">,
-): Promise<{ readonly status: "editable" } | { readonly status: "not_found" } | { readonly status: "locked"; readonly reviewStatus: string }> {
-  const [row] = await tx.select({ reviewStatus: configurations.reviewStatus, venueId: configurations.venueId })
+): Promise<
+  | { readonly status: "editable" }
+  | { readonly status: "not_found" }
+  | { readonly status: "format_newer" }
+  | { readonly status: "locked"; readonly reviewStatus: string }
+> {
+  const [row] = await tx.select({ reviewStatus: configurations.reviewStatus, venueId: configurations.venueId, planFormat: configurations.planFormat })
     .from(configurations)
     .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
     .limit(1)
     .for("share");
   if (row === undefined) return { status: "not_found" };
+  if (!isRowPlanFormat(row.planFormat)) return { status: "format_newer" };
   return lockHolds(user, row.venueId, row.reviewStatus) ? { status: "locked", reviewStatus: row.reviewStatus } : { status: "editable" };
 }
 
@@ -110,6 +126,14 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
  * the route handler to return its own 400/404. This keeps the
  * middleware strictly additive: it never invents errors the routes
  * don't already surface.
+ *
+ * A write to a plan kept as one document (lib/plan-format.ts) goes on to
+ * its route as well: the format is named before the lock, so nobody is
+ * told to wait for a review over a plan the route could not write after
+ * it either, and only the route knows whether its write needs a row plan.
+ * Nothing is let through by that: every route behind this check names the
+ * lock again in the write itself (editableAtWrite, holdEditableRowPlan). A
+ * read is answered here as before.
  */
 export function requireEditableConfig(
   db: Database,
@@ -145,12 +169,13 @@ export function requireEditableConfig(
     //
     // True fail-closed stays on the deferred list until the route
     // preHandler refactor lands.
-    let row: { reviewStatus: string; venueId: string; userId: string | null } | undefined;
+    let row: { reviewStatus: string; venueId: string; userId: string | null; planFormat: number } | undefined;
     try {
       const rows = await db.select({
         reviewStatus: configurations.reviewStatus,
         venueId: configurations.venueId,
         userId: configurations.userId,
+        planFormat: configurations.planFormat,
       })
         .from(configurations)
         .where(and(eq(configurations.id, id), isNull(configurations.deletedAt)))
@@ -180,6 +205,9 @@ export function requireEditableConfig(
     if (canOverrideReviewLock(request.user, row.venueId)) return;
 
     if (isPlannerEditable(status)) return;
+
+    const reads = request.method === "GET" || request.method === "HEAD";
+    if (!reads && !isRowPlanFormat(row.planFormat)) return;
 
     return reply.status(409).send(configLockedBody(status));
   };

@@ -109,6 +109,19 @@ describe("an entry, priced for the event", () => {
       .toMatchObject({ quantity: "120", pounds: "73.50" });
   });
 
+  // The price list is the figure the venue's estimate is held to, to the penny.
+  // Pinned here: products that land just off half a penny in the arithmetic
+  // the list uses (115 × 1.1 is 126.50000000000001; 170 × 1.15 is
+  // 195.49999999999997), and a tier held with a fraction of a penny, which is
+  // read to two decimal places, half a penny up.
+  it("keeps its figure for a price adjusted near half a penny, and for a tier held with a fraction of a penny", () => {
+    expect(offered(priceEntry(rule({ amount: "1.15", seasonalModifiers: { june: 1.1 } }), EVENT)).line.pounds).toBe("1.27");
+    expect(offered(priceEntry(rule({ amount: "1.70", seasonalModifiers: { june: 1.15 } }), EVENT)).line.pounds).toBe("1.95");
+    const tiered = rule({ name: "Room hire", type: "tiered", amount: "0", tiers: [{ upTo: 100, amount: 10.125 }, { upTo: 200, amount: 10.375 }] });
+    expect(offered(priceEntry(tiered, { ...EVENT, guestCount: 80 })).line.pounds).toBe("10.13");
+    expect(offered(priceEntry(tiered, EVENT)).line.pounds).toBe("10.38");
+  });
+
   it("says an adjustment is not applied when there is no date yet", () => {
     const saturday = rule({ dayOfWeekModifiers: { saturday: 1.25 } });
     expect(offered(priceEntry(saturday, { ...EVENT, eventDate: null }))).toMatchObject({

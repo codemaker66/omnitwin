@@ -178,7 +178,7 @@ As of 23:30 UTC. Open pull requests:
 |---|---|---|
 | #665 (T-888, T-889) | When the API is too busy, a request never waits without end for a database connection: the page is told so, and the health checks say so. | Draft. Being brought up to date with the default branch, because #618 added a route of the kind it changes. |
 | #645 | The tape measures what is clicked, the 2D view no longer says the exits look clear, and a note typed in 2D goes to the table picked there. | Draft. Its last push follows. |
-| #643 | A save whose answer is lost no longer stores its tables twice (the planner's half). | Held: it can itself lose a table in one class of cases, and that is being closed first. |
+| #643 | A save whose answer is lost no longer stores its tables twice (the planner's half). | Repaired, and in review since 22 December. The cases that still end wrong are named and counted in the pull request; T-970 searches for more. Once it is live, the API must not be rolled back past #638. |
 | #625 | Two people in one layout no longer use up each other's allowance, and a planner reads a shared layout only when it holds something new. | Draft. After #643. |
 
 Built, and not yet a pull request:

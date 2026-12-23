@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { generalAuditLog, pricingRules, users } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { PRICING_WRITE_ROLES } from "../utils/query.js";
@@ -136,6 +136,60 @@ export async function recordPricingRuleChange(
       ...(adviceKey === null ? {} : { followedAdvice: adviceKey }),
     },
   });
+}
+
+/**
+ * The rate on the price list that was added by following this suggestion, if
+ * there is one: the venue's oldest rule, not deleted, whose record of being
+ * added names the suggestion. That record is the one place the link is kept.
+ * A rate since retired does not count, so its suggestion can be followed again.
+ */
+export async function findRateAddedFromAdvice(
+  conn: Conn,
+  venueId: string,
+  adviceKey: string,
+): Promise<PricingRuleRow | undefined> {
+  const [found] = await conn
+    .select({ rule: pricingRules })
+    .from(generalAuditLog)
+    .innerJoin(pricingRules, eq(sql`${pricingRules.id}::text`, generalAuditLog.targetId))
+    .where(and(
+      eq(generalAuditLog.targetType, PRICING_RULE_AUDIT_TARGET),
+      eq(generalAuditLog.action, PRICING_RULE_AUDIT_ACTIONS.created),
+      sql`${generalAuditLog.metadata}->>'followedAdvice' = ${adviceKey}`,
+      eq(pricingRules.venueId, venueId),
+      isNull(pricingRules.deletedAt),
+    ))
+    .orderBy(asc(pricingRules.createdAt), asc(pricingRules.id))
+    .limit(1);
+  return found?.rule;
+}
+
+/**
+ * Holds a suggestion until the transaction ends. Everything that could put
+ * a rate from it on the price list (accepting it, or bringing back a rate
+ * added from it) takes this first, so a second waits for the first and then
+ * finds what the first left there.
+ */
+export async function holdSuggestion(conn: Conn, venueId: string, adviceKey: string): Promise<void> {
+  // One venue is one lock however its id's letters were cased.
+  await conn.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`pricing-advice:${venueId.toLowerCase()}:${adviceKey}`}, 0))`);
+}
+
+/** The suggestion a rate was added from, read from its record of being
+ *  added; null for a rate added by hand. */
+export async function suggestionRateWasAddedFrom(conn: Conn, ruleId: string): Promise<string | null> {
+  const [added] = await conn
+    .select({ adviceKey: sql<string | null>`${generalAuditLog.metadata}->>'followedAdvice'` })
+    .from(generalAuditLog)
+    .where(and(
+      eq(generalAuditLog.targetType, PRICING_RULE_AUDIT_TARGET),
+      eq(generalAuditLog.action, PRICING_RULE_AUDIT_ACTIONS.created),
+      eq(generalAuditLog.targetId, ruleId),
+    ))
+    .orderBy(asc(generalAuditLog.createdAt), asc(generalAuditLog.id))
+    .limit(1);
+  return added?.adviceKey ?? null;
 }
 
 export interface PricingRuleHistoryEntry {

@@ -109,6 +109,16 @@ dashboards before a release.
     time on the same spot, where nobody sees it and every count is wrong.
     Until such a planner is live no page sends an identity, and the rollback
     is safe.
+  - Standing rule, from the day T-935's API is live (Event details saves
+    merged field by field): never roll the web back past T-935 while that API
+    is served. A planner from before T-935 sends a save of Event details
+    without the copy its sheet opened with. That API writes nothing of it,
+    answers 428 and tells the person to reload, and on a web rolled back the
+    reload opens the same planner: nothing already stored is lost, but nobody
+    can save Event details. Roll the API back past T-935 first, then the web.
+    The API rolled back on its own breaks no page, but until it is forward
+    again two people's saves of Event details overwrite each other silently,
+    allergy notes included, as they did before T-935.
 - Manual database workflows exist for specific historical repairs; they are not
   a substitute for a general release process.
 
@@ -151,7 +161,11 @@ red master CI never puts a migration-bearing build live. A release without
 a new migration passes the probe at once.
 
 How to watch one: the Railway deploy log shows the pre-deploy's
-`"status":"migrated"` line, or, when the probe is doing the waiting, the 503
+`"status":"migrated"` line (a release that applies the spine's links
+migration prints one `"status":"notice"` line of its join of old records
+before it, the only migration notice the log carries; what each of its three
+lines means is in [the spine's note](../engineering/the-spine.md)), or, when
+the probe is doing the waiting, the 503
 answers with the pending tags until `gh run watch` reports the Deploy run's
 "Migrations applied for commit <sha>"; the next probe then answers 200, the
 deployment goes active and `/health/version` reports the new `gitSha`. If

@@ -108,6 +108,8 @@ export interface PieceMotion {
   readonly squash: SpringState;
   /** Direction-defined stage of its flight. */
   phase: number;
+  /** Direction-defined: it has come clear of where it set out from (Accio: out of its window's opening). */
+  cleared: boolean;
   landed: boolean;
   /** Where the route put it on the last tick, and how fast it went, metres a second. */
   px: number;
@@ -141,6 +143,7 @@ export function createMotion(piece: AssemblyPiece, start: number): PieceMotion {
     pitchTarget: 0,
     squash: spring(0),
     phase: 0,
+    cleared: false,
     landed: false,
     px: piece.x,
     py: piece.y,

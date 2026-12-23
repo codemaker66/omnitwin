@@ -1,0 +1,4 @@
+# The cases that time the built site a visitor loads (T-965). CI's built-site job runs them
+# against Vite's preview of the Build job's own dist, and the CPU shards leave them out. The
+# browser release gate requires each line to name one case, and that case from that job alone.
+[chromium] > performance.spec.ts > Performance > page loads within its budget, on the built site

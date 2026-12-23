@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ESCAPE_ORDER,
+  arrowHeldOnTheView,
+  arrowKeyHeld,
   closeOpenLayers,
   hasPlannerKeyListener,
   lastInputWasKeys,
@@ -337,6 +339,255 @@ describe("the keymap", () => {
     expect(hasPlannerKeyListener()).toBe(true);
     stop();
     expect(hasPlannerKeyListener()).toBe(false);
+  });
+});
+
+// T-806: an arrow key held down is a hand on the view only where it went to the
+// view. Each held arrow records whether its keydown's target owned the arrows
+// (focusOwnsArrows), decided at each keydown that reaches the page, so a pan or
+// a nudge counts and a caret, a slider or a menu does not. CameraRig reads
+// arrowHeldOnTheView when a room's capture fails; arrowKeyHeld is any arrow held.
+describe("the arrows held down", () => {
+  function down(code: string, init: KeyboardEventInit = {}, target: EventTarget = window): void {
+    target.dispatchEvent(new KeyboardEvent("keydown", { code, key: code, bubbles: true, cancelable: true, ...init }));
+  }
+
+  function up(code: string, init: KeyboardEventInit = {}, target: EventTarget = window): void {
+    target.dispatchEvent(new KeyboardEvent("keyup", { code, key: code, bubbles: true, ...init }));
+  }
+
+  /** Something registered, so the owner listens. */
+  function listen(): void {
+    track(registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]));
+  }
+
+  it("counts an arrow from its keydown to its keyup, and no other key", () => {
+    listen();
+    expect(arrowKeyHeld()).toBe(false);
+    down("KeyA");
+    expect(arrowKeyHeld(), "a letter is no arrow").toBe(false);
+    down("ArrowLeft");
+    down("ArrowUp");
+    expect(arrowHeldOnTheView(), "the room received them: on the view").toBe(true);
+    up("ArrowLeft");
+    expect(arrowKeyHeld(), "ArrowUp is still down").toBe(true);
+    up("ArrowUp");
+    expect(arrowKeyHeld()).toBe(false);
+    expect(arrowHeldOnTheView()).toBe(false);
+  });
+
+  it("keeps an arrow a focused field claims, the field's and not the view's, and hears its keyup though the field stops it", () => {
+    listen();
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    field.addEventListener("keydown", (event) => { event.preventDefault(); event.stopPropagation(); });
+    field.addEventListener("keyup", (event) => { event.stopPropagation(); });
+    down("ArrowRight", {}, field);
+    expect(arrowKeyHeld(), "the caret's arrow is held").toBe(true);
+    expect(arrowHeldOnTheView(), "but the field owns it: not on the view").toBe(false);
+    up("ArrowRight", {}, field);
+    expect(arrowKeyHeld(), "the keyup the field stopped still lets it go").toBe(false);
+  });
+
+  it("leaves an arrow held in a field the field's when focus moves, until a keydown of it reaches the room", () => {
+    listen();
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    down("ArrowLeft", {}, field);
+    expect(arrowHeldOnTheView(), "a caret's arrow").toBe(false);
+    field.blur();
+    expect(arrowHeldOnTheView(), "focus left the field, but no keydown has reached the room").toBe(false);
+    down("ArrowLeft", { repeat: true });
+    expect(arrowHeldOnTheView(), "its next keydown, an auto-repeat, reaches the room: on the view").toBe(true);
+    down("ArrowLeft", { repeat: true }, field);
+    expect(arrowHeldOnTheView(), "and back to the field's when a keydown of it reaches a field again").toBe(false);
+  });
+
+  it("lets go of every arrow when the window loses focus", () => {
+    listen();
+    down("ArrowLeft");
+    down("ArrowDown");
+    window.dispatchEvent(new Event("blur"));
+    expect(arrowKeyHeld()).toBe(false);
+  });
+
+  it("lets go of every arrow on Command's keyup: macOS sends no keyup for a key let go under Command", () => {
+    listen();
+    down("MetaLeft", { key: "Meta", metaKey: true });
+    down("ArrowLeft", { metaKey: true });
+    up("MetaLeft", { key: "Meta" });
+    expect(arrowKeyHeld(), "Command, then the arrow").toBe(false);
+    down("ArrowRight");
+    down("MetaRight", { key: "Meta", metaKey: true });
+    up("MetaRight", { key: "Meta" });
+    expect(arrowKeyHeld(), "the arrow, then Command").toBe(false);
+  });
+
+  it("forgets the arrows when the listener goes, and hears none until it listens again", () => {
+    const stop = registerKeyBindings([{ keys: [{ code: "KeyX" }], run: () => undefined }]);
+    track(stop);
+    down("ArrowDown");
+    expect(arrowKeyHeld()).toBe(true);
+    stop();
+    expect(hasPlannerKeyListener()).toBe(false);
+    expect(arrowKeyHeld(), "nothing listens, nothing is held").toBe(false);
+    down("ArrowLeft");
+    expect(arrowKeyHeld(), "an arrow pressed while nothing listens is not heard").toBe(false);
+    listen();
+    expect(arrowKeyHeld(), "nor kept once something listens again").toBe(false);
+  });
+
+  it("leaves out an arrow on a select or a date or time picker: its own popup may take the keyup", () => {
+    listen();
+    const fields: HTMLElement[] = [document.createElement("select")];
+    for (const type of ["date", "datetime-local", "month", "time", "week"]) {
+      const picker = document.createElement("input");
+      picker.type = type;
+      fields.push(picker);
+    }
+    for (const field of fields) {
+      document.body.append(field);
+      down("ArrowDown", {}, field);
+      expect(arrowKeyHeld(), `${field.tagName.toLowerCase()} ${field.getAttribute("type") ?? ""}`).toBe(false);
+    }
+    const text = document.createElement("input");
+    document.body.append(text);
+    down("ArrowDown", {}, text);
+    expect(arrowKeyHeld(), "a caret's arrow is held").toBe(true);
+    expect(arrowHeldOnTheView(), "but not on the view").toBe(false);
+  });
+
+  it("keeps a colour field's arrow, on the view: no arrow opens its picker, and the room receives its arrows", () => {
+    listen();
+    const colour = document.createElement("input");
+    colour.type = "color";
+    document.body.append(colour);
+    down("ArrowRight", {}, colour);
+    expect(arrowKeyHeld(), "held").toBe(true);
+    expect(arrowHeldOnTheView(), "and on the view: the colour field does not own the arrows").toBe(true);
+  });
+
+  it("lets every arrow go on a press that opens a select's or a picker's own popup: no keyup may reach the page after it", () => {
+    listen();
+    const date = document.createElement("input");
+    date.type = "date";
+    for (const field of [document.createElement("select"), date]) {
+      document.body.append(field);
+      down("ArrowRight");
+      expect(arrowHeldOnTheView(), "a nudge's arrow, on the view").toBe(true);
+      field.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      expect(arrowKeyHeld(), `the ${field.tagName.toLowerCase()}'s popup took the keys: nothing is held`).toBe(false);
+      expect(arrowHeldOnTheView()).toBe(false);
+    }
+  });
+
+  it("lets every arrow go when any key reaches a select or a picker: F4, Alt with an arrow, Space and Enter open its popup from the keys", () => {
+    listen();
+    const fields: HTMLElement[] = [document.createElement("select")];
+    for (const type of ["date", "datetime-local", "month", "time", "week"]) {
+      const picker = document.createElement("input");
+      picker.type = type;
+      fields.push(picker);
+    }
+    const keys: readonly (readonly [string, string])[] = [["F4", "F4"], ["AltLeft", "Alt"], ["Space", " "], ["Enter", "Enter"], ["ArrowDown", "ArrowDown"]];
+    for (const field of fields) {
+      document.body.append(field);
+      for (const [code, key] of keys) {
+        down("ArrowRight");
+        expect(arrowHeldOnTheView(), "a pan's arrow, on the view").toBe(true);
+        down(code, { key }, field);
+        expect(arrowKeyHeld(), `${code} on the ${field.tagName.toLowerCase()} ${field.getAttribute("type") ?? ""}: nothing is held`).toBe(false);
+      }
+    }
+  });
+
+  it("lets every arrow go on a press on a label for a select or a picker: the sun dial's date chip opens its picker from its label", () => {
+    listen();
+    const around = document.createElement("label");
+    const chip = document.createElement("span");
+    const date = document.createElement("input");
+    date.type = "date";
+    around.append(chip, date);
+    const select = document.createElement("select");
+    select.id = "t806-room-choice";
+    const pointing = document.createElement("label");
+    pointing.htmlFor = "t806-room-choice";
+    document.body.append(around, select, pointing);
+    for (const [what, pressed] of [["the chip, inside a label around a date field", chip], ["a label for a select", pointing]] as const) {
+      down("ArrowRight");
+      expect(arrowHeldOnTheView(), "a pan's arrow, on the view").toBe(true);
+      pressed.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      expect(arrowKeyHeld(), `a press on ${what}: nothing is held`).toBe(false);
+    }
+    const plain = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    plain.append(box);
+    document.body.append(plain);
+    down("ArrowRight");
+    plain.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(arrowHeldOnTheView(), "a label for a checkbox opens no popup: the arrow stays on the view").toBe(true);
+  });
+
+  it("lets every arrow go on the click that opens a label's picker: an auto-repeat between the press and the click is let go too", () => {
+    listen();
+    const around = document.createElement("label");
+    const chip = document.createElement("span");
+    const date = document.createElement("input");
+    date.type = "date";
+    around.append(chip, date);
+    document.body.append(around);
+    down("ArrowRight");
+    chip.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    expect(arrowKeyHeld(), "the press let it go").toBe(false);
+    down("ArrowRight", { repeat: true });
+    expect(arrowHeldOnTheView(), "its auto-repeat, before the click, records it again").toBe(true);
+    chip.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(arrowKeyHeld(), "the click that opens the picker lets it go").toBe(false);
+    const plain = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    plain.append(box);
+    document.body.append(plain);
+    down("ArrowRight", { repeat: true });
+    plain.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(arrowHeldOnTheView(), "a click on a checkbox's label opens no popup: the arrow stays").toBe(true);
+  });
+
+  it("counts an arrow that went to the view whatever else is held, and only while it is", () => {
+    listen();
+    down("ArrowLeft");
+    const field = document.createElement("input");
+    document.body.append(field);
+    field.focus();
+    down("ArrowUp", {}, field);
+    expect(arrowHeldOnTheView(), "ArrowLeft went to the view; ArrowUp is the caret's").toBe(true);
+    up("ArrowLeft");
+    expect(arrowHeldOnTheView(), "only the caret's arrow is left").toBe(false);
+    expect(arrowKeyHeld(), "which is still held").toBe(true);
+  });
+
+  it("passes over a key event that carries no key or code, as Chrome's autofill sends: nothing throws, nothing is held", () => {
+    listen();
+    // A binding let go by the key's name, as Walk's are: its release reads the keyup's key.
+    track(registerKeyBindings([{ keys: [{ key: "w" }], run: () => undefined, release: () => undefined, repeat: true }]));
+    const errors: unknown[] = [];
+    const heard = (event: ErrorEvent): void => { errors.push(event.error); };
+    window.addEventListener("error", heard);
+    try {
+      const field = document.createElement("input");
+      document.body.append(field);
+      expect(() => {
+        field.dispatchEvent(new Event("keydown", { bubbles: true }));
+        field.dispatchEvent(new Event("keyup", { bubbles: true }));
+      }).not.toThrow();
+      expect(errors, "no listener threw").toEqual([]);
+      expect(arrowKeyHeld()).toBe(false);
+    } finally {
+      window.removeEventListener("error", heard);
+    }
   });
 });
 

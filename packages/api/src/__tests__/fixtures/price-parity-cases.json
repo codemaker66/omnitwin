@@ -1,0 +1,84 @@
+{
+  "about": "One table, two readers. The venue's estimate (packages/api/src/services/price-calculator.ts) and the proposal's price list (packages/web/src/components/dashboard/proposals/price-list-format.ts) each price every case here, and each must give these pence for every rate and for the event. Read by packages/api/src/__tests__/price-parity.test.ts and packages/web/src/components/dashboard/proposals/__tests__/price-list-parity.test.ts. A rate's day or month uplift raises that rate's own unit price, which is rounded to the penny (a tie to the even penny) before it is multiplied by the guests or the hours. 2027-06-05 is a Saturday in June; 2027-06-08 is a Tuesday in June.",
+  "cases": [
+    {
+      "name": "hall hire at 25% more on Saturdays, and dinner a head as it is",
+      "eventDate": "2027-06-05",
+      "guests": 120,
+      "hours": 4,
+      "rates": [
+        { "name": "Hall hire", "type": "flat_rate", "amount": "2400.00", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "saturday": 1.25 }, "seasonalModifiers": null, "linePence": 300000 },
+        { "name": "Dinner", "type": "per_head", "amount": "65.00", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": null, "seasonalModifiers": null, "linePence": 780000 }
+      ],
+      "totalPence": 1080000
+    },
+    {
+      "name": "two rates, each with its own Saturday uplift",
+      "eventDate": "2027-06-05",
+      "guests": 120,
+      "hours": 4,
+      "rates": [
+        { "name": "Hall hire", "type": "flat_rate", "amount": "2400.00", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "saturday": 1.25 }, "seasonalModifiers": null, "linePence": 300000 },
+        { "name": "Dinner", "type": "per_head", "amount": "65.00", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "saturday": 1.1 }, "seasonalModifiers": null, "linePence": 858000 }
+      ],
+      "totalPence": 1158000
+    },
+    {
+      "name": "a half penny goes to the even penny: 1,562.5p down to 1,562p, and 1,437.5p up to 1,438p",
+      "eventDate": "2027-06-05",
+      "guests": 17,
+      "hours": 4,
+      "rates": [
+        { "name": "Welcome drink", "type": "per_head", "amount": "12.50", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "saturday": 1.25 }, "seasonalModifiers": null, "linePence": 26554 },
+        { "name": "Canapes", "type": "per_head", "amount": "11.50", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "saturday": 1.25 }, "seasonalModifiers": null, "linePence": 24446 }
+      ],
+      "totalPence": 51000
+    },
+    {
+      "name": "a price a head is raised and rounded before it is multiplied by the guests",
+      "eventDate": "2027-06-05",
+      "guests": 120,
+      "hours": 4,
+      "rates": [
+        { "name": "Dinner", "type": "per_head", "amount": "65.55", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "saturday": 1.1 }, "seasonalModifiers": null, "linePence": 865320 }
+      ],
+      "totalPence": 865320
+    },
+    {
+      "name": "a day and a month uplift on one rate are multiplied together and applied once",
+      "eventDate": "2027-06-05",
+      "guests": 120,
+      "hours": 4,
+      "rates": [
+        { "name": "Welcome drink", "type": "per_head", "amount": "5.40", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "saturday": 1.25 }, "seasonalModifiers": { "june": 1.1 }, "linePence": 89040 },
+        { "name": "Hall hire", "type": "flat_rate", "amount": "333.33", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "saturday": 1.25 }, "seasonalModifiers": { "june": 1.1 }, "linePence": 45833 },
+        { "name": "Cloakroom", "type": "flat_rate", "amount": "150.00", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": null, "seasonalModifiers": { "june": 1.15 }, "linePence": 17250 },
+        { "name": "Late licence", "type": "flat_rate", "amount": "400.00", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "sunday": 1.5 }, "seasonalModifiers": { "december": 1.3 }, "linePence": 40000 }
+      ],
+      "totalPence": 192123
+    },
+    {
+      "name": "a reduction on Tuesdays, a price an hour, and the least hours and guests a rate charges for",
+      "eventDate": "2027-06-08",
+      "guests": 80,
+      "hours": 4,
+      "rates": [
+        { "name": "Technician", "type": "per_hour", "amount": "18.33", "minHours": null, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "tuesday": 0.8 }, "seasonalModifiers": null, "linePence": 5864 },
+        { "name": "Security", "type": "per_hour", "amount": "22.00", "minHours": 6, "minGuests": null, "tiers": null, "dayOfWeekModifiers": { "tuesday": 0.8 }, "seasonalModifiers": null, "linePence": 10560 },
+        { "name": "Dinner", "type": "per_head", "amount": "45.45", "minHours": null, "minGuests": 100, "tiers": null, "dayOfWeekModifiers": null, "seasonalModifiers": { "june": 1.15 }, "linePence": 522700 }
+      ],
+      "totalPence": 539124
+    },
+    {
+      "name": "a price by guest count: the tier the guests fit, raised on Saturdays, and the highest tier for more guests than any, held with a fraction of a penny",
+      "eventDate": "2027-06-05",
+      "guests": 120,
+      "hours": 4,
+      "rates": [
+        { "name": "Room hire by size", "type": "tiered", "amount": "0.00", "minHours": null, "minGuests": null, "tiers": [{ "upTo": 200, "amount": 1200 }, { "upTo": 50, "amount": 500 }, { "upTo": 100, "amount": 800 }], "dayOfWeekModifiers": { "saturday": 1.25 }, "seasonalModifiers": null, "linePence": 150000 },
+        { "name": "Catering by size", "type": "tiered", "amount": "0.00", "minHours": null, "minGuests": null, "tiers": [{ "upTo": 50, "amount": 300.125 }, { "upTo": 100, "amount": 600.125 }], "dayOfWeekModifiers": null, "seasonalModifiers": null, "linePence": 60013 }
+      ],
+      "totalPence": 210013
+    }
+  ]
+}

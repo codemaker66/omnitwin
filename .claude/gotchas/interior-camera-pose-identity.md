@@ -9,5 +9,5 @@
 **Rules.**
 - A component that resets state on a prop's identity must key on the prop's values, or its callers must guarantee identity. Do both here.
 - Anything that re-renders `RoomWalkPage` re-renders the scene and everything inside the R3F canvas. A timer that sets state must end.
-- The drag-budget harness sums yaw travel per frame, so a snap-back counts as "moved"; to see a rubberband, sample the pose after release (`window.__roomCamera`), as `D:\claude\fused-twin-2026-09-04\verify-rubberband.mjs` does.
+- The drag-budget harness sums yaw travel per frame, so a snap-back counts as "moved"; to see a rubberband, sample the pose after release (`window.__roomCamera`).
 - Sibling trap of the same family: `.claude/gotchas/spark-splat-layer-callback-identity.md` (callback identity re-running the load effect).

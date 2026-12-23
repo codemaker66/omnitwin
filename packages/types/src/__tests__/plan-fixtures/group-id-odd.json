@@ -1,0 +1,85 @@
+{
+  "about": "Three tables, each with four chairs about it. The first two sets' stored group holds a space or an @, which the document cannot hold; the third's it can. Written through the signed-in routes, which keep any value.",
+  "room": {"venueSlug":"trades-hall-glasgow","spaceSlug":"grand-hall"},
+  "plan": {"id":"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18","name":"Odd group ids","guestCount":12},
+  "rows": [
+    {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b601","assetDefinitionId":"a1ef4d89-7786-5878-bee1-87b3fac28200","positionX":"-4.000","positionY":"0.000","positionZ":"1.500","rotationX":"0.00000","rotationY":"0.00000","rotationZ":"0.00000","scale":"1.000","sortOrder":0,"metadata":{"clothed":true,"clothStyle":"white","tableSetting":"dinner","chairStyle":null,"centerpiece":null,"groupId":"top table"}},
+    {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b602","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"-4.000","positionY":"0.000","positionZ":"2.850","rotationX":"0.00000","rotationY":"3.14159","rotationZ":"0.00000","scale":"1.000","sortOrder":1,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"top table"}},
+    {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b603","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"-2.650","positionY":"0.000","positionZ":"1.500","rotationX":"0.00000","rotationY":"4.71239","rotationZ":"0.00000","scale":"1.000","sortOrder":2,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"top table"}},
+    {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b604","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"-4.000","positionY":"0.000","positionZ":"0.150","rotationX":"0.00000","rotationY":"6.28319","rotationZ":"0.00000","scale":"1.000","sortOrder":3,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"top table"}},
+    {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b605","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"-5.350","positionY":"0.000","positionZ":"1.500","rotationX":"0.00000","rotationY":"7.85398","rotationZ":"0.00000","scale":"1.000","sortOrder":4,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"top table"}},
+    {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a701","assetDefinitionId":"a1ef4d89-7786-5878-bee1-87b3fac28200","positionX":"0.000","positionY":"0.000","positionZ":"1.500","rotationX":"0.00000","rotationY":"0.00000","rotationZ":"0.00000","scale":"1.000","sortOrder":5,"metadata":{"clothed":true,"clothStyle":"white","tableSetting":"dinner","chairStyle":null,"centerpiece":null,"groupId":"north@set"}},
+    {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a702","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"0.000","positionY":"0.000","positionZ":"2.850","rotationX":"0.00000","rotationY":"3.14159","rotationZ":"0.00000","scale":"1.000","sortOrder":6,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"north@set"}},
+    {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a703","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"1.350","positionY":"0.000","positionZ":"1.500","rotationX":"0.00000","rotationY":"4.71239","rotationZ":"0.00000","scale":"1.000","sortOrder":7,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"north@set"}},
+    {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a704","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"0.000","positionY":"0.000","positionZ":"0.150","rotationX":"0.00000","rotationY":"6.28319","rotationZ":"0.00000","scale":"1.000","sortOrder":8,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"north@set"}},
+    {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a705","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"-1.350","positionY":"0.000","positionZ":"1.500","rotationX":"0.00000","rotationY":"7.85398","rotationZ":"0.00000","scale":"1.000","sortOrder":9,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"north@set"}},
+    {"id":"9e2f6b47-1a8c-4d03-b7e5-3c9a0f1d8e01","assetDefinitionId":"a1ef4d89-7786-5878-bee1-87b3fac28200","positionX":"4.000","positionY":"0.000","positionZ":"1.500","rotationX":"0.00000","rotationY":"0.00000","rotationZ":"0.00000","scale":"1.000","sortOrder":10,"metadata":{"clothed":true,"clothStyle":"white","tableSetting":"dinner","chairStyle":null,"centerpiece":null,"groupId":"set-7f3a9c2e-4b1d-4e8a-a6c5-0d2f9b7e1c34"}},
+    {"id":"9e2f6b47-1a8c-4d03-b7e5-3c9a0f1d8e02","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"4.000","positionY":"0.000","positionZ":"2.850","rotationX":"0.00000","rotationY":"3.14159","rotationZ":"0.00000","scale":"1.000","sortOrder":11,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-7f3a9c2e-4b1d-4e8a-a6c5-0d2f9b7e1c34"}},
+    {"id":"9e2f6b47-1a8c-4d03-b7e5-3c9a0f1d8e03","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"5.350","positionY":"0.000","positionZ":"1.500","rotationX":"0.00000","rotationY":"4.71239","rotationZ":"0.00000","scale":"1.000","sortOrder":12,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-7f3a9c2e-4b1d-4e8a-a6c5-0d2f9b7e1c34"}},
+    {"id":"9e2f6b47-1a8c-4d03-b7e5-3c9a0f1d8e04","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"4.000","positionY":"0.000","positionZ":"0.150","rotationX":"0.00000","rotationY":"6.28319","rotationZ":"0.00000","scale":"1.000","sortOrder":13,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-7f3a9c2e-4b1d-4e8a-a6c5-0d2f9b7e1c34"}},
+    {"id":"9e2f6b47-1a8c-4d03-b7e5-3c9a0f1d8e05","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"2.650","positionY":"0.000","positionZ":"1.500","rotationX":"0.00000","rotationY":"7.85398","rotationZ":"0.00000","scale":"1.000","sortOrder":14,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-7f3a9c2e-4b1d-4e8a-a6c5-0d2f9b7e1c34"}}
+  ],
+  "document": {
+    "schema": "plan-document.v1",
+    "frame": "real_m_v1",
+    "room": {
+      "pieces": [
+        {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b601","assetDefinitionId":"a1ef4d89-7786-5878-bee1-87b3fac28200","positionX":-4,"positionY":0,"positionZ":1.5,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"sortOrder":0,"clothed":true,"clothStyle":"white","tableSetting":"dinner","chairStyle":null,"centerpiece":null,"groupId":"g-1e8f2b477e35e52892a53267e1bf5c2f"},
+        {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b602","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-4,"positionY":0,"positionZ":2.85,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"sortOrder":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"g-1e8f2b477e35e52892a53267e1bf5c2f"},
+        {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b603","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-2.65,"positionY":0,"positionZ":1.5,"rotationX":0,"rotationY":4.71239,"rotationZ":0,"scale":1,"sortOrder":2,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"g-1e8f2b477e35e52892a53267e1bf5c2f"},
+        {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b604","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-4,"positionY":0,"positionZ":0.15,"rotationX":0,"rotationY":6.28319,"rotationZ":0,"scale":1,"sortOrder":3,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"g-1e8f2b477e35e52892a53267e1bf5c2f"},
+        {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b605","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-5.35,"positionY":0,"positionZ":1.5,"rotationX":0,"rotationY":7.85398,"rotationZ":0,"scale":1,"sortOrder":4,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"g-1e8f2b477e35e52892a53267e1bf5c2f"},
+        {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a701","assetDefinitionId":"a1ef4d89-7786-5878-bee1-87b3fac28200","positionX":0,"positionY":0,"positionZ":1.5,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"sortOrder":5,"clothed":true,"clothStyle":"white","tableSetting":"dinner","chairStyle":null,"centerpiece":null,"groupId":"g-901ee255714b0223c99bfa924d706c1b"},
+        {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a702","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":0,"positionY":0,"positionZ":2.85,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"sortOrder":6,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"g-901ee255714b0223c99bfa924d706c1b"},
+        {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a703","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":1.35,"positionY":0,"positionZ":1.5,"rotationX":0,"rotationY":4.71239,"rotationZ":0,"scale":1,"sortOrder":7,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"g-901ee255714b0223c99bfa924d706c1b"},
+        {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a704","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":0,"positionY":0,"positionZ":0.15,"rotationX":0,"rotationY":6.28319,"rotationZ":0,"scale":1,"sortOrder":8,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"g-901ee255714b0223c99bfa924d706c1b"},
+        {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a705","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-1.35,"positionY":0,"positionZ":1.5,"rotationX":0,"rotationY":7.85398,"rotationZ":0,"scale":1,"sortOrder":9,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"g-901ee255714b0223c99bfa924d706c1b"},
+        {"id":"9e2f6b47-1a8c-4d03-b7e5-3c9a0f1d8e01","assetDefinitionId":"a1ef4d89-7786-5878-bee1-87b3fac28200","positionX":4,"positionY":0,"positionZ":1.5,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"sortOrder":10,"clothed":true,"clothStyle":"white","tableSetting":"dinner","chairStyle":null,"centerpiece":null,"groupId":"set-7f3a9c2e-4b1d-4e8a-a6c5-0d2f9b7e1c34"},
+        {"id":"9e2f6b47-1a8c-4d03-b7e5-3c9a0f1d8e02","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":4,"positionY":0,"positionZ":2.85,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"sortOrder":11,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-7f3a9c2e-4b1d-4e8a-a6c5-0d2f9b7e1c34"},
+        {"id":"9e2f6b47-1a8c-4d03-b7e5-3c9a0f1d8e03","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":5.35,"positionY":0,"positionZ":1.5,"rotationX":0,"rotationY":4.71239,"rotationZ":0,"scale":1,"sortOrder":12,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-7f3a9c2e-4b1d-4e8a-a6c5-0d2f9b7e1c34"},
+        {"id":"9e2f6b47-1a8c-4d03-b7e5-3c9a0f1d8e04","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":4,"positionY":0,"positionZ":0.15,"rotationX":0,"rotationY":6.28319,"rotationZ":0,"scale":1,"sortOrder":13,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-7f3a9c2e-4b1d-4e8a-a6c5-0d2f9b7e1c34"},
+        {"id":"9e2f6b47-1a8c-4d03-b7e5-3c9a0f1d8e05","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":2.65,"positionY":0,"positionZ":1.5,"rotationX":0,"rotationY":7.85398,"rotationZ":0,"scale":1,"sortOrder":14,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":"set-7f3a9c2e-4b1d-4e8a-a6c5-0d2f9b7e1c34"}
+      ],
+      "tableSets": null
+    },
+    "rigidGroups": null,
+    "counts": {"plannedGuests":null},
+    "brief": null
+  },
+  "carried": [
+    {"pieceId":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b601","carried":{"groupId":"top table"}},
+    {"pieceId":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b602","carried":{"groupId":"top table"}},
+    {"pieceId":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b603","carried":{"groupId":"top table"}},
+    {"pieceId":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b604","carried":{"groupId":"top table"}},
+    {"pieceId":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b605","carried":{"groupId":"top table"}},
+    {"pieceId":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a701","carried":{"groupId":"north@set"}},
+    {"pieceId":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a702","carried":{"groupId":"north@set"}},
+    {"pieceId":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a703","carried":{"groupId":"north@set"}},
+    {"pieceId":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a704","carried":{"groupId":"north@set"}},
+    {"pieceId":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a705","carried":{"groupId":"north@set"}}
+  ],
+  "unfit": [
+    {"pieceId":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b601","field":"groupId","value":"top table"},
+    {"pieceId":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b602","field":"groupId","value":"top table"},
+    {"pieceId":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b603","field":"groupId","value":"top table"},
+    {"pieceId":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b604","field":"groupId","value":"top table"},
+    {"pieceId":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b605","field":"groupId","value":"top table"},
+    {"pieceId":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a701","field":"groupId","value":"north@set"},
+    {"pieceId":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a702","field":"groupId","value":"north@set"},
+    {"pieceId":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a703","field":"groupId","value":"north@set"},
+    {"pieceId":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a704","field":"groupId","value":"north@set"},
+    {"pieceId":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a705","field":"groupId","value":"north@set"}
+  ],
+  "decisions": [
+    {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b601","kind":"group-opaque","field":"groupId"},
+    {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b602","kind":"group-opaque","field":"groupId"},
+    {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b603","kind":"group-opaque","field":"groupId"},
+    {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b604","kind":"group-opaque","field":"groupId"},
+    {"id":"0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b605","kind":"group-opaque","field":"groupId"},
+    {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a701","kind":"group-opaque","field":"groupId"},
+    {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a702","kind":"group-opaque","field":"groupId"},
+    {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a703","kind":"group-opaque","field":"groupId"},
+    {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a704","kind":"group-opaque","field":"groupId"},
+    {"id":"5d93a1f0-2c7e-4b16-8a4d-e0f6b2c9a705","kind":"group-opaque","field":"groupId"}
+  ]
+}

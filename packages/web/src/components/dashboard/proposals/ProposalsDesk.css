@@ -242,3 +242,5 @@
 .pr-contract__earlier { margin-top: 12px; color: var(--enq-forest-ink-2); font-size: 13.5px; }
 .pr-contract__earlier summary { min-height: 32px; cursor: pointer; }
 .pr-contract__earlier ul { margin: 6px 0 0; padding-left: 18px; }
+/* A version's terms as written, line breaks kept. */
+.pr-contract__terms { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -856,6 +856,10 @@ describe("formatTableLabels: the planner's table numbers as a crew reads them", 
   it("lists any other names as they were written", () => {
     expect(formatTableLabels(["Top table"])).toBe("Top table");
     expect(formatTableLabels(["Table 10", "Top table", "Table 2"])).toBe("Table 2, Table 10, Top table");
+    // Two tables whose names read as one number are two tables.
+    expect(formatTableLabels(["Table 01", "Table 1"])).toBe("Table 01, Table 1");
+    expect(formatTableLabels(["Table 01"])).toBe("Table 01");
+    expect(formatTableLabels(["Table 9007199254740993", "Table 9007199254740992"])).toBe("Table 9007199254740992, Table 9007199254740993");
   });
 
   it("says nothing when there are no names", () => {
@@ -921,6 +925,9 @@ describe("careTables: the tables the care words name, for the plan to ring", () 
     expect([...careTables(careSheet("A wheelchair user sits near the door.", "Seat 4 at table 12 is coeliac. 2 guests with nut allergy; cake at 10:30.", labels))]).toEqual(["12"]);
     expect([...careTables(careSheet("", "Tables 4 and 5 are nut-free.", labels))]).toEqual(["4", "5"]);
     expect([...careTables(careSheet("", "Table A: one guest avoids sesame.", labels))]).toEqual(["A"]);
+    // A number too long to count from is a name, not a run of tables.
+    const long = "9007199254740993";
+    expect([...careTables(careSheet("", `Table ${long}-${long}: nut allergy.`, [long, "4"]))]).toEqual([long]);
   });
 
   it("rings every table a run of names gives, written as the sheet writes such runs", () => {

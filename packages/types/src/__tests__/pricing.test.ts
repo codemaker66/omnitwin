@@ -410,6 +410,68 @@ describe("CreatePricingRuleSchema", () => {
       expect(result.data.name).toBe("Grand Hall");
     }
   });
+
+  // What a rule may be saved with: no more than the amount, least hours and
+  // least guests columns hold, and pounds only. The API's rule routes are
+  // built on this contract, and the Pricing desk shows these words as they come.
+  const hire = { name: "Hall hire", type: "flat_rate", amount: 550 } as const;
+  function refusal(input: unknown): readonly { readonly path: PropertyKey[]; readonly message: string }[] | null {
+    const result = CreatePricingRuleSchema.safeParse(input);
+    return result.success ? null : result.error.issues.map((issue) => ({ path: issue.path, message: issue.message }));
+  }
+
+  it("takes a price of exactly £1,000,000 and refuses a penny more, in plain words", () => {
+    const tooHigh = [{ path: ["amount"], message: "A price can be at most £1,000,000." }];
+    expect(refusal({ ...hire, amount: 1_000_000 })).toBeNull();
+    expect(refusal({ ...hire, amount: 1_000_000.01 })).toEqual(tooHigh);
+    // More than the amount column's ten digits can hold.
+    expect(refusal({ ...hire, amount: 100_000_000 })).toEqual(tooHigh);
+    expect(refusal({ ...hire, amount: -0.01 })).not.toBeNull();
+  });
+
+  it("takes pounds and pence as sent and refuses a fraction of a penny, in plain words", () => {
+    // The amount column keeps two places after the point: £1.125 would be
+    // kept as £1.13, a price nobody set.
+    for (const amount of [1.125, 0.001, 19.999, 1_000.005]) {
+      expect(refusal({ ...hire, amount }), String(amount)).toEqual([
+        { path: ["amount"], message: "A price is in pounds and pence: at most two figures after the point." },
+      ]);
+    }
+    for (const amount of [0, 0.01, 0.1, 0.29, 1.1, 19.99, 333.33, 999_999.99, 1_000_000]) {
+      expect(refusal({ ...hire, amount }), String(amount)).toBeNull();
+    }
+  });
+
+  it("holds a tier's price to the same limits as the rate's own amount", () => {
+    const tiered = { name: "Room hire by size", type: "tiered", amount: 0 } as const;
+    expect(refusal({ ...tiered, tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 1_000_000 }] })).toBeNull();
+    expect(refusal({ ...tiered, tiers: [{ upTo: 50, amount: 500 }, { upTo: 100, amount: 10_000_000 }] })).toEqual([
+      { path: ["tiers", 1, "amount"], message: "A price can be at most £1,000,000." },
+    ]);
+    expect(refusal({ ...tiered, tiers: [{ upTo: 100, amount: 12.345 }] })).toEqual([
+      { path: ["tiers", 0, "amount"], message: "A price is in pounds and pence: at most two figures after the point." },
+    ]);
+  });
+
+  it("refuses any currency but pounds, in plain words", () => {
+    for (const currency of ["USD", "EUR", "gbp", "XXX", ""]) {
+      expect(refusal({ ...hire, currency }), currency).toEqual([
+        { path: ["currency"], message: "Prices are in pounds (GBP). No other currency can be saved." },
+      ]);
+    }
+    expect(refusal({ ...hire, currency: "GBP" })).toBeNull();
+  });
+
+  it("takes a week of least hours and 10,000 least guests exactly, and refuses one more of either, in plain words", () => {
+    expect(refusal({ ...hire, type: "per_hour", minHours: 168 })).toBeNull();
+    expect(refusal({ ...hire, type: "per_hour", minHours: 169 })).toEqual([
+      { path: ["minHours"], message: "The least hours a rate charges for can be at most 168, one week." },
+    ]);
+    expect(refusal({ ...hire, type: "per_head", minGuests: 10_000 })).toBeNull();
+    expect(refusal({ ...hire, type: "per_head", minGuests: 10_001 })).toEqual([
+      { path: ["minGuests"], message: "The least guests a rate charges for can be at most 10,000." },
+    ]);
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -515,6 +577,27 @@ describe("PriceEstimateResponseSchema", () => {
 
   it("rejects unsupported currency", () => {
     expect(PriceEstimateResponseSchema.safeParse({ ...validEstimateResponse, currency: "USD" }).success).toBe(false);
+  });
+
+  it("keeps the rates an estimate left out for being held in another currency", () => {
+    const leftOut = [{ ruleName: "Dinner", currency: "EUR" }];
+    const result = PriceEstimateResponseSchema.safeParse({ ...validEstimateResponse, otherCurrencyRates: leftOut });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.otherCurrencyRates).toEqual(leftOut);
+  });
+
+  it("refuses a left-out rate with no name, or with a currency that is not a three-letter code", () => {
+    const withLeftOut = (entry: unknown) => PriceEstimateResponseSchema.safeParse({ ...validEstimateResponse, otherCurrencyRates: [entry] }).success;
+    expect(withLeftOut({ ruleName: "", currency: "EUR" })).toBe(false);
+    expect(withLeftOut({ ruleName: "Dinner", currency: "EURO" })).toBe(false);
+    expect(withLeftOut({ ruleName: "Dinner", currency: "EU" })).toBe(false);
+    expect(withLeftOut({ ruleName: "Dinner" })).toBe(false);
+  });
+
+  it("still reads an estimate that names no left-out rates", () => {
+    const result = PriceEstimateResponseSchema.safeParse(validEstimateResponse);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.otherCurrencyRates).toBeUndefined();
   });
 });
 
