@@ -20,7 +20,7 @@ import { GPU_SCOPE_POLICY } from './gpu-scope.mjs';
 // gate reads the same list, requires each line to name one case of the reviewed inventory, and
 // requires those cases from that job alone: the third partition, beside the CPU and GPU ones.
 export const BROWSER_POLICY = Object.freeze({ version: 'venviewer-browser-partition-v2',
-  playwright: '1.59.1', project: 'chromium', total: 469, cpu: 463, gpu: 5, builtSite: 1,
+  playwright: '1.59.1', project: 'chromium', total: 470, cpu: 464, gpu: 5, builtSite: 1,
   skipped: 54, expectedFailures: 4, gpuFile: 'twin-performance.spec.ts',
   builtSiteList: 'built-site-tests.txt', cpuShards: 8 });
 // The built-site job's server, as its report records it: Vite's preview of a built dist, on

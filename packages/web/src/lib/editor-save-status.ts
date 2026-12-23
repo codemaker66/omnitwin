@@ -203,19 +203,39 @@ function keptSentence(keptOnDevice: boolean): string {
   return keptOnDevice ? "Your changes are kept on this device." : "Your changes are kept in this tab until it closes.";
 }
 
+/** The API's code for a save the review lock refused. */
+export const CONFIG_LOCKED_CODE = "CONFIG_LOCKED";
+
+/**
+ * A save the review lock refused, in the planner's own words: the API's name
+ * its states. A layout is locked only by having been sent, and what is said
+ * here is as true of one approved or archived since as of one still waiting.
+ */
+export function lockedLayoutLine(keptOnDevice: boolean): string {
+  return `This layout has gone to the venue and is locked, so the changes on this screen are not saved. ${keptSentence(keptOnDevice)} To change the layout, ask the venue.`;
+}
+
 function state(partial: Partial<SlateSaveState> & Pick<SlateSaveState, "kind" | "status" | "mark">): SlateSaveState {
   return { detail: null, title: null, notice: null, sendWaits: false, lineAction: null, ...partial };
 }
 
-const BOTH_KEPT = "Whichever you keep, the other stays in History.";
+/**
+ * What each choice does, whoever made the newer version. No screen opens an
+ * earlier version, so neither is said to be kept; and the way back from
+ * looking lasts as long as the layout is open on this page (editor-store
+ * SetAsideVersion), which is said before the press.
+ */
+const LOOK_FIRST = "Look at that version first if you like: until you leave this layout, Undo brings yours back. Keeping yours replaces that version.";
+const LOOK_FIRST_BOTH_YOURS = "Look at that version first if you like: until you leave this layout, Undo brings this one back. Keeping this one replaces that version.";
 
-function conflictNotice(conflict: SlateConflict, timeZone: string): SlateNotice {
+/** The choice a save clash leaves to the person, in the words every chrome uses. */
+export function conflictNotice(conflict: SlateConflict, timeZone: string = DEFAULT_VENUE_TIME_ZONE): SlateNotice {
   const at = conflict.changedAt === null ? "" : ` at ${clockTime(conflict.changedAt, timeZone)}`;
   const change = conflict.theirChange === null ? null : describeLayoutChange(conflict.theirChange);
   if (conflict.byYou) {
     return {
-      heading: `You changed this layout in another tab${at}.`,
-      body: change === null ? BOTH_KEPT : `That tab ${change}. ${BOTH_KEPT}`,
+      heading: `You changed this layout in another tab or on another device${at}.`,
+      body: change === null ? LOOK_FIRST_BOTH_YOURS : `There you ${change}. ${LOOK_FIRST_BOTH_YOURS}`,
       actions: [{ id: "show-theirs", label: "Show that version" }, { id: "keep-mine", label: "Keep this one" }],
     };
   }
@@ -223,13 +243,13 @@ function conflictNotice(conflict: SlateConflict, timeZone: string): SlateNotice 
   if (name.length === 0) {
     return {
       heading: `This layout was changed elsewhere${at}.`,
-      body: change === null ? BOTH_KEPT : `The newer version ${change}. ${BOTH_KEPT}`,
+      body: change === null ? LOOK_FIRST : `The newer version ${change}. ${LOOK_FIRST}`,
       actions: [{ id: "show-theirs", label: "Show the newer version" }, { id: "keep-mine", label: "Keep mine" }],
     };
   }
   return {
     heading: `${name} changed this layout${at}.`,
-    body: change === null ? BOTH_KEPT : `${name} ${change}. ${BOTH_KEPT}`,
+    body: change === null ? LOOK_FIRST : `${name} ${change}. ${LOOK_FIRST}`,
     actions: [{ id: "show-theirs", label: `Show ${name}'s version` }, { id: "keep-mine", label: "Keep mine" }],
   };
 }

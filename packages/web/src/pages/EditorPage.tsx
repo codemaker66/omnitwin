@@ -20,6 +20,7 @@ import { useAuthStore } from "../stores/auth-store.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
 import { useLayoutTimelinePreviewStore } from "../stores/layout-timeline-preview-store.js";
 import { isLayoutTimelineMutationLocked } from "../lib/layout-timeline-preview-lock.js";
+import { CONFIG_LOCKED_CODE, lockedLayoutLine } from "../lib/editor-save-status.js";
 import { NOTE_HELD_CODE, pieceNamedForRefusedSave, refusedOverHeldNote } from "../lib/guest-plan-notes.js";
 import { BACK_INSIDE_LINE, PLACEMENT_OUT_OF_BOUNDS_CODE, endedOnce, outsideRoomLine, piecesOutsideRoom } from "../lib/outside-room-refusal.js";
 import { useSelectionStore } from "../stores/selection-store.js";
@@ -30,6 +31,7 @@ import { SubmitForReviewPanel } from "../components/editor/SubmitForReviewPanel.
 import { PlannerLeavingNotes } from "../components/editor/PlannerLeavingNotes.js";
 import { PlannerClaimNotice } from "../components/editor/PlannerClaimNotice.js";
 import { useRemovalReceipts } from "../components/editor/use-removal-receipts.js";
+import { SaveClashNotice } from "../components/editor/SaveClashNotice.js";
 import { EditorBridge } from "../components/editor/EditorBridge.js";
 import { LayoutLiveLayer } from "../components/editor/LayoutLiveLayer.js";
 import { PlannerCockpit } from "../components/editor/cockpit/PlannerCockpit.js";
@@ -65,6 +67,7 @@ import { authRouteWithReturnTo } from "../lib/auth-return.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
 import { PlannerWorkContext, type PlannerWork } from "../components/scene/planner-work.js";
 import "../components/editor/MobilePlannerChrome.css";
+import "../components/editor/SaveErrorToast.css";
 const TRACKED_CONFIGS_KEY = "omnitwin_my_configs";
 const MAX_REUSABLE_CONFIG_PROBES = 5;
 /** How long an empty plan of one's own is offered again before a fresh one. */
@@ -1105,7 +1108,7 @@ function PlannerCommsLayer(): React.ReactElement {
   const configId = useEditorStore((s) => s.configId);
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
   const saveError = useEditorStore((s) => s.saveError);
-  const saveConflict = useEditorStore((s) => s.saveConflict);
+  const saveClashed = useEditorStore((s) => s.saveConflict !== null);
   const placedObjectCount = useEditorStore((s) => s.objects.length);
   const truthSpaceId = useEditorStore((s) => s.space?.id ?? null);
   const sceneSource = useCockpitStore((s) => s.sceneSource);
@@ -1233,9 +1236,9 @@ function PlannerCommsLayer(): React.ReactElement {
       <SaveSendPanel avoidRightDock={viewMode === "3d" && !mobile} embedded={viewMode === "3d" && !mobile} />
       <SubmitForReviewPanel />
       {!mobile && showStandaloneTruthIndicator && <TruthModeIndicator summary={truthSummary} />}
-      {saveError !== null ? (
-        <SaveErrorToast message={saveError} isAuthenticated={authState} conflict={saveConflict} />
-      ) : <PlannerLeavingNotes />}
+      {saveClashed ? <SaveClashNotice />
+        : saveError !== null ? <SaveErrorToast message={saveError} isAuthenticated={authState} />
+          : <PlannerLeavingNotes />}
     </>
   );
 }
@@ -1244,15 +1247,14 @@ function PlannerCommsLayer(): React.ReactElement {
  * Non-destructive save-failure toast. Docks bottom-centre so it doesn't
  * overlap the SaveSendPanel (bottom-right). Provides an inline retry
  * (re-fires saveToServer) and a dismiss. The 3D Canvas above stays
- * mounted — the user's in-progress layout is preserved. */
+ * mounted — the user's in-progress layout is preserved. A save that met
+ * someone else's change is not one to retry: SaveClashNotice asks about it. */
 export function SaveErrorToast({
   message,
   isAuthenticated,
-  conflict,
 }: {
   message: string;
   isAuthenticated: boolean;
-  conflict: { readonly expectedRevision: number; readonly currentRevision: number } | null;
 }): React.ReactElement | null {
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   const [putAway, setPutAway] = useState(false);
@@ -1260,10 +1262,6 @@ export function SaveErrorToast({
     if (isLayoutTimelineMutationLocked()) return;
     useEditorStore.getState().clearSaveError();
     void useEditorStore.getState().saveToServer(isAuthenticated);
-  };
-  const reload = (): void => {
-    if (isLayoutTimelineMutationLocked()) return;
-    void useEditorStore.getState().reloadAfterConflict(isAuthenticated);
   };
   // A save refused because it would change a note this browser is not shown
   // (409 NOTE_HELD), or leave out a piece holding one (409 HELD_PIECE_OMITTED):
@@ -1289,6 +1287,8 @@ export function SaveErrorToast({
     editor.dismissRefusedClears();
     setPutAway(true);
   };
+  const locked = useEditorStore((s) => s.saveErrorCode === CONFIG_LOCKED_CODE);
+  const keptOnDevice = useEditorStore((s) => s.keptOnDevice);
   const refusedPiece = useEditorStore((s) => (s.saveErrorCode === NOTE_HELD_CODE ? pieceNamedForRefusedSave(s) : null));
   const heldNoteRefusal = refusedPiece === null ? message : `${refusedPiece}: ${message}`;
   // A save refused for a piece outside the room (422 PLACEMENT_OUT_OF_BOUNDS): which piece, by the API's
@@ -1313,93 +1313,36 @@ export function SaveErrorToast({
     useSelectionStore.getState().selectMultiple(ids);
     useEditorStore.getState().selectObject(first);
   };
-  const failure = conflict === null
-    // Honest about where the changes are (T-635 N5, item 9): nothing keeps
-    // them outside this tab, and the next attempt is Retry or the next change
-    // (EditorBridge's autosave), not a timer. It used to say "Your layout is
-    // safe; we'll try again." The API's sentence ends in its own full stop.
-    ? outsideLine ?? (backInside
-      ? BACK_INSIDE_LINE
-      : `Couldn't save — ${endedOnce(message)} Your changes are held in this tab until they save: press Retry, or your next change will try again.`)
-    : `Couldn't save — ${endedOnce(message)} Server revision ${String(conflict.currentRevision)} is newer than this tab's revision ${String(conflict.expectedRevision)}.`;
-  const body = refusedForHeldNote ? heldNoteRefusal : failure;
+  // Honest about where the changes are (T-635 N5, item 9): nothing keeps
+  // them outside this tab, and the next attempt is Retry or the next change
+  // (EditorBridge's autosave), not a timer. It used to say "Your layout is
+  // safe; we'll try again." The API's sentence ends in its own full stop.
+  const failure = outsideLine ?? (backInside
+    ? BACK_INSIDE_LINE
+    : `Couldn't save — ${endedOnce(message)} Your changes are held in this tab until they save: press Retry, or your next change will try again.`);
+  // A save the venue's review lock refused (409 CONFIG_LOCKED): the lock refuses the next one too, so no Retry.
+  const body = refusedForHeldNote ? heldNoteRefusal : locked ? lockedLayoutLine(keptOnDevice) : failure;
   if (putAway && refusedForHeldNote) return null;
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      style={{
-        position: "fixed", left: "50%", transform: "translateX(-50%)",
-        bottom: "calc(var(--toolbox-bottom, 0px) + 16px)",
-        zIndex: 40,
-        background: "rgba(20,19,17,0.95)",
-        border: "1px solid rgba(201, 138, 91,0.5)",
-        borderRadius: 8,
-        padding: "12px 16px",
-        display: "flex", alignItems: "center", gap: 12,
-        fontFamily: "'Inter', system-ui, sans-serif",
-        color: "#f5f0e8", fontSize: 13,
-        maxWidth: "90vw",
-        boxShadow: "0 8px 24px -8px rgba(0,0,0,0.6)",
-      }}
-    >
-      <span style={{ color: "#e88", fontSize: 15 }}>⚠</span>
-      <span style={{ flex: 1 }}>{body}</span>
-      {conflict === null && refusedForHeldNote ? null : conflict === null && outsideLine !== null ? (
-        <button
-          type="button"
-          onClick={showOutside}
-          style={{
-            padding: "4px 12px", fontSize: 12, fontWeight: 600,
-            background: "#c98a5b", color: "#141311", border: "none",
-            borderRadius: 4, cursor: "pointer",
-          }}
-        >
-          Show
-        </button>
-      ) : conflict === null ? (
-        <button
-          type="button"
-          onClick={retry}
-          disabled={timelinePreviewActive}
-          title={timelinePreviewActive ? "Exit the room timeline preview before retrying this save." : undefined}
-          style={{
-            padding: "4px 12px", fontSize: 12, fontWeight: 600,
-            background: "#c98a5b", color: "#141311", border: "none",
-            borderRadius: 4, cursor: timelinePreviewActive ? "default" : "pointer",
-            opacity: timelinePreviewActive ? 0.6 : 1,
-          }}
-        >
-          {timelinePreviewActive ? "Exit preview to retry" : "Retry"}
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={reload}
-          disabled={timelinePreviewActive}
-          title={timelinePreviewActive ? "Exit the room timeline preview before reloading this layout." : undefined}
-          style={{
-            padding: "4px 12px", fontSize: 12, fontWeight: 600,
-            background: "#c98a5b", color: "#141311", border: "none",
-            borderRadius: 4, cursor: timelinePreviewActive ? "default" : "pointer",
-            opacity: timelinePreviewActive ? 0.6 : 1,
-          }}
-        >
-          {timelinePreviewActive ? "Exit preview to reload" : "Reload"}
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={dismiss}
-        aria-label="Dismiss"
-        style={{
-          padding: "4px 10px", fontSize: 14, background: "transparent",
-          color: "#f5f0e8", border: "1px solid rgba(245,240,232,0.25)",
-          borderRadius: 4, cursor: "pointer",
-        }}
-      >
-        ✕
-      </button>
+    <div className="save-error" role="status" aria-live="polite">
+      <span className="save-error__mark" aria-hidden="true">⚠</span>
+      <span className="save-error__words">{body}</span>
+      <span className="save-error__keys">
+        {refusedForHeldNote || locked ? null : outsideLine !== null ? (
+          <button type="button" className="save-error__key is-first" onClick={showOutside}>Show</button>
+        ) : (
+          <button
+            type="button"
+            className="save-error__key is-first"
+            onClick={retry}
+            disabled={timelinePreviewActive}
+            title={timelinePreviewActive ? "Exit the room timeline preview before retrying this save." : undefined}
+          >
+            {timelinePreviewActive ? "Exit preview to retry" : "Retry"}
+          </button>
+        )}
+        <button type="button" className="save-error__key" onClick={dismiss} aria-label="Dismiss">✕</button>
+      </span>
     </div>
   );
 }

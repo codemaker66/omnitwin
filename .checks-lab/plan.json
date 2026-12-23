@@ -1,0 +1,291 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "new-cases-on-masters-sources",
+     "tests": "own.txt",
+     "workers": 4,
+     "old": {
+      "commit": "86dcd69334284ebf48cb848fbc65b252a1cc8e32",
+      "paths": [
+       "packages/web/e2e/planner-work-survives.spec.ts",
+       "packages/web/src/components/editor/EditorBridge.tsx",
+       "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+       "packages/web/src/components/editor/PlannerThreshold.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/VerticalToolbox.tsx",
+       "packages/web/src/components/editor/cockpit/ReferenceRoomHeader.tsx",
+       "packages/web/src/components/editor/use-send-press.ts",
+       "packages/web/src/components/planner-chrome/Slate.tsx",
+       "packages/web/src/lib/action-log.ts",
+       "packages/web/src/lib/editor-history.ts",
+       "packages/web/src/lib/editor-save-status.ts",
+       "packages/web/src/pages/BlueprintPage.tsx",
+       "packages/web/src/pages/EditorPage.tsx",
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "own.txt",
+     "workers": 4
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/planner-work-survives.spec.ts src/__tests__/EditorPage.load-failure.test.tsx src/__tests__/EditorPage.save-clash-bridge.test.tsx src/__tests__/blueprint-from-store.test.tsx src/__tests__/save-clash-presses.test.tsx src/__tests__/save-error-toast-outside-room.test.tsx src/__tests__/save-error-toast-timeline.test.tsx src/__tests__/send-after-a-clash.test.tsx src/__tests__/submit-after-a-clash.test.tsx src/components/editor/EditorBridge.tsx src/components/editor/MobilePlannerTopBar.tsx src/components/editor/PlannerThreshold.tsx src/components/editor/SaveClashNotice.tsx src/components/editor/SubmitForReviewPanel.tsx src/components/editor/VerticalToolbox.tsx src/components/editor/__tests__/MobilePlannerTopBar.test.tsx src/components/editor/__tests__/SaveClashNotice.test.tsx src/components/editor/__tests__/SaveSendPanel.test.tsx src/components/editor/__tests__/VerticalToolbox.test.tsx src/components/editor/__tests__/submit-what-is-on-screen.test.tsx src/components/editor/__tests__/use-send-press.test.ts src/components/editor/cockpit/ReferenceRoomHeader.tsx src/components/editor/cockpit/__tests__/ChromeFold.test.tsx src/components/editor/cockpit/__tests__/ReferenceRoomHeader.test.tsx src/components/editor/use-send-press.ts src/components/planner-chrome/Slate.tsx src/components/planner-chrome/__tests__/slate-save-clash.test.tsx src/lib/__tests__/slate-save-state.test.ts src/lib/action-log.ts src/lib/editor-history.ts src/lib/editor-save-status.ts src/lib/layout-live/__tests__/save-clash-walk.test.ts src/lib/save-clash.ts src/pages/BlueprintPage.tsx src/pages/EditorPage.tsx src/stores/__tests__/editor-store-conflict-choice.test.ts src/stores/__tests__/editor-store-guest-notes.test.ts src/stores/__tests__/editor-store-look-at-theirs.test.ts src/stores/__tests__/editor-store-save-facts.test.ts src/stores/editor-store.ts"
+    },
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "every-made-up-session-to-its-end",
+     "dir": "packages/web",
+     "run": "node ../../.checks-lab/walk-all.mjs 600"
+    },
+    {
+     "name": "package-scope",
+     "dir": ".",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    },
+    {
+     "name": "browser-count",
+     "dir": ".",
+     "run": "node --test .github/gpu/reconcile-browser.test.mjs"
+    },
+    {
+     "name": "guards",
+     "tests": "guards.txt",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "named.txt",
+    "workers": 4,
+    "names": [
+     "no-way-back",
+     "two-choices-at-once",
+     "theirs-marked-unsaved",
+     "own-notes-not-carried",
+     "drag-goes-on-over-the-swap",
+     "another-layouts-note-put-away",
+     "asked-as-someone-else",
+     "clash-said-as-a-failure",
+     "header-saves-instead",
+     "phone-saves-instead",
+     "retry-offered-for-a-clash",
+     "send-advises-where-nothing-would-work",
+     "changed-over-not-back",
+     "renames-not-back",
+     "device-copy-written-over",
+     "undone-choice-stays-put-away",
+     "undo-seals-nothing",
+     "undo-misses-a-third-version",
+     "work-not-spoken",
+     "read-waits-for-ever",
+     "lock-in-the-choice-in-the-api-words"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "named.txt",
+    "workers": 4,
+    "names": [
+     "next-edit-joins-the-swap",
+     "unreadable-and-nothing-said",
+     "keep-mine-under-the-other-choice",
+     "late-answer-under-a-preview",
+     "older-revision-kept",
+     "review-lock-not-lifted",
+     "own-notes-carried-without-their-mark",
+     "keep-mine-clears-a-note-it-never-read",
+     "gestures-not-sealed",
+     "old-selection-kept",
+     "live-room-told-of-the-swap",
+     "not-brought-back",
+     "pressed-twice",
+     "busy-for-ever",
+     "offered-during-a-preview",
+     "not-now-does-nothing",
+     "header-lets-go",
+     "toolbox-lets-go",
+     "phone-lets-go",
+     "phone-loses-the-way-back",
+     "notice-goes-with-the-error",
+     "send-brings-back-a-choice-none-shows",
+     "history-promised",
+     "yielded-not-back",
+     "put-back-marks-kept-for-theirs",
+     "identities-kept-for-theirs",
+     "unheard-kept-for-theirs",
+     "confirmed-rows-not-back",
+     "work-on-theirs-not-kept-here",
+     "waiting-version-called-nothing",
+     "undo-under-a-save",
+     "undo-drops-a-change-no-step-holds",
+     "way-back-goes-with-the-oldest-step",
+     "nested-version-forgotten",
+     "step-taken-by-a-colleague-not-noted",
+     "busy-not-said",
+     "keyboard-left-on-the-bare-page",
+     "slate-keyboard-left",
+     "held-copy-not-used",
+     "lock-in-the-api-words",
+     "submit-leaves-the-choice-put-away",
+     "submit-names-no-clash"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "under-load",
+     "tests": "own.txt",
+     "workers": 4,
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "named.txt",
+    "workers": 4,
+    "names": [
+     "an-older-copy-taken",
+     "shown-under-a-save",
+     "late-answer-lands-elsewhere",
+     "choice-left-standing",
+     "name-not-taken",
+     "notes-of-an-unread-document-taken-as-read",
+     "declares-notes-it-never-read",
+     "own-version-not-whole",
+     "log-cursor-not-moved",
+     "receipt-without-its-undo",
+     "put-away-settles-it",
+     "answers-swapped",
+     "work-under-way-not-shown",
+     "refusal-not-said",
+     "next-version-hidden-too",
+     "keyboard-not-brought",
+     "toolbox-saves-instead",
+     "toolbox-asks-while-it-saves",
+     "phone-says-nothing-to-a-reader",
+     "flat-plan-says-unsaved",
+     "send-leaves-the-choice-put-away",
+     "send-points-to-a-choice-that-is-put-away",
+     "yielded-kept-for-theirs",
+     "changed-over-kept-for-theirs",
+     "put-back-marks-not-back",
+     "identities-not-back",
+     "unheard-not-back",
+     "device-forgets-mine",
+     "leaving-says-nothing-is-lost",
+     "undo-chooses-mine",
+     "undo-under-the-other-choice",
+     "undo-waits-in-silence",
+     "way-back-goes-with-an-unmatched-save",
+     "undo-asks-against-the-older-version",
+     "newer-still-shown-as-the-one-asked-about",
+     "choice-loses-its-press-look",
+     "keyboard-taken-from-elsewhere",
+     "failed-choice-stays-away",
+     "lock-offers-retry",
+     "lock-promises-a-copy",
+     "submit-words-outlive-the-choice"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "loss-on-masters-sources",
+     "run": "cp .checks-lab/save-clash-loss.spec.ts packages/web/e2e/save-clash-loss.spec.ts; PART=4 SPECS=\"save-clash-loss\" bash .checks-lab/e2e.sh loss-on-master; s=$?; rm -f packages/web/e2e/save-clash-loss.spec.ts; exit $s",
+     "old": {
+      "commit": "86dcd69334284ebf48cb848fbc65b252a1cc8e32",
+      "paths": [
+       "packages/web/e2e/planner-work-survives.spec.ts",
+       "packages/web/src/components/editor/EditorBridge.tsx",
+       "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+       "packages/web/src/components/editor/PlannerThreshold.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/VerticalToolbox.tsx",
+       "packages/web/src/components/editor/cockpit/ReferenceRoomHeader.tsx",
+       "packages/web/src/components/editor/use-send-press.ts",
+       "packages/web/src/components/planner-chrome/Slate.tsx",
+       "packages/web/src/lib/action-log.ts",
+       "packages/web/src/lib/editor-history.ts",
+       "packages/web/src/lib/editor-save-status.ts",
+       "packages/web/src/pages/BlueprintPage.tsx",
+       "packages/web/src/pages/EditorPage.tsx",
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "loss-on-the-change",
+     "run": "cp .checks-lab/save-clash-loss.spec.ts packages/web/e2e/save-clash-loss.spec.ts; PART=4 SPECS=\"save-clash-loss\" bash .checks-lab/e2e.sh loss-on-the-change; s=$?; rm -f packages/web/e2e/save-clash-loss.spec.ts; exit $s"
+    },
+    {
+     "name": "planner-in-a-browser",
+     "run": "PART=4 SPECS=\"planner-work-survives planner-held-notes public-config-flow planner-submit\" bash .checks-lab/e2e.sh planner-in-a-browser"
+    },
+    {
+     "name": "new-browser-case-beside-busy-processes",
+     "run": "PART=4 BUSY=3 SPECS=\"planner-work-survives\" bash .checks-lab/e2e.sh new-case-under-load -g \"only Keep mine replaces it\" --repeat-each=10"
+    },
+    {
+     "name": "style-faults",
+     "run": "PART=4 bash .checks-lab/css-faults.sh"
+    },
+    {
+     "name": "build-for-pictures",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "pictures-on-the-smallest-phone",
+     "run": "FRAMES_ONLY=320x568 QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/frames-320.txt\" node .checks-lab/journey-save-clash-choice.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+    }
+   ],
+   "faults": {
+    "against": "walk.txt",
+    "workers": 1,
+    "names": [
+     "no-way-back",
+     "own-version-not-whole",
+     "device-forgets-mine",
+     "undo-chooses-mine",
+     "undo-asks-against-the-older-version",
+     "undo-under-a-save",
+     "older-revision-kept",
+     "choice-left-standing",
+     "nested-version-forgotten",
+     "keep-mine-under-the-other-choice",
+     "device-copy-written-over",
+     "undo-misses-a-third-version"
+    ]
+   }
+  }
+ }
+}

@@ -43,6 +43,55 @@ words are in `lib/editor-save-status.ts` (`restoreReceipt`, `leftBehindWords`,
 `heldLayoutChange`). The new chrome shows them under the slate's plane; today's
 chrome docks them where its save-error toast docks.
 
+## The choice between two versions
+
+A save that meets a newer revision which is not this page's own raises
+`saveConflict`. Nothing more is saved until the person chooses, and no press
+of a save control lets go of anything: each asks for the choice
+(`lib/save-clash.ts` `goToSaveClash`). Today's chrome asks in
+`components/editor/SaveClashNotice.tsx`, the heads-up chromes on their slate,
+both in the words of `conflictNotice` (`lib/editor-save-status.ts`). The
+phone's bar says its heading in a line that is always on the page, because a
+notice that arrives with its words is not reliably announced.
+`reloadAfterConflict`, which drops the unsaved work, is called by no screen.
+
+- **Keep mine** (`keepMine`) saves the open document over exactly the revision
+  the person was asked about. If the server has moved on since, they are asked
+  again about that version, and nothing is saved. Work that never read a guest
+  plan's notes takes that revision's as held (`asThisDocumentReads`), so its
+  save never names one as taken off.
+- **Show the newer version** (`showTheirVersion`) reads the server's copy, for
+  at most `SERVER_COPY_READ_MS` (10 s); the copy the choice was put from serves
+  when no newer one comes. The person's own version is then set aside whole
+  (`SetAsideVersion`): its document, its undo timeline, and all the page keeps
+  about it (`DocumentBooks`). None of that holds of the newer version, which
+  starts with empty books: left standing, it would write older values over a
+  colleague's next change, or take their rows off the plan.
+- **Undo** at the foot of the newer version's timeline brings the person's
+  version back as they left it (`bringBackOwnVersion`), and the choice with it,
+  now against whatever the newer version has become. It saves nothing and tells
+  the live room nothing: only Keep mine replaces a colleague's version. While a
+  save is on its way, or a change stands that no step takes back any more, it
+  waits and says so.
+- **The device copy** stays the person's own version for as long as the newer
+  one is only looked at, so a page closed meanwhile opens with their work and
+  the choice. Once they change the newer version, that work is what the device
+  keeps, and their earlier version lasts until they leave the layout: the notice
+  says so before the press.
+- **Not now** puts the notice away (`putAwayConflict`). A newer version still,
+  a save control, or a send the clash stops brings it back.
+
+The cases: `editor-store-conflict-choice.test.ts`,
+`editor-store-look-at-theirs.test.ts` (what is put by, one by one),
+`save-clash-presses.test.tsx` (each control that used to let go of the work),
+`save-clash-walk.test.ts` (made-up sessions against a judge that keeps its own
+record of what the person did), and e2e `planner-work-survives.spec.ts`.
+
+A save the review lock refuses (409 `CONFIG_LOCKED`) is not a clash: the
+planner says that the layout has gone to the venue and is locked, and where the
+changes are (`lockedLayoutLine`), and offers no Retry, which would be refused
+again.
+
 ## A piece's identity in the batch save
 
 Both batch routes (`packages/api/src/routes/placed-objects.ts`,

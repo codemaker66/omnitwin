@@ -21,7 +21,7 @@ import {
 } from "../../stores/planner-arrival-store.js";
 
 /** Focus to the planner's main region (#main-content, the skip link's target), without scrolling it. */
-function handFocusToPlanner(): void {
+export function handFocusToPlanner(): void {
   const main = document.getElementById("main-content");
   if (main === null) return;
   if (!main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1");

@@ -10,6 +10,7 @@ import { ApiError } from "../../api/client.js";
 import { updatePublicThumbnail } from "../../api/configurations.js";
 import { isLayoutTimelineMutationLocked } from "../../lib/layout-timeline-preview-lock.js";
 import { useEscapeLayer } from "../../lib/planner-keys.js";
+import { goToSaveClash } from "../../lib/save-clash.js";
 import { SAVED_AS_DRAWN_LIMIT_MS, savedAsDrawn } from "../../lib/saved-as-drawn.js";
 import { capturePlanPicture, reportPlanImageFailure } from "./send-layout-flow.js";
 import { ALREADY_GONE, ALREADY_GONE_LOOK, isMoveRefused, moveRefusal, ReviewMoveStopped } from "./review-move-refusal.js";
@@ -174,14 +175,12 @@ export const NOT_SAVED_AS_DRAWN = "The layout has not saved as it stands, so it 
 
 /**
  * A save of this tab's has met a newer layout: nothing more is saved, so nothing can be sent, until the person chooses
- * between the two. The planner's save notice offers the choice, so the words point there while it shows. Put away, the
- * clash still stands and nothing is advised, as the guest's Send does it (use-send-press). "Elsewhere", not "in another
+ * between the two. The planner's notice of the clash asks for that choice, so the words point there. It can be put away,
+ * and the press this stopped brings it back, as the guest's Send does it (use-send-press). "Elsewhere", not "in another
  * tab": whoever sends for approval is signed in, and the newer layout can be a colleague's.
  */
 const CHANGED_ELSEWHERE =
-  "The layout has not gone to the venue: it was changed elsewhere. Use the save notice first, then send it again.";
-const CHANGED_ELSEWHERE_NOTICE_AWAY =
-  "The layout has not gone to the venue: it was changed elsewhere, and cannot be sent until that is settled.";
+  "The layout has not gone to the venue: it was changed elsewhere. Choose which version to keep, then send it again.";
 
 /**
  * The review lock refused a write, to the pieces or to the aisle check: the layout was sent from another tab, or by a
@@ -208,8 +207,8 @@ function lockedByReview(error: GangwayReviewNotSavedError): boolean {
 
 /** Why the layout on screen is not the one the server holds, said as the send stops for it. */
 function notSavedBecause(): string {
-  const { saveConflict, saveError, reviewLockRefused } = useEditorStore.getState();
-  if (saveConflict !== null) return saveError === null ? CHANGED_ELSEWHERE_NOTICE_AWAY : CHANGED_ELSEWHERE;
+  const { saveConflict, reviewLockRefused } = useEditorStore.getState();
+  if (saveConflict !== null) return CHANGED_ELSEWHERE;
   return reviewLockRefused ? LOCKED_NOT_SAVED : NOT_SAVED_AS_DRAWN;
 }
 
@@ -495,6 +494,8 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
   // auth-gated available-transitions call so we don't generate 401 noise
   // for anonymous visitors.
   const isPublicPreview = useEditorStore((s) => s.isPublicPreview);
+  /** A save here has met a newer version, and the person has not chosen between the two. */
+  const choosing = useEditorStore((s) => s.saveConflict !== null);
   const timelinePreviewActive = useLayoutTimelinePreviewStore((state) => state.mode !== "inactive");
   /** This layout's own aisle check is not saved: asked of this layout alone, whatever the floor holds and whatever
    *  is known of its status, and untouched by another layout's record. */
@@ -655,6 +656,11 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
     if (hasObjects) setError((was) => (was === LAYOUT_IS_EMPTY ? null : was));
   }, [hasObjects]);
 
+  // Two versions stopped a send; once one of them is chosen there is no choice left for its words to point at.
+  useEffect(() => {
+    if (!choosing) setError((was) => (was === CHANGED_ELSEWHERE ? null : was));
+  }, [choosing]);
+
   // Escape folds the open panel and hands focus back to its disclosure, once
   // the person has opened or entered it.
   useEscapeLayer("panel", {
@@ -763,6 +769,8 @@ export function SubmitForReviewPanel(): React.ReactElement | null {
           sendStopped.current = sentNothing(err);
           keyboardGoesTo("submit");
           readAgain("submit-refused");
+          // The choice may have been put away: the words point at it, so it is brought back, with the keyboard on it.
+          if (err instanceof ReviewMoveStopped && err.message === CHANGED_ELSEWHERE) goToSaveClash();
         }
       } finally {
         if (submitOperation.current === operation) {

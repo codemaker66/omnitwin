@@ -76,7 +76,14 @@ describe("VerticalToolbox undo buttons", () => {
     expect(screen.getByRole("button", { name: "Save failed - retry" }).querySelector("[data-activity-indicator]")).toBeNull();
     act(() => { useEditorStore.setState({ saveConflict: { expectedRevision: 2, currentRevision: 3, message: "Changed",
       changedBy: null, changedAt: null, byYou: false, theirChange: null } }); });
-    expect(screen.getByRole("button", { name: "Reload layout" })).toBeTruthy();
+    // Put away, the choice is still to be made: the toolbox's save button brings it back.
+    act(() => { useEditorStore.getState().putConflictAway(); });
+    fireEvent.click(screen.getByRole("button", { name: "Choose a version" }));
+    expect(useEditorStore.getState().putAwayConflict).toBeNull();
+    expect(configurationApi.publicBatchSave).toHaveBeenCalledTimes(1);
+    // While Keep mine saves, the button says that a save is under way.
+    act(() => { useEditorStore.setState({ isSaving: true }); });
+    expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
   });
 
   // A save the API refused because it would change a note this browser is not

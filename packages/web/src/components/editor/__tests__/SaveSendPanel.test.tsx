@@ -207,8 +207,8 @@ describe("SaveSendPanel", () => {
     expect(rise()).toBe("");
   });
 
-  // The desk's corner stands in a planner that shows its save notice, which is what settles a clash.
-  it("points to the save notice when a clash stopped it", async () => {
+  // The desk's corner stands in a planner whose notice asks which version goes on, which is what settles a clash.
+  it("points to the choice between versions when a clash stopped it", async () => {
     mocks.prepare.mockImplementationOnce(() => {
       useEditorStore.setState({
         saveConflict: { expectedRevision: 2, currentRevision: 3, message: "Layout changed on the server. Reload before saving again.", changedBy: null, changedAt: null, byYou: false, theirChange: null },
@@ -218,7 +218,7 @@ describe("SaveSendPanel", () => {
     });
     render(<SaveSendPanel embedded />);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to Events Team" })); await Promise.resolve(); });
-    expect(screen.getByRole("alert").textContent).toBe("Not sent: this layout was changed in another tab. Use the save notice first, then send again.");
+    expect(screen.getByRole("alert").textContent).toBe("Not sent: this layout was changed in another tab. Choose which version to keep, then send again.");
   });
 
   it("measures the room again when the words wrap again, as the window changes the column's width", async () => {
