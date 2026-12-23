@@ -1504,7 +1504,7 @@ No product code. Each step has a result to record in the pull request.
   `{ "worker": "off" }`. Then, with the owner's approval (running a check script against production has needed
   it before), run `check-job-list-invariant.ts` once, read-only, and record its line of JSON.
 - [ ] **Step 6: Switch on,** with the release lead: set `JOBS_WORKER=on` on the API service. After the restart:
-  `/health/worker` shows `started: true` and `fault: null`; press Run the self-test and see "The self-test ran.";
+  `/health/worker` shows `started: true` and `well: true`; press Run the self-test and see "The self-test ran.";
   the next morning, the daily job has run once and Sentry shows its check-in.
 - [ ] **Step 7: The rehearsal through Neon's pooled address.** With the owner's approval, for a throwaway Neon project
   holding no real data: run Task 5's suite against its pooled address, then delete the project. Record the
