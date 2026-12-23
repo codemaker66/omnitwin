@@ -443,23 +443,6 @@ export async function supplierCoordinationRoutes(
     return reply.status(201).send({ data: created });
   });
 
-  server.get("/packs/:id", { preHandler: [authenticate] }, async (request, reply) => {
-    const params = IdParam.safeParse(request.params);
-    if (!params.success) {
-      return reply.status(400).send({ error: "Invalid supplier pack ID", code: "VALIDATION_ERROR" });
-    }
-
-    const bundle = await getSupplierCoordinationPackBundle(db, params.data.id);
-    if (bundle === null) {
-      return reply.status(404).send({ error: "Supplier pack not found", code: "NOT_FOUND" });
-    }
-    if (!canManageVenue(request.user, bundle.pack.venueId)) {
-      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
-    }
-
-    return { data: bundle };
-  });
-
   server.post("/packs/:id/share-token", { preHandler: [authenticate] }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
     if (!params.success) {

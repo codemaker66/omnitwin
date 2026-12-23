@@ -78,6 +78,40 @@ describe("eventNameFor", () => {
     expect(named("Fraser wedding @Saloon")).toBe("Fraser wedding @Saloon");
   });
 
+  // The occasion can be typed in free ("Dinner for <email>"), and the name
+  // made of it is a heading suppliers and other people's screens read.
+  it("treats an occasion holding an email address as no occasion", () => {
+    const named = (title: string, eventType: string | null): string =>
+      eventNameFor({ title, eventType, startsAt: MARCH_14, timeZone: LONDON });
+    expect(named("", "Dinner for jane.fraser@example.test")).toBe("Event, 14 March 2027");
+    expect(named("", " Jane.Fraser@Example.TEST ")).toBe("Event, 14 March 2027");
+    // The occasion its title names still names it.
+    expect(named("jane.fraser@example.test — Wedding", "Dinner for jane.fraser@example.test")).toBe("Wedding, 14 March 2027");
+    // An @ that is not an address is somebody's words, and a name of its own stands.
+    expect(named("", "Drinks @ the Saloon")).toBe("Drinks @ the Saloon, 14 March 2027");
+    expect(named("Fraser dinner", "Dinner for jane.fraser@example.test")).toBe("Fraser dinner");
+  });
+
+  // A guest who gave no name and typed an occasion holding their address is
+  // filed as "<email> — Dinner for <email>". What is left of that occasion
+  // without the address is not one.
+  it.each([
+    "Dinner for jane.fraser@example.test",
+    "Dinner (jane.fraser@example.test)",
+    "Wedding, contact jane.fraser@example.test or ring",
+    "jane.fraser@example.test dinner",
+  ])("leaves out whole an occasion in the title that holds an address: %s", (occasion) => {
+    const title = `jane.fraser@example.test — ${occasion}`;
+    expect(eventNameFor({ title, eventType: occasion, startsAt: MARCH_14, timeZone: LONDON })).toBe("Event, 14 March 2027");
+    const stored = { name: title, eventType: occasion, startsAt: MARCH_14 };
+    expect(eventDisplayName(stored, LONDON)).toBe("Event, 14 March 2027");
+    expect(eventTitleFor(stored, LONDON)).toBe("Event");
+    // With an occasion of its own the event is called by that.
+    expect(eventTitleFor({ ...stored, eventType: "wedding" }, LONDON)).toBe("Wedding");
+    // The bare title an older enquiry gave reads the same.
+    expect(eventNameFor({ title: ` — ${occasion}`, eventType: null, startsAt: MARCH_14, timeZone: LONDON })).toBe("Event, 14 March 2027");
+  });
+
   it("dates it by the venue's own calendar day, near midnight and across both changes of the clocks", () => {
     const day = (startsAt: string, timeZone = LONDON): string =>
       eventNameFor({ title: "", eventType: null, startsAt, timeZone }).replace("Event, ", "");
@@ -132,6 +166,9 @@ describe("eventDisplayName", () => {
     expect(eventDisplayName({ name: "jane.fraser@example.test — Wedding", eventType: "wedding", startsAt: MARCH_14 }, LONDON))
       .toBe("Wedding, 14 March 2027");
     expect(eventDisplayName({ name: "jane.fraser@example.test", eventType: null, startsAt: MARCH_14 }, LONDON)).toBe("Event, 14 March 2027");
+    // Named from an occasion that held one, and stored so.
+    expect(eventDisplayName({ name: "Dinner for jane.fraser@example.test, 14 March 2027",
+      eventType: "Dinner for jane.fraser@example.test", startsAt: MARCH_14 }, LONDON)).toBe("Event, 14 March 2027");
   });
 });
 
