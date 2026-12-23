@@ -93,9 +93,16 @@ No database change, no new dependency.
   slot closed and opened again, and leaving the page with words in it. The first look found the sentence beside the box at 3.98
   to 1, in the register's red on the slot's ground. It is now in ink, with that red on its edge, and a case holds it. The two
   cases of `packages/web/e2e/living-timetable-slot.spec.ts` pass.
-- Not run here: the cases that need PostgreSQL (`packages/api/src/__tests__/requests-living-postgres.test.ts`, 14, one of them
-  new), the whole suites, this change together with what reached the default branch after 5453c4600, a real phone and a screen
-  reader.
+- 22 December, on GitHub's runners (run 51191496756), on 5453c4600 again, with that commit's own source files for "before":
+  - Before: 17 new cases of the slot's conversation, 34 of the client's page and 3 smaller ones fail, and so do the new cases of the
+    API and of the shared types. After: 48 of 48, 48 of 48, 115 of 115 in the 8 changed web files, 14 of 14 on PostgreSQL with 76 of
+    76 around them, 5 of 5 types. Beside three busy processes, eight times over (PostgreSQL four), no case failed.
+  - 116 planted faults: 108 caught. The other eight were rules that no case held. Each has a case now, and each of the eight is
+    caught (run 51214821854).
+- 23 December, on GitHub's runners (run 51214821854), joined with the default branch at ad2dabd31: the whole suites of the API and the
+  web app, the typecheck and lint of every package, and three browser specifications (`living-timetable-slot`,
+  `editor-mobile-shell`, `public-config-flow`) pass.
+- Not run: a real phone and a screen reader.
 
 ## Open
 
@@ -103,7 +110,7 @@ No database change, no new dependency.
   correction for a resend: `ask` answers only whether it worked. It needs to answer with the request the house holds, and the
   form to compare it as the client's now does.
 - While a note is open its receipts are not read again, so "Delivered to" does not become "Seen by" or "Noted by" until the
-  slot is closed and opened again.
+  slot is closed and opened again, or the connection comes back.
 - Mission Control says "Live now" after its own reads have stopped, and goes on reading a finished mission and a hidden tab.
 - "Delivered" is recorded when the server builds the answer, not when the reader's screen has it. A reader who drops offline at
   that instant is still counted. It needs the reader's screen to confirm.
