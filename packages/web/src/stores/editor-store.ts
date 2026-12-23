@@ -13,6 +13,7 @@ import {
   forgetPlannerDraft,
   persistAnonymousPlannerDraft,
   plannerDraftBaseObjects,
+  plannerDraftKeptFrom,
   plannerDraftKeyFor,
   plannerDraftNotesRead,
   plannerDraftWithUnreadNotes,
@@ -410,6 +411,8 @@ export interface LeftBehindWork {
   readonly kept: boolean | null;
   /** Opening the layout again sends it: no conflict or review lock waits. */
   readonly savesOnReturn: boolean;
+  /** `kept` is false of what the person changed on a newer version they had opened; their own version, set aside for it, is kept here. */
+  readonly ownVersionKept?: true;
   /**
    * The sentence of a clear the API refused whose notice still stood
    * (noteClearsRefused, lib/guest-plan-notes refusedClearsLine): it goes with
@@ -1488,8 +1491,8 @@ const DRAFT_FIELDS = [
 /** The version set aside that this device's copy is of; null while the copy is of the open document, or there is none. */
 let copyHereIsOf: SetAsideVersion | null = null;
 
-/** When the open document's unsaved work was last kept here, which is when the person last changed it; null before the first. */
-let openKeptAtMs: number | null = null;
+/** The open document's work as it was last kept here, and when it came to stand so: kept again as it is, it says the same time. */
+let openKept: { readonly objects: readonly EditorObject[]; readonly atMs: number } | null = null;
 
 /** Keeps the person's unsaved work on this device, and says whether all of it on this page is then here. */
 function keepWorkOnDevice(state: EditorState): boolean {
@@ -1498,7 +1501,7 @@ function keepWorkOnDevice(state: EditorState): boolean {
   // While the newer version is only looked at, the work to keep is the person's own, set aside for it.
   const waiting = versionsWaiting(state);
   const aside = waiting.at(-1) ?? null;
-  if (aside === null) openKeptAtMs = Date.now();
+  if (aside === null && openKept?.objects !== state.objects) openKept = { objects: state.objects, atMs: Date.now() };
   const { configRevision, objects, baseObjects, isDirty, notesIncluded } = aside?.document ?? state;
   // "Keep mine" puts the work over the newer version before its save goes, and one that does not go through leaves it
   // there with nothing chosen. Kept under that version's number, the work would open as if the choice had been made, and
@@ -1520,13 +1523,13 @@ function keepWorkOnDevice(state: EditorState): boolean {
     notesIncluded,
     identities: aside?.books.pieces.ids ?? identities(),
     putBacks: aside?.books.putBacks ?? putBackMarks,
-    ...(aside === null ? {} : { editedAtMs: aside.editedAtMs }),
+    editedAtMs: aside?.editedAtMs ?? openKept?.atMs,
   };
   const written = persistAnonymousPlannerDraft(copy);
   if (written) copyHereIsOf = aside;
-  // With no room for it, what is still here is of changes to the newer version that have been taken back since: opened
-  // again, they would come back and be saved with nobody asked.
-  else if (aside !== null) persistAnonymousPlannerDraft({ ...copy, isDirty: false });
+  // With no room for it, what is still here may be of changes to the newer version that have been taken back since: opened
+  // again, they would come back and be saved with nobody asked. An earlier copy of this same version stays.
+  else if (aside !== null && plannerDraftKeptFrom(state.configId, draftOwner()) !== copy.configRevision) persistAnonymousPlannerDraft({ ...copy, isDirty: false });
   return written && inOneCopy(state, waiting);
 }
 
@@ -1800,6 +1803,7 @@ function bringBackOwnVersion(aside: SetAsideVersion): void {
   actionEmitter.flush(now.history);
   interactionEpoch += 1;
   setAside = aside.before;
+  openKept = { objects: document.objects, atMs: aside.editedAtMs };
   openBooks(aside.books);
   conflictServerCopy = copy;
   useEditorStore.setState({
@@ -2133,6 +2137,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       const leftBehind = lostOnLeaving ?? get().leftBehind;
       configurationSession += 1;
       setAside = null;
+      openKept = restoredDraft === null ? null : { objects: restoredDraft.objects, atMs: restoredDraft.updatedAtMs };
       yieldedIds.clear();
       changedOverColleague.clear();
       healedCopies.clear();
@@ -2555,7 +2560,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       setAside = {
         session, configId, step, conflict,
         document: { objects, baseObjects, configRevision, notesIncluded: mine.notesIncluded, isDirty, history, noteClearsRefused },
-        holdsWork: holdsUnsavedWork(mine), editedAtMs: openKeptAtMs ?? Date.now(),
+        holdsWork: holdsUnsavedWork(mine), editedAtMs: openKept?.objects === objects ? openKept.atMs : Date.now(),
         serverCopy: { session, configId, revision: newer.revision, objects: asRead, config: newer },
         books: booksNow(), before: setAsideFor(mine), opened: theirs, workedOn: false, stepsGone: false,
       };
@@ -2770,7 +2775,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     const server = (config.objects ?? []).map(placedObjectToEditor);
     // This page's own pieces in the copy first: they are those rows, never someone else's. With nobody asked, its
     // removals of tables somebody has put back since are given up there too.
-    takeOwnPieces(config.revision, server, held.saveConflict === null);
+    const givenUp = takeOwnPieces(config.revision, server, held.saveConflict === null);
     if (held.saveConflict === null) workedOnPutBacksGoAgain(server);
     const s = get();
     const reviewFacts = {
@@ -2803,11 +2808,14 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
     actionEmitter.flush(s.history);
     const takenAwayHere = removedBy(unheardSaves().heldAt(configurationSession, s.configId, s.configRevision));
     const inCopy = new Set(server.map((object) => object.id));
-    const changedElsewhere = new Set([...changedBetween(s.baseObjects, server)].filter((id) => !takenAwayHere.has(id) || inCopy.has(id)));
+    const goneByOwnSave = (id: string): boolean => takenAwayHere.has(id) && !inCopy.has(id);
+    const changedElsewhere = new Set([...changedBetween(s.baseObjects, server)].filter((id) => !goneByOwnSave(id)));
     const history = forgetHistoryIds(s.history, changedElsewhere);
     noteStepsTaken(s.history, history);
     const aside = setAsideFor(s);
-    if (aside !== null) aside.opened = withTheirSave(aside.opened, s.baseObjects, server);
+    // The table of a removal given up is confirmed already, and is the colleague's doing all the same; a row this person's
+    // own save took away is not.
+    if (aside !== null) aside.opened = withTheirSave(aside.opened, s.baseObjects.filter((row) => !givenUp.has(row.id) && !goneByOwnSave(row.id)), server);
     settlePutBackMarks(server);
     const modified = locallyModifiedIds(s.baseObjects, s.objects);
     const hasLocalEdits = putBackMarksWait(s.objects) || [...modified].some((id) => !yieldedIds.has(id))
@@ -3781,11 +3789,12 @@ function followRenames(renames: ReadonlyMap<string, string>, revision: number): 
  * this page's unanswered saves sent is taken (lib/unheard-save ownPiecesIn).
  * Nothing else changes, and no piece is compared with another. `merging`: the
  * copy is being taken in with nobody asked, so a removal waiting here of a
- * table somebody has put back since is given up.
+ * table somebody has put back since is given up. Gives back the tables of the
+ * removals given up.
  */
-function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging = false): void {
+function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging = false): ReadonlySet<string> {
   const s = useEditorStore.getState();
-  if (s.configRevision === null || revision <= s.configRevision) return;
+  if (s.configRevision === null || revision <= s.configRevision) return new Set();
   // A piece another page sent first under its replacement is that row (lib/unheard-save replacedIn).
   if (s.configId !== null) identitiesReplaced(replacedIn(copy, identities(), s.configId));
   const saves = unheardSaves().heldAt(configurationSession, s.configId, s.configRevision);
@@ -3802,7 +3811,7 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging 
     const mayBeStored = carried.has(identity) || !pieceIdentities.minted.has(identity);
     if (mayBeStored && (!rows.has(identity) || (waiting !== undefined && rows.get(identity) !== waiting.mark))) markPutBack(localId, waiting);
   }
-  if (!own.changed) return;
+  if (!own.changed) return own.givenUp;
   // A piece renamed onto a row while it is off the person's document hands no waiting mark on: they took that put-back
   // away again, and the row stands by someone else's doing. Read with the copy, the mark is known; where it was stored,
   // the confirmed document keeps it. A later step that lands on the row marks it afresh, at the press. Except where the
@@ -3823,10 +3832,11 @@ function takeOwnPieces(revision: number, copy: readonly EditorObject[], merging 
   });
   // A removal undone is never undone in silence: the person is told, once, which table stands again and why, on the
   // channel every line about a piece is given, where the screen reader hears it (PlacementNotice, Receipt, HudNotices).
-  if (own.givenUp.size === 0) return;
+  if (own.givenUp.size === 0) return own.givenUp;
   const named = heldNoteObjectsNamed(own.objects.filter((piece) => own.givenUp.has(piece.id)), own.objects);
   const line = removalGaveWayLine(named);
   if (line !== null) postPlacementNotice(line, { namesNoPiece: namesNoPiece(named) });
+  return own.givenUp;
 }
 
 /**
@@ -3942,6 +3952,7 @@ function leftBehindFor(state: EditorState, kept: boolean | null): LeftBehindWork
     kept,
     // With a newer version, the choice is asked again before anything saves.
     savesOnReturn: kept === true && state.lockReason === null && state.saveConflict === null && ownVersionWaiting(state) === null,
+    ...(kept === false && ownVersionKeptHere(state) ? { ownVersionKept: true } : {}),
     ...(notRemoved === null ? {} : { notRemoved }),
   };
 }
@@ -3979,6 +3990,20 @@ function keptOrNot(state: EditorState): LayoutChangeOutcome {
   if (!state.keptOnDevice) return "not-kept";
   useEditorStore.setState({ leftBehind: leftBehindFor(state, true) });
   return "kept";
+}
+
+/**
+ * This device keeps the person's own version, set aside for a newer one, whatever becomes of what they changed on that:
+ * the copy here holds one version (inOneCopy).
+ */
+export function ownVersionKeptHere(state: Pick<EditorState, "configId"> = useEditorStore.getState()): boolean {
+  return waitingCopyStands(state);
+}
+
+/** A switch the slate had held goes on. If the person's own version stays here, the next layout says so, and what does not. */
+export function noteOwnVersionStays(): void {
+  const state = useEditorStore.getState();
+  if (ownVersionKeptHere(state)) useEditorStore.setState({ leftBehind: leftBehindFor(state, state.keptOnDevice) });
 }
 
 /** Resolve once no save is in flight for this session (or it has ended). */

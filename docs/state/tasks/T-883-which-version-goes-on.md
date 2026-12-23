@@ -26,13 +26,19 @@
   layout. The notice says so before the press: "until you leave this layout, Undo brings yours back."
 - The colleague goes on saving while their version is open, and what is the person's work on it is still told from what is
   the colleague's: each save of theirs is taken into the picture of the version as it was opened. Taking back by hand what
-  they have just done is the person's work. A table they moved is not.
+  they have just done is the person's work. A table they moved is not. Nor does a table count as taken away by them when
+  the person took it away, by a save whose answer never came or by a removal that then gave way to the colleague's change.
 - A change that a save has taken and Undo has taken back is unsaved work too. It is saved before another layout opens, as
   any change is; with no connection the layout stays open and says why.
 - This device keeps one version of a layout. Where the person's own version and the newer one both hold unsaved work, it
   keeps their own, says "kept in this tab" and not "on this device", and the browser asks before the page closes. The copy
   goes on saying when the person made those changes, however often it is written again, so it is not taken for newer than
-  it is.
+  it is. When the device has no room for a fresh copy, an earlier one of the person's own version stays on it.
+- Where the person's version is kept on the device and only the last change on the newer one is not, the words say which is
+  which. The newer chromes say so when another layout is chosen: "What you changed on the newer version has not reached
+  Venviewer yet. Your version is kept on this device. This browser cannot keep both, so the Saloon waits until the changes
+  are saved." The layout that opens after it says so too. While a choice between versions stands, the notice of that choice
+  says why the other room does not open: "Choose a version first, then open the Saloon."
 - A "Keep mine" that did not go through has chosen nothing. By then the page has put the work over the newer version, and
   the copy on the device said so too: closed after it, the layout opened as if the choice had been made and saved the
   person's version over the colleague's. The review found that. While the choice stands the copy now names the version
@@ -106,6 +112,9 @@
 - Older too, and written down in `lib/unheard-save.ts` as what cannot be told apart: a save that takes a table away
   gets no answer and was not stored, the person puts the table back with Undo, and somebody else takes the same table
   away meanwhile. The page takes their removal for its own and stores the table again, with nobody asked.
+- The same cannot be told apart with a newer version open: both took one table away, and the person's own save of it got no
+  answer. Put back by hand it reads as nothing done on that version, so on leaving the page keeps the person's own version
+  and does not mention the table.
 - On a phone of 320 by 568 with the review panel open, a receipt comes under the panel, this one's Undo with it, as
   every receipt there does today. The timeline's Undo is the same step.
 

@@ -46,6 +46,8 @@ interface EditorStateLike {
   beginHistoryGesture(): symbol | null;
   endHistoryGesture(token: symbol): void;
   updateObject(id: string, patch: { positionX: number }): void;
+  keepMine(): Promise<boolean>;
+  showTheirVersion(): Promise<boolean>;
 }
 interface EditorModule { readonly useEditorStore: StoreApi<EditorStateLike> }
 interface BridgeModule { setAutoSaveDelayOverride(delayMs: number | null): void }
@@ -298,11 +300,12 @@ async function onTop(parts: Locator): Promise<boolean[]> {
 
 /**
  * Somebody saves the layout elsewhere, with one table moved; then a phone, which has not seen that, moves another. Its own
- * save meets the newer version, and the choice comes. Nothing has been let go of.
+ * save meets the newer version, and the choice comes. Nothing has been let go of. The phone asks for less motion, so that
+ * a runner that draws in software does not spend the case on the arrival's film.
  */
 async function phoneMeetsANewerVersion(browser: Browser, prepare?: (phone: BrowserContext) => Promise<void>): Promise<MetANewerVersion> {
   const server = newServer();
-  const phone = await signedInContext(browser, server, { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
+  const phone = await signedInContext(browser, server, { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
   await prepare?.(phone);
   const page = await phone.newPage();
   const [elsewhere] = await Promise.all([pageElsewhere(browser, server), openLayout(page, GRAND_HALL_LAYOUT, "v1")]);
@@ -314,12 +317,12 @@ async function phoneMeetsANewerVersion(browser: Browser, prepare?: (phone: Brows
   const choice = page.locator(".save-clash");
   await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible({ timeout: 15_000 });
   expect(await tables(page)).toEqual([7.25, 9]);
-  await arrived(page);
   return { server, phone, page, choice };
 }
 
 test("v1 on a phone: a newer version saved from another page opens with this one an Undo away, and only Keep mine replaces it", async ({ browser }) => {
   const { server, phone, page, choice } = await phoneMeetsANewerVersion(browser, reviewPanelOpens);
+  await arrived(page);
 
   // On a small phone the review panel, open, reaches down to the notice: every key of the choice is over it.
   const reviewPanel = page.getByTestId("submit-for-review-button");
@@ -371,16 +374,18 @@ test("v1 on a phone: a newer version saved from another page opens with this one
 });
 
 test("v1 on a phone: a Keep mine that met no connection has chosen nothing, and the page opened again asks once more", async ({ browser }) => {
-  const { server, phone, page, choice } = await phoneMeetsANewerVersion(browser);
+  const { server, phone, page } = await phoneMeetsANewerVersion(browser);
 
-  // Keep mine meets no connection, the newer version is looked at, and the page closes on it.
+  // Keep mine meets no connection, the newer version is looked at, and the page closes on it: by the calls its two buttons
+  // make. The case above presses them; here only the page opened again has to have its curtain gone.
   server.dropSaves = true;
   const cutOff = page.waitForEvent("requestfailed", (request) => request.method() === "POST" && request.url().endsWith(`/${GRAND_HALL_LAYOUT}/objects/batch`));
-  await choice.getByRole("button", { name: "Keep mine" }).tap();
+  expect(await page.evaluate(async () => {
+    const editor = await import("/src/stores/editor-store.ts") as EditorModule;
+    const kept = await editor.useEditorStore.getState().keepMine();
+    return [kept, await editor.useEditorStore.getState().showTheirVersion()];
+  })).toEqual([false, true]);
   await cutOff;
-  const show = choice.getByRole("button", { name: "Show the newer version" });
-  await expect(show).not.toHaveAttribute("aria-disabled", "true");
-  await show.tap();
   await expect.poll(() => tables(page)).toEqual([5, 8]);
   await page.close();
   server.dropSaves = false;

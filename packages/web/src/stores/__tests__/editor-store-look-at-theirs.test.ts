@@ -4,7 +4,7 @@ import type { PlacedObject } from "../../api/configurations.js";
 import { ApiError } from "../../api/client.js";
 import { leaveLosesWork } from "../../components/editor/EditorBridge.js";
 import { anonymousPlannerDraftKey, signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
-import { describeLayoutChange } from "../../lib/editor-save-status.js";
+import { describeLayoutChange, leftBehindWords } from "../../lib/editor-save-status.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import { useLayoutTimelinePreviewStore } from "../layout-timeline-preview-store.js";
 import { usePlacementNoticeStore } from "../placement-notice-store.js";
@@ -726,6 +726,16 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
     await show();
     theySave(rows, 4, "adopted");
   }
+  /** A save goes, and no answer to it comes: it may have been stored. */
+  async function unanswered(): Promise<void> {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(NO_CONNECTION);
+    expect(await store().saveToServer(true)).toBe(false);
+  }
+  function moveTheirs(positionX: number): void {
+    store().bumpHistoryEpoch();
+    store().updateObject(T2, { positionX });
+  }
   function theySave(rows: readonly PlacedObject[], revision: number, how: "adopted" | "rebased"): void {
     expect(store().adoptServerConfiguration(onServer(revision, rows)).status).toBe(how);
   }
@@ -781,6 +791,28 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
       await saved(5);
       theySave(FOURTH, 6, "adopted");
       return FOURTH;
+    }],
+    ["a removal of mine that no answer came to gives way to their newer change of that table", 6, async () => {
+      store().bumpHistoryEpoch();
+      store().removeObject(T2);
+      await unanswered();
+      step(4.5);
+      step(4);
+      // Two saves of theirs, read at once: revision 5 moves Table 4, and revision 6 the one I took away.
+      const rows = [wire(T1, 1), wire(T2, 30), wire(T4, 14)];
+      theySave(rows, 6, "adopted");
+      return rows;
+    }],
+    ["I bring back a table I had taken away, which had saved though I never heard so", 7, async () => {
+      store().bumpHistoryEpoch();
+      store().removeObject(T4);
+      await unanswered();
+      moveTheirs(26);
+      moveTheirs(25);
+      theySave([wire(T1, 1), wire(T2, 30)], 6, "rebased");
+      store().undo();
+      await saved(7);
+      return stored();
     }],
     ["all I did there is undone, one Undo of it saved over their move of the same table", 7, async () => {
       step(9);
@@ -840,9 +872,9 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
     ["a table they placed is taken away", [...THEIRS, wire(T5, 5)], () => { store().bumpHistoryEpoch(); store().removeObject(T5); }],
     ["a table they moved is put back where it stood", FOURTH, () => { store().bumpHistoryEpoch(); store().updateObject(T2, { positionX: 20 }); }],
     ["a cloth they laid is taken off", CLOTHED, () => {
-      const bare = placedObjectToEditor(wire(T2, 20));
+      const { clothed, clothStyle } = placedObjectToEditor(wire(T2, 20));
       store().bumpHistoryEpoch();
-      store().updateObject(T2, { clothed: bare.clothed, clothStyle: bare.clothStyle });
+      store().replaceObjectsFromScene(store().objects.map((piece) => piece.id === T2 ? { ...piece, clothed, clothStyle } : piece));
     }],
   ];
   it.each(TAKEN_BACK_BY_HAND)("what I do against their newest save is work this device keeps: %s", async (_what, rows, act) => {
@@ -906,6 +938,27 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
     await saved(5);
     expect(store().keptOnDevice).toBe(true);
     expect(leaveLosesWork(store())).toBe(false);
+  });
+
+  it("the next layout says that mine is kept here, and that such an Undo is not, when it opens all the same", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    step(9);
+    await saved(4);
+    useEditorStore.setState({ isOnline: false });
+    onTestFinished(() => { useEditorStore.setState({ isOnline: true }); });
+    store().undo();
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce({ ...onServer(1, []), id: OTHER_CONFIG });
+
+    await store().loadConfiguration(OTHER_CONFIG, true);
+
+    expect(store().configId).toBe(OTHER_CONFIG);
+    const note = store().leftBehind;
+    expect(note === null ? "" : leftBehindWords(note)).toBe("Your version of that layout is kept on this device. What you changed on the newer version did not reach Venviewer, and this browser could not keep it.");
+    requestedSaves.mockClear();
+    await openAgain(onServer(4, stored()));
+    mineIsBack(4);
   });
 
   it("a move still being saved, and taken back, does not stay on the server when another layout opens", async () => {
@@ -983,19 +1036,43 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
     expect(requestedSaves).not.toHaveBeenCalled();
   });
 
-  it("mine, kept here again, still says when I made it", async () => {
-    const made = Date.UTC(2026, 11, 23, 9, 0, 0);
-    const clock = vi.spyOn(Date, "now").mockReturnValue(made);
-    open(MINE, true);
-    clock.mockReturnValue(made + 60 * 60_000);
+  it("the last copy of mine this device took stays, when it takes no more", async () => {
+    open(BASE, false);
+    store().updateObject(T1, { positionX: 5 });
+    const roomAgain = deviceIsFull();
+    store().bumpHistoryEpoch();
+    store().updateObject(T1, { positionX: 10 });
     await meet();
     await show();
-    clock.mockReturnValue(made + 2 * 60 * 60_000);
-    step(4.5);
-    step(4);
+    expect(leaveLosesWork(store())).toBe(true);
+    roomAgain();
 
     await openAgain(onServer(3, THEIRS));
 
+    expect(at(T1)).toBe(5);
+    expect(store().saveConflict).toMatchObject({ expectedRevision: 2, currentRevision: 3 });
+  });
+
+  it.each<readonly [string, () => Promise<void> | void]>([
+    ["after a step there and the step back", async () => { await meet(); await show(); step(4.5); step(4); }],
+    ["after Undo has brought it back", async () => { await meet(); await show(); store().undo(); }],
+    ["after Undo has gone back to it past a change there", async () => { await meet(); await show(); step(44); store().undo(); store().undo(); }],
+    ["after the page was hidden with the choice still open", async () => { await meet(); keepUnsavedWorkOnDevice(); }],
+    ["after it was opened from this device, looked away from and opened again", async () => {
+      await openAgain(onServer(3, THEIRS));
+      await show();
+      store().undo();
+    }],
+  ])("mine still says when I made it, %s", async (_what, act) => {
+    const made = Date.UTC(2026, 11, 23, 9, 0, 0);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(made);
+    open(MINE, true);
+    clock.mockReturnValue(made + 2 * 60 * 60_000);
+    await act();
+
+    await openAgain(onServer(3, THEIRS));
+
+    expect(store().objects).toEqual(MINE);
     expect(store().restoredFromDevice?.editedAt.getTime()).toBe(made);
   });
 

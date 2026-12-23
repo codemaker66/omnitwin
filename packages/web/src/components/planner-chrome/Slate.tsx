@@ -13,7 +13,7 @@ import { useFreezePhaseLayoutSnapshot } from "../../hooks/use-freeze-phase-layou
 import { usePlannerVenueIdentity } from "../../hooks/use-planner-venue-identity.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
-import { saveBeforeLayoutChange, useEditorStore } from "../../stores/editor-store.js";
+import { noteOwnVersionStays, ownVersionKeptHere, saveBeforeLayoutChange, useEditorStore } from "../../stores/editor-store.js";
 import { roomSwitchState } from "../../lib/planner-room-switch.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
@@ -306,7 +306,8 @@ export function Slate(): ReactElement {
   // A room or layout switch waiting on this layout's save (QoL D-X3), and one
   // held because its changes could be neither saved nor kept on this device.
   const [leaving, setLeaving] = useState(false);
-  const [held, setHeld] = useState<{ readonly destination: string; readonly go: () => void } | null>(null);
+  // While a choice between two versions stands it waits on that, since nothing saves before the choice is made.
+  const [held, setHeld] = useState<{ readonly destination: string; readonly ownVersionKept: boolean; readonly go: () => void } | null>(null);
   // A Dismiss takes its own key away with the notice (or with its line of the
   // notice), and focus on it would fall to the page: it goes to the save
   // status instead, which says where saving now stands (ruling (1) on #388,
@@ -341,13 +342,14 @@ export function Slate(): ReactElement {
       byYou: conflict.byYou,
       changedAt: conflict.changedAt,
       theirChange: conflict.theirChange,
+      switchWaits: held?.destination ?? null,
     },
     lockReason: facts.lockReason,
     lastSavedAt: facts.lastSavedAt,
     timeZone: event?.timeZone ?? undefined,
   });
   const aside = slateAside({
-    held: held?.destination ?? null,
+    held: save.kind === "changed-elsewhere" ? null : held,
     leftBehind: facts.leftBehind,
     restored: facts.restoredFromDevice === null ? null : {
       restored: facts.restoredFromDevice,
@@ -409,7 +411,7 @@ export function Slate(): ReactElement {
           go();
           return;
         case "not-kept":
-          setHeld({ destination, go });
+          setHeld({ destination, ownVersionKept: ownVersionKeptHere(), go });
           return;
         default: {
           const exhausted: never = outcome;
@@ -427,6 +429,7 @@ export function Slate(): ReactElement {
     if (id === "leave-anyway") {
       const going = held;
       setHeld(null);
+      noteOwnVersionStays();
       going?.go();
       return;
     }
@@ -439,6 +442,7 @@ export function Slate(): ReactElement {
     }
     const editor = useEditorStore.getState();
     const waiting = id === "try-again" ? held : null;
+    if (waiting === null) setHeld(null);
     const pressed = document.activeElement?.closest(`.${SLATE_NOTICE_CLASS}`) === null ? null : document.activeElement;
     setBusy(id);
     const running = id === "try-again" ? editor.saveToServer(signedIn)
@@ -449,6 +453,7 @@ export function Slate(): ReactElement {
         // The held switch goes as soon as its changes are saved.
         if (waiting !== null && done && !useEditorStore.getState().isDirty) {
           setHeld(null);
+          noteOwnVersionStays();
           waiting.go();
         }
       })

@@ -112,6 +112,8 @@ export interface SlateConflict {
   readonly changedAt: Date | null;
   /** What their version changed against the one this tab started from. */
   readonly theirChange: LayoutChangeSummary | null;
+  /** Where the person asked to go ("the Saloon"), which this choice has to come before; null when nothing waits on it. */
+  readonly switchWaits?: string | null;
 }
 
 export interface SlateSaveInput {
@@ -289,7 +291,9 @@ export function slateSaveState(input: SlateSaveInput): SlateSaveState {
     });
   }
   if (input.conflict !== null) {
-    const choice = conflictNotice(input.conflict, timeZone);
+    const waits = input.conflict.switchWaits ?? null;
+    const asked = conflictNotice(input.conflict, timeZone);
+    const choice = waits === null ? asked : { ...asked, body: `Choose a version first, then open ${waits}. ${asked.body}` };
     return state({
       kind: "changed-elsewhere",
       status: "Not saved",
@@ -419,6 +423,8 @@ export interface LeftBehindInput {
   /** The changes are kept on this device; false: lost; null: every one reached the server. */
   readonly kept: boolean | null;
   readonly savesOnReturn: boolean;
+  /** Not kept is only what was changed on a newer version; the person's own is on this device. */
+  readonly ownVersionKept?: boolean;
   /** A refused clear's sentence, carried from that layout until the person dismisses it (store LeftBehindWork). */
   readonly notRemoved?: string;
 }
@@ -441,6 +447,9 @@ export function layoutNamed(roomName: string | null): string | null {
 function leftBehindChanges(input: LeftBehindInput): string | null {
   if (input.kept === null) return null;
   const layout = layoutNamed(input.roomName) ?? "that layout";
+  if (input.ownVersionKept === true) {
+    return `Your version of ${layout} is kept on this device. What you changed on the newer version did not reach Venviewer, and this browser could not keep it.`;
+  }
   if (!input.kept) return `Your changes to ${layout} did not reach Venviewer, and this browser could not keep them.`;
   return input.savesOnReturn
     ? `Your changes to ${layout} are kept on this device and save when you open it again.`
@@ -455,10 +464,12 @@ export interface HeldLayoutChange {
 }
 
 /** `destination` as said in a sentence: "the Saloon", "Drinks reception". */
-export function heldLayoutChange(destination: string): HeldLayoutChange {
+export function heldLayoutChange(destination: string, ownVersionKept = false): HeldLayoutChange {
   return {
-    heading: "Your changes to this layout have not reached Venviewer yet.",
-    body: `This browser cannot keep them on this device, so ${destination} waits until they are saved.`,
+    heading: ownVersionKept ? "What you changed on the newer version has not reached Venviewer yet." : "Your changes to this layout have not reached Venviewer yet.",
+    body: ownVersionKept
+      ? `Your version is kept on this device. This browser cannot keep both, so ${destination} waits until the changes are saved.`
+      : `This browser cannot keep them on this device, so ${destination} waits until they are saved.`,
     actions: [{ id: "try-again", label: "Try again" }, { id: "leave-anyway", label: `Open ${destination} without them` }],
   };
 }
@@ -487,8 +498,8 @@ export function leftBehindIsAlert(input: LeftBehindInput): boolean {
 }
 
 export interface SlateAsideInput {
-  /** Where a held switch was going ("the Saloon"), or null. */
-  readonly held: string | null;
+  /** Where a held switch was going ("the Saloon"), and whether the person's own version is kept here all the same; or null. */
+  readonly held: { readonly destination: string; readonly ownVersionKept: boolean } | null;
   readonly leftBehind: LeftBehindInput | null;
   readonly restored: RestoreReceiptInput | null;
 }
@@ -496,7 +507,7 @@ export interface SlateAsideInput {
 /** First match wins: the held switch, the note about a layout left behind, the receipt. */
 export function slateAside(input: SlateAsideInput): SlateAside | null {
   if (input.held !== null) {
-    const held = heldLayoutChange(input.held);
+    const held = heldLayoutChange(input.held.destination, input.held.ownVersionKept);
     return { heading: held.heading, body: held.body, actions: held.actions, urgent: true, alert: true };
   }
   if (input.leftBehind !== null) {

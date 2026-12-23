@@ -91,15 +91,26 @@ notice that arrives with its words is not reliably announced.
   one is opened.
 - **What was opened moves on** (`SetAsideVersion.opened`, `withTheirSave`): each
   save of a colleague's taken into the open document is taken into it too, or
-  the person's work could not be told from the colleague's after it.
+  the person's work could not be told from the colleague's after it. What the
+  colleague changed is not simply what differs between the confirmed document
+  and the copy: a removal of the person's given up for it (`takeOwnPieces`) is
+  the colleague's doing though the confirmed document holds the row again, and
+  a row that an unheard save of the person's own took away is not
+  (`adoptServerConfiguration`).
 - **Two versions with unsaved work**: a change on the newer version that a save
   has taken and Undo has taken back is work, though that version stands as it
   was opened. The device has room for one copy and keeps the person's own, so
   `keptOnDevice` is false (`inOneCopy`) and the page says so and asks before it
   closes. Before another layout opens the newer version's work is saved first.
   A copy that stands is not written again (`waitingCopyStands`): a write that
-  finds no room would leave nothing in its place. Written again it keeps the
-  time of the person's last change (`editedAtMs`).
+  finds no room would leave nothing in its place. Where one is written and
+  finds none, an earlier copy of the same version stays
+  (`plannerDraftKeptFrom`), and one of the newer version goes. Any copy says
+  when its pieces came to stand as they do (`openKept`, `editedAtMs`), not when
+  it was written again. Left with only the newer version's work not kept, the
+  slate's held switch and the next layout's note say which version is safe
+  (`ownVersionKept`, `noteOwnVersionStays`); while a choice between versions
+  stands, that notice says to choose first (`switchWaits`).
 - **A Keep mine that did not go through** has chosen nothing. The page has put
   the work over the newer version by then, but while the choice stands the
   device copy names the version the choice is asked from
