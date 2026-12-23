@@ -69,7 +69,7 @@ function request(over: Partial<VenueRequest> = {}): VenueRequest {
     audienceRoles: ["admin", "manager", "staff", "hallkeeper"], ownerUserId: null, ownerName: null, state: "sent",
     outcome: null, outcomeNote: null, escalationDueAt: null, escalatedAt: null, acknowledgedAt: null, acceptedAt: null,
     resolvedAt: null, threadId: REQUEST_THREAD, handoverToUserId: null, handoverToName: null, handedOverAt: null,
-    underwayAt: null, reopenedAt: null, createdAt: at("12:57"), updatedAt: at("12:57"), ...over,
+    underwayAt: null, reopenedAt: null, createdAt: at("12:57"), roundStartedAt: at("12:57"), updatedAt: at("12:57"), ...over,
   });
 }
 
@@ -203,8 +203,12 @@ test.describe("Requests and conversations on the slot", () => {
     await expect(picker.locator("option")).toHaveText(["Choose a colleague", "Fiona", "Graham"]);
     await picker.selectOption(FIONA);
     await card.getByRole("button", { name: "Hand it over" }).click();
-    await expect(card).toContainText("Elaine is handing this to Fiona.");
-    expect(patches).toEqual([{ to: "accepted" }, { to: "handed-over", toUserId: FIONA }]);
+    await expect(card).toContainText("You are handing this to Fiona. It stays yours until they take it.");
+    // Each press says whose the request was on the card, and which round of it.
+    expect(patches).toEqual([
+      { to: "accepted", expectedOwnerUserId: null, expectedRoundStartedAt: at("12:57") },
+      { to: "handed-over", toUserId: FIONA, expectedOwnerUserId: ELAINE, expectedRoundStartedAt: at("12:57") },
+    ]);
 
     expect(await unreadableText(page, ".dayboard-detail", "the open slot")).toEqual([]);
   });

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useMemo, useRef, useState, type ReactElement, type RefObject } from "react";
 import {
   COUNTABLE_REQUEST_KINDS,
   REQUEST_KINDS,
@@ -7,6 +7,7 @@ import {
   describeRequestState,
   describeRequestUrgency,
   isClientSideRole,
+  isUnownedRequest,
   nextRequestState,
   type RequestKind,
   type RequestOutcome,
@@ -23,6 +24,7 @@ import { useAuthStore } from "../../stores/auth-store.js";
 import { SlotConversation } from "../conversations/SlotConversation.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { mayTakeRequest, mintRequestKey, projectRequest, stepWords, useSlotRequests, type WaitingStep } from "./requests-context.js";
+import { useKeptFocus } from "./use-kept-focus.js";
 import "./slot-requests.css";
 
 // ---------------------------------------------------------------------------
@@ -79,6 +81,10 @@ export function toBoardRequest(request: VenueRequest): DayBoardSlotRequest {
     ownerUserId: request.ownerUserId,
     ownerName: request.ownerName,
     createdAt: request.createdAt,
+    reopenedAt: request.reopenedAt,
+    handedOverAt: request.handedOverAt,
+    handoverToUserId: request.handoverToUserId,
+    handoverToName: request.handoverToName,
   };
 }
 
@@ -107,6 +113,17 @@ function waitingLines(steps: readonly WaitingStep[], meId: string | null): reado
   ];
 }
 
+/** Who is to take it, to whoever reads it. To the person who handed it on it
+ *  says that it is still theirs: their relief may never come, and they can
+ *  take it back. */
+function handoverWords(request: VenueRequest, meId: string | null): string {
+  const from = request.ownerName ?? "A colleague";
+  const to = request.handoverToName ?? "a colleague";
+  if (meId !== null && request.handoverToUserId === meId) return `${from} handed this to you.`;
+  if (meId !== null && request.ownerUserId === meId) return `You are handing this to ${to}. It stays yours until they take it.`;
+  return `${from} is handing this to ${to}.`;
+}
+
 function whatWasAsked(request: VenueRequest): string {
   return request.quantity === null
     ? describeRequestKind(request.kind)
@@ -125,7 +142,6 @@ function RequestCard({ request, nowMs }: {
   // L9: the next press follows the presses still waiting to send.
   const next = projectRequest(request, waiting, meId);
   const mine = next.mine;
-  const handedToMe = next.state === "handed-over" && request.handoverToUserId !== null && request.handoverToUserId === meId;
   const busy = busyId === request.id;
   // Only this request's own failure is said on its card.
   const failed = failure?.on === "request" && failure.requestId === request.id ? failure.message : null;
@@ -145,6 +161,9 @@ function RequestCard({ request, nowMs }: {
   const [target, setTarget] = useState("");
   const asker = isClientSideRole(request.requestedByRole) ? `${request.requestedByName} (client)` : request.requestedByName;
   const quiet = !handing && !finishing;
+  // A step replaces the button that took it: the card keeps the keyboard.
+  const whatRef = useRef<HTMLParagraphElement>(null);
+  const kept = useKeptFocus(() => whatRef.current);
 
   const openHandover = (): void => {
     setFinishing(false);
@@ -157,10 +176,10 @@ function RequestCard({ request, nowMs }: {
   };
 
   return (
-    <li className="vv-request" data-urgency={request.urgency} data-state={request.state}>
-      <p className="vv-request-what">
+    <li className="vv-request" data-urgency={request.urgency} data-state={request.state} {...kept}>
+      <p className="vv-request-what" ref={whatRef} tabIndex={-1}>
         {whatWasAsked(request)}
-        {request.urgency === "now" && request.state === "sent"
+        {request.urgency === "now" && isUnownedRequest(request)
           ? <span className="vv-request-urgent">{describeRequestUrgency(request.urgency)}</span>
           : null}
       </p>
@@ -170,11 +189,7 @@ function RequestCard({ request, nowMs }: {
         {request.ownerName === null || request.state === "handed-over" ? null : <> · {request.ownerName}</>}
       </p>
       {request.state === "handed-over" && (
-        <p className="vv-request-handover-note">
-          {handedToMe
-            ? `${request.ownerName ?? "A colleague"} handed this to you.`
-            : `${request.ownerName ?? "A colleague"} is handing this to ${request.handoverToName ?? "a colleague"}.`}
-        </p>
+        <p className="vv-request-handover-note">{handoverWords(request, meId)}</p>
       )}
       {request.detail === null ? null : <p className="vv-request-detail">{request.detail}</p>}
       {waitingLines(waiting, meId).map((line) => <p key={line} className="vv-request-waiting">{line}</p>)}
@@ -292,8 +307,9 @@ function RequestCard({ request, nowMs }: {
   );
 }
 
-function Composer({ slot, onClose }: {
+function Composer({ slot, firstChoiceRef, onClose }: {
   readonly slot: SlotRequestsProps;
+  readonly firstChoiceRef: RefObject<HTMLButtonElement>;
   readonly onClose: () => void;
 }): ReactElement {
   const { ask, askingKeys, failure } = useSlotRequests();
@@ -333,9 +349,10 @@ function Composer({ slot, onClose }: {
     >
       <fieldset className="vv-request-choices">
         <legend>What do you need?</legend>
-        {REQUEST_KINDS.map((option) => (
+        {REQUEST_KINDS.map((option, index) => (
           <button
             key={option}
+            ref={index === 0 ? firstChoiceRef : undefined}
             type="button"
             className="vv-request-choice"
             aria-pressed={kind === option}
@@ -409,6 +426,12 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
   const requests = requestsFor(props.bookingId);
   const notices = replayNotices(props.bookingId);
 
+  // A finished request takes its card away, and the composer opens and closes
+  // over its own button: the keyboard goes to where the next ask begins.
+  const askRef = useRef<HTMLButtonElement>(null);
+  const firstChoiceRef = useRef<HTMLButtonElement>(null);
+  const kept = useKeptFocus(() => askRef.current ?? firstChoiceRef.current);
+
   const signal = useMemo(
     () => deriveSlotRequestSignal(requests.map(toBoardRequest), nowMs),
     [requests, nowMs],
@@ -419,7 +442,7 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
   if (status === "loading" && requests.length === 0 && notices.length === 0 && !composing) return null;
 
   return (
-    <section className="vv-requests" aria-label={`Requests for ${props.roomName}`}>
+    <section className="vv-requests" aria-label={`Requests for ${props.roomName}`} {...kept}>
       {/* A load that failed is said, never shown as a room with nothing
           asked: an empty slab would claim that nobody wants anything. */}
       {status === "error" ? (
@@ -447,7 +470,7 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
       {signal === null ? null : (
         <p className="vv-requests-summary" data-urgent={signal.urgent} aria-live="polite">
           <span
-            key={signal.newestId ?? "steady"}
+            key={signal.newestId === null ? "steady" : `${signal.newestId}:${String(signal.newestAtMs)}`}
             className="vv-requests-dot"
             data-motion={signal.motion}
             aria-hidden="true"
@@ -478,9 +501,9 @@ export function SlotRequests(props: SlotRequestsProps): ReactElement | null {
       )}
 
       {composing
-        ? <Composer slot={props} onClose={() => { setComposing(false); }} />
+        ? <Composer slot={props} firstChoiceRef={firstChoiceRef} onClose={() => { setComposing(false); }} />
         : (
-          <button type="button" className="vv-request-ask" onClick={() => { setComposing(true); }}>
+          <button ref={askRef} type="button" className="vv-request-ask" onClick={() => { setComposing(true); }}>
             Ask for something
           </button>
         )}

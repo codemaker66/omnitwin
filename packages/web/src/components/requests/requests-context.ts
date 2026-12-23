@@ -79,19 +79,34 @@ export function projectRequest(
   return { state, ownerUserId, mine: ownerUserId !== null && ownerUserId === meId };
 }
 
+/** Which round of the request a press belongs to, as this person saw it: when
+ *  it was made or last reopened. Null when it cannot be told: an older server
+ *  does not say (and would refuse a step that named one), and a round this
+ *  person's own waiting "Reopen" is to begin has no start yet. */
+export function roundSeen(
+  request: Pick<VenueRequest, "roundStartedAt">,
+  steps: readonly WaitingStep[],
+  meId: string | null,
+): string | null {
+  if (request.roundStartedAt === undefined) return null;
+  const reopens = steps.some((step) => step.authorUserId === meId && step.transition.to === "reopened");
+  return reopens ? null : request.roundStartedAt;
+}
+
 /** Whether this person may take a request now ("I’ll do it" on the slot,
  *  Take it on the Day Board): the ladder allows it from where it stands once
  *  their waiting steps land, and a handover in flight is for the person it
- *  was handed to, or an admin. The server decides again. */
+ *  was handed to, for the one who handed it on (their relief may never come),
+ *  or an admin. The server decides again. */
 export function mayTakeRequest(
-  request: Pick<VenueRequest, "handoverToUserId">,
+  request: Pick<VenueRequest, "handoverToUserId" | "ownerUserId">,
   state: RequestState,
   meId: string | null,
   admin: boolean,
 ): boolean {
   if (!nextRequestState(state, "accepted").ok) return false;
   if (state !== "handed-over") return true;
-  return admin || (request.handoverToUserId !== null && request.handoverToUserId === meId);
+  return admin || (meId !== null && (request.handoverToUserId === meId || request.ownerUserId === meId));
 }
 
 const OUTCOME_WORDS: Readonly<Record<RequestOutcome, string>> = {

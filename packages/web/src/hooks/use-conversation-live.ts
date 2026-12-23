@@ -26,14 +26,14 @@ export type ConversationLiveEvent =
   | { readonly kind: "message"; readonly event: ConversationEvent }
   /** The server has replayed everything after the cursor it was given. */
   | { readonly kind: "caughtUp"; readonly cursor: number }
-  /** The socket came back: wait for caughtUp, then refetch the snapshot. */
+  /** The socket opened, or came back: wait for caughtUp, then refetch the snapshot. */
   | { readonly kind: "reconnected" };
 
 export interface ConversationLive {
   readonly connected: boolean;
   /** The newest cursor this app has seen on the socket. */
   readonly lastCursor: number;
-  /** False between a reconnect and the server's caughtUp. */
+  /** False between the socket opening and the server's caughtUp. */
   readonly caughtUp: boolean;
 }
 

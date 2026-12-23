@@ -233,6 +233,7 @@
   border-color: var(--hk-copper, #986246);
 }
 
+.vv-request-what:focus-visible,
 .vv-request-action:focus-visible,
 .vv-request-ask:focus-visible,
 .vv-request-choice:focus-visible {

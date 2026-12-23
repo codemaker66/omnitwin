@@ -274,7 +274,9 @@ function Rail({ unowned, excludeId, today, onOpen }: {
   const order = listed.some((item) => item.urgency === "now") ? "urgent first, then the longest wait" : "longest wait first";
   // The heading counts every one, so the note says where the one not listed is.
   const above = listed.length < unowned.length;
-  const note = listed.length === 0 ? "It is the one to take now." : above ? `After the one to take now: ${order}` : order;
+  // One a colleague was handed is named at the top without being this reader's to take.
+  const lead = unowned.find((item) => item.id === excludeId)?.forReader === false ? "the one named at the top" : "the one to take now";
+  const note = listed.length === 0 ? `It is ${lead}.` : above ? `After ${lead}: ${order}` : order;
   return (
     <aside className="dayboard-rail" aria-label="Unclaimed requests" data-count={unowned.length}>
       <h2 className="dayboard-rail-title">Unclaimed requests</h2>
@@ -701,11 +703,13 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // calendar day that has just begun is one step ahead and can be opened.
   const today = msToWallInput(boardDayAnchorMs(nowMs, dayBoundaryHour, timeZone), timeZone).slice(0, 10);
 
+  // The wall is read by whoever passes: nothing on it is handed "to you".
+  const readerId = wall ? null : user?.id ?? null;
   const board = useMemo(
     () => (data === null
       ? null
-      : deriveDayBoard(data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour)),
-    [data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour],
+      : deriveDayBoard(data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour, readerId)),
+    [data, nowMs, timeZone, requestsApi.requests, observationsApi.observations, dayBoundaryHour, readerId],
   );
   const lanes = board?.lanes ?? NO_LANES;
   // What changed since the floor last looked, on the day's events: read by
@@ -991,10 +995,10 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
       take: () => { requestsApi.move(nextRequest, { to: "accepted" }); },
     };
   }
-  const nextCreatedAtMs = nextAction?.kind === "request"
-    ? board?.unowned.find((request) => request.id === nextAction.requestId)?.createdAtMs ?? null
+  const nextWaitingSinceMs = nextAction?.kind === "request"
+    ? board?.unowned.find((request) => request.id === nextAction.requestId)?.waitingSinceMs ?? null
     : null;
-  const nextArrived = nextCreatedAtMs !== null && nowMs - nextCreatedAtMs >= 0 && nowMs - nextCreatedAtMs < REQUEST_PULSE_WINDOW_MS;
+  const nextArrived = nextWaitingSinceMs !== null && nowMs - nextWaitingSinceMs >= 0 && nowMs - nextWaitingSinceMs < REQUEST_PULSE_WINDOW_MS;
   const nextLine = nextAction === null ? null : (
     <NextActionLine action={nextAction} offer={offer} arrived={nextArrived} frozen={frozen} onOpen={openSlot} wall={wall} />
   );
