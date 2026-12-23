@@ -208,10 +208,11 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/floor-long-names-postgres.test.ts",
   // A marked test venue beside an ordinary one: in no public list, its business in no platform admin's list or figure, its email to one address, its mark never changed.
   "src/__tests__/test-venue-postgres.test.ts",
+  // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text.
+  // It takes over a minute, and every second file goes to the same half: it stands here so that the longer half does not get it.
+  "src/__tests__/event-spine-links-migration-postgres.test.ts",
   // The Reception Room checks see every column, rule and safety trigger of the published packages' table, and miss one that is switched off.
   "src/__tests__/reception-frontier-contract-postgres.test.ts",
-  // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text.
-  "src/__tests__/event-spine-links-migration-postgres.test.ts",
 ] as const;
 
 /** A suite no gate runs: why, and the database function it tests with the migration that wrote it. */
