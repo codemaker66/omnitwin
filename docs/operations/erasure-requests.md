@@ -222,7 +222,9 @@ Then erase by hand what the booking or the contract does not need (section 3).
 
 **Still by hand after the route:** an account (step 3's last item); email receipts sent to their address that are
 not about one of their enquiries (`email_sends` by recipient: a planner account's review emails, for example);
-`quotes` and `follow_up_tasks` text; a phone number of theirs typed into free text, such as a supplier arrival's
+`quotes` and `follow_up_tasks` text; a saved layout with their name in its own (`configurations.name`) that is tied to
+no enquiry, proposal or event, such as one started from an event's link that was never linked to the event (T-960), or a
+plan somebody named by hand; a phone number of theirs typed into free text, such as a supplier arrival's
 contact or note (the route takes out names and addresses, not numbers); their name typed into an arrival on their
 bookings as the supplier, what they do or the door (the bride's mother, who is the client, bringing the favours in
 herself, entered as "Morag Smith (bride's family)"): the route takes names out of an arrival's contact and note only.
