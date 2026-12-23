@@ -1,0 +1,12 @@
+src/__tests__/EventDayOpsPage.test.tsx
+src/__tests__/EventDayOpsPage.work-kept.test.tsx
+src/pages/__tests__/HallkeeperPage.work-kept.test.tsx
+src/pages/__tests__/HallkeeperPage.test.tsx
+src/pages/__tests__/HallkeeperPage.away-tablet.test.tsx
+src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx
+src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx
+src/lib/__tests__/idb-cache.commit.test.ts
+src/lib/__tests__/idb-cache.test.ts
+src/components/dashboard/__tests__/LoadoutsView.test.tsx
+src/components/dashboard/__tests__/LoadoutPhotos.test.tsx
+src/components/dashboard/__tests__/PipelineDesk.test.tsx

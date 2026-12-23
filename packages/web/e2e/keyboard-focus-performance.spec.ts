@@ -12,7 +12,7 @@ import type {
   OnboardingSummary,
   OpsTask,
   UpdateOnboardingProject,
-  VerifyWorkspaceEntitlement,
+  ChangeWorkspaceEntitlement,
   WorkspaceEntitlement,
   WorkspaceMembership,
 } from "@omnitwin/types";
@@ -1018,20 +1018,21 @@ async function mockApiRoutes(page: Page): Promise<MockState> {
       return;
     }
     if (path === `/onboarding/entitlements/${ONBOARDING_ENTITLEMENT_ID}/provider-verification`) {
-      const body = request.postDataJSON() as VerifyWorkspaceEntitlement;
+      const body = request.postDataJSON() as ChangeWorkspaceEntitlement;
       const fallbackEntitlement = onboardingCreateResultFixture().entitlement;
       const currentEntitlement = onboardingSummary.entitlements.find((entitlement) => entitlement.id === ONBOARDING_ENTITLEMENT_ID) ?? fallbackEntitlement;
-      const providerVerifiedAt = body.providerVerificationStatus === "provider_verified" ? NOW : null;
+      const providerVerificationStatus = body.providerVerificationStatus ?? currentEntitlement.providerVerificationStatus;
+      const providerVerifiedAt = providerVerificationStatus === "provider_verified" ? NOW : null;
       const updatedEntitlement: WorkspaceEntitlement = {
         ...currentEntitlement,
-        billingProvider: body.billingProvider,
-        providerCustomerRef: body.providerCustomerRef ?? null,
-        providerEntitlementRef: body.providerEntitlementRef ?? null,
-        providerEvidenceRef: body.providerEvidenceRef ?? null,
-        providerVerificationStatus: body.providerVerificationStatus,
+        billingProvider: body.billingProvider ?? currentEntitlement.billingProvider,
+        providerCustomerRef: body.providerCustomerRef === undefined ? currentEntitlement.providerCustomerRef : body.providerCustomerRef,
+        providerEntitlementRef: body.providerEntitlementRef === undefined ? currentEntitlement.providerEntitlementRef : body.providerEntitlementRef,
+        providerEvidenceRef: body.providerEvidenceRef === undefined ? currentEntitlement.providerEvidenceRef : body.providerEvidenceRef,
+        providerVerificationStatus,
         providerVerifiedAt,
-        accessEnforced: body.accessEnforced,
-        status: body.providerVerificationStatus === "provider_verified" ? "active" : "pending_provider_verification",
+        accessEnforced: body.accessEnforced ?? currentEntitlement.accessEnforced,
+        status: providerVerificationStatus === "provider_verified" ? "active" : "pending_provider_verification",
         updatedAt: NOW,
       };
       state.savedProviderGates.push(`${updatedEntitlement.billingProvider}|${updatedEntitlement.providerVerificationStatus}|${String(updatedEntitlement.accessEnforced)}`);

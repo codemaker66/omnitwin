@@ -1,0 +1,87 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "floor-cases-on-old-code",
+     "tests": "floor.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "29c23753d3d537d01336866c3f707de3d9fd54bf",
+      "paths": [
+       "packages/web/src/pages/EventDayOpsPage.tsx",
+       "packages/web/src/pages/HallkeeperPage.tsx",
+       "packages/web/src/lib/idb-cache.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "floor-cases",
+     "tests": "floors.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "floor-cases-under-load",
+     "tests": "floor.txt",
+     "pkg": "web",
+     "times": 4,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "floor.txt",
+    "pkg": "web",
+    "names": [
+     "board-says-synced-before-the-device-answers",
+     "board-takes-a-failed-read-for-nothing-waiting",
+     "board-lets-an-ended-session-drop-an-issue",
+     "board-says-a-signed-out-issue-waits-for-the-connection",
+     "board-waits-for-a-hung-send",
+     "board-sends-a-row-again-while-it-is-out",
+     "board-forgets-an-answer-that-came-late",
+     "board-says-it-to-no-screen-reader",
+     "board-says-a-tasks-failure-in-the-issue-form",
+     "sheet-waits-for-a-hung-send",
+     "sheet-sends-a-row-a-tap-holds-first",
+     "sheet-forgets-an-answer-that-came-late",
+     "a-connection-is-left-open",
+     "board-goes-on-saying-it-will-sync",
+     "board-stops-saying-it-will-sync-too-soon"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    }
+   ]
+  }
+ }
+}

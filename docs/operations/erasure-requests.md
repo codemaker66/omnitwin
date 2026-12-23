@@ -222,7 +222,8 @@ Then erase by hand what the booking or the contract does not need (section 3).
 **Still by hand after the route:** an account (step 3's last item); email receipts sent to their address that are
 not about one of their enquiries (`email_sends` by recipient: a planner account's review emails, for example);
 `quotes` and `follow_up_tasks` text; a phone number of theirs typed into free text, such as a supplier arrival's
-contact or note (the route takes out names and addresses, not numbers); their name typed into an arrival on their
+contact or note (the route takes out names and addresses, not numbers); an address of theirs typed straight after a
+word and a full stop ("Doors at six.morag@example.test"), which the route cannot tell from another person's; their name typed into an arrival on their
 bookings as the supplier, what they do or the door (the bride's mother, who is the client, bringing the favours in
 herself, entered as "Morag Smith (bride's family)"): the route takes names out of an arrival's contact and note only.
 The supplier's name and the door stay as the venue's record of who was in the building (Blake, 12 November 2026), and

@@ -1361,10 +1361,10 @@ describe("EventDayOpsPage", () => {
     });
   });
 
-  // An ended session (401) on a change pressed now is not queued: the page
-  // says at once that it was not saved, and nothing waits to be sent later
-  // under whoever signs in next. A replay meeting a 401 keeps its row; a
-  // live press is judged by the stricter rule.
+  // An ended session (401) on a status pressed now is not queued: the page
+  // says at once that it was not saved, and why, and the status is one press
+  // away again. A replay meeting a 401 keeps its row. An issue is words
+  // somebody typed, and is kept (below).
   it("takes back a task status the server answers 401 when pressed, and queues nothing", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
@@ -1375,12 +1375,12 @@ describe("EventDayOpsPage", () => {
     await waitFor(() => { expect(screen.queryByText("Saving event-day changes…")).toBeNull(); });
 
     expect(mockEnqueueEventDayTaskStatus).not.toHaveBeenCalled();
-    expect(screen.getByText("Task update was rejected by the server.")).toBeTruthy();
+    expect(screen.getByText("Task not updated: your session has ended. Sign in again, then choose it once more.")).toBeTruthy();
     expect(document.querySelector(".event-day-task span")?.textContent).toBe("To do");
     expect(screen.getByText("Synced")).toBeTruthy();
   });
 
-  it("keeps an issue the server answers 401 when logged out of the queue, and keeps what was typed", async () => {
+  it("keeps an issue the server answers 401 on the device, and says that a sign-in sends it", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
     renderPage();
@@ -1393,11 +1393,11 @@ describe("EventDayOpsPage", () => {
     await waitFor(() => { expect(submit.getAttribute("aria-busy")).toBe("false"); });
 
     expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
-    expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();
+    expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ title: "Supplier late" }), null);
+    expect(screen.getByText("Issue saved on this device. Sign in again to send it.")).toBeTruthy();
     expect(screen.queryByText("Issue saved on this device and will sync when the connection returns.")).toBeNull();
-    expect(screen.getByLabelText("Title")).toHaveProperty("value", "Supplier late");
-    expect(screen.getByLabelText("Detail")).toHaveProperty("value", "Ten minutes behind the planning window.");
-    expect(screen.getByText("Synced")).toBeTruthy();
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "");
   });
 
   // Who queued a change is read when it is pressed, not when its failure

@@ -1,0 +1,77 @@
+{
+ "board-says-synced-before-the-device-answers": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "pending === null ? \"Checking this device…\"",
+  "to": "pending === null ? \"Synced\""
+ },
+ "board-takes-a-failed-read-for-nothing-waiting": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": ".catch(() => { setPending(\"unread\"); });",
+  "to": ".catch(() => { setPending(0); });"
+ },
+ "board-lets-an-ended-session-drop-an-issue": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        if (signedOut || isRetriableError(err)) {",
+  "to": "        if (isRetriableError(err)) {"
+ },
+ "board-says-a-signed-out-issue-waits-for-the-connection": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "              setNotice(signedOut\n                ?",
+  "to": "              setNotice(!signedOut && report.left\n                ?"
+ },
+ "board-waits-for-a-hung-send": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        const { answered } = await answeredWithin(sent, SEND_HOLDS_SYNC_MS);",
+  "to": "        await sent;\n        const answered = true as boolean;"
+ },
+ "board-sends-a-row-again-while-it-is-out": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        if (rowsOut.current.has(op.queueKey)) continue;\n",
+  "to": ""
+ },
+ "board-forgets-an-answer-that-came-late": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": ".then(answeredLate);",
+  "to": ";"
+ },
+ "board-says-it-to-no-screen-reader": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "<p className=\"event-day-said\" role=\"status\">",
+  "to": "<p className=\"event-day-said\">"
+ },
+ "board-says-a-tasks-failure-in-the-issue-form": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "          setNotice(\"Task could not be saved on this device. Please try again.\", task.id);\n        });\n      return;",
+  "to": "          setNotice(\"Task could not be saved on this device. Please try again.\", \"issue-form\");\n        });\n      return;"
+ },
+ "sheet-waits-for-a-hung-send": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      if (!(await answeredWithin(turn, SEND_HOLDS_SYNC_MS)).answered) stillOut.push(turn);",
+  "to": "      await turn;"
+ },
+ "sheet-sends-a-row-a-tap-holds-first": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "const replay = [...waits.filter((op) => !moving.has(op)), ...waits.filter((op) => moving.has(op))];",
+  "to": "const replay = [...waits.filter((op) => moving.has(op)), ...waits.filter((op) => !moving.has(op))];"
+ },
+ "sheet-forgets-an-answer-that-came-late": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      if (stillOut.length > 0) void Promise",
+  "to": "      if (stillOut.length > 99) void Promise"
+ },
+ "a-connection-is-left-open": {
+  "file": "packages/web/src/lib/idb-cache.ts",
+  "from": "    } finally {\n      db.close();\n    }",
+  "to": "    } finally {\n      void db;\n    }"
+ },
+ "board-goes-on-saying-it-will-sync": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        setNoticeAt((said) => (said?.waitsFor === row ? null : said));\n",
+  "to": "        void row;\n"
+ },
+ "board-stops-saying-it-will-sync-too-soon": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        if (ended === null) return;\n        const row",
+  "to": "        const row"
+ }
+}

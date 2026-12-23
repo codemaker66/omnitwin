@@ -186,10 +186,10 @@ Found by running both pages through random orders of events (22 December 2026):
 
 ## Open
 
-- On a device whose store never opens, the sheet still waits for the device's list of ticks before it reads the
-  server, so it stays on "Loading sheet…", as it did before this change. What a sync asks of the device on either page
-  (but for the board's look-up of an issue), and a task status whose send failed, wait for the store without an end in
-  the same way. The first was seen in a browser; the others are read from the code. Not built here.
+- On a device whose store never opens, the sheet waited for the device's list of ticks before it read the server, and
+  stayed on "Loading sheet…". Seen in a browser; T-1001 ends that wait. What a sync asks of the device on either page
+  (but for the board's look-up of an issue), and a task status whose send failed, still wait for the store without an
+  end. Read from the code. Not built here.
 - A page closed, reloaded or discarded while the device's store is silent loses, without a word, a tick or an issue that
   has not reached the server: the write is asked for only once the database has opened, and a closed page's unfinished
   write is called off, so nothing is on the device. Read from the code and the IndexedDB specification. Not built here.
@@ -231,8 +231,6 @@ Found by running both pages through random orders of events (22 December 2026):
   the clearing's own send then fails, it is lost. It takes a lock between tabs; not built here.
 - A sheet or board left while a send is out, on a device that could not keep the work, loses it without a word if the
   send fails. On the live version too. No page is left to say it.
-- On a phone the board says that an issue could not be saved near the top of the page, out of sight of the form it is
-  about, and does not announce it. It is to be said beside the form, in the next change.
-- The board's "Issue saved on this device and will sync when the connection returns." stays on the page after the sync was refused,
-  above the line that says so. As before this change; it goes with saying the board's words beside the form.
+- On a phone the board said that an issue could not be saved near the top of the page, out of sight of the form, and did not
+  announce it; and "will sync when the connection returns" stayed after the sync was refused. Closed by T-1022.
 - The sheet that cannot load, with a line that names a refused tick, was not looked at on a screen.

@@ -49,7 +49,7 @@ import { PaperCopyStamp, paperCopyLine, usePrintedAt } from "../components/hallk
 import { formatSheetTimes } from "../components/hallkeeper/sheet-facts.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
-import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow } from "../lib/device-answer.js";
+import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow, SEND_HOLDS_SYNC_MS } from "../lib/device-answer.js";
 import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
@@ -560,8 +560,11 @@ export function HallkeeperPage(): React.ReactElement {
   // it is not waiting: it is neither counted on the badge nor a reason to try
   // the queue again, unless it is still there once its answer is in.
   const sendingTicksRef = useRef(new Set<QueuedProgressOp>());
+  // Every tick this device last said it holds, for any sheet.
+  const deviceTicksRef = useRef<readonly QueuedProgressOp[]>([]);
   const showPending = useCallback((all: readonly QueuedProgressOp[]): void => {
     if (!mountedRef.current) return;
+    deviceTicksRef.current = all;
     const sending = [...sendingTicksRef.current];
     const pending = all.filter((op) => !sending.some((tick) => isSameQueuedTick(op, tick)));
     setQueueWaiting(pending.length > 0);
@@ -600,6 +603,34 @@ export function HallkeeperPage(): React.ReactElement {
     const waiting = checksReadOnlyRef.current ? [] : queued.filter((op) => onSheet(op, sheetId, sheetEventId));
     return { checks: standOver(server, waiting, own), sending: waiting.length > 0 || own.size > 0 };
   }, []);
+
+  // The ticks waiting on this device, for a read of the shared checks. The
+  // device is asked before the server: a tick sent while the server's answer
+  // is on its way is then in one or the other, still listed here or already in
+  // what the server says. A device that has said nothing for a second is not
+  // waited for: what it last said stands in, the sheet says that its own ticks
+  // may be missing, and `answeredLate` runs when it does answer.
+  const [deviceSilent, setDeviceSilent] = useState(false);
+  const ticksOnDevice = useCallback(async (answeredLate: () => void): Promise<() => readonly QueuedProgressOp[]> => {
+    const asked = queuedTicks().then((queued) => { deviceTicksRef.current = queued; return queued; });
+    const device = await answeredWithin(asked, DEVICE_WAIT_BEFORE_SENDING_MS);
+    if (mountedRef.current) setDeviceSilent(!device.answered);
+    if (device.answered) return () => device.value;
+    void asked.then(() => {
+      if (mountedRef.current) setDeviceSilent(false);
+      answeredLate();
+    });
+    return () => deviceTicksRef.current;
+  }, []);
+  // The device's own ticks laid over the checks on screen, once it has
+  // answered for them. A row tapped since `since` stays as it was tapped.
+  const layDeviceTicks = useCallback((sheetId: string, sheetEventId: string | null, since: number): void => {
+    const shown = shownChecks(checksRef.current, deviceTicksRef.current, sheetId, sheetEventId, since).checks;
+    if (sameChecks(shown, checksRef.current)) return;
+    checksRef.current = shown;
+    setChecks(shown);
+  }, [shownChecks]);
+
   // A read asked for before the sheet's checks were loaded is made once they are.
   const sharedReadWantedRef = useRef(false);
 
@@ -661,10 +692,9 @@ export function HallkeeperPage(): React.ReactElement {
         setData(sheetJson.data);
 
         try {
-          // The queue is read before the server. A tick sent while the answer
-          // is on its way is then in one or the other: still listed here, or
-          // already in what the server says.
-          const queued = await queuedTicks();
+          const since = settledWritesRef.current;
+          let shared = false;
+          const queued = await ticksOnDevice(() => { if (shared && isCurrent()) layDeviceTicks(configId, eventId, since); });
           const loaded = await readProgress(configId, eventId, headers);
           if (!isCurrent()) return;
           if (loaded === null) {
@@ -672,10 +702,11 @@ export function HallkeeperPage(): React.ReactElement {
           } else {
             // Ticks still waiting to be sent stand on the sheet: it is this
             // hallkeeper's work, and the badge beside it says it is not saved.
-            const shown = shownChecks(loaded.checks, queued, configId, eventId, Number.POSITIVE_INFINITY);
+            const shown = shownChecks(loaded.checks, queued(), configId, eventId, Number.POSITIVE_INFINITY);
             checksRef.current = shown.checks;
             setChecks(checksRef.current);
             learnScope(loaded.scope, shown.sending);
+            shared = true;
           }
         } catch {
           if (isCurrent()) setProgressUnavailable(true);
@@ -689,7 +720,7 @@ export function HallkeeperPage(): React.ReactElement {
         if (isCurrent()) setLoading(false);
       }
     })();
-  }, [configId, eventId, eventQuery, shownChecks, learnScope]);
+  }, [configId, eventId, eventQuery, shownChecks, ticksOnDevice, layDeviceTicks, learnScope]);
 
   useEffect(() => {
     loadData();
@@ -716,16 +747,19 @@ export function HallkeeperPage(): React.ReactElement {
         if (!isCurrent()) return;
         const headers: Record<string, string> = {};
         if (token !== null) headers["Authorization"] = `Bearer ${token}`;
-        const queued = await queuedTicks();
+        const since = settledWritesRef.current;
+        let shared = false;
+        const queued = await ticksOnDevice(() => { if (shared && isCurrent()) layDeviceTicks(configId, eventId, since); });
         const loaded = await readProgress(configId, eventId, headers);
         if (!isCurrent()) return;
         // Still unavailable: the sheet and the notice stay, and the notice
         // says the reload failed too.
         if (loaded === null) { setChecksReloadFailed(true); return; }
-        const shown = shownChecks(loaded.checks, queued, configId, eventId, Number.POSITIVE_INFINITY);
+        const shown = shownChecks(loaded.checks, queued(), configId, eventId, Number.POSITIVE_INFINITY);
         checksRef.current = shown.checks;
         setChecks(checksRef.current);
         learnScope(loaded.scope, shown.sending);
+        shared = true;
         setProgressUnavailable(false);
         setChecksReloadFailed(false);
       } catch {
@@ -734,7 +768,7 @@ export function HallkeeperPage(): React.ReactElement {
         if (isCurrent()) setChecksReloading(false);
       }
     })();
-  }, [configId, eventId, shownChecks, learnScope]);
+  }, [configId, eventId, shownChecks, ticksOnDevice, layDeviceTicks, learnScope]);
 
   // --- Read the shared checks again ---
   //
@@ -776,7 +810,8 @@ export function HallkeeperPage(): React.ReactElement {
         const token = await getAuthToken();
         const headers: Record<string, string> = {};
         if (token !== null) headers["Authorization"] = `Bearer ${token}`;
-        const queued = await queuedTicks();
+        let shared = false;
+        const queued = await ticksOnDevice(() => { if (shared && isCurrent()) layDeviceTicks(configId, eventId, since); });
         // The token and the queue take a moment. A sheet closed since, or a
         // newer read begun, would throw the answer away: do not ask for it.
         if (!isCurrent()) return;
@@ -796,7 +831,8 @@ export function HallkeeperPage(): React.ReactElement {
           if (!isCurrent()) return;
           const shownBefore = shownBeforeRef.current;
           shownBeforeRef.current = new Set(shownBefore).add(scope.eventId);
-          const followed = shownChecks(loaded.checks, queued, configId, eventId, since);
+          const followed = shownChecks(loaded.checks, queued(), configId, eventId, since);
+          shared = true;
           checksRef.current = followed.checks;
           setChecks(followed.checks);
           shownScopeRef.current = scope.eventId;
@@ -808,7 +844,8 @@ export function HallkeeperPage(): React.ReactElement {
           });
           return;
         }
-        const shown = shownChecks(loaded.checks, queued, configId, eventId, since).checks;
+        const shown = shownChecks(loaded.checks, queued(), configId, eventId, since).checks;
+        shared = true;
         if (sameChecks(shown, checksRef.current)) return;
         checksRef.current = shown;
         setChecks(shown);
@@ -816,7 +853,7 @@ export function HallkeeperPage(): React.ReactElement {
         // No signal, or no answer: the checks on screen stand.
       }
     })();
-  }, [configId, eventId, shownChecks]);
+  }, [configId, eventId, shownChecks, ticksOnDevice, layDeviceTicks]);
   const refreshChecksRef = useRef(refreshChecks);
   refreshChecksRef.current = refreshChecks;
 
@@ -1077,6 +1114,19 @@ export function HallkeeperPage(): React.ReactElement {
     const person = { refused: false };
     /** Asked afresh before each read and each tick: an answer in between may have refused them. */
     const personRefused = (): boolean => person.refused;
+    // Turns that had no end in time: a tick whose send hangs, or whose row a
+    // tap still holds. The sync goes on to the ticks behind them, which wait
+    // for nobody, and each is settled by its own answer when that comes.
+    const stillOut: Promise<void>[] = [];
+    const goOnAfter = async (turn: Promise<void>): Promise<void> => {
+      if (!(await answeredWithin(turn, SEND_HOLDS_SYNC_MS)).answered) stillOut.push(turn);
+    };
+    /** What the sheet shows once ticks have landed, or been refused and set
+     *  aside: what the server now holds, not what was hoped for. */
+    const showAnswers = (): void => {
+      if (replays.answered && mountedRef.current && activeConfigRef.current === sheetId) refreshChecksRef.current();
+      readRefused();
+    };
     // A tick the server refused for good, set aside on the device first, then
     // cleared from the queue: a page that dies in between leaves it in both,
     // and the next sync sets it aside again. Not kept aside, it stays queued.
@@ -1130,10 +1180,10 @@ export function HallkeeperPage(): React.ReactElement {
             // for good and named, as a refused write is, rather than left
             // waiting unseen for a read that will never come.
             for (const op of ops) {
-              await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
+              await goOnAfter(inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
                 if (!(await stillQueued(op)) || waitsForItsAuthor(op, sentAs)) return;
                 if (await setAsideThenClear(op, 404)) replays.answered = true;
-              });
+              }));
             }
             continue;
           }
@@ -1145,7 +1195,9 @@ export function HallkeeperPage(): React.ReactElement {
         }
 
         const converged = partitionReplay(ops, serverChecked).converged.filter((op) => !moving.has(op));
-        const replay = ops.filter((op) => !converged.includes(op));
+        // The rows nobody is writing go first: a tap that hangs holds up only its own.
+        const waits = ops.filter((op) => !converged.includes(op));
+        const replay = [...waits.filter((op) => !moving.has(op)), ...waits.filter((op) => moving.has(op))];
 
         // Each queued tick takes its row's turn, behind any tap already
         // on its way, and is looked up again when the turn comes: a tap
@@ -1154,13 +1206,13 @@ export function HallkeeperPage(): React.ReactElement {
 
         // Server already satisfies these — safe to drop, no network.
         for (const op of converged) {
-          await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => { await ackProgressIf(op); });
+          await goOnAfter(inRowOrder(op.configId, op.rowKey, scopeEventId, async () => { await ackProgressIf(op); }));
         }
 
         // Server still differs — replay each desired checked state.
         for (const op of replay) {
           if (personRefused()) break;
-          await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
+          await goOnAfter(inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
             // Gone since the queue was listed: the sheet may still show it.
             if (!(await stillQueued(op))) { replays.answered = true; return; }
             const sentAs = useAuthStore.getState().user?.id ?? null;
@@ -1188,7 +1240,7 @@ export function HallkeeperPage(): React.ReactElement {
               await ackProgressIf(op);
               replays.answered = true;
             }
-          });
+          }));
         }
       }
 
@@ -1202,10 +1254,11 @@ export function HallkeeperPage(): React.ReactElement {
         next.delete(sheetId);
         return next;
       });
-      // The open sheet's ticks have landed, or been refused and set aside:
-      // show what the server now holds, not what was hoped for.
-      if (replays.answered && mountedRef.current && activeConfigRef.current === sheetId) refreshChecksRef.current();
-      readRefused();
+      showAnswers();
+      if (stillOut.length > 0) void Promise.allSettled(stillOut).then(async () => {
+        showPending(await listPendingProgress());
+        showAnswers();
+      }).catch(() => undefined);
     }
   }, [showPending, noteAnswer, refusedStore, readRefused]);
 
@@ -1399,6 +1452,8 @@ export function HallkeeperPage(): React.ReactElement {
         {tickScope !== null && tickScope.eventId === null && tickScope.linkedEvents > 0 && <div className="hk-notice" role="status">
           {eventId === null ? UNTIED_CHECKS : UNTIED_CHECKS_FOR_EVENT} <Link className="hk-text-button" to="/hallkeeper/today">{"Today's rooms"}</Link>.
         </div>}
+        {deviceSilent && !progressUnavailable && !checksReadOnly && <div className="hk-notice" role="status">
+          This device has not answered yet, so a check made here and not yet sent may be missing below. The shared checks are shown.</div>}
         {progressNotice !== null && <div className="hk-notice" role="alert">{progressNotice}</div>}
         <RefusedWorkLines lines={refusedLines} onDiscard={discardRefused} lineClassName="hk-notice" buttonClassName="hk-button" />
         {downloadNotice !== null && <div className={`hk-notice hk-notice-${downloadNotice.kind}`} role={downloadNotice.kind === "error" ? "alert" : "status"}>{downloadNotice.message}</div>}

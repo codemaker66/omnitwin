@@ -1,0 +1,4 @@
+src/__tests__/EventDayOpsPage.test.tsx
+src/__tests__/EventDayOpsPage.work-kept.test.tsx
+src/pages/__tests__/HallkeeperPage.work-kept.test.tsx
+src/lib/__tests__/idb-cache.commit.test.ts

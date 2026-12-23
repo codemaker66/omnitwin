@@ -500,9 +500,11 @@ function afterMove(work: StepWork, outcome: SeenSave): StepWork {
     return { ...work, stage: outcome.standing.stage, closingOut: false, editor: editor === null ? null : besideTheirs(editor, outcome.standing) };
   }
   const unsaved = editor === null ? null : unsavedIn(editor);
+  // A draft made without its move leaves the deal its own step, and so the words written for it.
+  if (outcome.standing === undefined) return { ...work, editor: unsaved === null ? null : editor, closing: null, closingOut: false, putAway: null };
   return {
     ...work, editor: null, closing: null, closingOut: false,
-    putAway: unsaved === null || outcome.standing === undefined ? null : stepPutAwayWords(unsaved, outcome.standing),
+    putAway: unsaved === null ? null : stepPutAwayWords(unsaved, outcome.standing),
   };
 }
 
