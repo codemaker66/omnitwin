@@ -256,9 +256,11 @@ describe("a rate being saved", () => {
     type("Price, £", "1200");
     press("Save rate");
     const panel = await screen.findByRole("complementary", { name: "Rate: Sunday lunch" });
-    expect(document.activeElement).toBe(within(panel).getByRole("heading", { name: "Sunday lunch" }));
+    await waitFor(() => { expect(document.activeElement).toBe(within(panel).getByRole("heading", { name: "Sunday lunch" })); });
     expect(screen.getByText("Saved “Sunday lunch”.")).toBeTruthy();
     expect(screen.queryByText("Not saved yet:")).toBeNull();
+    // Once as the desk opened, and once for this save.
+    expect(mocks.getPricingDesk).toHaveBeenCalledTimes(2);
     await again.come(desk({ rules: [rule(), morning, rule({ id: "new-rate", name: "Sunday lunch", amount: "1200.00" })] }));
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Sunday lunch" }));
   });

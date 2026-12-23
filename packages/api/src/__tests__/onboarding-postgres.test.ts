@@ -259,6 +259,19 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
       expect(await billingRow(entitlement)).toMatchObject({ provider: "stripe", state, customer: null });
     });
 
+    it("judges a change to a billing record against the one that was being saved as it came, never beside it", async () => {
+      const { entitlement } = await setup();
+      const before = await billingRow(entitlement);
+      await withBlocker(async (first) => {
+        await first.query("UPDATE workspace_entitlements SET provider_customer_ref = 'cus_theirs' WHERE id = $1", [entitlement]);
+        const late = patchBilling(entitlement, { providerCustomerRef: "cus_late", seen: { providerCustomerRef: before?.customer ?? null } });
+        await waitForBlockedQueries(1);
+        await first.query("COMMIT");
+        expect((await late).statusCode).toBe(409);
+      });
+      expect(await billingRow(entitlement)).toEqual({ ...before, customer: "cus_theirs" });
+    });
+
     it("still takes the whole record from a page that does not say what it saw", async () => {
       const { entitlement } = await setup();
       const whole = await patchBilling(entitlement, { billingProvider: "manual_invoice", providerVerificationStatus: "provider_verified", providerEvidenceRef: "invoice-1", accessEnforced: true });

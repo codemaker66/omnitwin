@@ -2775,9 +2775,9 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.getByRole("button", { name: "Room entrance" }).click();
     await page.getByLabel("Caption for setup-entrance.jpg").fill("Main doors still clear");
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByTestId("loadout-action-error")).toContainText("button audit caption failure");
-    await expect(page.getByRole("button", { name: "Save" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
   });
 
   test("a loadout caption fits its card, and saves once on Enter or on leaving the field", async ({ page }) => {
