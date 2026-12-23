@@ -53,6 +53,10 @@ export type RoomForwardBook = z.infer<typeof RoomForwardBookSchema>;
 export const ForwardBookResponseSchema = z.object({
   /** The venue's rooms, in the venue's own order. */
   rooms: z.array(RoomForwardBookSchema),
+  /** Whether assistants and the website answer for this venue at all. Where
+   *  they do not, a record is kept but no date is shown anywhere. Absent from
+   *  an API older than this field: not known. */
+  servedPublicly: z.boolean().optional(),
 });
 export type ForwardBookResponse = z.infer<typeof ForwardBookResponseSchema>;
 
