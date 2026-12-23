@@ -25,7 +25,7 @@ vi.mock("../services/requests.js", async (importOriginal) => ({
   ...await importOriginal<typeof Requests>(),
   runRequestEscalationPass: () => Promise.resolve({
     escalated: [{
-      request: { id: fixture.escalatedId, venueId: fixture.venueId, bookingId: null, roomId: "00000000-0000-4000-8000-00000000a004", state: "sent", audienceRoles: ["hallkeeper"] },
+      request: { id: fixture.escalatedId, venueId: fixture.venueId, bookingId: null, roomId: "00000000-0000-4000-8000-00000000a004", roomName: "Grand Hall", state: "sent", audienceRoles: ["hallkeeper"] },
       reason: "unowned",
       notificationIds: ["00000000-0000-4000-8000-00000000a005"],
       recipientUserIds: ["00000000-0000-4000-8000-00000000a006"],
@@ -52,15 +52,22 @@ const admin = { authorization: `Bearer ${JSON.stringify({ id: "00000000-0000-400
 describe("the escalation-pass endpoint when the pass failed on a request", () => {
   let server: FastifyInstance;
   const published: (readonly [string, string])[] = [];
+  const told: { readonly recipientUserIds: readonly string[]; readonly audienceRoles: readonly string[]; readonly notificationIds: readonly string[]; readonly title: string }[] = [];
   let unsubscribe: () => void = () => undefined;
+  let unsubscribeInbox: () => void = () => undefined;
 
   beforeAll(async () => {
     unsubscribe = subscribe("request.changed", { name: "t768-route-test", handle: (payload) => { published.push([payload.kind, payload.requestId]); } });
+    unsubscribeInbox = subscribe("notification.created", {
+      name: "t1034-route-test",
+      handle: ({ recipientUserIds, audienceRoles, notificationIds, title }) => { told.push({ recipientUserIds, audienceRoles, notificationIds, title }); },
+    });
     server = await buildServer();
   });
 
   afterAll(async () => {
     unsubscribe();
+    unsubscribeInbox();
     await server.close();
   });
 
@@ -69,6 +76,14 @@ describe("the escalation-pass endpoint when the pass failed on a request", () =>
     // The good request was announced first: one publish and one push.
     expect(published.filter(([kind]) => kind === "request.escalated")).toEqual([["request.escalated", fixture.escalatedId]]);
     expect(fixture.pushed).toEqual([fixture.escalatedId]);
+    // Its inbox copies are told of by name, as they were written: to those it
+    // was escalated to, and never to everybody of a role (T-1034).
+    expect(told).toEqual([{
+      recipientUserIds: ["00000000-0000-4000-8000-00000000a006"],
+      audienceRoles: [],
+      notificationIds: ["00000000-0000-4000-8000-00000000a005"],
+      title: "A request in Grand Hall is still waiting",
+    }]);
     // Then the run is an error, with the generic body: no message, no request.
     expect(res.statusCode).toBe(500);
     expect(res.body).toContain("Internal server error.");

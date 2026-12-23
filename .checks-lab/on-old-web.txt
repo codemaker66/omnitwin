@@ -1,0 +1,29 @@
+handing over and finishing another way > lets the person who handed it on take it back when their relief never came, and says that it is still theirs
+what a press says of the card it was made on > names the owner and the round the card showed, never the state, so Done closes nothing a colleague has taken since
+what a press says of the card it was made on > names no round to a server that says none, which would refuse the whole step
+what a press says of the card it was made on > keeps the round with a step pressed out of signal, and sends it with that press
+answers that arrive out of order > does not put a finished request back from a list asked for before it was finished
+answers that arrive out of order > keeps a request just made when a list asked for before it lands after it
+answers that arrive out of order > shows a request just made though a list without it landed while its answer was on its way
+answers that arrive out of order > leaves a colleague's later step on the card when this press's own answer comes after it
+answers that arrive out of order > does not bring back a request a colleague finished while this press's answer was on its way
+how long ago, by the venue's clock > counts from the venue's own time on a tablet whose clock is an hour slow, and at once when the venue's time is first heard
+how long ago, by the venue's clock > keeps the mark of a request wanted now until somebody has taken it, seen or not
+the keyboard on the slab > stays on the request while a step is sent, once it lands, and when Finish gives way to how it finished
+the keyboard on the slab > goes to where the next ask begins when a finished request takes its card away, and over the composer and back
+asking for something from a Day Board slot > does not take a correction for a resend: the first request stands as it was sent, the changed one waits to be sent
+asking for something from a Day Board slot > keeps what was changed while the request was on its way, and says it was not sent
+asking for something from a Day Board slot > says of a refusal after a lost answer that the try before it may have been sent
+asking for something from a Day Board slot > when the form that asked has gone by the time its answer comes > closes no other form: one opened since keeps its words
+asking for something from a Day Board slot > when the form that asked has gone by the time its answer comes > says over the page that nobody can tell, when the booking was closed and no answer came
+asking for something from a Day Board slot > when the form that asked has gone by the time its answer comes > says over the page why it was refused, after Not now
+asking for something from a Day Board slot > when the form that asked has gone by the time its answer comes > says of a refusal that the try before it may have been sent, when that one was left open
+which arrivals chime > chimes for those the server says it escalated to, and for nobody else: not an administrator who is off duty
+the requests live channel > tells every surface to read again when it opens, the first time as after a drop: what came before was not heard
+DayBoardPage > tells the colleague it was handed to to take it, on their own board and not on the wall
+the request signal on a slot > goes on waiting once it is seen, and while it is handed on: neither is taken
+the request signal on a slot > arrives again, with its one pulse, when it is opened again
+the UNOWNED rail and the next action > counts the wait since a request was opened again or handed on, not since it was first asked
+the UNOWNED rail and the next action > tells nobody but the colleague it was handed to to take a request, and names it to the others after what they could take
+the sentence under the title > never says that no one is on a request a colleague was handed
+the rooms board on a crowded day, at its busiest moment (14:20) > says what matters in one sentence: the rooms at risk, the requests nobody has taken, the functions live

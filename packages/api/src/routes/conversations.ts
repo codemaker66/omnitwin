@@ -15,12 +15,12 @@ import {
   isClientSideRole,
   type Message,
   type Thread,
-  type VenueRequest,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { emit } from "../observability/event-bus.js";
-import { pushForRequestLanded, tell, tellOfMessage } from "../services/push-triggers.js";
+import { tellOfMessage } from "../services/push-triggers.js";
+import { announceRequestMade, pushRequestMade } from "../services/request-announcements.js";
 import { canManageVenue } from "../utils/query.js";
 import {
   clientConversationSnapshot,
@@ -119,36 +119,6 @@ function announceMessage(db: Database, request: FastifyRequest, thread: Thread, 
     cursor: message.cursor,
     actorUserId: request.user.id,
     at: message.createdAt,
-  });
-}
-
-function announceRequest(
-  request: FastifyRequest,
-  kind: "request.created" | "request.updated",
-  changed: VenueRequest,
-  notificationIds: readonly string[],
-): void {
-  const at = new Date().toISOString();
-  emit(request.log, "request.changed", {
-    venueId: changed.venueId,
-    kind,
-    requestId: changed.id,
-    bookingId: changed.bookingId,
-    roomId: changed.roomId,
-    state: changed.state,
-    audienceRoles: changed.audienceRoles,
-    actorUserId: request.user.id,
-    at,
-  });
-  if (notificationIds.length === 0) return;
-  emit(request.log, "notification.created", {
-    venueId: changed.venueId,
-    audienceRoles: changed.audienceRoles,
-    recipientUserIds: [],
-    notificationIds,
-    title: changed.roomName === null ? "A request was made" : `A request was made in ${changed.roomName}`,
-    severity: changed.urgency === "now" ? "urgent" : "attention",
-    at,
   });
 }
 
@@ -315,10 +285,10 @@ export async function clientConversationRoutes(server: FastifyInstance, opts: { 
     const result = await createClientRequestCore(db, actor, params.data.eventId, parsed.data);
     if (isDeny(result)) return sendDeny(reply, result);
     if (!result.replay) {
-      announceRequest(request, "request.created", result.request, result.notificationIds);
+      announceRequestMade(request.log, result.request, result.notificationIds, request.user.id);
       // The floor's phones are told the same way as for a request raised on
       // the venue route; the client who asked is never pushed, only told in product.
-      tell(pushForRequestLanded(db, result.request, { logger: request.log }), request.log, "request.landed");
+      pushRequestMade(db, request.log, result.request);
     }
     return reply
       .status(result.replay ? 200 : 201)

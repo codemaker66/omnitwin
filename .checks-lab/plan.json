@@ -1,0 +1,187 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/living-timetable-offline-steps.spec.ts e2e/living-timetable-slot.spec.ts src/api/__tests__/requests-api.test.ts src/api/requests.ts src/components/requests/RequestsProvider.tsx src/components/requests/SlotRequests.tsx src/components/requests/__tests__/SlotRequests.test.tsx src/components/requests/__tests__/arrival-chime.test.ts src/components/requests/__tests__/requests-context.test.ts src/components/requests/requests-context.ts src/components/requests/use-kept-focus.ts src/hooks/use-conversation-live.ts src/lib/__tests__/requests-live.test.ts src/lib/event-day-offline-queue.ts src/lib/requests-live.ts src/lib/sound-registry.ts src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/lib/__tests__/day-board-crowded.test.ts src/pages/hallkeeper/lib/__tests__/day-board-rooms.test.ts src/pages/hallkeeper/lib/__tests__/day-board-state.test.ts src/pages/hallkeeper/lib/day-board-rooms.ts src/pages/hallkeeper/lib/day-board-state.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-floor.spec.ts packages/web/e2e/look-floor.spec.ts; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-floor.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-floor.spec.ts; exit $c"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "web-before.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "paths": [
+       "packages/web/src/api/requests.ts",
+       "packages/web/src/components/requests/RequestsProvider.tsx",
+       "packages/web/src/components/requests/SlotRequests.tsx",
+       "packages/web/src/components/requests/requests-context.ts",
+       "packages/web/src/components/requests/slot-requests.css",
+       "packages/web/src/hooks/use-conversation-live.ts",
+       "packages/web/src/lib/event-day-offline-queue.ts",
+       "packages/web/src/lib/requests-live.ts",
+       "packages/web/src/lib/sound-registry.ts",
+       "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+       "packages/web/src/pages/hallkeeper/day-board.css",
+       "packages/web/src/pages/hallkeeper/lib/day-board-rooms.ts",
+       "packages/web/src/pages/hallkeeper/lib/day-board-state.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "faults-on-the-slab-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    }
+   ]
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "database",
+     "tests": "database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^database exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "database-on-old-code",
+     "tests": "database.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "paths": [
+       "packages/api/src/db/schema.ts",
+       "packages/api/src/routes/conversations.ts",
+       "packages/api/src/routes/requests.ts",
+       "packages/api/src/services/conversation-commands.ts",
+       "packages/api/src/services/escalation-scheduler.ts",
+       "packages/api/src/services/push-triggers.ts",
+       "packages/api/src/services/requests.ts",
+       "packages/api/src/ws/diary-live.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "database-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/database-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-database.txt"
+    },
+    {
+     "name": "database-under-load",
+     "tests": "database.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "faults-on-the-database-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    }
+   ]
+  },
+  "c": {
+   "faults": {
+    "against": "database.txt",
+    "pkg": "api",
+    "names": [
+     "a-shift-hands-over-a-colleagues",
+     "reopened-and-no-phone-is-told",
+     "reopened-twice-and-told-once"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "slab.txt",
+    "pkg": "web",
+    "names": [
+     "an-older-answer-wins",
+     "one-just-made-is-hidden"
+    ]
+   }
+  }
+ }
+}

@@ -397,7 +397,8 @@
   pointer-events: none;
 }
 
-/* "URGENT" in brick capitals; "Take now" in the request's copper. */
+/* "URGENT" in brick capitals; "Take now" and "Not taken yet" in the
+   request's copper. */
 .dayboard-next-label {
   flex: none;
   color: var(--lt-ring);

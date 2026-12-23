@@ -1,0 +1,4 @@
+src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx
+src/pages/hallkeeper/lib/__tests__/day-board-state.test.ts
+src/pages/hallkeeper/lib/__tests__/day-board-rooms.test.ts
+src/pages/hallkeeper/lib/__tests__/day-board-crowded.test.ts
