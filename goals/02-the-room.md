@@ -52,7 +52,7 @@ On every fixture in the matrix, physically measured: the same accepted appearanc
 
 ```
 node packages/web/scripts/splat-drag-budget.mjs --room grand-hall --layout 180
-node D:/claude/fused-twin-2026-09-04/ladder-load.mjs
+node <path to ladder-load.mjs>
 node packages/web/scripts/court-render.mjs --candidate gh2-vendor --base http://localhost:5173
 python tools/court/judge.py --candidate gh2-vendor
 gh run list --branch master --limit 1

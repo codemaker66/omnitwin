@@ -18,7 +18,7 @@ venviewer.com opens from the sky. The visitor arrives high over live photorealis
 
 ### Source-footage facts (probed 2026-08-26)
 
-`D:\Davinci exports\trades hall zoom in 2.mov` — 9.37 s, 1920x1080, 60 fps, H.264 62 Mbps, DaVinci Resolve export, no Google UI chrome, letterboxed. Path: city-wide establishing shot over the Clyde → dive → settle on the Glassford Street facade. The final ~2 s hold static on the building — that hold is the handoff moment the design builds around. Reference frames extracted during brainstorming (scratchpad, disposable).
+`trades hall zoom in 2.mov`, from his local DaVinci exports folder — 9.37 s, 1920x1080, 60 fps, H.264 62 Mbps, DaVinci Resolve export, no Google UI chrome, letterboxed. Path: city-wide establishing shot over the Clyde → dive → settle on the Glassford Street facade. The final ~2 s hold static on the building — that hold is the handoff moment the design builds around. Reference frames extracted during brainstorming (scratchpad, disposable).
 
 ## 2. The shot — three acts
 

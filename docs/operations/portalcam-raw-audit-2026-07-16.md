@@ -1,7 +1,7 @@
 # T-500 PortalCam raw-project audit — evidence report
 
 **Date:** 2026-07-16 · **Session:** ARCHITECT/MR_GENJUTSU (Cowork, F: mounted read-only intent) · **Task:** T-500 (audit half) + T-505 prep
-**Mounts inspected:** `F:\gaussian splat -- xgrids`, `F:\VENVIEWER -- TH PROJECT SPLAT OUTPUTS`, `F:\VenviewerCaptureStaging`, `F:\VenviewerReconstructionWork`
+**Mounts inspected (capture drive):** `gaussian splat -- xgrids`, `VENVIEWER -- TH PROJECT SPLAT OUTPUTS`, `VenviewerCaptureStaging`, `VenviewerReconstructionWork`
 **Boundary note:** this audit is consistent with the T-506 lawful-raw-boundary ruling (no decryption, no xbin decoding — 64 header bytes read for the magic only). Disclosure: one *standard* unzip attempt on the calibration entries was made before this session had read the T-506 note (concurrent-session ordering); it failed on password and no circumvention was attempted.
 
 ## 1. Raw project anatomy — `Reception_Room_2026-06-01-150618` (8.77 GB, 12 files)
@@ -37,7 +37,7 @@
 - Staged and reachable: `VenviewerCaptureStaging/trades-hall-2026-07-10/source/e57/cloud_0.e57` (**20.52 GB**, SHA-verified stage), matterpak OBJ + textures + reference GLB, `VenviewerReconstructionWork/.../staged-e57-poses/poses.json` (**149 poses**, rotation+translation, z ≈ 1.5 m).
 - Sweep footprint 24.8 × 24.6 m forms **one connected cluster** — manual per-room sweep picking is unreliable, consistent with the T-515/T-516 finding that current fits fail the room-envelope test.
 - **Unblock candidate for the "human-reviewed room-only 3D crop" requirement:** the raw project's **potree preview cloud** (§1) is a vendor-produced, room-only, metric point set with an explicit bbox. Proposed use: human visually reviews the preview cloud (it is small enough to open anywhere) → global registration (Open3D FPFH + RANSAC → point-to-plane ICP) of preview → downsampled E57 → crop E57 to the aligned bbox + margin → residual report (mean/median/RMSE/p95/overlap %/control-point error + fixed views) → TransformArtifactV0. Grand Hall's project (the T-506-selected pilot) carries the same artifact. This is a candidate input to the existing blocked workflow, not a claim that it passes review.
-- 155 vendor control files from the original `F:/E57` delivery (T-480 classification) remain the source for the control-point-error column.
+- 155 vendor control files from the original `E57` delivery on the capture drive (T-480 classification) remain the source for the control-point-error column.
 
 ## 5. Unreal sweep
 
@@ -56,17 +56,17 @@ No `.uproject` on any of the four mounted F: trees. Strategy doc §5d stands.
 
 | Item | Path |
 |---|---|
-| Raw project audited | `F:\gaussian splat -- xgrids\model\Reception_Room_2026-06-01-150618\` |
+| Raw project audited | `gaussian splat -- xgrids\model\Reception_Room_2026-06-01-150618\` on the capture drive |
 | Trajectory (10 Hz) | `…\project_data\poses.csv` |
 | Preview cloud (room-local) | `…\project_data\model\{metadata.json, octree.bin}` |
 | Device/firmware record | `…\project_data\log\project.json` |
 | Encrypted calibration | `…\project_data\log\lixel.zip` (config/*.yaml entries) |
-| LCC2 runtime | `F:\VENVIEWER -- TH PROJECT SPLAT OUTPUTS\lcc2-result\` |
+| LCC2 runtime | `VENVIEWER -- TH PROJECT SPLAT OUTPUTS\lcc2-result\` on the capture drive |
 | Output poses (5 Hz) | `…\lcc2-result\info\poses.json` |
 | Build report | `…\lcc2-result\info\report.json` |
 | SOG tile internals | `…\lcc2-result\data\3dgs\*.sog` (ZIP: meta.json + webp planes) |
-| E57 stage | `F:\VenviewerCaptureStaging\trades-hall-2026-07-10\source\e57\cloud_0.e57` |
-| E57 sweep poses | `F:\VenviewerReconstructionWork\trades-hall-2026-07-10\staged-e57-poses\poses.json` |
+| E57 stage | `VenviewerCaptureStaging\trades-hall-2026-07-10\source\e57\cloud_0.e57` on the capture drive |
+| E57 sweep poses | `VenviewerReconstructionWork\trades-hall-2026-07-10\staged-e57-poses\poses.json` on the capture drive |
 | State enrichment | `state/capture_log.json` (reception-room entry: deviceSN/firmware/algorithm/rawProjectAudit) |
 
 ## 8. Autonomous follow-up — 2026-08-05 (Spark knob pin, frame-cache hunt, T-505 review pack)
@@ -78,8 +78,8 @@ No `.uproject` on any of the four mounted F: trees. Strategy doc §5d stands.
 - **The review profile is the right template for our data:** `blurAmount: 0.3, preBlurAmount: 0` is the documented pairing for a source trained *without* antialiasing — and §2 established our SOG tiles carry `antialias: false`. Also pins `maxSh: 3`, `sortRadial: true`, canvas `antialias: false`, DPR `[1,2]`, ACES tone mapping. Recommendation for the runtime workstream (not implemented here): derive the production profile from this one, re-enable LOD per device tier, and keep the blur pairing.
 - Planner canvas MSAA is ON for viewports >1099px (`antialias: viewportWidth > LEAN_…`) — Spark guidance says MSAA doesn't help splats and costs performance; it may still serve the mesh/ink layers. Decision for the runtime workstream.
 
-**Frame-cache hunt (reachable disks).** `F:\gaussian splat -- xgrids\Trades_Hall` turned out to be an **LCC Editor project shell** (app 1.13.1, created 2026-06-04): USDA scene/annotation stubs, empty `cache/`/`history/`/`temp/`, no model payloads, no frame cache, no build outputs. Conclusion stands: the real LCC Studio reconstruction workspace (336.7 MB built model, any frame cache) lives on C: — needs an owner-approved mount or the §6.6 manual check.
+**Frame-cache hunt (reachable disks).** `gaussian splat -- xgrids\Trades_Hall` on the capture drive turned out to be an **LCC Editor project shell** (app 1.13.1, created 2026-06-04): USDA scene/annotation stubs, empty `cache/`/`history/`/`temp/`, no model payloads, no frame cache, no build outputs. Conclusion stands: the real LCC Studio reconstruction workspace (336.7 MB built model, any frame cache) lives on C: — needs an owner-approved mount or the §6.6 manual check.
 
-**T-505 review pack staged** at `F:\VenviewerReconstructionWork\reception-preview-cloud-2026-08-05\`: `reception-preview.ply` (175,237 pts, binary PLY decoded from the open potree v2 layout — decode verified byte-exact against `metadata.json` bounds), four projection images for the human room-crop review (`top-down-XY`, `wall-band-slice-XY`, `elevation-XZ`, `elevation-YZ`), and `provenance.json` (SHA-256 of sources, method, `authority: none`). This is the candidate input for T-505's "human-reviewed room-only crop" blocker: one human look at the top-down/wall-band images to confirm "that is the Reception Room outline" is the review the blocker asks for.
+**T-505 review pack staged** at `VenviewerReconstructionWork\reception-preview-cloud-2026-08-05\` on the capture drive: `reception-preview.ply` (175,237 pts, binary PLY decoded from the open potree v2 layout — decode verified byte-exact against `metadata.json` bounds), four projection images for the human room-crop review (`top-down-XY`, `wall-band-slice-XY`, `elevation-XZ`, `elevation-YZ`), and `provenance.json` (SHA-256 of sources, method, `authority: none`). This is the candidate input for T-505's "human-reviewed room-only crop" blocker: one human look at the top-down/wall-band images to confirm "that is the Reception Room outline" is the review the blocker asks for.
 
 **Update (2026-08-05, later same day):** the review happened and is recorded — Blake confirmed the Reception outline from his phone (relayed verdict; scope = room identity only, no scale/alignment/authority; `review-record-2026-08-05.json` carries the provenance and the SHA-256 of both reviewed PNGs). A floor-boundary polygon was then derived and **visually verified**: `floor-boundary-polygon.json` v2 (floor-coverage footprint method, 108 vertices, 107.7 m², `floor-boundary-overlay.png`); a first wall-band-contour attempt produced an interior-clutter trace, was rejected on visual check, and is superseded — the rejection is documented in the polygon file's `method` field. T-505 moved `blocked → not-started` for the Foundry lane, which now holds both accepted unblock artifact forms; the E57-side crop/ICP was deliberately left to the workstation lane (no pye57/open3d in this sandbox, and the frozen-scan/rights discipline is theirs to apply).

@@ -5,7 +5,10 @@ import { create } from "zustand";
 //
 // Holds only the planner's editable handoff fields (event title, optional
 // message to the client) plus the most recently created share URL, so they
-// survive switching between lenses. The proposal-creation orchestration itself
+// survive switching between lenses. They belong to the open layout: the editor
+// store resets them whenever another layout opens in the tab, so one client's
+// title, message or link never reaches the next client's proposal (audit
+// editor-cockpit-2-1). The proposal-creation orchestration itself
 // (createProposal → version → send → share-token) is a transient async action
 // owned by ShareLensPanel; only its successful result is parked here. No money,
 // no claims — the draft content is derived live by cockpit-share-model.

@@ -83,9 +83,13 @@ function srcPath(file: string): string {
 
 let graph = new Map<string, string>();
 
+// Walking the planner's import graph reads some seven hundred files: about ten seconds on a Windows
+// workstation, at vitest's default hook timeout, so any load there failed this suite before a rule ran.
+const GRAPH_WALK_TIMEOUT_MS = 60_000;
+
 beforeAll(async () => {
   graph = await plannerGraph();
-});
+}, GRAPH_WALK_TIMEOUT_MS);
 
 describe("the rules", () => {
   it("catch a file that reads Escape or listens for keys", () => {

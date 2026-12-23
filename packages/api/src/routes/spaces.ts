@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { eq, and, asc, gt, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
-import { EVENT_ENDED_STATUSES, type FloorPlanPoint, polygonBoundingBox } from "@omnitwin/types";
+import { EVENT_ENDED_STATUSES, MAX_DIMENSION_METRES, SpaceSlugSchema, type FloorPlanPoint, polygonBoundingBox } from "@omnitwin/types";
 import { bookings, eventPhases, events, spaces, venues, referenceLoadouts } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
@@ -32,11 +32,18 @@ const SpaceIdParam = z.object({ venueId: z.uuid(), id: z.uuid() });
 
 const FloorPlanOutlineBody = z
   .array(z.object({ x: z.number(), y: z.number() }))
-  .min(3);
+  .min(3)
+  // A layout is frozen for the hallkeeper only in a room of these sizes
+  // (SpaceDimensionsSchema): said here, not when the first one is approved.
+  .refine((outline) => {
+    if (outline.length < 3) return true;
+    const { widthM, lengthM } = polygonBoundingBox(outline);
+    return widthM > 0 && lengthM > 0 && widthM <= MAX_DIMENSION_METRES && lengthM <= MAX_DIMENSION_METRES;
+  }, `The room must be more than 0 and at most ${String(MAX_DIMENSION_METRES)} metres wide and long`);
 
 const CreateSpaceBody = z.object({
   name: z.string().trim().min(1).max(200),
-  slug: z.string().trim().min(1).max(100).regex(/^[a-z0-9-]+$/),
+  slug: z.string().trim().pipe(SpaceSlugSchema),
   description: z.string().max(2000).default(""),
   heightM: z.number().positive().max(50),
   floorPlanOutline: FloorPlanOutlineBody,
@@ -152,7 +159,9 @@ export async function spaceRoutes(
     return { data: { ...space, loadoutCount } };
   });
 
-  // POST /venues/:venueId/spaces — admin or hallkeeper of that venue
+  // POST /venues/:venueId/spaces — the venue's administration (canAdministerVenue:
+  // its admin, manager or staff, or a platform admin), not its hallkeepers
+  // (goal 18 decision 6b)
   server.post("/", { preHandler: [authenticate] }, async (request, reply) => {
     const params = VenueIdParam.safeParse(request.params);
     if (!params.success) {
@@ -225,7 +234,7 @@ export async function spaceRoutes(
     }
   });
 
-  // PATCH /venues/:venueId/spaces/:id — admin or hallkeeper of that venue
+  // PATCH /venues/:venueId/spaces/:id — the venue's administration (canAdministerVenue)
   server.patch("/:id", { preHandler: [authenticate] }, async (request, reply) => {
     const params = SpaceIdParam.safeParse(request.params);
     if (!params.success) {
@@ -276,7 +285,7 @@ export async function spaceRoutes(
     return { data: updated };
   });
 
-  // DELETE /venues/:venueId/spaces/:id — admin or hallkeeper, soft delete
+  // DELETE /venues/:venueId/spaces/:id — the venue's administration (canAdministerVenue), soft delete
   server.delete("/:id", { preHandler: [authenticate] }, async (request, reply) => {
     const params = SpaceIdParam.safeParse(request.params);
     if (!params.success) {

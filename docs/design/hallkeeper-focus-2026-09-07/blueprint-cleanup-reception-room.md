@@ -4,10 +4,10 @@ Date: 2026-09-07
 
 ## Provenance and scope
 
-- Source supplied by Blake: `E:/downloads/blueprints/reception room.png`.
+- Source supplied by Blake: `reception room.png`, from a local blueprints folder.
 - Source SHA-256: `4C625F9BBEC689127FC113E6366E674FF23EFD6DE236F86D84EBB5000788422A`.
 - Original preserved at `packages/web/public/room-plans/originals/reception-room.png`.
-- Selected built-in image_gen output: `C:/Users/blake/.codex/generated_images/01a07d45-dac4-7772-8f36-8e3491b42339/exec-a1fcc596-2663-409f-815d-ca506e80f968.png`.
+- Selected built-in image_gen output: `exec-a1fcc596-2663-409f-815d-ca506e80f968.png` in Codex's local data folder.
 - Project asset: `packages/web/public/room-plans/cleaned/reception-room.png` (1088 × 1446 pixels).
 - Method: built-in image_gen edit; no CLI or programmatic raster editing. Original files were not overwritten.
 

@@ -1,4 +1,4 @@
-import type { Zone } from "@omnitwin/types";
+import { FloorPlanOutlineSchema, type Zone } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Spatial Classifier V2 — 7-zone classification for the hallkeeper sheet
@@ -21,7 +21,11 @@ import type { Zone } from "@omnitwin/types";
 // Coordinate convention (inherited from v1):
 //   x axis: left (-) to right (+)
 //   z axis: front/entrance (-) to back (+)
-//   Origin at room centre, metres.
+//   Metres, in the room's own frame. The bands are fractions of the room's
+//   width and length measured from the edges of its floor's bounds, which are
+//   centred on the origin for most rooms but not all: the Robert Adam Room's
+//   floor runs from z = -3.7 to z = +9.0 (T-773). roomFrameOf gives a stored
+//   room's frame, the middle of its outline's bounds included.
 //
 // The classifier is pure — no room features, no fallback logic.
 // Callers that want "against north wall, 2.1m from stage" join the
@@ -41,6 +45,38 @@ const PERIMETER_Z_OUTER = 0.70;
 export interface RoomDimensions {
   readonly widthM: number;
   readonly lengthM: number;
+  /** The middle of the room's floor along x and z, metres: where its
+   *  outline's bounds are centred. Absent, the room is centred on the origin. */
+  readonly centreX?: number;
+  readonly centreZ?: number;
+}
+
+/**
+ * A stored room's frame for classification: its width and length as stored,
+ * which are its outline's bounds (db/schema.ts), and the middle of those
+ * bounds. For a room centred on the origin the middle is exactly 0, so every
+ * zone is the one the centred arithmetic gave. For an off-centre floor the
+ * bands are measured across its bounds, not across a rectangle of the same
+ * size centred on the origin, so no piece lands beyond them. They are bands of
+ * the bounds, not of the walls: a room of two sections is banded as one box.
+ * In the Robert Adam Room (bounds 11.4 x 12.7 m, an upper section 7.4 m deep)
+ * the north band is a third of the upper section and the upper section's
+ * middle reads as "Perimeter"; a frame per section is a follow-up (T-773's
+ * record). A row without a usable outline is taken as centred.
+ */
+export function roomFrameOf(space: { readonly widthM: string; readonly lengthM: string; readonly floorPlanOutline: unknown }): RoomDimensions {
+  const dimensions = { widthM: Number(space.widthM), lengthM: Number(space.lengthM) };
+  const outline = FloorPlanOutlineSchema.safeParse(space.floorPlanOutline);
+  if (!outline.success) return dimensions;
+  let minX = Infinity; let maxX = -Infinity; let minZ = Infinity; let maxZ = -Infinity;
+  for (const point of outline.data) {
+    minX = Math.min(minX, point.x); maxX = Math.max(maxX, point.x);
+    minZ = Math.min(minZ, point.y); maxZ = Math.max(maxZ, point.y);
+  }
+  const centreX = (minX + maxX) / 2;
+  const centreZ = (minZ + maxZ) / 2;
+  if (!Number.isFinite(centreX) || !Number.isFinite(centreZ)) return dimensions;
+  return { ...dimensions, centreX, centreZ };
 }
 
 /**
@@ -57,9 +93,9 @@ export function classifyZoneV2(
   z: number,
   room: RoomDimensions,
 ): Zone {
-  // Normalise to [0, 1] where 0,0 is the front-left corner.
-  const nx = (x + room.widthM / 2) / room.widthM;
-  const nz = (z + room.lengthM / 2) / room.lengthM;
+  // Normalise to [0, 1] where 0,0 is the front-left corner of the floor's bounds.
+  const nx = (x - (room.centreX ?? 0) + room.widthM / 2) / room.widthM;
+  const nz = (z - (room.centreZ ?? 0) + room.lengthM / 2) / room.lengthM;
 
   // Entrance is the front-left slice (low nx AND low-middle nz band).
   // This matches where reg desks actually land in Trades Hall plans.

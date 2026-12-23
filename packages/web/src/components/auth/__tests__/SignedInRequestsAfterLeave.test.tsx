@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import type { ActionLogBatch } from "@omnitwin/types";
 import { ClerkRouteProvider } from "../ClerkRouteProvider.js";
 import { ProtectedRoute } from "../ProtectedRoute.js";
+import { flushActionLog, resetActionLogSyncForTests } from "../../../stores/action-log-sync.js";
+import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { api } from "../../../api/client.js";
 import { postActionBatch } from "../../../api/action-log.js";
@@ -25,7 +27,8 @@ import { _resetTokenGetterForTests, getTokenGetter } from "../../../api/auth-bri
 // a provider's unmount only forgets its own wrapper
 // (`IsomorphicClerk.clearInstance()`); and useAuth().getToken reads that
 // session each time it is called, answering null once nobody is signed in
-// (`if (!isomorphicClerk.session) return null`).
+// (`if (!isomorphicClerk.session) return null`). The wrapper's `user` reads
+// the same live Clerk, so both change together, before React renders again.
 // ---------------------------------------------------------------------------
 
 interface Session {
@@ -41,6 +44,10 @@ const sdk = vi.hoisted(() => ({
 
 vi.mock("@clerk/react", () => {
   const getToken = (): Promise<string | null> => Promise.resolve(sdk.session?.token ?? null);
+  const clerk = {
+    status: "ready", signOut: () => Promise.resolve(), openUserProfile: () => undefined,
+    get user() { return sdk.session === null ? null : { id: sdk.session.userId }; },
+  };
   return {
     ClerkProvider: ({ children }: { readonly children: ReactNode }): ReactNode => children,
     useUser: () => sdk.session === null
@@ -48,7 +55,7 @@ vi.mock("@clerk/react", () => {
       : { isLoaded: true, isSignedIn: true, user: { id: sdk.session.userId,
         primaryEmailAddress: { emailAddress: sdk.session.email, verification: { status: "verified" } } } },
     useAuth: () => ({ getToken }),
-    useClerk: () => ({ status: "ready", signOut: () => Promise.resolve(), openUserProfile: () => undefined }),
+    useClerk: () => clerk,
   };
 });
 
@@ -123,6 +130,8 @@ beforeEach(() => {
   fetchMock.mockClear();
   vi.stubGlobal("fetch", fetchMock);
   _resetTokenGetterForTests();
+  resetActionLogSyncForTests();
+  useActionLogStore.getState().reset();
   // As a page opens: nothing known yet.
   useAuthStore.setState(useAuthStore.getInitialState(), true);
 });
@@ -172,6 +181,28 @@ describe("requests made as a signed-in page goes", () => {
     const after = sent.slice(1);
     expect(after.length).toBeGreaterThan(0);
     expect(after.every((request) => request.authorization === "Bearer token-for-finlay")).toBe(true);
+  });
+
+  it("sends none of a person's changes with the next person's token, in the moment before the page has noticed the switch either", async () => {
+    sdk.session = ELAINE;
+    const view = render(<SignedInPage><p>Planner</p></SignedInPage>);
+    await screen.findByText("Planner");
+    await waitFor(() => { expect(useAuthStore.getState().user?.email).toBe("elaine@example.test"); });
+    useActionLogStore.getState().beginLog(CONFIG);
+    for (const action of BATCH.actions) useActionLogStore.getState().append(action);
+
+    // Finlay has taken Elaine's place: the token is Finlay's at once, and nothing has rendered since.
+    sdk.session = FINLAY;
+    sent.length = 0;
+    await flushActionLog({ revision: 3, post: postActionBatch });
+    expect(sent).toEqual([]);
+    expect(useActionLogStore.getState().sentCount).toBe(0);
+
+    // Back to Elaine, the same changes go with Elaine's token.
+    sdk.session = ELAINE;
+    await flushActionLog({ revision: 3, post: postActionBatch });
+    expect(sent).toEqual([{ path: `/configurations/${CONFIG}/actions`, authorization: "Bearer token-for-elaine" }]);
+    view.unmount();
   });
 
   it("still lets go of the getter when a mounted bridge sees the person sign out", async () => {

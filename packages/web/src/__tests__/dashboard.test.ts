@@ -8,8 +8,7 @@ import type { ReactNode } from "react";
 // Mock all API modules
 vi.mock("../api/clients.js", () => ({
   searchClients: vi.fn(),
-  getClientProfile: vi.fn(),
-  getLeadProfile: vi.fn(),
+  getClientFile: vi.fn(),
   getRecentEnquiries: vi.fn(),
 }));
 
@@ -85,7 +84,7 @@ vi.mock("@clerk/react", () => ({
 }));
 
 const mockAuthState = {
-  user: { id: "u1", email: "elaine@tradeshall.co.uk", role: "hallkeeper", platformRole: "none", venueId: "v1", name: "Elaine" },
+  user: { id: "u1", email: "elaine@example.test", role: "hallkeeper", platformRole: "none", venueId: "v1", name: "Elaine" },
   isAuthenticated: true,
   isLoading: false,
   error: null,
@@ -385,6 +384,7 @@ describe("DashboardPage", () => {
     const { dashboardViewFromSearchValue } = await import("../pages/DashboardPage.js");
     expect(dashboardViewFromSearchValue("settings")).toBe("settings");
     expect(dashboardViewFromSearchValue("onboarding")).toBe("onboarding");
+    expect(dashboardViewFromSearchValue("stuckWork")).toBe("stuckWork");
     expect(dashboardViewFromSearchValue("made-up-view")).toBeNull();
     expect(dashboardViewFromSearchValue(null)).toBeNull();
   });
@@ -395,6 +395,15 @@ describe("DashboardPage", () => {
     expect(canOpenDashboardView("onboarding", "admin", "none")).toBe(false);
     expect(canOpenDashboardView("onboarding", "staff")).toBe(false);
     expect(canOpenDashboardView("admin", "hallkeeper")).toBe(false);
+    // Stuck work is the platform's own, like Admin and Clients & access: no
+    // venue role opens it, whatever the role, and an operator does not either.
+    expect(canOpenDashboardView("stuckWork", "admin", "admin")).toBe(true);
+    expect(canOpenDashboardView("stuckWork", "staff", "admin")).toBe(true);
+    for (const role of ["admin", "manager", "staff", "sales", "hallkeeper", "planner", "caterer"]) {
+      expect(canOpenDashboardView("stuckWork", role, "none"), `stuckWork for ${role}`).toBe(false);
+    }
+    expect(canOpenDashboardView("stuckWork", "admin", "operator")).toBe(false);
+    expect(canOpenDashboardView("stuckWork", null, "admin")).toBe(false);
     expect(canOpenDashboardView("pipeline", "staff")).toBe(true);
     expect(canOpenDashboardView("pipeline", "planner", "admin")).toBe(true);
     expect(canOpenDashboardView("pipeline", "hallkeeper")).toBe(false);
@@ -498,8 +507,7 @@ describe("clients API", () => {
   it("exports all functions", async () => {
     const mod = await import("../api/clients.js");
     expect(typeof mod.searchClients).toBe("function");
-    expect(typeof mod.getClientProfile).toBe("function");
-    expect(typeof mod.getLeadProfile).toBe("function");
+    expect(typeof mod.getClientFile).toBe("function");
     expect(typeof mod.getRecentEnquiries).toBe("function");
   });
 });
@@ -540,7 +548,9 @@ describe("uploads API", () => {
 
 describe("toast store", () => {
   it("adds and auto-removes toasts", async () => {
-    const { useToastStore } = await import("../stores/toast-store.js");
+    const { noticesBelongTo, useToastStore } = await import("../stores/toast-store.js");
+    // Somebody is signed in: a notice that names no person is kept for nobody otherwise.
+    noticesBelongTo("u1");
     expect(useToastStore.getState().toasts).toHaveLength(0);
     useToastStore.getState().addToast("Test", "success");
     expect(useToastStore.getState().toasts).toHaveLength(1);
@@ -548,7 +558,8 @@ describe("toast store", () => {
   });
 
   it("removes toast by id", async () => {
-    const { useToastStore } = await import("../stores/toast-store.js");
+    const { noticesBelongTo, useToastStore } = await import("../stores/toast-store.js");
+    noticesBelongTo("u1");
     useToastStore.getState().addToast("Remove me", "info");
     const id = useToastStore.getState().toasts[useToastStore.getState().toasts.length - 1]?.id ?? "";
     useToastStore.getState().removeToast(id);
@@ -735,21 +746,25 @@ describe("LoadoutDetail photo improvements (#37, #38) — source-grep", () => {
     return { raw, codeOnly };
   }
 
-  it("imports R2_PUBLIC_URL for constructing image URLs", async () => {
+  // Loadout photos are private uploads in a bucket with no public URL, so a
+  // preview can only come from the signed URL the API returns.
+  it("never builds a photo URL from a file key or a public bucket base", async () => {
     const { codeOnly } = await readSource("src/components/dashboard/LoadoutDetail.tsx");
-    expect(codeOnly).toContain("R2_PUBLIC_URL");
-    expect(codeOnly).toMatch(/import[\s\S]*?R2_PUBLIC_URL[\s\S]*?from[\s\S]*?env/);
+    expect(codeOnly).not.toContain("R2_PUBLIC_URL");
+    expect(codeOnly).not.toContain("p.fileKey");
+    const { codeOnly: envSource } = await readSource("src/config/env.ts");
+    expect(envSource).not.toContain("VITE_R2_PUBLIC_URL");
   });
 
-  it("renders <img> tags for photo previews when R2 is configured", async () => {
+  it("renders <img> previews from the API's signed readUrl", async () => {
     const { codeOnly } = await readSource("src/components/dashboard/LoadoutDetail.tsx");
     expect(codeOnly).toContain("<img");
-    expect(codeOnly).toContain("p.fileKey");
+    expect(codeOnly).toMatch(/src=\{p\.readUrl\}/);
   });
 
-  it("falls back to filename text when R2 is not configured", async () => {
+  it("falls back to filename text when no signed URL is available", async () => {
     const { codeOnly } = await readSource("src/components/dashboard/LoadoutDetail.tsx");
-    expect(codeOnly).toMatch(/R2_PUBLIC_URL\s*!==\s*null\s*\?/);
+    expect(codeOnly).toMatch(/p\.readUrl\s*!==\s*null\s*\?/);
     expect(codeOnly).toContain("p.filename");
   });
 
@@ -767,7 +782,7 @@ describe("LoadoutDetail photo improvements (#37, #38) — source-grep", () => {
 
   it("disables Move Up on the first photo and Move Down on the last", async () => {
     const { codeOnly } = await readSource("src/components/dashboard/LoadoutDetail.tsx");
-    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*0\s*\|\|\s*busyAction\s*!==\s*null\}/);
-    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*loadout\.photos\.length\s*-\s*1\s*\|\|\s*busyAction\s*!==\s*null\}/);
+    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*0\s*\|\|\s*busy\}/);
+    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*loadout\.photos\.length\s*-\s*1\s*\|\|\s*busy\}/);
   });
 });

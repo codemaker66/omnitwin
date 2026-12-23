@@ -7,9 +7,9 @@ import { create } from "zustand";
 // after PLACEMENT_NOTICE_MS.
 //
 // This is the engine's one channel for such lines, whichever chrome is on
-// screen: a receipt the planner can take back is posted with `undo`, and a
-// chrome with a receipt host (v2's, lane C) offers Undo beside it; v1 shows
-// the words alone.
+// screen: a receipt the planner can take back is posted with `undo`, and each
+// chrome offers Undo beside it in its own way (v2's receipt host; today's
+// planner in PlacementNotice, while that change is still the last one made).
 // ---------------------------------------------------------------------------
 
 export interface PlacementNotice {
@@ -36,6 +36,10 @@ interface PlacementNoticeState {
   readonly post: (text: string, options?: PlacementNoticeOptions) => void;
   /** Clear the line (only `id`'s line, when given). */
   readonly dismiss: (id?: number) => void;
+  /** Keep `id`'s line standing while a pointer or the keyboard is on its key. */
+  readonly hold: (id: number) => void;
+  /** Let `id`'s line go again: it has its few seconds from now. */
+  readonly release: (id: number) => void;
 }
 
 /** Long enough to read a sentence twice, then the floor is clear again. */
@@ -51,16 +55,21 @@ function clearNoticeTimer(): void {
   }
 }
 
-export const usePlacementNoticeStore = create<PlacementNoticeState>()((set, get) => ({
-  notice: null,
-  post: (text, options = {}) => {
-    noticeCounter += 1;
-    const id = noticeCounter;
+export const usePlacementNoticeStore = create<PlacementNoticeState>()((set, get) => {
+  /** `id`'s line clears itself in a few seconds from now. */
+  const startNoticeTimer = (id: number): void => {
     clearNoticeTimer();
     noticeTimer = setTimeout(() => {
       noticeTimer = null;
       if (get().notice?.id === id) set({ notice: null });
     }, PLACEMENT_NOTICE_MS);
+  };
+  return {
+  notice: null,
+  post: (text, options = {}) => {
+    noticeCounter += 1;
+    const id = noticeCounter;
+    startNoticeTimer(id);
     set({
       notice: {
         id,
@@ -76,7 +85,10 @@ export const usePlacementNoticeStore = create<PlacementNoticeState>()((set, get)
     clearNoticeTimer();
     set({ notice: null });
   },
-}));
+  hold: (id) => { if (get().notice?.id === id) clearNoticeTimer(); },
+  release: (id) => { if (get().notice?.id === id) startNoticeTimer(id); },
+  };
+});
 
 /** Post a placement notice from outside React; `undo` for a receipt one Undo takes back. */
 export function postPlacementNotice(text: string, options?: PlacementNoticeOptions): void {

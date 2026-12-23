@@ -33,7 +33,13 @@ export type FailureKind =
    * the server answered with an error (route-error-boundary.tsx): a fault at the origin, not the device's
    * network, so no reload was spent. Tagged with the HTTP status.
    */
-  | "reload-check-refused";
+  | "reload-check-refused"
+  /**
+   * A Diary change that said what the person saw, refused for that word by an API from before and sent once
+   * more without it (updateBookingAsSeen in api/diary.ts). Counted once per page, so the task that removes
+   * that way back (T-896) can tell when no page meets such an API any more.
+   */
+  | "seen-refused-by-an-older-api";
 
 export type FailureTags = Readonly<Record<string, string | number | undefined>>;
 

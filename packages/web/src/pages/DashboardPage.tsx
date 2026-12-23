@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   ANALYTICS_ROLES, awaitsVenue, canDraftWithAI, CLIENT_SEARCH_ROLES, COMMERCIAL_ROLES, CRM_PIPELINE_ROLES,
-  DIARY_WRITE_ROLES, diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, PRICING_READ_ROLES, REVIEW_QUEUE_ROLES,
+  DIARY_WRITE_ROLES, diaryVenueOf, EVENT_SCOPED_ROLES, hasRole, INVENTORY_WRITE_ROLES, LOADOUT_ROLES, PRICING_READ_ROLES, REVIEW_QUEUE_ROLES,
   replyVenueOf, ROTA_TAB_ROLES, TEAM_TAB_ROLES, WORKSPACE_ROLES,
 } from "../lib/role-capabilities.js";
 import { DashboardLayout, NAV_ITEMS, type DashboardView } from "../components/dashboard/DashboardLayout.js";
@@ -14,6 +14,7 @@ import { clientRefFromSearchValue, clientRefToSearchValue, type ClientRef } from
 import { LoadoutsView } from "../components/dashboard/LoadoutsView.js";
 import { VenueSettings } from "../components/dashboard/VenueSettings.js";
 import { AdminPanel } from "../components/dashboard/AdminPanel.js";
+import { StuckWork } from "../components/dashboard/StuckWork.js";
 import { InventoryPanel } from "../components/dashboard/inventory/InventoryPanel.js";
 import { ExecutiveAnalyticsView } from "../components/dashboard/ExecutiveAnalyticsView.js";
 import { ProposalsDesk } from "../components/dashboard/ProposalsDesk.js";
@@ -57,6 +58,7 @@ const DASHBOARD_VIEW_VALUES: readonly DashboardView[] = [
   "rota",
   "onboarding",
   "admin",
+  "stuckWork",
 ];
 
 // Pipeline is PipelineDesk, which reads api/crm.js (routes/crm.ts
@@ -86,9 +88,13 @@ const PRICING_VIEWS = new Set<DashboardView>(["pricing"]);
 // administrators, and platform admins through the shortcut above. See
 // lib/role-capabilities.ts TEAM_TAB_ROLES.
 const TEAM_VIEWS = new Set<DashboardView>(["team"]);
-const ADMIN_ONLY_VIEWS = new Set<DashboardView>(["onboarding", "admin"]);
+// Reference loadouts mirror routes/reference-loadouts.ts, whose reads gate on
+// canManageVenue: the venue floor, and platform admins through the shortcut
+// above. See lib/role-capabilities.ts LOADOUT_ROLES.
+const LOADOUT_VIEWS = new Set<DashboardView>(["loadouts"]);
+const ADMIN_ONLY_VIEWS = new Set<DashboardView>(["onboarding", "admin", "stuckWork"]);
 /** The views of one venue's work: all but the platform's own. */
-type VenueView = Exclude<DashboardView, "onboarding" | "admin">;
+type VenueView = Exclude<DashboardView, "onboarding" | "admin" | "stuckWork">;
 function isVenueView(view: DashboardView): view is VenueView {
   return !ADMIN_ONLY_VIEWS.has(view);
 }
@@ -153,6 +159,7 @@ export function canOpenDashboardView(view: DashboardView, role: string | null, p
   if (ROTA_VIEWS.has(view)) return hasRole(ROTA_TAB_ROLES, role);
   if (PRICING_VIEWS.has(view)) return hasRole(PRICING_READ_ROLES, role);
   if (TEAM_VIEWS.has(view)) return hasRole(TEAM_TAB_ROLES, role);
+  if (LOADOUT_VIEWS.has(view)) return hasRole(LOADOUT_ROLES, role);
   return hasRole(WORKSPACE_ROLES, role);
 }
 
@@ -451,6 +458,8 @@ export function DashboardPage(): React.ReactElement {
         return <OnboardingView />;
       case "admin":
         return <AdminPanel />;
+      case "stuckWork":
+        return <StuckWork />;
     }
   };
 

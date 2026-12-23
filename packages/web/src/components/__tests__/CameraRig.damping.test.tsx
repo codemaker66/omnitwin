@@ -250,3 +250,69 @@ describe("the orbit camera across a resize (A-04)", () => {
     expect(harness.camera?.position.distanceTo(new Vector3(x, y, z))).toBeLessThan(1e-3);
   });
 });
+
+describe("a room's own opening framing", () => {
+  interface Pose { readonly position: readonly [number, number, number]; readonly target: readonly [number, number, number] }
+  type Opening = Pose | ((aspect: number) => Pose);
+
+  /** Renders the rig with `opening` at a canvas size, as a window resize does, and lets it settle. */
+  function show(rerender: (ui: ReactElement) => void, opening: Opening, width: number, height: number): void {
+    harness.size = { width, height };
+    rerender(<CameraRig dimensions={dimensions} defaultPose={opening} />);
+    framesUntilRest(400);
+  }
+  function expectCameraAt(pose: Pose): void {
+    expect(harness.camera?.position.distanceTo(new Vector3(...pose.position))).toBeLessThan(1e-3);
+    expect(controls().target.distanceTo(new Vector3(...pose.target)), "looking at its target").toBeLessThan(1e-6);
+  }
+
+  /** A framing that stands further back the narrower the window, as a surveyed room's chosen view does. */
+  const fitted = (aspect: number): Pose => ({ position: [0, 8, 4 + 8 / aspect], target: [0, 1, 0] });
+
+  it("asks a fitted framing for the window's own shape, and asks again on a resize while the camera has not moved", () => {
+    const opening = vi.fn(fitted);
+    const { rerender } = render(<CameraRig dimensions={dimensions} defaultPose={opening} />);
+    framesUntilRest(400);
+    expect(opening).toHaveBeenLastCalledWith(1.6);
+    expectCameraAt(fitted(1.6));
+
+    show(rerender, opening, 1300, 1000);
+    expect(opening).toHaveBeenLastCalledWith(1.3);
+    expectCameraAt(fitted(1.3));
+
+    // Asked once for each shape of window, not on every render.
+    const asked = opening.mock.calls.length;
+    show(rerender, opening, 1300, 1000);
+    expect(opening.mock.calls.length).toBe(asked);
+
+    // A portrait window keeps the planner's interior angle, and never asks.
+    show(rerender, opening, 800, 1000);
+    expect(opening.mock.calls.length).toBe(asked);
+    expectCameraAt({ position: computeDefaultCameraPosition(dimensions, 0.8), target: computeCameraTarget(dimensions, 0.8) });
+  });
+
+  it("keeps a view the user has moved from a fitted framing, across a resize", () => {
+    const opening = vi.fn(fitted);
+    const { rerender } = render(<CameraRig dimensions={dimensions} defaultPose={opening} />);
+    framesUntilRest(400);
+    act(() => { controls().update(); });
+    act(() => { controls().setAzimuthalAngle(controls().getAzimuthalAngle() + 0.5); });
+    framesUntilRest(400);
+    act(() => { for (let index = 0; index < 400; index++) controls().update(); });
+    const position = harness.camera?.position.clone();
+
+    show(rerender, opening, 1300, 1000);
+    expect(harness.camera?.position.distanceTo(position ?? new Vector3())).toBeLessThan(1e-6);
+  });
+
+  it("puts a fixed pose, as the Grand Hall's, exactly where it says on every landscape window", () => {
+    const hall: Pose = { position: [10.2, 12.6, 13.2], target: [0, 0.6, 0] };
+    const { rerender } = render(<CameraRig dimensions={dimensions} defaultPose={hall} />);
+    framesUntilRest(400);
+    expectCameraAt(hall);
+    show(rerender, hall, 1300, 1000);
+    expectCameraAt(hall);
+    show(rerender, hall, 2560, 1000);
+    expectCameraAt(hall);
+  });
+});

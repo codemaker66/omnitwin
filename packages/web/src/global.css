@@ -88,7 +88,12 @@ a:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
-summary:focus-visible {
+summary:focus-visible,
+/* A date or time field's calendar button lives inside the input's own shadow
+   tree. Tabbing onto it leaves neither :focus nor :focus-visible on the input,
+   only :focus-within, so the last stop in the field would show no ring. The
+   Twin draws a ring of its own. */
+input:is([type="date"], [type="time"], [type="datetime-local"], [type="month"], [type="week"]):where(:not(.vv-twin *)):focus-within {
   /* THE focus ring. There is one, and this is it: a 3px copper outline with a
      2px offset and a soft copper halo. Copper is the only register hue that
      clears 4:1 on BOTH the ivory ground and every graphite viewport ground,

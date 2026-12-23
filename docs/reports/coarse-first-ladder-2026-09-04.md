@@ -41,7 +41,7 @@ A second A/B on one dev server, the same instrument both sides (`git stash` for 
 | Frieze | 30 | 95 | 3.2x |
 | Floor | 7.5 | 34 | 4.6x |
 
-The gilt lettering is already legible at the first view (`D:\claude\fused-twin-2026-09-04\ladder\prod-firstview-first-view.png`). The floor is the softest region, which is the floor's own problem, not the ladder's — see plan 13 week 1 item 3.
+The gilt lettering is already legible at the first view (`prod-firstview-first-view.png`, kept outside the repository). The floor is the softest region, which is the floor's own problem, not the ladder's — see plan 13 week 1 item 3.
 
 ## 3. What it cost to find out
 
@@ -102,4 +102,4 @@ Frame rate under drag is unchanged at 167 to 170 fps, because motion still rende
 
 ## 6. Files
 
-Instrument `D:\claude\fused-twin-2026-09-04\ladder-load.mjs`; records and pictures under `D:\claude\fused-twin-2026-09-04\ladder\`; the drag budget's own record at `D:\claude\splat-perf\ladder-live.json` and `ladder-live.png`. Code: `packages/web/src/data/room-splat-bundles.ts` (the ladder), `packages/web/src/components/rooms/RoomSplatScene.tsx` (the stages), `packages/web/src/components/scene/SparkSplatLayer.tsx` (`SparkRendererMount`), `packages/web/src/pages/RoomWalkPage.tsx` (the copy and the ledger).
+Instrument `ladder-load.mjs`; records and pictures in the local `ladder` evidence folder; the drag budget's own record in `ladder-live.json` and `ladder-live.png`. Code: `packages/web/src/data/room-splat-bundles.ts` (the ladder), `packages/web/src/components/rooms/RoomSplatScene.tsx` (the stages), `packages/web/src/components/scene/SparkSplatLayer.tsx` (`SparkRendererMount`), `packages/web/src/pages/RoomWalkPage.tsx` (the copy and the ledger).

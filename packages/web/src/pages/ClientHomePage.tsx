@@ -7,7 +7,9 @@ import { useClientHome, type ClientHomeResult } from "../hooks/use-client-home.j
 import { useAuthStore } from "../stores/auth-store.js";
 import { isE2EAuthBypassEnabled } from "../lib/e2e-auth-bypass.js";
 import { authRouteWithReturnTo } from "../lib/auth-return.js";
+import { statedGuestCount } from "../lib/stated-guest-count.js";
 import { useSignOutLayouts } from "../components/auth/sign-out-layouts.js";
+import { leaveThisDevice } from "../components/auth/leave-device.js";
 import "./ClientHomePage.css";
 
 // ---------------------------------------------------------------------------
@@ -74,10 +76,11 @@ function shownName(event: ClientHomeEvent): string {
 }
 
 function eventFacts(event: ClientHomeEvent, when: EventWhen | null): string {
+  const guests = statedGuestCount(event.guestCount);
   return [
     when === null ? null : `${when.weekday}, ${when.time}`,
     event.venue.name,
-    plural(event.guestCount, "guest", "guests"),
+    guests === null ? null : plural(guests, "guest", "guests"),
   ].filter((fact): fact is string => fact !== null).join(" · ");
 }
 
@@ -193,9 +196,7 @@ function ClerkSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement 
   const { signOut } = useClerk();
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
-  const handle = async (): Promise<void> => {
-    setSigningOut(true);
-    setFailed(false);
+  const finish = async (): Promise<void> => {
     try {
       onLocalSignOut();
       await signOut({ redirectUrl: "/login" });
@@ -205,9 +206,20 @@ function ClerkSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement 
       setSigningOut(false);
     }
   };
+  // The same way out as the staff pages' (leave-device.ts): asked first, this
+  // device's alerts forgotten, and only then signed out. A desk a staff
+  // session left subscribed would otherwise go on showing that person's alerts.
+  const handle = (): void => {
+    leaveThisDevice({
+      askFirst,
+      onLeaving: () => { setSigningOut(true); setFailed(false); },
+      onOvertaken: () => { setSigningOut(false); },
+      signOut: () => { void finish(); },
+    });
+  };
   return (
     <>
-      <button type="button" className="client-home__signout" disabled={signingOut} aria-busy={signingOut} onClick={() => { askFirst(() => { void handle(); }); }}>
+      <button type="button" className="client-home__signout" disabled={signingOut} aria-busy={signingOut} onClick={handle}>
         {signingOut && <ActivityIndicator size={16} />}
         {signingOut ? "Signing out…" : "Sign out"}
       </button>

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PerspectiveCamera, Vector3 } from "three";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { RootState } from "@react-three/fiber";
-import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE } from "@omnitwin/types";
+import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { frozenLayoutRoomModel } from "../../lib/frozen-layout-room.js";
 import { GRAND_HALL_ARRIVAL } from "../../lib/planner-room-arrival.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
@@ -100,7 +100,7 @@ beforeEach(() => {
   useCockpitStore.getState().reset();
   useEditorStore.getState().reset();
   useEditorStore.setState({ configId: "flow-recovery", space: { id: "hall", venueId: "venue",
-    name: "Grand Hall", slug: "grand-hall", widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [] } });
+    name: "Grand Hall", slug: "grand-hall", widthM: "21.14", lengthM: "10.59", heightM: "7", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline] } });
   useBookmarkStore.setState({ tour: null, transition: null, pendingNavigationId: null, activeReferenceId: null });
   useCockpitStore.setState({ layerMode: "splat" });
   useRoomDimensionsStore.getState().setDimensions(dimensions);

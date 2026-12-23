@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { AI_BUDGET_REACHED, AI_DRAFTS_UNAVAILABLE } from "@omnitwin/types";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import type { Database } from "../db/client.js";
 import { enquiries } from "../db/schema.js";
 import type { Env } from "../env.js";
@@ -98,6 +99,7 @@ export async function enquirySummaryDraftRoutes(
       if (err instanceof AIBudgetReachedError) {
         return reply.status(429).send({ error: err.message, code: AI_BUDGET_REACHED });
       }
+      if (connectionWaitRefusalIn(err) !== null) throw err;
       request.log.error({ err }, "Enquiry summary draft failed");
       return reply.status(502).send({ error: "AI draft generation failed", code: "AI_DRAFT_GENERATION_FAILED" });
     }

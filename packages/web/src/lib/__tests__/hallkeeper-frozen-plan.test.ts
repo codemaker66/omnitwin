@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Matrix4, Vector3 } from "three";
-import type { HallkeeperFloorPlan } from "@omnitwin/types";
+import { TRADES_HALL_ROOM_FLOORS, type HallkeeperFloorPlan } from "@omnitwin/types";
 import { prepareFrozenPlan, savedFootprintCorners } from "../hallkeeper-frozen-plan.js";
 
 const object: HallkeeperFloorPlan["objects"][number] = {
@@ -40,6 +40,31 @@ describe("saved hallkeeper geometry", () => {
       expect(point.y).toBeGreaterThanOrEqual(31.999); expect(point.y).toBeLessThanOrEqual(568.001);
     }
     expect(JSON.stringify(source)).toBe(before);
+  });
+
+  // T-773: the Robert Adam Room's stored floor runs from z = -3.7 to z = +9.0. A sheet carrying it draws a piece in
+  // the lower section inside the drawing, from the outline's own bounds; only sheets frozen with no floor plan
+  // (before floor plans were saved, when every room was stored as a centred rectangle) take the legacy plan.
+  it("draws the Robert Adam Room's off-centre floor and a lower-section piece inside the drawing", () => {
+    const outline = TRADES_HALL_ROOM_FLOORS["robert-adam-room"].outline.map((point) => ({ x: point.x, z: point.y }));
+    const result = prepareFrozenPlan({ coordinateSpace: "real_m_v1", outline, objects: [
+      { ...object, x: -2.9, z: 6.0, rotationY: 0, scale: 1 },
+      { ...object, objectId: "00000000-0000-4000-8000-000000000003", x: 0, z: -3.1, rotationY: 0, scale: 1 },
+    ] });
+    expect(result.kind).toBe("saved");
+    if (result.kind !== "saved") throw new Error("Expected saved plan");
+    const p = result.plan;
+    const ys = p.outline.map((point) => point.y);
+    const top = Math.min(...ys); const bottom = Math.max(...ys);
+    // 12.7 m deep, drawn at one scale: the lower-section piece 9.7 m below the north wall, the other 0.6 m.
+    expect(bottom - top).toBeCloseTo(12.7 * p.pointsPerMetre, 6);
+    expect(p.objects[0]!.center.y - top).toBeCloseTo(9.7 * p.pointsPerMetre, 6);
+    expect(p.objects[1]!.center.y - top).toBeCloseTo(0.6 * p.pointsPerMetre, 6);
+    for (const entry of p.objects) {
+      expect(entry.center.y).toBeLessThan(bottom);
+      expect(entry.center.y).toBeGreaterThan(top);
+    }
+    expect(prepareFrozenPlan(undefined).kind).toBe("legacy");
   });
 
   it("rejects finite source values whose derived dimensions overflow", () => {

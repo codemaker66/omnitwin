@@ -26,7 +26,7 @@ import {
   squareCafeParts,
 } from "./crafted-tables.js";
 import type { BufferGeometry } from "three";
-import type { CraftedMaterialId } from "./crafted-materials.js";
+import { isFloorShade, isShadowCaster, type CraftedMaterialId } from "./crafted-materials.js";
 import {
   instantiateCraftedModel,
   mergeCraftedParts,
@@ -140,6 +140,21 @@ export function clearCraftedGeometryCache(): void {
     for (const geometry of geometries.values()) geometry.dispose();
   }
   geometryCache.clear();
+}
+
+/**
+ * The geometry a crafted piece shows, shared with the piece as drawn: every
+ * part a person sees, without its shadow caster or its floor shading. The
+ * measuring tools meet a piece on these (PlacedFurniture); throws for a slug
+ * no crafted model draws.
+ */
+export function craftedSeenGeometries(size: CraftedSize): readonly BufferGeometry[] {
+  if (!isCraftedFurnitureSlug(size.slug)) throw new Error(`No crafted model for ${size.slug}`);
+  const seen: BufferGeometry[] = [];
+  for (const [id, geometry] of sharedGeometries(size.slug, size)) {
+    if (!isShadowCaster(id) && !isFloorShade(id)) seen.push(geometry);
+  }
+  return seen;
 }
 
 /**

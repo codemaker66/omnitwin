@@ -35,18 +35,20 @@ import { loadWallRelief, type WallRelief } from "./hall-relief.js";
 import { hallChandeliers } from "./hall-chandeliers.js";
 import { paintHallTextures, disposeHallTextures, type HallTextures } from "./hall-textures.js";
 import {
-  HallBeyondPhotos, buildBeyondFloors, buildBeyondPools, buildBeyondSolids, buildFirstFloorCard, createBeyondFloorMaterial,
-  createBeyondPoolMaterial, createBeyondSolidMaterial, createFirstFloorCardMaterial, type BeyondMaterialContext,
+  HallBeyondPhotos, buildFirstFloorCard, createBeyondFloorMaterial,
+  createBeyondPoolMaterial, createBeyondSolidMaterial, createFirstFloorCardMaterial, hallBeyondGeometry, type BeyondMaterialContext,
 } from "./hall-beyond.js";
 import { loadFirstFloor, type FirstFloorPlan } from "./hall-neighbours.js";
 import { HALL_PHOTO_COUNT, HallPhotos } from "./hall-photos.js";
 import type { HallDetailLayer } from "./hall-detail.js";
 import { useHallDetail } from "./use-hall-detail.js";
-import { prepareWallRelief } from "./hall-arrival.js";
+import { COVERED_SLICE_BUDGET_MS, isHallInitialGeometryReady, prepareHallInitialGeometry, prepareWallRelief } from "./hall-arrival.js";
+import { isThresholdActive, isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { useHallFinish, type HallFinish } from "./hall-finish.js";
-import { createDoorLeafMaterials, createHallCasterMaterials, createHallMaterials, disposeHallMaterials, HallGlazingUniforms, HallSectionUniforms, type HallCasterMaterials, type HallMaterials } from "./hall-materials.js";
-import { DoorSwing, DoorSwingUniforms, hallDoorGeometry, raycastDoorLeaves } from "./hall-doors.js";
+import { createDoorLeafMaterials, createHallCasterMaterials, createHallMaterials, disposeHallMaterials, HallGlazingUniforms, HallSectionUniforms, type HallCasterMaterials, type HallMaterialOptions, type HallMaterials } from "./hall-materials.js";
+import { DoorSwing, DoorSwingUniforms, doorCuts, hallDoorGeometry, raycastDoorLeaves } from "./hall-doors.js";
+import { hallMeshRaycasts } from "./hall-cut-raycast.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { buildGlazingPanes, createGlassMaterial, GLASS_PRESETS, parseGlassPreset, withGlazingClosed } from "./hall-glazing.js";
 import { HALL_MOODS, HallMoodUniforms, hallFrameStep, moodEase, type HallMoodName, type HallMoodSpec } from "./hall-mood.js";
@@ -58,11 +60,12 @@ import { getNativeRenderer } from "../../lib/native-renderer.js";
 import { nativeFramePrecompile } from "../../lib/native-frame-composer.js";
 import { requestNativePrecompile } from "../../lib/native-precompile.js";
 import { HALL_CAPTURE_POINT, HallEnvironmentCapture } from "./hall-capture.js";
-import { STAGE_CHANDELIER_CEILING_M, STAGE_NEAR_CUT_M } from "./hall-stage-cuts.js";
+import { STAGE_NEAR_CUT_M, hallChandelierCeiling } from "./hall-stage-cuts.js";
 import { createHallSection, parseSectionPreset, SECTION_PRESETS, sectionRoomLine, type HallSection, type SectionPreset } from "./hall-section.js";
 import { hallFrontCut } from "./hall-exterior-cut.js";
 import { sectionCapGeometry } from "./hall-relief-section.js";
 import { SlicedBuildCancelled } from "./hall-slices.js";
+import { takeHallReflections } from "./hall-reflection-capture.js";
 import { WALL_BODY_TOP } from "./hall-wall-body.js";
 import { SELECTION_PICK_IGNORED } from "../../lib/raycast-gate.js";
 import { hallSkyState } from "./hall-sky-runtime.js";
@@ -170,13 +173,32 @@ export function wallCutHeight(view: Exclude<HallView, "auto">, wall: HallWall, c
 }
 
 /**
+ * The cut each wall heads for this frame, in HALL_WALLS order: the walls the
+ * camera stands behind go down to the dado rail, or under the floor where the
+ * hall is shown as a stage (STAGE_NEAR_CUT_M). The walls' cuts and the doors'
+ * rule both read it, so the two cannot part.
+ */
+export function hallWallTargets(view: Exclude<HallView, "auto">, camera: readonly [number, number, number], stage: boolean): number[] {
+  const near = stage ? STAGE_NEAR_CUT_M : HALL_CUTS.near;
+  return HALL_WALLS.map((wall) => wallCutHeight(view, wall, camera, near));
+}
+
+/**
+ * The cuts the doors swing by this frame: each wall's eased cut, and a wall the
+ * view heads under the floor (the stage's fourth wall) shut (hall-doors.ts doorCuts).
+ */
+export function hallDoorCuts(view: Exclude<HallView, "auto">, camera: readonly [number, number, number], stage: boolean, eased: readonly number[]): number[] {
+  return doorCuts(eased, hallWallTargets(view, camera, stage));
+}
+
+/**
  * What the hall's materials are built from for one sky, finish and preset.
  * The photographs, the walls' detail and the beyond's photographs are not
  * among them: they belong to the device and the preset, not the light, so
  * turning the real sky or the timeline's preview on or off rebuilds the
  * materials over the same textures, tiles and worker (R9, 22 October).
  */
-interface HallResources {
+export interface HallResources {
   readonly textures: HallTextures;
   readonly photos: HallPhotos;
   readonly mood: HallMoodUniforms;
@@ -233,16 +255,9 @@ function createBeyondResources(preset: SectionPreset, context: BeyondMaterialCon
   };
 }
 
-let beyondFloors: BufferGeometry | null = null;
-let beyondSolids: BufferGeometry | null = null;
-let beyondPools: BufferGeometry | null = null;
-
 /** The beyond's geometry, built on first use and shared: it never changes (the shader follows the doors). */
 function beyondGeometry(): { readonly floors: BufferGeometry; readonly solids: BufferGeometry; readonly pools: BufferGeometry } {
-  beyondFloors ??= buildBeyondFloors();
-  beyondSolids ??= buildBeyondSolids();
-  beyondPools ??= buildBeyondPools();
-  return { floors: beyondFloors, solids: beyondSolids, pools: beyondPools };
+  return hallBeyondGeometry();
 }
 
 /** Draw order of the beyond's blended meshes, after the opaque room: the floors, then the joinery, then the light on them. */
@@ -286,15 +301,32 @@ export function reflectionsOutdated(signature: number, captured: number | null):
  */
 const CAPTURE_SUN_MAP_WAITS = 2;
 
+/**
+ * The options the hall's materials are built with, for the device's finish
+ * (hall-finish.ts): the floor carries its light (hall-floor-light.ts) where the
+ * reflection map goes, so not on a software rasteriser (`liveLight` false).
+ */
+export function hallMaterialOptions(base: Omit<HallMaterialOptions, "floorLight">, liveLight: boolean): HallMaterialOptions {
+  return { ...base, floorLight: liveLight };
+}
+
 /** What the resources share with every rebuild: the photographs, the walls' detail and the beyond's photographs. */
-interface HallShared {
+export interface HallShared {
   readonly photos: HallPhotos;
   readonly detail: HallDetailLayer;
   readonly beyondPhotos: HallBeyondPhotos | null;
 }
 
-function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSun | null, multisampled: boolean, sectionPreset: SectionPreset, shared: HallShared): HallResources {
-  const textures = paintHallTextures(quality);
+/**
+ * The hall's textures, materials and uniforms for a mood, a sun, a section and the device's finish: what the model
+ * draws with. Exported for the tests, which build it as the model does, `paint` standing in for the canvas the
+ * walls' textures are painted on.
+ */
+export function createHallResources(
+  quality: number, initialMood: HallMoodSpec, sun: HallSun | null, multisampled: boolean, sectionPreset: SectionPreset, shared: HallShared, liveLight: boolean,
+  paint: (quality: number) => HallTextures = paintHallTextures,
+): HallResources {
+  const textures = paint(quality);
   const { photos, detail } = shared;
   const mood = new HallMoodUniforms();
   mood.apply(initialMood, initialMood, 1);
@@ -306,11 +338,11 @@ function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSu
   // all of it by default, so they are on the screen as scanned, or as much as
   // the view's address asks for (`?toe=0.04` is the hall under Neutral alone).
   setFilmToe(photographToeFor(window.location.search));
-  const materials = createHallMaterials(textures, photos, mood, section, sun, {
+  const materials = createHallMaterials(textures, photos, mood, section, sun, hallMaterialOptions({
     glazing, alphaToCoverage: multisampled, detail: fine,
     // A near wall's slivers of moulding past its cut take the section's room line (hall-materials.ts outsideSliver).
     sliverColour: sectionRoomLine(sectionPreset, mood, sun !== null, sun),
-  });
+  }, liveLight));
   const casters = sun === null ? null : createHallCasterMaterials(photos);
   const doorSwing = new DoorSwingUniforms();
   const doorMaterials = createDoorLeafMaterials(textures, photos, mood, section, doorSwing, sun, { card: sectionPreset.leaves === "card", detail: fine });
@@ -359,7 +391,7 @@ function createResources(quality: number, initialMood: HallMoodSpec, sun: HallSu
   return { textures, photos, mood, section, glazing, materials, chandelierMaterials, selfLit, bulbScale, cutaway, casters, doorSwing, doorMaterials, beyond, detail };
 }
 
-/** Disposes what createResources made (the shared photographs and detail are disposed with their owners). */
+/** Disposes what createHallResources made (the shared photographs and detail are disposed with their owners). */
 function disposeResources(resources: HallResources): void {
   disposeHallTextures(resources.textures);
   disposeHallMaterials(resources.materials);
@@ -379,7 +411,25 @@ function glazingPanes(): ReturnType<typeof buildGlazingPanes> {
   return paneGeometry;
 }
 
-export function GrandHallModel({ mood, view, finish: finishOverride, overviewChandeliers = true, moodSeconds = 1.6, sunlit = false, multisampled = false, stage = false }: GrandHallModelProps): ReactElement {
+export function GrandHallModel(props: GrandHallModelProps): ReactElement | null {
+  const [geometryReady, setGeometryReady] = useState(
+    () => isHallInitialGeometryReady() || !isThresholdCovering(usePlannerArrivalStore.getState().phase),
+  );
+  useEffect(() => {
+    if (geometryReady) return undefined;
+    let live = true;
+    void prepareHallInitialGeometry().then(() => {
+      if (live) setGeometryReady(true);
+    }, () => {
+      if (live) setGeometryReady(true);
+    });
+    return () => { live = false; };
+  }, [geometryReady]);
+  if (!geometryReady) return null;
+  return <GrandHallModelBody {...props} />;
+}
+
+function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChandeliers = true, moodSeconds = 1.6, sunlit = false, multisampled = false, stage = false }: GrandHallModelProps): ReactElement {
   const gl = useThree((state) => state.gl);
   const scene = useThree((state) => state.scene);
   const invalidate = useThree((state) => state.invalidate);
@@ -401,8 +451,8 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
   const beyondPhotos = useMemo(() => (wantsBeyondPhotos(sectionPreset) ? new HallBeyondPhotos() : null), [sectionPreset]);
   useEffect(() => () => { beyondPhotos?.dispose(); }, [beyondPhotos]);
   const resources = useMemo(
-    () => createResources(quality, HALL_MOODS[mood], sun, multisampled, sectionPreset, { photos, detail, beyondPhotos }),
-    [beyondPhotos, detail, multisampled, photos, quality, sectionPreset, sun],
+    () => createHallResources(quality, HALL_MOODS[mood], sun, multisampled, sectionPreset, { photos, detail, beyondPhotos }, liveLight),
+    [beyondPhotos, detail, liveLight, multisampled, photos, quality, sectionPreset, sun],
   );
   const thresholds = useMemo(() => hallThresholdGeometry(), []);
   // The doors' leaves (hall-doors.ts): built once, swung in the shader.
@@ -443,6 +493,10 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
   const doorRaycast = useMemo(() => function raycast(this: Mesh, raycaster: Raycaster, intersects: Intersection[]): void {
     raycastDoorLeaves(this, raycaster, intersects, (door) => doorSwing.current.angle(door), (wall) => cutState.current[wall] ?? HALL_CUTS.none);
   }, []);
+  // The room, its walls and its thresholds the same way: a raycast meets only
+  // what this frame's cuts leave drawn, never a ledge or a ceiling the cutaway
+  // has taken away (hallMeshRaycasts), as its material's mask draws it.
+  const hallRaycast = useMemo(() => hallMeshRaycasts(() => cutState.current), []);
   const cutsEasing = useRef(false);
   // The cuts ease in the frame loop, which draws on demand: the stage coming or going asks for a frame. Where no
   // screen shows the hall as a stage, this asks for none.
@@ -499,7 +553,13 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     resources.glazing.set(sunlit);
     invalidate();
   }, [invalidate, resources, sunlit]);
-  useEffect(() => { setReflection(null); }, [environment]);
+  useEffect(() => {
+    setReflection(null);
+    // A device with live light owes the room its first capture; one without plans none, so the arrival waits for
+    // none (AL6: it used to wait out the grace on every software renderer).
+    useHallViewStore.getState().planReflections(environment !== null);
+    return () => { useHallViewStore.getState().planReflections(false); };
+  }, [environment]);
 
   // A layout effect, before the precompile job's below: the job installs the
   // capture's texture as it starts, and what was there before is kept first.
@@ -599,17 +659,26 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     surfaces.startSurfaces(HALL_PHOTO_COUNT + 1);
     photos.load(quality, (_kind, loaded) => {
       if (!live) return;
+      // A photograph arriving changes what the light falls on: settling it owes a capture for it in the same store
+      // update (hall-view-store.ts), so the arrival never sees the surfaces settled beside reflections without them.
       useHallViewStore.getState().settleSurface(loaded);
-      // A photograph arriving changes what the light falls on, and the walls'
-      // glazing (its alpha) decides where the sun comes through.
-      if (loaded) { captureNeeded.current = true; sunRef.current?.redraw(); invalidate(); }
+      // The walls' glazing (its alpha) decides where the sun comes through. Always wake a
+      // frame when settling so a deferred initial reflection capture can run.
+      if (loaded) { captureNeeded.current = true; sunRef.current?.redraw(); }
+      invalidate();
     });
     const slices: number[] = [];
     if (import.meta.env.DEV) window.__venHallArrivalSlices = slices;
     const onSlice = import.meta.env.DEV ? (ms: number): void => { slices.push(ms); } : undefined;
-    loadWallRelief().then((loaded) => prepareWallRelief(loaded, { live: () => live, ...(onSlice === undefined ? {} : { onSlice }) })).then((drawn) => {
+    const covered = isThresholdCovering(usePlannerArrivalStore.getState().phase);
+    loadWallRelief().then((loaded) => prepareWallRelief(loaded, {
+      live: () => live,
+      ...(covered ? { budgetMs: COVERED_SLICE_BUDGET_MS } : {}),
+      ...(onSlice === undefined ? {} : { onSlice }),
+    })).then((drawn) => {
       if (!live) return;
-      // As drawn: without the relief inside the doorways, which the modelled leaves replace.
+      // As drawn: without the relief inside the doorways, which the modelled leaves replace. Settling it owes a capture
+      // for it in the same store update.
       setRelief(drawn);
       useHallViewStore.getState().settleSurface(true);
       captureNeeded.current = true;
@@ -617,7 +686,10 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
       invalidate();
     }, (error: unknown) => {
       // Without the relief the walls stay flat photographs (a build stopped by unmounting says nothing).
-      if (live && !(error instanceof SlicedBuildCancelled)) useHallViewStore.getState().settleSurface(false);
+      if (live && !(error instanceof SlicedBuildCancelled)) {
+        useHallViewStore.getState().settleSurface(false);
+        invalidate();
+      }
     });
     return () => {
       live = false;
@@ -647,6 +719,12 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     invalidate();
   }, [invalidate, mood, resources]);
 
+  // Wake close-up wall detail streaming once the arrival threshold has finished dissolving.
+  const thresholdActive = usePlannerArrivalStore((s) => isThresholdActive(s.phase));
+  useEffect(() => {
+    if (!thresholdActive) invalidate();
+  }, [invalidate, thresholdActive]);
+
   useFrame((state, delta) => {
     let moving = false;
     // The room's environment is installed before its first frame, the void
@@ -674,6 +752,7 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
       setCandleLight(resources.mood.candles);
       if (!hallSkyState.moving && reflectionsOutdated(moodSignature(sky.mood), capturedSignature.current)) {
         captureNeeded.current = true;
+        useHallViewStore.getState().oweReflection();
       }
     }
     const active = sky === null ? blend.current : null;
@@ -684,7 +763,7 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
       state.gl.toneMappingExposure = resources.mood.exposure;
       setSceneGrade(resources.mood.whiteBalance, resources.mood.saturation);
       setCandleLight(resources.mood.candles);
-      if (active.t >= 1) { blend.current = null; captureNeeded.current = true; }
+      if (active.t >= 1) { blend.current = null; captureNeeded.current = true; useHallViewStore.getState().oweReflection(); }
       else moving = true;
     }
     // Recapture the room's environment once nothing is blending: whole, with
@@ -693,7 +772,16 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     // the sun's shared map (hall-sun.ts): a map waiting to be redrawn is left
     // to this frame's main pass, and the capture follows on the next.
     const roomGroup = room.current;
-    if (environment !== null && captureNeeded.current && blend.current === null && !hallSkyState.moving && roomGroup !== null) {
+    // While the arrival threshold covers the stage, wait until all room photos
+    // and wall relief settle before running the PMREM reflection capture once
+    // (instead of capturing 5 times back-to-back as each surface arrives).
+    const arrivalPhase = usePlannerArrivalStore.getState().phase;
+    const surfaces = useHallViewStore.getState().surfaces;
+    const waitingOnInitialSurfaces = isThresholdCovering(arrivalPhase)
+      && surfaces !== null
+      && surfaces.total > 0
+      && surfaces.loaded + surfaces.failed < surfaces.total;
+    if (environment !== null && captureNeeded.current && !waitingOnInitialSurfaces && blend.current === null && !hallSkyState.moving && roomGroup !== null) {
       if (sun !== null && sun.light.shadow.needsUpdate && captureWaits.current < CAPTURE_SUN_MAP_WAITS) {
         captureWaits.current += 1;
       } else {
@@ -708,14 +796,18 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
         // The room's reflections see its doors shut, as photographed.
         const doorAngles = resources.doorSwing.shut();
         try {
-          const captured = withGlazingClosed(resources.glazing, panes.current, () => withoutSunMapDraw(sun, () => environment.capture(roomGroup)));
-          state.scene.environment = captured;
-          state.scene.environmentIntensity = resources.mood.reflections;
-          if (reflection !== captured) setReflection(captured);
-          // The light it was captured in, so a later sky recaptures only once it differs.
-          capturedSignature.current = sky === null ? null : moodSignature(sky.mood);
-        } catch {
-          // Without its own reflections the room keeps the previous environment.
+          // Settles the capture the arrival is owed either way: without its own reflections the room keeps the
+          // previous environment (hall-reflection-capture.ts).
+          takeHallReflections(
+            () => withGlazingClosed(resources.glazing, panes.current, () => withoutSunMapDraw(sun, () => environment.capture(roomGroup))),
+            (captured) => {
+              state.scene.environment = captured;
+              state.scene.environmentIntensity = resources.mood.reflections;
+              if (reflection !== captured) setReflection(captured);
+              // The light it was captured in, so a later sky recaptures only once it differs.
+              capturedSignature.current = sky === null ? null : moodSignature(sky.mood);
+            },
+          );
         } finally {
           resources.doorSwing.restore(doorAngles);
           resources.bulbScale.value = 1;
@@ -729,14 +821,15 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     state.camera.getWorldDirection(lookDirection);
     const effective = view === "auto" ? resolveHallView(camera, -lookDirection.y, resolvedView.current) : view;
     resolvedView.current = effective;
-    const targets = HALL_WALLS.map((wall) => wallCutHeight(effective, wall, camera, stage ? STAGE_NEAR_CUT_M : HALL_CUTS.near));
+    const targets = hallWallTargets(effective, camera, stage);
     targets.push(effective === "walk" ? HALL_CUTS.none : HALL_CUTS.hidden);
     // Chandeliers: always on a walk, never in plan, and in the overview only
     // once the camera comes down toward the room (with hysteresis).
     const group = chandelierGroup.current;
     if (group !== null) {
       const shown = chandeliersShown.current;
-      const chandelierCeiling = stage ? STAGE_CHANDELIER_CEILING_M : 10.5;
+      // Higher while the stage is held or the camera is on its way to it (hall-stage-cuts.ts).
+      const chandelierCeiling = hallChandelierCeiling(stage, useHallViewStore.getState().stagePhase);
       const show = effective === "walk" || (effective === "overview" && overviewChandeliers
         && (shown ? camera[1] < chandelierCeiling + 1 : camera[1] < chandelierCeiling));
       if (shown !== show) { chandeliersShown.current = show; moving = true; }
@@ -770,7 +863,8 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
     // Each wall's doors swing open while it is cut, and shut on a walk; under
     // reduced motion they are there at once. A door that starts to move does
     // not spend the demand loop's idle gap.
-    const swinging = doorSwing.current.step(cutState.current, effective === "walk", hallFrameStep(delta, !doorsMoving.current), prefersReducedMotion);
+    // A wall headed under the floor (the stage's fourth wall) keeps its doors shut, so nothing past them shows (doorCuts).
+    const swinging = doorSwing.current.step(hallDoorCuts(effective, camera, stage, cutState.current), effective === "walk", hallFrameStep(delta, !doorsMoving.current), prefersReducedMotion);
     doorsMoving.current = swinging;
     resources.doorSwing.set((door) => doorSwing.current.angle(door));
     moving = moving || swinging;
@@ -785,9 +879,10 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
       beyondFading.current = fading;
       moving = moving || fading;
     }
-    // The walls' detail follows the camera and this frame's cuts. The
-    // reduced-motion query is asked only when a tile arrives or fades.
-    if (detail.enabled) {
+    // The walls' detail follows the camera and this frame's cuts. Hold close-up
+    // 2 mm tile streaming while the Living Threshold covers or dissolves so
+    // texture uploads never contend with the arrival choreography.
+    if (detail.enabled && !isThresholdActive(arrivalPhase)) {
       const result = detail.update({
         camera: state.camera, heightPx: state.gl.domElement.height, cuts: cutState.current,
         delta: hallFrameStep(delta, !detailActive.current), reducedMotion: prefersReducedMotion, renderer: detailRenderer,
@@ -808,12 +903,12 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
       {[...geometry.geometries].map(([key, part]) => {
         const material = resources.materials.get(key);
         if (material === undefined) return null;
-        return <mesh key={key} name={`grand-hall-${key}`} geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} />;
+        return <mesh key={key} name={`grand-hall-${key}`} geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} raycast={hallRaycast(key)} />;
       })}
       {[...walls.geometries].map(([key, part]) => {
         const material = resources.materials.get(key);
         if (material === undefined) return null;
-        return <mesh key={`walls-${key}`} name={`grand-hall-walls-${key}`} geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} />;
+        return <mesh key={`walls-${key}`} name={`grand-hall-walls-${key}`} geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} raycast={hallRaycast(key)} />;
       })}
       {resources.casters !== null && (
         <group name="grand-hall-sun-casters">
@@ -875,7 +970,7 @@ export function GrandHallModel({ mood, view, finish: finishOverride, overviewCha
       {[...thresholds.geometries].map(([key, part]) => {
         const material = resources.materials.get(key);
         if (material === undefined) return null;
-        return <mesh key={`thresholds-${key}`} name="grand-hall-thresholds" geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} />;
+        return <mesh key={`thresholds-${key}`} name="grand-hall-thresholds" geometry={part} material={material} frustumCulled={false} receiveShadow={sun !== null} raycast={hallRaycast(key)} />;
       })}
     </group>
   );

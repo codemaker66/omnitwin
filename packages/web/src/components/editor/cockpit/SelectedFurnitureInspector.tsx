@@ -12,7 +12,9 @@ import { SCALE_MIN, SCALE_MAX } from "../../../lib/planner-tools.js";
 import { canApplyTableLinenToItem, effectiveTableLinenStyle, isDiningTableItem } from "../../../lib/furniture-semantics.js";
 import { dispatchPlannerToolbarCommand } from "../../../lib/planner-toolbar-events.js";
 import { useEscapeLayer } from "../../../lib/planner-keys.js";
-import { asOneUndoStep } from "../../../lib/planner-keymap.js";
+import { NOT_MOVED_OUTSIDE_ROOM, asOneUndoStep } from "../../../lib/planner-keymap.js";
+import { postPlacementNotice } from "../../../stores/placement-notice-store.js";
+import type { RoomMove } from "../../../lib/room-edge.js";
 import { referenceSceneEntries, referenceSceneSummary, referenceSelection, type ReferenceSceneEntry } from "../../../lib/reference-scene-model.js";
 import { floorNames, withFloorNames } from "../../../lib/floor-names.js";
 import { countLabel } from "../../../lib/count-label.js";
@@ -58,10 +60,19 @@ function NumberControl({ label, value, step, min, max, onCommit }: NumberControl
         }
         setError(null);
         if (Math.abs(next - value) > 1e-9) onCommit(next);
+        // The field says what the piece has, not what was typed: a commit that changes the value draws the field
+        // afresh (its key); one the piece did not take (stopped at a wall, refused) leaves this, the value it has.
+        event.currentTarget.value = String(value);
       }}
       onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }} />
     {error !== null && <small role="alert">{error}</small>}
   </label>;
+}
+
+/** Said when a typed X or Z is past the room's walls and the piece stopped at them: the number it now has. */
+export function stoppedAtWallLine(axis: "x" | "z", metres: number): string {
+  const figure = metres.toFixed(3).replace("-", "\u2212");
+  return `Stopped at the room's wall: ${axis.toUpperCase()} is ${figure} m.`;
 }
 
 function NumberFact({ label, value }: { readonly label: string; readonly value: string }): ReactElement {
@@ -89,8 +100,22 @@ function InspectorTransforms({ primary, members, ids }: {
   const item = primary.item;
   const scale = normalizeFurnitureScale(item.scale);
   const group = members.length > 1;
+  // A typed position past the room's edge takes the piece to the edge, the way it was going (lib/room-edge);
+  // the field then shows where it stands, and the notice says the number was changed. One standing outside,
+  // where a save refuses it, moves only back in.
   const move = (axis: "x" | "z", metres: number): void => {
-    asOneUndoStep(() => { usePlacementStore.getState().moveItemsByDelta(ids, axis === "x" ? toRenderSpace(metres) - item.x : 0, axis === "z" ? toRenderSpace(metres) - item.z : 0); });
+    const moved: { move: RoomMove | null | undefined } = { move: undefined };
+    asOneUndoStep(() => { moved.move = usePlacementStore.getState().moveItemsInRoom(ids, axis === "x" ? toRenderSpace(metres) - item.x : 0, axis === "z" ? toRenderSpace(metres) - item.z : 0); });
+    if (moved.move === null) {
+      postPlacementNotice(NOT_MOVED_OUTSIDE_ROOM);
+      return;
+    }
+    // Undefined while a preview holds the layout still: then nothing was asked of the room, and nothing is said.
+    if (moved.move === undefined || !moved.move.held) return;
+    const now = usePlacementStore.getState().placedItems.find((placed) => placed.id === item.id);
+    if (now === undefined) return;
+    const stands = Number(toRealWorld(axis === "x" ? now.x : now.z).toFixed(3));
+    if (Math.abs(stands - metres) > 0.0005) postPlacementNotice(stoppedAtWallLine(axis, stands));
   };
   const rotate = (degrees: number): void => {
     const delta = degrees * Math.PI / 180 - item.rotationY;

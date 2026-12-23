@@ -1,5 +1,6 @@
 import type { Action } from "@omnitwin/types";
 import { asJson, type ActionContext } from "./action-log.js";
+import type { PlannerActionIntent } from "./action-log-intents.js";
 
 // ---------------------------------------------------------------------------
 // surface-actions — G4 Slice 2 (03 §1).
@@ -11,8 +12,11 @@ import { asJson, type ActionContext } from "./action-log.js";
 // ---------------------------------------------------------------------------
 
 export interface SurfaceActionSpec {
-  /** Namespaced lowercase verb, e.g. `markup.draw`, `lighting.rig.set-count`. */
-  readonly intent: string;
+  /** Namespaced lowercase verb, e.g. `markup.draw`, `lighting.rig.set-count`.
+   *  One of the planner's listed kinds (lib/action-log-intents.ts), so the
+   *  contract test makes one of it. An accepted AI proposal is applied
+   *  through here too, under the kinds its actions already have. */
+  readonly intent: PlannerActionIntent;
   /** Provenance tool tag, e.g. `markup`, `event-details`, `lighting-rig`. */
   readonly tool: string;
   readonly payload: unknown;

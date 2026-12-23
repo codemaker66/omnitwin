@@ -1,21 +1,23 @@
 import { expect, test, type Page } from "@playwright/test";
-import { CalendarResponseSchema, EventPhaseGraphSchema, HallkeeperSheetSummarySchema } from "@omnitwin/types";
+import { CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventPhaseGraphSchema, HallkeeperAcknowledgementSchema, HallkeeperSheetSummarySchema, SupplierArrivalSchema } from "@omnitwin/types";
 import { unreadableText } from "./support/readability.js";
 
 // ---------------------------------------------------------------------------
-// E2E: the Day Board (/hallkeeper/today), goal 19 S3, read room by room in
-// the desks' register (concept C, 10 November 2026).
+// E2E: the Day Board (/hallkeeper/today), goal 19 S3, the sentence first
+// (direction A, 22 November 2026, T-753): the day's sentence, the next
+// action, one line of counts, and a card per room in the desks' register.
 //
 // The board breathes only where the attention system says (D3): a dot on a
-// slot whose moment approaches, the live slot's glow, a copper ring on a
-// request nobody owns; every breath shares one epoch phase, and nothing else
-// on the page moves. Its legend is worded as the slots are, every label
-// reads at 12 px and 4.5:1 on both registers, a finished booking keeps its
-// words at full strength, the rooms with nothing on share one line, the
-// arrow keys step the day, a phone reads every room in one column and opens
-// a slot under its own room, and reduced motion keeps every word and loses
-// every breath. The calendar is intercepted before transport with the clock
-// fixed at 13:00 on the day.
+// slot whose moment approaches, live's ink ring, and the halo round the next
+// action while a request nobody owns waits; every breath shares one epoch
+// phase, and nothing else on the page moves. Its legend, folded at the foot,
+// is worded as the slots are, every label reads at 12 px and 4.5:1 on both
+// registers, a finished booking keeps its words at full strength under All
+// of today, the rooms with nothing on share one line, the arrow keys step
+// the day, a phone reads the rooms one to a row with their photographs and
+// opens a slot under its own room, and reduced motion keeps every word and
+// loses every breath. The calendar is intercepted before transport with the
+// clock fixed at 13:00 on the day.
 // ---------------------------------------------------------------------------
 
 const API = "http://localhost:3001";
@@ -76,6 +78,78 @@ const LINKED_DAY = CalendarResponseSchema.parse({
   conflicts: { ...DAY.conflicts, conflicts: [] },
 });
 
+/** 13:00 with an instruction in each room: a dinner in its last twelve
+ *  minutes, a reception whose toasts are eight minutes off, and a wedding
+ *  whose florist is due in ten (read on the office view alone). */
+async function askEveryRoom(page: Page): Promise<void> {
+  const [, SALOON] = ROOMS;
+  const busy = CalendarResponseSchema.parse({
+    ...DAY,
+    entries: [
+      booking(2, 0, "Chamber dinner", "09:00", "13:12"),
+      booking(3, 1, "Drinks reception", "12:30", "14:00", EVENT),
+      booking(5, 2, "Wedding ceremony", "14:30", "16:00"),
+      booking(4, 0, "Board meeting", "17:30", "19:00"),
+      { entryType: "phase", id: "51000000-0000-4000-8000-000000000001", spaceId: SALOON[0], eventId: EVENT, eventName: "Drinks reception",
+        name: "Toasts", startsAt: at("13:08"), endsAt: at("13:20"), sortOrder: 1 },
+    ],
+    conflicts: { ...DAY.conflicts, conflicts: [] },
+  });
+  await page.route(`${API}/calendar?**`, (route) => { void route.fulfill({ json: { data: busy } }); });
+  await page.route(`${API}/venues/${VENUE}/supplier-arrivals?**`, (route) => {
+    void route.fulfill({ json: { data: [SupplierArrivalSchema.parse({
+      id: "52000000-0000-4000-8000-000000000001", venueId: VENUE, bookingId: "50000000-0000-4000-8000-000000000005",
+      supplierName: "Thistle Flowers", category: "florist", arrivesAt: at("13:10"), leavesBy: null, entrance: null, contact: null, note: null,
+      arrivedAt: null, arrivedByName: null, leftAt: null, leftByName: null, revision: 1, updatedAt: at("09:00"),
+    })] } });
+  });
+}
+
+/** 13:00 with every room at risk: each has a function on, another that comes
+ *  too soon after it, and a reason that runs over a line on a short wall. */
+async function crowdTheWall(page: Page): Promise<void> {
+  const crowded = CalendarResponseSchema.parse({
+    ...DAY,
+    entries: ROOMS.flatMap((_, room) => [
+      booking(room * 2 + 1, room as 0 | 1 | 2 | 3, "Chamber of Commerce awards luncheon", "11:00", "13:12"),
+      booking(room * 2 + 2, room as 0 | 1 | 2 | 3, "Incorporation of Hammermen annual dinner", "14:00", "19:00"),
+    ]),
+    conflicts: { ...DAY.conflicts, conflicts: ROOMS.map(([id], room) => ({
+      id: `c${String(room)}`, type: "insufficient_turnaround", severity: "blocking", spaceId: id,
+      entryIds: [room * 2 + 1, room * 2 + 2].map((entry) => `50000000-0000-4000-8000-00000000000${String(entry)}`),
+      explanation: "48 minutes between the awards luncheon and the annual dinner; this changeover needs 4 hours, and the room is set again in between.",
+    })) },
+  });
+  await page.route(`${API}/calendar?**`, (route) => { void route.fulfill({ json: { data: crowded } }); });
+}
+
+/** The animation on the edge of the booking that owes a pulse, and how often it runs. */
+async function pulse(page: Page): Promise<readonly string[]> {
+  return page.locator(".dayboard-signal[data-pulse]").evaluateAll((edges) => edges.map((edge) => {
+    const style = getComputedStyle(edge);
+    return `${style.animationName} ${style.animationIterationCount}`;
+  }));
+}
+
+/** What a wall hides without a word: a part of a card outside its room, a
+ *  card whose lines are taller than it is, or a room off the screen. */
+async function cutOnTheWall(page: Page): Promise<readonly string[]> {
+  return page.evaluate(() => Array.from(document.querySelectorAll(".dayboard-room")).flatMap((room) => {
+    const name = room.getAttribute("aria-label") ?? "a room";
+    const card = room.getBoundingClientRect();
+    const over = Array.from(room.querySelectorAll(".dayboard-duty, .dayboard-verb-words, .dayboard-slab-why, .dayboard-room-why, .dayboard-then"))
+      .filter((part) => part.getClientRects().length > 0)
+      .filter((part) => {
+        const box = part.getBoundingClientRect();
+        return box.bottom > card.bottom + 0.5 || box.right > card.right + 0.5 || box.top < card.top - 0.5;
+      }).map((part) => `${name}: ${part.className}`);
+    const main = room.querySelector(".dayboard-room-main");
+    if (main !== null && main.scrollHeight > main.clientHeight) over.push(`${name}: ${String(main.scrollHeight - main.clientHeight)} px of its lines are cut`);
+    if (card.bottom > window.innerHeight + 0.5) over.push(`${name} leaves the screen`);
+    return over;
+  }));
+}
+
 async function linkTheSheet(page: Page): Promise<void> {
   await page.route(`${API}/calendar?**`, (route) => { void route.fulfill({ json: { data: LINKED_DAY } }); });
   await page.route(`${API}/venues/${VENUE}`, (route) => {
@@ -106,9 +180,11 @@ async function linkTheSheet(page: Page): Promise<void> {
   });
 }
 
-async function openBoard(page: Page, path = "/hallkeeper/today"): Promise<string[]> {
+/** Opens the board at 13:00, the clock held there; or from `running`, a clock that goes on. */
+async function openBoard(page: Page, path = "/hallkeeper/today", running?: Date): Promise<string[]> {
   const asked: string[] = [];
-  await page.clock.setFixedTime(NOW);
+  if (running === undefined) await page.clock.setFixedTime(NOW);
+  else await page.clock.install({ time: running });
   await page.addInitScript((venueId) => {
     Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
     Object.defineProperty(window, "__OMNITWIN_SEED_USER__", {
@@ -116,6 +192,13 @@ async function openBoard(page: Page, path = "/hallkeeper/today"): Promise<string
       writable: false,
     });
   }, VENUE);
+  // Every read the board makes that this file does not answer is refused at
+  // once, as by the closed port on the runner, so when the board comes to rest
+  // is the board's own and not the machine's: Windows takes about two seconds
+  // to refuse a closed local port, and queues the rest behind six connections.
+  // Registered first, so it runs last: every answer below, and any a test adds,
+  // wins.
+  await page.route(`${API}/**`, (route) => { void route.abort("connectionrefused"); });
   await page.route(`${API}/calendar?**`, (route) => {
     asked.push(new URL(route.request().url()).searchParams.get("from") ?? "");
     void route.fulfill({ json: { data: DAY } });
@@ -133,36 +216,58 @@ async function openBoard(page: Page, path = "/hallkeeper/today"): Promise<string
 }
 
 interface Breaths {
+  /** No work was under way on the board: none of the house Activity
+   *  loaders, which turn for as long as a read runs and go with it. */
+  readonly atRest: boolean;
   readonly total: number;
   readonly rogue: number;
   readonly delays: readonly string[];
 }
 
 /** Every endless animation inside the board, and whether the attention
- *  system sanctions it: a dot on a slab with a motion, the live slab's
- *  overlay, or a ring. */
+ *  system sanctions it: a dot on a slab with a motion, live's ring round
+ *  its dot, or the halo round the next action's mark. Whether the board was
+ *  at rest is read in the same instant, so a count is never of one moment
+ *  and its rest of another. */
 async function endlessAnimations(page: Page): Promise<Breaths> {
   return page.evaluate(() => {
+    const atRest = document.querySelector(".dayboard [data-activity-indicator]") === null;
     const seen: { readonly sanctioned: boolean; readonly delay: string }[] = [];
     const lastDelay = (style: CSSStyleDeclaration): string => style.animationDelay.split(", ").pop() ?? "";
     for (const element of Array.from(document.querySelectorAll(".dayboard *"))) {
       const own = getComputedStyle(element);
       if (own.animationName !== "none" && own.animationIterationCount.includes("infinite")) {
-        const sanctioned = (element.classList.contains("dayboard-dot") && element.closest(".dayboard-slab")?.getAttribute("data-motion") !== "none")
-          || element.classList.contains("dayboard-ring");
+        const sanctioned = element.classList.contains("dayboard-dot") && element.closest(".dayboard-slab")?.getAttribute("data-motion") !== "none";
         seen.push({ sanctioned, delay: lastDelay(own) });
       }
       const after = getComputedStyle(element, "::after");
       if (after.animationName !== "none" && after.animationIterationCount.includes("infinite")) {
         seen.push({
-          sanctioned: (element.classList.contains("dayboard-slab") && element.getAttribute("data-motion") === "live-breath")
-            || element.classList.contains("dayboard-ring"),
+          sanctioned: (element.classList.contains("dayboard-dot") && element.closest(".dayboard-slab")?.getAttribute("data-motion") === "live-breath")
+            || element.classList.contains("dayboard-next-mark"),
           delay: lastDelay(after),
         });
       }
     }
-    return { total: seen.length, rogue: seen.filter((entry) => !entry.sanctioned).length, delays: [...new Set(seen.map((entry) => entry.delay))] };
+    return { atRest, total: seen.length, rogue: seen.filter((entry) => !entry.sanctioned).length, delays: [...new Set(seen.map((entry) => entry.delay))] };
   });
+}
+
+/** The board's endless animations, counted at rest. A read still under way
+ *  shows its loader, which turns until the read ends: the rota, which this
+ *  file refuses, is read again as the day lands if its first read has
+ *  already failed (T-838). Only the rest is waited for: the count is the one
+ *  taken in that instant, and a board that never comes to rest fails. */
+async function endlessAnimationsAtRest(page: Page): Promise<Breaths> {
+  const atRest: Breaths[] = [];
+  await expect.poll(async () => {
+    const seen = await endlessAnimations(page);
+    if (seen.atRest) atRest.push(seen);
+    return seen.atRest;
+  }, { message: "the board comes to rest, with no read under way" }).toBe(true);
+  const [first] = atRest;
+  if (first === undefined) throw new Error("the board was never seen at rest");
+  return first;
 }
 
 test.describe("Day Board", () => {
@@ -171,11 +276,11 @@ test.describe("Day Board", () => {
     const asked = await openBoard(page);
     await expect(page.getByText("Chamber dinner")).toBeVisible();
 
-    // Three dots breathe (doors soon, live, guests due) and the live slab's
-    // overlay; nothing else moves, and every breath shares one epoch phase.
-    const breaths = await endlessAnimations(page);
+    // Two dots breathe (doors soon, guests due) and live's ring round its
+    // ink dot; nothing else moves, and every breath shares one epoch phase.
+    const breaths = await endlessAnimationsAtRest(page);
     expect(breaths.rogue).toBe(0);
-    expect(breaths.total).toBe(4);
+    expect(breaths.total).toBe(3);
     expect(breaths.delays).toHaveLength(1);
 
     // Every state pairs an icon, a verb and a tone, and the legend is worded
@@ -191,25 +296,33 @@ test.describe("Day Board", () => {
       await expect(slab).toHaveCount(1);
       await expect(slab.locator(".dayboard-verb-words")).toHaveText(verb);
     }
+    // The legend waits folded at the foot until asked for.
+    await page.getByRole("button", { name: "What the colours mean" }).click();
     const legend = page.getByLabel("What the colours mean");
     for (const label of ["Scheduled", "Organisers due", "Guests due", "Doors soon", "Live", "Clear-down", "Ended", "Changeover at risk"]) {
       await expect(legend.getByText(label, { exact: true })).toBeVisible();
     }
 
-    // One sentence of the day, the hours across the rooms with the present
-    // on them, the turn-round before each function whose setup is still
-    // ahead, and the next action the room nearest its moment.
+    // The day and the venue's time over the day's sentence, the turn-round
+    // before what a room will do first, the counts in one line, what comes
+    // then, and the next action the room nearest its moment.
+    await expect(page.locator(".dayboard-overline")).toHaveText("Saturday 3 October · 13:00");
     await expect(page.locator(".dayboard-summary")).toHaveText("One function is live and two are getting ready.");
-    await expect(page.locator(".dayboard-now-plaque")).toHaveText("NOW13:00");
-    await expect(page.locator(".dayboard-gap-words")).toHaveText(["Turn-round 1 h 35", "Turn-round 3 h 30"]);
+    await expect(page.locator(".dayboard-gap-words")).toHaveText(["Turn-round 1 h 35"]);
+    await expect(page.locator(".dayboard-counts")).toHaveText("1 live·2 setting up·1 still to come");
+    await expect(page.locator(".dayboard-then")).toHaveText(["then 17:30 · Board meeting"]);
     await expect(page.locator(".dayboard-next")).toHaveText("Grand Hall · Doors · 5 min");
 
-    // A finished booking keeps its words; a room with nothing on is one name.
-    await expect(page.getByText("Hammermen lunch")).toBeVisible();
+    // A finished booking keeps its words under All of today; a room with
+    // nothing on is one name. (Its title, exactly: the building's line may
+    // name it too.)
+    await page.getByRole("region", { name: "Grand Hall" }).getByRole("button", { name: "All of today" }).click();
+    await expect(page.getByText("Hammermen lunch", { exact: true })).toBeVisible();
     expect(await page.locator(".dayboard-tone-faded").evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
     await expect(page.locator(".dayboard-free")).toHaveText("Also free today: South Gallery.");
     await expect(page.getByRole("region", { name: "South Gallery" })).toHaveCount(0);
     expect(await unreadableText(page, ".dayboard", "day board")).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("office-timetable.png"), fullPage: true });
 
     // → reads tomorrow; t comes back to today.
     const reads = asked.length;
@@ -218,38 +331,81 @@ test.describe("Day Board", () => {
     await expect.poll(() => asked.length).toBeGreaterThan(reads);
     await page.keyboard.press("t");
     await expect(page.getByLabel("Day", { exact: true })).toHaveValue("2026-10-03");
+
+    // What each room is asked for next stands in words on its booking, in its own colour, and reads at any size.
+    await askEveryRoom(page);
+    await page.reload();
+    await expect(page.locator(".dayboard-duty")).toHaveText(["Ends in 12 min", "Toasts in 8 min", "Supplier in 10 min"]);
+    await expect(page.locator(".dayboard-signal")).toHaveCount(3);
+    expect(await unreadableText(page, ".dayboard", "what each room is asked for")).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("office-instructions.png"), fullPage: true });
   });
 
   test("keeps every word and loses every breath under reduced motion", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1000, height: 900 });
     await openBoard(page);
+    await expect(page.locator('[data-signal="amber-deep"] .dayboard-signal')).toBeVisible();
     await expect(page.locator(".dayboard-slab[data-state='live'] .dayboard-verb-words")).toHaveText("LIVE · 30 min elapsed");
     const running = await page.evaluate(() => Array.from(document.querySelectorAll(".dayboard *"))
       .flatMap((element) => [getComputedStyle(element), getComputedStyle(element, "::after"), getComputedStyle(element, "::before")])
       .filter((style) => style.animationName !== "none").length);
     expect(running).toBe(0);
+
+    // The doors of the Chamber dinner open at 13:05, on a page that has stood since 13:04:20: nothing pulses for what
+    // stood when it opened, and its edge alone turns as they do. Under reduced motion it turns without moving.
+    const moving = await page.context().newPage();
+    await moving.emulateMedia({ reducedMotion: "reduce" });
+    await moving.setViewportSize({ width: 1000, height: 900 });
+    await openBoard(moving, "/hallkeeper/today", new Date(Date.parse(at("13:04")) + 20_000));
+    const dinner = moving.locator(".dayboard-slab").filter({ hasText: "Chamber dinner" });
+    await expect(dinner).toHaveAttribute("data-signal", "amber-deep");
+    await expect(moving.locator(".dayboard-signal[data-pulse]")).toHaveCount(0);
+    await moving.clock.pauseAt(new Date(at("13:05")));
+    await expect(dinner).toHaveAttribute("data-signal", "live");
+    expect(await pulse(moving)).toEqual(["none 1"]);
+    // With motion allowed, the same edge gives its two dips and no more.
+    await moving.emulateMedia({ reducedMotion: "no-preference" });
+    expect(await pulse(moving)).toEqual(["lt-signal 2"]);
+    await expect(moving.locator(".dayboard-signal[data-pulse]")).toHaveCount(0, { timeout: 8_000 });
+
+    // The keyboard stays in its room when the function it was on goes under All of today.
+    const saloon = moving.locator(".dayboard-room").filter({ has: moving.getByRole("heading", { name: "Saloon" }) });
+    await saloon.getByRole("button", { name: /^Drinks reception,/u }).focus();
+    await moving.clock.pauseAt(new Date(at("15:01")));
+    await expect(saloon.locator(".dayboard-room-main").getByRole("button", { name: /^Board meeting,/u })).toBeVisible();
+    await expect(saloon.getByRole("button", { name: /^All of today/u })).toBeFocused();
   });
 
-  test("reads the rooms down a phone in one column, the present on their hours, and opens a slot under its own room", async ({ page }) => {
+  test("reads the rooms down a phone one to a row with their photographs, the next action held at the top, and opens a slot under its own room", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openBoard(page);
     await expect(page.getByText("Chamber dinner")).toBeVisible();
 
-    // Every room in use in one column (concept C), none wider than the
-    // phone, and the page never wider than the screen.
+    // Every room in use, one to a row, none wider than the phone, and the
+    // page never wider than the screen.
     await expect(page.locator(".dayboard")).toHaveAttribute("data-layout", "phone");
     await expect(page.locator(".dayboard-room")).toHaveCount(3);
     const fit = await page.evaluate(() => ({
       page: document.documentElement.scrollWidth,
       screen: window.innerWidth,
-      rooms: [...document.querySelectorAll(".dayboard-room")].map((room) => Math.round(room.getBoundingClientRect().right)),
+      rooms: [...document.querySelectorAll(".dayboard-room")].map((room) => {
+        const box = room.getBoundingClientRect();
+        return { left: Math.round(box.left), right: Math.round(box.right) };
+      }),
+      photos: [...document.querySelectorAll(".dayboard-room-photo")].map((photo) => {
+        const box = photo.getBoundingClientRect();
+        return [Math.round(box.width), Math.round(box.height)];
+      }),
     }));
     expect(fit.page).toBeLessThanOrEqual(fit.screen);
-    for (const right of fit.rooms) expect(right).toBeLessThanOrEqual(fit.screen);
-    // The present on the hours above the rooms and on every room's bar.
-    await expect(page.locator(".dayboard-now-plaque")).toHaveText("NOW13:00");
-    await expect(page.locator(".dayboard-bar-now")).toHaveCount(3);
+    for (const room of fit.rooms) expect(room.right).toBeLessThanOrEqual(fit.screen);
+    expect(new Set(fit.rooms.map((room) => room.left)).size).toBe(1);
+    // Each with a small square photograph of the room.
+    expect(fit.photos).toEqual([[64, 64], [64, 64], [64, 64]]);
+    // The next action held at the top while the rooms scroll under it.
+    expect(await page.locator(".dayboard-next").evaluate((next) => getComputedStyle(next).position)).toBe("sticky");
+    await expect(page.locator(".dayboard-next")).toHaveText("Grand Hall · Doors · 5 min");
     expect(await unreadableText(page, ".dayboard", "the phone")).toEqual([]);
 
     await linkTheSheet(page);
@@ -265,13 +421,111 @@ test.describe("Day Board", () => {
     expect(await unreadableText(page, ".dayboard", "a linked sheet on a phone")).toEqual([]);
   });
 
+  test("marks a Diary move on its slot, says what changed in the panel, and hands the keyboard on once Got it lands", async ({ page }) => {
+    const CHANGE = "90000000-0000-4000-8000-000000000001";
+    const DINNER = "50000000-0000-4000-8000-000000000002";
+    let acknowledged = false;
+    await openBoard(page);
+    await linkTheSheet(page);
+    // The Chamber dinner was moved an hour later in the Diary this morning, and nobody on the floor has it yet.
+    await page.route(`${API}/events/awaiting-acknowledgement?**`, (route) => {
+      void route.fulfill({ json: { data: [EventAwaitingAcknowledgementSchema.parse({
+        eventId: EVENT, truncated: false,
+        changes: acknowledged ? [] : [{
+          id: CHANGE, eventId: EVENT, venueId: VENUE, configurationId: null, proposalId: null, handoffPackId: null,
+          actorUserId: null, actorRole: "staff", actorLabel: "Diary desk", sourceKind: "event", sourceId: DINNER,
+          title: "Times moved", summary: "Grand Hall: 1 h later.",
+          beforeSummary: "Grand Hall, Sat 3 Oct, 17:00 to 22:00", afterSummary: "Grand Hall, Sat 3 Oct, 18:00 to 23:00",
+          affectedSurfaces: ["timings"], audienceRoles: ["staff", "hallkeeper"], riskLevel: "attention",
+          requiresHallkeeperAcknowledgement: true, createdAt: at("10:00"),
+          movedTo: { spaceId: ROOMS[0][0], startsAt: at("18:00"), endsAt: at("23:00") }, eventWide: false,
+        }],
+        lastAcknowledgement: acknowledged ? { at: at("13:00"), by: "E2E Hallkeeper", byUserId: null } : null,
+      })] } });
+    });
+    // Got it is held at the server until the board has been seen to keep it pressable and focused.
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route(`${API}/events/${EVENT}/change-acknowledgements`, async (route) => {
+      if (route.request().method() !== "POST") { await route.fallback(); return; }
+      await held;
+      acknowledged = true;
+      await route.fulfill({ status: 201, json: { data: HallkeeperAcknowledgementSchema.parse({
+        id: "91000000-0000-4000-8000-000000000001", changeId: CHANGE, eventId: EVENT,
+        acknowledgedBy: "92000000-0000-4000-8000-000000000001", acknowledgedByRole: "hallkeeper", note: null, createdAt: at("13:00"),
+      }) } });
+    });
+    await page.reload();
+
+    // The mark is on the slot, in its spoken name as on its face.
+    const slab = page.getByRole("button", { name: /^Chamber dinner,.*changed, a change to read/u });
+    await expect(slab).toBeVisible();
+    await expect(slab).toContainText("Changed");
+    await slab.click();
+    const changes = page.getByRole("region", { name: "What changed" });
+    await expect(changes.getByText("Times moved")).toBeVisible();
+    await expect(changes.getByText("Grand Hall, Sat 3 Oct, 17:00 to 22:00")).toBeVisible();
+    await expect(changes.getByText("Grand Hall, Sat 3 Oct, 18:00 to 23:00")).toBeVisible();
+
+    // Pressed from the keyboard, Got it says it is sending, stays pressable, and keeps the keyboard.
+    const gotIt = changes.getByRole("button", { name: "Got it" });
+    await gotIt.focus();
+    await page.keyboard.press("Enter");
+    await expect(gotIt).toHaveAttribute("aria-busy", "true");
+    expect(await gotIt.evaluate((button) => (button as HTMLButtonElement).disabled)).toBe(false);
+    await expect(gotIt).toBeFocused();
+    release();
+    // Once it lands the changes leave, and the keyboard goes to who has them, not to the page.
+    await expect(changes).toHaveCount(0);
+    const seenBy = page.locator(".dayboard-changes-seen");
+    await expect(seenBy).toContainText("last acknowledged a change to this event");
+    await expect(seenBy).toBeFocused();
+    // The mark leaves the slot, whose spoken name no longer says it has a change to read.
+    await expect(page.locator(".dayboard-slab").filter({ hasText: "Chamber dinner" })).not.toContainText("Changed");
+    expect(await unreadableText(page, ".dayboard", "what changed, acknowledged")).toEqual([]);
+  });
+
   test("wears the dark register on the wall, without the day controls, readable from across the room", async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     await openBoard(page, "/hallkeeper/today?register=wall");
     await expect(page.getByRole("main", { name: "The Day Board, wall display" })).toBeVisible();
     await expect(page.locator(".dayboard")).toHaveAttribute("data-register", "wall");
     await expect(page.getByRole("button", { name: "Previous day" })).toHaveCount(0);
+    const doors = page.locator('[data-signal="amber-deep"] .dayboard-signal');
+    const guests = page.locator('[data-signal="amber"] .dayboard-signal');
+    await expect(doors).toBeVisible();
+    await expect(guests).toBeVisible();
+    const colour = (edge: HTMLElement | SVGElement): string => getComputedStyle(edge).borderLeftColor;
+    expect(await doors.evaluate(colour)).not.toBe(await guests.evaluate(colour));
     await expect(page.locator(".dayboard-slab[data-state='live'] .dayboard-verb-words")).toHaveText("LIVE · 30 min elapsed");
     expect(await unreadableText(page, ".dayboard", "the wall")).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("wall-timetable.png") });
+
+    // The wall says what each room is asked for next, never the running order's own words or a supplier's; and a short
+    // wall keeps that line inside its room, with what comes then still in it.
+    await askEveryRoom(page);
+    await page.reload();
+    const duties = page.locator(".dayboard-duty");
+    await expect(duties).toHaveText(["Ends in 12 min", "Phase in 8 min"]);
+    await expect(page.locator(".dayboard")).not.toContainText("Toasts");
+    expect(await unreadableText(page, ".dayboard", "the wall's instructions")).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("wall-instructions.png") });
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await expect(duties).toHaveCount(2);
+    expect(await unreadableText(page, ".dayboard", "a short wall's instructions")).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath("short-wall-instructions.png") });
+    expect(await cutOnTheWall(page)).toEqual([]);
+
+    // Every room at risk with a long reason: the reason gives way, and what comes then stays whole.
+    await crowdTheWall(page);
+    for (const [width, height] of [[1920, 1080], [1280, 720]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.reload();
+      await expect(page.locator(".dayboard-slab-why")).toHaveCount(4);
+      await expect(page.locator(".dayboard-then")).toHaveText(ROOMS.map(() => /^then 14:00 · Incorporation of Hammermen annual dinner/u));
+      expect(await cutOnTheWall(page)).toEqual([]);
+      expect(await unreadableText(page, ".dayboard", `a crowded wall, ${String(height)} high`)).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`crowded-wall-${String(height)}.png`) });
+    }
   });
 });

@@ -32,7 +32,9 @@ import {
 // event (a released or cancelled one left there does not hold the link).
 // The enquiry row is locked FOR NO KEY UPDATE, so two holds pencilled at once
 // still share one event, and a writer holding a key share on the enquiry (a
-// viewing's insert, through its foreign key) never makes the bind wait.
+// viewing's insert, through its foreign key) never makes the bind wait. A
+// booking moved to another event takes its enquiry before either event, as
+// every writer that holds an enquiry and then takes an event does.
 //
 // The join files a lost deal on its enquiry's event beside an open one; a
 // platform admin reopening it (PATCH /opportunities/:id) is refused with a
@@ -290,6 +292,41 @@ describe.skipIf(target === undefined)("the spine: the bind joins the enquiry's o
     const moved = await datelessEvent(v.venueId, "Where the interest goes");
     expect(await updateBookingCore(spine.db, v.admin, prospect.id, { eventId: moved })).toMatchObject({ ok: true });
     expect(await enquiryEvent(enquiryId)).toBe(moved);
+  });
+
+  /** How another connection's lock of an event, asked for without waiting as its writers take it, is answered: granted, or the refusal's code. */
+  async function eventLockAnswer(eventId: string): Promise<string> {
+    return pool.query("SELECT id FROM events WHERE id = $1 FOR NO KEY UPDATE NOWAIT", [eventId])
+      .then(() => "granted", (error: unknown) => (typeof error === "object" && error !== null && "code" in error ? String(error.code) : "failed"));
+  }
+
+  it("a booking moved to another event takes its enquiry before either event, so it cannot deadlock a writer that holds the enquiry and then takes one of them", { timeout: 30_000 }, async () => {
+    // These hold an enquiry and then take an event: a hold made from the
+    // enquiry or bound through it (its status sync takes the event it joined),
+    // an edit of the enquiry's name (it follows onto the events the join made
+    // for it), an erasure. A move that held the two events while it waited for
+    // the enquiry would wait on such a writer while that writer waited on it.
+    const v = await venue("a move beside the enquiry's writer");
+    const enquiryId = await enquiryIn(pool, v.venueId);
+    const hold = await holdFromEnquiry(v.admin, holdBody(v, enquiryId));
+    const left = hold.eventId;
+    if (left === null) throw new Error("The hold was not bound to an event");
+    const joined = await datelessEvent(v.venueId, "Where it moves");
+    let moving: Promise<unknown> = Promise.resolve();
+    try {
+      await withLockedEnquiry(enquiryId, "NO KEY UPDATE", async (client) => {
+        moving = updateBookingCore(spine.db, v.admin, hold.id, { eventId: joined });
+        // The move waits for the enquiry, and holds neither event while it does.
+        await waitsOnLock(`%from "enquiries"%for no key update%`);
+        expect({ left: await eventLockAnswer(left), joined: await eventLockAnswer(joined) }).toEqual({ left: "granted", joined: "granted" });
+        await client.query("COMMIT");
+      });
+    } finally {
+      // Whatever was found, the move ends before the next case begins.
+      await moving.catch(() => undefined);
+    }
+    expect(await moving).toMatchObject({ ok: true });
+    expect(await enquiryEvent(enquiryId)).toBe(joined);
   });
 
   it("two holds pencilled at once from one enquiry still share one event, and the link names it", async () => {
@@ -694,27 +731,53 @@ describe.skipIf(target === undefined)("the spine: the bind joins the enquiry's o
     expect(await listingOf("proposal", proposalId)).toEqual([{ reason: "paths_disagree", candidate_event_ids: [boundTo, reached].sort() }]);
   });
 
-  it("a bind meeting the join's run waits on the enquiry the run holds until it commits, then joins the event the run put the enquiry and its deal in; nothing is left apart or listed", { timeout: 30_000 }, async () => {
-    // Relies on step 2 taking the deal's enquiry FOR SHARE before it joins the
-    // deal (and its proposal) to the one event the proposal reaches, and on a
-    // later round of the same run joining the enquiry there through its deal:
-    // the run holds the enquiry until it commits.
+  /** How another connection's lock of the enquiry, asked for without waiting, is answered: granted, or the refusal's code. */
+  async function lockAnswer(enquiryId: string, mode: "SHARE" | "NO KEY UPDATE"): Promise<string> {
+    return pool.query(`SELECT id FROM enquiries WHERE id = $1 FOR ${mode} NOWAIT`, [enquiryId])
+      .then(() => "granted", (error: unknown) => (typeof error === "object" && error !== null && "code" in error ? String(error.code) : "failed"));
+  }
+
+  it("a bind meeting the join's run as it joins the enquiry's deal waits on the share the run holds of the enquiry until it commits, then joins the event the run put the enquiry and its deal in; nothing is left apart or listed", { timeout: 30_000 }, async () => {
+    // Relies on four rules of the run, none of them a make round's: step 1 of
+    // its first round leaves the enquiry, whose open deal has no event yet, and
+    // writes nothing; step 2 takes a deal's enquiry FOR SHARE before it joins
+    // the deal to the one event the deal's own sent proposal reaches by its
+    // plan; that join's record is the run's first row naming the venue, where
+    // a holder of the venue's row stops it; a later round joins the enquiry to
+    // its deal's event (path deal), so the run holds it until it commits.
     const v = await venue("the join first, a bind beside it");
     const { enquiryId, dealId, proposalId, reached } = await dealReachingElsewhere(v);
+    const venueHolder = await pool.connect();
     const joiner = await pool.connect();
-    let open = false;
+    let holdingVenue = false;
+    let inRun = false;
+    let joining: Promise<Error | null> | null = null;
     let holding: Promise<Booking> | null = null;
+    let runFailed: Error | null = null;
     try {
+      await venueHolder.query("BEGIN");
+      holdingVenue = true;
+      await venueHolder.query("SELECT id FROM venues WHERE id = $1 FOR UPDATE", [v.venueId]);
       await joiner.query("BEGIN");
-      open = true;
-      expect((await watchedJoin(joiner)).ungranted).toBe(0);
+      inRun = true;
+      joining = joiner.query("SELECT * FROM spine_join_old_records()")
+        .then((): null => null, (error: unknown): Error => (error instanceof Error ? error : new Error("The join failed")));
+      // The run stops at the venue's row, after step 2 took the deal's enquiry and before it wrote anything of it.
+      await waitsOnLock("%spine_join_old_records%");
+      // Only a share holds the enquiry then: another share is granted at once, a write is refused.
+      expect({ share: await lockAnswer(enquiryId, "SHARE"), write: await lockAnswer(enquiryId, "NO KEY UPDATE") })
+        .toEqual({ share: "granted", write: "55P03" });
       holding = holdFromEnquiry(v.admin, holdBody(v, enquiryId));
-      // The bind waits for the enquiry the run holds.
+      // The bind waits for the enquiry the run holds only by that share.
       await waitsOnLock(`%from "enquiries"%for no key update%`);
     } finally {
-      if (open) await joiner.query("COMMIT");
+      if (holdingVenue) await venueHolder.query("COMMIT");
+      venueHolder.release();
+      runFailed = joining === null ? null : await joining;
+      if (inRun) await joiner.query("COMMIT");
       joiner.release();
     }
+    if (runFailed !== null) throw runFailed;
     if (holding === null) throw new Error("No hold was made");
     const hold = await holding;
     expect({ enquiry: await enquiryEvent(enquiryId), deal: await dealEvent(dealId), hold: hold.eventId })

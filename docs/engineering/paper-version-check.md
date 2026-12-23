@@ -3,7 +3,7 @@
 Every printed hallkeeper sheet states in words which version it is and when it
 was printed, and carries a QR code that opens a no-sign-in page answering one
 question: is this copy current? This is fix-first item 16 of the October 2026
-upgrade brief (`D:/claude/dream-platform-20261016/redteam/final__judge.json`,
+upgrade brief (`final__judge.json`,
 `adjudicate__living-record.json`).
 
 ## What the paper says
@@ -15,9 +15,36 @@ upgrade brief (`D:/claude/dream-platform-20261016/redteam/final__judge.json`,
   sheet is usually issued days before the morning it is printed. One function
   writes it: `describeSheetCopy` in `packages/types/src/sheet-paper-check.ts`.
 - QR code: an approved copy encodes `/sheet-check?s=<snapshot id>&v=<version>&h=<16 hex of the source hash>&p=<printed minute>`;
-  a draft copy encodes `/sheet-check?c=<configuration id>&p=…`. The PDF adds
+  a draft copy encodes `/sheet-check?c=<working-copy handle>&p=…`. The PDF adds
   its own printed minute; the browser print's QR comes from the payload
   (`paperCheck.qr`, a module matrix) and carries no printed minute.
+- A draft copy printed now carries a working-copy handle, not the
+  configuration id: a guest's preview layout is read and saved by whoever holds
+  its id, and paper leaves the building. The handle is a one-way SHA-256 digest
+  of the id, shaped as a version-8 UUID (`workingCopyHandle` in
+  `services/sheet-paper-check.ts`); only the check resolves it, by working out
+  each layout's handle in PostgreSQL. What a newly printed code lets its reader
+  do: ask whether the copy is current, and nothing else; the handle opens no
+  layout, saves over none and is no sheet's address.
+- Limits. Draft copies printed before the handle carry `c=<configuration id>`;
+  they are still answered, and the id on that paper still opens a guest's
+  preview layout to whoever holds it: nothing here recalls paper already
+  printed. A sheet whose code cannot be encoded prints no code at all, never
+  a code for its own address (`/hallkeeper/<configuration id>`). The paper
+  check says nothing about who may read a layout's internal handoff pack: the
+  layout's owner still compiles and reads a pack bound to no event
+  (`docs/engineering/event-client-access.md`).
+- The browser print still shows the page's address. The sheet's Print button
+  prints the page itself, whose address is `/hallkeeper/<configuration id>`,
+  and the print rules (`hallkeeper-workspace.css`, a 12 mm page margin) leave
+  the browser's own header and footer alone. A browser that prints the page's
+  address there, as desktop browsers do unless the reader turns that off, puts
+  the configuration id on every page in plain text; for a guest's preview
+  layout that is the id that reads and saves the plan. The handle keeps the
+  id out of the code, and the PDF, which prints no address, keeps it off the
+  page; a browser print does not. This is read from the code and the
+  browsers' default header and footer: no print preview has been taken to
+  see it on a page.
 - On the PDF the line sits in the header under the event's name, as
   `Approved by <name> · v7, issued 16 Oct 14:02, printed 17 Oct 06:02` (a draft
   reads `Draft, printed 17 Oct 06:02 · not yet approved. Check with the duty
@@ -41,6 +68,13 @@ version or fingerprint, deleted layout, damaged approval) gets the same
 cannot be used to enumerate sheets. "Current" uses the same rule the sheet is
 served by: the layout is approved and its newest approved snapshot carries the
 layout's own approval time.
+
+"Current" is about the layout, not the hours. Approval freezes the layout, and
+the sheet's times (Setup from, Ready by, Guests in) are read from the Diary
+booking and the event's phases at every read (`resolveTiming` in
+`services/hallkeeper-sheet-v2-data.ts`), so a printed copy can be current and
+still carry hours the Diary has since moved. Nothing on the check, the sheet or
+the reviews desk says that the hours have moved since a copy was printed.
 
 The page (`packages/web/src/pages/SheetCheckPage.tsx`) says the answer in one
 sentence with the next step ("Ask the duty manager for v9 before setting up").

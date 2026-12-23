@@ -1,0 +1,73 @@
+{
+  "about": "Where the planner writes a piece's note in each kind of action it sends: the members that lead to the note in the payload or inverse, any item of a list written 0. Recorded from what the planner sends with a note on every piece, through every place its builders write one, and held to it by the web app's action-log contract test. The API's retention suite stores each kind with a note at each place through the log's write route and runs the real retention pass over them.",
+  "kinds": {
+    "event.details.update": { "payload": [], "inverse": [] },
+    "history.redo": { "payload": [], "inverse": [] },
+    "history.undo": { "payload": [], "inverse": [] },
+    "layout.restore": {
+      "payload": [
+        ["added", 0, "object", "notes"],
+        ["removed", 0, "object", "notes"],
+        ["updated", 0, "after", "notes"],
+        ["updated", 0, "before", "notes"]
+      ],
+      "inverse": [
+        ["added", 0, "object", "notes"],
+        ["removed", 0, "object", "notes"],
+        ["updated", 0, "after", "notes"],
+        ["updated", 0, "before", "notes"]
+      ]
+    },
+    "lighting.rig.clear": { "payload": [], "inverse": [] },
+    "lighting.rig.import-fixture": { "payload": [], "inverse": [] },
+    "lighting.rig.remove-fixture": { "payload": [], "inverse": [] },
+    "lighting.rig.reset": { "payload": [], "inverse": [] },
+    "lighting.rig.set-count": { "payload": [], "inverse": [] },
+    "lighting.rig.set-imported-count": { "payload": [], "inverse": [] },
+    "log.summarized": { "payload": [], "inverse": [] },
+    "markup.clear": { "payload": [], "inverse": [] },
+    "markup.draw": { "payload": [], "inverse": [] },
+    "markup.erase": { "payload": [], "inverse": [] },
+    "markup.restore": { "payload": [], "inverse": [] },
+    "object.batch": {
+      "payload": [
+        ["added", 0, "object", "notes"],
+        ["removed", 0, "object", "notes"],
+        ["updated", 0, "after", "notes"],
+        ["updated", 0, "before", "notes"]
+      ],
+      "inverse": [
+        ["added", 0, "object", "notes"],
+        ["removed", 0, "object", "notes"],
+        ["updated", 0, "after", "notes"],
+        ["updated", 0, "before", "notes"]
+      ]
+    },
+    "object.place": {
+      "payload": [
+        ["added", 0, "object", "notes"]
+      ],
+      "inverse": [
+        ["removed", 0, "object", "notes"]
+      ]
+    },
+    "object.remove": {
+      "payload": [
+        ["removed", 0, "object", "notes"]
+      ],
+      "inverse": [
+        ["added", 0, "object", "notes"]
+      ]
+    },
+    "object.update": {
+      "payload": [
+        ["updated", 0, "after", "notes"],
+        ["updated", 0, "before", "notes"]
+      ],
+      "inverse": [
+        ["updated", 0, "after", "notes"],
+        ["updated", 0, "before", "notes"]
+      ]
+    }
+  }
+}

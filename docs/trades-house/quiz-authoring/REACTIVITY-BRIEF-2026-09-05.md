@@ -1,6 +1,6 @@
 # Addendum brief — the world that answers you (read AFTER quiz-magnificence-brief.md)
 
-Read `quiz-magnificence-brief.md` first (same folder): the rules for agents, the constraints, the instrument. Then read the plan it produced, which is now the standing design: `C:\Users\blake\omnitwin2\docs\superpowers\specs\2026-09-04-magnificent-quiz-design.md` (sections 0–14; skim the appendices). Your job is to extend that plan, not to relitigate it: the stack (DOM/CSS/SVG tableaux + a small WebGL2 "Lantern" + Three/Spark only inside the real Hall), the story frame (the year in the burgh, told in the Hall the night before the roll), the voice (Rothfuss body × Pratchett aside), the fairness gates, and the delivery cards are decided. Cite them by section number.
+Read `quiz-magnificence-brief.md` first (same folder): the rules for agents, the constraints, the instrument. Then read the plan it produced, which is now the standing design: `docs/superpowers/specs/2026-09-04-magnificent-quiz-design.md` (sections 0–14; skim the appendices). Your job is to extend that plan, not to relitigate it: the stack (DOM/CSS/SVG tableaux + a small WebGL2 "Lantern" + Three/Spark only inside the real Hall), the story frame (the year in the burgh, told in the Hall the night before the roll), the voice (Rothfuss body × Pratchett aside), the fairness gates, and the delivery cards are decided. Cite them by section number.
 
 ## Blake's second brief — verbatim (this governs the extension)
 

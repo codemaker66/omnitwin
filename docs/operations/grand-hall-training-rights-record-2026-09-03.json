@@ -32,7 +32,7 @@
     "lcc2MeshAsIndependentJudge": "allowed",
     "dispatchPolicy": "agent-driven RunPod path (network volume + API key) now; the Foundry gate remains the target and reads this record",
     "d006a": "treated as accepted for this work by the owner's grant; the ADR status is updated separately",
-    "spendAuthority": "owner-loaded credits ($200 on 2026-09-03), agent reports spend per run and asks before exceeding the balance",
+    "spendAuthority": "owner-loaded credits, agent reports spend per run and asks before exceeding the balance",
     "localCudaTraining": "not used; RunPod remains the training environment (D-016)"
   },
   "termsReviewedAt": "2026-09-03",

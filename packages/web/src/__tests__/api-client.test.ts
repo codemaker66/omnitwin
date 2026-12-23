@@ -58,6 +58,16 @@ describe("request content type", () => {
   });
 });
 
+describe("api.patch", () => {
+  it("hands the caller's abort signal on to fetch, so a save that is given up on is called off", async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ data: { ok: true } }));
+    const limit = new AbortController();
+    await api.patch("/test", { name: "Wedding breakfast" }, OkSchema, { signal: limit.signal });
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.signal).toBe(limit.signal);
+  });
+});
+
 describe("api.get", () => {
   it("forwards an AbortSignal to fetch", async () => {
     const controller = new AbortController();

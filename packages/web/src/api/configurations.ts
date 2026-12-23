@@ -39,6 +39,10 @@ export interface ObjectMetadata {
   /** Said by the API in place of `notes`, to a reader a guest plan's notes
    *  are kept from: this piece holds one. Never sent back. */
   readonly noteHeld?: boolean;
+  /** The put-back this piece stands by, if somebody put it back after it was
+   *  taken away: a mark made new each time (PlacedObjectMetadataSchema in
+   *  @omnitwin/types; lib/unheard-save). A save hands back the one it read. */
+  readonly putBackAs?: string;
 }
 
 export const ObjectMetadataResponseSchema = z.object({
@@ -52,6 +56,8 @@ export const ObjectMetadataResponseSchema = z.object({
   notes: z.string().optional(),
   // A mark, not the layout: anything but a boolean reads as absent.
   noteHeld: z.boolean().optional().catch(undefined),
+  // A mark too: anything but a string reads as absent.
+  putBackAs: z.string().optional().catch(undefined),
 }).nullable();
 
 const PlacedObjectResponseSchema = z.object({
@@ -139,6 +145,11 @@ export type GuestEnquiryResponse = z.infer<typeof GuestEnquiryResponseSchema>;
 
 export interface BatchObjectInput {
   readonly id?: string;
+  /** For a piece not yet answered, in place of `id` (the API refuses both at
+   *  once): the identity this planner made for it the first time it was sent,
+   *  which the API stores it under (lib/unheard-save). An API that does not
+   *  know it drops it and gives the piece an id of its own. */
+  readonly newId?: string;
   readonly assetDefinitionId: string;
   readonly positionX: number;
   readonly positionY: number;
@@ -263,18 +274,32 @@ export async function claimConfig(configId: string, claimSecret: string): Promis
   return api.post(`/configurations/${configId}/claim`, { claimSecret }, undefined, ConfigurationResponseSchema);
 }
 
+/**
+ * The signed-in save. For a guest plan the store sends it only for a document
+ * read with the plan's notes (lib/guest-plan-notes signedInRoutesSuit), and
+ * says so (`notesIncluded`). Once T-759's API half is live, the API takes the
+ * notes as sent and settles each note of a guest plan's signed-in save that
+ * does not say it; until then it takes every signed-in save as sent.
+ *
+ * That word is a protocol-version marker, not an authorization control. It
+ * tells the API this save comes from a planner that reads a guest plan again
+ * through the signed-in route before saving there, so a stale build, which
+ * saved a copy read without the notes, cannot erase them. Everyone this route
+ * admits may read and change every note anyway, so nothing may lean on it as
+ * a guard. An API from before T-759 strips the key it does not know.
+ */
 export async function authBatchSave(
   configId: string,
   objects: readonly BatchObjectInput[],
   expectedRevision: number,
-  transport?: BatchSaveTransport,
+  options?: BatchSaveOptions,
 ): Promise<BatchSaveResponse> {
   return api.post(
     `/configurations/${configId}/objects/batch`,
-    { expectedRevision, objects },
+    { expectedRevision, objects, ...(options?.notesIncluded === true ? { notesIncluded: true } : {}) },
     undefined,
     BatchSaveResponseSchema,
-    transport?.keepalive === true ? { keepalive: true } : undefined,
+    options?.keepalive === true ? { keepalive: true } : undefined,
   );
 }
 
@@ -284,11 +309,15 @@ export async function authBatchSave(
 // The planner's human layer: special instructions, day-of contact, per-
 // phase deadlines, access notes. Persists to the configurations.metadata
 // JSONB column via the auth PATCH endpoint. Each key sent replaces the stored
-// one whole and the others are kept (a shallow merge on the server). No single
-// key can be removed: the server refuses null for instructions and
-// gangwayReview, and only a null for the whole value clears the column, every
-// key with it. An eventKind of null is an answer, not a removal: the person
-// skipped the question (lib/event-kind-record).
+// one whole and the others are kept (a shallow merge on the server), except
+// instructions: they travel with the copy the Event details sheet opened with
+// (`instructionsBase`), and the server merges them onto what it holds field by
+// field, refusing a change that collides with one made elsewhere since
+// (lib/event-details-conflict, T-935). No single key can be removed: the
+// server refuses null for instructions and gangwayReview, and only a null for
+// the whole value clears the column, every key with it. An eventKind of null
+// is an answer, not a removal: the person skipped the question
+// (lib/event-kind-record).
 // ---------------------------------------------------------------------------
 
 export interface ConfigMetadataInput {
@@ -301,11 +330,24 @@ export interface ConfigMetadataInput {
 
 const PatchConfigResponseSchema = z.object({ id: z.string() }).loose();
 
+export interface PatchConfigMetadataOptions {
+  /** The instructions as the Event details sheet opened them, sent with its instructions (T-935). */
+  readonly instructionsBase?: EventInstructions;
+  /** The collisions a refused save was told of, sent back when the person chooses their own over them. */
+  readonly instructionsToReplace?: readonly { readonly at: string; readonly stored?: unknown }[];
+}
+
 export async function patchConfigMetadata(
   configId: string,
   metadata: ConfigMetadataInput | null,
+  signal?: AbortSignal,
+  options: PatchConfigMetadataOptions = {},
 ): Promise<unknown> {
-  return api.patch(`/configurations/${configId}`, { metadata }, PatchConfigResponseSchema);
+  const path = `/configurations/${configId}`;
+  const body = { metadata, ...options };
+  return signal === undefined
+    ? api.patch(path, body, PatchConfigResponseSchema)
+    : api.patch(path, body, PatchConfigResponseSchema, { signal });
 }
 
 // ---------------------------------------------------------------------------

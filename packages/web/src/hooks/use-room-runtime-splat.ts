@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import type { RuntimePackage } from "@omnitwin/types";
+import { TRADES_HALL_ROOMS, type RuntimePackage } from "@omnitwin/types";
 import { useEditorStore } from "../stores/editor-store.js";
+import { useModelledGrandHall } from "../components/grand-hall/hall-space.js";
 import { useCockpitStore } from "../stores/cockpit-store.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { getLatestRuntimePackage } from "../api/runtime-packages.js";
@@ -25,7 +26,8 @@ import {
 
 // Resolves the captured splat for the room currently open in the planner. The
 // cockpit is single-tenant (Trades Hall): the room slug comes from the loaded
-// space, the venue is fixed.
+// space, the venue is fixed, and the Grand Hall's capture is the recorded
+// hall's alone (plannerCaptureRoom).
 //
 // Production keeps Gaussian splats unavailable while this work is in progress.
 // Development preserves the shared decision pipeline: a registered, immutable
@@ -63,6 +65,29 @@ function runtimeRoomSlug(slug: string | null): TradesHallRuntimeRoomSlug | null 
   return TRADES_HALL_RUNTIME_ROOMS.find((room) => room.slug === slug)?.slug ?? null;
 }
 
+/** The Grand Hall's capture: the recorded hall's slug (TRADES_HALL_ROOMS, the record isRecordedGrandHall reads). */
+const GRAND_HALL_CAPTURE: TradesHallRuntimeRoomSlug = TRADES_HALL_ROOMS[0].slug;
+
+/**
+ * The runtime room whose capture the planner may mount for a space, by its
+ * slug. The Grand Hall's capture, its floor skin and its arrival are aligned
+ * to the recorded hall, so they are the space's only while it is the recorded
+ * hall (`recordedHall`: isRecordedGrandHall, through useModelledGrandHall).
+ * Any other row with the hall's slug gets no capture, as it gets no model:
+ * it is drawn and judged as stored.
+ */
+export function plannerCaptureRoom(spaceSlug: string | null, recordedHall: boolean): TradesHallRuntimeRoomSlug | null {
+  const room = runtimeRoomSlug(spaceSlug);
+  return room === GRAND_HALL_CAPTURE && !recordedHall ? null : room;
+}
+
+/** plannerCaptureRoom for the planner's open space: what the scene mounts, and what its controls offer. */
+export function usePlannerCaptureRoom(): TradesHallRuntimeRoomSlug | null {
+  const spaceSlug = useEditorStore((s) => s.space?.slug ?? null);
+  const recordedHall = useModelledGrandHall();
+  return plannerCaptureRoom(spaceSlug, recordedHall);
+}
+
 interface DeviceDayCapture {
   readonly decision: RuntimeAssetDecision;
   readonly transform: RuntimeAssetViewTransform;
@@ -91,8 +116,7 @@ function deviceDayCapture(search: string, roomSlug: string | null): DeviceDayCap
 }
 
 export function useRoomRuntimeSplat(): RoomRuntimeSplat {
-  const spaceSlug = useEditorStore((s) => s.space?.slug ?? null);
-  const roomSlug = runtimeRoomSlug(spaceSlug);
+  const roomSlug = usePlannerCaptureRoom();
   const user = useAuthStore((state) => state.user);
   const splatsAvailable = gaussianSplatsAvailable();
   const search = currentSearch();

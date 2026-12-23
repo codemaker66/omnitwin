@@ -6,6 +6,7 @@ import type {
   UpdateOpsTaskStatusInput,
 } from "@omnitwin/types";
 import { openCache, type CacheHandle } from "./idb-cache.js";
+import { deviceStamp, issueOperationId, queuedIssueRow, type QueuedIssue } from "./event-day-kept.js";
 
 /** The most earlier-press keys a task's row keeps: the API's bound
  *  (MAX_EARLIER_PRESS_KEYS in @omnitwin/types), copied here rather than
@@ -26,7 +27,9 @@ export const MAX_EARLIER_PRESS_KEYS = 20;
 // task (input.earlierPressKeys): the server refuses its replay once the task
 // has moved on, unless its last write was one of those presses (#418). Issue
 // creation keeps every queued issue; a step on a floor request keeps every
-// press, in the order pressed, each under its own key.
+// press, in the order pressed, each under its own key. A queued status or
+// issue keeps who pressed it and when (QueueAuthor; a status's pressedAt, an
+// issue's queuedAt): it is sent under whoever is signed in when it replays.
 // ---------------------------------------------------------------------------
 
 /** The keys a task's new row carries: those the replaced row carried, the
@@ -40,21 +43,51 @@ function earlierPressKeysFor(replaced: QueuedEventDayOp | undefined, input: Upda
   return keys.slice(-MAX_EARLIER_PRESS_KEYS);
 }
 
+/** Who pressed a queued status or logged a queued issue. Such a row is sent
+ *  under whoever is signed in when it replays, which on a shared tablet may
+ *  be the next person on shift; the row keeps its author, with the time it
+ *  was pressed (a status's pressedAt) or queued (an issue's queuedAt), so
+ *  the record can say who queued it and when.
+ *  Rows queued before rows carried this have neither field. */
+export interface QueueAuthor {
+  readonly authorUserId: string;
+  /** Absent when the account has no name. Never the sign-in email: the row
+   *  sits on the device, readable by whoever uses it next, until it is sent. */
+  readonly authorName?: string;
+}
+
 export type QueuedEventDayOp =
-  | {
+  | ({
     readonly kind: "task_status";
     readonly queueKey: string;
     readonly opsTaskId: string;
     readonly input: UpdateOpsTaskStatusInput;
     readonly queuedAt: string;
-  }
-  | {
+    /** When the press was made, kept on the device for the record and never
+     *  sent. A press put back in the queue keeps it; queuedAt is then when it
+     *  was put back. Rows queued before rows carried this have none. */
+    readonly pressedAt?: string;
+    /** When the row was queued, on a time that never runs backwards on this
+     *  device, in any of its tabs (deviceStamp): what a press landed on the
+     *  board is judged against, since the device's clock can step back
+     *  between two presses. Rows queued before rows carried this have none,
+     *  and are judged by queuedAt. */
+    readonly order?: string;
+  } & Partial<QueueAuthor>)
+  | ({
     readonly kind: "issue_create";
     readonly queueKey: string;
     readonly eventId: string;
-    readonly input: CreateEventDayIssueInput;
+    /** What is sent, in the shape every version of the page sends: never
+     *  with the issue's own id, which a page from before issues carried one
+     *  refuses (its schema is strict), keeping the row unsent for good. */
+    readonly input: Omit<CreateEventDayIssueInput, "id">;
+    /** The id the issue was logged under on the device, sent with it by a
+     *  page that knows it (EventDayOpsPage, sendIssue). Rows queued before
+     *  issues carried one have none. */
+    readonly issueId?: string;
     readonly queuedAt: string;
-  }
+  } & Partial<QueueAuthor>)
   | {
     /** Goal 19 S5: a fact about the room, tapped while offline. The key was
      *  minted at the tap, so the replay is the same fact; observedAt is the
@@ -111,16 +144,20 @@ function taskKey(opsTaskId: string): string {
   return `task:${opsTaskId}`;
 }
 
-function issueKey(clientOperationId: string): string {
-  return `issue:${clientOperationId}`;
-}
-
 function observationKey(idempotencyKey: string): string {
   return `observation:${idempotencyKey}`;
 }
 
 function requestStepKey(commandId: string): string {
   return `request:${commandId}`;
+}
+
+/** A row's author fields: none when no author is known. */
+function authorFields(author: QueueAuthor | null): Partial<QueueAuthor> {
+  if (author === null) return {};
+  return author.authorName === undefined
+    ? { authorUserId: author.authorUserId }
+    : { authorUserId: author.authorUserId, authorName: author.authorName };
 }
 
 function makeClientOperationId(prefix: string): string {
@@ -137,7 +174,21 @@ function queueCache(): CacheHandle<QueuedEventDayOp> {
   return cachedHandle;
 }
 
+/** What the queue says when the device cannot keep work for later: the
+ *  browser has no IndexedDB, so the queue would live in the page's memory and
+ *  go with the page. The board then says the change could not be saved on
+ *  this device; it never says it is saved there. */
+export const DEVICE_KEEPS_NOTHING = "This device has no storage that outlasts the page, so nothing can wait here to be sent.";
+
 export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
+  /** A task status or an issue is accepted only where it will still be there
+   *  after the page has gone: the board tells the person it is saved on this
+   *  device. (A fact about a room and a step on a request are the Day
+   *  Board's, and say what they say there.) */
+  function refuseUnlessKept(): void {
+    if (!handle.durable) throw new Error(DEVICE_KEEPS_NOTHING);
+  }
+
   async function list(): Promise<readonly QueuedEventDayOp[]> {
     const rows = await handle.list();
     return rows
@@ -182,7 +233,13 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
      *  (expectedStatus) keeps the keys of the device's earlier presses for
      *  the task: the replaced row's, read and written in the same step of
      *  the store (#418, ruling A). */
-    async enqueueTaskStatus(opsTaskId: string, input: UpdateOpsTaskStatusInput): Promise<void> {
+    async enqueueTaskStatus(
+      opsTaskId: string,
+      input: UpdateOpsTaskStatusInput,
+      author: QueueAuthor | null = null,
+      pressedAt?: string,
+    ): Promise<void> {
+      refuseUnlessKept();
       const key = taskKey(opsTaskId);
       const idempotencyKey = input.idempotencyKey ?? makeClientOperationId("task");
       await handle.upsert(key, (replaced): QueuedEventDayOp => {
@@ -194,23 +251,30 @@ export function createEventDayQueue(handle: CacheHandle<QueuedEventDayOp>) {
           opsTaskId,
           input: { ...pressed, idempotencyKey, ...(earlierPressKeys.length === 0 ? {} : { earlierPressKeys: [...earlierPressKeys] }) },
           queuedAt: new Date().toISOString(),
+          order: deviceStamp(),
+          // The row is this press now, so its author and its time are this press's.
+          ...authorFields(author),
+          ...(pressedAt === undefined ? {} : { pressedAt }),
         };
       });
     },
 
+    /** An issue, kept with the id it was logged under beside what is sent
+     *  (issueId): a tablet may go back to a page from before issues carried
+     *  an id, and that page must still be able to send it. The row is the
+     *  one the board writes before it sends the issue (event-day-kept.ts),
+     *  so either replaces the other. Resolves the row written, which the
+     *  board clears if it lands only after the wait for it has ended. */
     async enqueueIssueCreate(
       eventId: string,
-      input: CreateEventDayIssueInput,
+      report: CreateEventDayIssueInput,
       clientOperationId = makeClientOperationId("issue"),
-    ): Promise<void> {
-      const key = issueKey(clientOperationId);
-      await handle.put(key, {
-        kind: "issue_create",
-        queueKey: key,
-        eventId,
-        input,
-        queuedAt: new Date().toISOString(),
-      });
+      author: QueueAuthor | null = null,
+    ): Promise<QueuedIssue> {
+      refuseUnlessKept();
+      const row = queuedIssueRow(eventId, report, clientOperationId, author);
+      await handle.put(row.queueKey, row);
+      return row;
     },
 
     /** A tap about the room (goal 19 S5). Keyed by the tap's own key, so the
@@ -279,15 +343,21 @@ const defaultQueue = createEventDayQueue(queueCache());
 export function enqueueEventDayTaskStatus(
   opsTaskId: string,
   input: UpdateOpsTaskStatusInput,
+  author: QueueAuthor | null = null,
+  pressedAt?: string,
 ): Promise<void> {
-  return defaultQueue.enqueueTaskStatus(opsTaskId, input);
+  return defaultQueue.enqueueTaskStatus(opsTaskId, input, author, pressedAt);
 }
 
+/** An issue that carries its own id is kept under it: one row however often
+ *  it is written (before it is sent, after a failed send, a second press of
+ *  the same words). */
 export function enqueueEventDayIssueCreate(
   eventId: string,
   input: CreateEventDayIssueInput,
-): Promise<void> {
-  return defaultQueue.enqueueIssueCreate(eventId, input);
+  author: QueueAuthor | null = null,
+): Promise<QueuedIssue> {
+  return defaultQueue.enqueueIssueCreate(eventId, input, input.id === undefined ? undefined : issueOperationId(input.id), author);
 }
 
 export function enqueueEventDayObservation(venueId: string, input: RecordObservation): Promise<void> {

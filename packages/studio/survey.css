@@ -1,0 +1,50 @@
+/* Keep all views directly accessible, including the raised floor in Robert Adam. */
+#tourRail:has(#stationViews button:nth-child(5)) {
+  max-width: 97vw;
+  width: max-content;
+}
+#stationViews:has(button:nth-child(5)) {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, auto));
+  min-width: 0;
+}
+#stationViews:has(button:nth-child(5)) button {
+  min-width: 0;
+  padding: 4px 10px;
+  line-height: 1.2;
+  white-space: normal;
+}
+@media (max-width: 1439px) {
+  #stationViews:has(button:nth-child(5)) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1060px) {
+  #stationViews:has(button:nth-child(5)) button {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 930px) {
+  #tourRail:has(#stationViews button:nth-child(5)) {
+    grid-template-columns: 42px minmax(0, 1fr) 42px;
+    width: min(520px, 96vw);
+  }
+  #tourRail:has(#stationViews button:nth-child(5)) #chooser {
+    min-width: 0;
+  }
+}
+@media (max-width: 620px) and (max-height: 500px) {
+  #tourRail:has(#stationViews button:nth-child(5)) :is(#resetTour, #hideTour) {
+    bottom: calc(100% + 6px);
+  }
+  #tourRail:has(#stationViews button:nth-child(5)) #resetTour { left: 0; }
+  #tourRail:has(#stationViews button:nth-child(5)) #hideTour { right: 0; }
+}
+@media (max-width: 450px) {
+  #stationViews:has(button:nth-child(5)) button {
+    padding-inline: 2px;
+    font-size: 11px;
+    min-height: 38px;
+  }
+}

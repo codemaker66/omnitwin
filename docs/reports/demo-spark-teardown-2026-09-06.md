@@ -2,7 +2,7 @@
 
 Status: isolated implementation, CPU/build qualification and the coordinating agent's bounded furnished-planner browser check passed. No deployment performed. Full signed-in demo, visual acceptance and device qualification remain open.
 
-Worktree: `D:/claude/venviewer-demo-spark-teardown-20260906`
+Worktree: `venviewer-demo-spark-teardown-20260906`
 
 Branch: `codex/demo-spark-teardown`
 
@@ -10,7 +10,7 @@ Base: `63150e0601427c877f91c36cda5e5d73b445ddcf`, containing the furniture light
 
 ## Observed failure and bounded repair
 
-The real furnished draft passed the seating, shared attendance, and reload assertions, but its browser run recorded two unhandled `Error: Worker terminate` failures during 2D/3D switching. The original evidence remains at `D:/claude/demo-rehearsal-20260906/seating-check/result.json`.
+The real furnished draft passed the seating, shared attendance, and reload assertions, but its browser run recorded two unhandled `Error: Worker terminate` failures during 2D/3D switching. The original evidence remains in `seating-check/result.json` (kept outside the repository).
 
 `SparkRendererMount` already disposes its owned renderer on unmount. Pinned Spark 2.1.0 terminates its sort worker during disposal, rejecting pending sort RPCs, while its asynchronous sort/update chain can still be running. The error escapes that chain. This is a renderer lifecycle defect, separate from the seating changes.
 
@@ -57,9 +57,9 @@ Local verification JSON and the baseline failure log are retained under this wor
 The current worktree must use `--configLoader runner`. This avoids the existing shared `.vite-temp` junctions; the web `.vite` cache is private. No browser or GPU session was started by the implementation agent.
 
 ```powershell
-Set-Location 'D:/claude/venviewer-demo-spark-teardown-20260906/packages/web'
+Set-Location 'packages/web'
 $env:VITE_API_URL='https://api.venviewer.com'
-$env:SPLAT_STAGING_ROOT='D:/claude/splats'
+$env:SPLAT_STAGING_ROOT='the local splat staging folder'
 & 'C:/Program Files/nodejs/node.exe' './node_modules/vite/bin/vite.js' --configLoader runner --host 127.0.0.1 --port 5201 --strictPort
 ```
 
@@ -77,7 +77,7 @@ The actual saved demo draft passed from **13:44:25 to 13:45:02 UTC on 6 Septembe
 - Switching after capture readiness produces no teardown error. A fresh load was also switched to 2D in the `fallback` phase, before readiness; returning to 3D created a fresh renderer that reached `resolved`.
 - **Zero page errors and zero attempted writes.** GET-only real API passthrough was used; the expected anonymous 401 responses remain recorded. No fake saved state or API data was supplied.
 
-Evidence: `D:/claude/demo-rehearsal-20260906/combined-demo-check/result.json` and the three untouched screenshots in that directory. Harness: `D:/claude/demo-rehearsal-20260906/seating-check.mjs`, SHA-256 `4afd119bde4af20c23b12e4c1d20a68193f7a7165fa239fdca792e139983ad8b`. Original failed seating/teardown receipts remain under `seating-check/`.
+Evidence (kept outside the repository): `combined-demo-check/result.json` and the three untouched screenshots in that directory. Harness: `seating-check.mjs`, SHA-256 `4afd119bde4af20c23b12e4c1d20a68193f7a7165fa239fdca792e139983ad8b`. Original failed seating/teardown receipts remain under `seating-check/`.
 
 This demo reliability fix does not establish device-wide performance, completed reconstruction, photographic PSNR, a complete signed-in demo or the broader all-source Grand Hall quality targets. No push, deployment, paid job, raw asset edit or reconstruction acceptance occurred.
 
@@ -87,6 +87,6 @@ On the same unchanged implementation, the coordinator also passed a real round-t
 
 The earlier run also saved and restored, but its save-boundary SVG comparison was tighter than PostgreSQL's `numeric(8,3)` coordinate precision. Original failures are preserved. A harness-only correction permits the half-millimetre rounding bound at that boundary, while unsaved Undo/Redo, radius and clean-reopen checks remain strict. The successful rerun recorded actual rounding of 0.2711 mm / 0.1727 mm; no application code was changed. Across both runs, four additional saves affected only this demo draft, and all original object content was restored.
 
-Evidence: `D:/claude/demo-rehearsal-20260906/group-drag-combined-precision/`, including whitelisted original/moved/restored object snapshots, observed SVG comparison receipts, screenshots and `result.json`. Earlier failure: `group-drag-combined/`. Harness: `group-drag-rehearsal.mjs`, SHA-256 `e25004b708641a2264a0291ce5324ffa7de9aa5a01932b095daeba8e65a67faf`.
+Evidence (kept outside the repository): `group-drag-combined-precision/`, including whitelisted original/moved/restored object snapshots, observed SVG comparison receipts, screenshots and `result.json`. Earlier failure: `group-drag-combined/`. Harness: `group-drag-rehearsal.mjs`, SHA-256 `e25004b708641a2264a0291ce5324ffa7de9aa5a01932b095daeba8e65a67faf`.
 
 This covers one round-table group gesture in 2D and its persisted state, not all object types, 3D dragging or metric survey accuracy. Both test harnesses closed their browsers. The coordinator stopped the verified owned Vite process on port 5202 after the final run; other sessions were not stopped.

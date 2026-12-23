@@ -39,8 +39,12 @@ function when(iso: string | null): string {
   return iso === null ? "" : ` ${venueMoment(iso) ?? ""}`.trimEnd();
 }
 
-/** Where a request stands, said from what Stripe has reported. */
-export function depositStateWords(request: DepositRequestView): string {
+/**
+ * Where a request stands, said from what Stripe has reported. `readOnly`: the
+ * proposal was archived, so the client can no longer pay, and an unpaid
+ * request is not waiting for them.
+ */
+export function depositStateWords(request: DepositRequestView, readOnly = false): string {
   const attempt: DepositPaymentView | null = request.payments[0] ?? null;
   const settled = request.payments.find((payment) => payment.state === request.state) ?? attempt;
   switch (request.state) {
@@ -59,6 +63,7 @@ export function depositStateWords(request: DepositRequestView): string {
     case "requested":
       break;
   }
+  if (readOnly) return "Not paid.";
   if (attempt === null) return "Waiting for the client. They have not opened the payment page.";
   switch (attempt.state) {
     case "declined":

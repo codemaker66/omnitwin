@@ -70,6 +70,42 @@ describe("MeshBuilder", () => {
     expect(ball.build().getAttribute("position").count).toBe(BALL.length * 13);
   });
 
+  it("turns a lathe in bands when asked: each band its own run of vertices, the faces and their normals as they were", () => {
+    // Each face as its corners' positions and normals, in order.
+    const faces = (builder: MeshBuilder): string[] => {
+      const { positions, normals, indices } = builder.arrays();
+      const corner = (v: number): string => [0, 1, 2].map((k) => `${String(positions[v * 3 + k])}/${String(normals[v * 3 + k])}`).join(" ");
+      const out: string[] = [];
+      for (let t = 0; t < indices.length; t += 3) out.push([0, 1, 2].map((k) => corner(indices[t + k] ?? 0)).join(" | "));
+      return out;
+    };
+    const whole = new MeshBuilder();
+    whole.lathe([1, 0.5, -2], BALL, 12);
+    // The band each vertex was made in, as onBand last named it.
+    const bandOf: number[] = [];
+    const called: number[] = [];
+    let band = -1;
+    const banded = new MeshBuilder({
+      extraSize: 1,
+      extraName: "aBand",
+      extra: () => {
+        bandOf.push(band);
+        return [band];
+      },
+    });
+    banded.lathe([1, 0.5, -2], BALL, 12, 1, 1, 0, Math.PI, (j) => {
+      band = j;
+      called.push(j);
+    });
+    expect(called).toEqual([0, 1, 2, 3]);
+    expect(faces(banded)).toEqual(faces(whole));
+    // Every face's corners are one band's, and each band's vertices one run: two rings at each inner point.
+    const { indices } = banded.arrays();
+    for (let t = 0; t < indices.length; t += 3) expect(new Set([0, 1, 2].map((k) => bandOf[indices[t + k] ?? 0])).size).toBe(1);
+    expect(bandOf).toEqual([...bandOf].sort((a, b) => a - b));
+    expect(bandOf.length).toBe((2 + 2 * (BALL.length - 2)) * 13);
+  });
+
   it("merges another builder moved by a translation, with its indices offset", () => {
     const first = new MeshBuilder();
     first.lathe([0, 0, 0], BALL, 6);

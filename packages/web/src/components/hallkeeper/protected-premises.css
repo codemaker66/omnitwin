@@ -41,7 +41,7 @@
 
 .hkpp-group h4 {
   margin: 0 0 2px;
-  font: 600 11px/1.4 var(--hk-sans, Inter, system-ui, sans-serif);
+  font: 600 12px/1.4 var(--hk-sans, Inter, system-ui, sans-serif);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--hk-copper-ink, #8a5840);

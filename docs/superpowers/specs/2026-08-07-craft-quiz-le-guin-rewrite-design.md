@@ -9,8 +9,8 @@
 The shipped twelve scenes read as twelve unrelated dilemmas. They were written to
 laws L1–L10 that governed each scene *in isolation*, and nothing governed the
 set. The result is competent and inert: no arc, no accumulation, no reason
-question seven follows question six. Blake's verdict was that they "look like
-random questions rather than carefully planned and crafted", which is a fair
+question seven follows question six. Blake's verdict was that they look like
+random questions rather than carefully planned and crafted, which is a fair
 reading of what the brief actually asked for.
 
 The sorting model is not the problem and does not change. What changes is
@@ -173,8 +173,8 @@ unchanged.
 
 Shipped in `847fd6a9`. Blake's follow-on brief was that all fourteen Crafts must
 have an equal chance, reached through answers a scholar would recognise as the
-Craft's own tenets and a lay reader could guess at ("gardeners would all be about
-nature, hammermen may be about metal and strength").
+Craft's own tenets and a lay reader could guess at (for example, that gardeners would all be about
+nature and hammermen may be about metal and strength).
 
 Measured first (`docs/trades-house/quiz-authoring/calibrate.mjs`, 40,000
 respondents against the shipped model): the R3 sorting was a lottery. Consistent

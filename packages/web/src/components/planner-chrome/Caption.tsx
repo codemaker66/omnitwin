@@ -27,6 +27,7 @@ import { ClothGlyph } from "./glyphs.js";
 import { Key } from "./Keys.js";
 import { postPutBack, usePutBackKeys } from "./put-back.js";
 import { useCaptionPresenceStore } from "../../stores/caption-presence-store.js";
+import { useModelledGrandHall } from "../grand-hall/hall-space.js";
 import "./chrome.css";
 import "./caption.css";
 
@@ -147,7 +148,8 @@ export function Caption(): ReactElement | null {
   useEffect(() => { setMoving(false); }, [selectedIds, shown]);
   useEscapeLayer("operation", { open: moving, onEscape: () => { setMoving(false); }, returnFocusTo: moveKeyRef });
   const room = useRoomDimensionsStore((state) => state.dimensions);
-  const grandHall = useEditorStore((state) => state.space?.slug === "grand-hall");
+  // The hall's exits and walls' names are the recorded Grand Hall's alone (isRecordedGrandHall, the walls' own test).
+  const grandHall = useModelledGrandHall();
   const aisles = useMemo(
     () => (shown && plannerFeatureEnabled("liveAisles") ? captionAisles(selectedIds, placedItems, room, grandHall) : []),
     [shown, selectedIds, placedItems, room, grandHall],

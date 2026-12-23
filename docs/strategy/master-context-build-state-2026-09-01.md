@@ -26,7 +26,7 @@ Entrances, corridors, stairs and the foyer have no room representation anywhere 
 
 ## 33. Current Known Build State (rewritten from repo reality, 2026-09-01)
 
-Repository: C:\Users\blake\omnitwin2, branch master = origin/master at 4822414d (git branch -vv, 2026-09-01). 37 local branches are unmerged into master, 35 with no upstream (git branch --no-merged master / -vv, 2026-09-01); codex/grand-hall-exact-runtime is 81 ahead / 113 behind master (git rev-list --left-right --count), tip 4f5b62c9 "feat(foundry): recover XGRIDS camera calibration" (T-566, 2026-09-01), no upstream, checked out in worktree C:/Users/blake/omnitwin2-grand-hall-exact-runtime. The main tree carries 10 untracked paths including tools/foundry-room-shape/ and docs/reports/repo-consolidation-2026-08-08.md (git status).
+Repository: this repository, branch master = origin/master at 4822414d (git branch -vv, 2026-09-01). 37 local branches are unmerged into master, 35 with no upstream (git branch --no-merged master / -vv, 2026-09-01); codex/grand-hall-exact-runtime is 81 ahead / 113 behind master (git rev-list --left-right --count), tip 4f5b62c9 "feat(foundry): recover XGRIDS camera calibration" (T-566, 2026-09-01), no upstream, checked out in the separate worktree omnitwin2-grand-hall-exact-runtime. The main tree carries 10 untracked paths including tools/foundry-room-shape/ and docs/reports/repo-consolidation-2026-08-08.md (git status).
 
 ### Tier 1 — Current verified capability (live in production, with probe)
 - All eight rooms are public walkthroughs at venviewer.com/room/:slug (router.tsx:531; manifest roomSlug entries trades-hall-splat-bundles.ts:75-1202). Web deploys on every push to master via Vercel without waiting for CI (docs/operations/diary-deploy-checklist.md:37; packages/web/vercel.json).
@@ -40,7 +40,7 @@ Repository: C:\Users\blake\omnitwin2, branch master = origin/master at 4822414d 
 Real asset context:
 - 8 of 8 rooms processed (XGRIDS LCC2), staged and rendering (docs/handoffs/SPLAT-ALIGNMENT-STATUS.md:13). Tile bytes (~1 GB) live on D: and R2, not in git (:26-27).
 - Alignment confidence: confident 2 of 8 (deacon-conveners-room 99%, reception-room 96%); review 6 of 8 (saloon 97% but disagrees with published dims, north-gallery 87%, grand-hall 73%, lady-convenors-room 70%, south-gallery 68%, robert-adam-room 49% whole-floor scan) (:40-49). Grand Hall derived extent 13.8 x 22.3 x 12.9 m vs published 21 x 10 x 7 m (manifest :290-291). Fix path is a per-room roomCropM owned by Codex (:66-70); the walk-derived frame is 5% off for the Grand Hall vs 85% from the mesh (:211).
-- All-LOD-levels render defect: RoomSplatScene.tsx:152 mounts every tile URL as its own SparkSplatLayer in one commit, so all five LCC2 levels render at once — 11,487,038 Grand Hall splats where the finest level is 6,019,684 == pointCloudQuantity in D:/GRAND_HALL_BIG_MODEL_VARIATIONS/scans_BIG_MODEL_TH_GH_2/lcc2-result/info/report.json. SparkSplatLayer.tsx:90-95 passes no lod option; room-splat-bundles.ts:48 documents a "coarsest first" load order that the one-commit mount ignores; the homepage headline sums totalSplats across all levels (RoomsHomePage.tsx:134-135). Cutaway is a RoomClipBox at keepHeightFraction 1 (RoomSplatScene.tsx:150); collision is an AABB clamp with 0.5 m inset and fixed eye height (packages/web/src/components/rooms/interior-camera.ts:102).
+- All-LOD-levels render defect: RoomSplatScene.tsx:152 mounts every tile URL as its own SparkSplatLayer in one commit, so all five LCC2 levels render at once — 11,487,038 Grand Hall splats where the finest level is 6,019,684 == pointCloudQuantity in lcc2-result/info/report.json in the local scans_BIG_MODEL_TH_GH_2 folder. SparkSplatLayer.tsx:90-95 passes no lod option; room-splat-bundles.ts:48 documents a "coarsest first" load order that the one-commit mount ignores; the homepage headline sums totalSplats across all levels (RoomsHomePage.tsx:134-135). Cutaway is a RoomClipBox at keepHeightFraction 1 (RoomSplatScene.tsx:150); collision is an AABB clamp with 0.5 m inset and fixed eye height (packages/web/src/components/rooms/interior-camera.ts:102).
 - Runtime-package registry: exactly one DB-registered package — reception-room 71687e9e, status internal_ready, evidence unverified, 2026-06-15 (docs/operations/reception-room-runtime-qa-record-2026-06-15.md:19-21). The public /room route streams from the generated manifest with no registry row or exposure tier; the client-safe showcase endpoint is retired and always returns unavailable (packages/api/src/routes/assets.ts:1884-1893). TRADES_HALL_RUNTIME_ROOMS still says captured_needs_processing / not_registered for every room (packages/types/src/asset-version.ts:235-352); state/capture_log.json still says "raw capture only" for Grand Hall, Saloon, Robert Adam and Deacon (:11, :21, :30, :58); state/asset_versions.json is {"version":1,"assets":[]}.
 - Zero training runs ever: state/training_runs.jsonl is 0 bytes (ls -la state/). The trainer is present but non-runnable, exit 78 (docs/reports/omnitwin-foundry-root-investigation.md:118-119). T-001 blocked since April behind the $0.20 smoke test (tasks.md:58), T-003 not-started (:60), T-091 not-started (:255), T-091A has no ledger row (grep "^| T-091A " = 0).
 - Codex exact-runtime lane, unmerged and unpushed: T-563 pose lineage, T-564 E57 cubeface extrinsics, T-565 panorama orientation, T-566 XBAG camera calibration all "done" only on that branch's ledger (codex branch docs/state/tasks.md:627-630); T-554-T-558 blocked there (:618-622). The branch never leaves the local disk.
@@ -114,107 +114,107 @@ Ledger drift facts (docs/state/tasks.md vs everything else):
 
 ## Evidence index
 
-- C:/Users/blake/omnitwin2/packages/web/src/router.tsx:266
-- C:/Users/blake/omnitwin2/packages/web/src/router.tsx:502-505
-- C:/Users/blake/omnitwin2/packages/web/src/router.tsx:531
-- C:/Users/blake/omnitwin2/packages/web/src/router.tsx:602-603
-- C:/Users/blake/omnitwin2/packages/web/src/data/generated/trades-hall-splat-bundles.ts:75,294,408,627,804,925,1067,1202 (roomSlug entries)
-- C:/Users/blake/omnitwin2/packages/web/src/data/generated/trades-hall-splat-bundles.ts:78 (totalSplats 11487038)
-- C:/Users/blake/omnitwin2/packages/web/src/data/generated/trades-hall-splat-bundles.ts:290-291 (grand-hall alignment review, 13.8x22.3x12.9 vs 21x10x7)
-- C:/Users/blake/omnitwin2/packages/web/src/data/generated/trades-hall-splat-bundles.ts:404-405,623-624,800,921,1063,1198,1368 (alignmentConfidence per room)
-- C:/Users/blake/omnitwin2/packages/web/src/data/room-splat-bundles.ts:48
-- C:/Users/blake/omnitwin2/packages/web/src/components/rooms/RoomSplatScene.tsx:150
-- C:/Users/blake/omnitwin2/packages/web/src/components/rooms/RoomSplatScene.tsx:152
-- C:/Users/blake/omnitwin2/packages/web/src/components/scene/SparkSplatLayer.tsx:90-95
-- C:/Users/blake/omnitwin2/packages/web/src/components/rooms/interior-camera.ts:102
-- C:/Users/blake/omnitwin2/packages/web/src/pages/RoomsHomePage.tsx:134-135,165,176
-- C:/Users/blake/omnitwin2/packages/web/src/lib/trades-hall-venue-truth.ts:63
-- C:/Users/blake/omnitwin2/packages/web/src/__tests__/public-claim-guard.test.ts
-- C:/Users/blake/omnitwin2/packages/web/src/workers/guest-flow-replay.worker.ts
-- C:/Users/blake/omnitwin2/packages/web/src/lib/guest-flow-replay-worker.ts
-- C:/Users/blake/omnitwin2/packages/web/src/pages/HallkeeperPage.tsx:242-244
-- C:/Users/blake/omnitwin2/packages/web/src/pages/OpsHandoffPage.tsx:300
-- C:/Users/blake/omnitwin2/packages/web/src/components/ai/AIDraftPanel.tsx:112
-- C:/Users/blake/omnitwin2/packages/web/src/components/editor/cockpit/CockpitRightDock.tsx:77
-- C:/Users/blake/omnitwin2/packages/web/public/twin/trades-hall/manifest.json (149 x roomSlug: null)
-- C:/Users/blake/omnitwin2/packages/web/vercel.json
-- C:/Users/blake/omnitwin2/packages/types/src/asset-version.ts:235-352
-- C:/Users/blake/omnitwin2/packages/types/src/asset-version.ts:318-335 (lady-convenors / deacon-conveners entries)
-- C:/Users/blake/omnitwin2/packages/types/src/review-gate.ts:7
-- C:/Users/blake/omnitwin2/packages/types/src/commercial-spine.ts:29
-- C:/Users/blake/omnitwin2/packages/types/src/booking.ts:303-307
-- C:/Users/blake/omnitwin2/packages/types/src/proposal.ts:385-397
-- C:/Users/blake/omnitwin2/packages/types/src/user.ts:19
-- C:/Users/blake/omnitwin2/packages/types/src/event-architect-engine.ts:578
-- C:/Users/blake/omnitwin2/packages/types/src/guest-flow-replay.ts:637
-- C:/Users/blake/omnitwin2/packages/api/src/routes/assets.ts:1884-1893
-- C:/Users/blake/omnitwin2/packages/api/src/routes/room-layout-timeline.ts:161
-- C:/Users/blake/omnitwin2/packages/api/src/routes/phase-layout-snapshots.ts:126-128
-- C:/Users/blake/omnitwin2/packages/api/src/routes/proposals.ts:1290
-- C:/Users/blake/omnitwin2/packages/api/src/routes/quotes.ts:129
-- C:/Users/blake/omnitwin2/packages/api/src/services/evidence-runtime.ts:246-248
-- C:/Users/blake/omnitwin2/packages/api/src/services/evidence-runtime.ts:738
-- C:/Users/blake/omnitwin2/packages/api/src/services/ops-compiler.ts (wc -l = 1200)
-- C:/Users/blake/omnitwin2/packages/api/src/services/ai-assistant.ts:104-109
-- C:/Users/blake/omnitwin2/packages/api/src/services/integration-layer.ts:81-82
-- C:/Users/blake/omnitwin2/packages/api/src/db/schema.ts:1480
-- C:/Users/blake/omnitwin2/packages/api/src (grep -rl STRIPE_ = 0 files)
-- C:/Users/blake/omnitwin2/packages/api/src/scripts/configure-splat-cors.ts
-- C:/Users/blake/omnitwin2/packages/api/drizzle/0062_quiz_runs.sql
-- C:/Users/blake/omnitwin2/packages/api/drizzle/0063_phase_layout_snapshot_immutability.sql
-- C:/Users/blake/omnitwin2/.github/workflows/deploy.yml:4,70,81-90
-- C:/Users/blake/omnitwin2/docs/handoffs/SPLAT-ALIGNMENT-STATUS.md:13,26-27,33-38,40-49,56-60,66-82,211
-- C:/Users/blake/omnitwin2/docs/operations/diary-deploy-checklist.md:8-9,30,31,35-42,57-61
-- C:/Users/blake/omnitwin2/docs/operations/reception-room-runtime-qa-record-2026-06-15.md:19-21
-- C:/Users/blake/omnitwin2/docs/operations/diary-first-week-operations.md:87
-- C:/Users/blake/omnitwin2/docs/RUNBOOK.md:54
-- C:/Users/blake/omnitwin2/docs/sessions/2026-08-18.md:25-26
-- C:/Users/blake/omnitwin2/docs/sessions/2026-08-27.md:48
-- C:/Users/blake/omnitwin2/docs/sessions/2026-09-01.md:42
-- C:/Users/blake/omnitwin2/docs/reports/omnitwin-foundry-root-investigation.md:118-119
-- C:/Users/blake/omnitwin2/docs/reports/repo-consolidation-2026-08-08.md:58 (untracked)
-- C:/Users/blake/omnitwin2/docs/reports/grand-hall-room-shape-proposer-v1-2026-08-04.md:6 (untracked)
-- C:/Users/blake/omnitwin2/docs/strategy/splat-quality-independence.md:3
-- C:/Users/blake/omnitwin2/docs/plan/06-GAP-AUDIT.md:9
-- C:/Users/blake/omnitwin2/docs/plan/08-FRONTIER-MOONSHOTS.md:7-45
-- C:/Users/blake/omnitwin2/docs/plan/omnitwin-foundry-roadmap.md:5
-- C:/Users/blake/omnitwin2/docs/plan/cards/README.md (decisions of 10 Jul 2026; wave-A..wave-M.md)
-- C:/Users/blake/omnitwin2/docs/architecture/claim-aware-copy-guard.md:28
-- C:/Users/blake/omnitwin2/docs/architecture/adr/D-009.md:3
-- C:/Users/blake/omnitwin2/docs/architecture/adr/D-012.md:3
-- C:/Users/blake/omnitwin2/docs/architecture/adr/D-014.md:3
-- C:/Users/blake/omnitwin2/docs/architecture/adr/D-024.md:3
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:58 (T-001 blocked)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:60 (T-003)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:63-65 (T-060/T-061/T-062)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:75 (T-470)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:89,96 (T-494/T-498)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:92 (T-486)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:184 (T-437)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:186 (T-463)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:195-196 (T-458/T-459)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:199 (T-462)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:208 (T-447)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:215 (T-083)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:219 (T-500)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:220-227 (T-555..T-562 on master)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:249 (T-066)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:255-256 (T-091/T-092)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:267 (T-022)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:273,275 (T-386/T-388)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:292 (T-095)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:296-298 (T-501..T-503)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:333 (T-110)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:445-446 (T-211/T-212)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md:587 (T-504)
-- C:/Users/blake/omnitwin2/docs/state/tasks.md (grep '^| T-091A ' = 0; grep T-505/T-507..T-514 = 0; grep T-506 = 1)
+- packages/web/src/router.tsx:266
+- packages/web/src/router.tsx:502-505
+- packages/web/src/router.tsx:531
+- packages/web/src/router.tsx:602-603
+- packages/web/src/data/generated/trades-hall-splat-bundles.ts:75,294,408,627,804,925,1067,1202 (roomSlug entries)
+- packages/web/src/data/generated/trades-hall-splat-bundles.ts:78 (totalSplats 11487038)
+- packages/web/src/data/generated/trades-hall-splat-bundles.ts:290-291 (grand-hall alignment review, 13.8x22.3x12.9 vs 21x10x7)
+- packages/web/src/data/generated/trades-hall-splat-bundles.ts:404-405,623-624,800,921,1063,1198,1368 (alignmentConfidence per room)
+- packages/web/src/data/room-splat-bundles.ts:48
+- packages/web/src/components/rooms/RoomSplatScene.tsx:150
+- packages/web/src/components/rooms/RoomSplatScene.tsx:152
+- packages/web/src/components/scene/SparkSplatLayer.tsx:90-95
+- packages/web/src/components/rooms/interior-camera.ts:102
+- packages/web/src/pages/RoomsHomePage.tsx:134-135,165,176
+- packages/web/src/lib/trades-hall-venue-truth.ts:63
+- packages/web/src/__tests__/public-claim-guard.test.ts
+- packages/web/src/workers/guest-flow-replay.worker.ts
+- packages/web/src/lib/guest-flow-replay-worker.ts
+- packages/web/src/pages/HallkeeperPage.tsx:242-244
+- packages/web/src/pages/OpsHandoffPage.tsx:300
+- packages/web/src/components/ai/AIDraftPanel.tsx:112
+- packages/web/src/components/editor/cockpit/CockpitRightDock.tsx:77
+- packages/web/public/twin/trades-hall/manifest.json (149 x roomSlug: null)
+- packages/web/vercel.json
+- packages/types/src/asset-version.ts:235-352
+- packages/types/src/asset-version.ts:318-335 (lady-convenors / deacon-conveners entries)
+- packages/types/src/review-gate.ts:7
+- packages/types/src/commercial-spine.ts:29
+- packages/types/src/booking.ts:303-307
+- packages/types/src/proposal.ts:385-397
+- packages/types/src/user.ts:19
+- packages/types/src/event-architect-engine.ts:578
+- packages/types/src/guest-flow-replay.ts:637
+- packages/api/src/routes/assets.ts:1884-1893
+- packages/api/src/routes/room-layout-timeline.ts:161
+- packages/api/src/routes/phase-layout-snapshots.ts:126-128
+- packages/api/src/routes/proposals.ts:1290
+- packages/api/src/routes/quotes.ts:129
+- packages/api/src/services/evidence-runtime.ts:246-248
+- packages/api/src/services/evidence-runtime.ts:738
+- packages/api/src/services/ops-compiler.ts (wc -l = 1200)
+- packages/api/src/services/ai-assistant.ts:104-109
+- packages/api/src/services/integration-layer.ts:81-82
+- packages/api/src/db/schema.ts:1480
+- packages/api/src (grep -rl STRIPE_ = 0 files)
+- packages/api/src/scripts/configure-splat-cors.ts
+- packages/api/drizzle/0062_quiz_runs.sql
+- packages/api/drizzle/0063_phase_layout_snapshot_immutability.sql
+- .github/workflows/deploy.yml:4,70,81-90
+- docs/handoffs/SPLAT-ALIGNMENT-STATUS.md:13,26-27,33-38,40-49,56-60,66-82,211
+- docs/operations/diary-deploy-checklist.md:8-9,30,31,35-42,57-61
+- docs/operations/reception-room-runtime-qa-record-2026-06-15.md:19-21
+- docs/operations/diary-first-week-operations.md:87
+- docs/RUNBOOK.md:54
+- docs/sessions/2026-08-18.md:25-26
+- docs/sessions/2026-08-27.md:48
+- docs/sessions/2026-09-01.md:42
+- docs/reports/omnitwin-foundry-root-investigation.md:118-119
+- docs/reports/repo-consolidation-2026-08-08.md:58 (untracked)
+- docs/reports/grand-hall-room-shape-proposer-v1-2026-08-04.md:6 (untracked)
+- docs/strategy/splat-quality-independence.md:3
+- docs/plan/06-GAP-AUDIT.md:9
+- docs/plan/08-FRONTIER-MOONSHOTS.md:7-45
+- docs/plan/omnitwin-foundry-roadmap.md:5
+- docs/plan/cards/README.md (decisions of 10 Jul 2026; wave-A..wave-M.md)
+- docs/architecture/claim-aware-copy-guard.md:28
+- docs/architecture/adr/D-009.md:3
+- docs/architecture/adr/D-012.md:3
+- docs/architecture/adr/D-014.md:3
+- docs/architecture/adr/D-024.md:3
+- docs/state/tasks.md:58 (T-001 blocked)
+- docs/state/tasks.md:60 (T-003)
+- docs/state/tasks.md:63-65 (T-060/T-061/T-062)
+- docs/state/tasks.md:75 (T-470)
+- docs/state/tasks.md:89,96 (T-494/T-498)
+- docs/state/tasks.md:92 (T-486)
+- docs/state/tasks.md:184 (T-437)
+- docs/state/tasks.md:186 (T-463)
+- docs/state/tasks.md:195-196 (T-458/T-459)
+- docs/state/tasks.md:199 (T-462)
+- docs/state/tasks.md:208 (T-447)
+- docs/state/tasks.md:215 (T-083)
+- docs/state/tasks.md:219 (T-500)
+- docs/state/tasks.md:220-227 (T-555..T-562 on master)
+- docs/state/tasks.md:249 (T-066)
+- docs/state/tasks.md:255-256 (T-091/T-092)
+- docs/state/tasks.md:267 (T-022)
+- docs/state/tasks.md:273,275 (T-386/T-388)
+- docs/state/tasks.md:292 (T-095)
+- docs/state/tasks.md:296-298 (T-501..T-503)
+- docs/state/tasks.md:333 (T-110)
+- docs/state/tasks.md:445-446 (T-211/T-212)
+- docs/state/tasks.md:587 (T-504)
+- docs/state/tasks.md (grep '^| T-091A ' = 0; grep T-505/T-507..T-514 = 0; grep T-506 = 1)
 - codex/grand-hall-exact-runtime:docs/state/tasks.md:618-630 (T-554..T-566 on the branch)
 - feature/diary-p0-slice-3 commit 9c98b293 (docs/plan/09-PERSONA-JOURNEY-AUDIT.md, 539 lines)
-- C:/Users/blake/omnitwin2/state/training_runs.jsonl (0 bytes)
-- C:/Users/blake/omnitwin2/state/asset_versions.json ({"version": 1, "assets": []})
-- C:/Users/blake/omnitwin2/state/capture_log.json:11,21,30,58
-- D:/GRAND_HALL_BIG_MODEL_VARIATIONS/scans_BIG_MODEL_TH_GH_2/lcc2-result/info/report.json (pointCloudQuantity 6019684)
-- git branch -vv / git branch --no-merged master (2026-09-01): 37 unmerged, 35 no upstream; master == origin/master 4822414d; codex/grand-hall-exact-runtime 4f5b62c9 no upstream, worktree C:/Users/blake/omnitwin2-grand-hall-exact-runtime
+- state/training_runs.jsonl (0 bytes)
+- state/asset_versions.json ({"version": 1, "assets": []})
+- state/capture_log.json:11,21,30,58
+- lcc2-result/info/report.json in the local scans_BIG_MODEL_TH_GH_2 folder (pointCloudQuantity 6019684)
+- git branch -vv / git branch --no-merged master (2026-09-01): 37 unmerged, 35 no upstream; master == origin/master 4822414d; codex/grand-hall-exact-runtime 4f5b62c9 no upstream, separate worktree omnitwin2-grand-hall-exact-runtime
 - git rev-list --left-right --count master...codex/grand-hall-exact-runtime = 113 / 81
 - git status --short (10 untracked paths incl. tools/foundry-room-shape/)
 - https://api.venviewer.com/health/version (2026-09-01: gitSha 154c6894, builtAt 2026-07-25T12:03:54Z)
@@ -224,5 +224,5 @@ Ledger drift facts (docs/state/tasks.md vs everything else):
 - https://venviewer.com/room/grand-hall (public)
 - nvidia-smi 2026-09-01: NVIDIA GeForce RTX 4090, 24564 MiB
 - Get-PSDrive 2026-09-01: C: 14.3 GB free, D: 5171.3 GB free
-- C:/Users/blake/AppData/Local/Temp/claude/C--Users-blake-omnitwin2/dbedc34c-b506-4496-9e76-a176257a072b/scratchpad/audit-digest.txt (seven-domain audit digest; perf E1-E10, diary probes, research licences)
-- C:/Users/blake/AppData/Local/Temp/claude/C--Users-blake-omnitwin2/dbedc34c-b506-4496-9e76-a176257a072b/scratchpad/brief-build-state-sections.md
+- audit-digest.txt, a scratch file kept outside the repository (seven-domain audit digest; perf E1-E10, diary probes, research licences)
+- brief-build-state-sections.md, a scratch file kept outside the repository

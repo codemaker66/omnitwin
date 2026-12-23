@@ -1,0 +1,142 @@
+[
+  {
+    "id": "h01",
+    "label": "01",
+    "title": "Big news needs a big room.",
+    "room": "The Grand Hall",
+    "image": "./images/h01.jpg"
+  },
+  {
+    "id": "h02",
+    "label": "02",
+    "title": "Your town hall, at the Trades Hall.",
+    "room": "The Grand Hall",
+    "image": "./images/h02.jpg"
+  },
+  {
+    "id": "h03",
+    "label": "03",
+    "title": "Think big. The ceiling does.",
+    "room": "The Grand Hall",
+    "image": "./images/h03.jpg"
+  },
+  {
+    "id": "h04",
+    "label": "04",
+    "title": "Thank the team properly.",
+    "room": "The Grand Hall",
+    "image": "./images/h04.jpg"
+  },
+  {
+    "id": "h05",
+    "label": "05",
+    "title": "The year deserves a dinner.",
+    "room": "The Grand Hall",
+    "image": "./images/h05.jpg"
+  },
+  {
+    "id": "h06",
+    "label": "06",
+    "title": "Small talk. Grand hall.",
+    "room": "The Grand Hall",
+    "image": "./images/h06.jpg"
+  },
+  {
+    "id": "h07",
+    "label": "07",
+    "title": "Book the room. Take the credit.",
+    "room": "The Grand Hall",
+    "image": "./images/h07.jpg"
+  },
+  {
+    "id": "h08",
+    "label": "08",
+    "title": "Deal. Done. Drinks.",
+    "room": "The Grand Hall",
+    "image": "./images/h08.jpg"
+  },
+  {
+    "id": "h09",
+    "label": "09",
+    "title": "Close it here.",
+    "room": "The Grand Hall",
+    "image": "./images/h09.jpg"
+  },
+  {
+    "id": "h10",
+    "label": "10",
+    "title": "Shake on it by the window.",
+    "room": "The Grand Hall",
+    "image": "./images/h10.jpg"
+  },
+  {
+    "id": "h11",
+    "label": "11",
+    "title": "Meet me on the stairs.",
+    "room": "The staircase",
+    "image": "./images/h11.jpg"
+  },
+  {
+    "id": "h12",
+    "label": "12",
+    "title": "Arrive like you own the place.",
+    "room": "The staircase",
+    "image": "./images/h12.jpg"
+  },
+  {
+    "id": "h13",
+    "label": "13",
+    "title": "The best meetings start on the stairs.",
+    "room": "The staircase",
+    "image": "./images/h13.jpg"
+  },
+  {
+    "id": "h14",
+    "label": "14",
+    "title": "Raise the bar. Then a glass.",
+    "room": "The staircase",
+    "image": "./images/h14.jpg"
+  },
+  {
+    "id": "h15",
+    "label": "15",
+    "title": "A toast from the top.",
+    "room": "The staircase",
+    "image": "./images/h15.jpg"
+  },
+  {
+    "id": "h16",
+    "label": "16",
+    "title": "Board meeting. Listed building.",
+    "room": "The Saloon",
+    "image": "./images/h16.jpg"
+  },
+  {
+    "id": "h17",
+    "label": "17",
+    "title": "Minutes worth keeping.",
+    "room": "The Saloon",
+    "image": "./images/h17.jpg"
+  },
+  {
+    "id": "h18",
+    "label": "18",
+    "title": "Take the chair.",
+    "room": "The Saloon",
+    "image": "./images/h18.jpg"
+  },
+  {
+    "id": "h19",
+    "label": "19",
+    "title": "The screens are new. The room isn't.",
+    "room": "The Robert Adam Room",
+    "image": "./images/h19.jpg"
+  },
+  {
+    "id": "h20",
+    "label": "20",
+    "title": "Workshop, with plasterwork.",
+    "room": "The Robert Adam Room",
+    "image": "./images/h20.jpg"
+  }
+]

@@ -1,6 +1,9 @@
+import { TRADES_HALL_ROOMS, TRADES_HALL_ROOM_FLOORS, type TradesHallShapedRoomSlug } from "@omnitwin/types";
+
 // ---------------------------------------------------------------------------
 // Room geometry data — accurate wall polygons for Trades Hall Glasgow
-// Coordinates are in real-world metres, origin at room centre (0,0).
+// Coordinates are in real-world metres, origin at the room's centre (the
+// Robert Adam Room's upper section's centre).
 // Polygons are clockwise when viewed from above (Y-down in 2D → XZ plane).
 // ---------------------------------------------------------------------------
 
@@ -12,7 +15,7 @@ export interface RoomFeature {
 }
 
 export interface RoomGeometry {
-  /** Wall outline as [x, z] pairs in metres, clockwise, centred at origin. */
+  /** Wall outline as [x, z] pairs in metres, clockwise on the page (+z down), room-centred. */
   readonly wallPolygon: readonly (readonly [number, number])[];
   /** Ceiling height in metres. */
   readonly ceilingHeight: number;
@@ -61,133 +64,45 @@ const grandHallPolygon: readonly (readonly [number, number])[] = [
 
 const grandHallFeatures: readonly RoomFeature[] = [];
 
-// ---------------------------------------------------------------------------
-// 2. Saloon — 11.9m × 6.9m with alcove niches
-// Roughly rectangular with shallow alcoves on the long walls
-// ---------------------------------------------------------------------------
-
-const SALOON_HW = 5.95; // half width (11.9/2)
-const SALOON_HL = 3.45; // half length (6.9/2)
-const ALCOVE_DEPTH = 0.6;
-const ALCOVE_WIDTH = 1.8;
-
-const saloonPolygon: readonly (readonly [number, number])[] = [
-  // Start bottom-left, go clockwise
-  [-SALOON_HW, -SALOON_HL],
-  // Bottom wall (south) — straight
-  [SALOON_HW, -SALOON_HL],
-  // Right wall (east) — with two alcoves
-  [SALOON_HW, -SALOON_HL + 1.5],
-  [SALOON_HW + ALCOVE_DEPTH, -SALOON_HL + 1.5],
-  [SALOON_HW + ALCOVE_DEPTH, -SALOON_HL + 1.5 + ALCOVE_WIDTH],
-  [SALOON_HW, -SALOON_HL + 1.5 + ALCOVE_WIDTH],
-  [SALOON_HW, SALOON_HL - 1.5 - ALCOVE_WIDTH],
-  [SALOON_HW + ALCOVE_DEPTH, SALOON_HL - 1.5 - ALCOVE_WIDTH],
-  [SALOON_HW + ALCOVE_DEPTH, SALOON_HL - 1.5],
-  [SALOON_HW, SALOON_HL - 1.5],
-  // Top wall (north) — straight
-  [SALOON_HW, SALOON_HL],
-  [-SALOON_HW, SALOON_HL],
-  // Left wall (west) — with two alcoves
-  [-SALOON_HW, SALOON_HL - 1.5],
-  [-SALOON_HW - ALCOVE_DEPTH, SALOON_HL - 1.5],
-  [-SALOON_HW - ALCOVE_DEPTH, SALOON_HL - 1.5 - ALCOVE_WIDTH],
-  [-SALOON_HW, SALOON_HL - 1.5 - ALCOVE_WIDTH],
-  [-SALOON_HW, -SALOON_HL + 1.5 + ALCOVE_WIDTH],
-  [-SALOON_HW - ALCOVE_DEPTH, -SALOON_HL + 1.5 + ALCOVE_WIDTH],
-  [-SALOON_HW - ALCOVE_DEPTH, -SALOON_HL + 1.5],
-  [-SALOON_HW, -SALOON_HL + 1.5],
-];
+/** The recorded Grand Hall as the planner draws it (resolveRoomGeometry, isRecordedGrandHall). */
+const grandHallGeometry: RoomGeometry = {
+  wallPolygon: grandHallPolygon,
+  ceilingHeight: 6.7, // hall-spec HALL_HEIGHT: the clear height to the coffered ceiling
+  features: grandHallFeatures,
+  hasDome: true,
+  domeRadius: 3.5,
+};
 
 // ---------------------------------------------------------------------------
-// 3. Reception Room — L-shaped: 9.6m × 7m upper + 7.3m × 5m lower
-// Traced from the floor plan image (reception-room-floorplan.png)
-// Total bounding box: ~9.6m wide × 12m deep
-// Centred at origin
+// 2-4. The shaped rooms: the Saloon (alcoves in its end walls), the Reception
+// Room (an L that steps in to a narrower lower section) and the Robert Adam
+// Room (a wide upper section and a narrower lower one, left-aligned, with a
+// curved wall and two door recesses; centred on its upper section, so its
+// walls run from z = -3.7 to z = +9.0).
+//
+// Each floor is its record in @omnitwin/types (trades-hall-room-floors.ts):
+// the one source text the API's stored row, its seed and this planner all take
+// it from. Since T-773's third release the planner draws every room from its
+// stored row (resolveRoomGeometry, below), so these polygons are the records
+// for the pages that show Trades Hall's own rooms, and the planner keeps only
+// the entries' presentation.
 // ---------------------------------------------------------------------------
 
-const receptionPolygon: readonly (readonly [number, number])[] = [
-  // Upper section — ceremony/seating area (9.6m wide, 7m deep)
-  // Start top-left, clockwise
-  [-4.8, -6.0],   // top-left
-  [4.8, -6.0],    // top-right
-  [4.8, 1.0],     // right side down to junction
-  // Step in to lower section width
-  [3.65, 1.0],    // step right edge
-  [3.65, 6.0],    // bottom-right of lower section
-  [-3.65, 6.0],   // bottom-left of lower section
-  [-3.65, 1.0],   // step left edge
-  [-4.8, 1.0],    // left side at junction
-];
+/** A shaped room's floor as [x, z] pairs, from its record's {x, y}. */
+function drawnFloor(slug: TradesHallShapedRoomSlug): readonly (readonly [number, number])[] {
+  return TRADES_HALL_ROOM_FLOORS[slug].outline.map((point) => [point.x, point.y] as const);
+}
 
-// ---------------------------------------------------------------------------
-// 4. Robert Adam Room — two sections, wide top + narrow bottom
-//    Upper: 11.4m wide × 7.4m deep (main ceremony/seating area)
-//    Lower: 5.6m wide × 5.0m deep (secondary space, left-aligned)
-//    Left walls are flush. Step-in is on the RIGHT side.
-//    Curved wall: LEFT side of lower section, concave (curves inward ~1.2m)
-//    Centred on the upper section's midpoint.
-//    Total bounding: 11.4m wide × 12.4m deep
-// ---------------------------------------------------------------------------
-
-// Origin at centre of upper section
-const RA_UW = 5.7;  // upper half-width (11.4/2)
-const RA_UD = 3.7;  // upper half-depth (7.4/2)
-// Lower section is 5.6m wide (left-aligned with upper), 5.0m deep
-const RA_LD = 5.0;
-
-const robertAdamPolygon: readonly (readonly [number, number])[] = [
-  // Upper section — start top-left, clockwise
-  [-RA_UW, -RA_UD],                          // top-left
-  [RA_UW, -RA_UD],                           // top-right
-  [RA_UW, RA_UD],                            // bottom-right of upper
-
-  // Step IN on the right — lower section is narrower, left-aligned
-  // Lower right wall: x = left wall + 5.6m = -5.7 + 5.6 = -0.1
-  [-0.1, RA_UD],                             // step-in point
-
-  // Lower right wall going down
-  [-0.1, RA_UD + RA_LD],                     // bottom-right of lower
-
-  // Bottom wall with small door indentations (0.3m deep)
-  [-1.6, RA_UD + RA_LD],
-  [-1.6, RA_UD + RA_LD + 0.3],              // door 1
-  [-2.4, RA_UD + RA_LD + 0.3],
-  [-2.4, RA_UD + RA_LD],
-  [-3.3, RA_UD + RA_LD],
-  [-3.3, RA_UD + RA_LD + 0.3],              // door 2
-  [-4.1, RA_UD + RA_LD + 0.3],
-  [-4.1, RA_UD + RA_LD],
-
-  // Bottom-left of lower
-  [-RA_UW, RA_UD + RA_LD],
-
-  // Left wall of lower section — concave curve inward (~1.2m over 4m span)
-  // Curves from (-5.7, 8.7) up to (-5.7, 3.7), bowing RIGHT (inward)
-  [-5.7, RA_UD + RA_LD - 0.5],              // start of curve
-  [-4.9, RA_UD + RA_LD - 1.2],
-  [-4.6, RA_UD + RA_LD - 2.0],
-  [-4.5, RA_UD + RA_LD - 2.5],              // apex — 1.2m inward
-  [-4.6, RA_UD + RA_LD - 3.0],
-  [-4.9, RA_UD + RA_LD - 3.8],
-  [-5.7, RA_UD + RA_LD - 4.5],              // end of curve
-
-  // Left wall continues straight up to upper section
-  [-RA_UW, RA_UD],                           // bottom-left of upper = top-left of lower
-];
+const saloonPolygon = drawnFloor("saloon");
+const receptionPolygon = drawnFloor("reception-room");
+const robertAdamPolygon = drawnFloor("robert-adam-room");
 
 // ---------------------------------------------------------------------------
 // Export all room geometries keyed by space name
 // ---------------------------------------------------------------------------
 
 export const roomGeometries: Readonly<Record<string, RoomGeometry>> = {
-  "Grand Hall": {
-    wallPolygon: grandHallPolygon,
-    ceilingHeight: 6.7, // hall-spec HALL_HEIGHT: the clear height to the coffered ceiling
-    features: grandHallFeatures,
-    hasDome: true,
-    domeRadius: 3.5,
-  },
+  "Grand Hall": grandHallGeometry,
   "Saloon": {
     wallPolygon: saloonPolygon,
     ceilingHeight: 5.4,
@@ -212,19 +127,38 @@ export const roomGeometries: Readonly<Record<string, RoomGeometry>> = {
 };
 
 // ---------------------------------------------------------------------------
-// Per-space geometry resolution — prefers the hand-authored Trades Hall
-// geometry (balconies, dome, alcoves), falls back to the space's own
-// floorPlanOutline, and null only as a last resort.
+// Per-space geometry resolution (T-773's third release): the room's stored
+// row is its floor. Every room's walls come from its own floorPlanOutline,
+// the polygon the API's save check judges, so an admin's edit of an outline,
+// T-662's surveyed floors and another venue's room all draw as stored. A
+// named Trades Hall room keeps only its presentation here (ceiling, features),
+// and only while the venue is not known to be another.
 //
-// Historically the editor looked up geometries by space NAME. That meant any
-// space outside the original four Trades Hall rooms — future venues, custom
-// admin-authored spaces — rendered against the generic GrandHallRoom fallback
-// instead of its own floor plan. This resolver honours the polygon-as-source-
-// of-truth invariant from the backend: if the space has a polygon, we render
-// that polygon.
+// One exception: the Grand Hall's entry above, the scan's walls under the
+// coffered ceiling and the dome, is the recorded Grand Hall's alone
+// (isRecordedGrandHall): a room named "Grand Hall" while the venue is not
+// known to be another AND its stored row is the recorded hall, the outline
+// Trades Hall stores for it (migration 0106, TRADES_HALL_ROOMS in
+// @omnitwin/types), point for point and in the same order. That row is the
+// measured hall rounded up to the centimetre so that it contains these walls
+// (packages/api/src/db/grand-hall-e57.ts), so the planner draws the hall where
+// the scan measured it, 2.5 mm inside the row at each end. The same test
+// decides everything else the planner keeps for the hall alone: its model,
+// views, walk, captions, capture, arrival and surveyed doors. Any other row
+// named "Grand Hall" (an admin's edit, a second space of that name, another
+// venue's hall) is a plain room: its own walls at its own height, with no
+// dome and no model.
+//
+// A space's converted walls are kept by its id, name, stored height, whether
+// its named presentation applies and its outline's exact text, so a space read
+// again draws with the same arrays and the floor built from them
+// (lib/room-floor) is the same object, while it is among the last KEPT_ROOMS
+// rooms read.
 // ---------------------------------------------------------------------------
 
 export interface SpaceLike {
+  /** Keys the converted walls; a space without one is converted each time. */
+  readonly id?: string;
   readonly name: string;
   readonly heightM: string;
   readonly floorPlanOutline: readonly { readonly x: number; readonly y: number }[];
@@ -232,30 +166,102 @@ export interface SpaceLike {
 
 const MIN_POLYGON_POINTS = 3;
 
-export function resolveRoomGeometry(space: SpaceLike): RoomGeometry | null {
-  // 1. Hand-authored geometry for known Trades Hall rooms.
-  const named = roomGeometries[space.name];
-  if (named !== undefined) return named;
+/** How many converted rooms are kept, the least recently read dropped first; a planner opens a handful. */
+export const KEPT_ROOMS = 32;
+const keptGeometries = new Map<string, RoomGeometry>();
 
-  // 2. Derive from the space's own polygon. The backend guarantees a
-  //    ≥3-point outline on every space (enforced by routes/spaces.ts +
-  //    the 0007 migration) — this is the polygon-driven runtime path.
-  if (space.floorPlanOutline.length >= MIN_POLYGON_POINTS) {
-    const wallPolygon: readonly (readonly [number, number])[] = space.floorPlanOutline.map(
-      (p) => [p.x, p.y] as const,
-    );
-    const height = parseFloat(space.heightM);
-    return {
-      wallPolygon,
-      ceilingHeight: Number.isFinite(height) && height > 0 ? height : 3,
-      features: [],
-      hasDome: false,
-      domeRadius: 0,
-    };
+/** An outline's exact text: equal outlines give equal text, any change of any point another. */
+export function outlineDigest(outline: readonly { readonly x: number; readonly y: number }[]): string {
+  return outline.map((point) => `${String(point.x)},${String(point.y)}`).join(";");
+}
+
+/** Within this, two corners of an outline are the same point: a record's literals as a stored row's JSON gives them back. */
+const SAME_POINT_M = 1e-9;
+
+/**
+ * Whether an outline is a recorded one: as many corners as the record, each
+ * within SAME_POINT_M of the record's along both axes, in the record's order.
+ * A rotated start, the reversed winding or a repeated closing point is another
+ * outline. The one comparison for the recorded Grand Hall (isRecordedGrandHall,
+ * below) and the pier runs (lib/room-floor pierRunsFor).
+ */
+export function isRecordedOutline(
+  record: readonly { readonly x: number; readonly y: number }[],
+  outline: readonly { readonly x: number; readonly y: number }[],
+): boolean {
+  return outline.length === record.length && record.every((point, i) => {
+    const corner = outline[i];
+    return corner !== undefined && Math.abs(corner.x - point.x) <= SAME_POINT_M && Math.abs(corner.y - point.y) <= SAME_POINT_M;
+  });
+}
+
+/** What the Grand Hall's test reads of a space: its name and its stored outline. */
+export interface GrandHallCandidate {
+  readonly name: string;
+  readonly floorPlanOutline: readonly { readonly x: number; readonly y: number }[];
+}
+
+/** Trades Hall's Grand Hall as its row stores it (migration 0106): TRADES_HALL_ROOMS lists it first, and this type holds it to that. */
+const STORED_GRAND_HALL: GrandHallCandidate & { readonly name: "Grand Hall" } = TRADES_HALL_ROOMS[0];
+
+/**
+ * Whether a space is the recorded Grand Hall: named "Grand Hall", its venue
+ * read not false (true for Trades Hall, or null while unread), and its stored
+ * outline the recorded hall's (TRADES_HALL_ROOMS, migration 0106) point for
+ * point in the same order (isRecordedOutline). The one test for everything the
+ * planner keeps for the hall alone: the scan's walls (resolveRoomGeometry),
+ * the modelled hall with its views, walk, captions and controls
+ * (components/grand-hall/hall-space), its capture and arrival
+ * (hooks/use-room-runtime-splat) and its surveyed doors
+ * (hooks/use-planner-room-dimensions). The model is the recorded hall, so any
+ * other row named "Grand Hall" is drawn and judged as its row, with none of it.
+ */
+export function isRecordedGrandHall(space: GrandHallCandidate, tradesHallVenue: boolean | null): boolean {
+  return tradesHallVenue !== false
+    && space.name === STORED_GRAND_HALL.name
+    && isRecordedOutline(STORED_GRAND_HALL.floorPlanOutline, space.floorPlanOutline);
+}
+
+/**
+ * The room the planner draws for a space. `tradesHallVenue` is the venue
+ * read, which every caller passes: true for Trades Hall, false for another
+ * venue, null while unread (named presentation, and the Grand Hall's entry on
+ * its recorded row, apply unless it is false). Null only when the space has
+ * no usable outline.
+ */
+export function resolveRoomGeometry(space: SpaceLike, tradesHallVenue: boolean | null): RoomGeometry | null {
+  if (isRecordedGrandHall(space, tradesHallVenue)) return grandHallGeometry;
+  // The Grand Hall's entry is the recorded hall's (above): another row of that name takes nothing from it.
+  const entry = tradesHallVenue === false ? undefined : roomGeometries[space.name];
+  const named = entry === grandHallGeometry ? undefined : entry;
+  if (space.floorPlanOutline.length < MIN_POLYGON_POINTS) return null;
+
+  const height = parseFloat(space.heightM);
+  const key = space.id === undefined ? null
+    : [space.id, named === undefined ? "own" : "named", space.name, space.heightM, outlineDigest(space.floorPlanOutline)].join("|");
+  const kept = key === null ? undefined : keptGeometries.get(key);
+  if (key !== null && kept !== undefined) {
+    // Read again: now the most recently read, so the least recently read room is the one dropped.
+    keptGeometries.delete(key);
+    keptGeometries.set(key, kept);
+    return kept;
   }
 
-  // 3. No usable polygon — caller falls back to the hard-coded GrandHallRoom.
-  return null;
+  const geometry: RoomGeometry = {
+    wallPolygon: space.floorPlanOutline.map((point) => [point.x, point.y] as const),
+    ceilingHeight: named?.ceilingHeight ?? (Number.isFinite(height) && height > 0 ? height : 3),
+    features: named?.features ?? [],
+    hasDome: named?.hasDome ?? false,
+    domeRadius: named?.domeRadius ?? 0,
+  };
+  if (key !== null) {
+    keptGeometries.set(key, geometry);
+    if (keptGeometries.size > KEPT_ROOMS) {
+      const oldest = keptGeometries.keys().next().value;
+      if (oldest !== undefined) keptGeometries.delete(oldest);
+    }
+  }
+  return geometry;
 }
 
 // ---------------------------------------------------------------------------

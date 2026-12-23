@@ -49,8 +49,11 @@ import type { PeopleTx } from "./people-records.js";
 // everything of theirs, the records merged into them included (lastInTouch,
 // keptRecord): it can still keep a few the reading took up (what keeps them
 // is on a merged record, or the reading counts as another person's an event
-// the step counts as theirs), and the reading never passes over someone the
-// step would take.
+// the step counts as theirs). The other way, the reading can read as kept an
+// enquiry the step would remove: such a person is not looked at, and that
+// enquiry stays until the two are made to agree in every case (T-763). The
+// reading chooses who is looked at; the step alone decides what is kept and
+// what is removed.
 //
 // One person or enquiry failing is counted (its SQLSTATE only) and the rest
 // go on; the next night tries it again. A night acts on at most
@@ -75,7 +78,7 @@ export const PEOPLE_RETENTION_MONTHS = 24;
 export const PEOPLE_PASS_LIMITS = { people: 100, enquiries: 200, examined: 500 } as const;
 
 /** No new step starts after this long, so the nightly job (cleanup.yml stops
- *  it at five minutes) keeps time for the passes after this one. Measured on
+ *  it at thirty minutes) keeps time for the passes after this one. Measured on
  *  the public run 43398620096: about 6 s an erasure, 3 s a look. */
 export const PEOPLE_PASS_BUDGET_MS = 150_000;
 
@@ -164,6 +167,14 @@ export interface PeopleRetentionResult {
   readonly outOfTime: boolean;
   /** Who was kept for a booking or a contract (ids only). */
   readonly kept: readonly KeptPerson[];
+}
+
+/** The scheduled job's sentence for the steps that failed, or null when none
+ *  did: a count and SQLSTATEs, never a person or a database message. */
+export function peopleFailureSentence(result: Pick<PeopleRetentionResult, "failed" | "failedStates">): string | null {
+  return result.failed > 0
+    ? `${String(result.failed)} person or enquiry step(s) failed (SQLSTATE ${[...new Set(result.failedStates)].join(", ")}); the next night tries them again`
+    : null;
 }
 
 /** The pass failed as a whole. Carries the SQLSTATE and nothing else: the
@@ -407,18 +418,26 @@ function lapsedPeople(cutoff: Date): SQL {
         -- events its own records point at: its link, its deals' and proposals'
         -- links, and the events made for any of them, by a live writer or by
         -- the join of old records, as eventsMadeFor reads them), and a contract
-        -- or deposit on its proposals or events. A linked event is counted only
+        -- or deposit on its proposals or events. Its deals and proposals, and the
+        -- events its deals and layouts reach, are the person's venue's only, as
+        -- the step reads them (around()): a row of another venue tied to it, which
+        -- the API never writes, keeps nothing here because it keeps nothing there.
+        -- A linked event is counted only
         -- when no near deal's event, no near layout's event and no event another
-        -- live person's record points at: the step leaves out at least those, so
-        -- this never keeps an enquiry the step would remove (it may still read as
-        -- spare one the step keeps: such a person is looked at, never passed over).
+        -- live person's record points at: the reading leaves out at least what the
+        -- step leaves out. So it may still read as spare an enquiry the step keeps:
+        -- such a person is looked at and nothing of theirs is removed. It can also
+        -- read as kept an enquiry the step would remove (the header above says what
+        -- follows); making the two agree in every case is its own task (T-763).
         exists (
           select 1 from unnest(linked."ids") as se("id")
           cross join lateral (
             select array(
               select sp."id" from "proposals" as sp
-              where (sp."enquiry_id" = se."id"
-                  or sp."opportunity_id" in (select sd."id" from "opportunities" as sd where sd."source_enquiry_id" = se."id"))
+              where sp."venue_id" = c."venue_id"
+                and (sp."enquiry_id" = se."id"
+                  or sp."opportunity_id" in (select sd."id" from "opportunities" as sd
+                    where sd."source_enquiry_id" = se."id" and sd."venue_id" = c."venue_id"))
                 and not coalesce(sp."opportunity_id" = any(deals."near"), false)
             ) as "ids"
           ) as its_proposals
@@ -427,32 +446,38 @@ function lapsedPeople(cutoff: Date): SQL {
               select sb0."event_id" from "bookings" as sb0
               where sb0."enquiry_id" = se."id" and sb0."event_id" is not null and not (sb0."event_id" = any(deal_events."ids"))
               union
-              select sl."event_id" from "event_configuration_links" as sl
-              where not (sl."event_id" = any(deal_events."ids")) and sl."configuration_id" in (
+              select sl."event_id" from "event_configuration_links" as sl join "events" as sle on sle."id" = sl."event_id"
+              where sle."venue_id" = c."venue_id"
+                and not (sl."event_id" = any(deal_events."ids")) and sl."configuration_id" in (
                 select spl."configuration_id" from "proposals" as spl where spl."id" = any(its_proposals."ids")
                 union select sel."configuration_id" from "enquiries" as sel where sel."id" = se."id")
               union
               select sev."id" from "events" as sev
-              where sev."opportunity_id" = any(deals."own")
+              where sev."venue_id" = c."venue_id" and sev."opportunity_id" = any(deals."own")
                 and sev."opportunity_id" in (select sd2."id" from "opportunities" as sd2 where sd2."source_enquiry_id" = se."id")
               union
               select lk."id" from (
                 select sq."event_id" as "id" from "enquiries" as sq where sq."id" = se."id"
                 union
-                select so."event_id" from "opportunities" as so where so."source_enquiry_id" = se."id"
+                select so."event_id" from "opportunities" as so where so."source_enquiry_id" = se."id" and so."venue_id" = c."venue_id"
                 union
                 select spe."event_id" from "proposals" as spe
-                where spe."enquiry_id" = se."id"
-                  or spe."opportunity_id" in (select sd3."id" from "opportunities" as sd3 where sd3."source_enquiry_id" = se."id")
+                where spe."venue_id" = c."venue_id"
+                  and (spe."enquiry_id" = se."id"
+                    or spe."opportunity_id" in (select sd3."id" from "opportunities" as sd3
+                      where sd3."source_enquiry_id" = se."id" and sd3."venue_id" = c."venue_id"))
                 union
                 select sm."event_id" from (${eventsMadeFor({
                   venueId: sql`c."venue_id"`,
                   records: {
                     enquiry: (id) => sql`${id} = se."id"`,
-                    opportunity: (id) => sql`${id} in (select sd4."id" from "opportunities" as sd4 where sd4."source_enquiry_id" = se."id")`,
+                    opportunity: (id) => sql`${id} in (select sd4."id" from "opportunities" as sd4
+                      where sd4."source_enquiry_id" = se."id" and sd4."venue_id" = c."venue_id")`,
                     proposal: (id) => sql`${id} in (select sp4."id" from "proposals" as sp4
-                      where sp4."enquiry_id" = se."id"
-                        or sp4."opportunity_id" in (select sd5."id" from "opportunities" as sd5 where sd5."source_enquiry_id" = se."id"))`,
+                      where sp4."venue_id" = c."venue_id"
+                        and (sp4."enquiry_id" = se."id"
+                          or sp4."opportunity_id" in (select sd5."id" from "opportunities" as sd5
+                            where sd5."source_enquiry_id" = se."id" and sd5."venue_id" = c."venue_id")))`,
                   },
                 })}) as sm
               ) as lk
@@ -521,6 +546,24 @@ function loneEnquiryDue(cutoff: Date): SQL {
   ) ?? sql`false`;
 }
 
+/**
+ * A transaction of the pass, with PostgreSQL's just-in-time compiler off for
+ * as long as it lasts. The pass's read of people is a very large statement
+ * that finds few of them: once a venue holds a few thousand enquiries its
+ * estimated cost passes the mark at which PostgreSQL compiles and optimises
+ * the whole of it on every run, about 1,400 functions in 6 to 8 seconds, for
+ * a read that takes milliseconds. Every statement of the pass that reads or
+ * writes a table runs inside one of these: outside a transaction SET LOCAL
+ * does nothing, and a plain SET would stay on a pooled connection for whoever
+ * is given it next. Only the cutoff's sum, which reads none, is asked plainly.
+ */
+async function uncompiled<T>(db: Database, work: (tx: PeopleTx) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`set local jit = off`);
+    return work(tx);
+  });
+}
+
 /** now minus 24 calendar months, as the database counts them. */
 async function cutoffFor(db: Database, now: Date): Promise<Date> {
   const result = await db.execute<{ ms: number | string }>(sql`
@@ -555,7 +598,7 @@ async function runPass(db: Database, options: PeopleRetentionOptions): Promise<P
 
   const rehearsed: { result: PeopleRetentionResult | null } = { result: null };
   try {
-    await db.transaction(async (outer) => {
+    await uncompiled(db, async (outer) => {
       rehearsed.result = await runSteps({ db, outer, cutoff, now, limits, dryRun, deadline });
       throw new Rehearsal();
     });
@@ -607,7 +650,7 @@ async function runSteps(input: {
     };
     let tally: Tally;
     try {
-      tally = outer === null ? await db.transaction(run) : await outer.transaction(run);
+      tally = outer === null ? await uncompiled(db, run) : await outer.transaction(run);
     } catch (error) {
       if (!(error instanceof Unchanged)) {
         failedStates.push(sqlStateOf(error) ?? "unknown");
@@ -623,14 +666,15 @@ async function runSteps(input: {
     return tally.people > 0 || tally.enquiries > 0;
   }
 
-  /** Reads the candidates where the steps run, so a rehearsal sees its own. */
-  async function candidates<T>(read: (reader: PeopleTx | Database) => Promise<T>): Promise<T> {
-    return outer === null ? read(db) : read(outer);
+  /** Reads the candidates where the steps run, so a rehearsal sees its own; on
+   *  a real night in a transaction that ends with the read, before any step. */
+  async function candidates<T>(read: (reader: PeopleTx) => Promise<T>): Promise<T> {
+    return outer === null ? uncompiled(db, read) : read(outer);
   }
 
   // Out of touch by their own records. Kept with nothing left to remove:
   // listed for the six-year rule, not looked at. The rest are tonight's queue.
-  const lapsed = (await (outer === null ? db.execute<LapsedRow>(lapsedPeople(cutoff)) : outer.execute<LapsedRow>(lapsedPeople(cutoff))))
+  const lapsed = (await candidates((reader) => reader.execute<LapsedRow>(lapsedPeople(cutoff))))
     .rows.filter((row) => row.lapsed);
   const keptAlready: KeptPerson[] = lapsed.filter((row) => row.kept && !row.spare)
     .map((row) => ({ venueId: row.venueId, personId: row.id }));

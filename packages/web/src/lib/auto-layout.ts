@@ -93,6 +93,13 @@ export interface BanquetLayoutOptions {
   readonly admit?: (table: BanquetTablePlacement) => boolean;
   /** A rule of the caller's every arrangement must pass (after keep-outs), or it is not used. */
   readonly accept?: (tables: readonly BanquetTablePlacement[]) => boolean;
+  /**
+   * Where a partial (target-limited) fill is balanced, metres in the layout's
+   * own frame: the tables nearest it are kept. The room's centre, the origin,
+   * unless the caller names the middle of a room's main body instead. Asked
+   * only when the fill is trimmed.
+   */
+  readonly balanceAt?: () => { readonly xM: number; readonly zM: number };
 }
 
 export interface BanquetLayoutPlan {
@@ -229,13 +236,19 @@ function most(candidates: readonly (readonly BanquetTablePlacement[])[]): readon
   return best;
 }
 
-/** Distance from the room centre, with a stable tie-break, so a partial fill
- *  is balanced about the middle of the room. */
-function centreOutCompare(a: BanquetTablePlacement, b: BanquetTablePlacement): number {
-  const da = Math.hypot(a.xM, a.zM);
-  const db = Math.hypot(b.xM, b.zM);
-  if (Math.abs(da - db) > 1e-6) return da - db;
-  return (Math.abs(a.zM) - Math.abs(b.zM)) || (Math.abs(a.xM) - Math.abs(b.xM)) || (a.zM - b.zM) || (a.xM - b.xM);
+/** Distance from the balance point (the room centre unless named), with a stable
+ *  tie-break, so a partial fill is balanced about the middle of the room. */
+function centreOutCompare(at: { readonly xM: number; readonly zM: number }): (a: BanquetTablePlacement, b: BanquetTablePlacement) => number {
+  return (a, b) => {
+    const ax = a.xM - at.xM;
+    const az = a.zM - at.zM;
+    const bx = b.xM - at.xM;
+    const bz = b.zM - at.zM;
+    const da = Math.hypot(ax, az);
+    const db = Math.hypot(bx, bz);
+    if (Math.abs(da - db) > 1e-6) return da - db;
+    return (Math.abs(az) - Math.abs(bz)) || (Math.abs(ax) - Math.abs(bx)) || (az - bz) || (ax - bx);
+  };
 }
 
 /**
@@ -355,7 +368,9 @@ export function planBanquetLayout(options: BanquetLayoutOptions): BanquetLayoutP
   }
 
   const limit = Math.min(chosen.tables.length, wanted);
-  const tables = [...chosen.tables].sort(centreOutCompare).slice(0, limit);
+  const tables = limit < chosen.tables.length
+    ? [...chosen.tables].sort(centreOutCompare(options.balanceAt?.() ?? { xM: 0, zM: 0 })).slice(0, limit)
+    : [...chosen.tables];
   // Re-sort placed tables into reading order (row-major, front-to-back) so the
   // returned list is stable and pleasant to iterate, independent of fill order.
   tables.sort((a, b) => (a.zM - b.zM) || (a.xM - b.xM));

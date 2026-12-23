@@ -23,12 +23,12 @@ marks nothing reviewed; it only fixes what would be reviewed.
 ## Review subject
 
 The 60 files `scan_030_*` through `scan_039_*` (six cubefaces per sweep) under
-`F:\E57\colmap_v2\images`, byte-pinned below. SHA-256 over exact file bytes,
+`E57\colmap_v2\images` on the capture drive, byte-pinned below. SHA-256 over exact file bytes,
 computed read-only 2026-07-18.
 
 ## Lineage statement (verified vs unverified)
 
-- **Verified:** `F:\E57\cloud_0.e57` (20,518,437,888 bytes, ASTM E57) embeds
+- **Verified:** `E57\cloud_0.e57` on the capture drive (20,518,437,888 bytes, ASTM E57) embeds
   894 pinhole cubefaces at 4096×4096 — six per scan for all 149 scans. The
   review-subject files are 1024×1024 JPEGs named per scan index and face and
   are the same set the registered COLMAP reconstruction (231/300 cameras)

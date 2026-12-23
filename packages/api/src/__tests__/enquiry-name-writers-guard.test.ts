@@ -4,6 +4,7 @@ import { getTableName, is } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import * as planSchema from "../db/plan-schema.js";
 import * as schema from "../db/schema.js";
 
 // ---------------------------------------------------------------------------
@@ -36,7 +37,8 @@ import * as schema from "../db/schema.js";
 
 const SRC = resolve(import.meta.dirname, "..");
 const MIGRATIONS = resolve(import.meta.dirname, "../../drizzle");
-const TABLES = new Map(Object.entries(schema).flatMap(([name, value]) => (is(value, PgTable) ? [[name, getTableName(value)] as const] : [])));
+/** Every table the code can name: a stored plan's are in a file of their own. */
+const TABLES = new Map(Object.entries({ ...schema, ...planSchema }).flatMap(([name, value]) => (is(value, PgTable) ? [[name, getTableName(value)] as const] : [])));
 const ENQUIRIES = "enquiries";
 
 /** Writes that may set the name, and carry the copies: the file, and the function they sit in (keysOffItsChanges). */
@@ -58,6 +60,8 @@ const RAW_SQL = new Map<string, { readonly count: number; readonly why: string }
   ["scripts/verify-migration-0024.ts", { count: 1, why: "a count read of a named table" }],
   ["services/people-retention.ts", { count: 2, why: "an alias, in the WHERE clauses of the 24-month pass's reading" }],
   ["services/people-search.ts", { count: 1, why: "a table name of a literal union, in a WHERE clause" }],
+  ["services/piece-note-retention.ts", { count: 1, why: "a SET LOCAL lock_timeout" }],
+  ["services/sheet-paper-check.ts", { count: 1, why: "a bytea constant, in a read of a layout by its link" }],
   ["services/web-vitals.ts", { count: 1, why: "a SET LOCAL statement_timeout" }],
   ["utils/user-display-name.ts", { count: 1, why: "a number" }],
 ]);

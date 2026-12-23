@@ -84,7 +84,8 @@ development builds only) shows the room alone, posed through a window bridge for
   20%), and from a phone 1.9 m away 91.8% (0% on its half-size atlas); method and the other
   measurements in the [22 October session log](../sessions/2026-10-22.md).
 - **The relief's arrival** (`hall-arrival.ts`, `hall-slices.ts`): what the relief makes is built as
-  it arrives in slices of about 8 ms, each handing the thread back: the relief as drawn, the walls'
+  it arrives in slices of about 8 ms (6 under the arrival's curtain), each handing the thread back for
+  one task and none waiting for an animation frame: the relief as drawn, the walls'
   geometry (a material's typed arrays a step), the section's cap and the slicer's index, each cached
   as it finishes, so the render and its effects find them built. At once that was one task of
   150-250 ms on a desktop CPU and 220-300 ms (with this pass's leaner loops; twice that before) at 4x
@@ -121,6 +122,12 @@ development builds only) shows the room alone, posed through a window bridge for
 - **Floor** (`hall-floor.ts`): drawn oak strips 73 mm wide, the width measured from the survey's
   floor photograph, in staggered lengths with a tiling grain, lit by the same baked channels.
   Board detail fades with distance so it never shimmers; the photograph is no longer fetched.
+  Of the scene's real lights the floor takes every one but the rig's daylight lamp
+  (`hall-floor-lights.ts`, T-744). Its diffuse light is baked, so a real light gives the floor only
+  its mirror image, and the lamp, one directional lamp standing for five windows, whose mirror image
+  has no size, gave a patch of glare in any low view facing the windows, where the windows' own
+  reflection already stands. The floor's list is the scene's own, taken as each program is built, so
+  the sun under the real sky is in it, with the shadows it casts.
   Each row's stagger and length and each board's tones come from three's `hash()`, which reads its
   seed as an unsigned integer (WGSL `u32()`: a negative seed is 0, a fraction is dropped), so every
   row and column index is raised by `FLOOR_SEED_OFFSET` first. Without it the window half (z < 0)
@@ -128,7 +135,20 @@ development builds only) shows the room alone, posed through a window bridge for
   joints lined up with the next row's against 2% on the door side. While the chandeliers are put
   away (in Plan, and in the overview from high up) the floor's reflections of them soften
   (roughness to 0.62, eased): sharp, they read as five spotlights on the floor with nothing to cast
-  them.
+  them. The varnish carries the windows' and the chandeliers' images by measurement (`hall-floor-light.ts`,
+  T-776): each fragment's reflected ray is followed to the window wall's outlines and past each fitting, the
+  image spread by roughness and ray length, with Fresnel. The windows' image is capped at 0.42 (a sheen,
+  never a glare) and fades as the square of the daylight's strength; the chandeliers' gleam is bounded by
+  the fittings' glow (at most about 0.25 of their light, by the first review's models). Each window is taken
+  at its opening's face outline in the wall's plane, not at the glass 0.57 to 0.90 m behind it, with nothing
+  in its way: no reveal's parallax, no furniture hiding the image, the look accepted on 1 December 2026. The
+  outline is clipped at the window wall's live cut, and an orthographic camera (the plan's thumbnail) sees
+  the floor from one direction (`floorParallel`), so that looking straight down it mirrors no window. The
+  shader counts about 370 scalar operations a fragment (`countOperations`, `src/test/tsl-eval.ts`). The
+  varnish is worn in patches at 0.3 of a tiling map, the windows' pools are 1.8 times the bake's, and none of
+  this light is drawn where the finish has no live light (`hall-finish.ts`): a software rasteriser the WebGL2
+  renderer names (SwiftShader, llvmpipe). WARP, and WebGPU's software adapters, are not recognised and
+  draw it all: a follow-up.
 - **Cut walls** (`hall-wall-body.ts`, `hall-section.ts`): every wall has a body as thick as the wall
   (`HALL_WALL_THICKNESS`: the window wall 0.95 m from the 2010 plan, the door wall 1.14 m from the
   scan, the end and fireplace walls 1.21 m from the plan only; `HALL_WALL_STRETCHES`: the door wall's
@@ -156,7 +176,19 @@ development builds only) shows the room alone, posed through a window bridge for
   and at the fire exit, whose head is 5 cm under the dado cut; a wall cut higher keeps its lintels.
   Relief standing in a corner against the neighbouring wall (the doorcases' sides and the radiator
   cases, which each wall's depth map also saw) takes the lower of the two walls' cuts
-  (`sharedNeighbour`, `aWallB`). In front of the wall's plane the section goes on through the scanned
+  (`sharedNeighbour`, `aWallB`). The end and fireplace walls' own radiator cases, which run into the
+  door wall's corners, are not shared: in the door wall's corners a triangle of those walls wholly
+  under `CORNER_CASE_TOP` (1.48 m) keeps its own wall's cut, so the cases stand whole wherever the
+  door wall is cut below them (the stage lowers it under the floor); the door wall's own copy of
+  the fireplace wall's case is still shared. The relief's end is closed there too: under the same
+  height each edge of its last column that stands in front of the wall's plane is joined to that
+  plane by a face in the corner's own plane (`closeCaseEnds`), looking where the door wall stands
+  and cut with its own wall alone, so no slit opens into a case's hollow. Above that height nothing
+  is closed: the relief's last column stands up to 9.5 cm (the end wall) and 11.5 cm (the fireplace
+  wall) proud of its wall at about 2 m, and with the door wall cut the stage's picture still shows a
+  few pixels of background past those ends at its edges
+  (T-789).
+  In front of the wall's plane the section goes on through the scanned
   relief (`hall-relief-section.ts`): the relief is a height field, so its outline at a cut is a
   profile (how far it stands proud, per centimetre of the wall), cut on the CPU from a bucket index of
   the triangles crossing that height whenever a wall's cut moves a millimetre (0.04-0.16 ms a wall on the desktop CPU),
@@ -605,15 +637,22 @@ from about 120 ms to 57 ms.
 
 The load's long tasks are shader compiles. On the phone profile at 4x CPU (dev server, RTX 4090,
 23 October; CPU profiles and a count of three's node builds by render context,
-`D:/claude/planner-polish-20261018/room/finish/perf/`): the room's first frame compiles every
+kept in the local `perf` folder): the room's first frame compiles every
 material for the scene pass in one task, 2.4-2.6 s with the room fixes (master 1.2-1.4 s); the
 first reflection capture compiles them for its own target, 1.0-1.3 s; master then rebuilt every
 material once more when the capture's texture became the environment, 2.1-2.4 s, which
 `HallEnvironmentCapture.prepare` removes here. Each material of the scene pass is built once (42
-builds, 66 before). Splitting the first compile needs a precompile into the pass's own render
-context, and three r186 keys a context by its call depth as well as its target and MRT
-(`RenderContexts.get`): `compileAsync` always builds at depth 0, while the planner's pipeline draws
-the scene pass at depth 1, inside its output quad's render. Not built: it needs three's internals. Frame cost on the phone profile, 780 x 1688 with 4x MSAA, on the 4090
+builds, 66 before). The compile ahead goes into the pass's own render context (T-1018): three r186
+keys a context by its call depth as well as its target and MRT (`RenderContexts.get`), and
+`compileAsync` always asks for depth 0, while the planner's pipeline draws the scene pass at depth 1
+on a phone, inside its output quad's render, and at depth 2 where edge smoothing draws first. So
+`compileEach` takes the depth and asks for it (`lib/native-precompile.ts`), and the pipeline names its
+own (`scenePassDepth`). Compiled for the wrong depth, every shader is built again on the first frame.
+Under temporal smoothing each shader also measures motion, and must do it with the projection from
+before TRAA shifts the camera, or a still room is drawn soft: the pass has a velocity node of its own
+that always holds it (`PlannerRenderPipeline.tsx`). `native-precompile-depth.test.ts` counts the builds
+on three's own renderer, for every profile, and checks that projection: run it after a change to the
+pipeline's chain or to three. Frame cost on the phone profile, 780 x 1688 with 4x MSAA, on the 4090
 (240 forced frames, three runs each): at the opening view GPU p95 5.0-5.5 ms (master 5.0-5.1) and
 CPU p95 1.5-1.6 ms (1.2-1.3); on a walk GPU 5.3-5.7 (5.1-5.2), CPU 1.7-2.0 (1.3-1.4). No real
 phone was measured.

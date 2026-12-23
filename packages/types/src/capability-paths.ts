@@ -3,9 +3,10 @@
 // it. A proposal's share token reads and approves the proposal; a supplier's
 // or a view-only plan's token is its whole lock; a legacy proposal share code
 // answers the proposal; an unclaimed guest layout's id opens and overwrites
-// it through the public routes. Error reports, breadcrumbs, spans and request
-// logs keep the route and lose that segment, which becomes ":token". Paths
-// such as /dashboard/proposals are left alone.
+// it through the public routes, and its id or six-character code reads it from
+// /plans/. Error reports, breadcrumbs, spans and request logs keep the route
+// and lose that segment, which becomes ":token". Paths such as
+// /dashboard/proposals are left alone.
 //
 // A layout's id is also the segment after /configurations/ (the claim, the
 // planner's own reads and saves, its live channel), /hallkeeper/ and
@@ -20,6 +21,7 @@ export const CAPABILITY_PATH_PREFIXES: readonly string[] = [
   "plan-view",
   "proposal",
   "plan",
+  "plans",
   "public/plan-views",
   "public/proposals",
   "public/configurations",

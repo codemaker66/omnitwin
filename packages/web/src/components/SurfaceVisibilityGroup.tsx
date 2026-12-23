@@ -8,7 +8,7 @@ import {
 } from "../stores/visibility-store.js";
 import { useXrayStore } from "../stores/xray-store.js";
 import { applyXrayOpacity } from "../lib/xray.js";
-import { skipDescendantRaycast } from "../lib/raycast-gate.js";
+import { DRAWN_BY_STAND_IN, skipDescendantRaycast } from "../lib/raycast-gate.js";
 import { OPAQUE_OPACITY, authoredOpacity } from "../lib/material-opacity.js";
 import {
   stepWallAssemblyOpacity,
@@ -32,6 +32,9 @@ interface SurfaceVisibilityGroupProps {
    */
   readonly opaqueStandIn?: React.ReactNode;
 }
+
+/** The per-mesh group is hidden only while the stand-in draws it: a measuring tool still meets its meshes. */
+const PER_MESH_USER_DATA = { [DRAWN_BY_STAND_IN]: true };
 
 /**
  * Shows the stand-in or the per-mesh children for the surface opacity last
@@ -192,7 +195,7 @@ export function SurfaceVisibilityGroup({
           <group ref={attachStandIn} name={`${name}-opaque-stand-in`}>
             {opaqueStandIn}
           </group>
-          <group ref={perMeshRef} name={`${name}-per-mesh`}>
+          <group ref={perMeshRef} name={`${name}-per-mesh`} userData={PER_MESH_USER_DATA}>
             {children}
           </group>
         </>

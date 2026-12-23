@@ -88,17 +88,37 @@ export class HallBuilders {
         { name: "aLight", size: 4 }, { name: "aWall", size: 1 }, { name: "aAtlas", size: 2 }, { name: "aWallB", size: 1 }, { name: "aOpening", size: 1 },
         ...(this.withHinges ? [{ name: "aHinge", size: 4 }] : []),
       ];
+      const scratch = new Array<number>(this.withHinges ? 13 : 9).fill(0);
       builder = new MeshBuilder({
         extraSize: layout.reduce((sum, entry) => sum + entry.size, 0),
         extraLayout: layout,
         extra: (position, normal) => {
           // Wall vertices find their texel in the wall atlas by projection
           // onto their wall; everything else carries no atlas coordinate.
-          const [atlasU, atlasV] = this.wall >= 0 && this.wall < 4 ? atlasUvForPoint(this.wall, position) : [-1, -1];
+          let atlasU = -1;
+          let atlasV = -1;
+          if (this.wall >= 0 && this.wall < 4) {
+            const uv = atlasUvForPoint(this.wall, position);
+            atlasU = uv[0];
+            atlasV = uv[1];
+          }
           const sample = sampleHallLight(position, normal, this.role);
-          const ao = sample.ao * (this.occlusion === null ? 1 : this.occlusion(position));
-          const base = [ao, sample.chandelier, sample.daylight, sample.uplight, this.wall, atlasU, atlasV, this.wallB, this.opening];
-          return this.withHinges ? [...base, this.hinge.x, this.hinge.z, this.hinge.sense, this.hinge.code] : base;
+          scratch[0] = sample.ao * (this.occlusion === null ? 1 : this.occlusion(position));
+          scratch[1] = sample.chandelier;
+          scratch[2] = sample.daylight;
+          scratch[3] = sample.uplight;
+          scratch[4] = this.wall;
+          scratch[5] = atlasU;
+          scratch[6] = atlasV;
+          scratch[7] = this.wallB;
+          scratch[8] = this.opening;
+          if (this.withHinges) {
+            scratch[9] = this.hinge.x;
+            scratch[10] = this.hinge.z;
+            scratch[11] = this.hinge.sense;
+            scratch[12] = this.hinge.code;
+          }
+          return scratch;
         },
       });
       this.builders.set(key, builder);

@@ -1,0 +1,36 @@
+{
+  "about": "What the answer now gives for odd-values.json's rows beyond that file, which is kept as first written because Studio's tests hold it: the opaque id each of its four stored groups of text travels under, for this plan id, and the per-piece report.",
+  "plan": {"id":"6a3f1c08-2d4b-4e7a-9c51-0b8e7d2f4a93"},
+  "groups": [
+    {"pieceId":"78d5ada8-5db8-4f61-afdd-808b8d6051b1","groupId":"g-3c085115c0fae7c851b0a73671fb67d1"},
+    {"pieceId":"c2fdf4a0-ded9-40ef-ab9b-ea29067b4fea","groupId":"g-d6616afe48aacfcb8d13cd096feb17fd"},
+    {"pieceId":"2a46edb6-a343-45c1-aaf3-3e44594c3882","groupId":"g-46820725f0779e3e0a5aa48f8bf0f530"},
+    {"pieceId":"f5852bc3-5fc7-4f97-a6c0-27f60fbb4a4d","groupId":"g-40346aaee254d6c6861a1be4af28596b"}
+  ],
+  "decisions": [
+    {"id":"d0602546-15dd-47ae-a442-f717a85b9eb8","kind":"kept-on-server","field":"sortOrder"},
+    {"id":"052adf9c-29ce-4584-a94a-5ec9cf330900","kind":"kept-on-server","field":"details"},
+    {"id":"5a0ab532-0ee5-482b-a6f9-22e90c985599","kind":"kept-on-server","field":"details"},
+    {"id":"40117c28-21e7-49e2-a23f-0aa73dfe3fbc","kind":"note-unreadable","field":"notes"},
+    {"id":"76f896fa-5159-4370-a2de-2d518bb59539","kind":"note-unreadable","field":"notes"},
+    {"id":"3af08773-1f5e-4619-afa3-10f5b5628131","kind":"note-unreadable","field":"notes"},
+    {"id":"0f99b21d-d691-47d9-a67b-5b36a12cadd9","kind":"kept-on-server","field":"label"},
+    {"id":"374ae5a9-0a74-4198-ada5-e041c32700c0","kind":"kept-on-server","field":"label"},
+    {"id":"45ce4be7-9888-4d18-aa8a-ba4df55fe598","kind":"kept-on-server","field":"label"},
+    {"id":"78d5ada8-5db8-4f61-afdd-808b8d6051b1","kind":"group-opaque","field":"groupId"},
+    {"id":"c2fdf4a0-ded9-40ef-ab9b-ea29067b4fea","kind":"group-opaque","field":"groupId"},
+    {"id":"2a46edb6-a343-45c1-aaf3-3e44594c3882","kind":"group-opaque","field":"groupId"},
+    {"id":"f5852bc3-5fc7-4f97-a6c0-27f60fbb4a4d","kind":"group-opaque","field":"groupId"},
+    {"id":"82c41edc-9401-43eb-adf4-95340416e5fc","kind":"kept-on-server","field":"groupId"},
+    {"id":"a22fedd3-9bf2-4edf-ae5b-fda770f164c1","kind":"kept-on-server","field":"clothed"},
+    {"id":"a22fedd3-9bf2-4edf-ae5b-fda770f164c1","kind":"kept-on-server","field":"clothStyle"},
+    {"id":"a2da3c4b-b2c5-4d3f-a4a8-922f027c45d9","kind":"kept-on-server","field":"tableSetting"},
+    {"id":"b2c4a888-222d-4ee9-a338-e53c4bd8866d","kind":"kept-on-server","field":"tableSetting"},
+    {"id":"d8a1ded5-12ac-487b-ad0a-c3ee6d9ae360","kind":"kept-on-server","field":"tableSetting"},
+    {"id":"9f195227-7058-4003-a85e-0fb132d52ed8","kind":"kept-on-server","field":"tableSetting"},
+    {"id":"b7989450-3f9a-4e7f-a38a-0e4a47015edb","kind":"kept-on-server","field":"chairStyle"},
+    {"id":"b7989450-3f9a-4e7f-a38a-0e4a47015edb","kind":"kept-on-server","field":"centerpiece"},
+    {"id":"be2268cc-68b0-43e0-a9a7-d4bbcc58d40c","kind":"number-replaced","field":"rotationY"},
+    {"id":"2aa44aea-fcb1-4d1e-af8d-d4bfc078fa74","kind":"number-replaced","field":"scale"}
+  ]
+}

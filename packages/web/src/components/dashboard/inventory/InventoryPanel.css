@@ -84,7 +84,7 @@
 .inventory-receipt dl > div { display: grid; grid-template-columns: 100px 1fr; gap: 12px; padding: 7px 0; border-top: 1px solid var(--inventory-rule); }
 .inventory-receipt dt { color: var(--inventory-muted); }
 .inventory-receipt dd { margin: 0; overflow-wrap: anywhere; }
-.inventory-receipt code { font-size: 11px; overflow-wrap: anywhere; display: block; }
+.inventory-receipt code { font-size: 12px; overflow-wrap: anywhere; display: block; }
 .inventory-history { margin-top: 27px; border-top: 1px solid var(--inventory-rule); }
 .inventory-history > summary { color: var(--inventory-muted); }
 .inventory-muted { color: var(--inventory-muted); }

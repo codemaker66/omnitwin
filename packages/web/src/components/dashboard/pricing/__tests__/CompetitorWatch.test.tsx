@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import type { MarketContext, PricingAdvice } from "@omnitwin/types";
 import type { PricingDesk as Desk } from "../../../../api/pricing-desk.js";
 import { PricingDesk } from "../PricingDesk.js";
+import { ApiError } from "../../../../api/client.js";
 import { ART_CLUB, VOCO, capture, competitor, watch } from "./competitor-watch-fixtures.js";
 
 // ---------------------------------------------------------------------------
@@ -49,7 +50,12 @@ vi.mock("../../../../api/pricing.js", () => ({
   createPricingRule: vi.fn(), updatePricingRule: vi.fn(), deletePricingRule: vi.fn(), restorePricingRule: vi.fn(),
 }));
 
-vi.mock("../../../../api/competitor-watch.js", () => ({
+vi.mock("../../../../api/competitor-watch.js", async (importOriginal) => ({
+  // How a refusal for a colleague's change is read is the module's own.
+  competitorChangedSinceSeen: (await importOriginal<typeof import("../../../../api/competitor-watch.js")>()).competitorChangedSinceSeen,
+  // A change goes through the bridge that copes with an API from before;
+  // the bridge itself is held by api/__tests__/competitor-change-as-seen.
+  changeCompetitorAsSeen: mocks.changeCompetitor,
   getCompetitorWatch: mocks.getCompetitorWatch,
   getMarketContext: mocks.getMarketContext,
   startSuggestedSet: mocks.startSuggestedSet,
@@ -326,8 +332,30 @@ describe("the weekly page check", () => {
     fireEvent.click(screen.getByLabelText("I have read its robots.txt, and it allows this page"));
     expect((allow as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(allow);
-    await waitFor(() => { expect(mocks.allowPageCheck).toHaveBeenCalledWith(VENUE, VOCO); });
+    // It names the site whose terms and robots.txt the person read.
+    await waitFor(() => {
+      expect(mocks.allowPageCheck).toHaveBeenCalledWith(VENUE, VOCO, {
+        website: "https://grandcentral.vocohotels.com", pricePageUrl: "https://grandcentral.vocohotels.com/wedding-packages/",
+      });
+    });
     expect(await screen.findByText("The weekly page check for voco Grand Central is on, under your name.")).toBeTruthy();
+  });
+
+  it("allows nothing for a site a colleague put in since, shows it, and asks for the ticks again", async () => {
+    const moved = competitor({ website: "https://www.glasgowartclub.co.uk", pricePageUrl: "https://www.glasgowartclub.co.uk/weddings/" });
+    mocks.allowPageCheck.mockRejectedValueOnce(new ApiError(409, "This venue was changed elsewhere after it was opened here, so nothing was changed.",
+      "COMPETITOR_CHANGED_SINCE_SEEN", { fields: ["website", "pricePageUrl"], changedAt: "2026-10-17T13:32:00.000Z", watch: watch({ competitors: [moved, ART] }) }));
+    await openWatch(2);
+    fireEvent.click(await screen.findByRole("button", { name: /^voco Grand Central\./u }));
+    fireEvent.click(screen.getByLabelText("I have read the site's terms, and they allow an automated check"));
+    fireEvent.click(screen.getByLabelText("I have read its robots.txt, and it allows this page"));
+    fireEvent.click(screen.getByRole("button", { name: "Allow the weekly check" }));
+
+    expect(await screen.findByText(/^This venue was changed elsewhere (at|on) [^,]*14:32, so nothing was changed\. It now stands as shown above\.$/u)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "https://www.glasgowartclub.co.uk/weddings/ (opens in a new tab)" })).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>("I have read the site's terms, and they allow an automated check").checked).toBe(false);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Allow the weekly check" }).disabled).toBe(true);
+    expect(screen.queryByText("The weekly page check for voco Grand Central is on, under your name.")).toBeNull();
   });
 
   it("checks the allowed pages on request and says what it did", async () => {
@@ -392,5 +420,115 @@ describe("beside a suggestion", () => {
     expect(await screen.findByText("The figures could not be read. The suggestion is unaffected.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("£130 a head, at least 150 guests")).toBeTruthy();
+  });
+});
+
+describe("changing a venue in the set", () => {
+  const SEEN_REASON = "The only rival that publishes headline prices on its own site.";
+  const THEIR_PAGE = "https://grandcentral.vocohotels.com/weddings/";
+
+  async function openChange(): Promise<void> {
+    await openWatch(2);
+    fireEvent.click(await screen.findByRole("button", { name: /^voco Grand Central\./u }));
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  }
+
+  it("sends only the reason the manager changed, with what they saw of it, never the address from the form's old copy", async () => {
+    mocks.changeCompetitor.mockResolvedValue({ checkReset: false, watch: watch({ competitors: [competitor({ reason: "Large hotel weddings." }), ART] }) });
+    await openChange();
+    fireEvent.change(screen.getByLabelText("Why it is in the set"), { target: { value: "Large hotel weddings." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
+    await waitFor(() => {
+      expect(mocks.changeCompetitor).toHaveBeenCalledWith(VENUE, VOCO, { reason: "Large hotel weddings.", seen: { reason: SEEN_REASON } });
+    });
+    expect(await screen.findByText("Saved voco Grand Central.")).toBeTruthy();
+  });
+
+  it("keeps the reason typed beside a colleague's, takes the page they set, and saves once pressed again", async () => {
+    const theirs = competitor({
+      reason: "Hotel weddings for 150 and more.", pricePageUrl: THEIR_PAGE,
+      pageCheck: { ...competitor().pageCheck, allowedAt: "2026-10-17T13:30:00.000Z", allowedByName: "Moira Stewart" },
+    });
+    mocks.changeCompetitor
+      .mockRejectedValueOnce(new ApiError(409, "This venue was changed elsewhere after it was opened here, so nothing was saved.",
+        "COMPETITOR_CHANGED_SINCE_SEEN", { fields: ["reason"], changedAt: "2026-10-17T13:32:00.000Z", watch: watch({ competitors: [theirs, ART] }) }))
+      .mockResolvedValueOnce({ checkReset: false, watch: watch({ competitors: [competitor({ ...theirs, reason: "Large hotel weddings." }), ART] }) });
+    await openChange();
+    fireEvent.change(screen.getByLabelText("Why it is in the set"), { target: { value: "Large hotel weddings." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
+
+    expect(await screen.findByText(/^This venue was changed elsewhere (at|on) [^,]*14:32, so nothing was saved\. The saved version is shown beside yours\.$/u)).toBeTruthy();
+    expect(screen.getByTestId("competitor-reason-elsewhere").textContent).toBe("Saved elsewhere: Hotel weddings for 150 and more.");
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Why it is in the set").value).toBe("Large hotel weddings.");
+    // The page the person left alone is the colleague's now, and is never sent back.
+    expect(screen.getByLabelText<HTMLInputElement>("The page with their prices, on that website (optional)").value).toBe(THEIR_PAGE);
+    expect(screen.queryByTestId("competitor-pricePageUrl-elsewhere")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
+    await waitFor(() => {
+      expect(mocks.changeCompetitor).toHaveBeenLastCalledWith(VENUE, VOCO, { reason: "Large hotel weddings.", seen: { reason: "Hotel weddings for 150 and more." } });
+    });
+    expect(await screen.findByText("Saved voco Grand Central.")).toBeTruthy();
+  });
+
+  it("names a page cleared elsewhere as left blank", async () => {
+    const theirs = competitor({ pricePageUrl: null });
+    mocks.changeCompetitor.mockRejectedValueOnce(new ApiError(409, "This venue was changed elsewhere after it was opened here, so nothing was saved.",
+      "COMPETITOR_CHANGED_SINCE_SEEN", { fields: ["pricePageUrl"], changedAt: "2026-10-17T13:32:00.000Z", watch: watch({ competitors: [theirs, ART] }) }));
+    await openChange();
+    fireEvent.change(screen.getByLabelText("The page with their prices, on that website (optional)"), { target: { value: "https://grandcentral.vocohotels.com/prices/" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
+    expect((await screen.findByTestId("competitor-pricePageUrl-elsewhere")).textContent).toBe("Saved elsewhere: left blank");
+    expect(mocks.changeCompetitor).toHaveBeenCalledWith(VENUE, VOCO, {
+      pricePageUrl: "https://grandcentral.vocohotels.com/prices/", seen: { pricePageUrl: "https://grandcentral.vocohotels.com/wedding-packages/" },
+    });
+  });
+
+  it("reads the watch when a refusal carries no details, and shows what was saved beside the words", async () => {
+    const theirs = competitor({ reason: "Hotel weddings for 150 and more." });
+    mocks.getCompetitorWatch.mockResolvedValueOnce(watch({ competitors: [competitor({ captures: [capture()] }), ART] }))
+      .mockResolvedValue(watch({ competitors: [theirs, ART] }));
+    mocks.changeCompetitor.mockRejectedValueOnce(new ApiError(409, "This venue was changed elsewhere after it was opened here, so nothing was saved.",
+      "COMPETITOR_CHANGED_SINCE_SEEN"));
+    await openChange();
+    fireEvent.change(screen.getByLabelText("Why it is in the set"), { target: { value: "Large hotel weddings." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
+    expect(await screen.findByText("This venue was changed elsewhere, so nothing was saved. The saved version is shown beside yours.")).toBeTruthy();
+    expect(screen.getByTestId("competitor-reason-elsewhere").textContent).toBe("Saved elsewhere: Hotel weddings for 150 and more.");
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Why it is in the set").value).toBe("Large hotel weddings.");
+  });
+
+  it("ties each Saved elsewhere hint to the field it speaks of, so the field says it when it is read", async () => {
+    const theirs = competitor({
+      name: "voco Grand Central Hotel", website: "https://www.vocohotels.com", pricePageUrl: null, tier: "secondary",
+      reason: "Hotel weddings for 150 and more.",
+    });
+    mocks.changeCompetitor.mockRejectedValueOnce(new ApiError(409, "This venue was changed elsewhere after it was opened here, so nothing was saved.",
+      "COMPETITOR_CHANGED_SINCE_SEEN", {
+        fields: ["name", "website", "pricePageUrl", "tier", "reason"], changedAt: "2026-10-17T13:32:00.000Z", watch: watch({ competitors: [theirs, ART] }),
+      }));
+    await openChange();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Grand Central" } });
+    fireEvent.change(screen.getByLabelText("Their website"), { target: { value: "https://grandcentral.vocohotels.com/hotel" } });
+    fireEvent.change(screen.getByLabelText("The page with their prices, on that website (optional)"), { target: { value: THEIR_PAGE } });
+    fireEvent.click(screen.getByRole("radio", { name: "Secondary" }));
+    fireEvent.change(screen.getByLabelText("Why it is in the set"), { target: { value: "Large hotel weddings." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
+    await screen.findByTestId("competitor-reason-elsewhere");
+
+    const described = (control: HTMLElement): string => (control.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id !== "")
+      .map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    expect(described(screen.getByRole("textbox", { name: "Name" }))).toBe("Saved elsewhere: voco Grand Central Hotel");
+    expect(described(screen.getByLabelText("Their website"))).toBe("Saved elsewhere: https://www.vocohotels.com");
+    expect(described(screen.getByLabelText("The page with their prices, on that website (optional)"))).toBe("Saved elsewhere: left blank");
+    expect(described(screen.getByRole("group", { name: "In the set as" }))).toBe("Saved elsewhere: Secondary");
+    expect(described(screen.getByLabelText("Why it is in the set"))).toBe("Saved elsewhere: Hotel weddings for 150 and more.");
+  });
+
+  it("sends nothing when the form is saved as it was opened", async () => {
+    await openChange();
+    fireEvent.click(screen.getByRole("button", { name: "Save the change" }));
+    expect(mocks.changeCompetitor).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Save the change" })).toBeNull();
   });
 });

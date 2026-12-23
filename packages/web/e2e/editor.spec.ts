@@ -9,6 +9,28 @@ function addFurniture(page: Page): Locator {
   return page.getByTestId("reference-scene-outliner").getByRole("button", { name: "Add furniture", exact: true });
 }
 
+/**
+ * Opens the furniture catalogue and waits until it has finished sliding in.
+ *
+ * The panel slides in from the left over about half a second and its rows follow it, so neither is where
+ * it will be until those animations have ended. A place read before then is one the row has already left,
+ * and a press taken from it lands beside the row. Waiting for the panel's own animations is waiting for
+ * what the press needs, however quickly or slowly the machine draws.
+ */
+async function openSettledCatalogue(page: Page): Promise<Locator> {
+  await addFurniture(page).click();
+  const panel = page.getByTestId("furniture-panel");
+  await panel.waitFor({ state: "visible" });
+  await panel.evaluate(async (element) => {
+    // An animation that never ends (a pulse, a shimmer) has nothing to wait for.
+    const ending = element.getAnimations({ subtree: true }).filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.all(ending.map(async (animation) => {
+      await animation.finished.catch(() => undefined);
+    }));
+  });
+  return panel;
+}
+
 async function openMoreTools(page: Page): Promise<void> {
   const trigger = page.getByRole("button", { name: "More planner tools" });
   await expect(trigger).toBeVisible();
@@ -60,43 +82,48 @@ const TRUTH_MODE_SUMMARY_FIXTURE = {
 // These tests do not require authentication (anonymous editor path).
 // ---------------------------------------------------------------------------
 
+/** The API stand-ins the editor's layout opens against: its venue, its room, the layout and the evidence summary. */
+async function routeTheLayout(page: Page): Promise<void> {
+  const space: Space = {
+    id: "e2e-space-001", venueId: "e2e-venue-001", name: "Test room", slug: "test-room",
+    widthM: "20", lengthM: "15", heightM: "6", floorPlanOutline: [],
+  };
+  const venue: VenueDetail = {
+    id: "e2e-venue-001", name: "Test venue", slug: "test-venue", address: "Test address",
+    logoUrl: null, brandColour: null, spaces: [space],
+  };
+  await page.route(`${API}/venues/e2e-venue-001`, (route) => route.fulfill({ json: { data: venue } }));
+  await page.route(`${API}/venues/e2e-venue-001/spaces/e2e-space-001`, (route) => route.fulfill({ json: { data: space } }));
+  // Navigate directly to /editor/:configId (bypasses SpacePicker, which
+  // requires a live API for venue/space data). Mock the config-load call
+  // so the 3D editor mounts without a real backend.
+  await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
+    void route.fulfill({
+      json: {
+        data: {
+          id: CONFIG_ID,
+          spaceId: "e2e-space-001",
+          venueId: "e2e-venue-001",
+          userId: null,
+          name: "Test Layout",
+          isPublicPreview: true,
+          revision: 1,
+          objects: [],
+        },
+      },
+    });
+  });
+  await page.route(`${API}/assets/runtime-packages/latest*`, (route) => {
+    void route.fulfill({ json: { data: null } });
+  });
+  await page.route(`${API}/truth-mode/summary*`, (route) => {
+    void route.fulfill({ json: { data: TRUTH_MODE_SUMMARY_FIXTURE } });
+  });
+}
+
 test.describe("Public Editor", () => {
   test.beforeEach(async ({ page }) => {
-    const space: Space = {
-      id: "e2e-space-001", venueId: "e2e-venue-001", name: "Test room", slug: "test-room",
-      widthM: "20", lengthM: "15", heightM: "6", floorPlanOutline: [],
-    };
-    const venue: VenueDetail = {
-      id: "e2e-venue-001", name: "Test venue", slug: "test-venue", address: "Test address",
-      logoUrl: null, brandColour: null, spaces: [space],
-    };
-    await page.route(`${API}/venues/e2e-venue-001`, (route) => route.fulfill({ json: { data: venue } }));
-    await page.route(`${API}/venues/e2e-venue-001/spaces/e2e-space-001`, (route) => route.fulfill({ json: { data: space } }));
-    // Navigate directly to /editor/:configId (bypasses SpacePicker, which
-    // requires a live API for venue/space data). Mock the config-load call
-    // so the 3D editor mounts without a real backend.
-    await page.route(`${API}/public/configurations/${CONFIG_ID}`, (route) => {
-      void route.fulfill({
-        json: {
-          data: {
-            id: CONFIG_ID,
-            spaceId: "e2e-space-001",
-            venueId: "e2e-venue-001",
-            userId: null,
-            name: "Test Layout",
-            isPublicPreview: true,
-            revision: 1,
-            objects: [],
-          },
-        },
-      });
-    });
-    await page.route(`${API}/assets/runtime-packages/latest*`, (route) => {
-      void route.fulfill({ json: { data: null } });
-    });
-    await page.route(`${API}/truth-mode/summary*`, (route) => {
-      void route.fulfill({ json: { data: TRUTH_MODE_SUMMARY_FIXTURE } });
-    });
+    await routeTheLayout(page);
     await page.goto(`/plan/${CONFIG_ID}`);
     // Wait for the R3F canvas to mount before every test
     await page.waitForSelector("canvas", { timeout: 15_000 });
@@ -243,9 +270,7 @@ test.describe("Public Editor", () => {
   });
 
   test("dragging catalogue furniture lifts a polished placement token", async ({ page }) => {
-    await addFurniture(page).click();
-    const panel = page.getByTestId("furniture-panel");
-    await panel.waitFor({ state: "visible" });
+    const panel = await openSettledCatalogue(page);
 
     const chairRow = panel.getByTestId("catalogue-item-banquet-chair");
     await chairRow.scrollIntoViewIfNeeded();
@@ -266,7 +291,11 @@ test.describe("Public Editor", () => {
     await expect(preview).toContainText("Banquet Chair");
     await expect(preview).toContainText("Drop to place");
 
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.62, canvasBox.y + canvasBox.height * 0.56, { steps: 12 });
+    // Two moves, not a dozen. While a piece is in hand every move draws the room again, and CI
+    // draws it in software: each move costs most of a second there, and on a slower hosted runner a
+    // dozen of them spent the case's whole limit. Nothing here reads the path. The second move lands
+    // over the canvas, so the piece is still carried across the floor before it is dropped.
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.62, canvasBox.y + canvasBox.height * 0.56, { steps: 2 });
     await page.mouse.up();
 
     await expect(preview).toHaveCount(0, { timeout: 3_000 });
@@ -274,9 +303,7 @@ test.describe("Public Editor", () => {
   });
 
   test("planner chrome text cannot be drag-highlighted", async ({ page }) => {
-    await addFurniture(page).click();
-    const panel = page.getByTestId("furniture-panel");
-    await panel.waitFor({ state: "visible" });
+    const panel = await openSettledCatalogue(page);
     const panelBox = await panel.boundingBox();
     expect(panelBox).not.toBeNull();
     if (panelBox === null) return;
@@ -434,5 +461,63 @@ test.describe("Public Editor", () => {
 
     await expect(page.getByRole("dialog", { name: "Add camera POV" })).toHaveCount(0);
     await expect(canvas).toBeVisible();
+  });
+});
+
+// Its own describe, without the shared opening above: the planner opens once, in a browser that refuses the
+// site its storage from the start.
+test.describe("A browser that refuses the site its storage", () => {
+  test("a browser that refuses the site its storage opens the layout, and a drawing stays through the 2D plan and back", async ({ page }) => {
+    // Site data blocked for this site: asking for either storage throws, as it does in such a browser.
+    await page.addInitScript(() => {
+      for (const name of ["localStorage", "sessionStorage"] as const) {
+        Object.defineProperty(window, name, {
+          configurable: true,
+          get: () => { throw new DOMException("The operation is insecure.", "SecurityError"); },
+        });
+      }
+    });
+    // The planner opens once, already refusing. The question about the event is kept off as the other cases
+    // keep it, here by the address: this browser cannot remember being told.
+    await routeTheLayout(page);
+    await page.goto(`/plan/${CONFIG_ID}?event-question=off`);
+    await expect(page.getByTestId("planner-3d-shell")).toBeVisible({ timeout: 15_000 });
+    await page.waitForSelector("canvas", { timeout: 15_000 });
+    expect(await page.evaluate(() => {
+      try { return typeof window.localStorage; } catch { return "refused"; }
+    })).toBe("refused");
+
+    const deck = page.getByTestId("planner-command-deck");
+    const panel = page.getByTestId("markup-panel");
+    // The drawing as a person meets it: the Draw tools' Undo has a stroke to take back, or none.
+    const undo = panel.getByRole("button", { name: "Undo", exact: true });
+    await page.getByRole("button", { name: "Draw on the floor" }).click();
+    await expect(panel).toBeVisible({ timeout: 5_000 });
+    await expect(undo).toBeDisabled();
+    const canvasBox = await page.locator("canvas").boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (canvasBox === null) return;
+    // The same open stretch of floor as the drawing case above.
+    const startX = canvasBox.x + canvasBox.width * 0.61;
+    const startY = canvasBox.y + canvasBox.height * 0.4;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    // A stroke needs two points a little apart, not a shape: three steps give it four.
+    await page.mouse.move(startX + 48, startY + 24, { steps: 3 });
+    await page.mouse.up();
+    await expect(undo).toBeEnabled();
+    await deck.getByRole("button", { name: "Finish drawing" }).click();
+
+    // The 2D plan takes the 3D view off the page; coming back puts it on again.
+    await page.getByRole("group", { name: "View mode", exact: true }).getByRole("button", { name: "2D", exact: true }).click();
+    await expect(page.locator(".bp-canvas")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("group", { name: "View mode", exact: true }).getByRole("button", { name: "3D", exact: true }).click();
+    await page.waitForSelector("canvas", { timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Draw on the floor" }).click();
+    await expect(panel).toBeVisible({ timeout: 5_000 });
+    await expect(undo).toBeEnabled();
+    // Said where a person who draws reads it, and only what this browser does with the drawing.
+    await expect(panel.getByText("Drawings for this layout are kept in this tab until it closes.", { exact: true })).toBeVisible();
   });
 });

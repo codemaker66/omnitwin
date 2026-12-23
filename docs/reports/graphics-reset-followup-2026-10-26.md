@@ -1,12 +1,12 @@
 # Graphics reset, follow-up: GPU errors, the 2D way on, and an honest cover (26 October 2026)
 
 Lane L3c, stacked on PR #171. It answers planner-qol's change request
-(`D:/claude/planner-qol-20261026/backlog/CR-L3c-full.md`): F-X1, F-05 and F-03.
+(`CR-L3c-full.md`, kept outside the repository): F-X1, F-05 and F-03.
 Everything here was measured in Chromium (Playwright, `--enable-unsafe-webgpu`)
 on the RTX 4090 machine against the development server, with
 `packages/web/scripts/graphics-reset.mjs`. The furnished Grand Hall planner has
 12 tables, 120 chairs and the 6.03 M-splat capture. Raw reports, frames and CPU
-profiles are in `D:/claude/l3c-graphics-reset/followup/`.
+profiles are in the local `followup` evidence folder.
 
 ## What changed
 
@@ -55,7 +55,7 @@ precompile and rebuild work (F-01); the evidence went to P on 26 October. This
 corrects the 25 October report, which inferred the second task was pipeline
 compilation.
 
-## How WebGPU errors reach a page (probes in `D:/claude/l3c-graphics-reset/probe/`)
+## How WebGPU errors reach a page (probes in the local `probe` evidence folder)
 
 - An idle device delivers no `uncapturederror` at all: 0 events in 4 s from an
   invalid buffer every 16 ms. Errors are delivered when the device is ticked,

@@ -125,6 +125,24 @@ describe("the client's home", () => {
     expect(within(plans).getByText(/For Wedding, 5 December 2031/)).toBeTruthy();
   });
 
+  it("leaves a guest count nobody has stated off an event's facts, and says a stated one", async () => {
+    // An event holds 0 until someone gives a count: 0 is not a count of guests.
+    mocks.getClientHome.mockResolvedValueOnce({
+      events: [{ ...event(NEXT_ID, "Winter dinner", soon, soonEnd), guestCount: 0 }, { ...event(LATER_ID, "Summer ball", later), guestCount: 0 }],
+      plans: [], planTotal: 0,
+    });
+    show();
+    const next = await screen.findByRole("region", { name: "Winter dinner" });
+    expect(within(next).getByText(/Trades Hall Glasgow/u).textContent).toMatch(/^[^·]+ · Trades Hall Glasgow$/u);
+    const comingUp = screen.getByRole("region", { name: "Coming up" });
+    expect(within(comingUp).getByText(/Trades Hall Glasgow/u).textContent).toMatch(/^[^·]+ · Trades Hall Glasgow$/u);
+    cleanup();
+    mocks.getClientHome.mockResolvedValueOnce({ events: [{ ...event(NEXT_ID, "Winter dinner", soon, soonEnd), guestCount: 1 }], plans: [], planTotal: 0 });
+    show();
+    const stated = await screen.findByRole("region", { name: "Winter dinner" });
+    expect(within(stated).getByText(/Trades Hall Glasgow/u).textContent).toMatch(/^[^·]+ · Trades Hall Glasgow · 1 guest$/u);
+  });
+
   it("with nothing yet, says what will appear and offers a way forward", async () => {
     mocks.getClientHome.mockResolvedValueOnce({ events: [], plans: [], planTotal: 0 });
     show();

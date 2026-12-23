@@ -108,11 +108,15 @@ describe("direct dependency reproducibility", () => {
     expect(api.dependencies?.["@clerk/fastify"]).toBe("3.1.19");
     // 6.11.0 audited with the OAuth consent route work (9fcfe339, 2026-06-25).
     expect(web.dependencies?.["@clerk/react"]).toBe("6.11.0");
-    // 6.4.5 is the first 6.x past GHSA-8g5g-mxqh-grgj (server.fs.deny bypassed with queries,
-    // 2026-10-29), after 6.4.4 for GHSA-698v-4r3x-3vcv (launch-editor, 2026-10-20).
-    expect(web.devDependencies?.["vite"]).toBe("6.4.5");
+    // 6.4.6 is the first 6.x past GHSA-p4f5-76q4-ffq7 (network-exposed development server,
+    // 2026-12-16), after 6.4.5 for GHSA-8g5g-mxqh-grgj (server.fs.deny bypassed with queries,
+    // 2026-10-29) and 6.4.4 for GHSA-698v-4r3x-3vcv (launch-editor, 2026-10-20).
+    expect(web.devDependencies?.["vite"]).toBe("6.4.6");
     // The root override decides which vite every dependent resolves to, so it moves with the pin.
-    expect(root.pnpmOverrides?.["vite"]).toBe("6.4.5");
+    expect(root.pnpmOverrides?.["vite"]).toBe("6.4.6");
+    // Past GHSA-42h4-gpjh-8xhf and four more in domutils up to 4.0.2 (2026-12-22). No 3.x has the
+    // fix; the mail renderer's htmlparser2 8 asks for 3.x, so the override moves it a major on.
+    expect(root.pnpmOverrides?.["domutils@<4.1.0"]).toBe("4.1.2");
     // 4.1.12 is the first release past GHSA-qxg6-89mg-rqv8 and the @vitest/mocker
     // backslash-traversal advisory (2026-10-22).
     expect(web.devDependencies?.["vitest"]).toBe("4.1.12");

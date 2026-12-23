@@ -1,6 +1,6 @@
 # XBAG to COLMAP: a posed dataset for the south-west quarter of the Grand Hall
 
-**Date:** 2026-09-02 · **Task:** T-571 (the frames half of T-501) · **Status:** delivered; dataset at `D:\claude\colmap-gh\zone-sw\` (`images/` 1.9 GB, `database.db` 1.1 GB, `sparse/0` to `sparse/4-final`, `dataset-receipt.json`) · **Tool:** `tools/xgrids-xbag/xbag_colmap.py`, 49 unit tests across the package, all green
+**Date:** 2026-09-02 · **Task:** T-571 (the frames half of T-501) · **Status:** delivered; dataset in the local `zone-sw` folder (`images/` 1.9 GB, `database.db` 1.1 GB, `sparse/0` to `sparse/4-final`, `dataset-receipt.json`) · **Tool:** `tools/xgrids-xbag/xbag_colmap.py`, 49 unit tests across the package, all green
 
 ## What was built
 
@@ -67,11 +67,11 @@ Recorded in `.claude/gotchas/pycolmap-windows-traps.md`: pycolmap 4.2.0's CPU SI
 ```powershell
 cd tools/xgrids-xbag
 python -m unittest discover -s tests -p "test_*.py"
-bash D:\claude\colmap-gh\run_zone.sh D:\claude\colmap-gh\zone-sw 150 6 select extract features pairs match score write triangulate triangulate-loose refine retriangulate refine2
-python D:\claude\colmap-gh\mesh_check.py D:\claude\colmap-gh\zone-sw\sparse\0-triangulated D:\claude\colmap-gh\zone-sw\sparse\4-final
+bash run_zone.sh zone-sw 150 6 select extract features pairs match score write triangulate triangulate-loose refine retriangulate refine2
+python mesh_check.py zone-sw\sparse\0-triangulated zone-sw\sparse\4-final
 ```
 
-Wall-clock on the RTX 4090 machine (CPU-bound, no CUDA build of pycolmap): features about 4 minutes per 150 frames, matching 23.5 minutes for 9,908 pairs, scoring 3 minutes for 256 hypotheses, each triangulation about a minute, each refinement about 20 seconds. Exploration and evidence scripts (`diag_scores.py`, `handeye.py`, `time_offset.py`, `mesh_check.py`, `plot_model.py`) are under `D:\claude\colmap-gh\`.
+Wall-clock on the RTX 4090 machine (CPU-bound, no CUDA build of pycolmap): features about 4 minutes per 150 frames, matching 23.5 minutes for 9,908 pairs, scoring 3 minutes for 256 hypotheses, each triangulation about a minute, each refinement about 20 seconds. Exploration and evidence scripts (`diag_scores.py`, `handeye.py`, `time_offset.py`, `mesh_check.py`, `plot_model.py`) are in the local `colmap-gh` working folder.
 
 ## What this unlocks and what it does not
 

@@ -112,6 +112,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   const titleId = useId();
   const addToast = useToastStore((s) => s.addToast);
   const userName = useAuthStore((s) => s.user?.name ?? null);
+  const viewerId = useAuthStore((s) => s.user?.id ?? null);
   const [queue, setQueue] = useState<QueueState>({ status: "loading", entries: [], message: null });
   // A read the reader asked for shows it is reading; a quiet one (each minute,
   // and when the tab is looked at again) keeps the queue current unseen.
@@ -273,14 +274,19 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   useEffect(() => {
     if (selectedId === null) return;
     let current = true;
-    setSnapshot((previous) => previous.id === selectedId && previous.state.status === "ready"
+    setSnapshot((previous) => previous.id === selectedId && (previous.state.status === "ready" || previous.state.status === "unshown")
       ? previous
       : { id: selectedId, state: { status: "loading" } });
     void getLatestSnapshot(selectedId)
       .then((envelope) => {
         if (!current) return;
         const parsed = safeParseSnapshot(envelope);
-        setSnapshot({ id: selectedId, state: parsed === null ? { status: "error" } : { status: "ready", snapshot: parsed } });
+        // A plan that does not fit the sheet drawn here is still a known
+        // version: Try again would read it the same way, so it is kept, and
+        // a decision names it.
+        setSnapshot({ id: selectedId, state: parsed === null
+          ? { status: "unshown", id: envelope.id, version: envelope.version }
+          : { status: "ready", snapshot: parsed } });
       })
       .catch((error: unknown) => {
         if (!current) return;
@@ -447,13 +453,26 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
   };
 
   const runMove = async (entry: PendingReviewEntry, move: ReviewMove, input: { readonly note: string; readonly notifyTeam: boolean }): Promise<void> => {
+    // The version on screen: the API refuses the decision if a newer one was
+    // submitted. A decision waits while that version is read or could not be
+    // read (the panel holds its buttons), so it never goes without one and
+    // lands on a version nobody saw; a layout with no submitted version on
+    // record is decided as before, naming none.
+    const shown = snapshot.id === entry.id ? snapshot.state : null;
+    const versioned = move === "approved" || move === "changes_requested" || move === "rejected";
+    if (versioned && (shown === null || shown.status === "loading" || shown.status === "error")) return;
+    const judged = shown === null ? undefined
+      : shown.status === "ready" ? shown.snapshot.id
+        : shown.status === "unshown" ? shown.id : undefined;
+    // The person deciding, taken now: a notice naming the layout, said if they
+    // have moved to another review by the time it fails, is shown to them alone,
+    // though they may have signed out, or another person signed in, by then.
+    const person = viewerId;
     setSaving({ id: entry.id, move });
     setFailure(null);
     setMovedNotice(null);
     setAnnouncement(null);
     const hasPlanner = entry.userId !== null;
-    // The version on screen: the API refuses the decision if a newer one was submitted.
-    const judged = snapshot.id === entry.id && snapshot.state.status === "ready" ? snapshot.state.snapshot.id : undefined;
     try {
       let next: ConfigurationReviewStatus;
       let outcome: string;
@@ -495,7 +514,7 @@ export function ReviewsView({ reviewId = null, onReviewShown }: ReviewsViewProps
       } else if (selectedIdRef.current === entry.id) {
         setFailure({ id: entry.id, message: FAILURE_WORDS[move] });
       } else {
-        addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, "error");
+        addToast(`${entry.name}: ${FAILURE_WORDS[move]}`, "error", { person });
       }
     } finally {
       setSaving((current) => current?.id === entry.id ? null : current);

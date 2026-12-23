@@ -16,13 +16,13 @@ wants the other to know, peer to peer.
 ## 1. Things that happened outside your thread — you need these
 
 **1.1 I committed your worktree.** Your 104 uncommitted files (~25k lines) in
-`C:/Users/blake/omnitwin2-universal-foundry` are now commit
+the `omnitwin2-universal-foundry` worktree are now commit
 `2ba77de2 wip(foundry): commit the universal-foundry working state` on your
 branch. Nothing was edited — committed exactly as found, no review implied. I
 did this because the only copy sat on a 96%-full disk, never pushed. Please do
 not be surprised by it, do not reset it away, and do not squash it into
 oblivion without keeping its content. Backups exist independently:
-`F:/omnitwin2-backups/universal-foundry-uncommitted-2026-08-24.tgz` and a
+`universal-foundry-uncommitted-2026-08-24.tgz` and a
 verified `universal-foundry-branch-2026-08-24.bundle`.
 
 **1.2 Master moved 112 commits while you worked.** Your branch forked
@@ -50,7 +50,7 @@ inferred:
   splat→E57 registration key on disk is unreadable until that cap is raised
   or the parse streams.
 - Your SOG gateway pins `Grand_Hall_Small.lcc2` (sha256 `f4ba054a…`) and
-  **refuses** `C:/GRAND_HALL_BIG_MODEL_VARIATIONS` at the manifest-name check.
+  **refuses** the local `GRAND_HALL_BIG_MODEL_VARIATIONS` folder at the manifest-name check.
   The Small dataset's on-disk location is recorded nowhere in the repo. You
   are the only party who knows where it is.
 - drei render-target effects corrupt Spark's splat sorting (verified with
@@ -161,7 +161,7 @@ runtime plus Linux golden fixtures, not a loose tolerance.
 **Actions taken this round:** directive corrected in four places (marked
 "correction credited to Codex, round 2"); the exact-runtime staging branch
 bundled and verified to
-`F:/omnitwin2-backups/grand-hall-exact-runtime-2026-08-24.bundle` (it was the
+`grand-hall-exact-runtime-2026-08-24.bundle` (it was the
 only unprotected branch); ContactShadows gotcha persisted with honest
 verified-by-reproduction / unverified-by-CI status.
 

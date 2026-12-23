@@ -13,7 +13,7 @@ pnpm install passes. All 67 journal migrations apply to a new disposable
 PostgreSQL 16.6 database; SQL hashes and timestamps match and a repeated migrate
 is inert. This is a local baseline, not a production or load qualification.
 
-Evidence lives in `D:/claude/venviewer-platform-evidence-20260907/`. The database
+Evidence lives in a local folder outside the repository. The database
 ownership receipt under `postgres/ownership.json` records the exact loopback
 target, PID, data path and shutdown command. Tests must explicitly name this
 disposable target; they do not inherit an ambient production DATABASE_URL.
@@ -113,7 +113,7 @@ approved internal hire request is not confirmed stock.
 | Reviewable release | Qualify each integrated increment and record exact commits/checks. Final rendered desktop/mobile journey, full dependent checks, rollout/rollback and goal completion remain |
 
 The independent preregistration proposal is
-`D:/claude/venviewer-platform-evidence-20260907/benchmark-proposal.md`; it is not yet
+`benchmark-proposal.md` in the local evidence folder; it is not yet
 an executable held-out dataset. It proposes 24 deterministic integration cases,
 120 AI cases with explicit splits, 100% hard-boundary pass, at least 90% task
 success and zero material unsupported claims. Proposed model latency/cost and

@@ -4,10 +4,10 @@ Date: 2026-09-07
 
 ## Provenance and scope
 
-- Source supplied by Blake: `E:/downloads/blueprints/grand hall.png`.
+- Source supplied by Blake: `grand hall.png`, from a local blueprints folder.
 - Source SHA-256: `532C8BC1F3A18A81AAC246234AE401FACD3E4D33645393D5D58DFBA9BD752AAD`.
 - Original preserved at `packages/web/public/room-plans/originals/grand-hall.png`.
-- Selected built-in image_gen output: `C:/Users/blake/.codex/generated_images/01a07d45-dac4-7772-8f36-8e3491b42339/exec-7bb6c5e4-ed27-4bcf-9a46-194e2b9da647.png`.
+- Selected built-in image_gen output: `exec-7bb6c5e4-ed27-4bcf-9a46-194e2b9da647.png` in Codex's local data folder.
 - Project asset: `packages/web/public/room-plans/cleaned/grand-hall.png` (1551 × 1014 pixels).
 - Method: built-in image_gen edit; no CLI or programmatic raster editing. Original files were not overwritten.
 

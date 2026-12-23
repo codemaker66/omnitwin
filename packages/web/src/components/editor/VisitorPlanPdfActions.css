@@ -23,6 +23,9 @@
 /* Dock tone: lens chips are a little short for a thumb; give them a row. */
 .visitor-pdf--dock .lens-panel__chip-link { justify-content: center; padding-inline: 16px; }
 
+/* Cancel, while the PDF is prepared: a quiet way out, never as wide as the work. */
+.visitor-pdf__cancel { justify-self: start; min-width: 120px; }
+
 /* Sheet tone (ivory, phones). */
 .visitor-pdf--sheet { color: var(--vv-forest); font-family: "Inter", system-ui, sans-serif; }
 
@@ -46,6 +49,21 @@
 .visitor-pdf__button:active:not(:disabled) { transform: translateY(1px); }
 .visitor-pdf__button:disabled { cursor: default; }
 .visitor-pdf__button[aria-busy="true"] { background: var(--vv-forest-2); }
+
+/* A button at work says it takes no press (aria-disabled) and is not switched
+   off, so it keeps the keyboard. It looks as the switched-off button did:
+   no hover, no press, and in the dark dock dimmed as before. */
+.visitor-pdf__target[aria-disabled="true"] { cursor: default; }
+.visitor-pdf__button[aria-disabled="true"]:active { transform: none; }
+.visitor-pdf--dock .lens-panel__button[aria-disabled="true"],
+.visitor-pdf--dock .lens-panel__button[aria-disabled="true"]:is(:hover, :active) {
+  opacity: 0.45;
+  filter: none;
+  transform: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 3px 12px rgba(201, 138, 91, 0.28);
+}
+/* Except while it has the keyboard: dimmed, its ring would be dimmed with it. */
+.visitor-pdf--dock .lens-panel__button[aria-disabled="true"]:focus-visible { opacity: 1; }
 
 .visitor-pdf__note,
 .visitor-pdf__hint,

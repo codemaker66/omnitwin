@@ -2,7 +2,7 @@
 
 Status: code, CPU checks and the coordinator's real furnished GPU comparison complete locally. Not deployed. This is a demo lighting fix, not reconstruction completion or a 60 fps/PSNR qualification.
 
-Worktree: `D:/claude/venviewer-demo-lighting-20260906`
+Worktree: `venviewer-demo-lighting-20260906`
 
 Branch: `codex/demo-furniture-lighting`
 
@@ -49,18 +49,18 @@ An independent read-only code review found no material issues. `git diff --check
 
 The coordinator completed paired captures at baseline `dbdcdec037fb995ac0d94cae3d4c04550048483b` and implementation `ae1accae57f44aee55371535e28000133ffbac41`. Fresh browser contexts loaded the same real 162-item saved draft at the same Splat + Walk camera, with GET-only production API passthrough, zero attempted writes, zero page errors and twelve completed HTTP 200 capture bodies in each run. Previously black furniture became visibly illuminated. A top-of-image background rectangle excluding furniture retained 99.3941% identical pixels, maximum channel difference 2/255 and mean absolute channel difference 0.002511/255; the small variation is unattributed. This is a lighting comparison, not photographic PSNR.
 
-Actual canvas1200×750 inside viewport1600×1000 (the existing0.75 ratio), RTX4090 through ANGLE/D3D11, capture buffer enabled. No FPS or full-resolution device qualification was performed. Evidence: `D:/claude/demo-rehearsal-20260906/lighting-comparison/result.json`, untouched before/after PNGs and `pixel-comparison.json`. The coordinator stopped both owned comparison Vite servers afterwards. The complete demo still has other blockers recorded in the main repository's `docs/reports/t596-direction-and-demo-status-2026-09-06.md`.
+Actual canvas1200×750 inside viewport1600×1000 (the existing0.75 ratio), RTX4090 through ANGLE/D3D11, capture buffer enabled. No FPS or full-resolution device qualification was performed. Evidence (kept outside the repository): `lighting-comparison/result.json`, untouched before/after PNGs and `pixel-comparison.json`. The coordinator stopped both owned comparison Vite servers afterwards. The complete demo still has other blockers recorded in the main repository's `docs/reports/t596-direction-and-demo-status-2026-09-06.md`.
 
 The original reproduction instructions follow; they are not a claim that the servers remain running.
 
 No browser or GPU session was started by the implementing agent. The coordinator owns the single real-GPU comparison using the actual 162-item furnished draft, read-only API passthrough, and captured assets.
 
-From `D:/claude/venviewer-demo-lighting-20260906/packages/web`:
+From `packages/web` in that worktree:
 
 ```powershell
 $env:VITE_API_URL='https://api.venviewer.com'
-$env:SPLAT_STAGING_ROOT='D:/claude/splats'
-& 'C:/Users/blake/AppData/Roaming/npm/pnpm.cmd' exec vite --host 127.0.0.1 --port 5199 --strictPort
+$env:SPLAT_STAGING_ROOT='the local splat staging folder'
+pnpm exec vite --host 127.0.0.1 --port 5199 --strictPort
 ```
 
 Open the existing draft at `/plan/3b18bfc3-4a40-4723-8130-13134c80e16e?space=grand-hall&capture=1`. Check Splat + Walk with the actual furniture, then switch modes at a fixed camera to confirm one light rig and no return to black furniture. Use the existing GET-only CORS passthrough pattern; block writes. Capture source-only/background regions at matched camera and render state if making a pixel-stability claim.

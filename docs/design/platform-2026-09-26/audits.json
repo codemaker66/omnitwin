@@ -5777,7 +5777,7 @@
    },
    {
     "name": "Venviewer showcase deck (/demo)",
-    "audience": "venue buyers: a sales presentation, personalised for Elaine at Trades Hall",
+    "audience": "venue buyers: a sales presentation, personalised for the Trades Hall venue admin",
     "routes": [
      "/demo"
     ],
@@ -5796,7 +5796,7 @@
      "Inference: the deck's buttons (Present, chapter dots, layout options) take the global scale(1.06) spring because the page has no calm-controls opt-out."
     ],
     "workflowGaps": [
-     "'A SHOWCASE FOR ELAINE' is hard-coded on a public URL, with a downloadable PDF named for her (DemoShowcasePage.tsx:61).",
+     "'A SHOWCASE FOR [THE VENUE ADMIN]' is hard-coded on a public URL, with a downloadable PDF named for her (DemoShowcasePage.tsx:61).",
      "Chapter dots are 29\u00d732 px targets, below 44 px on touch."
     ],
     "strengths": [
@@ -5819,7 +5819,7 @@
      }
     ],
     "questionsForBlake": [
-     "Should /demo stay public with Elaine's name and the PDF, be put behind a share link, or be made generic?"
+     "Should /demo stay public with the venue admin's name and the PDF, be put behind a share link, or be made generic?"
     ],
     "evidence": [
      "packages/web/src/pages/demo/DemoShowcasePage.tsx:61 (personalised edition line)",
@@ -8206,7 +8206,7 @@
     "files": [
      "packages/web/src/components/dashboard/ClientSearchView.tsx:91,107,124"
     ],
-    "currentLook": "Grey caps groups REGISTERED USERS, GUEST LEADS and CONFIGURATIONS hold bright white full-width cards on dark forest. Bold names; grey 'sarah.henderson@gmail.com \u00b7 2 configs \u00b7 1 enquiries'; a configuration row reads 'Grand Hall \u00b7 Sarah Henderson \u00b7 9/24/2026'.",
+    "currentLook": "Grey caps groups REGISTERED USERS, GUEST LEADS and CONFIGURATIONS hold bright white full-width cards on dark forest. Bold names; grey '(an email address, withheld) \u00b7 2 configs \u00b7 1 enquiries'; a configuration row reads 'Grand Hall \u00b7 Sarah Henderson \u00b7 9/24/2026'.",
     "dailyUse": "Many times a day",
     "conformance": 1,
     "strengths": [

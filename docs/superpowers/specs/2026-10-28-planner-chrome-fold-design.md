@@ -1,17 +1,17 @@
 # Planner chrome that folds away (T-680): design
 
-Date: 28 Oct 2026. Branch `claude/planner-chrome-fold` (worktree `E:/claude/planner-chrome-fold`).
+Date: 28 Oct 2026. Branch `claude/planner-chrome-fold` (a separate worktree named `planner-chrome-fold`).
 T-679 belongs to lane E's door rule, so this is T-680 (checked against master, open and closed PRs, branches
 and the programme ledgers).
 
 ## Intent
 
-Blake, 28 Oct 2026, with a screenshot of the live planner (`venviewer.com/plan/…`, Grand Hall, empty layout, night):
-"The UI elements, I want to be able to minimise them for cleaner design. make it as aesthetic as possible, the
-philosophy of the sublime as we have discussed throughout the project should be employed."
+Blake, 28 Oct 2026, with a screenshot of the live planner (`venviewer.com/plan/…`, Grand Hall, empty layout, night),
+said he wanted to be able to minimise the UI elements for a cleaner design, as aesthetic as possible, with the
+philosophy of the sublime, as discussed throughout the project, employed.
 
 The v1 chrome covers 29.2 % of a 1600 × 1000 frame at rest, and 35.8 % at 1366 × 768
-(`D:/claude/planner-qol-20261026/baseline/tasks.md:16`). The hall should be able to fill the screen.
+(`baseline/tasks.md:16` in the planner QoL task's private notes). The hall should be able to fill the screen.
 
 The project's sublime is Burke's: scale, mass and luminous intensity met from a secure position, with clear,
 dependable agency (`.claude/conventions/product-experience.md`). Folding gives the room back. The one mark that
@@ -26,8 +26,8 @@ stays, the venue's crest, is the way back to the tools, so nobody is ever strand
 2. **First open is as today; folds are remembered** per device.
 3. **The fold control shows when you reach for it.** It is invisible at rest. It appears while the pointer is over
    that panel or focus is inside it, and is always shown where there is no hover.
-4. **The playback was approved:** "Yes, write it up and build".
-5. **"Crest hides; name goes home".** The crest becomes the switch that hides and shows the tools. The venue and
+4. **The playback was approved:** write it up and build.
+5. **The crest hides; the name goes home.** The crest becomes the switch that hides and shows the tools. The venue and
    room name beside it stays the link home. People who click the crest from habit get a one-line note saying how to
    bring the tools back.
 
@@ -63,7 +63,7 @@ The planner lead (L3) added these rules on 28 Oct:
 - Chrome that reopens itself. Only the person unfolds.
 - A stranded person: any hidden state without a visible way back on screen.
 - A hidden save failure, offline state or conflict.
-- A new always-on button. Blake: "a mute button always on screen is not aesthetically pleasing".
+- A new always-on button. Blake said a mute button always on screen is not aesthetically pleasing.
 - Remaining controls jumping when another unit folds. Controls never move; they fold into their own home.
 - Motion on keyboard toggles; bounce; anything ambient or pulsing.
 
@@ -74,7 +74,7 @@ The planner lead (L3) added these rules on 28 Oct:
   - A new kind, `chrome`, is added to `ESCAPE_ORDER` last, after `selection`. Modal, operation, popover, panel and
     selection all close first; the chair question (#290) holds a `modal` layer.
   - The guard test refuses any other keydown listener or Escape reading.
-- **The approved chrome spec reserves the key** (`D:/claude/planner-polish-20261018/ui/final/spec.md` §4.3 and the
+- **The approved chrome spec reserves the key** (`ui/final/spec.md` §4.3 in the planner polish task's private notes, and the
   keys table): "`\` hides them and `\` or Esc brings them back"; "`\` | Hide or show the chrome". v1 uses the same
   key. Tab is not used, because it is the browser's focus key.
 - **Material and motion law** (spec §8):

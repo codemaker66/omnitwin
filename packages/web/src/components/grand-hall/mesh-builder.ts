@@ -165,36 +165,80 @@ export class MeshBuilder {
    */
   quad(p0: V3, p1: V3, p2: V3, p3: V3, uv0: V2, uv1: V2, uv2: V2, uv3: V2, cell = 0, normalOverride?: V3): void {
     const normal = normalOverride ?? normalize(crossV(subV(p1, p0), subV(p3, p0)));
-    const widthLength = Math.hypot(...subV(p1, p0));
-    const heightLength = Math.hypot(...subV(p3, p0));
+    const widthLength = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+    const heightLength = Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]);
     const nu = cell > 0 ? Math.max(1, Math.ceil(widthLength / cell)) : 1;
     const nv = cell > 0 ? Math.max(1, Math.ceil(heightLength / cell)) : 1;
-    const base: number[] = [];
+    const firstVertex = this.vertexCount;
+    const pos: [number, number, number] = [0, 0, 0];
+    const uv: [number, number] = [0, 0];
     for (let j = 0; j <= nv; j++) {
       const t = j / nv;
+      const omt = 1 - t;
       for (let i = 0; i <= nu; i++) {
         const s = i / nu;
-        // Bilinear interpolation of the four corners.
-        const position: V3 = [
-          (1 - t) * ((1 - s) * p0[0] + s * p1[0]) + t * ((1 - s) * p3[0] + s * p2[0]),
-          (1 - t) * ((1 - s) * p0[1] + s * p1[1]) + t * ((1 - s) * p3[1] + s * p2[1]),
-          (1 - t) * ((1 - s) * p0[2] + s * p1[2]) + t * ((1 - s) * p3[2] + s * p2[2]),
-        ];
-        const uv: V2 = [
-          (1 - t) * ((1 - s) * uv0[0] + s * uv1[0]) + t * ((1 - s) * uv3[0] + s * uv2[0]),
-          (1 - t) * ((1 - s) * uv0[1] + s * uv1[1]) + t * ((1 - s) * uv3[1] + s * uv2[1]),
-        ];
-        base.push(this.vertex(position, normal, uv));
+        const oms = 1 - s;
+        // Bilinear interpolation of the four corners into reusable scratch tuples.
+        pos[0] = omt * (oms * p0[0] + s * p1[0]) + t * (oms * p3[0] + s * p2[0]);
+        pos[1] = omt * (oms * p0[1] + s * p1[1]) + t * (oms * p3[1] + s * p2[1]);
+        pos[2] = omt * (oms * p0[2] + s * p1[2]) + t * (oms * p3[2] + s * p2[2]);
+        uv[0] = omt * (oms * uv0[0] + s * uv1[0]) + t * (oms * uv3[0] + s * uv2[0]);
+        uv[1] = omt * (oms * uv0[1] + s * uv1[1]) + t * (oms * uv3[1] + s * uv2[1]);
+        this.vertex(pos, normal, uv);
       }
     }
     const row = nu + 1;
     for (let j = 0; j < nv; j++) {
       for (let i = 0; i < nu; i++) {
-        const a = base[j * row + i];
-        const b = base[j * row + i + 1];
-        const c = base[(j + 1) * row + i + 1];
-        const d = base[(j + 1) * row + i];
-        if (a === undefined || b === undefined || c === undefined || d === undefined) continue;
+        const a = firstVertex + j * row + i;
+        const b = a + 1;
+        const c = a + row + 1;
+        const d = a + row;
+        this.triangle(a, b, c);
+        this.triangle(a, c, d);
+      }
+    }
+  }
+
+  /**
+   * Like `quad`, yielding every `yieldRows` rows so large subdivided planes
+   * (such as the Grand Hall floor) slice cleanly without altering a single
+   * vertex or edge coordinate.
+   */
+  *quadSteps(
+    p0: V3, p1: V3, p2: V3, p3: V3, uv0: V2, uv1: V2, uv2: V2, uv3: V2,
+    cell = 0, normalOverride?: V3, yieldRows = 8,
+  ): Generator<void, void, void> {
+    const normal = normalOverride ?? normalize(crossV(subV(p1, p0), subV(p3, p0)));
+    const widthLength = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+    const heightLength = Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]);
+    const nu = cell > 0 ? Math.max(1, Math.ceil(widthLength / cell)) : 1;
+    const nv = cell > 0 ? Math.max(1, Math.ceil(heightLength / cell)) : 1;
+    const firstVertex = this.vertexCount;
+    const pos: [number, number, number] = [0, 0, 0];
+    const uv: [number, number] = [0, 0];
+    for (let j = 0; j <= nv; j++) {
+      if (j > 0 && j % yieldRows === 0) yield;
+      const t = j / nv;
+      const omt = 1 - t;
+      for (let i = 0; i <= nu; i++) {
+        const s = i / nu;
+        const oms = 1 - s;
+        pos[0] = omt * (oms * p0[0] + s * p1[0]) + t * (oms * p3[0] + s * p2[0]);
+        pos[1] = omt * (oms * p0[1] + s * p1[1]) + t * (oms * p3[1] + s * p2[1]);
+        pos[2] = omt * (oms * p0[2] + s * p1[2]) + t * (oms * p3[2] + s * p2[2]);
+        uv[0] = omt * (oms * uv0[0] + s * uv1[0]) + t * (oms * uv3[0] + s * uv2[0]);
+        uv[1] = omt * (oms * uv0[1] + s * uv1[1]) + t * (oms * uv3[1] + s * uv2[1]);
+        this.vertex(pos, normal, uv);
+      }
+    }
+    const row = nu + 1;
+    for (let j = 0; j < nv; j++) {
+      for (let i = 0; i < nu; i++) {
+        const a = firstVertex + j * row + i;
+        const b = a + 1;
+        const c = a + row + 1;
+        const d = a + row;
         this.triangle(a, b, c);
         this.triangle(a, c, d);
       }
@@ -211,6 +255,18 @@ export class MeshBuilder {
     const normal = normalize(facing);
     if (dotFacing >= 0) this.quad(p0, p1, p2, p3, uv0, uv1, uv2, uv3, cell, normal);
     else this.quad(p0, p3, p2, p1, uv0, uv3, uv2, uv1, cell, normal);
+  }
+
+  /** Like `quadFacing`, yielding every `yieldRows` rows for sliced builds. */
+  *quadFacingSteps(
+    p0: V3, p1: V3, p2: V3, p3: V3, uv0: V2, uv1: V2, uv2: V2, uv3: V2,
+    facing: V3, cell = 0, yieldRows = 8,
+  ): Generator<void, void, void> {
+    const winding = crossV(subV(p1, p0), subV(p3, p0));
+    const dotFacing = winding[0] * facing[0] + winding[1] * facing[1] + winding[2] * facing[2];
+    const normal = normalize(facing);
+    if (dotFacing >= 0) yield* this.quadSteps(p0, p1, p2, p3, uv0, uv1, uv2, uv3, cell, normal, yieldRows);
+    else yield* this.quadSteps(p0, p3, p2, p1, uv0, uv3, uv2, uv1, cell, normal, yieldRows);
   }
 
   /**
@@ -340,8 +396,14 @@ export class MeshBuilder {
    * where the profile turns by more than `crease` radians: there the faces
    * either side keep their own (a drum's rim, a shaft's foot), from two rings
    * at the one point.
+   *
+   * With `onBand`, every inner point has two rings, one for the band under it
+   * and one for the band over it, with the same normals as without, so each
+   * band between two points is its own run of vertices; onBand(j) is called
+   * before band j's first ring, for vertex data of its own (a band that a cut
+   * takes on its own, hall-beyond.ts).
    */
-  lathe(centre: V3, profile: readonly V2[], segments: number, scaleX = 1, scaleZ = 1, phase = 0, crease = Math.PI): void {
+  lathe(centre: V3, profile: readonly V2[], segments: number, scaleX = 1, scaleZ = 1, phase = 0, crease = Math.PI, onBand?: (band: number) => void): void {
     const first = profile[0];
     const last = profile[profile.length - 1];
     const points = first !== undefined && last !== undefined && last[1] < first[1] ? [...profile].reverse() : profile;
@@ -377,9 +439,14 @@ export class MeshBuilder {
       const outR = next[0] - point[0];
       const outY = next[1] - point[1];
       const turn = Math.abs(Math.atan2(inR * outY - inY * outR, inR * outR + inY * outY));
-      if (j > 0 && j < points.length - 1 && turn > crease) {
-        under.push(ring(point, j, inR, inY));
-        over.push(ring(point, j, outR, outY));
+      const inner = j > 0 && j < points.length - 1;
+      const creased = inner && turn > crease;
+      if (j === 0) onBand?.(0);
+      if (creased || (inner && onBand !== undefined)) {
+        // Two rings at the one point: the band under's, then the band over's.
+        under.push(creased ? ring(point, j, inR, inY) : ring(point, j, next[0] - prev[0], next[1] - prev[1]));
+        onBand?.(j);
+        over.push(creased ? ring(point, j, outR, outY) : ring(point, j, next[0] - prev[0], next[1] - prev[1]));
       } else {
         const shared = ring(point, j, next[0] - prev[0], next[1] - prev[1]);
         under.push(shared);

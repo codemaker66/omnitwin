@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SearchResults } from "../../../../api/clients.js";
 import {
   activeKeyAfter,
+  bestRow,
   buildFindGroups,
   dayAnswerSaid,
   findScope,
@@ -237,7 +238,7 @@ describe("client findings", () => {
     expect(groups.map((group) => group.key)).toEqual(["search"]);
   });
 
-  it("keep the search row while the search is on its way, so Enter always goes somewhere", () => {
+  it("keep the search row while the search is on its way", () => {
     const groups = build("henderson", { clients: { status: "loading", query: "henderson" } });
     expect(rowsOf(groups).map((row) => row.key)).toEqual(["search"]);
   });
@@ -268,6 +269,88 @@ describe("client findings", () => {
   });
 });
 
+// Enter opens the first row, so the first row is the best match: not whatever
+// the first group happens to hold.
+describe("the best match", () => {
+  const PRINGLE = "00000000-0000-4000-8000-000000009512";
+  const OTHER = "00000000-0000-4000-8000-000000009513";
+  const PLACES: readonly FindPlace[] = [...STAFF_PLACES, { id: "pricing", label: "Pricing", href: "/dashboard?view=pricing" }];
+  const person = (id: string, name: string, rank = 1): NonNullable<SearchResults["people"]>[number] => ({
+    ref: { kind: "contact", id }, name, email: `${id.slice(-4)}@example.test`, phone: null, rank, records: [{ kind: "contact", id }],
+  });
+  const ready = (query: string, results: Partial<SearchResults>) =>
+    ({ status: "ready" as const, query, results: { ...NOTHING, people: [], peopleComplete: true, ...results } });
+  const first = (query: string, results: Partial<SearchResults>) =>
+    rowsOf(build(query, { places: PLACES, clients: ready(query, results) }))[0]?.key;
+
+  it("puts a client whose own name begins as typed before a page whose name does", () => {
+    expect(first("pri", { people: [person(PRINGLE, "Morag Pringle")] })).toBe(`contact:${PRINGLE}`);
+    expect(first("pricing", { people: [person(PRINGLE, "Pricing Partners")] })).toBe(`contact:${PRINGLE}`);
+    // An organisation is a client by its own name too.
+    expect(first("pri", { accounts: [{ id: ACCOUNT, name: "Printworks Ltd", accountType: "company", primaryContactId: AILSA }] })).toBe(`account:${ACCOUNT}`);
+  });
+
+  it("puts a page whose name begins as typed before a client only near it, and a layout or a deal", () => {
+    expect(first("pri", { people: [person(PRINGLE, "Capri Rossi")] })).toBe("page:pricing");
+    expect(first("pricing", { people: [person(PRINGLE, "Morag Prising", 0.6)] })).toBe("page:pricing");
+    expect(first("pri", { configurations: [{ id: LAYOUT, name: "Prizegiving", spaceName: null, userName: null, createdAt: "2026-09-01T10:00:00.000Z" }] }))
+      .toBe("page:pricing");
+  });
+
+  it("puts the whole name typed first, then a name that begins so, then one that only holds the letters", () => {
+    const people = [person(OTHER, "Joanna Reid"), person(PRINGLE, "Anna Reid-Pringle"), person(AILSA, "Anna Reid")];
+    expect(rowsOf(build("anna reid", { places: PLACES, clients: ready("anna reid", { people }) })).slice(0, 3).map((row) => row.title))
+      .toEqual(["Anna Reid", "Anna Reid-Pringle", "Joanna Reid"]);
+    // Said surname first, or with an accent left out.
+    expect(first("reid anna", { people })).toBe(`contact:${AILSA}`);
+    expect(first("eilis", { people: [person(OTHER, "Neilis Gray"), person(PRINGLE, "Éilis Gray")] })).toBe(`contact:${PRINGLE}`);
+  });
+
+  it("opens a client by an address or a number, which no name holds", () => {
+    expect(first("9512@exam", { people: [person(PRINGLE, "Morag Pringle")], configurations: [] })).toBe(`contact:${PRINGLE}`);
+    expect(first("0141 555 0177", { people: [person(PRINGLE, "Morag Pringle")] })).toBe(`contact:${PRINGLE}`);
+    // Before a layout somebody named by the same address or number.
+    const layout = (name: string) => [{ id: LAYOUT, name, spaceName: "Grand Hall", userName: null, createdAt: "2026-09-01T10:00:00.000Z" }];
+    expect(first("9512@example.test", { people: [person(PRINGLE, "Morag Pringle")], configurations: layout("9512@example.test tables") })).toBe(`contact:${PRINGLE}`);
+    expect(first("0141 555 0177", { people: [person(PRINGLE, "Morag Pringle")], configurations: layout("0141 555 0177 dinner") })).toBe(`contact:${PRINGLE}`);
+  });
+
+  it("knows a client by the name of any of their records", () => {
+    expect(first("pri", {
+      people: [{ ...person(AILSA, "Ailsa Henderson"), records: [{ kind: "contact", id: AILSA }, { kind: "user", id: PRINGLE }] }],
+      users: [{ id: PRINGLE, displayName: "Ailsa Pringle", organizationName: null, email: "a@example.test", phone: null, configurationCount: 0, enquiryCount: 1 }],
+    })).toBe(`contact:${AILSA}`);
+  });
+
+  it("leads with the kind that holds the best match, and keeps the desk's order after it", () => {
+    const groups = build("henderson rounds", { clients: ready("henderson rounds", {
+      ...HENDERSON, people: [person(AILSA, "Ailsa Henderson", 0.7)],
+    }) });
+    expect(groups.map((group) => group.key)).toEqual(["layouts", "people", "organisations", "deals", "proposals", "search"]);
+    expect(bestRow(groups)?.key).toBe(`layout:${LAYOUT}`);
+  });
+
+  it("is nothing when only the row that searches is left", () => {
+    expect(bestRow(build("zzyzx", { clients: ready("zzyzx", {}) }))).toBeNull();
+    expect(bestRow([])).toBeNull();
+  });
+
+  it("keeps the order a person has moved within, with what arrives after it", () => {
+    const query = "pri";
+    const clients = ready(query, { people: [person(PRINGLE, "Morag Pringle")] });
+    expect(build(query, { places: PLACES, clients }).map((group) => group.key)).toEqual(["people", "pages", "search"]);
+    expect(build(query, { places: PLACES, clients, held: ["pages", "search"] }).map((group) => group.key)).toEqual(["pages", "people", "search"]);
+  });
+
+  it("shows one row for one human, opening their one file", () => {
+    const joined = { ...person(AILSA, "Ailsa Henderson"), records: [{ kind: "contact" as const, id: AILSA }, { kind: "user" as const, id: PRINGLE }] };
+    const rows = rowsOf(build("henderson", { clients: ready("henderson", { ...HENDERSON, people: [joined] }) }));
+    expect(rows.filter((row) => row.title === "Ailsa Henderson")).toEqual([expect.objectContaining({
+      key: `contact:${AILSA}`, target: { kind: "href", href: `/dashboard?view=search&q=henderson&client=contact%3A${AILSA}`, newTab: false },
+    })]);
+  });
+});
+
 describe("the board's own findings", () => {
   it("come after a date and before the pages, under the board's own name", () => {
     const groups = build("13 nov", {
@@ -279,6 +362,22 @@ describe("the board's own findings", () => {
       key: "board:booking:b1", title: "Chamber dinner", label: "Chamber dinner, booking, Grand Hall · 19:00",
       target: { kind: "local", id: "booking:b1" },
     }));
+  });
+
+  it("are listed best first, so Enter opens the same one before the clients have answered and after", () => {
+    // The board found the first by its client's name, which its title does not say.
+    const board = { label: "On the board", rows: [
+      { id: "booking:b1", title: "Harvest supper", detail: "Morag Reid · Grand Hall", kind: "Booking" },
+      { id: "booking:b2", title: "Reid dinner", detail: "Saloon", kind: "Booking" },
+      { id: "booking:b3", title: "Spring supper", detail: "Morag Reid · Saloon", kind: "Booking" },
+    ] };
+    const waiting = build("reid", { board });
+    const answered = build("reid", { board, clients: { status: "ready", query: "reid", results: { ...NOTHING, people: [], peopleComplete: true } } });
+    // Enter while the clients are still being asked opens the best match of all; afterwards it opens the first row.
+    expect(bestRow(waiting)?.key).toBe("board:booking:b2");
+    expect(activeKeyAfter(rowsOf(answered), null, false)).toBe("board:booking:b2");
+    // The rest keep the board's own order.
+    expect(answered[0]?.rows.map((row) => row.title)).toEqual(["Reid dinner", "Harvest supper", "Spring supper"]);
   });
 });
 

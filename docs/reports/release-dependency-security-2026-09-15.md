@@ -4,7 +4,7 @@
 
 ## Source and scope
 
-The starting released lineage was master/web `54ebfc61cdede41b7ae4355fd6fe0cccfe2085c5`, with API `04dbd8bb89453a893cb882474002417a00ca46fc`. Implementation uses the owned checkout at `D:/codex/venviewer-dependency-security-20260915/worktree`; unrelated shared work and T-605's reserved migrations 0071/0072 are outside the change.
+The starting released lineage was master/web `54ebfc61cdede41b7ae4355fd6fe0cccfe2085c5`, with API `04dbd8bb89453a893cb882474002417a00ca46fc`. Implementation uses the owned checkout, a separate worktree; unrelated shared work and T-605's reserved migrations 0071/0072 are outside the change.
 
 The final candidate and integrated master source are `641f26674bde55102221042e42967619bbd8b607`, tree `785a667b67c34b6d52962628e0f36cc9b601642a`, from branch `codex/release-dependency-security-20260915`. [PR 15](https://github.com/codemaker66/omnitwin/pull/15) contains 16 changed files and was readied before the fast-forward integration. The dependency correction adds a private startup diagnostic and an actual-image CI gate; it does not change the root Dockerfile, schema, planner implementation or input acceptance limits. Integration is established separately from deployment and live acceptance.
 
@@ -32,7 +32,7 @@ The API's existing platform-admin restriction, RIFF/WebP framing, 32 MiB input b
 
 The same `pnpm audit --audit-level=moderate` gate now exits 0 with **zero critical, high, moderate, low or informational findings**. Advisories, actions and muted entries are empty. No threshold, exclusion or suppression was added. Both audits report 888 dependencies; this is the audit inventory, not a count of packages in the production container.
 
-Evidence: [baseline audit](D:/codex/venviewer-dependency-security-20260915/evidence/audit-before.json), [baseline identity](D:/codex/venviewer-dependency-security-20260915/evidence/baseline-runtime.json), [patched audit](D:/codex/venviewer-dependency-security-20260915/evidence/audit-after.json), [independent advisory/diff review](D:/codex/venviewer-dependency-security-20260915/advisory-review.md).
+Evidence: baseline audit, baseline identity, patched audit, independent advisory/diff review.
 
 ## Reproducibility and preserved embedded fixes
 
@@ -43,9 +43,9 @@ Spark stays at 2.1.0, Three at 0.180.0, R3F at 8.18.0 and drei at 9.122.0. The c
 - SHA-256: `9b79df4d4540071b6a784c3d3aa52556c9bbbf208618b09b080074e947471835`.
 - pnpm patch identity: `bdnakpe5oiep5uzksirp72ypou`.
 
-These are different identity representations. The existing four embedded-parser-copy guards and lifecycle tests were preserved; an external fflate override was not substituted for the vendor-bundle patch. Final-candidate CI explicitly passes **44/44 Spark checks**: SparkSplatLayer 13, renderer lifecycle 16, ZIP64 10 and stack compatibility 5. These results are individually present in the [completed Test log](D:/codex/venviewer-dependency-security-20260915/evidence/ci-34947244086/104309582093-Test.log), rather than inferred from the workspace aggregate.
+These are different identity representations. The existing four embedded-parser-copy guards and lifecycle tests were preserved; an external fflate override was not substituted for the vendor-bundle patch. Final-candidate CI explicitly passes **44/44 Spark checks**: SparkSplatLayer 13, renderer lifecycle 16, ZIP64 10 and stack compatibility 5. These results are individually present in the completed Test log, rather than inferred from the workspace aggregate.
 
-Evidence: [frozen install](D:/codex/venviewer-dependency-security-20260915/evidence/install-frozen.log), [installed closure](D:/codex/venviewer-dependency-security-20260915/evidence/installed-closure.json), [final focused pin guards: 3/3](D:/codex/venviewer-dependency-security-20260915/evidence/dependency-pins-final.log).
+Evidence: frozen install, installed closure, final focused pin guards: 3/3.
 
 ## Actual Linux API image
 
@@ -69,7 +69,7 @@ The API now writes a private `native-image-runtime` startup log with loaded nati
 
 The deployed-artifact requirement is satisfied by inspecting the actual running Railway process, separately from CI: its private startup event at 08:48:55 UTC reports Sharp 0.35.4, libvips 8.18.6, libheif 1.23.2, Node 22.23.2, Linux x64 and the loaded musl loader. See the release receipts below. Railway and CI image identities are recorded separately; neither source equality nor a Windows install substitutes for this running-process evidence.
 
-Evidence: [final native receipt](D:/codex/venviewer-dependency-security-20260915/evidence/ci-34947244086/native-image-results-34947244086/runtime-and-fixtures.jsonl), [image inspection](D:/codex/venviewer-dependency-security-20260915/evidence/ci-34947244086/native-image-results-34947244086/image-inspect.json), [independent qualification](D:/codex/venviewer-dependency-security-20260915/evidence/ci-34947244086/qualification-review.md), [diagnostic unit results](D:/codex/venviewer-dependency-security-20260915/evidence/image-runtime-unit.log).
+Evidence: final native receipt, image inspection, independent qualification, diagnostic unit results.
 
 ## Required regression and database gates
 
@@ -101,7 +101,7 @@ The final workspace invocation records **12,387 passed, 0 failed and 258 skipped
 
 The corrected dependency-pin guard passes **3/3** at 08:32:03.829 UTC; the image-runtime diagnostic passes **2/2** at 08:34:02.599 UTC. The dedicated database gates above have zero skips, and all 13 route-atomicity cases explicitly ran; the broad workspace invocation retains its conditional skips and is not represented as zero skips.
 
-Evidence: [mandatory gates before integration](D:/codex/venviewer-dependency-security-20260915/evidence/ci-34947244086/pre-integration-gates.json), [completed final Test log](D:/codex/venviewer-dependency-security-20260915/evidence/ci-34947244086/104309582093-Test.log), [platform receipt](D:/codex/venviewer-dependency-security-20260915/evidence/ci-34947244086/platform-postgres-results-34947244086/1789461054439-9a0997ff-d093-4b9e-bd0f-a1f94071d9bd/receipt.json), [event-access receipt](D:/codex/venviewer-dependency-security-20260915/evidence/ci-34947244086/event-access-postgres-results-34947244086/1789461068771-e9ead7fe-18b0-4c5a-973d-c27f93ba7e37/receipt.json), [preceding failed Test log](D:/codex/venviewer-dependency-security-20260915/evidence/ci-34945845018/104305009370-Test.log).
+Evidence: mandatory gates before integration, completed final Test log, platform receipt, event-access receipt, preceding failed Test log.
 
 ## Rendered saved-planner and schedule verification
 
@@ -111,7 +111,7 @@ The rendered journey preserved the saved plan's **162 objects: 18 tables and 144
 
 Console evidence has zero errors and one shader signed/unsigned warning; renderer disposal logged context loss. Public Google Fonts were allowed to render the intended typography. Other external requests and non-read HTTP methods were blocked. The check does not qualify Clerk provider integration, ordinary-client production authorization, physical mobile devices, 60fps, simulation accuracy or founder visual acceptance. Existing annotation crowding remains a separate product-quality issue.
 
-Evidence: [browser qualification](D:/codex/venviewer-dependency-security-20260915/evidence/browser-qualification.json), [build/source receipt](D:/codex/venviewer-dependency-security-20260915/evidence/goal16-browser-web-build.json), [browser request log](D:/codex/venviewer-dependency-security-20260915/evidence/browser-requests.txt), [saved-planner screenshot](D:/codex/venviewer-dependency-security-20260915/output/playwright/goal16/02-saved-planner.png), [Flow warning](D:/codex/venviewer-dependency-security-20260915/output/playwright/goal16/03-flow-warning-open.png), [mobile schedule](D:/codex/venviewer-dependency-security-20260915/output/playwright/goal16/06-planner-schedule-mobile.png).
+Evidence: browser qualification, build/source receipt, browser request log, saved-planner screenshot, Flow warning, mobile schedule.
 
 ## Retained failed evidence and corrections
 
@@ -141,17 +141,17 @@ The freshly reloaded existing founder account opened event`fa64096b-4bbe-4d76-87
 
 This is an existing platform-admin provider journey. Its internal Booking time control and admin detail panel are expected for that account; ordinary-client provider/navigation acceptance is not inferred from it. The client-specific navigation was separately exercised with a synthetic local identity. No save, freeze, approval, booking or Send action was performed. No production SQL before/after audit was performed, so the stronger row-preservation claim belongs only to the local fixture evidence.
 
-The unchanged public-smoke wrapper passed **15/15 checks, exit0**, at08:50:24–08:50:29UTC. Its result is intentionally named PUBLIC_CHECKS_PASSED_AUTHENTICATED_DEMO_UNVERIFIED; authenticated behavior is established separately above. A byte-exact passing prepared configuration replaced final-config only after validation, with the previous file retained at`D:/claude/demo-smoke-readonly-20260906/final-config.before-641f2667-20260915T085024Z.json`. Only API/web expectedSHA, HTML hash, provider receipt and the changed bootJS path differed; CSS and the full route/artifact allowlist remained unchanged.
+The unchanged public-smoke wrapper passed **15/15 checks, exit0**, at08:50:24–08:50:29UTC. Its result is intentionally named PUBLIC_CHECKS_PASSED_AUTHENTICATED_DEMO_UNVERIFIED; authenticated behavior is established separately above. A byte-exact passing prepared configuration replaced final-config only after validation, with the previous file retained as `final-config.before-641f2667-20260915T085024Z.json`. Only API/web expectedSHA, HTML hash, provider receipt and the changed bootJS path differed; CSS and the full route/artifact allowlist remained unchanged.
 
 The new config SHA-256 is`394fcce414af32ec184e55616aaab177245dab01baade45e7a5698cd6f3a5692`; the prior hash is`5b82572bf2f86097960c613e32135d73f8b6d681270e464f7327be93d1a9c247`. Runner/wrapper hashes and full exported scheduler XML match before/after. VenviewerSmokeMON remains Ready, last result0, next existing run21September08:00BST. No task schedule, settings, notification consumer or credential was added.
 
-Release proof: [merged PR receipt](D:/codex/venviewer-dependency-security-20260915/evidence/integrated-pr15.json), [pre-release provider state](D:/codex/venviewer-dependency-security-20260915/evidence/railway-immediate-pre-release.json), [Railway production](D:/codex/venviewer-dependency-security-20260915/evidence/railway-production-deployment.json), [running native binding](D:/codex/venviewer-dependency-security-20260915/evidence/running-native-binding.json), [private native event](D:/codex/venviewer-dependency-security-20260915/evidence/railway-running-native-message.jsonl), [Vercel source/domain observation](D:/codex/venviewer-dependency-security-20260915/evidence/web-provider-ui-641f2667.json), [public identity](D:/codex/venviewer-dependency-security-20260915/evidence/public-release-identity-641f2667.json), [live journey](D:/codex/venviewer-dependency-security-20260915/evidence/live-journey-641f2667.json), [15-check result](D:/claude/demo-smoke-readonly-20260906/final-results/2026-09-15T08-50-24.676Z-adc152dd.json), [config rotation](D:/codex/venviewer-dependency-security-20260915/evidence/smoke-rotation.json), [scheduler/runner preservation](D:/codex/venviewer-dependency-security-20260915/evidence/smoke-preservation.json).
+Release proof: merged PR receipt, pre-release provider state, Railway production, running native binding, private native event, Vercel source/domain observation, public identity, live journey, 15-check result, config rotation, scheduler/runner preservation.
 
 The old web/API provider revisions remain identified in the baseline and pre-release receipts; no schema change complicates a compatible rollback. Redeploying the prior API would restore the vulnerable native dependency and is not security remediation. Original captures, T-605 work and0071/0072 reservations, prior Goal14/15 evidence and the CMS hold were untouched. All owned local test services were stopped; synthetic files and failed evidence remain retained.
 
 ## Remaining limits and completion criteria
 
-The bounded security slice is delivered with source, actual running-native and live/public-smoke evidence. Independent final record review and task/goal/F-15/session closeout are complete. The [inspected Railway production-project service inventory](D:/codex/venviewer-dependency-security-20260915/evidence/railway-service-inventory.json) contains only `@omnitwin/api` (service `38c3240d-3540-4d69-936c-0b3041e48aad`); it identifies no separate capture worker in that inspected project. This does not establish the inventory of other projects or hosts, nor claim that any worker there was patched by this API release.
+The bounded security slice is delivered with source, actual running-native and live/public-smoke evidence. Independent final record review and task/goal/F-15/session closeout are complete. The inspected Railway production-project service inventory contains only `@omnitwin/api` (service `38c3240d-3540-4d69-936c-0b3041e48aad`); it identifies no separate capture worker in that inspected project. This does not establish the inventory of other projects or hosts, nor claim that any worker there was patched by this API release.
 
 The released baseline's broad E2E inventory is **84 failed, 114 passed, 37 skipped and116 not run**. Final candidate CI34947244086 finishes with **85 failed, 106 passed, 28 skipped and132 not run** across four failed browser shards (17/44/6/18 failures). Overall CI is therefore **failure**, while its six mandatory security/regression jobs pass. There are82 overlapping failure names and **three newly observed failures**, all of which executed without failure in the compared baseline:
 
@@ -159,7 +159,7 @@ The released baseline's broad E2E inventory is **84 failed, 114 passed, 37 skipp
 - Planner tool-pill: the room-resolve settle assertion expects resolved or fallback, but remains unavailable for90seconds on each attempt before the tool/escape/clearance assertions can finish.
 - Twin room-hop: the150ms long-task budget sees166/193/180ms after room/imagery assertions pass.
 
-The three are not relabeled as baseline failures. Application web-source and E2E-source have no diff in this security increment, but that alone does not establish dependency independence or dismiss these results. T-601 / Goal17 received the complete comparison and owns repair. Successful narrow local/live journeys do not establish every planner tool or the room-hop performance budget. Shard3 reached its1560-second suite/teardown timeout with72 cases not run and two additional non-test timeout errors. Differences in unexecuted/skipped cases mean that a missing failure name is not automatically a repaired test. [Exact all-shard comparison](D:/codex/venviewer-dependency-security-20260915/evidence/ci-34947244086/e2e-baseline-comparison.json) retains names and trigger evidence; the original failed logs remain available.
+The three are not relabeled as baseline failures. Application web-source and E2E-source have no diff in this security increment, but that alone does not establish dependency independence or dismiss these results. T-601 / Goal17 received the complete comparison and owns repair. Successful narrow local/live journeys do not establish every planner tool or the room-hop performance budget. Shard3 reached its1560-second suite/teardown timeout with72 cases not run and two additional non-test timeout errors. Differences in unexecuted/skipped cases mean that a missing failure name is not automatically a repaired test. Exact all-shard comparison retains names and trigger evidence; the original failed logs remain available.
 
 This security slice does not complete F-15 access/privacy lifecycle, ordinary-client provider/revocation acceptance, DMs, water/AV requests, operations synchronization, physical-mobile 60fps, reconstruction quality or founder design acceptance. It makes no claim that the full Friday platform is ready for public use.
 
@@ -173,4 +173,4 @@ This security slice does not complete F-15 access/privacy lifecycle, ordinary-cl
 | 6. Honest closeout | Final report, independent review and scoped task/goal/F-15/session closeout complete |
 
 
-Final independent review: [six-criterion and record audit](D:/codex/venviewer-dependency-security-20260915/evidence/final-review.md). Goal16 is complete for this bounded security delivery; Goal17 and the wider Friday programme remain active.
+Final independent review: six-criterion and record audit. Goal16 is complete for this bounded security delivery; Goal17 and the wider Friday programme remain active.

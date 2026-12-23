@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent,
 import { Check, Copy, Send } from "lucide-react";
 import {
   EmailSchema,
+  VENUE_TEAM_REMOVAL_REFUSALS,
   VENUE_TEAM_ROLE_LABELS,
   VENUE_TEAM_ROLE_SUMMARIES,
   VENUE_TEAM_ROLES,
@@ -10,10 +11,11 @@ import {
   type VenueTeamEmailDelivery,
   type VenueTeamInvitation,
   type VenueTeamMember,
+  type VenueTeamRemovalRefusal,
   type VenueTeamRole,
 } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
-import { cancelVenueTeamInvitation, getVenueTeam, inviteVenueTeamMember } from "../../api/venue-team.js";
+import { cancelVenueTeamInvitation, getVenueTeam, inviteVenueTeamMember, removeVenueTeamMember } from "../../api/venue-team.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import "./TeamView.css";
@@ -21,10 +23,11 @@ import "./TeamView.css";
 // ---------------------------------------------------------------------------
 // The Team (Plan 19 L1: "venue admins invite their own staff"). A venue
 // administrator sees who has access, invites a person by email with a role,
-// and cancels an invitation not yet used. The grant is accepted when that
-// email signs up and verifies, so every outcome says how the person joins.
-// The API (routes/venue-team.ts) words its refusals for people: they are
-// shown as given.
+// cancels an invitation not yet used, and removes someone from the team
+// (T-802). The grant is accepted when that email signs up and verifies, so
+// every outcome says how the person joins. The API (routes/venue-team.ts)
+// words its refusals for people: they are shown as given, except a refused
+// removal, which this page words by its code.
 // ---------------------------------------------------------------------------
 
 type Load =
@@ -138,6 +141,14 @@ function TeamWorkspace({ venueId, viewerId }: { readonly venueId: string; readon
     });
     refresh();
   };
+  // A removal also revokes this venue's invitations for their email, which the read after it shows.
+  const removed = (memberId: string): void => {
+    setLoad((previous) => previous.status !== "ready" ? previous : {
+      ...previous,
+      team: { ...previous.team, members: previous.team.members.filter((member) => member.id !== memberId) },
+    });
+    refresh();
+  };
 
   if (load.status !== "ready") {
     return (
@@ -181,7 +192,7 @@ function TeamWorkspace({ venueId, viewerId }: { readonly venueId: string; readon
 
         <InviteForm venueId={venueId} team={team} onInvited={invited} onUncertain={refresh} />
         <WaitingList venueId={venueId} invitations={team.invitations} onCancelled={cancelled} onStale={refresh} />
-        <MemberList members={team.members} viewerId={viewerId} />
+        <MemberList venueId={venueId} members={team.members} viewerId={viewerId} onRemoved={removed} onStale={refresh} />
       </div>
     </div>
   );
@@ -508,30 +519,186 @@ function WaitingList({ venueId, invitations, onCancelled, onStale }: WaitingList
 // Has access
 // ---------------------------------------------------------------------------
 
-function MemberList({ members, viewerId }: { readonly members: readonly VenueTeamMember[]; readonly viewerId: string | null }): ReactElement {
+interface MemberListProps {
+  readonly venueId: string;
+  readonly members: readonly VenueTeamMember[];
+  readonly viewerId: string | null;
+  readonly onRemoved: (memberId: string) => void;
+  /** The list no longer matches the venue (they had already gone, the last
+   *  administrator changed, or a removal whose fate is unknown): read it again. */
+  readonly onStale: () => void;
+}
+
+/** Each refused removal in the Team tab's own words. Nothing changed in any. */
+const REMOVAL_REFUSAL_WORDS: Readonly<Record<VenueTeamRemovalRefusal, (name: string) => string>> = {
+  FORBIDDEN: () => "Only the venue's administrators can remove someone from the team. Nothing has changed.",
+  CANNOT_REMOVE_SELF: () => "You cannot remove yourself from the team; another administrator can. Nothing has changed.",
+  NOT_FOUND: (name) => `${name} is no longer on the team, so the list has been read again.`,
+  PLATFORM_ROLE_HOLDER: (name) =>
+    `${name} also has Venviewer platform access, so only a Venviewer administrator can remove them. Nothing has changed.`,
+  LAST_ADMIN: (name) => `${name} is the venue's only administrator. Invite another administrator before removing them. Nothing has changed.`,
+  ACCOUNT_CHANGED: (name) => `${name}'s account changed while they were being removed. Nothing has changed; try again.`,
+};
+
+/** Refusals after which the list on screen may be out of date. */
+const STALE_AFTER: ReadonlySet<VenueTeamRemovalRefusal> = new Set(["NOT_FOUND", "LAST_ADMIN"]);
+
+function isRemovalRefusal(code: string): code is VenueTeamRemovalRefusal {
+  return VENUE_TEAM_REMOVAL_REFUSALS.some((refusal) => refusal === code);
+}
+
+function removeFailure(error: unknown, name: string): { readonly message: string; readonly stale: boolean } {
+  if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+    if (isRemovalRefusal(error.code)) return { message: REMOVAL_REFUSAL_WORDS[error.code](name), stale: STALE_AFTER.has(error.code) };
+    return { message: error.message, stale: false };
+  }
+  return { message: `Removing ${name} could not be confirmed. It may have gone through, so the list has been read again.`, stale: true };
+}
+
+function MemberList({ venueId, members, viewerId, onRemoved, onStale }: MemberListProps): ReactElement {
   const id = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const keepRef = useRef<HTMLButtonElement>(null);
+  const triggers = useRef(new Map<string, HTMLButtonElement>());
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const administrators = members.filter((member) => member.role === "admin").length;
+
+  // The question opens on its safe answer, so Enter keeps them.
+  useEffect(() => {
+    if (confirming !== null) keepRef.current?.focus();
+  }, [confirming]);
+
+  // After a refusal that reads the list again, focus follows the person: while
+  // they are still listed it stays on their Remove; once the list no longer
+  // has them (they had already gone, or a removal that could not be confirmed
+  // went through), their Remove goes with them and focus would fall to the
+  // page, so it moves to the list's heading instead. Only then: someone who
+  // has moved on to another control keeps it.
+  const refocusAfterRead = useRef<string | null>(null);
+  useEffect(() => {
+    const memberId = refocusAfterRead.current;
+    if (memberId === null) return;
+    refocusAfterRead.current = null;
+    const fellToPage = document.activeElement === null || document.activeElement === document.body;
+    if (fellToPage && !members.some((member) => member.id === memberId)) headingRef.current?.focus();
+  }, [members]);
+
+  const keep = (memberId: string): void => {
+    setConfirming(null);
+    triggers.current.get(memberId)?.focus();
+  };
+
+  const remove = async (member: VenueTeamMember): Promise<void> => {
+    if (removing !== null) return;
+    setRemoving(member.id);
+    setNotice(null);
+    refocusAfterRead.current = null;
+    try {
+      await removeVenueTeamMember(venueId, member.id);
+      setConfirming(null);
+      setNotice({ tone: "settled", text: `${member.name} no longer has access to this venue. Their layouts and enquiries stay with it.` });
+      onRemoved(member.id);
+      headingRef.current?.focus();
+    } catch (error: unknown) {
+      const { message, stale } = removeFailure(error, member.name);
+      setConfirming(null);
+      setNotice({ tone: "alert", text: message });
+      const trigger = triggers.current.get(member.id);
+      if (trigger === undefined) headingRef.current?.focus(); else trigger.focus();
+      if (stale) {
+        refocusAfterRead.current = member.id;
+        onStale();
+      }
+    } finally {
+      setRemoving(null);
+    }
+  };
+
+  const onConfirmKey = (event: KeyboardEvent<HTMLDivElement>, memberId: string): void => {
+    if (event.key !== "Escape" || removing !== null) return;
+    event.preventDefault();
+    keep(memberId);
+  };
+
   return (
     <section className="team-section" aria-labelledby={`${id}-title`}>
-      <h2 className="team-section__title" id={`${id}-title`}>Has access</h2>
+      <h2 className="team-section__title" id={`${id}-title`} ref={headingRef} tabIndex={-1}>Has access</h2>
+      {notice !== null && (
+        <p className="team-notice" data-tone={notice.tone} role={notice.tone === "alert" ? "alert" : "status"}>{notice.text}</p>
+      )}
       {members.length === 0 ? (
         <p className="team-empty">Nobody has access yet.</p>
       ) : (
         <ul className="team-list">
-          {members.map((member) => (
-            <li key={member.id} className="team-row">
-              <div className="team-row__main">
-                <p className="team-row__primary">
-                  {member.name}
-                  {member.id === viewerId && <span className="team-row__you">You</span>}
-                </p>
-                <ul className="team-row__facts">
-                  <li>{member.email}</li>
-                  <li className="team-row__role">{roleLabel(member.role)}</li>
-                  <li>Joined {day(member.joinedAt)}</li>
-                </ul>
-              </div>
-            </li>
-          ))}
+          {members.map((member) => {
+            const self = member.id === viewerId;
+            // The venue keeps at least one administrator; the API refuses the last too.
+            const lastAdministrator = member.role === "admin" && administrators === 1;
+            const open = confirming === member.id;
+            const busy = removing === member.id;
+            const confirmId = `${id}-${member.id}-confirm`;
+            const heldId = `${id}-${member.id}-held`;
+            return (
+              <li key={member.id} className="team-row">
+                <div className="team-row__main">
+                  <p className="team-row__primary">
+                    {member.name}
+                    {self && <span className="team-row__you">You</span>}
+                  </p>
+                  <ul className="team-row__facts">
+                    <li>{member.email}</li>
+                    <li className="team-row__role">{roleLabel(member.role)}</li>
+                    <li>Joined {day(member.joinedAt)}</li>
+                  </ul>
+                </div>
+                {!self && (
+                  <div className="team-row__action">
+                    <button type="button" className="team-button team-button--quiet"
+                      ref={(node) => { if (node === null) triggers.current.delete(member.id); else triggers.current.set(member.id, node); }}
+                      aria-label={`Remove ${member.name} from the team`}
+                      aria-expanded={lastAdministrator ? undefined : open}
+                      aria-controls={open ? confirmId : undefined}
+                      aria-describedby={lastAdministrator ? heldId : undefined}
+                      aria-disabled={lastAdministrator || removing !== null}
+                      onClick={() => {
+                        if (lastAdministrator || removing !== null) return;
+                        setNotice(null);
+                        setConfirming(open ? null : member.id);
+                      }}>
+                      Remove
+                    </button>
+                    {lastAdministrator && (
+                      <p className="team-row__held" id={heldId}>
+                        The venue&rsquo;s only administrator. Invite another before removing them.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {open && (
+                  <div className="team-confirm" id={confirmId} role="group" aria-labelledby={`${confirmId}-question`}
+                    onKeyDown={(event) => { onConfirmKey(event, member.id); }}>
+                    <p className="team-confirm__question" id={`${confirmId}-question`}>Remove {member.name} from the team?</p>
+                    <p className="team-confirm__consequence">
+                      They lose access to this venue. Their layouts and enquiries stay with the venue, and you can invite them back at any time.
+                    </p>
+                    <div className="team-confirm__actions">
+                      <button type="button" className="team-button team-button--alert" aria-busy={busy} aria-disabled={busy}
+                        onClick={() => { void remove(member); }}>
+                        {busy && <ActivityIndicator size={16} />}
+                        {busy ? "Removing…" : "Remove from team"}
+                      </button>
+                      <button type="button" className="team-button" ref={keepRef} disabled={busy}
+                        onClick={() => { keep(member.id); }}>
+                        Keep them
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

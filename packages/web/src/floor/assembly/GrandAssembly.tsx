@@ -16,7 +16,9 @@
 //
 // The placement store is never written. Skip (a click, a tap or Escape) and
 // cancel (the layout changes, another opens, the planner leaves) both snap
-// every piece to its saved transform at once; reduced motion skips the show.
+// every piece to its saved transform at once; reduced motion skips a show
+// nobody asked for (Present, or a link that names it, still plays: recall.ts),
+// and the show it does play ends on the first press, never played on at speed.
 // ---------------------------------------------------------------------------
 
 import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
@@ -26,19 +28,24 @@ import { MeshBasicNodeMaterial } from "three/webgpu";
 import { float, min, smoothstep, uniform, uv, vec3 } from "three/tsl";
 import { usePlacementStore } from "../../stores/placement-store.js";
 import type { PlacedItem } from "../../lib/placement.js";
-import { useEditorStore } from "../../stores/editor-store.js";
+import { currentPieceId, useEditorStore } from "../../stores/editor-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
+import { isThresholdActive, isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { useBookmarkStore } from "../../stores/bookmark-store.js";
 import { publishFurnitureSettleFrame } from "../../lib/furniture-motion.js";
 import { prefersReducedMotion } from "../../lib/reduced-motion.js";
 import { useEscapeLayer } from "../../lib/planner-keys.js";
 import { presentedPiece, publishFurniturePresentation, type PresentationFrame } from "../presentation-channel.js";
 import { ACCIO_CAMERA_LANDSCAPE, ACCIO_CAMERA_PORTRAIT, accioWindows, type AccioWindow } from "./accio.js";
-import { assemblySeed, createAssemblyShow, sameLayout, type AssemblyShow } from "./show.js";
+import { assemblySeed, createAssemblyShow, type AssemblyShow } from "./show.js";
 import type { CameraPose } from "./engine.js";
-import { EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, releaseHold, speedUpAssembly, takeHold, useAssemblyRecallStore, type AssemblyRequest } from "./recall.js";
+import {
+  EMPTY_ROOM, consumeAssemblyRequest, markLayoutSeen, notePressOverShow, pressBelongsToTheAsking, pressEndsAssembly, releaseHold,
+  goOnStage, speedUpAssembly, takeHold, takePressForTheShow, useAssemblyRecallStore,
+  type AssemblyRequest, type StagePlace,
+} from "./recall.js";
 
 /** A beat of the empty hall before the first piece comes, ms. */
 const EMPTY_BEAT_MS = 450;
@@ -184,6 +191,21 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   const handback = useRef<CameraPose | null>(null);
   /** The held ending, on the show's clock: the planner's working layers return at `until`. */
   const ending = useRef<{ time: number; readonly until: number; readonly manual: boolean } | null>(null);
+  /**
+   * Every pointer the show took at its press (a finger, the mouse), until it lets go: a pinch has two. All that a
+   * pointer does from its press to its lift is the show's, whether the show is still on or has since ended. Kept
+   * across the listeners being set again, which can be between a press and its lift.
+   */
+  const pointersTaken = useRef(new Set<number>());
+  /**
+   * Every pointer that went down while the show held the room or played, but not on the room: on the Skip, or on the
+   * planner's chrome. Its press is its own to answer, but the planner never heard it, so what it does on the room
+   * afterwards (a drag that crosses onto it) would start a box selection from the last press the planner did hear. Until
+   * it lets go, whether the show is still on or has since ended, its moves and its lift on the room are kept from the
+   * planner as a taken pointer's are; its moves and its lift anywhere else, and the click that the Skip answers, are not.
+   * Kept across the listeners being set again, like the taken pointers.
+   */
+  const pointersFromElsewhere = useRef(new Set<number>());
 
   /** The planner's chrome, working overlays and the replay control come back. */
   const returnPlanner = useCallback((): void => {
@@ -329,7 +351,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     finish(null);
   }, [finish]);
 
-  const begin = useCallback((): void => {
+  const begin = useCallback((announceActive = true): void => {
     // The Assembly owns the camera now: a glide under way or queued is dropped.
     handback.current = null;
     ending.current = null;
@@ -337,7 +359,7 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     useSelectionStore.getState().clearSelection();
     // The planner's working overlays and chrome step back, as for a camera move.
     useCockpitStore.getState().setCameraInteractionActive(true);
-    useAssemblyRecallStore.setState({ active: true, fast: false });
+    if (announceActive) useAssemblyRecallStore.setState({ active: true, fast: false });
     onCameraRef.current(true);
   }, []);
 
@@ -361,8 +383,8 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   useEffect(() => {
     if (request === null) return;
     takeHold();
-    if (prefersReducedMotion()) {
-      // Reduced motion: the layout is simply there.
+    if (prefersReducedMotion() && !request.asked) {
+      // Reduced motion: the layout is simply there, unless someone asked to see it set itself.
       consumeAssemblyRequest(request);
       releaseHold();
       return;
@@ -371,7 +393,8 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     if (current.kind === "holding" && current.request.nonce === request.nonce) return;
     if (current.kind === "playing") current.show.cancel();
     const portrait = isPortrait();
-    if (current.kind === "idle") begin();
+    const covering = isThresholdActive(usePlannerArrivalStore.getState().phase);
+    if (current.kind === "idle") begin(!covering);
     stage.current = {
       kind: "holding", since: performance.now(), configId: request.configId ?? useEditorStore.getState().configId, portrait, request,
     };
@@ -383,7 +406,13 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   }, [begin, invalidate, isPortrait, moveGroups, placeCamera, request]);
 
   // Escape (as an operation in the planner's Escape order) goes straight to the end; so does the Skip's second press.
-  useEscapeLayer("operation", { open: () => stage.current.kind !== "idle" || ending.current !== null, onEscape: skip });
+  // A show held while the arrival's curtain covers or dissolves has not begun: Escape leaves it be (AH1, R3).
+  const heldUnderCurtain = (): boolean => stage.current.kind === "holding"
+    && isThresholdActive(usePlannerArrivalStore.getState().phase);
+  useEscapeLayer("operation", {
+    open: () => (stage.current.kind !== "idle" && !heldUnderCurtain()) || ending.current !== null,
+    onEscape: skip,
+  });
   useEffect(() => useAssemblyRecallStore.subscribe((state, previous) => {
     if (state.skipNonce !== previous.skipNonce) skip();
     // Hurrying a show that has already played to its end (its held ending) ends it there.
@@ -391,13 +420,50 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
   }), [skip]);
   useEffect(() => {
     const canvasHost = (): HTMLElement | null => get().gl.domElement.parentElement;
-    let swallowing: number | null = null;
+    const owned = pointersTaken.current;
+    const elsewhere = pointersFromElsewhere.current;
+    /** Whether an event's target is on the room: inside the 3D view's own container, which the Skip is beside. */
+    const onTheRoom = (target: EventTarget | null): boolean => {
+      const host = canvasHost();
+      return host !== null && target instanceof Node && host.contains(target);
+    };
     let swallowClick = false;
     const swallow = (event: Event): void => {
       event.stopPropagation();
       event.preventDefault();
     };
     const down = (event: PointerEvent): void => {
+      // A new press starts clean. A drag on the room ends with its pointerup and no click, and the click that was
+      // to be kept from the planner would otherwise be the person's next tap, wherever it lands. (A pointer's id is
+      // used again by its next press: whatever the last one left is forgotten.)
+      owned.delete(event.pointerId);
+      elsewhere.delete(event.pointerId);
+      swallowClick = false;
+      // A press that goes down while the show has the room is the show's, whatever it does to the show below: the
+      // touch arbiter may hear it after this, once the show is over, and must not lift a piece with it (recall.ts).
+      if (stage.current.kind !== "idle") takePressForTheShow(event);
+      // One that goes down off the room (on the Skip, on the chrome, on the arrival's curtain) is not the planner's to
+      // hear, now or as it moves onto the room: it never heard the press. What it does on the room is kept from it.
+      if (stage.current.kind !== "idle" && !onTheRoom(event.target)) elsewhere.add(event.pointerId);
+      // A press on the arrival's curtain (or its links) is not the show's at all (AH1).
+      const phase = usePlannerArrivalStore.getState().phase;
+      if (isThresholdCovering(phase)) {
+        notePressOverShow(false);
+        return;
+      }
+      // As the curtain dissolves the room fades in with its show still held. A press on it is kept from the planner,
+      // whose pieces are still hidden, but it neither hurries nor ends a show that has not begun (the lead's R3).
+      if (isThresholdActive(phase) && stage.current.kind === "holding") {
+        notePressOverShow(false);
+        if (onTheRoom(event.target)) {
+          swallow(event);
+          owned.add(event.pointerId);
+        }
+        return;
+      }
+      // Present asks about the press behind its click: one that went down over the show starts no replay as it
+      // lets go (recall.ts, requestAssemblyReplay).
+      notePressOverShow(stage.current.kind !== "idle" || ending.current !== null);
       // The Skip control answers its own presses, in the held ending too: taken here first, a press on it
       // brought the planner back and left the control, now at rest, to read its click as a replay.
       if (event.target instanceof Element && event.target.closest(".assembly-replay") !== null) return;
@@ -406,53 +472,111 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
         if (ending.current !== null) returnPlanner();
         return;
       }
-      // A press is a skip: the first plays the show on at speed, a second goes straight to the end.
-      if (useAssemblyRecallStore.getState().fast) skip();
-      else speedUpAssembly();
+      // A press is a skip: the first plays the show on at speed, a second goes straight to the end. Where the
+      // device asks for reduced motion the first press ends it (recall.ts, pressEndsAssembly). The second click of
+      // the double-click that asked for the show is not a skip: it is still that press, and changes nothing.
+      if (!pressBelongsToTheAsking(event.timeStamp)) {
+        if (pressEndsAssembly(useAssemblyRecallStore.getState().fast, prefersReducedMotion())) skip();
+        else speedUpAssembly();
+      }
       // A press on the room only skips: it does not also select or start a drag.
-      const host = canvasHost();
-      if (host !== null && event.target instanceof Node && host.contains(event.target)) {
+      if (onTheRoom(event.target)) {
         swallow(event);
-        swallowing = event.pointerId;
+        owned.add(event.pointerId);
       }
     };
+    const move = (event: PointerEvent): void => {
+      // A pointer the show took is the show's until it lets go. Its moves reach nothing of the planner's: from a press
+      // the planner never heard, a move would start a box selection from wherever the last press was, and the lift
+      // kept here would never end it. A mouse that moves with no button down let go where the page did not see it
+      // (a context menu took the release): its press is over, and its moves are the planner's again.
+      if (event.pointerType === "mouse" && event.buttons === 0) {
+        owned.delete(event.pointerId);
+        elsewhere.delete(event.pointerId);
+      }
+      if (owned.has(event.pointerId)) swallow(event);
+      // One that went down off the room is the planner's own wherever it moves but on the room.
+      else if (elsewhere.has(event.pointerId) && onTheRoom(event.target)) swallow(event);
+    };
     const up = (event: PointerEvent): void => {
-      if (swallowing !== event.pointerId) return;
+      if (!owned.delete(event.pointerId)) {
+        // A pointer from elsewhere that lifts on the room is kept from the planner, which never heard its press. Its
+        // lift on the Skip or the chrome is theirs, and so is the Skip's click: nothing here keeps it.
+        if (elsewhere.delete(event.pointerId) && onTheRoom(event.target)) swallow(event);
+        return;
+      }
       swallow(event);
-      swallowing = null;
       swallowClick = true;
+    };
+    const cancelled = (event: PointerEvent): void => {
+      // The browser took the gesture over (a scroll, a pinch): no release of this press is the show's to keep.
+      owned.delete(event.pointerId);
+      elsewhere.delete(event.pointerId);
     };
     const click = (event: MouseEvent): void => {
       if (!swallowClick) return;
       swallowClick = false;
       swallow(event);
+      notePressOverShow(false);
     };
+    // After the click has been answered (Present's own handler runs before this one), the press is over.
+    const pressOver = (): void => { notePressOverShow(false); };
     window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move, true);
     window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", cancelled, true);
     window.addEventListener("click", click, true);
+    window.addEventListener("click", pressOver);
     return () => {
       window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", move, true);
       window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", cancelled, true);
       window.removeEventListener("click", click, true);
+      window.removeEventListener("click", pressOver);
     };
   }, [get, returnPlanner, skip]);
+  // The press under way is forgotten only as the Assembly leaves: the listeners above are set again whenever one of
+  // their callbacks changes, which can be between a press going down and letting go.
+  useEffect(() => () => { notePressOverShow(false); }, []);
 
   // Leaving (another room, walking, the timeline, a route change): the true state at once.
   const cancelOnLeave = useRef(cancel);
   cancelOnLeave.current = cancel;
+  /** What an older Assembly puts back when it leaves while a newer one has the room: only what is its own. */
+  const putOwnBack = useCallback((): void => {
+    stage.current = { kind: "idle" };
+    ending.current = null;
+    handback.current = null;
+    moveGroups(null);
+    setLights(null);
+  }, [moveGroups, setLights]);
+  const putOwnBackOnLeave = useRef(putOwnBack);
+  putOwnBackOnLeave.current = putOwnBack;
   const returnOnLeave = useRef(returnPlanner);
   returnOnLeave.current = returnPlanner;
   const mounted = useRef(false);
+  const stagePlace = useRef<StagePlace | null>(null);
   useEffect(() => {
     mounted.current = true;
-    // On its stage until it leaves: a replay asked for meanwhile (Present) is taken up here.
-    useAssemblyRecallStore.setState({ onStage: true });
+    // On its stage until it leaves: a replay asked for meanwhile (Present) is taken up here. While the show holds the
+    // room or plays, a press on the room is the show's alone, by touch as by mouse. Leaving takes it off its stage only
+    // if no newer Assembly has gone on since (recall.ts, goOnStage).
+    const place = goOnStage(() => stage.current.kind !== "idle");
+    stagePlace.current = place;
     return () => {
       mounted.current = false;
-      useAssemblyRecallStore.setState({ onStage: false });
+      place.leave();
     };
   }, []);
   useEffect(() => () => {
+    // An older Assembly that leaves after a newer one has taken the room (a 3D view built again) goes quietly: the
+    // room, the camera, the planner's layers and the request are the newer show's now, and giving any of them back
+    // here would take them from it. What is its own, the furniture it moved and its windows' light, it puts back.
+    if (stagePlace.current?.newerShowHasTheRoom() === true) {
+      putOwnBackOnLeave.current();
+      return;
+    }
     const pending = useAssemblyRecallStore.getState().request;
     cancelOnLeave.current(true);
     // A held ending still under way: its layers come back with the planner.
@@ -537,11 +661,27 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
       }
       // Pieces arriving in the store while the room is held are held too.
       moveGroups(EMPTY_ROOM);
+      // While the Living Threshold curtain covers shader/surface setup, keep
+      // holding the empty hall at the opening camera without surfacing Skip or
+      // spending the empty-beat timer prematurely.
+      if (isThresholdActive(usePlannerArrivalStore.getState().phase)) {
+        stage.current = { ...current, since: started };
+        invalidate();
+        return;
+      }
+      if (!useAssemblyRecallStore.getState().active) {
+        useAssemblyRecallStore.setState({ active: true, fast: false });
+      }
       const surfaces = useHallViewStore.getState().surfaces;
       const surfacesIn = surfaces !== null && (surfaces.total <= 0 || surfaces.loaded + surfaces.failed >= surfaces.total);
       const waited = started - current.since;
-      const ready = usePlacementStore.getState().placedItems.length > 0
-        && ((surfacesIn && waited >= EMPTY_BEAT_MS) || waited >= SURFACES_WAIT_MS);
+      const furnished = usePlacementStore.getState().placedItems.length > 0;
+      if (!furnished && waited >= SURFACES_WAIT_MS) {
+        // The floor emptied under the hold (an undo, a co-editor): there is nothing to set, and the room is given back.
+        cancel();
+        return;
+      }
+      const ready = furnished && ((surfacesIn && waited >= EMPTY_BEAT_MS) || waited >= SURFACES_WAIT_MS);
       if (ready) {
         consumeAssemblyRequest(current.request);
         // Seen here from now on: by default it opens as placed next time.
@@ -553,10 +693,12 @@ export function GrandAssembly({ onCamera }: GrandAssemblyProps): ReactElement {
     }
     const { show } = current;
     // The layout changed under the show (an edit, a co-editor, another layout): its true state at once.
-    // The same layout handed over again (a store re-sync) is not a change.
+    // The same layout handed over again is not a change: a store re-sync, or a save's answer, which gives new pieces
+    // the ids the server chose (currentPieceId) and keeps each place as the layout stores it. The show then goes on,
+    // each piece drawn under the id it goes by now.
     const placed = usePlacementStore.getState().placedItems;
     if (placed !== current.items) {
-      if (!sameLayout(placed, show.items)) {
+      if (!show.follow(placed, currentPieceId)) {
         cancel();
         return;
       }

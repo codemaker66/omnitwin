@@ -33,7 +33,7 @@
   line-height: 1.1;
 }
 .pdk-time__from { font: 400 18px/1 var(--enq-serif); font-variant-numeric: tabular-nums; }
-.pdk-time__until { color: var(--enq-ink-3); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; }
+.pdk-time__until { color: var(--enq-ink-3); font-size: 12px; font-weight: 600; letter-spacing: 0.04em; white-space: nowrap; }
 .pdk-time--any { border-style: dashed; background: transparent; }
 .pdk-time--any .pdk-time__from { font-size: 15px; }
 
@@ -109,7 +109,8 @@
   width: 100%;
   min-height: 44px;
   padding: 9px 12px;
-  border: 1px solid var(--enq-forest-rule);
+  /* An empty field is known by its edge alone. */
+  border: 1px solid var(--house-forest-edge);
   border-radius: 3px;
   background: var(--enq-forest-deep);
   color: var(--enq-forest-ink);

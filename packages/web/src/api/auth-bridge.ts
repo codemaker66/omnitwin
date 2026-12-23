@@ -24,14 +24,30 @@
 
 export type TokenGetter = () => Promise<string | null>;
 
+/** The sign-in provider's id of whoever is signed in at this moment; null for nobody. */
+export type IdentityGetter = () => string | null;
+
 let tokenGetter: TokenGetter | null = null;
+let identityGetter: IdentityGetter | null = null;
 
 /**
  * Register the function the API client should call to get a fresh auth
- * token. Called by ClerkAuthBridge after Clerk's useAuth() resolves.
+ * token, and beside it one that says whose token that would be. Called by
+ * ClerkAuthBridge after Clerk's useAuth() resolves.
  */
-export function setTokenGetter(getter: TokenGetter | null): void {
+export function setTokenGetter(getter: TokenGetter | null, identity: IdentityGetter | null = null): void {
   tokenGetter = getter;
+  identityGetter = getter === null ? null : identity;
+}
+
+/**
+ * Whom a request sent now would speak for, by the sign-in provider's own word.
+ * It is ahead of the auth store: when one person takes another's place, the
+ * token is the new person's at once, and the store learns of them only when
+ * the bridge's effect has run. Null for nobody, and where no bridge has said.
+ */
+export function signedInIdentityNow(): string | null {
+  return identityGetter?.() ?? null;
 }
 
 /**
@@ -50,4 +66,5 @@ export function getTokenGetter(): TokenGetter | null {
  */
 export function _resetTokenGetterForTests(): void {
   tokenGetter = null;
+  identityGetter = null;
 }

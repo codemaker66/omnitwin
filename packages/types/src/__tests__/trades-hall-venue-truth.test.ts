@@ -8,6 +8,7 @@ import {
   TRADES_HALL_ROOM_CAPACITIES,
   TRADES_HALL_ROOM_DIMENSIONS,
   TRADES_HALL_WITHHELD_ROOM_DIMENSIONS,
+  isTradesHallRoomSizeWithheld,
   TRADES_HALL_WEDDING_PRICING,
   VENUE_TRUTH_PROVENANCE,
   VENUE_TRUTH_STATEMENTS,
@@ -270,3 +271,15 @@ describe("claim safety", () => {
       .toBe("Published guide · A venue · 2026-13-45");
   });
 });
+
+// Blake's decisions of 24 November and 5 December 2026: no surface a client reads gives the Reception Room's size.
+describe("a Trades Hall room whose size no client surface gives", () => {
+  it("is exactly a room the withheld record lists, read by slug and never by figure", () => {
+    expect(isTradesHallRoomSizeWithheld("reception-room")).toBe(true);
+    for (const slug of ["saloon", "robert-adam-room", "grand-hall", "north-gallery", "south-gallery", "Reception Room", "constructor", "__proto__", "toString"]) {
+      expect(isTradesHallRoomSizeWithheld(slug), slug).toBe(false);
+    }
+    for (const slug of Object.keys(TRADES_HALL_WITHHELD_ROOM_DIMENSIONS)) expect(isTradesHallRoomSizeWithheld(slug)).toBe(true);
+  });
+});
+

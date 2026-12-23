@@ -1,4 +1,5 @@
 import type { BrowserContext, Page, Route } from "@playwright/test";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // A small in-memory layout server for planner save specs that need more than
@@ -40,7 +41,13 @@ function room(id: string, name: string, slug: string, widthM: number, lengthM: n
   };
 }
 
-export const SAVE_GRAND_HALL = room("e2e-save-grand-hall", "Grand Hall", "grand-hall", 21, 10.5);
+// The Grand Hall as production stores it: the registry's recorded row (migration 0106's outline, centred on the
+// origin), so the planner draws the hall's measured walls about the middle of the room, as it does live. A row named
+// "Grand Hall" that is not the recorded one draws as stored (T-773 R3).
+export const SAVE_GRAND_HALL: FakeSpace = {
+  ...room("e2e-save-grand-hall", "Grand Hall", "grand-hall", 21.14, 10.59),
+  floorPlanOutline: TRADES_HALL_ROOMS[0].floorPlanOutline,
+};
 export const SAVE_SALOON = room("e2e-save-saloon", "Saloon", "saloon", 12, 8);
 const SPACES: readonly FakeSpace[] = [SAVE_GRAND_HALL, SAVE_SALOON];
 

@@ -1,7 +1,9 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import { OPPORTUNITY_STAGES, type OpportunityStage, type QuoteStatus } from "@omnitwin/types";
-import { opportunities } from "../db/schema.js";
+import { opportunities, opportunityStatusHistory } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { outerColumn } from "../utils/outer-column.js";
+import { outsideTestVenues } from "./test-venue.js";
 
 // ---------------------------------------------------------------------------
 // Pipeline value — ONE definition, shared by every surface that shows it.
@@ -34,16 +36,39 @@ export const PIPELINE_VALUE_CURRENCY = "GBP";
 export const LIVE_QUOTE_STATUSES: readonly QuoteStatus[] = ["draft", "issued", "accepted"];
 
 /**
+ * Whether the outer query's deal was won: won now, or archived straight from
+ * won. Archive is the only move a won deal offers and it cannot be undone, so
+ * a deal filed away after it was won is still a win. An archived deal's
+ * outcome is the stage its newest move into archived came from, as an
+ * archived proposal's answer is read (routes/revenue-analytics.ts and
+ * routes/proposals.ts presentedStatus). One a platform admin moved out of won
+ * before it was archived is not counted. Nor is an archived deal with no move
+ * into archived on record (one imported or written outside the desk): the
+ * record shows no win, as an archived proposal with no move on record reads
+ * as not accepted. The answer is always true or false, never SQL's null.
+ */
+export function dealWasWonSql(): SQL<boolean> {
+  return sql<boolean>`COALESCE((${outerColumn(opportunities.stage)} = 'won' OR (${outerColumn(opportunities.stage)} = 'archived' AND (
+    SELECT ${sql.identifier(opportunityStatusHistory.fromStage.name)} FROM ${opportunityStatusHistory}
+    WHERE ${sql.identifier(opportunityStatusHistory.opportunityId.name)} = ${outerColumn(opportunities.id)}
+      AND ${sql.identifier(opportunityStatusHistory.toStage.name)} = 'archived'
+    ORDER BY ${sql.identifier(opportunityStatusHistory.createdAt.name)} DESC LIMIT 1) = 'won')), false)`;
+}
+
+/**
  * Sum of the estimated value of every OPEN opportunity, in minor units.
  * `venueId === null` means platform-wide (platform admins only — callers are
- * responsible for having resolved authority before asking).
+ * responsible for having resolved authority before asking), and a test venue's
+ * made-up deals are not part of that.
  */
 export async function loadPipelineValueMinor(db: Database, venueId: string | null): Promise<number> {
   const conditions = [
     isNull(opportunities.deletedAt),
     inArray(opportunities.stage, [...OPEN_PIPELINE_STAGES]),
+    // The total is labelled pounds: a deal held in another currency is never added to it.
+    eq(opportunities.currency, PIPELINE_VALUE_CURRENCY),
+    venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, venueId),
   ];
-  if (venueId !== null) conditions.push(eq(opportunities.venueId, venueId));
 
   // sum() of an integer column is a bigint. Read it whole and map it to a
   // number: a pipeline is many amounts, so the total is bounded by exact

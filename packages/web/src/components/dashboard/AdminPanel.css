@@ -51,7 +51,7 @@
 .admin-panel-kicker {
   margin: 0 0 7px;
   color: #68d8d2;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -300,11 +300,26 @@
   white-space: nowrap;
 }
 
+/* A cell of running text (a job's reason) wraps instead of stretching the table. */
+.admin-panel-table td.admin-panel-table-cell--wrap {
+  min-width: 16rem;
+  white-space: normal;
+}
+
 .admin-panel-table th {
   color: #68d8d2;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   letter-spacing: 0.11em;
   text-transform: uppercase;
+}
+
+/* A row's own header cell (Stuck work's job kind) looks like the row's other cells, not like a column heading. */
+.admin-panel-table th.admin-panel-table-row-header {
+  color: rgba(244, 239, 228, 0.78);
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .admin-panel-chip {
@@ -313,7 +328,7 @@
   min-height: 24px;
   border-radius: 999px;
   padding: 2px 9px;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 700;
 }
 

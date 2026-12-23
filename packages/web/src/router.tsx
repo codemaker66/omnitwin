@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, type ReactElement } from "react";
 import { useAuthStore } from "./stores/auth-store.js";
-import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, type RouteObject } from "react-router-dom";
+import { createBrowserRouter, Navigate, Outlet, useLocation, useMatches, useParams, type RouteObject } from "react-router-dom";
 import { hasLikelyClerkSession } from "./lib/clerk-session-hint.js";
 import {
   CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole, opensDiary, VENUE_DAY_ROLES, VENUE_ROOM_ROLES, WORKSPACE_ROLES,
@@ -10,12 +10,14 @@ import { ProtectedRoute } from "./components/auth/ProtectedRoute.js";
 import { InternalEventRoute } from "./components/auth/InternalEventRoute.js";
 import { RoleAwareRedirect } from "./components/auth/RoleAwareRedirect.js";
 import { RouteArrival } from "./components/shared/RouteArrival.js";
+import { PlannerArrivalShell, PlannerSuspenseUnderlay } from "./components/editor/PlannerArrivalShell.js";
 import { gaussianSplatsAvailable } from "./lib/splat-access.js";
 import { lazyWithPreload, type Preloadable } from "./lib/lazy-with-preload.js";
+import type { PlannerRouteAddress } from "./lib/planner-route-start.js";
 import { fontBuildFor, fontStylesheetHrefs, type FontStylesheets } from "./lib/self-hosted-fonts.js";
 import { SplatsWorkInProgressPage } from "./pages/SplatsWorkInProgressPage.js";
 import { AmissingBookRedirect } from "./pages/AmissingBookRedirect.js";
-import { installStaleChunkReload, underRouteErrorBoundary } from "./route-error-boundary.js";
+import { installStaleChunkReload, loadOptional, underRouteErrorBoundary } from "./route-error-boundary.js";
 import cockpitFontsHref from "./styles/fonts/cockpit.css?url";
 import cockpitFontsFirefoxWindowsHref from "./styles/fonts/cockpit.firefox-windows.css?url";
 
@@ -159,6 +161,12 @@ const PlanViewPage = lazy(() =>
 const SheetCheckPage = lazy(() =>
   cockpitImport(() => import("./pages/SheetCheckPage.js").then((m) => ({ default: m.SheetCheckPage }))),
 );
+const GuestListPage = lazy(() =>
+  cockpitImport(() => import("./pages/GuestListPage.js").then((m) => ({ default: m.GuestListPage }))),
+);
+const GuestPaperPage = lazy(() =>
+  cockpitImport(() => import("./pages/GuestPaperPage.js").then((m) => ({ default: m.GuestPaperPage }))),
+);
 const OpsHandoffPage = lazyWithPreload(() =>
   cockpitImport(() => import("./pages/OpsHandoffPage.js").then((m) => ({ default: m.OpsHandoffPage }))),
 );
@@ -292,8 +300,38 @@ export function PlannerAuthBoundary({ children, page }: {
   return <ClerkRouteProvider>{children}</ClerkRouteProvider>;
 }
 
-function withPlannerAuth(node: ReactElement, page: Preloadable): ReactElement {
-  return withSuspense(<PlannerAuthBoundary page={page}>{node}</PlannerAuthBoundary>);
+/** Starts the planner's first reads from its address (T-685). The module is a
+ *  small chunk of its own, so the front door's entry does not carry it. It is
+ *  optional code (loadOptional): if that chunk will not load, the bootstrap
+ *  reads as it always did, and neither a reload of the arriving planner nor the
+ *  tab's one stale-chunk reload is spent on it. */
+function requestPlannerStart(address: PlannerRouteAddress): void {
+  void loadOptional(() => import("./lib/planner-route-start.js"))
+    .then((start) => { start.startPlannerRoute(address); })
+    .catch(() => undefined);
+}
+
+/**
+ * A planner route. As it matches, the bootstrap's public reads start beside
+ * the page's code (PlannerAuthBoundary) instead of after that code has
+ * arrived and run. Called in render, as page.preload() is: the page suspends
+ * the first render, so an effect would wait for the very code this overlaps.
+ */
+export function PlannerRoute({ page, children }: {
+  readonly page: Preloadable;
+  readonly children: ReactElement;
+}): ReactElement {
+  const { code, venueSlug } = useParams();
+  const { search } = useLocation();
+  requestPlannerStart({ code, venueSlug, search });
+  return <PlannerAuthBoundary page={page}>{children}</PlannerAuthBoundary>;
+}
+
+function withPlannerAuth(node: ReactElement, page: Preloadable, fallback?: ReactElement): ReactElement {
+  const boundary = <PlannerRoute page={page}>{node}</PlannerRoute>;
+  return fallback !== undefined
+    ? <Suspense fallback={fallback}>{boundary}</Suspense>
+    : withSuspense(boundary);
 }
 
 // ---------------------------------------------------------------------------
@@ -488,7 +526,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // here; it now redirects to the front door. Takes optional configId for
     // deep-link.
     path: "/plan",
-    element: withPlannerAuth(<EditorPage />, EditorPage),
+    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
   },
   {
     // The `:code` param matches either a legacy UUID or a guest shortcode.
@@ -500,7 +538,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // (they don't mock /api/layouts/resolve) and removes a single point
     // of failure when the API is unreachable.
     path: "/plan/:code",
-    element: withPlannerAuth(<EditorPage />, EditorPage),
+    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
   },
   {
     // 2D top-down blueprint editor. Mounted alongside the 3D planner — both
@@ -522,7 +560,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     // the primary URL; `/plan` stays as the single-tenant shortcut for the
     // flagship customer.
     path: "/v/:venueSlug/plan",
-    element: withPlannerAuth(<EditorPage />, EditorPage),
+    element: withPlannerAuth(<EditorPage />, EditorPage, <PlannerSuspenseUnderlay />),
   },
   {
     // The staff pages share one shell (roadmap N2): the header is drawn once
@@ -758,6 +796,16 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     element: withSuspense(<PlanViewPage />),
   },
   {
+    // The planner's guest list (the planner's kit). Private to the device and
+    // behind ?kit=on: the page is the not-found page until that is given.
+    path: "/plan/:code/guests",
+    element: withSuspense(<GuestListPage />),
+  },
+  {
+    path: "/plan/:code/guests/paper",
+    element: withSuspense(<GuestPaperPage />),
+  },
+  {
     // The page a printed hallkeeper sheet's QR code opens. Public — it answers
     // only whether that copy is current, never with anything from the sheet.
     path: "/sheet-check",
@@ -809,4 +857,4 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     path: "*",
     element: withSuspense(<NotFoundPage />),
   },
-]));
+], <PlannerArrivalShell />));

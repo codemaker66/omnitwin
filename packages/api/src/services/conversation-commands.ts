@@ -9,7 +9,9 @@ import type {
   Thread,
   VenueRequest,
 } from "@omnitwin/types";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import { diaryCommands, messages, requests, spaces, threads } from "../db/schema.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import type { Database } from "../db/client.js";
 import { canManageVenue } from "../utils/query.js";
 import { PG_UNIQUE_VIOLATION, pgErrorCode } from "./booking-mutations.js";
@@ -436,7 +438,22 @@ export async function executeConversationCommand(
     return { ack: rejected(command, outcome.status, outcome.code, outcome.error, nowMs, false, ownerName), changed: null };
   }
 
-  const written = await record(db, command, connectionVenueId, actor, "applied", outcome.status, null);
+  // The core has committed; its ledger row is a write of its own, on a new
+  // connection. Refused or failed, the change still stands, so it is still
+  // announced and acknowledged as applied. A retry then finds no row, runs the
+  // core again, and is a replay by the core's own key, announced by nobody. A
+  // refused connection is said once in the pool's lines; any other failure is
+  // reported and logged here, once.
+  let written: "recorded" | "duplicate" | "unrecorded";
+  try {
+    written = await record(db, command, connectionVenueId, actor, "applied", outcome.status, null);
+  } catch (error) {
+    written = "unrecorded";
+    if (connectionWaitRefusalIn(error) === null) {
+      captureBackgroundError(error, { "conversation.event": "conversation.command_record_failed" });
+      logger?.error({ event: "conversation.command_record_failed", commandId: command.commandId, err: error }, "an applied command could not be recorded");
+    }
+  }
   if (written === "duplicate") {
     const recorded = await readRecorded(db, command.commandId);
     if (recorded !== null) return replay(db, actor, command, recorded, nowMs);

@@ -8,6 +8,7 @@ import { customerEventPath } from "../../lib/event-access.js";
 import { refusedOverHeldNote } from "../../lib/guest-plan-notes.js";
 import { lastInputWasKeys, letter, usePlannerKeyBindings } from "../../lib/planner-keys.js";
 import { actsInRoom, planeFacts, slateEyebrow, venueDay, type PlaneFacts } from "../../lib/slate-facts.js";
+import { statedGuestCount } from "../../lib/stated-guest-count.js";
 import { useFreezePhaseLayoutSnapshot } from "../../hooks/use-freeze-phase-layout-snapshot.js";
 import { usePlannerVenueIdentity } from "../../hooks/use-planner-venue-identity.js";
 import { useAuthStore } from "../../stores/auth-store.js";
@@ -359,7 +360,7 @@ export function Slate(): ReactElement {
   });
 
   const roomName = space?.name ?? "The room";
-  const guests = event?.guestCount ?? null;
+  const guests = statedGuestCount(event?.guestCount);
   const roomSlug = space?.slug ?? null;
   const figures = useMemo(() => planeFacts({ items, guests, roomSlug }), [guests, items, roomSlug]);
   const plane = walk ? null : figures;

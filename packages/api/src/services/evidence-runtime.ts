@@ -617,29 +617,35 @@ export async function applyReviewGateDecision(
     readonly note: string | null;
   },
 ): Promise<ReviewGate | null> {
-  const [updated] = await db.update(reviewGates)
-    .set({
-      status: input.status,
-      decisionBy: input.actorUserId,
-      decisionAt: new Date(),
-      decisionNote: input.note,
-      updatedAt: new Date(),
-    })
-    .where(eq(reviewGates.id, input.reviewGateId))
-    .returning();
+  // The decision and its audit row in one transaction: the row is written
+  // exactly when the decision stands. Written after the decision's own commit,
+  // it could be refused in a full pool: the decision stood without its row, and
+  // the person deciding was told 503.
+  const updated = await db.transaction(async (tx) => {
+    const [gate] = await tx.update(reviewGates)
+      .set({
+        status: input.status,
+        decisionBy: input.actorUserId,
+        decisionAt: new Date(),
+        decisionNote: input.note,
+        updatedAt: new Date(),
+      })
+      .where(eq(reviewGates.id, input.reviewGateId))
+      .returning();
+    if (gate === undefined) return null;
 
-  if (updated === undefined) return null;
-
-  await db.insert(generalAuditLog).values({
-    actorUserId: input.actorUserId,
-    action: "review_gate.decision",
-    targetType: "review_gate",
-    targetId: input.reviewGateId,
-    summary: "Review gate decision recorded.",
-    metadata: { status: input.status },
+    await tx.insert(generalAuditLog).values({
+      actorUserId: input.actorUserId,
+      action: "review_gate.decision",
+      targetType: "review_gate",
+      targetId: input.reviewGateId,
+      summary: "Review gate decision recorded.",
+      metadata: { status: input.status },
+    });
+    return gate;
   });
 
-  return serializeReviewGate(updated);
+  return updated === null ? null : serializeReviewGate(updated);
 }
 
 export function buildTruthModeSummary(input: {

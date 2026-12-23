@@ -290,7 +290,7 @@ export const FLIGHT_DURATION_S = 11;
 
 /**
  * SEED rail, tuned live in Task 6 against the reference footage
- * (D:\Davinci exports\trades hall zoom in 2.mov — 9.37 s: city-wide over the
+ * (the DaVinci export trades hall zoom in 2.mov — 9.37 s: city-wide over the
  * Clyde → dive → settle on the Glassford Street facade). Axis mapping of the
  * reoriented frame (which horizontal axis is north) is confirmed in Task 6;
  * until then these x/z values are calibrated by eye, not survey.
@@ -996,7 +996,7 @@ describe("storey bucketing", () => {
 
 - [ ] **Step 1:** Add `?cinema` handling in `ArrivalHero` (dev/preview): hides the skip button and DOM labels. The attribution overlay STAYS unless Task 15 explicitly cleared its removal for capture (default: it stays in frame).
 - [ ] **Step 2:** Record: 4K window, `?cinema`, OS-level capture (Game Bar / OBS — Blake's choice), one take loading → flight → arrived → explode → reassemble.
-- [ ] **Step 3:** Hand the raw capture path to Blake for the DaVinci grade (his `D:\Davinci exports\` workflow). Done = raw file delivered + one line in the day's session log.
+- [ ] **Step 3:** Hand the raw capture path to Blake for the DaVinci grade (his DaVinci exports workflow). Done = raw file delivered + one line in the day's session log.
 
 ---
 

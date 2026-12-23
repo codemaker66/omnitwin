@@ -39,18 +39,20 @@ offline edits (the overlay is dropped on disconnect; a queue would replace that)
 | Crosses over | `layout.changed { revision }` after every commit, no geometry | |
 
 Every writer that advances the revision emits `layout.changed` on the event bus
-after its transaction resolves: the authenticated batch, the public batch and the
-websocket autosave. The single-object REST routes (`POST/PATCH/DELETE
+after its transaction resolves: the authenticated batch and the public batch. The
+single-object REST routes (`POST/PATCH/DELETE
 /configurations/:id/objects/…`) do not advance the revision and so announce nothing;
 the planner does not use them.
 
-The websocket autosave (`update_objects`, `delete_object`, `flush`) has no
-first-party sender, and its commit cannot land on a migrated database:
-`configuration_layout_revisions_source_check` (migrations 0025, 0063) has never
-admitted its `websocket_autosave` source, so every flush that reaches the insert
-answers `AUTOSAVE_FAILED`. Found 27 Oct 2026 by the release audit's socket tests;
-admitting the source (a migration) or retiring the socket's writes is an open
-decision. Either way, each flush first reads its person again (below).
+The socket (`ws/layout-socket.ts`) saves no layout. Its first frame must be the
+sign-in: any other is answered `UNAUTHORIZED` and the socket is closed. Signed in, it
+takes pings and the frames whose type starts with `live.` (one the hub does not know
+is dropped); any other is answered `VALIDATION_ERROR` and the socket stays open. Text
+that is not JSON is answered `INVALID_JSON` at any time. Until T-775 it also took a
+save of its own (`update_objects`, `delete_object`, `flush`), which no planner sent
+and which, from 10 July 2026, the database refused.
+[T-775's record](../state/tasks/T-775-socket-saves-removed.md) says why it went, and
+what a new one would need.
 
 ## Client rules
 
@@ -73,13 +75,43 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
    echoed, a peer's higher sequence wins.
 4. **Yield.** When a later peer write lands on an object this person changed, that
    object returns to the server copy and stays tied to it (also after a save's echo)
-   until this person edits it again, so no save resends the older value.
-5. **Adopt or rebase.** On `layout.changed` with a newer revision the client
-   refetches: a clean editor adopts the server document wholesale; a dirty one keeps
-   its changed objects and takes everything else from the server
-   (`rebaseOntoServer`). An object this person changed that someone else deleted is
-   dropped with a notice, not resurrected (the batch cannot update a deleted row).
-   While live, a 409 does the same and retries once instead of asking for a reload.
+   until this person edits it again, so no save resends the older value. An edit
+   made over a peer's live change (ending a yield, or replacing their entry on
+   screen) is the later write wherever it ends, back at the server copy included,
+   so the merge keeps it (`changedOverColleague`); the peer's next live change, or
+   a server copy that holds the object as this person has it, ends that.
+5. **Read when behind, then adopt or rebase.** Reading the layout costs a request
+   from the person's allowance. Each `layout.changed` only raises the latest revision
+   announced; joining or rejoining the room owes one read. One read goes when the
+   latest revision announced is above the one held (or a join is owed), no read is
+   out, and neither this person's own save nor a pointer gesture of theirs owns the
+   document (`isSaving`, `isEditorGestureActive()`): one read for every announcement
+   so far. While a save or a gesture owns the document nothing is sent; the question
+   is asked again on every change to the editor's store and on the overlay's
+   one-second sweep, never by a timer of its own. A read that answers while a save or
+   a gesture has taken the document is kept, through a dropped room too, and adopted
+   once the document is free if it is newer than the revision then held; one more
+   read follows for anything announced since. A clean editor adopts the server
+   document wholesale; a dirty one keeps its changed objects and takes everything
+   else from the server (`rebaseOntoServer`). An object this person changed that
+   someone else deleted is dropped with a notice, not resurrected (the batch cannot
+   update a deleted row). A read that fails stays owed: none goes out until a wait is
+   over (2 s, then 4, 8, 16 and 30 s each time). News (an announcement or a join) ends
+   a wait once 2 s have passed since the failure; a dead link brings none. A wait
+   longer than the longest (a clock set back) is over, and an answer starts the waits
+   again. Joining the room starts them again too, and its read goes at once: a read
+   still out no longer counts, though its answer is a copy like any other. One at
+   most is left out so: in a room that keeps dropping over a slow link the next join
+   waits for the newest read, and there are never more than two out. A refusal
+   time does not cure (401, 403, 404, or an answer the page cannot read) is not tried
+   again by itself, and holds back only what was known when its read was sent: news
+   since then asks once. While live, a 409 rebases and retries once instead of
+   asking for a reload. The layout's save
+   (`POST /configurations/:configId/objects/batch`, 120 a minute) and its whole read
+   (`GET /configurations/:id`, 180 a minute, no HEAD) each have an allowance of
+   their own per person, apart from the 100 a minute that most requests share. The
+   change history sent beside a save (`POST /configurations/:configId/actions`) has
+   100 of its own.
 6. **Pace.** A gesture's first change is sent at once; the frames after it are
    coalesced to one per 50 ms. While someone else is in the layout the autosave
    debounce drops from 3 s to 400 ms, so the room converges on the server's truth
@@ -97,20 +129,63 @@ Code: `packages/web/src/lib/layout-live/` (pure core and the socket client),
 - **Access is checked at join and every 20 s.** The heartbeat re-reads each member's
   role and venue, whether their Clerk account is still linked, and the layout's
   owner, venue and deletion; anyone no longer admitted gets `live.revoked` and is
-  removed (the socket stays for autosave). A database error skips that pass rather
-  than revoking all.
-- **Every flush acts with the person's current role** (release audit configs-4):
-  `persistAutoSaveSnapshot` reads the users row `FOR SHARE` inside its transaction
-  (`ws/socket-identity.ts`) and judges the write with that role and venue
-  (`canManageConfiguration`). A missing row or an unlinked or relinked Clerk
-  account refuses the flush with `FORBIDDEN` and closes the socket, as does a move
-  or a demotion that leaves the person unable to manage the layout (its owner who
-  moves venue still can); a venue admin demoted to staff meets the review lock.
+  removed (the socket stays open and hears nothing more). A database error skips
+  that pass rather than revoking all.
+- **That re-check judges the person's current role**, never the one they signed in
+  with (release audit configs-4; `revalidateLayoutLiveRooms` and
+  `ws/socket-identity.ts`). A missing row or an unlinked or relinked Clerk account
+  ends the membership, as does a move or a demotion that leaves the person outside
+  the rule for joining (a staff member who owns the layout and moves venue keeps it).
   A test-mode token names no Clerk account, so the seeded people (no `clerk_id`)
   are held to their row's role and venue alone. A Clerk account deleted by the
   `user.deleted` webhook is recorded in `general_audit_log` and never links a row
   again, so a screen reconnecting with a token issued before the deletion is
-  refused.
+  refused. The row also keeps only a customer's access (`client`, no venue,
+  platform role `none`). If it held a venue or platform role, every layout and
+  enquiry it owned loses its owner and so becomes its venue's: a new account with
+  the same email joins no live room as their owner, holds no event link and
+  opens none of those enquiries. The email's pending invitations are revoked,
+  and the row's active and invited workspace memberships removed, with the
+  email's invited ones that never connected. So only an email invitation sent
+  after the deletion brings a venue role back (a pending domain-wide invitation
+  for the email's domain would too; nothing writes one today). The deletion
+  record lists every id taken.
+- **Removing someone from a venue's Team tab** (T-802, `DELETE
+  /venues/:venueId/team/members/:userId`, `services/venue-team-removal.ts`)
+  offboards them the same way at that venue, with the same steps
+  (`services/offboarding.ts`), but keeps their account: the row becomes
+  `client` with no venue and keeps its `clerk_id`, email and platform role, so
+  the same Clerk account signs in again as a customer, and no deleted-account
+  record is written. Every layout and enquiry it owned at that venue loses its
+  owner and becomes the venue's; what it owns at any other venue stays its
+  own, with the customer access that brings (its own plans there, and the
+  events they admit it to). Only that venue's pending invitations for the
+  email are revoked, and only memberships in that venue's workspaces removed.
+  One `venue_team.member_removed` record names the remover and lists every id
+  taken. The remover is judged again from the database, never themselves, and
+  a platform role holder only by a platform administrator; a removal never
+  takes the venue's last administrator. Removals at one venue take that
+  venue's lock first, then the email's and the row (`FOR NO KEY UPDATE`, so
+  the person's own layout save, which needs the row only to exist, is not
+  held up), so two administrators removing each other cannot leave the venue
+  without one. Only removals are held to that: deleting a Clerk account can
+  still take a venue's last administrator, as before. Someone not on the
+  venue's team is refused before any lock of theirs is taken. Notices
+  addressed to the person about the venue (hold moves, rota changes,
+  escalated requests) stop reaching them once they no longer belong to it.
+  When access ends: HTTP reads the row on every request (no cache), so the
+  next request is refused; one already past sign-in finishes with what it
+  read. On an open socket, a Diary command re-reads the row first and is
+  refused at once (a command already past that read finishes);
+  the heartbeat revokes the Diary connection and the live room normally
+  within one 20 s beat, longer if a re-check is slow or fails, and until then
+  the person can still receive the board's broadcasts, and send and receive live
+  ops.
+  The removed person is not emailed. Two residuals, neither made by a
+  removal: an earlier invitation from this venue to another address of the
+  person stays open (it shows under Waiting to join, where it can be
+  cancelled), and someone who was once another venue's staff may still own
+  layouts they made there.
 - **Public-preview guests** keep single-person planning; the client never opens
   the live room for a public draft.
 - The hub drops a client frame silently when it is malformed, over 128 KB or over

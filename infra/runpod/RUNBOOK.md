@@ -56,7 +56,7 @@ The Dockerfile force-imports `gsplat` at build time and runs `healthcheck.py --n
 
 ### New environment on a plain RunPod image (validated 16 October 2026)
 
-This is how T-655 ran the D-016a environment on a RunPod H100 pod (`eexytqnlp25mg2`). It is the path for new-environment pods: no trainer image exists for this environment yet, and its pins wait in draft [#94](https://github.com/codemaker66/omnitwin/pull/94) until one is built and smoke-tested.
+This is how T-655 ran the D-016a environment on a RunPod H100 pod. It is the path for new-environment pods: no trainer image exists for this environment yet, and its pins wait in draft [#94](https://github.com/codemaker66/omnitwin/pull/94) until one is built and smoke-tested.
 
 The reference script is `D:/claude/ppisp-20261013/pod_boot_t655.sh` (outside the repo). It does every step below and records versions in `t655_env.txt`.
 

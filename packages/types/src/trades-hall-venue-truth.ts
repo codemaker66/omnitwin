@@ -152,6 +152,18 @@ export const TRADES_HALL_WITHHELD_ROOM_DIMENSIONS: Readonly<
   "reception-room": { extents: [{ lengthM: 13.4, widthM: 11.2, heightM: 3.2 }] },
 } as const;
 
+/** Whether a surface a visitor or client reads must give no size for this
+ *  Trades Hall room: one in TRADES_HALL_WITHHELD_ROOM_DIMENSIONS, today the
+ *  Reception Room. It reads only whether the room is listed, never a figure.
+ *  By room slug: the caller has already established that the room is Trades
+ *  Hall's, by its venue's database slug or the venue read, never by a name.
+ *  Blake's decisions: no Reception Room size until the venue confirms one
+ *  (24 November 2026), and none in a new proposal's room line (5 December
+ *  2026). */
+export function isTradesHallRoomSizeWithheld(roomSlug: string): boolean {
+  return Object.prototype.hasOwnProperty.call(TRADES_HALL_WITHHELD_ROOM_DIMENSIONS, roomSlug);
+}
+
 export interface WeddingRate {
   readonly packageName: string;
   readonly priceGBP: number;

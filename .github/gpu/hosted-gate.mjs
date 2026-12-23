@@ -54,6 +54,10 @@ export function validateProfile(profile) {
     && /^[^\x00-\x1f]{1,512}$/u.test(profile.runtime[field]), 'Invalid runtime identity');
 }
 
+// The longest a request may live. The publisher bounds a wait by the same number, at a point
+// where it cannot yet rely on the request's own expiry, so it is said once, here.
+export const LONGEST_REQUEST_MS = 30 * 60_000;
+
 export function validateRequest({ request, trusted, requestBytes, expected = {} }) {
   keys(request, REQUEST_KEYS);
   keys(request.operator, ['id', 'login']);
@@ -66,7 +70,7 @@ export function validateRequest({ request, trusted, requestBytes, expected = {} 
   for (const field of ['trustedSha256', 'verifierSha256', 'profileSha256']) assert(digest(request[field]), 'Invalid request digest');
   assert(request.statusContext === `venviewer-gpu/${request.runId}/${request.runAttempt}/${request.runNonce}`, 'Wrong status context');
   const start = instant(request.issuedAt), end = instant(request.expiresAt);
-  assert(end > start && end - start <= 30 * 60_000, 'Invalid request lifetime');
+  assert(end > start && end - start <= LONGEST_REQUEST_MS, 'Invalid request lifetime');
   keys(trusted, ['schemaVersion', 'source', 'runNonce', 'renderer', 'runtime']);
   assert(trusted.schemaVersion === 1 && object(trusted.source), 'Invalid trusted input');
   assert(trusted.runNonce === request.runNonce && trusted.source.repository === REPOSITORY
@@ -136,18 +140,54 @@ export function verifyEvidenceBundle({ request, requestBytes, trusted, status, b
   return { ...pointer, resultsBytes, receipt: bundle.receipt, verification };
 }
 
+// A read that GitHub did not answer: refused (403, 429), most often for its rate, failed on GitHub's
+// side (5xx), redirected, timed out or cut off. A redirect is never followed, and it reaches the
+// reader as a connection that failed. Such a read says nothing of what was asked, so a wait accepts
+// nothing on it, ends nothing on it, and reads again within its own limit (T-972). Every other
+// answer is a reading, and what is wrong with a reading ends the wait at once.
+export class ReadFailed extends Error {}
+
 export class GitHubReader {
   constructor(token, fetcher = fetch) { assert(typeof token === 'string' && token.length > 0, 'GitHub read token required'); this.token = token; this.fetcher = fetcher; }
   async get(path, raw = false) {
     assert(path.startsWith(`/repos/${REPOSITORY}/`) || path === `/repos/${REPOSITORY}`, 'Untrusted API path');
-    const response = await this.fetcher(`${API}${path}`, { method: 'GET', redirect: 'error',
-      headers: { Authorization: `Bearer ${this.token}`, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28' }, signal: AbortSignal.timeout(20_000) });
+    const signal = AbortSignal.timeout(20_000);
+    const unanswered = () => { throw new ReadFailed(`GitHub read failed (${signal.aborted ? 'timed out' : 'no answer'})`); };
+    let response;
+    try {
+      response = await this.fetcher(`${API}${path}`, { method: 'GET', redirect: 'error',
+        headers: { Authorization: `Bearer ${this.token}`, Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28' }, signal });
+    } catch { unanswered(); }
+    if (response.status === 403 || response.status === 429 || response.status >= 500) throw new ReadFailed(`GitHub read failed (${response.status})`);
     assert(response.ok, `GitHub read failed (${response.status})`);
     const chunks = []; let size = 0;
-    for await (const chunk of response.body) { size += chunk.length; assert(size <= MAX_BYTES, 'GitHub response exceeds size limit'); chunks.push(chunk); }
+    try {
+      for await (const chunk of response.body) { size += chunk.length; if (size > MAX_BYTES) break; chunks.push(chunk); }
+    } catch { unanswered(); }
+    assert(size <= MAX_BYTES, 'GitHub response exceeds size limit');
     const bytes = Buffer.concat(chunks);
     return raw ? bytes : parseJson(bytes, 'GitHub response');
+  }
+}
+
+// After a read that GitHub did not answer, any wait here pauses this long before it reads again:
+// a refusal, which is most often for the rate, is not hurried.
+const FAILED_READ_PAUSE_MS = 20_000;
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+const say = (line) => { process.stdout.write(`${line}\n`); };
+// A line that cannot be written must not end a wait.
+const tell = (note, line) => { try { note(line); } catch { /* the wait goes on */ } };
+
+// Makes one read that everything else depends on again for as long as GitHub does not answer it,
+// until `until`. The last failure is then the refusal. The job's log says once that it is waiting.
+export async function answered(read, { until, now = Date.now, sleep = pause, note = say }) {
+  for (let told = false; ; told = true) {
+    try { return await read(); } catch (error) {
+      if (!(error instanceof ReadFailed) || !(now() < until)) throw error;
+      if (!told) tell(note, `${error.message}. Reading again until GitHub answers, at the latest until ${new Date(until).toISOString()}.`);
+    }
+    await sleep(Math.min(FAILED_READ_PAUSE_MS, Math.max(1, until - now())));
   }
 }
 
@@ -190,24 +230,90 @@ async function assignedRun(api, request) {
   return run;
 }
 
-async function checkRun(api, request) {
-  const run = await assignedRun(api, request);
-  assert(run.status === 'in_progress', 'CI run is no longer the active assigned attempt');
+// The GPU job's name in ci.yml; a test holds the two together.
+export const GPU_JOB_NAME = 'GPU performance (required)';
+const NOT_STARTED = ['queued', 'waiting', 'pending', 'requested'];
+
+// Whether the GPU job of a run that GitHub reports as queued is itself in progress (T-972).
+// GitHub reports a whole run as queued for as long as any job of it waits for a runner, so when
+// runners are short that reading says nothing of the GPU job: on 21 December 2026 five GPU jobs
+// that were running gave up on it. The jobs of the assigned attempt settle it. Exactly one job of
+// that attempt bears the name, and it must be of this run, this attempt and the run's own commit;
+// a pull request's job carries the branch's commit there, not the merge commit the gate checked
+// out, so it is compared with the run's. True only for a job in progress with no conclusion. A job
+// not started yet, or not listed yet, is false: the caller waits. Everything else is refused, an
+// ended job among it.
+export async function gpuJobIsRunning(api, run) {
+  const matches = [];
+  for (let page = 1; ; page++) {
+    assert(page <= 10, 'Job pagination limit exceeded');
+    const listed = await api.get(`/repos/${REPOSITORY}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100&page=${page}`);
+    assert(object(listed) && Array.isArray(listed.jobs) && listed.jobs.length <= 100, 'Invalid job page');
+    matches.push(...listed.jobs.filter((job) => job?.name === GPU_JOB_NAME));
+    if (listed.jobs.length < 100) break;
+  }
+  assert(matches.length <= 1, 'The assigned attempt lists more than one GPU job');
+  const job = matches[0];
+  if (job === undefined) return false;
+  assert(String(job.run_id) === String(run.id) && String(job.run_attempt) === String(run.run_attempt)
+    && digest(run.head_sha, 40) && job.head_sha === run.head_sha, 'The GPU job differs from the assigned attempt');
+  if (job.status === 'in_progress' && job.conclusion === null) return true;
+  assert(NOT_STARTED.includes(job.status) && job.conclusion === null, 'The GPU job of the assigned attempt is no longer active');
+  return false;
 }
 
-export async function waitForRunStart({ api, assignment, now = Date.now,
-  sleep = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
-  const deadline = now() + 60_000;
-  // A starting job can observe its own workflow as queued while GitHub updates
-  // aggregate status. Only preparation may wait; evidence acceptance stays strict.
-  for (let poll = 0; poll <= 12; poll++) {
-    const run = await assignedRun(api, assignment);
-    assert(now() <= deadline, 'CI run did not become in_progress within the preparation window');
-    if (run.status === 'in_progress') return;
-    assert(run.status === 'queued', 'CI run is no longer the active assigned attempt');
-    assert(poll < 12 && now() < deadline, 'CI run did not become in_progress within the preparation window');
-    await sleep(Math.min(5_000, deadline - now()));
+// Reads the assigned attempt during the evidence wait. Any status but in_progress and queued ends
+// the wait, and the refusal names the status that was read, so a job log tells it from a changed
+// run or attempt. Only lower-case letters and underscores, at most 32 of them, are repeated in
+// that message; any other value prints as unreadable.
+async function liveRun(api, request) {
+  const run = await assignedRun(api, request);
+  const read = typeof run.status === 'string' && /^[a-z_]{1,32}$/u.test(run.status) ? run.status : 'unreadable';
+  assert(run.status === 'in_progress' || run.status === 'queued', `CI run is no longer the active assigned attempt (status read: ${read})`);
+  return run;
+}
+// Whether that reading shows the attempt running: in_progress, or queued while its GPU job is in progress.
+const isRunning = async (api, run) => run.status === 'in_progress' || gpuJobIsRunning(api, run);
+
+// How long preparation waits for its own job to read in progress before it issues a request.
+// The run's own status cannot be waited on: it reads queued for as long as any job of it waits
+// for a runner, 82 seconds in run 49126655113 (13 December 2026) and past the whole five minutes
+// in run 50734643807 (21 December), whose GPU job was running all the while. So a queued run is
+// settled by the GPU job itself, which is the job this step runs in: it reads in progress at
+// once, and the window is left for GitHub to list it so. The window, the limit of the step that
+// waits for evidence and two minutes for the rest must fit in the job's time limit, and a test
+// holds that sum to the workflow.
+export const PREPARATION_WINDOW_MS = 5 * 60_000;
+const PREPARATION_POLL_MS = 5_000;
+const WAITING_FOR_THE_JOB = `The CI run reads queued and this GPU job does not read in progress yet, so no GPU request is issued. Waiting up to ${PREPARATION_WINDOW_MS / 60_000} minutes for either.`;
+
+const NEVER_RUNNING = 'Neither the CI run nor its GPU job read in progress within the preparation window';
+
+export async function waitForRunStart({ api, assignment, now = Date.now, deadline = now() + PREPARATION_WINDOW_MS,
+  sleep = pause, note = say }) {
+  const polls = Math.ceil(PREPARATION_WINDOW_MS / PREPARATION_POLL_MS); let failure = null, told = null;
+  // No request is issued on a queued reading alone: the run must read in_progress, or its GPU job
+  // must while the run reads queued. Until then preparation waits, within its window, on the same
+  // run and attempt, and says once in the job's log that it is waiting. A read that GitHub does not
+  // answer is waited out in the same way. The wait is bounded by its count of readings as well as by
+  // the clock, and it goes on only while both say so: a clock that gives no time ends it. However it
+  // ends, an attempt not shown to be running is refused below.
+  for (let poll = 0; poll <= polls; poll++) {
+    let running = false; failure = null;
+    try {
+      const run = await assignedRun(api, assignment);
+      assert(run.status === 'in_progress' || run.status === 'queued', 'CI run is no longer the active assigned attempt');
+      running = await isRunning(api, run);
+    } catch (error) { if (!(error instanceof ReadFailed)) throw error; failure = error.message; }
+    if (!(now() <= deadline)) break;
+    if (running) return;
+    if (!(poll < polls && now() < deadline)) break;
+    const waitingOn = failure === null ? 'the job' : 'GitHub';
+    if (told !== waitingOn) tell(note, failure === null ? WAITING_FOR_THE_JOB : `${failure}, so no GPU request is issued yet. Reading again within the same ${PREPARATION_WINDOW_MS / 60_000} minutes.`);
+    told = waitingOn;
+    await sleep(Math.min(failure === null ? PREPARATION_POLL_MS : FAILED_READ_PAUSE_MS, deadline - now()));
   }
+  throw new Error(failure === null ? NEVER_RUNNING : `${NEVER_RUNNING}; the last reading was not answered: ${failure}`);
 }
 
 export async function prepareDirectory(directory, prepared) {
@@ -218,26 +324,56 @@ export async function prepareDirectory(directory, prepared) {
     requestSha256: sha256(prepared.requestBytes), trustedSha256: sha256(prepared.trustedBytes) }), { flag: 'wx', mode: 0o600 });
 }
 
-export async function waitForEvidence({ api, request, requestBytes, trusted, now = Date.now,
-  sleep = (ms) => new Promise((done) => setTimeout(done, ms)) }) {
+const EVIDENCE_POLL_MS = 20_000;
+const NOT_ACCEPTED_YET = 'GPU evidence is there, but the CI run read queued and its GPU job did not read in progress, so nothing is accepted on this poll. Polling goes on until either does or the request expires.';
+
+export async function waitForEvidence({ api, request, requestBytes, trusted, now = Date.now, sleep = pause, note = say }) {
+  // Each poll reads the run and looks for the operator's status: two reads, whatever the run reads.
+  // GitHub allows a repository's job tokens 1,000 reads an hour between them, and several gates may
+  // wait at once, so a poll that finds no evidence makes no more.
+  //
+  // GitHub reports the whole run as queued for as long as a job of it waits for a runner, while
+  // this job is running: seconds when runners are free, and longer than a request's life when they
+  // are short (21 December 2026). So a queued reading is settled by the GPU job's own state
+  // (gpuJobIsRunning), and it is asked for once there is evidence to accept, before the receipt is
+  // fetched. Evidence is returned only between two readings of one poll that each show the attempt
+  // running, one before the receipt is fetched and one after it has been verified. Where a reading
+  // does not show that, nothing is accepted and the whole poll is made again.
+  //
+  // A read that GitHub does not answer holds its poll back in the same way. Any verdict on what was
+  // read ends the wait at once, a worker's failure on a queued run among them. The request's
+  // expiry bounds the wait.
+  let held = null, told = null, failure = '';
   while (now() <= instant(request.expiresAt)) {
-    await checkRun(api, request);
-    const status = await matchingStatus(api, request);
-    if (status !== null) {
-      const pointer = validateStatus(status, request, now());
+    held = null;
+    try {
+      const run = await liveRun(api, request);
+      const status = await matchingStatus(api, request);
+      const pointer = status === null ? null : validateStatus(status, request, now());
       if (pointer !== null) {
-        const bundleBytes = await api.get(`/repos/${REPOSITORY}/git/blobs/${pointer.blobSha}`, true);
-        const gitBlobSha = createHash('sha1').update(`blob ${bundleBytes.length}\0`).update(bundleBytes).digest('hex');
-        assert(gitBlobSha === pointer.blobSha, 'Git blob identity mismatch');
-        const verified = verifyEvidenceBundle({ request, requestBytes, trusted, status, bundleBytes, nowMs: now(), allowExpired: false });
-        await checkRun(api, request);
-        assert(now() <= instant(request.expiresAt), 'GPU request expired before acceptance');
-        return { ...verified, status, bundleBytes };
+        held = 'queued';
+        if (await isRunning(api, run)) {
+          const bundleBytes = await api.get(`/repos/${REPOSITORY}/git/blobs/${pointer.blobSha}`, true);
+          const gitBlobSha = createHash('sha1').update(`blob ${bundleBytes.length}\0`).update(bundleBytes).digest('hex');
+          assert(gitBlobSha === pointer.blobSha, 'Git blob identity mismatch');
+          const verified = verifyEvidenceBundle({ request, requestBytes, trusted, status, bundleBytes, nowMs: now(), allowExpired: false });
+          if (await isRunning(api, await liveRun(api, request))) {
+            assert(now() <= instant(request.expiresAt), 'GPU request expired before acceptance');
+            return { ...verified, status, bundleBytes };
+          }
+        }
       }
-    }
-    await sleep(Math.min(20_000, Math.max(1, instant(request.expiresAt) - now())));
+    } catch (error) { if (!(error instanceof ReadFailed)) throw error; held = 'unanswered'; failure = error.message; }
+    // The job's log says why nothing is accepted, once for each stretch of such polls.
+    if (held !== null && held !== told) tell(note, held === 'queued' ? NOT_ACCEPTED_YET
+      : `${failure}, so nothing is accepted on this poll. Polling goes on until the request expires.`);
+    told = held;
+    await sleep(Math.min(EVIDENCE_POLL_MS, Math.max(1, instant(request.expiresAt) - now())));
   }
-  throw new Error('GPU evidence was not received before expiry');
+  assert(held !== 'queued', 'The CI run read queued, and its GPU job not in progress, on the last poll before expiry; GPU evidence was not accepted');
+  // Evidence may have been read and verified on an earlier poll, so an unanswered last one does not say that none came.
+  throw new Error(held === null ? 'GPU evidence was not received before expiry'
+    : `GPU evidence was not accepted before expiry; the last poll was not answered: ${failure}`);
 }
 
 async function main(argv = process.argv.slice(2), env = process.env) {
@@ -245,9 +381,12 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   const directory = resolve(argv[2]); const context = contextFromEnvironment(env);
   const api = new GitHubReader(env.GH_TOKEN || env.GITHUB_TOKEN);
   const inputs = await independentInputs(context);
-  const repository = await api.get(`/repos/${REPOSITORY}`);
+  const readRepository = (until) => answered(() => api.get(`/repos/${REPOSITORY}`), { until });
   if (argv[0] === 'prepare') {
-    await waitForRunStart({ api, assignment: { ...context, repositoryId: repository.id } });
+    // One window for both, or the job's time limit would not hold them.
+    const deadline = Date.now() + PREPARATION_WINDOW_MS;
+    const repository = await readRepository(deadline);
+    await waitForRunStart({ api, assignment: { ...context, repositoryId: repository.id }, deadline });
     const prepared = makeRequest({ ...inputs, repository, context });
     await prepareDirectory(directory, prepared);
     process.stdout.write(`GPU request prepared for ${context.commitSha}; local GPU execution remains separate.\n`);
@@ -260,6 +399,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   assert(ready.schemaVersion === 1 && ready.requestSha256 === sha256(requestBytes)
     && ready.trustedSha256 === sha256(trustedBytes), 'Prepared files changed');
   const request = parseJson(requestBytes), trusted = parseJson(trustedBytes);
+  const repository = await readRepository(instant(request.expiresAt));
   // Re-derive expectations from the current checkout and authenticated repository metadata.
   const expected = makeRequest({ ...inputs, repository, context, nonce: request.runNonce });
   validateRequest({ request, trusted, requestBytes, expected: { source: inputs.source, ...context,

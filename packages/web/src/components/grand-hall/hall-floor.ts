@@ -13,12 +13,21 @@
 // Everything is computed from the fragment's world position, so the boards
 // are crisp at any distance and never repeat; the grain is one small texture
 // generated on first use and offset per board.
+//
+// The varnish has worn as a used floor's has (FLOOR_WEAR): broad patches a
+// little paler or deeper, polished in some and dull and greyer in others. And
+// it carries what light does on it (hall-floor-light.ts): the windows' and the
+// chandeliers' images, and the windows' light pooled more strongly than the
+// bake alone gives it. The founder chose both on 29 November 2026 (T-776).
 // ---------------------------------------------------------------------------
 
 import { Color, DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping, UnsignedByteType } from "three";
 import { MeshStandardNodeMaterial } from "three/webgpu";
-import { dFdx, dFdy, float, floor, fract, fwidth, hash, mix, positionWorld, smoothstep, texture, vec2, vec3 } from "three/tsl";
+import { dFdx, dFdy, dot, float, floor, fract, fwidth, hash, mix, positionWorld, smoothstep, texture, vec2, vec3 } from "three/tsl";
 import type { Node } from "three/webgpu";
+import { floorSheen } from "./hall-floor-light.js";
+import { HallFloorLights } from "./hall-floor-lights.js";
+import { drain, type Steps } from "./hall-slices.js";
 
 /** Width of one oak strip, metres (seam spacing measured on the survey's floor image). */
 export const FLOOR_BOARD_WIDTH = 0.073;
@@ -122,8 +131,8 @@ const OAK = {
 
 const GRAIN_SIZE: readonly [number, number] = [1024, 192];
 
-/** Periodic value noise on an integer lattice, so the texture tiles. */
-function latticeNoise(width: number, height: number, cellsX: number, cellsY: number, seed: number): Float32Array {
+/** Periodic value noise on an integer lattice, yielded every `yieldRows` rows so large maps never stall a frame. */
+function* latticeNoiseSteps(width: number, height: number, cellsX: number, cellsY: number, seed: number, yieldRows = 24): Steps<Float32Array> {
   const lattice = new Float32Array(cellsX * cellsY);
   let state = seed >>> 0;
   for (let i = 0; i < lattice.length; i++) {
@@ -135,6 +144,7 @@ function latticeNoise(width: number, height: number, cellsX: number, cellsY: num
   }
   const out = new Float32Array(width * height);
   for (let y = 0; y < height; y++) {
+    if (y > 0 && y % yieldRows === 0) yield;
     const gy = (y / height) * cellsY;
     const y0 = Math.floor(gy);
     const ty = gy - y0;
@@ -158,18 +168,18 @@ function latticeNoise(width: number, height: number, cellsX: number, cellsY: num
   return out;
 }
 
-/**
- * Oak grain as a tiling grey texture: long streaks along the board (low
- * frequency along, high across), a slow figure, and the short pale rays
- * that quarter-sawn oak shows.
- */
-export function generateOakGrain(width = GRAIN_SIZE[0], height = GRAIN_SIZE[1]): Uint8Array {
-  const streaks = latticeNoise(width, height, 24, 96, 0x9e3779b9);
-  const fine = latticeNoise(width, height, 64, 160, 0x7f4a7c15);
-  const figure = latticeNoise(width, height, 6, 12, 0x94d049bb);
-  const rays = latticeNoise(width, height, 160, 40, 0x2545f491);
+function* generateOakGrainSteps(width = GRAIN_SIZE[0], height = GRAIN_SIZE[1]): Steps<Uint8Array> {
+  const streaks = yield* latticeNoiseSteps(width, height, 24, 96, 0x9e3779b9, 16);
+  yield;
+  const fine = yield* latticeNoiseSteps(width, height, 64, 160, 0x7f4a7c15, 16);
+  yield;
+  const figure = yield* latticeNoiseSteps(width, height, 6, 12, 0x94d049bb, 16);
+  yield;
+  const rays = yield* latticeNoiseSteps(width, height, 160, 40, 0x2545f491, 16);
+  yield;
   const data = new Uint8Array(width * height);
   for (let i = 0; i < data.length; i++) {
+    if (i > 0 && i % 16384 === 0) yield;
     const streak = streaks[i] ?? 0;
     const f = fine[i] ?? 0;
     const fig = figure[i] ?? 0;
@@ -182,13 +192,19 @@ export function generateOakGrain(width = GRAIN_SIZE[0], height = GRAIN_SIZE[1]):
   return data;
 }
 
+/**
+ * Oak grain as a tiling grey texture: long streaks along the board (low
+ * frequency along, high across), a slow figure, and the short pale rays
+ * that quarter-sawn oak shows.
+ */
+export function generateOakGrain(width = GRAIN_SIZE[0], height = GRAIN_SIZE[1]): Uint8Array {
+  return drain(generateOakGrainSteps(width, height));
+}
+
 let grainTexture: DataTexture | null = null;
 
-/** The shared grain texture, generated on first use (never disposed: one per page). */
-export function oakGrainTexture(): DataTexture {
-  if (grainTexture !== null) return grainTexture;
-  const [width, height] = GRAIN_SIZE;
-  const created = new DataTexture(generateOakGrain(width, height), width, height, RedFormat, UnsignedByteType);
+function wrapGrainTexture(data: Uint8Array, width: number, height: number): DataTexture {
+  const created = new DataTexture(data, width, height, RedFormat, UnsignedByteType);
   created.wrapS = RepeatWrapping;
   created.wrapT = RepeatWrapping;
   created.magFilter = LinearFilter;
@@ -197,8 +213,100 @@ export function oakGrainTexture(): DataTexture {
   created.anisotropy = 8;
   created.needsUpdate = true;
   created.name = "grand-hall-oak-grain";
-  grainTexture = created;
   return created;
+}
+
+/** The shared grain texture, generated on first use (never disposed: one per page). */
+export function oakGrainTexture(): DataTexture {
+  if (grainTexture !== null) return grainTexture;
+  const [width, height] = GRAIN_SIZE;
+  grainTexture = wrapGrainTexture(generateOakGrain(width, height), width, height);
+  return grainTexture;
+}
+
+/** Sliced generator that builds and caches oakGrainTexture() without stalling a frame. */
+export function* oakGrainTextureSteps(): Steps<DataTexture> {
+  if (grainTexture !== null) return grainTexture;
+  const [width, height] = GRAIN_SIZE;
+  const data = yield* generateOakGrainSteps(width, height);
+  grainTexture = wrapGrainTexture(data, width, height);
+  return grainTexture;
+}
+
+export function isOakGrainReady(): boolean {
+  return grainTexture !== null;
+}
+
+/** How much of the boards' wear shows (0 none): the founder's choice of 29 November 2026, from frames at 0.3, 0.5 and 1. */
+export const FLOOR_WEAR = 0.3;
+/** One tile of the wear map covers this much floor along and across the boards, metres: more than the hall, so it never repeats there. */
+export const WEAR_SPAN: readonly [number, number] = [27, 13.5];
+const WEAR_SIZE = 256;
+/** The varnish's roughness where it is still polished, and where it has worn dull. */
+const WEAR_ROUGHNESS: readonly [number, number] = [0.2, 0.5];
+/** How far broad patches of the floor differ in tone, end to end (a fourteenth lighter to a fourteenth darker). */
+const WEAR_TONE = 0.14;
+/** How far a worn patch loses its colour toward grey. */
+const WEAR_GREY = 0.3;
+
+/**
+ * Where the varnish has worn: a tiling grey map, 0 polished to 1 worn dull,
+ * in patches from half a metre to five metres long, twice as long along the
+ * boards as across them (WEAR_SPAN stretches it), as feet and furniture have
+ * worn the real floor: the survey's floor photograph shows such patches,
+ * greyer and duller than the boards round them.
+ */
+function* generateFloorWearSteps(size = WEAR_SIZE): Steps<Uint8Array> {
+  const broad = yield* latticeNoiseSteps(size, size, 5, 5, 0x51ed270b, 24);
+  yield;
+  const middle = yield* latticeNoiseSteps(size, size, 13, 13, 0x2f6b9a13, 24);
+  yield;
+  const fine = yield* latticeNoiseSteps(size, size, 31, 31, 0x7c3a5d91, 24);
+  yield;
+  const data = new Uint8Array(size * size);
+  for (let i = 0; i < data.length; i++) {
+    if (i > 0 && i % 16384 === 0) yield;
+    const value = 0.46 * (broad[i] ?? 0) + 0.34 * (middle[i] ?? 0) + 0.2 * (fine[i] ?? 0);
+    data[i] = Math.max(0, Math.min(255, Math.round(value * 255)));
+  }
+  return data;
+}
+
+export function generateFloorWear(size = WEAR_SIZE): Uint8Array {
+  return drain(generateFloorWearSteps(size));
+}
+
+let wearTexture: DataTexture | null = null;
+
+function wrapWearTexture(data: Uint8Array, size: number): DataTexture {
+  const created = new DataTexture(data, size, size, RedFormat, UnsignedByteType);
+  created.wrapS = RepeatWrapping;
+  created.wrapT = RepeatWrapping;
+  created.magFilter = LinearFilter;
+  created.minFilter = LinearMipmapLinearFilter;
+  created.generateMipmaps = true;
+  created.needsUpdate = true;
+  created.name = "grand-hall-floor-wear";
+  return created;
+}
+
+/** The shared wear map, generated on first use (never disposed: one per page). */
+export function floorWearTexture(): DataTexture {
+  if (wearTexture !== null) return wearTexture;
+  wearTexture = wrapWearTexture(generateFloorWear(WEAR_SIZE), WEAR_SIZE);
+  return wearTexture;
+}
+
+/** Sliced generator that builds and caches floorWearTexture() without stalling a frame. */
+export function* floorWearTextureSteps(): Steps<DataTexture> {
+  if (wearTexture !== null) return wearTexture;
+  const data = yield* generateFloorWearSteps(WEAR_SIZE);
+  wearTexture = wrapWearTexture(data, WEAR_SIZE);
+  return wearTexture;
+}
+
+export function isFloorWearReady(): boolean {
+  return wearTexture !== null;
 }
 
 /** Coverage of a seam line of half-width `half` at coordinate `d` (distance to it), antialiased. */
@@ -211,9 +319,21 @@ export interface OakFloorNodes {
   /** Albedo in linear light. */
   readonly albedo: Node<"vec3">;
   readonly roughness: Node<"float">;
+  /** Two numbers in [0, 1) that are the fragment's board's own. */
+  readonly board: Node<"float">;
+  readonly boardB: Node<"float">;
+  /** The fragment's place across its board, 0 to 1. */
+  readonly across: Node<"float">;
+  /** 1 where single boards can be told apart, 0 where they are smaller than a pixel. */
+  readonly detail: Node<"float">;
 }
 
-/** Albedo and roughness of the oak floor at the fragment's world position. */
+/**
+ * Albedo and roughness of the oak floor at the fragment's world position, its
+ * varnish worn by FLOOR_WEAR: broad patches differ a little in tone, and the
+ * varnish is polished in some and worn dull and greyer in others
+ * (generateFloorWear).
+ */
 export function oakFloorNodes(): OakFloorNodes {
   const p = positionWorld.xz;
   // Rows across the hall (z); boards along it (x).
@@ -265,26 +385,97 @@ export function oakFloorNodes(): OakFloorNodes {
   const albedo = mix(boardColour, vec3(OAK.seam.r, OAK.seam.g, OAK.seam.b), seam.mul(0.85).add(seamShare));
 
   // Satin varnish: a little rougher across worn boards and in the seams.
-  const roughness = float(0.3).add(boardB.sub(0.5).mul(detail.mul(0.08))).add(grain.sub(0.5).mul(0.05)).add(seam.mul(0.4));
-  return { albedo, roughness };
+  const satin = float(0.3).add(boardB.sub(0.5).mul(detail.mul(0.08))).add(grain.sub(0.5).mul(0.05)).add(seam.mul(0.4));
+
+  // Wear, read twice from the one map (the second reading far enough off to be its own pattern): where the
+  // varnish is polished or dull, and how the floor's tone drifts from one part of the room to another.
+  const wearUv = vec2(p.x.div(WEAR_SPAN[0]), p.y.div(WEAR_SPAN[1]));
+  const worn = smoothstep(0.38, 0.7, texture(floorWearTexture(), wearUv).r);
+  const drift = texture(floorWearTexture(), wearUv.add(vec2(0.37, 0.61))).r;
+  const wornRoughness = mix(float(WEAR_ROUGHNESS[0]), float(WEAR_ROUGHNESS[1]), worn)
+    .add(boardB.sub(0.5).mul(detail.mul(0.06))).add(grain.sub(0.5).mul(0.05)).add(seam.mul(0.4));
+  const toned = albedo.mul(drift.sub(0.5).mul(WEAR_TONE).add(1));
+  const grey = vec3(dot(toned, vec3(0.2126, 0.7152, 0.0722)).mul(1.05));
+  const wornAlbedo = mix(toned, grey, worn.mul(WEAR_GREY));
+  return { albedo: mix(albedo, wornAlbedo, FLOOR_WEAR), roughness: mix(satin, wornRoughness, FLOOR_WEAR), board, boardB, across: v, detail };
 }
+
+/** What the floor needs to show its light (hall-floor-light.ts): the mood's light as nodes, and the bake's window pools. */
+export interface OakFloorLight {
+  /** The daylight and the chandeliers' light, each a colour at its strength under the mood. */
+  readonly daylight: Node<"vec3">;
+  readonly chandelier: Node<"vec3">;
+  /** The daylight's strength alone (the mood's daylightIntensity). */
+  readonly daylightStrength: Node<"float">;
+  /** The windows' diffuse light on the floor as the bake has it; FLOOR_POOLS raises it. */
+  readonly pool: Node<"vec3">;
+  /** The window wall's live cut, at which the mirrored windows are clipped (hall-floor-light.ts); null, never cut. */
+  readonly windowCut: Node<"float"> | null;
+}
+
+/**
+ * What a floor material built with its light adds to the bake: the varnish's images and the windows' raised pools,
+ * and the floor's own nodes as oakFloorNodes made them for this material. The tests run the material's own graph
+ * with the board's numbers handed in by these nodes, not by what the sheen was given, so that a slip in wiring the
+ * one to the other (two of them swapped) shows.
+ */
+export interface OakFloorLightNodes {
+  readonly sheen: Node<"vec3">;
+  readonly pools: Node<"vec3">;
+  readonly floor: OakFloorNodes;
+}
+
+const floorLights = new WeakMap<object, OakFloorLightNodes>();
+
+/** The light `material` was built with (createOakFloorMaterial), or null: built without it, or not the floor. */
+export function floorLightOf(material: object): OakFloorLightNodes | null {
+  return floorLights.get(material) ?? null;
+}
+
+/** The windows' diffuse light on the floor against the bake's: 1 is the bake's own (T-776). */
+export const FLOOR_POOLS = 1.8;
 
 /**
  * The floor's material: oak lit by `irradiance` (the hall's baked light for the
  * current mood), glossy enough to reflect the room's environment and the
- * chandeliers' highlights.
+ * chandeliers' highlights. Of the scene's lights it takes all but the rig's
+ * daylight lamp (hall-floor-lights.ts). With `light`, the floor also carries
+ * the windows' and the chandeliers' images in its varnish and the windows'
+ * light pooled more strongly (hall-floor-light.ts); without it (a software
+ * rasteriser, which also goes without the reflection map), the floor as it
+ * was drawn before T-776, but for its wear.
  */
-export function createOakFloorMaterial(irradiance: Node<"vec3">, chandeliersAway: Node<"float"> | null = null): MeshStandardNodeMaterial {
-  const { albedo, roughness } = oakFloorNodes();
+export function createOakFloorMaterial(
+  irradiance: Node<"vec3">, chandeliersAway: Node<"float"> | null = null, light: OakFloorLight | null = null,
+): MeshStandardNodeMaterial {
+  const nodes = oakFloorNodes();
+  const { albedo, roughness } = nodes;
   const material = new MeshStandardNodeMaterial({ metalness: 0, fog: false });
   // Diffuse light is baked: the floor's real-time lights add only reflections.
   material.colorNode = vec3(0);
-  material.emissiveNode = albedo.mul(irradiance);
+  // And not the daylight lamp's: its mirror image in the varnish is a patch of glare where the windows' own
+  // reflection already is. The chandeliers stay, and so does the sun under the real sky, with its shadows.
+  material.lightsNode = new HallFloorLights();
   // Where the chandeliers are not drawn (`chandeliersAway` 1: in Plan, and in
   // the overview from high up), their sharp reflections straight below them
   // read as five spotlights on the floor with nothing to cast them: there the
   // varnish's reflections soften into the floor's sheen.
-  material.roughnessNode = chandeliersAway === null ? roughness : mix(roughness, float(PLAN_FLOOR_ROUGHNESS), chandeliersAway);
+  const varnish = chandeliersAway === null ? roughness : mix(roughness, float(PLAN_FLOOR_ROUGHNESS), chandeliersAway);
+  material.roughnessNode = varnish;
+  if (light === null) {
+    material.emissiveNode = albedo.mul(irradiance);
+    return material;
+  }
+  // With its light: the windows' diffuse light pools more strongly than the bake alone gives it, and the varnish
+  // carries the windows' and the chandeliers' images (hall-floor-light.ts).
+  const sheen = floorSheen({
+    roughness: varnish, board: nodes.board, boardB: nodes.boardB, across: nodes.across, detail: nodes.detail,
+    daylight: light.daylight, chandelier: light.chandelier, daylightStrength: light.daylightStrength, chandeliersAway,
+    windowCut: light.windowCut,
+  });
+  const pools = light.pool.mul(FLOOR_POOLS - 1);
+  material.emissiveNode = albedo.mul(irradiance.add(pools)).add(sheen);
+  floorLights.set(material, { sheen, pools, floor: nodes });
   return material;
 }
 

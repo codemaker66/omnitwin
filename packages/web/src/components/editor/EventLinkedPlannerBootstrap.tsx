@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { resolveEventLinkedLayouts, type EventLinkedLayouts } from "../../lib/event-linked-layouts.js";
 import { ActivityStatus } from "../shared/Activity.js";
+import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
 import { canReadInternalEventData, customerEventPath, isCustomerRole } from "../../lib/event-access.js";
 import { authRouteWithReturnTo } from "../../lib/auth-return.js";
 
@@ -69,6 +70,7 @@ export function EventLinkedPlannerBootstrap({ eventId, venueSlug, spaceSlug, car
   const opsPath = customer ? customerEventPath(eventId) : `/ops/events/${encodeURIComponent(eventId)}`;
 
   return <main className="vv-route-state" aria-label="Event layout selection">
+    <ArrivalCurtainLift />
     <section className="vv-state-panel" aria-labelledby="event-layout-heading">
       <p className="vv-state-kicker">Event planner</p>
       {auth.isLoading ? <>

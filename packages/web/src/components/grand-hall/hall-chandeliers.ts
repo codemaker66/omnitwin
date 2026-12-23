@@ -15,6 +15,7 @@
 
 import type { BufferGeometry } from "three";
 import { MeshBuilder, vec, type V2, type V3 } from "./mesh-builder.js";
+import { drain, type Steps } from "./hall-slices.js";
 import { HALL_CHANDELIERS, type ChandelierStyle, type HallChandelier } from "./hall-spec.js";
 
 export type ChandelierPart = "gilt" | "bronze" | "bulb";
@@ -484,7 +485,7 @@ function suspension(bronze: MeshBuilder, chandelier: HallChandelier, top: number
   }
 }
 
-export function buildChandeliers(): ChandelierSet {
+export function* buildChandeliersSteps(): Steps<ChandelierSet> {
   const combined = newParts();
   const bulbs: V3[] = [];
   const templates = new Map<ChandelierStyle, { parts: PartBuilders; bulbs: V3[]; top: number }>();
@@ -492,10 +493,12 @@ export function buildChandeliers(): ChandelierSet {
   const dome = newParts();
   buildDomeChandelier(dome, domeBulbs);
   templates.set("gilt-leaf", { parts: dome, bulbs: domeBulbs, top: 1.74 });
+  yield;
   const roseBulbs: V3[] = [];
   const rose = newParts();
   buildRoseChandelier(rose, roseBulbs);
   templates.set("scroll", { parts: rose, bulbs: roseBulbs, top: 0.81 });
+  yield;
 
   for (const chandelier of HALL_CHANDELIERS) {
     const template = templates.get(chandelier.style);
@@ -504,6 +507,7 @@ export function buildChandeliers(): ChandelierSet {
     for (const key of PARTS) combined[key].merge(template.parts[key], offset);
     for (const bulb of template.bulbs) bulbs.push(vec.add(bulb, offset));
     suspension(combined.bronze, chandelier, template.top);
+    yield;
   }
 
   const geometries = new Map<ChandelierPart, BufferGeometry>();
@@ -513,8 +517,13 @@ export function buildChandeliers(): ChandelierSet {
     if (builder.vertices === 0) continue;
     triangles += builder.triangles;
     geometries.set(key, builder.build());
+    yield;
   }
   return { geometries, bulbs, triangles };
+}
+
+export function buildChandeliers(): ChandelierSet {
+  return drain(buildChandeliersSteps());
 }
 
 let cached: ChandelierSet | null = null;
@@ -522,4 +531,14 @@ let cached: ChandelierSet | null = null;
 export function hallChandeliers(): ChandelierSet {
   cached ??= buildChandeliers();
   return cached;
+}
+
+export function* hallChandeliersSteps(): Steps<ChandelierSet> {
+  if (cached !== null) return cached;
+  cached = yield* buildChandeliersSteps();
+  return cached;
+}
+
+export function isHallChandeliersReady(): boolean {
+  return cached !== null;
 }

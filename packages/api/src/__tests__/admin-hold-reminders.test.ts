@@ -12,8 +12,9 @@ process.env["DATABASE_URL"] = "postgresql://mock:mock@localhost/mock";
 process.env["JWT_SECRET"] = "test-jwt-secret-that-is-at-least-32-characters-long";
 // A configured (dummy) Clerk secret, so a bearer token that is NOT the mock
 // JSON shape reaches Clerk verification and is answered 401 — the production
-// shape. Without it the route answers 500 "Clerk not configured", which
-// would hide a real auth regression behind a configuration error (T-619).
+// shape. Without it the token never reaches the verifier: one that decodes
+// answers 500 "Clerk not configured" and one that does not answers 401
+// (T-794), either of which would hide a real auth regression (T-619).
 process.env["CLERK_SECRET_KEY"] = "sk_test_not_a_real_clerk_secret_key";
 
 const SUMMARY = {

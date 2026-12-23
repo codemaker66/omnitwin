@@ -1,37 +1,26 @@
 import { describe, it, expect } from "vitest";
+import * as measurement from "../measurement.js";
 import {
-  FIRE_EXIT_MINIMUM_M,
-  MEASUREMENT_COLOR_OK,
-  MEASUREMENT_COLOR_WARNING,
   computeRealDistance,
   computeRenderDistance,
   formatDistance,
-  isBelowFireExit,
-  getMeasurementColor,
   computeMidpoint,
   type Point3,
 } from "../measurement.js";
 import { RENDER_SCALE } from "../../constants/scale.js";
 
 // ---------------------------------------------------------------------------
-// Constants
+// What the library offers: a length and where to show it. It once held a
+// 1.05 m "fire exit minimum" and a green and a red for either side of it;
+// the product records no fire risk assessment, so the tape judges no gap.
 // ---------------------------------------------------------------------------
 
-describe("measurement constants", () => {
-  it("FIRE_EXIT_MINIMUM_M is 1.05m", () => {
-    expect(FIRE_EXIT_MINIMUM_M).toBe(1.05);
-  });
-
-  it("ok colour is green", () => {
-    expect(MEASUREMENT_COLOR_OK).toMatch(/^#/);
-  });
-
-  it("warning colour is red", () => {
-    expect(MEASUREMENT_COLOR_WARNING).toMatch(/^#/);
-  });
-
-  it("colours are distinct", () => {
-    expect(MEASUREMENT_COLOR_OK).not.toBe(MEASUREMENT_COLOR_WARNING);
+describe("the tape's library", () => {
+  it("offers lengths, never a threshold or a colour that passes or fails one", () => {
+    const names = Object.keys(measurement);
+    expect(names).toContain("formatDistance");
+    expect(names.filter((name) => /exit|fire|minimum|threshold|colou?r|warning|below/iu.test(name))).toEqual([]);
+    expect(Object.entries(measurement).filter(([, value]) => typeof value !== "function").map(([name]) => name)).toEqual([]);
   });
 });
 
@@ -121,50 +110,6 @@ describe("formatDistance", () => {
 
   it("formats large distance", () => {
     expect(formatDistance(100)).toBe("100.00m");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// isBelowFireExit
-// ---------------------------------------------------------------------------
-
-describe("isBelowFireExit", () => {
-  it("returns true for 1.04m (below 1.05m)", () => {
-    expect(isBelowFireExit(1.04)).toBe(true);
-  });
-
-  it("returns false for 1.05m (exactly at minimum)", () => {
-    expect(isBelowFireExit(1.05)).toBe(false);
-  });
-
-  it("returns false for 1.06m (above minimum)", () => {
-    expect(isBelowFireExit(1.06)).toBe(false);
-  });
-
-  it("returns true for 0", () => {
-    expect(isBelowFireExit(0)).toBe(true);
-  });
-
-  it("returns false for large distance", () => {
-    expect(isBelowFireExit(10)).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// getMeasurementColor
-// ---------------------------------------------------------------------------
-
-describe("getMeasurementColor", () => {
-  it("returns warning colour below fire exit minimum", () => {
-    expect(getMeasurementColor(0.5)).toBe(MEASUREMENT_COLOR_WARNING);
-  });
-
-  it("returns ok colour at fire exit minimum", () => {
-    expect(getMeasurementColor(1.05)).toBe(MEASUREMENT_COLOR_OK);
-  });
-
-  it("returns ok colour above minimum", () => {
-    expect(getMeasurementColor(5)).toBe(MEASUREMENT_COLOR_OK);
   });
 });
 

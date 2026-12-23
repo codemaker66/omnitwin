@@ -22,7 +22,7 @@ system. T-093 owns the gated v1 deploy orchestration.
 | Web build config | `packages/web/vercel.json` builds `@omnitwin/types` then `@omnitwin/web`, outputs `dist`, rewrites SPA routes to `index.html`, and redirects `omnitwin-web.vercel.app` to `venviewer.com`. |
 | API deploy config | `.railway/railway.ts`, applied to Railway's stored settings, builds the root `Dockerfile`, starts `node --conditions=omnitwin-dist dist/index.js`, runs one replica, and probes `/health/ready`. |
 | API container | `Dockerfile` builds `@omnitwin/types` then `@omnitwin/api`, deploys a production-only API bundle, runs as a non-root user, and defines a `/health/live` Docker healthcheck. |
-| CI | `.github/workflows/ci.yml` runs audit, lint, typecheck, build, native image, tests, four E2E shards, the required GPU job and the browser release gate on pushes to `master` and `release/**` and on PRs targeting either. The GPU job needs a manual operator run per CI request (`.github/gpu/README.md`). |
+| CI | `.github/workflows/ci.yml` runs audit, lint, typecheck, build, native image, tests, eight E2E shards, the required GPU job and the browser release gate on pushes to `master` and `release/**` and on PRs targeting either. A PR into `master` that changes only the record files, only the web app or only the API skips the jobs its change cannot reach (the `changes` job says which). The GPU job needs a manual operator run per CI request (`.github/gpu/README.md`). |
 | Migration workflow | `.github/workflows/deploy.yml` runs only after the `CI` workflow succeeds on `master`, checks out the CI head SHA, and runs `pnpm --filter @omnitwin/api db:migrate` with the production `DATABASE_URL` secret. |
 | Manual ops workflows | `.github/workflows/apply-migration-0018.yml`, `.github/workflows/backfill-layout-urls.yml`, and `.github/workflows/cleanup.yml` are manual or scheduled database operations, not general deploy orchestration. |
 | Health probes | The API exposes `/health`, `/health/live`, `/health/db`, `/health/ready`, and `/health/version`. |
@@ -73,16 +73,52 @@ dashboards before a release.
 - Rollback is manual: redeploy the previous provider deployment or revert and
   push a new commit. Database rollback is not automatic and must follow
   expand-contract discipline.
-  - Standing rule, in force from 25 November 2026: while the API half of the
-    guest-plan notes work is live (#389, merge
-    `8ccf0d1e5b9245e8ef2a461a43e84d59abd904ef`), never roll the web back past
-    its web half (#388, merge `4af5bc3b134fff3c1528dc189f369bb0ce23fe0c`)
-    unless #389 is rolled back first. A web build without #388 opens a guest
-    plan's link through the public read, which under #389 withholds the
-    guest's notes, and venue staff's next save through the signed-in batch
-    then stores every piece without its note, erasing them all. Until the
-    signed-in batch refuses such a save itself (T-759), only this rule
-    prevents it.
+  - Standing rule, in force from 3 December 2026: while a web build from before
+    #388 (merge `4af5bc3b134fff3c1528dc189f369bb0ce23fe0c`) could still be
+    served, never roll the API back past #507 (T-759's API half, merge
+    `b11fc11e1aa5841b2610d8c652196616f9610a4e`). A web build without #388
+    opens a guest plan's link through the public read, which under #389
+    withholds the guest's notes; with #507 live, venue staff's next save
+    through the signed-in batch keeps every note it sends no word of, and is
+    refused whole if it would change a note or remove a piece that holds one.
+    Without #507 that save would store every piece without its note, erasing
+    them all. The rule of 25 November (never roll the web back past #388 while
+    #389 is live, unless #389 is rolled back first) is retired: #507 guards
+    that path on the API.
+  - With that API guard live, a planner page on a build without the flag
+    (#505, T-759's web half) cannot lose a note it did not change: every
+    other note stays as stored, and a note it clears is answered as saved but
+    kept. A save from that page that carries a note change, or the removal of
+    a piece that holds a note, is refused whole, so the page's other unsaved
+    edits wait until the person takes their words off the note or undoes the
+    removal. What a reload then does depends on why the page has no flag:
+    - a tab opened before #505's deploy: the reload opens #505's planner,
+      which saves the work the tab kept as it stands, the refused change
+      included. To keep the piece or the note, undo the change in the tab
+      before reloading;
+    - a web rolled back past #505: the reload meets the same refusal, and
+      undoing then discards the work the page kept.
+
+    No note is exposed either way: staff on the signed-in routes always read
+    the notes.
+  - Standing rule, from the day a planner that sends piece identities is live
+    (T-798, the planner's half of #638): never roll the API back past #638.
+    That step stores a new piece under the identity its planner made for it,
+    so a save sent again after its answer was lost places the piece once. An
+    API from before it drops the identity, and that save is stored a second
+    time on the same spot, where nobody sees it and every count is wrong.
+    Until such a planner is live no page sends an identity, and the rollback
+    is safe.
+  - Standing rule, from the day T-935's API is live (Event details saves
+    merged field by field): never roll the web back past T-935 while that API
+    is served. A planner from before T-935 sends a save of Event details
+    without the copy its sheet opened with. That API writes nothing of it,
+    answers 428 and tells the person to reload, and on a web rolled back the
+    reload opens the same planner: nothing already stored is lost, but nobody
+    can save Event details. Roll the API back past T-935 first, then the web.
+    The API rolled back on its own breaks no page, but until it is forward
+    again two people's saves of Event details overwrite each other silently,
+    allergy notes included, as they did before T-935.
 - Manual database workflows exist for specific historical repairs; they are not
   a substitute for a general release process.
 
@@ -125,7 +161,11 @@ red master CI never puts a migration-bearing build live. A release without
 a new migration passes the probe at once.
 
 How to watch one: the Railway deploy log shows the pre-deploy's
-`"status":"migrated"` line, or, when the probe is doing the waiting, the 503
+`"status":"migrated"` line (a release that applies the spine's links
+migration prints one `"status":"notice"` line of its join of old records
+before it, the only migration notice the log carries; what each of its three
+lines means is in [the spine's note](../engineering/the-spine.md)), or, when
+the probe is doing the waiting, the 503
 answers with the pending tags until `gh run watch` reports the Deploy run's
 "Migrations applied for commit <sha>"; the next probe then answers 200, the
 deployment goes active and `/health/version` reports the new `gitSha`. If

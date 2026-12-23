@@ -244,6 +244,15 @@ describe("setItemLabel", () => {
     expect(usePlacementStore.getState().placedItems[0]?.label).toBe("Bride");
   });
 
+  it("cuts a long label on a whole character, never leaving half of an emoji", () => {
+    usePlacementStore.getState().placeItem(chairId, 0, 0);
+    const id = usePlacementStore.getState().placedItems[0]?.id ?? "";
+
+    usePlacementStore.getState().setItemLabel(id, `${"B".repeat(79)}\u{1F95C}`);
+
+    expect(usePlacementStore.getState().placedItems[0]?.label).toBe("B".repeat(79));
+  });
+
   it("clears a label", () => {
     usePlacementStore.getState().placeItem(chairId, 0, 0);
     const id = usePlacementStore.getState().placedItems[0]?.id ?? "";

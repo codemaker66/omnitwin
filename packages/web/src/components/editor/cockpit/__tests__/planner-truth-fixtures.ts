@@ -1,4 +1,5 @@
 import type { Space } from "../../../../api/spaces.js";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { useAuthStore } from "../../../../stores/auth-store.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
 
@@ -12,15 +13,18 @@ import { useEditorStore } from "../../../../stores/editor-store.js";
 export const TRADES_HALL_VENUE_ID = "venue-trades-hall";
 
 export function plannerRoom(slug = "grand-hall", name = "Grand Hall", venueId = TRADES_HALL_VENUE_ID): Space {
+  // The Grand Hall as production stores its row: the recorded hall, the one row the planner draws as the hall
+  // (T-773 R3). Any other room here keeps a 21 × 10.5 m row from the corner.
+  const hall = slug === "grand-hall" && name === "Grand Hall";
   return {
     id: `space-${slug}`,
     venueId,
     name,
     slug,
-    widthM: "21",
-    lengthM: "10.5",
+    widthM: hall ? "21.14" : "21",
+    lengthM: hall ? "10.59" : "10.5",
     heightM: "7",
-    floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+    floorPlanOutline: hall ? [...TRADES_HALL_ROOMS[0].floorPlanOutline] : [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
   };
 }
 

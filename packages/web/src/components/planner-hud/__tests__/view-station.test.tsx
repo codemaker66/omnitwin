@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { HALL_MOOD_NAMES } from "../../grand-hall/hall-mood.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useHallViewStore } from "../../../stores/hall-view-store.js";
@@ -19,10 +20,11 @@ import { ViewStation } from "../ViewStation.js";
 // The Grand Hall's venue reads as Trades Hall without a network request.
 vi.mock("../../../hooks/use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true }));
 
+// The Grand Hall as production stores its row: the recorded hall, which alone has the hall's views (T-773 R3).
 const GRAND_HALL = {
   id: "space-grand-hall", venueId: "venue-trades-hall", name: "Grand Hall", slug: "grand-hall",
-  widthM: "21", lengthM: "10.5", heightM: "7",
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+  widthM: "21.14", lengthM: "10.59", heightM: "7",
+  floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
 };
 
 const FIRST_LIGHT = HALL_MOOD_NAMES[0] ?? "daylight";

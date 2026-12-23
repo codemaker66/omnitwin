@@ -11,7 +11,7 @@ This note records source facts and the next registration path. It does not claim
 Canonical source folder for this intake:
 
 ```text
-F:\VENVIEWER -- TH PROJECT SPLAT OUTPUTS\lcc2-result
+VENVIEWER -- TH PROJECT SPLAT OUTPUTS\lcc2-result (on the capture drive)
 ```
 
 The sibling folders `New folder\lcc2-result` and `New folder (2)\lcc2-result` have the same file count, byte count, and aggregate hash as the canonical folder, so use the top-level `lcc2-result` folder as the operator source of record.

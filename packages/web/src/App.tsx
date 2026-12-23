@@ -55,7 +55,12 @@ export function App({ compactDesktop = false }: { readonly compactDesktop?: bool
 
       {/* Vertical icon toolbox — left edge (≥641px) or bottom rail (≤640px) */}
       <MarkupPersistence />
-      {!timelinePreviewActive && <VerticalToolbox compactDesktop={compactDesktop} />}
+      {!timelinePreviewActive && (
+        <VerticalToolbox
+          compactDesktop={compactDesktop}
+          phoneNotices={<><PlacementNotice mobile /><DoorClearNotice mobile /></>}
+        />
+      )}
       {!timelinePreviewActive && !mobileChrome && (
         <>
           {!compactDesktop && <PlannerSpatialHud />}
@@ -71,8 +76,9 @@ export function App({ compactDesktop = false }: { readonly compactDesktop?: bool
 
       {!timelinePreviewActive && <MeasurementOverlay />}
       {!timelinePreviewActive && <PlacementHint />}
-      {!timelinePreviewActive && <PlacementNotice mobile={mobileChrome} />}
-      {!timelinePreviewActive && <DoorClearNotice mobile={mobileChrome} />}
+      {/* On a phone or a tablet both stand on the bottom bar, which the toolbox draws (phoneNotices above). */}
+      {!timelinePreviewActive && !mobileChrome && <PlacementNotice />}
+      {!timelinePreviewActive && !mobileChrome && <DoorClearNotice />}
       {!timelinePreviewActive && <CameraReferenceComposer />}
       {!timelinePreviewActive && <CameraReferenceHeightSwitch />}
 

@@ -22,46 +22,26 @@ import {
   UnsignedByteType,
 } from "three";
 import { texture as textureNode } from "three/tsl";
+import { takeHallSurveyFile } from "./hall-survey-early.js";
+import { HALL_LOADED_PHOTOS, hallPhotoFiles, type HallPhotoKind } from "./hall-survey-files.js";
 
-/** Where the survey's images are published (dated by the capture). */
-export const HALL_PHOTO_BASE = "/rooms/grand-hall/survey-2026-07-11";
+// The survey's file names and sizes live in hall-survey-files.ts, free of
+// three.js, so the planner can start these very files before the hall exists
+// (T-685); the hall's own modules keep finding them here.
+export {
+  HALL_LOADED_PHOTOS, HALL_PHOTO_BASE, HALL_PHOTO_COUNT, HALL_SURVEY_REVISION, hallPhotoFiles, hallSurveyUrl, type HallPhotoKind,
+} from "./hall-survey-files.js";
 
-/**
- * Raised whenever the survey's files are rebuilt in place. The folder is
- * served with an hour's cache and a week's stale-while-revalidate, so a new
- * build must never meet an old atlas or relief kept by a browser.
- * 5: the walls' atlas taken from each part's sharpest photograph, not a blend.
- * 6: the walls' 2 mm detail tiles and their index (detail/, hall-detail.ts).
- * 7: the portraits over the fireplace and on the end wall without their
- *    varnish veil (canvasveil.py), in the atlas and in their detail tiles.
- */
-export const HALL_SURVEY_REVISION = 7;
-
-/** A survey file's URL, at this revision. */
-export function hallSurveyUrl(file: string): string {
-  return `${HALL_PHOTO_BASE}/${file}?r=${String(HALL_SURVEY_REVISION)}`;
-}
-
-export type HallPhotoKind = "walls" | "floor" | "ceiling" | "dome";
+/** How the loader is asked to decode each photograph. */
+const PHOTO_DECODE: ImageBitmapOptions = { imageOrientation: "flipY", premultiplyAlpha: "none" };
 
 /**
- * The photographs the hall loads. The floor is drawn (hall-floor.ts): its
- * survey image stays published for the survey's record but is not fetched.
+ * What three's ImageBitmapLoader (r186) passes to createImageBitmap for those
+ * options: colour-space conversion off as well. A photograph the planner
+ * downloaded early (hall-survey-early.ts) is decoded with exactly this, so it
+ * matches a loaded one.
  */
-export const HALL_LOADED_PHOTOS: readonly Exclude<HallPhotoKind, "floor">[] = ["walls", "ceiling", "dome"];
-
-/** Number of photographs the hall loads. */
-export const HALL_PHOTO_COUNT = HALL_LOADED_PHOTOS.length;
-
-/** Files for a device: full resolution on desktops, half on phones. */
-export function hallPhotoFiles(quality: number): Readonly<Record<Exclude<HallPhotoKind, "floor">, string>> {
-  const full = quality >= 0.75;
-  return {
-    walls: hallSurveyUrl(`walls-${full ? "4096" : "2048"}.webp`),
-    ceiling: hallSurveyUrl(`ceiling-${full ? "3072" : "1536"}.webp`),
-    dome: hallSurveyUrl(`dome-${full ? "4096" : "2048"}.webp`),
-  };
-}
+export const HALL_PHOTO_BITMAP_OPTIONS: ImageBitmapOptions = { ...PHOTO_DECODE, colorSpaceConversion: "none" };
 
 /** Average colour of each image (sRGB), shown until it loads. */
 const PLACEHOLDER: Readonly<Record<HallPhotoKind, readonly [number, number, number]>> = {
@@ -121,30 +101,44 @@ export class HallPhotos {
     // first upload, hundreds of milliseconds for the 4096 px walls, a stall
     // on a phone. The bitmap is flipped as it decodes, so either backend
     // uploads it unflipped and sees the same orientation.
-    const loader = new ImageBitmapLoader().setOptions({ imageOrientation: "flipY", premultiplyAlpha: "none" });
+    const loader = new ImageBitmapLoader().setOptions(PHOTO_DECODE);
     for (const kind of HALL_LOADED_PHOTOS) {
-      loader.load(files[kind], (bitmap) => {
+      const url = files[kind];
+      const arrived = (bitmap: ImageBitmap): void => {
         if (this.disposed) { bitmap.close(); return; }
-        this.bitmaps.push(bitmap);
-        const image = new Texture(bitmap);
-        image.flipY = false;
-        image.colorSpace = SRGBColorSpace;
-        image.wrapS = kind === "dome" ? RepeatWrapping : ClampToEdgeWrapping;
-        image.wrapT = ClampToEdgeWrapping;
-        image.magFilter = LinearFilter;
-        image.minFilter = LinearMipmapLinearFilter;
-        image.generateMipmaps = true;
-        image.anisotropy = 8;
-        image.needsUpdate = true;
-        this.loaded.push(image);
-        this.current[kind] = image;
-        for (const node of this.nodes[kind]) node.value = image;
+        this.show(kind, bitmap);
         onSettled(kind, true);
-      }, undefined, () => {
-        // A missing photograph leaves its surfaces in their average colour.
-        if (!this.disposed) onSettled(kind, false);
-      });
+      };
+      const fetchItself = (): void => {
+        if (this.disposed) return;
+        loader.load(url, arrived, undefined, () => {
+          // A missing photograph leaves its surfaces in their average colour.
+          if (!this.disposed) onSettled(kind, false);
+        });
+      };
+      // The planner may have started this very file as its route matched
+      // (T-685); one that failed there is fetched here once more.
+      const early = takeHallSurveyFile(url);
+      if (early === null) fetchItself();
+      else void early.then((blob) => createImageBitmap(blob, HALL_PHOTO_BITMAP_OPTIONS)).then(arrived, fetchItself);
     }
+  }
+
+  private show(kind: Exclude<HallPhotoKind, "floor">, bitmap: ImageBitmap): void {
+    this.bitmaps.push(bitmap);
+    const image = new Texture(bitmap);
+    image.flipY = false;
+    image.colorSpace = SRGBColorSpace;
+    image.wrapS = kind === "dome" ? RepeatWrapping : ClampToEdgeWrapping;
+    image.wrapT = ClampToEdgeWrapping;
+    image.magFilter = LinearFilter;
+    image.minFilter = LinearMipmapLinearFilter;
+    image.generateMipmaps = true;
+    image.anisotropy = 8;
+    image.needsUpdate = true;
+    this.loaded.push(image);
+    this.current[kind] = image;
+    for (const node of this.nodes[kind]) node.value = image;
   }
 
   dispose(): void {

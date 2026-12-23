@@ -34,8 +34,19 @@ const LoadoutPhotoSchema = z.object({
 
 export type LoadoutPhoto = z.infer<typeof LoadoutPhotoSchema>;
 
+// A photo as the loadout read returns it: a five-minute signed URL, or null
+// when the API has no private storage configured. A response from an API that
+// predates readUrl has no such key: it parses as null (no URL, show the
+// filename) so a web deploy ahead of the API does not fail every loadout with
+// photos. The default makes the parsed type `string | null`, never undefined.
+const LoadoutDetailPhotoSchema = LoadoutPhotoSchema.extend({
+  readUrl: z.url().nullable().default(null),
+});
+
+export type LoadoutDetailPhoto = z.infer<typeof LoadoutDetailPhotoSchema>;
+
 const LoadoutDetailSchema = ReferenceLoadoutRowSchema.extend({
-  photos: z.array(LoadoutPhotoSchema),
+  photos: z.array(LoadoutDetailPhotoSchema),
 });
 
 export type LoadoutDetail = z.infer<typeof LoadoutDetailSchema>;

@@ -4,15 +4,14 @@
 
 ## The decisions
 
-Blake, 8 October 2026, asked "Should AI assistants like Claude and ChatGPT be
-able to find and query Trades Hall?", chose **"Yes, read-only"**:
+Blake, 8 October 2026, was asked whether AI assistants such as Claude and ChatGPT
+should be able to find and query Trades Hall, and chose **read-only**:
 
 > Public: venue facts, room capacities from venue records, and free/busy dates only (no client names). Enquiries still go through staff.
 
-The same day he asked "When an AI assistant asks whether a date is free, how
-should a date with only a provisional hold (a 1st or 2nd option, not
-confirmed) answer? No names are shown either way." and chose **"Say 'held,
-enquire'"**:
+The same day he was asked how a date with only a provisional hold (a 1st or
+2nd option, not confirmed) should answer when an AI assistant asks whether a
+date is free, with no names shown either way, and chose that it answers held, with an invitation to enquire:
 
 > A third answer, matching how your staff reply: someone has an option, and a second option may be possible. It reveals that a hold exists, not who holds it.
 
@@ -33,8 +32,8 @@ today).
 ### Hidden until checked (17 October 2026)
 
 Asked whether to hide date status by default until a room's forward book has
-been reconciled with the Diary, Blake chose **"hide date status until
-checked"**. The public MCP and any public web surface say nothing about a
+been reconciled with the Diary, Blake chose to hide date status until
+checked. The public MCP and any public web surface say nothing about a
 room's dates (no busy, held or `no_booking_on_our_diary_team_confirms`) until
 someone has recorded that the room's whole forward book is on the Diary.
 Until then the room answers **`ask_the_team`**, with `asOf` and the venue's
@@ -96,7 +95,11 @@ to the same cases). `venue` is optional and only ever `trades-hall-glasgow`.
 
 - **`get_venue`** — name, address, time zone (from `venues.timezone`), the
   official website, and every live room from `spaces`: width/length/height and
-  floor area computed from `floor_plan_outline`, plus the four layouts
+  floor area computed from `floor_plan_outline`, except where
+  `PUBLISHED_ROOM_SIZES` records a room's width, length and area (Trades Hall's
+  three shaped rooms keep the figures they had before their stored outlines
+  became their drawn floors, as Blake chose on 4 December 2026: T-793; see
+  [Room floors](room-floors.md)), plus the four layouts
   (theatre, classroom, dinner, reception). A layout figure is the venue's
   published number with its citation (`capacitySource`), or `null` with a
   "Not published" note. Nothing is estimated from dimensions.
@@ -132,7 +135,7 @@ day, busy beats held beats nothing on the Diary:
   unavailability; calling a closed room "free" would send enquirers to a shut
   date.
 - **held** — a live `hold`, the Diary's provisional option (1st, 2nd, Joint
-  1st), and nothing busy that day. Blake's "held, enquire": someone has an
+  1st), and nothing busy that day. Blake's held-and-enquire answer: someone has an
   option, a second option may be possible, contact the venue team. The rank,
   number of holds, times and decision dates are never shown.
 - **no_booking_on_our_diary_team_confirms** — neither. **Prospects**
@@ -165,7 +168,8 @@ is one constant (`VENUE_DAY_START_MINUTE`) if Blake prefers midnight.
   Trades Hall Glasgow. The tool schema's `venue` enum admits nothing else, so a
   second tenant's slug or id gets the same validation error as a name that
   does not exist; the service checks the allowlist again before any query.
-  Adding a venue is a reviewed code change with that venue's consent.
+  Adding a venue is a reviewed code change with that venue's consent. A marked
+  [test venue](test-venue.md) is never answered, even under a listed slug.
 - **Tests.** `public-mcp-postgres.test.ts` (platform PostgreSQL gate) seeds
   distinctive client, event, title, notes, next-action, owner and enquiry
   strings plus a second tenant, drives every tool through the official MCP

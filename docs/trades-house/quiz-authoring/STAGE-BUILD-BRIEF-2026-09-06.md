@@ -5,7 +5,7 @@ You are one builder in a fan-out. Your final message is data for the assembling 
 ## Read, in this order
 1. This file.
 2. `quiz-magnificence-brief.md` in this folder: Blake's first brief verbatim, the rules for agents and the instrument's laws.
-3. The plan, in the worktree at `C:/Users/blake/omnitwin2-quiz-stage/docs/superpowers/specs/2026-09-04-magnificent-quiz-design.md`: sections 0 and 1 (lines 20 to 51), section 4 scene 1 (lines 90 to 100), section 5 (128 to 157), section 6 (158 to 173), section 7 (174 to 189), section 10 (218 to 223), Appendix A sections 2 to 9 (597 to 749), Appendix D scene 1 (search for "Appendix D"). Read the parts your module touches in full.
+3. The plan, in the worktree at `docs/superpowers/specs/2026-09-04-magnificent-quiz-design.md`: sections 0 and 1 (lines 20 to 51), section 4 scene 1 (lines 90 to 100), section 5 (128 to 157), section 6 (158 to 173), section 7 (174 to 189), section 10 (218 to 223), Appendix A sections 2 to 9 (597 to 749), Appendix D scene 1 (search for "Appendix D"). Read the parts your module touches in full.
 4. The contracts, which are the law between modules (add to them, never rename an export; if one is wrong, say so in your report and work around it): `packages/web/src/features/trades-house/stage/stage-manifest.ts`, `stage/plane-registry.ts`, `lantern/lantern-types.ts`, `react/react-types.ts`, `audio/audio-types.ts`, `ceremony/ceremony-types.ts`, `state/run-types.ts`, and `packages/web/src/lib/springs.ts` (which now carries the `strike` preset).
 5. The existing quiz, for its conventions and what you reuse: `packages/web/src/pages/TradesHouseCraftQuizPage.tsx` and `.css`, `src/features/trades-house/convener/ConvenerPainting.tsx`, `src/pages/landing/FlameCanvas.tsx` (the Lantern's seed), `src/pages/landing/useCursorLight.ts`, `src/features/trades-house/__tests__/world-lexicon.ts`, `e2e/trades-house-craft-quiz-responsive.spec.ts`.
 
@@ -56,14 +56,14 @@ The choice ceremony: desktop one tap commits; phone lifts the option into the he
 Bed: water 0.6, wind 0.3, voices 0.15 (room via the existing tone graph only if it is cheap to share; otherwise leave room at 0). One-shots: a rope creak every 20 to 40 s, gulls at most twice a minute, one far bell at scene entry. Cues: `paper-touch` (press), `seal-strike` (commit), `page-turn` (continue), `quill` (reply), `chain-swing`, `water-plunk`, `lantern-gutter` (a flame whoosh), `swallow-wings`, `toll-lid`, `toll-coin`, `toll-coins`, `toll-bolt`, `apple-turn`, `rope-creak`, `gull`, `far-bell`, and the beds `bed-water`, `bed-wind`, `bed-voices`. All generated with ElevenLabs sound generation (kind "G", the prompt on the card), mono MP3, material pokes under 400 ms with the transient within 5 ms of the file's start and peaks near -12 dBFS; beds 20 to 24 s at about -30 LUFS. Defaults: Voice on, Sound off, Captions on when Sound is off; the Sound rune sits in the BEGIN row and BEGIN's label says "with sound" when it is on.
 
 ## Verification you must run in your module (paste the real output in your report)
-- `cd C:/Users/blake/omnitwin2-quiz-stage && export PATH="/c/Users/blake/AppData/Roaming/npm:$PATH" && pnpm --filter @omnitwin/web exec tsc --noEmit` once at the end; it is slow on Windows. If it fails only inside another module's in-progress files, say so and do not edit them.
+- `cd <quiz-stage worktree> && export PATH="<npm global folder>:$PATH" && pnpm --filter @omnitwin/web exec tsc --noEmit` once at the end; it is slow on Windows. If it fails only inside another module's in-progress files, say so and do not edit them.
 - `pnpm --filter @omnitwin/web exec eslint <your files>`.
 - `pnpm --filter @omnitwin/web exec vitest run <your test files>`.
 Do not run the whole test suite, the e2e or a build; the integration and verification agents do that.
 
 ## Rules of the worktree
-- Work only in `C:/Users/blake/omnitwin2-quiz-stage` on branch `quiz/magnificent-stage`, only inside the directories your task names. Never run `git checkout`, `git reset`, `git stash`, `git commit` or `git push`. The integration agent alone edits `router.tsx`, the page, its CSS and `package.json`. Never touch `C:/Users/blake/omnitwin2` (another session works there).
-- Windows and Git Bash: forward slashes; `pnpm` lives in `C:/Users/blake/AppData/Roaming/npm` (put it on PATH); Node 22; the shell's cwd can drift after `cd`, so prefer absolute paths.
+- Work only in the quiz-stage worktree on branch `quiz/magnificent-stage`, only inside the directories your task names. Never run `git checkout`, `git reset`, `git stash`, `git commit` or `git push`. The integration agent alone edits `router.tsx`, the page, its CSS and `package.json`. Never touch the main checkout (another session works there).
+- Windows and Git Bash: forward slashes; `pnpm` lives in the npm global folder (put it on PATH); Node 22; the shell's cwd can drift after `cd`, so prefer absolute paths.
 - Do not spend ElevenLabs characters unless your task is the sound assets.
 
 ## Report shape (your final message)

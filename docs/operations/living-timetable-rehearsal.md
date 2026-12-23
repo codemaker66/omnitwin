@@ -2,7 +2,7 @@
 
 Goal 19 S9. Two walks on production, both signed in, both timed, both with a session watching the
 API logs and the pages. Agents may not sign in through Clerk, so the hands are Blake's (and, for
-the run, Elaine's and a working hallkeeper's); the watching session reads, records and reports.
+the run, the venue admin's and a working hallkeeper's); the watching session reads, records and reports.
 
 The sentence being proved is goal 19's "Done when": a client proposes a window from the planner,
 the office inks it and the price follows the window, the Day Board shows the slot in the right
@@ -35,11 +35,11 @@ that did not happen.
    Watch: the price on the estimate pays the slot that holds the window (a windowed rule prices only
    its slot); the Day Board (phone and wall) shows the slot within a few seconds.
 3. **The colours on the corrected time.** On the wall, the slot's state follows the venue's
-   buffers: green an hour before setup, amber half an hour before doors, red while live. If the
-   test slot is in the past or the future, read the words on the slab and the ruler instead and say
-   so.
+   buffers: green an hour before setup, amber half an hour before doors, the calm ink dot in its
+   breathing ring while live. If the test slot is in the past or the future, read the words on the
+   room's card instead and say so.
 4. **Ten more chairs.** As the client, on the event page, ask for ten more chairs on the live slot.
-   Start the stopwatch on send. Watch: the copper ring on the slot on the wall and on the phone.
+   Start the stopwatch on send. Watch: the request in the next action on the wall and on the phone.
    Record the seconds to each; the target is within one second. (Local measure: 358 ms.)
 5. **Two hands.** The hallkeeper on the phone and the second hallkeeper (or the office) press
    "I'll do it" as close to together as they can. Watch: exactly one owns it; the loser's card names
@@ -85,7 +85,7 @@ Stop the walk and report if: a request or message changes a time, a layout or st
 sees a staff-private note; two owners appear on one request; the wall shows a day that is not
 today after 04:00; anything shows a delivered or seen state that did not happen.
 
-## 5. The run with Elaine and a working hallkeeper (HUMAN.md item 1)
+## 5. The run with the venue admin and a working hallkeeper (HUMAN.md item 1)
 
 Sixty to ninety minutes, on an upcoming real event, after the walk is clean. Two measures, each
 repeated, with n and every failure reported:

@@ -1,6 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { isUsablePhone, normaliseEmail, type ContactPointInput } from "@omnitwin/types";
 import { accountMemberships, clientAccounts, contactPoints, contacts, enquiries } from "../db/schema.js";
+import { cutToCharacters } from "../lib/cut-text.js";
 import { insertOrganisation, type OrganisationRow } from "./people-organisations.js";
 import {
   adoptLegacyMirror,
@@ -171,7 +172,7 @@ async function pointEnquiryAt(tx: PeopleTx, enquiry: EnquiryForLink, contactId: 
 /** The name a new person is made with: the guest's own, else their email. */
 function nameOf(enquiry: EnquiryForLink): string {
   const given = enquiry.name?.trim() ?? "";
-  return (given === "" ? enquiry.email.trim() : given).slice(0, NAME_MAX);
+  return cutToCharacters(given === "" ? enquiry.email.trim() : given, NAME_MAX);
 }
 
 /** A new person from the enquiry, the enquiry pointed at them; their id. The

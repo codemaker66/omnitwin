@@ -165,6 +165,8 @@ export const ProposalHistoryEntrySchema = z.object({
   fromStatus: z.string(),
   toStatus: z.string(),
   changedBy: z.string().nullable(),
+  /** The person at the venue who made the move; absent from an API before it said. */
+  changedByName: z.string().nullable().optional(),
   note: z.string().nullable(),
   createdAt: z.string(),
 });
@@ -377,6 +379,14 @@ export async function changeProposalLayout(id: string, configurationId: string |
  *  stands and whether the client's link opens change with the move. */
 export async function transitionProposal(id: string, status: string, note?: string): Promise<DeskProposal> {
   return api.post(`/proposals/${id}/transition`, { status, note: note ?? null }, undefined, DeskProposalSchema);
+}
+
+/** Archives an accepted proposal refused only for its contract's signature,
+ *  naming the unsigned version that refusal named. The API refuses it again
+ *  if money is due or another version has been prepared since; its history
+ *  records the archive as made with the contract unsigned. */
+export async function archiveProposalUnsigned(id: string, contractVersionId: string): Promise<DeskProposal> {
+  return api.post(`/proposals/${id}/transition`, { status: "archived", unsignedContractVersionId: contractVersionId }, undefined, DeskProposalSchema);
 }
 
 /** Sends the version the booker confirmed; a newer one saved meanwhile is

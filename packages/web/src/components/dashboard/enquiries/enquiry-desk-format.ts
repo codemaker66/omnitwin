@@ -1,4 +1,4 @@
-import { VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
+import { VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE, type EnquiryStatus } from "@omnitwin/types";
 import { VENUE_TIME_ZONE } from "../../../pages/diary/lib/board-time.js";
 
 // ---------------------------------------------------------------------------
@@ -31,7 +31,7 @@ const STAGE_WORDS: Readonly<Record<string, StageWords>> = {
   withdrawn: { label: "Withdrawn", tone: "withdrawn", count: ["withdrawn enquiry", "withdrawn enquiries"] },
   draft: { label: "Draft", tone: "other", count: ["draft enquiry", "draft enquiries"] },
   archived: { label: "Archived", tone: "other", count: ["archived enquiry", "archived enquiries"] },
-};
+} satisfies Record<EnquiryStatus, StageWords>;
 
 function stageWords(state: string): StageWords {
   const label = state.replace(/_/gu, " ");

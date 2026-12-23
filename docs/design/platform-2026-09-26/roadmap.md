@@ -16,7 +16,7 @@
 
 **Research limits.** Some competitor quotes come from search-engine summaries, because the review sites were blocked by the proxy. Treat them as leads.
 
-**The standard.** Blake's supreme principle is recorded verbatim at `product-experience.md:5-9`: make everyone's life easier. His 26 September decisions set four things:
+**The standard.** Blake's supreme principle is recorded at `product-experience.md:5-9`: make everyone's life easier. His 26 September decisions set four things:
 - **Reach:** every staff tool and everything clients receive, including the planner chrome (`:33`).
 - **Hover:** remove the springy hover everywhere (`:34`).
 - **Parity:** match Salesforce, Cvent, sales-and-catering systems, email, spreadsheets and paper (`:35`).
@@ -190,7 +190,7 @@ Where two audits scored the same surface differently, both scores are shown (for
 | `/landing` (the Rite) | Public, old bookmarks | Rare | 1–3 | Black first viewport; navigation delayed. |
 | `/welcome` (Spotlight) | Public, old links | Rare | 1 | Dead navigation links (`spotlight-copy.ts:55-60`). |
 | Living Hall and the splat hold page | Public | Rare | 2–3 | "Gaussian splat viewer" jargon, with "Work in progress" shown three times. |
-| `/demo` showcase deck | Venue buyers | Per pitch | 3 | 7–9 px type; Elaine's name on a public URL (`DemoShowcasePage.tsx:61`). |
+| `/demo` showcase deck | Venue buyers | Per pitch | 3 | 7–9 px type; the venue admin's name on a public URL (`DemoShowcasePage.tsx:61`). |
 | Pricing (`PricingPage.tsx`) | Venue buyers | Once or twice | 0–1 | (1) Trial and scan buttons dead-end at an invitation-only register page (`:237,463,620,639`; `RegisterPage.tsx:40-42`). (2) "MOST POPULAR" on the only plan (`:399`). (3) Cockpit black and gold with endless glow animations. |
 | Trades House leaflet and quiz | Public campaign | Rare | 2–3 | Internal review note shown publicly; external Google Fonts request; spring hover on answer cards. |
 | Legal pages (`LegalPage.tsx`) | Public | Rare | 4 | Cockpit cursor and cyan focus halo leak in; no Venviewer customer terms. |
@@ -687,7 +687,7 @@ The scope keeps the flat ivory workspace Blake selected on 7 September (`product
   is said beside the button. The route makes one deal per enquiry under an advisory lock, so presses that
   arrive together land on the same deal ([session log](../../sessions/2026-09-27.md)).
 - A secondary "Pencil in the Diary" action, using the existing conversion (`bookings.ts:250`).
-  Done on 27 September as "Hold a date in the Diary" (Blake's words: nothing on screen says pencil). The
+  Done on 27 September as "Hold a date in the Diary" (Blake's rule: nothing on screen says pencil). The
   Diary opens on the date asked for with the hold's drawer open, and the conversion no longer takes the
   room a roomless enquiry is only filed under ([session log](../../sessions/2026-09-27.md)).
 - On phones, the facts line wraps rather than truncating.
@@ -1407,7 +1407,7 @@ Grouped by theme, with the themes that block the most work first. Every question
 | G5 | Does approving a proposal commit the client? Deposit payable from the proposal page? Default validity, and automatic expiry? | Agreement in principle pending contract; deposit through the contract step; 30 days' validity (your figure) with a notice when it expires | X1 |
 | G6 | What must suppliers always see, and what is off-limits? Who sends packs today? Should suppliers have a home page? | Date, arrival window, room, address, loading entrance, quantities and venue phone; no budget or client contact details; coordinators send; supplier home later | X7 |
 | G7 | Are the prices, add-ons, scan tiers and 14-day trial approved? Should Pricing stay public before self-serve billing exists? Keep the competitor table? Is there a Venviewer legal entity with customer terms? | Keep Pricing public but make every call to action "Book a walkthrough"; remove unsourced competitor figures; publish terms before any trial | N5; L3 |
-| G8 | Should `/demo` (with Elaine's name and the PDF) stay public? | A private share link | N5 |
+| G8 | Should `/demo` (with the venue admin's name and the PDF) stay public? | A private share link | N5 |
 | G9 | Are the Trades House leaflet and quiz the charity's own brand, separate from Venviewer? Should the fictional hallkeeper walkthrough stay in the product? | Separate brand; walkthrough under Help | L3; X4 |
 | G10 | Who is Event Architect for (sales from an enquiry, or operations after booking)? Should selection stay final? Should the Foundry review tool ship at all? | Sales, opened from the enquiry; final per comparison, with "Start a new comparison"; Foundry stays off the product | X9; L4 |
 

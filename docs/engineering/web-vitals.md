@@ -5,7 +5,7 @@ switching field reporting on, reading p75 for goal 07's report, or timing the ph
 enquiry.
 
 Goal 07 judges the front of house on Core Web Vitals at the 75th percentile on
-production, by device class (LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1), and on "Elaine's
+production, by device class (LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1), and on "[the venue admin]'s
 client goes from the home to a sent enquiry in under two minutes without a dead end, on
 a phone". Lab numbers (the best lab LCP was 5.2 s) are not field numbers, and nothing
 recorded field vitals before this.
@@ -251,8 +251,8 @@ every tab follows at once, whether or not it shows the switch (the `storage` eve
 heard once for the module), and a reporter still running reads it before its next
 send. A press to decline that the browser will not keep (storage full) is kept for the
 tab instead, in its session storage, which outlasts the site's own links (plain links,
-each a fresh page load) and reloads until the tab is closed (Blake, 13 November 2026:
-"Keep it for the tab (Recommended)"); where the browser refuses that too, it is held in
+each a fresh page load) and reloads until the tab is closed (Blake chose this, as recommended, on
+13 November 2026); where the browser refuses that too, it is held in
 that page's memory only, until the next page load. Neither reaches a tab already open,
 and the switch says how long it holds ("only in this tab, until you close it"; "only
 until you leave this page"); a browser does copy session storage into a duplicate of
@@ -280,8 +280,8 @@ page links to, not in every footer.
 2. merge #355, the privacy page's paragraph ("How fast our pages are", below) and the
    "Don't measure my visits" switch, a way to object that works on an iPhone
    (above), re-dating the policy to the day it goes live;
-3. have the solicitor's reply, which Blake chose to wait for (13 November 2026:
-   "Wait for their reply (Recommended)"). What was put to them is kept in a note
+3. have the solicitor's reply, which Blake chose to wait for (13 November 2026, as
+   recommended). What was put to them is kept in a note
    outside this repository (#355's review, 18 November 2026), and that note promises
    the measurement stays off until then;
 4. set `WEB_VITALS_COLLECTION=on` on the API;
@@ -296,34 +296,34 @@ against the code found sentences untrue of the real system (the hosting provider
 request logs record every request's address; Safari clears the stored choice; one of
 the four is a layout-shift score, not a time) and corrected the switch's status line
 ("in this browser"; a plain line when the browser will not keep the choice), and
-Blake approved the corrected wording the same day ("everything is approved and have
-full permissions"). On 13 November the release lead's review found three more places
-to make exact, and Blake approved all three ("Apply all three (Recommended)"): the
+Blake approved the corrected wording the same day, saying everything was approved
+and giving full permissions. On 13 November the release lead's review found three more places
+to make exact, and Blake approved all three (as recommended): the
 Global Privacy Control and Do Not Track sentence (the server also discards a report
 whose signal the page could not see), a lawful basis under "Why we use it, and our
 lawful basis" (Article 6(1)(f)), with "What we do not do" narrowed to "We run no
 third-party analytics product", and the rating and the day kept beside each
 measurement. A review of #355 later that day found three more, and Blake approved
-them too ("Apply all three (Recommended)"): a row keeps the kind of page and the kind
+them too (as recommended): a row keeps the kind of page and the kind
 of device as well as the day (not the time), not the day alone; the layout shift is
 measured "while it was open", since CLS is reported until the page is hidden, not
 only while it loads; and "How long we keep it" lists the measurements (90 days). He
 also approved naming the Regulations' statistics exemption in the cookies section
-("Add the sentence (Recommended)") and turning off the error monitor's sessions
-("Turn sessions off (Recommended)"): browser Sentry sent a session for every page
+(as recommended) and turning off the error monitor's sessions
+(as recommended): browser Sentry sent a session for every page
 load and navigation, which neither "no third-party analytics product" nor the switch's
 "not measured" would have survived (`observability/sentry.ts` now drops its
 `BrowserSession` integration). Two more reviews that evening (the switch's code and
 tests; every claim against the code and PECR's text) led to four more of Blake's
-answers. "Strip browser details, say so (Recommended)": the API's timing records (a
+answers. To strip browser details and say so (as recommended): the API's timing records (a
 transaction for about one request in ten, whether or not anything failed) keep no
 browser-supplied header beyond the host and content length (`scrubTransaction`,
 `packages/api/src/observability/redact.ts`), and both of the page's Sentry entries
-say what such a record carries, with "no internet address" since 20 November (Blake:
-"Say "internet address" (Recommended)"). "Wait for their reply (Recommended)": switching on waits for
-that reply (step 3 above). "Change both
-(Recommended)": the switch says where the browser blocks storage that "your visits in
-this browser are never measured", and why. "Name every condition (Recommended)": the
+say what such a record carries, with "no internet address" since 20 November (Blake chose
+the wording "internet address", as recommended). To wait for the reply (as recommended): switching on waits for
+that reply (step 3 above). To change both
+(as recommended): the switch says where the browser blocks storage that "your visits in
+this browser are never measured", and why. To name every condition (as recommended): the
 cookies section names each of paragraph 5's conditions, not a part of them.
 
 Verification workflows that night (each finding put to three skeptics) found more:
@@ -331,11 +331,11 @@ Verification workflows that night (each finding put to three skeptics) found mor
   and booking ids in the request's path, provider ids in outgoing calls), against the
   approved "with no address, identifier or browser details"; a press held only in
   memory, lost at the next page load, which the page's own links are, though the line
-  said it held until a reload or leaving the site (Blake chose "Keep it for the tab
-  (Recommended)", with the lines "…holds only in this tab, until you close it." and,
+  said it held until a reload or leaving the site (Blake chose, as recommended, to keep it for the tab,
+  with the lines "…holds only in this tab, until you close it." and,
   where the tab will not keep it either, "…holds only until you leave this page.");
   and "clear information" where paragraph 5(1)(d) says "clear and comprehensive
-  information" (Blake chose "Use the statute's words (Recommended)").
+  information" (Blake chose to use the statute's words, as recommended).
 - The third (four lenses) found that the first fix for the ids covered named keys
   only (the SDK also writes a plain `url` key, Fastify's own span writes the path
   again, and breadcrumbs hold outgoing calls' URLs), and that a caller's baggage sets

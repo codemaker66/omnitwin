@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { execFile as execFileCallback, spawn } from 'node:child_process';
+import { writeSync } from 'node:fs';
 import { open, lstat, readdir, readFile, realpath, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { parseJson, POLICY, sha256, verifyReceipt } from './verify-receipt.mjs';
-import { REPOSITORY, validateProfile, validateRequest, validateStatus, matchingStatus } from './hosted-gate.mjs';
+import { REPOSITORY, LONGEST_REQUEST_MS, gpuJobIsRunning, validateProfile, validateRequest, validateStatus,
+  matchingStatus } from './hosted-gate.mjs';
 
 const execFile = promisify(execFileCallback);
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -27,6 +29,43 @@ const canonical = (value) => Array.isArray(value) ? `[${value.map(canonical).joi
 const same = (a, b, message) => assert(canonical(a) === canonical(b), message);
 const date = (value) => { const result = Date.parse(value); assert(Number.isFinite(result), 'Invalid execution time'); return result; };
 
+/*
+ * Time limits per gh command. GitHub ends any REST request it has spent more than 10 seconds
+ * processing ("Troubleshooting the REST API", GitHub Docs), so time beyond that is the gh process,
+ * the connection and the upload of the body. Reads keep 30 s.
+ * - Blob POST, 120 s: its body is the evidence bundle in base64 (1.5 MB on 3 Dec 2026, which took
+ *   9 s end to end); 120 s covers a body many times that size on a slow uplink.
+ * - Status POST, 60 s: its body is under 1 KB, so 60 s is six times GitHub's own limit. A status
+ *   POST still open then has stalled; reading GitHub's statuses and re-sending recovers sooner
+ *   than waiting longer.
+ * Every retry below also stops at the request's expiry; the hosted gate issues requests for 25 minutes.
+ */
+export const READ_TIMEOUT_MS = 30_000;
+export const BLOB_POST_TIMEOUT_MS = 120_000;
+export const STATUS_POST_TIMEOUT_MS = 60_000;
+// Pauses after an uncertain call. The first outlasts GitHub's 10-second processing limit, so any
+// request GitHub received before gh gave up has finished or been ended before it is read back.
+const PAUSES_MS = [15_000, 30_000, 60_000, 60_000];
+const MAX_POSTS = PAUSES_MS.length;
+const MAX_READS = 3;
+// GitHub reports a whole run as queued from the moment a later job of the same attempt is created
+// until that job starts, even while other jobs of the attempt are running: for as long as the new
+// job waits for a runner, which can outlast a request when runners are short (21 December 2026).
+// So the admitted attempt's GPU job is asked as well, whichever of the two the run reads: it is the
+// job that waits for what is published here. Where it is in progress the attempt is active. Where
+// it has not started, both are read again after this pause, and nothing is written or sent on it. Such a wait is also bounded by LONGEST_REQUEST_MS, the
+// waiter's limit on a request's life, counted from the publisher's start: that bound matters
+// before the local request has been validated, when its own expiry cannot yet be relied on.
+const QUEUED_PAUSE_MS = 5_000;
+
+// One line for the operator on standard error, in one synchronous write that cannot end the
+// process: with standard error closed, a stream write would.
+const tellOperator = (text) => { try { writeSync(2, `${text}\n`); } catch { /* there is nowhere to say it */ } };
+// Only the command channel's own fixed messages enter the evidence; anything else is summarised,
+// so neither response text nor CLI output is copied into it.
+const uncertainty = (error) => /^(?:GitHub command (?:timed out|could not start|failed \((?:-?\d+|null)\))|GitHub response exceeds size limit|Invalid GitHub response bytes)$/u
+  .test(error?.message ?? '') ? error.message : 'GitHub response could not be read';
+
 export async function regularBytes(path, limit = MAX) {
   const before = await lstat(path);
   assert(before.isFile() && !before.isSymbolicLink() && before.size > 0 && before.size <= limit, 'Expected bounded regular evidence file');
@@ -46,11 +85,12 @@ async function writeExclusive(path, bytes) {
 }
 
 /** The only GitHub command channel. Credentials remain in gh's trusted host environment. */
-export function runGh(args, { input } = {}) {
+export function runGh(args, { input, timeoutMs = READ_TIMEOUT_MS } = {}) {
+  assert(positive(timeoutMs), 'Invalid GitHub command time limit');
   return new Promise((done, reject) => {
     const child = spawn('gh', args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     const chunks = []; let size = 0, finished = false;
-    const timer = setTimeout(() => { child.kill(); finish(new Error('GitHub command timed out')); }, 30_000);
+    const timer = setTimeout(() => { child.kill(); finish(new Error('GitHub command timed out')); }, timeoutMs);
     function finish(error, bytes) { if (finished) return; finished = true; clearTimeout(timer); error ? reject(error) : done(bytes); }
     child.on('error', () => finish(new Error('GitHub command could not start')));
     child.stdout.on('data', (chunk) => { size += chunk.length;
@@ -63,21 +103,23 @@ export function runGh(args, { input } = {}) {
 }
 
 export function githubClient(command = runGh) {
-  async function call(path, method = 'GET', body, raw = false) {
+  async function call(path, method = 'GET', body, raw = false, timeoutMs = READ_TIMEOUT_MS) {
     assert(path === '/user' || path === `/repos/${REPOSITORY}` || path.startsWith(`/repos/${REPOSITORY}/`), 'Untrusted GitHub API path');
     assert(method === 'GET' || method === 'POST', 'Unexpected API method');
     const args = ['api', '--hostname', 'github.com', path, '--method', method,
       '-H', 'Accept: application/vnd.github+json', '-H', 'X-GitHub-Api-Version: 2022-11-28'];
     if (body !== undefined) args.push('--input', '-');
-    const bytes = await command(args, { input: body === undefined ? undefined : encode(body) });
+    const bytes = await command(args, { input: body === undefined ? undefined : encode(body), timeoutMs });
     assert(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= MAX, 'Invalid GitHub response bytes');
     return raw ? bytes : parseJson(bytes, 'GitHub response');
   }
   return { get: (path, raw = false) => call(path, 'GET', undefined, raw),
-    post: (path, body) => call(path, 'POST', body) };
+    post: (path, body, { timeoutMs } = {}) => call(path, 'POST', body, false, timeoutMs) };
 }
 
-export function authenticateMetadata({ repository, user, run, request, admitted }) {
+// `queued: true` asks all of this of a reading GitHub reports as queued instead of in_progress.
+// It authenticates the attempt and admits nothing: the caller asks the attempt's GPU job.
+export function authenticateMetadata({ repository, user, run, request, admitted, queued = false }) {
   assert(repository.full_name === REPOSITORY && repository.private === false && positive(repository.id)
     && repository.owner?.type === 'User' && repository.owner.login === 'codemaker66'
     && positive(repository.owner.id), 'Unexpected repository ownership');
@@ -87,7 +129,7 @@ export function authenticateMetadata({ repository, user, run, request, admitted 
   assert(request.runId === admitted.runId && request.runAttempt === admitted.attempt
     && request.sourceCommit === admitted.source, 'Request differs from explicitly admitted job');
   assert(String(run.id) === admitted.runId && String(run.run_attempt) === admitted.attempt
-    && run.repository?.id === repository.id && run.status === 'in_progress'
+    && run.repository?.id === repository.id && run.status === (queued === true ? 'queued' : 'in_progress')
     && ['push', 'pull_request'].includes(run.event)
     && typeof run.path === 'string' && run.path.split('@')[0] === '.github/workflows/ci.yml', 'Wrong or inactive CI attempt');
 }
@@ -206,6 +248,7 @@ export async function publishResult(options, dependencies = {}) {
   const { runId, attempt, source: admittedSha } = options;
   assert(decimal(runId) && decimal(attempt) && hex(admittedSha, 40), 'Explicit run/attempt/exact admitted SHA required');
   const now = dependencies.now ?? Date.now;
+  const sleep = dependencies.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms)));
   const api = dependencies.api ?? githubClient();
   const requestDir = await directory(resolve(options.requestDir));
   const output = await directory(resolve(options.workerOutput));
@@ -213,10 +256,35 @@ export async function publishResult(options, dependencies = {}) {
   const local = {};
   for (const name of FIXED_REQUEST) local[name] = await regularBytes(resolve(requestDir, name), 2 * 1024 * 1024);
   const request = parseJson(local['request.json']), trusted = parseJson(local['trusted.json']);
-  const admitted = { runId, attempt, source: admittedSha };
+  const admitted = { runId, attempt, source: admittedSha }, started = now();
   const repository = await api.get(`/repos/${REPOSITORY}`), user = await api.get('/user');
-  let run = await api.get(`/repos/${REPOSITORY}/actions/runs/${runId}`);
-  authenticateMetadata({ repository, user, run, request, admitted });
+  // Reads the run until GitHub shows the admitted attempt running, and returns that authenticated
+  // reading: the run in progress or queued, and its GPU job in progress (gpuJobIsRunning says why
+  // a queued run may be a running one). While that job has not started, both are read again after a
+  // pause, until the request expires; no step proceeds on it. Every other reading is refused at
+  // once, as it always was, and so is an ended GPU job, also in a run that goes on without it:
+  // nothing waits for the result any more. queuedWaits counts the reads that had to wait, so a
+  // caller can tell that what it knew before the read is now as old as the wait. The operator is
+  // told once per wait, on standard error, why nothing is happening. `read` makes each GitHub
+  // read, so a read that failed can be made again; what was read is judged once, out here.
+  let queuedWaits = 0;
+  const note = dependencies.note ?? tellOperator;
+  async function activeRun(unsent, read = (ask) => ask()) {
+    for (let waiting = false; ; waiting = true) {
+      const reading = await read(() => api.get(`/repos/${REPOSITORY}/actions/runs/${runId}`)), queued = reading?.status === 'queued';
+      authenticateMetadata({ repository, user, run: reading, request, admitted, queued });
+      if (await gpuJobIsRunning({ get: (path) => read(() => api.get(path)) }, reading)) return reading;
+      const limit = Math.min(date(request.expiresAt), started + LONGEST_REQUEST_MS);
+      assert(now() < limit, `Request expired while the GPU job was not in progress${unsent}`);
+      if (!waiting) {
+        queuedWaits++;
+        try { note(`The attempt's GPU job does not read in progress. Reading the run and the job again every ${QUEUED_PAUSE_MS / 1000} s until it does or the request expires.`); }
+        catch { /* a note that cannot be given must never end a publication */ }
+      }
+      await sleep(Math.min(QUEUED_PAUSE_MS, limit - now()));
+    }
+  }
+  let run = await activeRun('; publication was not prepared');
   const independent = await (dependencies.independentSource ?? independentSource)(repo, admittedSha);
   const profileBytes = await regularBytes(resolve(HERE, 'worker-profile.json'));
   const profile = parseJson(profileBytes); validateProfile(profile);
@@ -242,9 +310,14 @@ export async function publishResult(options, dependencies = {}) {
   await writeExclusive(resolve(evidenceDir, 'verification.json'), encode(verified.verification));
   await writeExclusive(resolve(evidenceDir, 'authentication.json'), encode({ repositoryId: repository.id, operatorId: user.id,
     runId, attempt, source: admittedSha, artifactId: artifact.id, artifactDigest: artifact.digest }));
-  assert(await matchingStatus(api, request) === null, 'This request already has a published status; inspect it instead of retrying');
-  run = await api.get(`/repos/${REPOSITORY}/actions/runs/${runId}`);
-  authenticateMetadata({ repository, user, run, request, admitted });
+  // The statuses are checked and then the run is read, as before. A run read that had to wait
+  // on a queued reading leaves that check as old as the wait, so both are made again, until a
+  // reading that shows the attempt running follows the check with no wait between them.
+  for (let waits = -1; waits !== queuedWaits;) {
+    waits = queuedWaits;
+    assert(await matchingStatus(api, request) === null, 'This request already has a published status; inspect it instead of retrying');
+    run = await activeRun('; success was not published');
+  }
   assert(now() < date(request.expiresAt), 'Request expired before publication');
   await mkdir(independent.nonceDirectory, { recursive: true, mode: 0o700 });
   const nonceDirectory = await directory(independent.nonceDirectory);
@@ -253,21 +326,104 @@ export async function publishResult(options, dependencies = {}) {
     bundleSha256: sha256(verified.bundleBytes), startedAt: new Date(now()).toISOString(), evidenceDir };
   await writeExclusive(resolve(nonceDirectory, `${runId}-${attempt}-${request.runNonce}.json`), encode(intent));
   await writeExclusive(resolve(evidenceDir, 'publication-intent.json'), encode(intent));
-  const blob = await api.post(`/repos/${REPOSITORY}/git/blobs`, { encoding: 'base64', content: verified.bundleBytes.toString('base64') });
-  await writeExclusive(resolve(evidenceDir, 'blob-response.json'), encode(blob));
+  // From here the intent exists and is never rewritten or deleted. An uncertain call is resolved
+  // inside this one invocation, by reading GitHub and re-sending identical bytes, never by a new intent.
+  const expiry = date(request.expiresAt), stamp = () => new Date(now()).toISOString();
+  const record = (name, value) => writeExclusive(resolve(evidenceDir, name), encode({ schemaVersion: 1, ...value }));
+  const bundleSha256 = sha256(verified.bundleBytes);
   const blobSha = createHash('sha1').update(`blob ${verified.bundleBytes.length}\0`).update(verified.bundleBytes).digest('hex');
   const targetUrl = `https://api.github.com/repos/${REPOSITORY}/git/blobs/${blobSha}`;
-  assert(blob.sha === blobSha && blob.url === targetUrl, 'Created blob identity differs');
-  run = await api.get(`/repos/${REPOSITORY}/actions/runs/${runId}`);
-  authenticateMetadata({ repository, user, run, request, admitted });
-  assert(now() < date(request.expiresAt), 'Request expired after blob upload; success was not published');
-  const status = await api.post(`/repos/${REPOSITORY}/statuses/${admittedSha}`, { state: 'success',
-    context: request.statusContext, description: `sha256:${sha256(verified.bundleBytes)}`, target_url: targetUrl });
-  await writeExclusive(resolve(evidenceDir, 'status-response.json'), encode(status));
-  validateStatus(status, request, now());
+  // A read changes nothing on GitHub, so a failed read is read again: up to three reads in all.
+  async function steadyRead(read) {
+    for (let reads = 1; ; reads++) {
+      try { return await read(); } catch (error) { if (reads >= MAX_READS) throw error; await sleep(PAUSES_MS[reads - 1]); }
+    }
+  }
+
+  // A Git blob is named by the hash of its bytes: sending the same bytes again names the same object
+  // and cannot create a second or different one. An uncertain blob POST is therefore sent again,
+  // byte for byte, until a response arrives, the attempts run out or the request expires.
+  const blobBody = { encoding: 'base64', content: verified.bundleBytes.toString('base64') };
+  let blob;
+  for (let send = 1; blob === undefined; send++) {
+    assert(now() < expiry, 'Request expired before the evidence blob was confirmed; success was not published');
+    const startedAt = stamp();
+    try { blob = { response: await api.post(`/repos/${REPOSITORY}/git/blobs`, blobBody, { timeoutMs: BLOB_POST_TIMEOUT_MS }) }; }
+    catch (error) {
+      await record(`blob-post-${send}-uncertain.json`, { send, startedAt, endedAt: stamp(), outcome: uncertainty(error) });
+      assert(send < MAX_POSTS, `Evidence blob upload stayed uncertain after ${MAX_POSTS} identical sends; success was not published`);
+      await sleep(PAUSES_MS[send - 1]);
+    }
+  }
+  await writeExclusive(resolve(evidenceDir, 'blob-response.json'), encode(blob.response));
+  assert(object(blob.response) && blob.response.sha === blobSha && blob.response.url === targetUrl, 'Created blob identity differs');
+
+  // A status is not content-addressed, so an uncertain status POST is never re-sent blind. The body
+  // is built once; every send is this exact body. It is "this publication's" status only when the
+  // exact context (with its case-sensitive nonce), this bundle's digest and this blob all match:
+  // matchingStatus picks the newest status whose context matches without regard to case, the same
+  // choice the hosted waiter makes, and anything else it returns is never counted as ours.
+  const statusBody = { state: 'success', context: request.statusContext, description: `sha256:${bundleSha256}`, target_url: targetUrl };
+  const thisPublication = (candidate) => object(candidate) && Object.keys(statusBody).every((key) => candidate[key] === statusBody[key]);
+  let status, rechecks = 0;
+  for (let send = 1; ; send++) {
+    // The status is sent only after a reading that shows the admitted attempt running; an attempt
+    // that has gone inactive since the intent was written is refused here and no further status
+    // is sent. A run read that had to wait on a queued reading leaves what was last known of
+    // GitHub's statuses as old as the wait, so they are read again and the run after them, until
+    // a reading that shows it running follows with no wait: a queued wait does not widen the time between
+    // what was last read of the statuses and a send. Before the first send nothing of this
+    // publication's can be there, so any status found then stops it.
+    const unsent = send === 1 ? ' after blob upload; success was not published'
+      : '; this publication\'s status was not confirmed and it was not sent again';
+    for (let waits = queuedWaits; ;) {
+      run = await activeRun(unsent, steadyRead);
+      if (waits === queuedWaits) break;
+      waits = queuedWaits;
+      let found;
+      try { found = await steadyRead(() => matchingStatus(api, request)); }
+      catch (error) {
+        if (send === 1) throw error;
+        throw new Error('Status POST was uncertain and GitHub\'s statuses could not be read; inspect GitHub before any retry');
+      }
+      const verdict = found === null ? 'absent' : send > 1 && thisPublication(found) ? 'this-publication' : 'another-status';
+      await record(`status-recheck-${++rechecks}.json`, { beforeSend: send, readAt: stamp(), verdict, status: found });
+      if (verdict === 'this-publication') { status = found; break; }
+      assert(verdict === 'absent', 'Another status holds this request\'s context; inspect it on GitHub, do not retry');
+    }
+    if (status !== undefined) break;
+    assert(now() < expiry, send === 1 ? 'Request expired after blob upload; success was not published'
+      : 'Request expired before this publication\'s status was confirmed; it was not sent again');
+    const startedAt = stamp();
+    let response, failure;
+    try { response = await api.post(`/repos/${REPOSITORY}/statuses/${admittedSha}`, statusBody, { timeoutMs: STATUS_POST_TIMEOUT_MS }); }
+    catch (error) { failure = uncertainty(error); }
+    if (failure === undefined) {
+      await writeExclusive(resolve(evidenceDir, 'status-response.json'), encode(response));
+      status = response; break;
+    }
+    await record(`status-post-${send}-uncertain.json`, { send, startedAt, endedAt: stamp(), outcome: failure });
+    // GitHub may hold the status although no response arrived: read before any re-send. A re-send
+    // that meets a status GitHub took but did not yet show adds a second, identical status (same
+    // context, digest and blob), which the hosted waiter reads as the same evidence.
+    await sleep(PAUSES_MS[send - 1]);
+    let found;
+    try { found = await steadyRead(() => matchingStatus(api, request)); }
+    catch { throw new Error('Status POST was uncertain and GitHub\'s statuses could not be read; inspect GitHub before any retry'); }
+    const verdict = found === null ? 'absent' : thisPublication(found) ? 'this-publication' : 'another-status';
+    await record(`status-read-${send}.json`, { afterSend: send, readAt: stamp(), verdict, status: found });
+    if (verdict === 'this-publication') { status = found; break; }
+    assert(verdict === 'absent', 'Another status holds this request\'s context; inspect it on GitHub, do not retry');
+    assert(send < MAX_POSTS, `Status stayed uncertain after ${MAX_POSTS} identical sends and is absent on GitHub; success was not published`);
+    assert(now() < expiry, 'Request expired before this publication\'s status was confirmed; it was not sent again');
+  }
+  assert(thisPublication(status), 'Published status differs from this publication');
+  // validateStatus checks the creator, the request's time window, expiry and state. It returns null for
+  // a pending status instead of throwing, so its pointer must be exactly this publication's evidence.
+  same(validateStatus(status, request, now()), { blobSha, bundleSha256 }, 'Published status does not point at this publication\'s evidence');
   await writeExclusive(resolve(evidenceDir, 'published.json'), encode({ schemaVersion: 1, state: 'published',
     source: admittedSha, runId, attempt, runNonce: request.runNonce, statusId: status.id,
-    blobSha, bundleSha256: sha256(verified.bundleBytes) }));
+    blobSha, bundleSha256 }));
   return { state: 'published', source: admittedSha, runId, attempt, statusId: status.id, evidenceDir };
 }
 

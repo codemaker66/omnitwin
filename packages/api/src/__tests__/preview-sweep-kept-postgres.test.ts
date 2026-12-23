@@ -101,6 +101,9 @@ const KEYS: Readonly<Record<string, Meaning>> = {
   "configuration_claim_secrets.configuration_id": GOES,
   "review_sessions.configuration_id": GOES,
   "action_log.configuration_id": GOES,
+  // A plan kept as one document: its stored document and its save records (T-926).
+  "plan_documents.configuration_id": GOES,
+  "plan_document_saves.configuration_id": GOES,
   // Only a working link keeps a plan (its own case below); the row written
   // here expired in 2000.
   "configuration_view_tokens.configuration_id": GOES,

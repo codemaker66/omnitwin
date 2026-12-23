@@ -164,4 +164,109 @@ describe.skipIf(target === undefined)("event mutation atomicity on disposable Po
       .toMatchObject({ ok: false, status: 404 });
     expect((await state(f)).changes).toHaveLength(0);
   });
+
+  // Whole-repository audit, December 2026: a phase whose template the event
+  // already had broke event_phases_event_template_unique and answered 500.
+  it("refuses a phase whose template the event already has with a 409 that says so, and writes nothing", async () => {
+    const f = await fixture();
+    const addPhase = (payload: Record<string, unknown>) => server.inject({ method: "POST", url: `/events/${f.eventId}/phases`,
+      headers: { authorization: `Bearer ${JSON.stringify(f.actor)}` }, payload });
+    const phases = async () => (await db.select({ templateKey: schema.eventPhases.templateKey, name: schema.eventPhases.name })
+      .from(schema.eventPhases).where(eq(schema.eventPhases.eventId, f.eventId)).orderBy(schema.eventPhases.sortOrder));
+    const dinner = { name: "Dinner", templateKey: "dinner", startsAt: "2026-11-01T18:30:00Z", durationMinutes: 300, guestCount: 90 };
+    const first = await addPhase(dinner);
+    expect(first.statusCode, first.body).toBe(201);
+
+    const again = await addPhase({ ...dinner, name: "Second dinner" });
+    expect(again.statusCode, again.body).toBe(409);
+    expect(again.json()).toEqual({ error: "This event already has a phase of that kind. Change that one instead.", code: "EVENT_PHASE_EXISTS" });
+    expect(await phases()).toEqual([{ templateKey: "dinner", name: "Dinner" }]);
+
+    // A phase of no kind may be added beside it as often as the office likes.
+    expect((await addPhase({ name: "Drinks", durationMinutes: 30 })).statusCode).toBe(201);
+    expect((await addPhase({ name: "Drinks", durationMinutes: 30 })).statusCode).toBe(201);
+    expect(await phases()).toEqual([
+      { templateKey: "dinner", name: "Dinner" }, { templateKey: null, name: "Drinks" }, { templateKey: null, name: "Drinks" },
+    ]);
+  });
+
+  /** Sends a phase; `.then` starts the injected request now rather than when it is awaited. */
+  function addPhaseTo(f: Fixture, payload: Record<string, unknown>) {
+    return server.inject({ method: "POST", url: `/events/${f.eventId}/phases`,
+      headers: { authorization: `Bearer ${JSON.stringify(f.actor)}` }, payload }).then((response) => response);
+  }
+
+  async function phasesOf(f: Fixture) {
+    return db.select({ templateKey: schema.eventPhases.templateKey, name: schema.eventPhases.name })
+      .from(schema.eventPhases).where(eq(schema.eventPhases.eventId, f.eventId));
+  }
+
+  /** Runs `work` while the observer holds a transaction, committed once `work` has the routes waiting on it.
+   *  `work` is given a wait for that many of the routes' sessions to be waiting on a lock (read on the
+   *  holder's own connection, the observer's only one), and hands its requests back unawaited, inside a
+   *  value that is not a promise. */
+  async function whileHeld<T>(hold: string, params: readonly unknown[],
+    work: (lockWaiters: (count: number) => Promise<void>) => Promise<T>): Promise<T> {
+    const holder = await observer.connect();
+    const lockWaiters = async (count: number): Promise<void> => {
+      await expect.poll(async () => {
+        await holder.query("SELECT pg_stat_clear_snapshot()");
+        const result = await holder.query<{ waiting: number }>(
+          "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",
+          [applicationName],
+        );
+        return result.rows[0]?.waiting;
+      }, { timeout: 5000 }).toBe(count);
+    };
+    let committed = false;
+    try {
+      await holder.query("BEGIN");
+      await holder.query(hold, [...params]);
+      const result = await work(lockWaiters);
+      await holder.query("COMMIT");
+      committed = true;
+      return result;
+    } finally {
+      if (!committed) await holder.query("ROLLBACK");
+      holder.release();
+    }
+  }
+
+  it("of two identical phases sent at once, one is added and the other refused with the same 409", async () => {
+    const f = await fixture();
+    const dinner = { name: "Dinner", templateKey: "dinner", durationMinutes: 300 };
+    // A real race for the key, while the holder keeps the event's row: the
+    // first insert writes its phase and waits on that row (its foreign key
+    // check); the second waits on the first's uncommitted phase, at the
+    // unique index. Released, the first commits and the second is refused by
+    // the template's unique constraint: the index decides, not the row lock.
+    const pending = await whileHeld("SELECT id FROM events WHERE id=$1 FOR UPDATE", [f.eventId], async (lockWaiters) => {
+      const both = [addPhaseTo(f, dinner), addPhaseTo(f, dinner)];
+      await lockWaiters(2);
+      return both;
+    });
+    const responses = await Promise.all(pending);
+
+    expect(responses.map((response) => response.statusCode).sort(), responses.map((response) => response.body).join(" ")).toEqual([201, 409]);
+    expect(responses.find((response) => response.statusCode === 409)?.json())
+      .toEqual({ error: "This event already has a phase of that kind. Change that one instead.", code: "EVENT_PHASE_EXISTS" });
+    expect(await phasesOf(f)).toEqual([{ templateKey: "dinner", name: "Dinner" }]);
+  });
+
+  it("another refusal of a phase's insert is still an error, never answered as a phase the event already has", async () => {
+    const f = await fixture();
+    // The event is deleted under the request: once that commits, the phase's
+    // foreign key refuses the insert (a 23503, not the template's 23505).
+    const [pending] = await whileHeld("DELETE FROM events WHERE id=$1", [f.eventId], async (lockWaiters) => {
+      const added = [addPhaseTo(f, { name: "Dinner", templateKey: "dinner", durationMinutes: 300 })];
+      await lockWaiters(1);
+      return added;
+    });
+    if (pending === undefined) throw new Error("The request was not sent");
+    const response = await pending;
+
+    expect(response.statusCode, response.body).toBe(500);
+    expect(response.body).not.toContain("EVENT_PHASE_EXISTS");
+    expect(await phasesOf(f)).toEqual([]);
+  });
 });

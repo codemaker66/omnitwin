@@ -1,23 +1,19 @@
 import { useEditorStore } from "../../stores/editor-store.js";
 import { useTradesHallVenue } from "../../hooks/use-trades-hall-venue.js";
+import { isModelledGrandHall } from "./hall-identity.js";
+
+// The test itself lives in hall-identity.ts, free of the editor, so the
+// planner's route start applies it before the editor loads (T-685).
+export { isModelledGrandHall } from "./hall-identity.js";
 
 /**
- * Whether a planner space is drawn as the Grand Hall's real-time room: Trades
- * Hall's Grand Hall, by the same name test as the planner's room variant, and
- * never another venue's room of that name. `tradesHallVenue` is null while
- * the venue is still being read; the hall is drawn meanwhile, so it never
- * changes under Trades Hall's own planners.
- */
-export function isModelledGrandHall(space: { readonly name: string } | null | undefined, tradesHallVenue: boolean | null): boolean {
-  return space?.name === "Grand Hall" && tradesHallVenue !== false;
-}
-
-/**
- * The same test for the planner's selected space, so the model, its controls
- * and its captions always agree about which room they serve.
+ * The same test for the planner's selected space, its name and its stored
+ * outline, so the model, its controls and its captions always agree with the
+ * walls about which room they serve. The venue is read only for a space that
+ * would be the hall while its venue is unread.
  */
 export function useModelledGrandHall(): boolean {
   const space = useEditorStore((state) => state.space);
-  const tradesHall = useTradesHallVenue(space?.name === "Grand Hall" ? space.venueId : null);
+  const tradesHall = useTradesHallVenue(space !== null && isModelledGrandHall(space, null) ? space.venueId : null);
   return isModelledGrandHall(space, tradesHall);
 }

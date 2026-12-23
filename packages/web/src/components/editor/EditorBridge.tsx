@@ -131,6 +131,8 @@ export function placedItemToEditor(item: PlacedItem, existing: EditorObject | un
     // is the piece's, not the scene's: it passes through unchanged, or the
     // history would record every rebuild as taking it off.
     ...(existing?.noteHeld === true ? { noteHeld: true } : {}),
+    // So is the mark of the put-back it stands by.
+    ...(existing?.putBackAs === undefined ? {} : { putBackAs: existing.putBackAs }),
   };
   const label = (item.label ?? "").trim();
   return label.length > 0 ? { ...base, label } : base;
@@ -265,7 +267,13 @@ export function EditorBridge(): null {
   // same debounced auto-save as scene interactions. Registering a callback
   // keeps the dependency one-directional: the store never imports the bridge.
   useEffect(() => {
-    setEditorAutosaveRequester(() => { scheduleAutoSave(isAuthenticated.current); });
+    setEditorAutosaveRequester(() => {
+      scheduleAutoSave(isAuthenticated.current);
+      // A signed-in layout's gangway review follows its pieces however they
+      // moved: the 2D plan, undo and redo ask for the save here, so the review
+      // is asked for here too, as the scene's subscription below asks for both.
+      if (isAuthenticated.current) scheduleGangwayReviewRecord({ flush: flushForGangwayReview });
+    });
     return () => { setEditorAutosaveRequester(null); };
   }, []);
 
@@ -322,7 +330,7 @@ export function EditorBridge(): null {
         // Schedule auto-save
         scheduleAutoSave(isAuthenticated.current);
         // A signed-in layout's gangway review is kept with it once its pinches stay still (lib/gangway-review-record).
-        if (isAuthenticated.current) scheduleGangwayReviewRecord({ flush: flushAutoSave });
+        if (isAuthenticated.current) scheduleGangwayReviewRecord({ flush: flushForGangwayReview });
       }
 
       syncing.current = false;
@@ -533,6 +541,21 @@ export async function flushAutoSave(transport?: BatchSaveTransport): Promise<boo
     return saved || landedButForRefusedClears(useEditorStore.getState());
   }
   return true;
+}
+
+/**
+ * The layout saved for its gangway review's record, which comes after the same
+ * pause as the automatic save and so just behind it. Where that save has just
+ * been refused, or failed, or waits for a connection, the same pieces would
+ * only meet the same answer: they are not sent a second time for the review,
+ * which waits for the next change as they do.
+ */
+async function flushForGangwayReview(): Promise<boolean> {
+  const session = captureEditorSession();
+  await settleInFlightSave(session);
+  const { isDirty, isOnline, saveError } = useEditorStore.getState();
+  if (!isCurrentEditorSession(session) || (isDirty && (!isOnline || saveError !== null))) return false;
+  return await flushAutoSave();
 }
 
 /** After a save answered false: it landed, and only clears of notes were refused, whose notice stands. */

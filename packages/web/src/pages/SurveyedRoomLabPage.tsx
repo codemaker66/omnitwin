@@ -15,9 +15,10 @@ import { readRenderDeviceContext, selectRenderProfile } from "../lib/render-qual
 // Development fixture for one surveyed room, drawn by the room-driven path
 // (components/surveyed-room) from a public folder:
 //
-//   /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=1
+//   /dev/surveyed-room?base=/rooms/saloon/survey-2026-07-11&r=2
 //
-// `base` is the survey's folder and `r` its revision (1 when left out);
+// `base` is the survey's folder and `r` its revision (left out: the registry's
+// where the folder is a listed room's, else 1);
 // `photos=half` or `photos=full` takes that size of the photographs whatever
 // the device. The room is drawn through the planner's own pipeline for this
 // device (`?render=phone|tablet|desktop|office|off` to choose, `?pipeline=ao`
@@ -234,7 +235,7 @@ export function SurveyedRoomLabPage(): ReactElement {
 
       {failedPhotos.length > 0 && (
         <p role="status" style={{ position: "absolute", left: 12, bottom: 12, margin: 0 }}>
-          {`${String(failedPhotos.length)} of ${String(photos?.expected ?? 0)} photographs could not be loaded (${failedPhotos.join(", ")}): those surfaces are drawn in a plain tone.`}
+          {`${String(failedPhotos.length)} of ${String(photos?.expected ?? 0)} photographs could not be loaded (${failedPhotos.join(", ")}): their surfaces, or the things whose pictures they are, are drawn in a plain tone.`}
         </p>
       )}
     </div>

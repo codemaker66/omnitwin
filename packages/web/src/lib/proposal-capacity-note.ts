@@ -1,4 +1,4 @@
-import type { LayoutStyle } from "@omnitwin/types";
+import { polygonAreaM2, type FloorPlanPoint, type LayoutStyle } from "@omnitwin/types";
 import {
   computeCapacityIntelligence,
   type CapacityIntelligence,
@@ -30,6 +30,26 @@ export const CAPACITY_STYLE_LABELS: Readonly<Record<LayoutStyle, string>> = {
   cocktail: "standing reception",
   custom: "custom layout",
 };
+
+/**
+ * A room's floor area for the staff estimate, square metres: the area of its
+ * stored outline, the floor its pieces are judged on. Width times length is the
+ * area of the outline's bounding box, which is the floor only for a rectangle:
+ * it over-states the Reception Room's L by about a tenth and the Robert Adam
+ * Room's two sections by a third (T-773). A row without a usable outline falls
+ * back to width times length.
+ */
+export function roomFloorAreaM2(room: {
+  readonly widthM: string;
+  readonly lengthM: string;
+  readonly floorPlanOutline: readonly FloorPlanPoint[];
+}): number {
+  if (room.floorPlanOutline.length >= 3) {
+    const area = polygonAreaM2(room.floorPlanOutline);
+    if (Number.isFinite(area) && area > 0) return area;
+  }
+  return Number(room.widthM) * Number(room.lengthM);
+}
 
 /** Planning-grade guidance for a room area + requested guests + style. */
 export function buildProposalCapacityGuidance(

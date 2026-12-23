@@ -2,11 +2,14 @@ import { describe, it, expect } from "vitest";
 import { crowdedTradesHallDay, sheetTimes } from "@omnitwin/types";
 import {
   ApprovedSnapshotUnavailableError,
+  bookingTiming,
   buildSheetApproval,
   deriveSheetTiming,
+  doorsTiming,
   resolveApprovedSnapshotPayload,
   resolveGangwayReview,
   parseStoredSnapshotPayload,
+  type SheetRoomPhaseRow,
 } from "../../services/hallkeeper-sheet-v2-data.js";
 
 /** One pinch under the guidance, decided, as the planner stores it (QoL E-03). */
@@ -355,5 +358,58 @@ describe("deriveSheetTiming", () => {
     expect(timing).toEqual({ eventStart: "2026-11-14T08:00:00.000Z", setupBy: "2026-11-14T07:00:00.000Z", bufferMinutes: 60 });
     expect(timing?.setupBy).toBe(setup.startsAt);
     expect(sheetTimes({ timing, instructions: null })).toMatchObject({ setupFrom: setup.startsAt, readyBy: booking.startsAt, guestsIn: booking.startsAt });
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe("bookingTiming: a booking's start is the hire window, and guests come in at its doors phase", () => {
+  // The seed's wedding: booked 09:00 to 02:00 (BST), its Setup phase in the
+  // room from 09:00 for four hours, its ceremony and reception from 13:00, and
+  // the room's wedding changeover time three hours. The sheet printed Setup
+  // from 06:00 and guests in at 09:00.
+  const WEDDING = { eventId: "wedding", startsAt: new Date("2026-09-19T08:00:00.000Z"), endsAt: new Date("2026-09-20T01:00:00.000Z") };
+  const row = (eventId: string, name: string, startsAt: string, templateKey: string | null = null): SheetRoomPhaseRow =>
+    ({ eventId, templateKey, name, startsAt: new Date(startsAt) });
+  const WEDDING_PHASES = [row("wedding", "Setup", "2026-09-19T08:00:00.000Z"), row("wedding", "Ceremony & reception", "2026-09-19T12:00:00.000Z")];
+
+  it("never takes Guests in from where the room's Setup ends, however long: the wedding as seeded reads as before", () => {
+    expect(bookingTiming(WEDDING, WEDDING_PHASES, 180)).toEqual(deriveSheetTiming(WEDDING.startsAt, WEDDING.startsAt, 180));
+    expect(bookingTiming(WEDDING, WEDDING_PHASES, 180)).toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T05:00:00.000Z", bufferMinutes: 180 });
+  });
+
+  it("takes Guests in from the event's arrival phase, and Setup from at the hire's start, never a changeover time before it", () => {
+    const timing = bookingTiming(WEDDING, [...WEDDING_PHASES, row("wedding", "Arrival", "2026-09-19T12:00:00.000Z", "arrival")], 180);
+    expect(timing).toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 240 });
+    expect(sheetTimes({ timing, instructions: null })).toMatchObject({
+      setupFrom: "2026-09-19T08:00:00.000Z", readyBy: "2026-09-19T12:00:00.000Z", guestsIn: "2026-09-19T12:00:00.000Z",
+    });
+    expect(bookingTiming(WEDDING, [row("wedding", "Arrival", "2026-09-19T12:30:00.000Z", "arrival")], 180))
+      .toEqual({ eventStart: "2026-09-19T12:30:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 270 });
+  });
+
+  it("never gives a booking the doors of another event linked to the same layout", () => {
+    // Another event's arrival inside this booking's span is not this booking's
+    // doors: the sheet reads the booking as before.
+    expect(bookingTiming(WEDDING, [row("other event", "Arrival", "2026-09-19T12:00:00.000Z", "arrival")], 180))
+      .toEqual(deriveSheetTiming(WEDDING.startsAt, null, 180));
+  });
+
+  it("reads a booking without doors exactly as before: the earliest room phase that day, else the changeover time", () => {
+    const loadIn = row("wedding", "Load in", "2026-09-19T06:00:00.000Z");
+    expect(bookingTiming(WEDDING, [loadIn], 180)).toEqual(deriveSheetTiming(WEDDING.startsAt, loadIn.startsAt, 180));
+    expect(bookingTiming(WEDDING, [loadIn], 180)).toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T06:00:00.000Z", bufferMinutes: 120 });
+    // A phase of another linked event before the booking still opens its window, as it did.
+    expect(bookingTiming(WEDDING, [row("other event", "Load in", "2026-09-19T07:00:00.000Z")], 180)?.setupBy).toBe("2026-09-19T07:00:00.000Z");
+    // A phase later in the booking, or more than a day before it, does not.
+    expect(bookingTiming(WEDDING, [row("wedding", "Dinner", "2026-09-19T17:00:00.000Z", "dinner")], 180))
+      .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T05:00:00.000Z", bufferMinutes: 180 });
+    expect(bookingTiming(WEDDING, [row("wedding", "Load in", "2026-09-18T07:00:00.000Z")], null))
+      .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: null, bufferMinutes: null });
+  });
+
+  it("gives the real minutes from setup to the doors", () => {
+    expect(doorsTiming({ guestsIn: "2026-09-19T12:00:00.000Z", setupFrom: "2026-09-18T19:00:00.000Z" }))
+      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-18T19:00:00.000Z", bufferMinutes: 1020 });
   });
 });

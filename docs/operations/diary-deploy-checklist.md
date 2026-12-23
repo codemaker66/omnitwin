@@ -36,7 +36,7 @@ The agent executes release steps using existing authorized tools and access. An 
 
 ## 0. Current state (facts, dated)
 
-- **2026-09-02:** production migration ledger is **`0063_phase_layout_snapshot_immutability`** (0062 and 0063 applied by this procedure at 00:2x BST from the D: ship worktree; state report before: 0061, after: 0063). The owner-only Neon backup branch was NOT taken first — recorded as a deviation. The 2026-08-18 `railway up` had never re-stamped `BUILD_GIT_SHA` (production reported the 25 July SHA 154c6894 while behaving like a later build), so §6's "gitSha matching is conclusive" was false until the next stamped deploy. The first stamped redeploy attempt (deployment 9722d24e, tree d77d7f3b) FAILED in the image build: the Dockerfile's `ARG PNPM_VERSION` was declared before `FROM` and therefore empty inside the stages, so the image had always installed the latest pnpm; pnpm 11 rejects a 9.15.4 lockfile. Fixed by re-declaring the ARG in both stages (see `.claude/gotchas/dockerfile-arg-scope.md`). Ship worktrees now live on D: (`git worktree add D:/claude/ship-<sha> <sha> --detach`); C: has ~11 GB free.
+- **2026-09-02:** production migration ledger is **`0063_phase_layout_snapshot_immutability`** (0062 and 0063 applied by this procedure at 00:2x BST from the D: ship worktree; state report before: 0061, after: 0063). The owner-only Neon backup branch was NOT taken first — recorded as a deviation. The 2026-08-18 `railway up` had never re-stamped `BUILD_GIT_SHA` (production reported the 25 July SHA 154c6894 while behaving like a later build), so §6's "gitSha matching is conclusive" was false until the next stamped deploy. The first stamped redeploy attempt (deployment 9722d24e, tree d77d7f3b) FAILED in the image build: the Dockerfile's `ARG PNPM_VERSION` was declared before `FROM` and therefore empty inside the stages, so the image had always installed the latest pnpm; pnpm 11 rejects a 9.15.4 lockfile. Fixed by re-declaring the ARG in both stages (see `.claude/gotchas/dockerfile-arg-scope.md`). Ship worktrees now live on D: (`git worktree add <ship worktree folder> <sha> --detach`); C: has ~11 GB free.
 
 - **The Diary is LIVE.** `master` = `cae2e54e`. Production API deployed 2026-07-20 ~20:13 BST from that tree. Verified healthy again 2026-07-25.
 - **Production migration ledger: `0061_diary_commands`.** Applied by hand 2026-07-20 (record: `docs/sessions/2026-07-20.md`). The committed journal is contiguous `0001→0061`; the old "gap at 0049" is closed.
@@ -69,7 +69,7 @@ Consequence: **schema must precede code.** Apply migrations (§3) before pushing
   ```
 - [ ] **Clean tree — non-negotiable for the `railway up` model.** `railway up` uploads the **working directory**, not a git ref. A dirty tree ships uncommitted code with **no git record of what is running in production**. Deploy from a dedicated clean worktree at the exact SHA:
   ```powershell
-  git worktree add C:/Users/blake/omnitwin2-ship <SHIP-SHA> --detach
+  git worktree add <ship worktree folder> <SHIP-SHA> --detach
   ```
   (This repo routinely has 4+ concurrent sessions leaving ~200 dirty files in the main tree. Never deploy from it.)
 - [ ] **Env-var diff BEFORE deploying.** A missing var is the most likely cause of a failed API deploy: five absent vars crashed the first boot on 2026-07-20. `railway variables --service "@omnitwin/api"` and diff against §2a.
@@ -94,11 +94,11 @@ Complete, from `packages/api/src/env.ts`. **A miss crashes boot behind Railway's
 
 **Always required:** `DATABASE_URL`.
 
-**Required when `NODE_ENV=production`:** `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SECRET`, `FRONTEND_URL` (valid URL), `PUBLIC_API_ORIGIN` (must be https, no credentials, path exactly `/`, no query/fragment), `RUNTIME_PROFILE_R2_ACCOUNT_ID`, `RUNTIME_PROFILE_R2_ACCESS_KEY_ID`, `RUNTIME_PROFILE_R2_SECRET_ACCESS_KEY`, `RUNTIME_PROFILE_R2_PRIVATE_BUCKET` (must differ from the other bucket vars).
+**Required when `NODE_ENV=production`:** `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SECRET`, `FRONTEND_URL` (valid URL), `PUBLIC_API_ORIGIN` (must be https, no credentials, path exactly `/`, no query/fragment), `RUNTIME_PROFILE_R2_ACCOUNT_ID`, `RUNTIME_PROFILE_R2_ACCESS_KEY_ID`, `RUNTIME_PROFILE_R2_SECRET_ACCESS_KEY`, `RUNTIME_PROFILE_R2_PRIVATE_BUCKET` (must differ from the other bucket vars), `PRIVATE_UPLOADS_R2_ACCOUNT_ID`, `PRIVATE_UPLOADS_R2_ACCESS_KEY_ID`, `PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY`, `PRIVATE_UPLOADS_R2_BUCKET` (a private bucket distinct from every other bucket var, with its own token, never `R2_ACCESS_KEY_ID`).
 
 **Must NOT be set:** `VITEST` (boot fails if present).
 
-**All-or-nothing groups — a *partially* set group crashes boot even though each member is individually optional:** legacy uploads (all 5: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`); runtime profiles (all 4, above); Foundry (all 6: `FOUNDRY_R2_ACCOUNT_ID`, `FOUNDRY_R2_ACCESS_KEY_ID`, `FOUNDRY_R2_SECRET_ACCESS_KEY`, `FOUNDRY_R2_CANDIDATE_BUCKET`, `FOUNDRY_R2_RELEASE_BUCKET`, `FOUNDRY_R2_PUBLIC_URL`); AI assistant (if `AI_ASSISTANT_ENABLED="true"` then provider, model and API key are required, and a base URL too unless the provider is `anthropic`, which calls Claude through Anthropic's SDK; `AI_ASSISTANT_WORKSPACE_ID` is needed only for a Console key not scoped to a workspace).
+**All-or-nothing groups — a *partially* set group crashes boot even though each member is individually optional:** legacy uploads (all 5: `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`); runtime profiles (all 4, above); private uploads (all 4, above); Foundry (all 6: `FOUNDRY_R2_ACCOUNT_ID`, `FOUNDRY_R2_ACCESS_KEY_ID`, `FOUNDRY_R2_SECRET_ACCESS_KEY`, `FOUNDRY_R2_CANDIDATE_BUCKET`, `FOUNDRY_R2_RELEASE_BUCKET`, `FOUNDRY_R2_PUBLIC_URL`); AI assistant (if `AI_ASSISTANT_ENABLED="true"` then provider, model and API key are required, and a base URL too unless the provider is `anthropic`, which calls Claude through Anthropic's SDK; `AI_ASSISTANT_WORKSPACE_ID` is needed only for a Console key not scoped to a workspace).
 
 **AI allowance and price table (T-656):**
 
@@ -114,12 +114,12 @@ Complete, from `packages/api/src/env.ts`. **A miss crashes boot behind Railway's
 
 ## 3. Apply migrations — before any push
 
-The owner writes the production URL to a file **outside the repo** (`C:\Users\blake\deploy-secrets\prod-database-url.txt`; outside the tree means it cannot be committed by construction). Notepad + Ctrl+V + Ctrl+S is enough; it never needs to appear in chat or in a terminal.
+The owner writes the production URL to a file **outside the repo** (kept in the local secrets folder, outside the repository; outside the tree means it cannot be committed by construction). Notepad + Ctrl+V + Ctrl+S is enough; it never needs to appear in chat or in a terminal.
 
 Read-only state report first — **and confirm which database you hit**:
 
 ```powershell
-$env:DATABASE_URL = (Get-Content C:\Users\blake\deploy-secrets\prod-database-url.txt -Raw).Trim()
+$env:DATABASE_URL = (Get-Content <production database URL file> -Raw).Trim()
 ([uri]$env:DATABASE_URL).Host      # confirm this is the production endpoint
 pnpm --filter @omnitwin/api exec tsx src/scripts/apply-diary-rollout.ts
 ```
@@ -155,7 +155,7 @@ The `--apply` flag on `apply-diary-rollout.ts` is an **emergency** tool (out-of-
 From the **clean** worktree at the pushed SHA. **Stamp the build first** — Railway passes a service variable in as a build arg only because the Dockerfile declares a matching `ARG`, and `railway up` uploads a tarball with `.git/` excluded, so the image cannot discover its own commit:
 
 ```powershell
-cd C:/Users/blake/omnitwin2-ship
+cd <ship worktree folder>
 railway variables --service "@omnitwin/api" `
   --set "BUILD_GIT_SHA=$(git rev-parse HEAD)" `
   --set "BUILD_TIMESTAMP=$(Get-Date -Format o)" `

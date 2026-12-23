@@ -79,6 +79,9 @@ interface RigActions {
   readonly removeImportedFixture: (id: string) => void;
   readonly reset: () => void;
   readonly clear: () => void;
+  /** Another layout opened: its rig starts empty, as every plan's does. The
+   *  rig is saved nowhere, and this is no one's change, so nothing is logged. */
+  readonly startNewLayout: () => void;
 }
 
 function sameCounts(a: RigCounts, b: RigCounts): boolean {
@@ -199,6 +202,9 @@ export const useLightingRigStore = create<RigState & RigActions>((set, get) => (
       payload: { to: "empty" },
       inverse: { counts: previous.counts, imported: previous.imported },
     });
+  },
+  startNewLayout: () => {
+    set({ counts: { ...DEFAULT_RIG_COUNTS }, imported: [] });
   },
 }));
 

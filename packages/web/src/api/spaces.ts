@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FloorPlanPointSchema, type FloorPlanPoint } from "@omnitwin/types";
+import { createSharedRead } from "../lib/shared-read.js";
 import { ApiError, api } from "./client.js";
 
 // ---------------------------------------------------------------------------
@@ -79,11 +80,54 @@ export interface UpdateSpaceInput {
 }
 
 // ---------------------------------------------------------------------------
+// The planner's shared lists (T-685, after X Engineering's rebuild of x.com)
+//
+// The planner asks for the venue list and a venue's rooms as soon as its
+// address is recognised, while its own code is still downloading, and asks
+// again in its bootstrap. Passing { shared: true } makes those one request:
+// a read still in flight, or one that arrived in the last 30 s, is given
+// again. Both lists are public and the same for everyone, so a shared read
+// goes without the visitor's sign-in, which also spares a signed-in person a
+// CORS preflight. Every venue or room write in this tab forgets them, so the
+// planner never opens on a list this tab has just changed; a change made
+// elsewhere shows within 30 s.
+// ---------------------------------------------------------------------------
+
+/** How long a shared list is given again after it arrived. */
+export const SHARED_LIST_MAX_AGE_MS = 30_000;
+
+const sharedVenueLists = createSharedRead<Venue[]>(SHARED_LIST_MAX_AGE_MS);
+const sharedRoomLists = createSharedRead<Space[]>(SHARED_LIST_MAX_AGE_MS);
+
+export interface ListOptions {
+  /** Join the planner's shared read (above). Unset: a fresh read, with the sign-in. */
+  readonly shared?: boolean;
+}
+
+/** Forget the shared lists. Every venue or room write calls this. */
+export function forgetSharedLists(): void {
+  sharedVenueLists.clear();
+  sharedRoomLists.clear();
+}
+
+/** A venue or room write: the shared lists are forgotten once it settles, whatever its outcome. */
+async function writing<T>(write: Promise<T>): Promise<T> {
+  try {
+    return await write;
+  } finally {
+    forgetSharedLists();
+  }
+}
+
+// ---------------------------------------------------------------------------
 // API functions
 // ---------------------------------------------------------------------------
 
-export async function listVenues(): Promise<Venue[]> {
-  return api.get("/venues", z.array(VenueSchema));
+export async function listVenues(options: ListOptions = {}): Promise<Venue[]> {
+  if (options.shared !== true) return api.get("/venues", z.array(VenueSchema));
+  // Each reader gets its own array, so no reader can change another's list.
+  const venues = await sharedVenueLists.read("venues", () => api.getPublic("/venues", z.array(VenueSchema)));
+  return [...venues];
 }
 
 export async function getVenue(venueId: string): Promise<VenueDetail> {
@@ -91,19 +135,22 @@ export async function getVenue(venueId: string): Promise<VenueDetail> {
 }
 
 export async function updateVenue(venueId: string, data: UpdateVenueInput): Promise<Venue> {
-  return api.patch(`/venues/${venueId}`, data, VenueSchema);
+  return writing(api.patch(`/venues/${venueId}`, data, VenueSchema));
 }
 
 export async function createVenue(data: CreateVenueInput): Promise<Venue> {
-  return api.post("/venues", data, undefined, VenueSchema);
+  return writing(api.post("/venues", data, undefined, VenueSchema));
 }
 
 export async function createSpace(venueId: string, data: CreateSpaceInput): Promise<Space> {
-  return api.post(`/venues/${venueId}/spaces`, data, undefined, SpaceSchema);
+  return writing(api.post(`/venues/${venueId}/spaces`, data, undefined, SpaceSchema));
 }
 
-export async function listSpaces(venueId: string): Promise<Space[]> {
-  return api.get(`/venues/${venueId}/spaces`, z.array(SpaceSchema));
+export async function listSpaces(venueId: string, options: ListOptions = {}): Promise<Space[]> {
+  const path = `/venues/${venueId}/spaces`;
+  if (options.shared !== true) return api.get(path, z.array(SpaceSchema));
+  const rooms = await sharedRoomLists.read(venueId, () => api.getPublic(path, z.array(SpaceSchema)));
+  return [...rooms];
 }
 
 export async function getSpace(venueId: string, spaceId: string): Promise<Space> {
@@ -111,16 +158,16 @@ export async function getSpace(venueId: string, spaceId: string): Promise<Space>
 }
 
 export async function updateSpace(venueId: string, spaceId: string, data: UpdateSpaceInput): Promise<Space> {
-  return api.patch(`/venues/${venueId}/spaces/${spaceId}`, data, SpaceSchema);
+  return writing(api.patch(`/venues/${venueId}/spaces/${spaceId}`, data, SpaceSchema));
 }
 
 export async function deleteSpace(venueId: string, spaceId: string): Promise<void> {
-  await api.delete(`/venues/${venueId}/spaces/${spaceId}`);
+  await writing(api.delete(`/venues/${venueId}/spaces/${spaceId}`));
 }
 
 /** A deleted room back as it was, with its layouts, loadouts and bookings. */
 export async function restoreSpace(venueId: string, spaceId: string): Promise<Space> {
-  return api.post(`/venues/${venueId}/spaces/${spaceId}/restore`, {}, undefined, SpaceSchema);
+  return writing(api.post(`/venues/${venueId}/spaces/${spaceId}/restore`, {}, undefined, SpaceSchema));
 }
 
 /** The deleted room a new room's address belongs to, when the API names one
@@ -132,5 +179,5 @@ export function deletedRoomHoldingSlug(error: unknown): { readonly id: string; r
 }
 
 export async function deleteVenue(venueId: string): Promise<void> {
-  await api.delete(`/venues/${venueId}`);
+  await writing(api.delete(`/venues/${venueId}`));
 }

@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { z } from "zod";
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, notExists, or, sql } from "drizzle-orm";
 import {
   InviteVenueTeamMemberSchema,
   UserRoleSchema,
@@ -12,6 +12,7 @@ import {
   type VenueTeamEmailDelivery,
   type VenueTeamInvitation,
   type VenueTeamMember,
+  type VenueTeamRemovalRefusal,
 } from "@omnitwin/types";
 import { generalAuditLog, userInvitations, users, venues, workspaceMemberships, workspaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
@@ -25,25 +26,42 @@ import {
 } from "../services/workspace-invitations.js";
 import { isEmailDeliveryConfigured, sendEmail } from "../services/email.js";
 import { formatCalendarDay, venueTeamInvitation } from "../services/email-templates.js";
+import { MEMBER_REMOVED, removeVenueTeamMember } from "../services/venue-team-removal.js";
 
 // ---------------------------------------------------------------------------
 // The venue team (Plan 19 L1): a venue administrator sees who has access,
-// invites people and cancels an invitation, without a platform admin.
+// invites people, cancels an invitation and removes someone (T-802), without
+// a platform admin.
 //
 // The grant is the one Clients & access records (services/workspace-
 // invitations.ts), accepted only by that email's verified first sign-in
 // (middleware/auth.ts). When the venue has a managed workspace the grant is
-// recorded on it too, so both screens show the same invitation. Every invite
-// and cancel is written to general_audit_log, which is also how the list
-// names who sent an invitation made here.
+// recorded on it too, so both screens show the same invitation. Every invite,
+// cancel and removal is written to general_audit_log, which is also how the
+// list names who sent an invitation made here. A removal offboards the person
+// as deleting their Clerk account does (services/venue-team-removal.ts).
 // ---------------------------------------------------------------------------
 
 const VenueParams = z.object({ venueId: z.uuid() });
 const InvitationParams = VenueParams.extend({ invitationId: z.uuid() });
+const MemberParams = VenueParams.extend({ userId: z.uuid() });
 
 const INVITATION_CREATED = "venue_team.invitation_created";
 const INVITATION_CANCELLED = "venue_team.invitation_cancelled";
 const FORBIDDEN = { error: "Only the venue's administrators manage its team", code: "FORBIDDEN" } as const;
+
+/** Each refused removal's status and words. Nothing changed in any of them. */
+const REMOVAL_REFUSALS: Readonly<Record<VenueTeamRemovalRefusal, { readonly status: 403 | 404 | 409; readonly error: string }>> = {
+  FORBIDDEN: { status: 403, error: FORBIDDEN.error },
+  CANNOT_REMOVE_SELF: { status: 409, error: "You cannot remove yourself from the team. Another administrator can." },
+  NOT_FOUND: { status: 404, error: "This person is not on the venue's team." },
+  PLATFORM_ROLE_HOLDER: {
+    status: 403,
+    error: "This person also has Venviewer platform access, so only a Venviewer administrator can remove them.",
+  },
+  LAST_ADMIN: { status: 409, error: "This is the venue's only administrator. Invite another administrator before removing them." },
+  ACCOUNT_CHANGED: { status: 409, error: "Their account changed while they were being removed. Nothing has changed; try again." },
+};
 
 type InvitationRow = typeof userInvitations.$inferSelect;
 
@@ -82,6 +100,32 @@ function toInvitation(row: InvitationRow, invitedByName: string | null): VenueTe
   };
 }
 
+/**
+ * When each of these people joined the venue, by the invitation that brought
+ * them: the first they accepted here since they were last taken off a team,
+ * so neither an account they already had nor a later change of role moves the
+ * day. Nobody without such an invitation is in the answer.
+ */
+async function joinedByInvitation(db: Database, venueId: string, userIds: readonly string[]): Promise<ReadonlyMap<string, Date>> {
+  const joined = new Map<string, Date>();
+  if (userIds.length === 0) return joined;
+  const accepted = await db.select({ userId: userInvitations.acceptedBy, at: userInvitations.acceptedAt }).from(userInvitations)
+    .where(and(
+      eq(userInvitations.venueId, venueId),
+      eq(userInvitations.status, "accepted"),
+      inArray(userInvitations.acceptedBy, [...userIds]),
+      notExists(db.select({ one: sql`1` }).from(generalAuditLog).where(and(
+        eq(generalAuditLog.action, MEMBER_REMOVED.action),
+        eq(generalAuditLog.targetType, MEMBER_REMOVED.targetType),
+        eq(generalAuditLog.targetId, sql`${userInvitations.acceptedBy}::text`),
+        gt(generalAuditLog.createdAt, userInvitations.acceptedAt),
+      ))),
+    ))
+    .orderBy(asc(userInvitations.acceptedAt));
+  for (const { userId, at } of accepted) if (userId !== null && at !== null && !joined.has(userId)) joined.set(userId, at);
+  return joined;
+}
+
 async function readTeam(db: Database, venueId: string, now: Date): Promise<VenueTeam> {
   const memberRows = await db.select({
     id: users.id,
@@ -89,15 +133,17 @@ async function readTeam(db: Database, venueId: string, now: Date): Promise<Venue
     name: users.name,
     email: users.email,
     role: users.role,
-    joinedAt: users.createdAt,
+    createdAt: users.createdAt,
   }).from(users)
     .where(and(eq(users.venueId, venueId), inArray(users.role, [...VENUE_TEAM_ROLES])))
     .orderBy(asc(users.name));
+  const joined = await joinedByInvitation(db, venueId, memberRows.map((row) => row.id));
   const rank = (role: string): number => VENUE_TEAM_ROLES.findIndex((teamRole) => teamRole === role);
   const members: VenueTeamMember[] = memberRows.flatMap((row) => {
     const role = UserRoleSchema.safeParse(row.role);
     return role.success ? [{
-      id: row.id, name: row.displayName ?? row.name, email: row.email, role: role.data, joinedAt: row.joinedAt.toISOString(),
+      id: row.id, name: row.displayName ?? row.name, email: row.email, role: role.data,
+      joinedAt: (joined.get(row.id) ?? row.createdAt).toISOString(),
     }] : [];
   }).sort((a, b) => rank(a.role) - rank(b.role));
 
@@ -204,6 +250,13 @@ export async function venueTeamRoutes(
 
     const { email, role } = body.data;
     const actorId = request.user.id;
+    // The name people know the administrator by, as the list shows it. Read
+    // before the invitation is written (nothing below changes their own row):
+    // read after it, a read refused for want of a database connection answered
+    // 503 for an invitation that stood, and its email never went.
+    const [actor] = await db.select({ name: users.name, displayName: users.displayName }).from(users)
+      .where(eq(users.id, actorId)).limit(1);
+    const inviterName = actor?.displayName ?? actor?.name ?? request.user.name;
     try {
       const invitation = await db.transaction(async (tx) => {
         const [workspace] = await tx.select({ id: workspaces.id }).from(workspaces)
@@ -239,10 +292,6 @@ export async function venueTeamRoutes(
         return row;
       });
 
-      // The name people know the administrator by, as the list shows it.
-      const [actor] = await db.select({ name: users.name, displayName: users.displayName }).from(users)
-        .where(eq(users.id, actorId)).limit(1);
-      const inviterName = actor?.displayName ?? actor?.name ?? request.user.name;
       const emailDelivery = await deliverInvitation(db, request.log, venue, invitation, inviterName);
       const shown = toInvitation(invitation, inviterName);
       if (shown === null) throw new Error("A team invitation was recorded without an email or a known role");
@@ -275,5 +324,22 @@ export async function venueTeamRoutes(
       if (error instanceof OnboardingConflict) return reply.status(error.statusCode).send({ error: error.message, code: error.code });
       throw error;
     }
+  });
+
+  // DELETE /members/:userId — take someone off the venue's team (T-802). They
+  // keep their account as a customer; their layouts and enquiries stay with
+  // the venue; an invitation brings them back.
+  server.delete("/members/:userId", { preHandler: [authenticate] }, async (request, reply) => {
+    const params = MemberParams.safeParse(request.params);
+    if (!params.success) return reply.status(400).send({ error: "Invalid team member", code: "VALIDATION_ERROR" });
+    if (!canManageVenueTeam(request.user, params.data.venueId)) return reply.status(403).send(FORBIDDEN);
+    const result = await removeVenueTeamMember(db, {
+      venueId: params.data.venueId, userId: params.data.userId, actorUserId: request.user.id,
+    });
+    if (result.kind === "refused") {
+      const refusal = REMOVAL_REFUSALS[result.code];
+      return reply.status(refusal.status).send({ error: refusal.error, code: result.code });
+    }
+    return reply.status(204).send();
   });
 }

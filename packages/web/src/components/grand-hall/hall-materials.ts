@@ -38,6 +38,7 @@ import { HALL_GLAZING_PAINT, HALL_OPENINGS, HALL_WALLS, isWindow } from "./hall-
 import { CARD, cardColour, cardLit } from "./hall-beyond.js";
 import { BAY_FRONT, BAY_SLOTS, DOOR_SLOTS, LINTEL_RELEASE, WALL_BODY_TOP } from "./hall-wall-body.js";
 import { cutEdge, GILT_COLOUR, type CutEdge } from "./hall-cut-lines.js";
+import { sectionMaskClearsBays } from "./hall-cut-raycast.js";
 import type { HallSun } from "./hall-sun.js";
 import { hallSkyUniforms } from "./hall-sky-runtime.js";
 import { HALL_MOODS, type HallMoodUniforms } from "./hall-mood.js";
@@ -533,6 +534,8 @@ export interface HallMaterialOptions {
   readonly detail?: HallDetailLayer | null;
   /** The section's room line, which a near wall's slivers past its cut take (outsideSliver; null: none). */
   readonly sliverColour?: SliverColour | null;
+  /** Whether the floor carries its light: the windows' and chandeliers' images and pools (hall-floor-light.ts; default true). */
+  readonly floorLight?: boolean;
 }
 
 export type HallMaterials = ReadonlyMap<HallMaterialKey, Material>;
@@ -551,12 +554,22 @@ export function createHallMaterials(
     glazing: options.glazing ?? null, alphaToCoverage: options.alphaToCoverage ?? false, section, detail: options.detail ?? null,
     sliverColour: options.sliverColour ?? null,
   };
+  // The floor's light (hall-floor-light.ts): the mood's daylight and chandeliers, the bake's own window pools
+  // (bakedIrradiance's daylight term), which the floor raises, and the window wall's cut (HALL_WALLS' first), at
+  // which the windows mirrored in it are clipped.
+  const daylight = mood.daylight.rgb.mul(mood.daylightIntensity);
+  const baked = attribute("aLight", "vec4");
+  const floorLit = options.floorLight === false ? null : {
+    daylight, chandelier: mood.chandelier.rgb.mul(mood.chandelierIntensity), daylightStrength: mood.daylightIntensity,
+    pool: daylight.mul(baked.z).mul(baked.x.mul(0.5).add(0.5)), windowCut: section.cuts[0],
+  };
   for (const key of Object.keys(table) as HallMaterialKey[]) {
     // The floor is drawn (hall-floor.ts), lit by the same baked light.
     const floorLight = sun === null ? bakedIrradiance(mood) : bakedIrradiance(mood).add(sunIrradiance(sun));
-    const material = key === "floor" ? createOakFloorMaterial(floorLight, section.chandeliersAway) : createSurface(table[key], mood, photos, sun, surface);
+    const material = key === "floor" ? createOakFloorMaterial(floorLight, section.chandeliersAway, floorLit) : createSurface(table[key], mood, photos, sun, surface);
     if (material instanceof MeshBasicNodeMaterial || material instanceof MeshStandardNodeMaterial) {
-      material.maskNode = sectionMask(section, key === "wallPhoto" || key === "wallPhotoGloss");
+      // A raycast keeps to the same mask (hall-cut-raycast.ts), so a tape meets only what is drawn.
+      material.maskNode = sectionMask(section, sectionMaskClearsBays(key));
     }
     material.name = `grand-hall-${key}`;
     materials.set(key, material);

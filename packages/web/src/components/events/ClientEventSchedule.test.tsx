@@ -97,6 +97,16 @@ describe("customer planning schedule", () => {
     expect(await screen.findByText("Wedding, 14 March 2027")).toBeTruthy();
   });
 
+  it("leaves a guest count nobody has stated out of the heading, and says a stated one", () => {
+    // An event holds 0 until someone gives a count: 0 is not a count of guests.
+    const facts = (): string | null | undefined => document.querySelector(".client-event-heading > p:last-child")?.textContent;
+    render(<ClientEventHeading data={{ ...data, event: { ...data.event, guestCount: 0 } }} />);
+    expect(facts()).toBe("City rooms");
+    cleanup();
+    render(<ClientEventHeading data={data} />);
+    expect(facts()).toBe("City rooms · 12 guests");
+  });
+
   it("names an event stored under the client's email by its occasion and the venue's day, never the address", () => {
     const filed: ClientEventSchedule = {
       ...data, event: { ...data.event, name: "guest@example.test — Wedding", eventType: "wedding", startsAt: "2027-03-14T18:00:00.000Z" },

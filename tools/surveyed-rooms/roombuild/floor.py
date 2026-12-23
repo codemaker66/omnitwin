@@ -7,7 +7,8 @@ run, towards the middle. gauss1d, blur and masked_blur are flatten-floor.py's ow
 runs at import, so they are copied, and the tests compare them with the original). Gates the
 Grand Hall never opens: B17 (no refill.shift: no refills), B18 (the outline is not a rectangle:
 texels outside it leave the floor mask before the blurs), B19 (boards run along z: the refill
-rolls along rows).
+rolls along rows), B29 (a floor-patch edit: a rectangle of the flattened floor taken from the same
+floor a stated way off, after the refills and whether or not there is a refill.shift; patch_floor).
 pack: the flattened floor at each survey.outputs.floor size.
 """
 import json
@@ -15,6 +16,8 @@ import os
 
 import numpy as np
 from PIL import Image
+
+import roomlib
 
 from . import legacy
 from .relief import polygon_mask
@@ -56,6 +59,46 @@ def blur(a, sigma_px):
 
 def masked_blur(a, m, sigma_px):
     return blur(a * m[..., None], sigma_px) / np.maximum(blur(m, sigma_px), 1e-6)[..., None]
+
+
+def patch_floor(F, patches, x0, z1, ppm):
+    """The floor photograph F with the config's floor-patch rectangles laid on it (gate B29).
+
+    F has its columns along planner +x from x0 and its rows from planner z1 down, ppm texels a
+    metre. `patches` are (xa, xb, za, zb, dx, dz) in planner metres: every texel of the rectangle
+    xa..xb by za..zb takes the texel dx along x and dz along z from it, so the texel at (x, z) takes
+    the one at (x + dx, z + dz). The rectangle's edges and the offset are rounded to whole texels,
+    each on its own (roomlib.floor_patch_texels).
+
+    A patch is feathered inward over roomlib.FLOOR_PATCH_FEATHER, as atlas.patch feathers a wall's:
+    nothing in the texels along the rectangle's edge, full strength from that far inside it, so the
+    rectangle's outer band still shows what lies beneath. Every patch takes from F as it was handed
+    in, never from another patch's work, so no patch copies what another laid; where two rectangles
+    overlap, the later one lies over the earlier, so there the order of `patches` is part of the
+    result.
+
+    Returns a new array and leaves F as it was. A rectangle or a source that reaches outside F is
+    refused. check_room works the texels out with the same function and holds them to the
+    photograph the config lays (roomlib.floor_photo_size texels, from the outline's lowest x and
+    highest z, at survey.floorPhoto.ppm). So a checked config is refused here only when F, x0, z1
+    or ppm is not that photograph's: a floor projected for another outline or at another ppm (a
+    work directory older than the config), or a caller's own. One thing the checker holds and this
+    does not: a rectangle of fewer than roomlib.floor_patch_least texels across is laid here as
+    far as its ramp goes, with no texel at full strength."""
+    out = F.copy()
+    h, w = F.shape[:2]
+    feather = roomlib.FLOOR_PATCH_FEATHER * ppm
+    ramp = lambda n: np.clip(np.minimum(np.arange(n), np.arange(n)[::-1]) / feather, 0, 1)  # noqa: E731
+    for xa, xb, za, zb, dx, dz in patches:
+        c0, c1, r0, r1, sc, sr = roomlib.floor_patch_texels(x0, z1, ppm, xa, xb, za, zb, dx, dz)
+        where = f'floor-patch x {xa:g}..{xb:g}, z {za:g}..{zb:g}'
+        if not (0 <= c0 < c1 <= w and 0 <= r0 < r1 <= h):
+            raise ValueError(f'{where}: not a rectangle of the floor photograph ({w} x {h} texels from x {x0:g}, z {z1:g})')
+        if not (0 <= c0 + sc and c1 + sc <= w and 0 <= r0 + sr and r1 + sr <= h):
+            raise ValueError(f'{where}: its source, {dx:+g} m along x and {dz:+g} m along z, reaches outside the floor photograph')
+        alpha = np.minimum.outer(ramp(r1 - r0), ramp(c1 - c0))[..., None]
+        out[r0:r1, c0:c1] = out[r0:r1, c0:c1] * (1 - alpha) + F[r0 + sr:r1 + sr, c0 + sc:c1 + sc] * alpha
+    return out
 
 
 def flatten(room, src, dst, ppm):
@@ -110,6 +153,13 @@ def flatten(room, src, dst, ppm):
         discs = len(DISCS)
     else:
         print('floor refills skipped: no survey.floorPhoto.refill.shift')               # B17
+    patches = room.floor_patches()
+    if patches:                                                                         # B29
+        # What stood on the floor when it was scanned and is not in the room's picture: each
+        # rectangle takes the same floor a stated way off, with or without the refills above, in
+        # the order of the config's edits (a later one lies over an earlier where they overlap).
+        F = patch_floor(F, patches, x0, z1, ppm)
+        print('floor patches', len(patches))
     np.savez_compressed(dst, rgb=F.astype(np.float32), weight=w)
     print('flattened', A.shape, 'floor texels', int(M.sum()), 'refill discs', discs)
 

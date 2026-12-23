@@ -1,7 +1,7 @@
 # What format should the sorting take? — research and recommendation
 
 **Date:** 2026-08-16 · **Status:** research; nothing here is built · **Asked by:** Blake — full autonomy to
-propose anything from Likert sliders to "a completely revolutionary format unique to us".
+propose anything from Likert sliders to a completely revolutionary format unique to us.
 
 ## The one number that decides everything
 

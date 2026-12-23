@@ -63,8 +63,26 @@ export type TaskGroupKind = z.infer<typeof TaskGroupKindSchema>;
 export const SequenceKindSchema = z.enum(["load_in", "breakdown"]);
 export type SequenceKind = z.infer<typeof SequenceKindSchema>;
 
+/** The phrases the public-wording rule below refuses (SafeOpsTextSchema), as
+ *  it reads them: whole words, any case. Exported so that code which must
+ *  serve exempt staff text to a reader carrying this rule can find exactly
+ *  these phrases (api services/event-day-staff-words.ts). */
+export const PUBLIC_CLAIM_PHRASES = [
+  "fire approved",
+  "certified safe",
+  "legally compliant",
+  "survey-grade",
+  "approved for occupancy",
+  "guaranteed accessible",
+  "Black Label",
+  "production ready",
+  "photoreal digital twin",
+] as const;
+
+const PUBLIC_CLAIM_PATTERN = new RegExp(`\\b(${PUBLIC_CLAIM_PHRASES.join("|")})\\b`, "iu");
+
 export const SafeOpsTextSchema = z.string().trim().min(1).max(4000).superRefine((text, ctx) => {
-  const unsafe = /\b(fire approved|certified safe|legally compliant|survey-grade|approved for occupancy|guaranteed accessible|Black Label|production ready|photoreal digital twin)\b/iu.exec(text);
+  const unsafe = PUBLIC_CLAIM_PATTERN.exec(text);
   if (unsafe !== null) {
     ctx.addIssue({
       code: "custom",

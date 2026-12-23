@@ -19,10 +19,10 @@ describe("onboarding contracts", () => {
         address: "85 Glassford Street, Glasgow G1 1UH",
       },
       ownerInvite: {
-        email: "owner@tradeshall.co.uk",
+        email: "owner@example.test",
       },
       staffInvites: [
-        { email: "events@tradeshall.co.uk", workspaceRole: "staff", venueRole: "staff" },
+        { email: "events@example.test", workspaceRole: "staff", venueRole: "staff" },
       ],
       entitlement: {
         planKey: "managed_deployment",
@@ -93,10 +93,10 @@ describe("onboarding contracts", () => {
         address: "85 Glassford Street, Glasgow G1 1UH",
       },
       ownerInvite: {
-        email: "owner@tradeshall.co.uk",
+        email: "owner@example.test",
       },
       staffInvites: [
-        { email: "OWNER@tradeshall.co.uk", workspaceRole: "staff", venueRole: "staff" },
+        { email: "OWNER@example.test", workspaceRole: "staff", venueRole: "staff" },
       ],
       entitlement: {
         planKey: "managed_deployment",

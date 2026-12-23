@@ -59,7 +59,7 @@ full suite. This remains an operator-invoked hardware gate, not an unattended
 worker service or a new server-side branch protection.
 
 Private exact-source receipts are under
-`D:/claude/venviewer-browser-release-20260915/output/qualification/production-ac338696/`:
+the local evidence folder:
 `attempt-2/final-gate-review.json`, `attempt-2/clock-diagnosis/`,
 `final-public-release/rotation-receipt.json` and `live-flow-final.json`.
 The earlier cold Clerk/asset delay and zero-decoded-chunk observation remain in
@@ -123,7 +123,7 @@ delivery remain required. The earlier evidence below is retained history.
 
 ## Source and baseline
 
-Owned checkout: `D:/claude/venviewer-browser-release-20260915`, branch
+Owned checkout: a separate worktree, `venviewer-browser-release-20260915`, branch
 `codex/browser-release-20260915`. Creation baseline `54ebfc61`; separately shipped
 dependency release `641f26674bde55102221042e42967619bbd8b607` was fast-forwarded into
 the candidate. Frozen install/postinstall passed. Goal16 has completed and returned
@@ -133,7 +133,7 @@ image checks remain intact.
 All four original hosted shards were audited: **84 failed, 114 passed, 37 skipped,
 116 never executed**. Each failed name also failed on predecessor `28209abc`; that
 does not excuse the failures. Full logs and comparison remain under
-`D:/claude/venviewer-planner-release-20260915/output/qualification/release/`.
+the local evidence folder.
 The later `641f2667` hosted run had 85 failed, 106 passed, 28 skipped and 132
 unexecuted cases. Its newly exposed venue-save locator and tool-pill wait failures
 are repaired; its Twin timing failure remains part of the open gate.
@@ -174,7 +174,7 @@ Do not add these counts together: some runs deliberately overlap.
 | Final button/capture/tool union | Initial run: 52 passed, one staged pending-state race failed, one original walk-exit skip; all 45 button cases passed | `output/playwright/root-integrated-1.json` |
 | Staged pending-state correction | Explicit 50Mbps CDP workload and DOM-ready navigation preserve the pending assertion; focused rerun passed, zero retries | `output/playwright/staged-integrated-2.json` |
 | Linux state visual/frame cases | 22/22 passed in 188.18s, zero retries/skips, updates disabled, unchanged image/frame limits | `output/playwright/t613-state-visuals/linux-strict-final-1/results.json` |
-| Twin HUD and native room navigation | Earlier 24/24 Linux cases passed; final whole-suite requalification remains open | `C:/Users/blake/AppData/Local/Temp/venviewer-linux-twin-delivery-20260915` |
+| Twin HUD and native room navigation | Earlier 24/24 Linux cases passed; final whole-suite requalification remains open | `venviewer-linux-twin-delivery-20260915` in a local temporary folder |
 | Mobile/schedule units | 43 cases across four files passed on integrated dependency pins | `output/playwright/t613-mobile-nav/verification-manifest.json` |
 | Playwright configuration and composer units | 25 cases across two files passed | `output/qualification/config-composer-integrated.log` |
 | Types and lint | Affected app and whole-E2E types plus scoped lint passed; final Hallkeeper assertion checks also passed | Mobile manifest; state-visual `final-e2e-types-3.log` and `final-eslint-2.log` |

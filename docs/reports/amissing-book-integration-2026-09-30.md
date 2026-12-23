@@ -62,7 +62,7 @@ event hold work; no clipped text, horizontal overflow or browser errors found.
 This is local candidate evidence, not live CMS publication or aesthetic approval.
 
 Bulk screenshots, logs and baseline JSON are outside the repository at
-`D:/claude/amissing-book-integration-20260930/`.
+the local `amissing-book-integration-20260930` folder.
 
 Initial integration qualification passed: seven browser cases on the exact packaged production
 build, including desktop 1440×900, touch phone 390×844 orientation prompt and

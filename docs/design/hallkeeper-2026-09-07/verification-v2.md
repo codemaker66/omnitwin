@@ -6,7 +6,7 @@
 
 The expanded experience is designed in [care and craft](care-and-craft.md), supported by the [complete first workflow](workflow.md), three focused research/review documents and [four revised image prompts](image-prompts-v2.md). The [acceptance matrix](experience-acceptance.md) traces the user’s requirements to design and browser evidence. The first study and its evidence are retained.
 
-The updated interactive concept is `C:/Users/blake/.codex/visualizations/2026/09/07/01a07bad-cdd7-72f2-88e3-2ff82e1fe7fe/hallkeeper-care.html`. Final SHA-256: `2CAAA19C832487BD66CCCCBDFB13EECBD842D1FA711687DA07CD60311CEF4EA9`. It is conversation content, not a deployed application. All people, events, replies, arrangements and actions are fictional and visibly labelled as simulated. No external message is sent.
+The updated interactive concept is `hallkeeper-care.html`, in Codex's local data folder. Final SHA-256: `2CAAA19C832487BD66CCCCBDFB13EECBD842D1FA711687DA07CD60311CEF4EA9`. It is conversation content, not a deployed application. All people, events, replies, arrangements and actions are fictional and visibly labelled as simulated. No external message is sent.
 
 ## Research and independent review
 

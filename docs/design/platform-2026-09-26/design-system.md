@@ -8,7 +8,7 @@ Draft 1, 26 September 2026. This is a proposal for Blake's review. Blake is the 
 
 **Purpose.** This document defines one design system for every Venviewer surface. It is built from the two references Blake has approved:
 
-- **The Enquiries desk.** Blake judged it "much cleaner", "not a slog to the eyes" and "inviting" (`.claude/conventions/product-experience.md`, "The supreme principle"). Its design record was written before that verdict and still reads "verdict pending" (`docs/design/enquiries-desk-2026-09-24/README.md:6`).
+- **The Enquiries desk.** Blake judged it much cleaner, not tiring to look at, and inviting (`.claude/conventions/product-experience.md`, "The supreme principle"). Its design record was written before that verdict and still reads "verdict pending" (`docs/design/enquiries-desk-2026-09-24/README.md:6`).
 - **The selected inventory composition** (`docs/design/references/venviewer-selected-inventory-2026-09-06.png`).
 
 **Evidence used.**
@@ -41,9 +41,9 @@ Draft 1, 26 September 2026. This is a proposal for Blake's review. Blake is the 
 
 ### 1.1 The founder's principle
 
-Blake's words are recorded verbatim in `.claude/conventions/product-experience.md`. The core of them:
+Blake's words are kept in `.claude/conventions/product-experience.md`. In short:
 
-> "we want people to feel good about themselves and work because the tools they are using are so beautiful and intuitive and streamline their work flow … we must never daunt any user or client by making things look like hard work … our core philosophy is to 'MAKE EVERYONE'S LIFE EASIER'."
+People should feel good about themselves and their work because the tools they use are so beautiful and intuitive and streamline their workflow. No user or client should ever be daunted by things that look like hard work. The core philosophy is to **make everyone's life easier**.
 
 The same file turns this into six commitments. Every rule below serves one of them.
 

@@ -135,7 +135,7 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
     const guest = await server.inject({ method: "POST", url: `/public/configurations/${preview.id}/objects/batch`, payload: batch(preview.objects) });
     expect(guest.statusCode, guest.body).toBe(200);
     const edited = await server.inject({ method: "PATCH", url: `/configurations/${owned.id}`, headers: bearer(planner),
-      payload: { metadata: { instructions: { accessNotes: "Side door" } } } });
+      payload: { metadata: { instructions: { specialInstructions: "Keep", accessNotes: "Side door" } }, instructionsBase: { specialInstructions: "Keep" } } });
     expect(edited.statusCode, edited.body).toBe(200);
     const removed = await server.inject({ method: "DELETE", url: `/configurations/${doomed.id}`, headers: bearer(planner) });
     expect(removed.statusCode, removed.body).toBe(204);
@@ -964,6 +964,131 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
       expect(sentTo).toContain(`${stays.id}@hot-paths.invalid`);
       expect(sentTo).not.toContain(`${moved.id}@hot-paths.invalid`);
       expect(sentTo).not.toContain(`${demoted.id}@hot-paths.invalid`);
+    });
+
+    // A pass sends one reminder after another, and each send takes time. The
+    // owner is read again just before their reminder goes, by the same rule:
+    // moved to another venue, or out of the roles that own holds, each alone.
+    it.each([
+      ["moved to another venue", "venue"],
+      ["no longer in a role that owns holds", "role"],
+    ] as const)("tells no owner %s while the pass was sending earlier reminders", async (_what, removal) => {
+      const a = await venue(`reminder owner removed mid-pass: ${removal}`);
+      const elsewhere = await venue(`reminder owner removed mid-pass: ${removal}, elsewhere`);
+      const now = Date.now();
+      const stays = await a.actor("staff");
+      const removed = await a.actor("staff");
+      // The first decides half a minute sooner, so its reminder goes first.
+      const hold = (ownerUserId: string, title: string, laterMs: number): typeof schema.bookings.$inferInsert => ({
+        venueId: a.venueId, spaceId: a.rooms[0] ?? "", kind: "hold", title, rank: 1, ownerUserId,
+        decisionAt: new Date(now + 3 * DAY + laterMs), startsAt: new Date(now + 10 * DAY + laterMs), endsAt: new Date(now + 10 * DAY + laterMs + 4 * HOUR),
+      });
+      const rows = await insertBoundBookings(db, [hold(stays.id, "Reminder sent first", 0), hold(removed.id, "Owner removed meanwhile", 30_000)]);
+
+      const sentTo: string[] = [];
+      const summary = await runHoldReminderPass({
+        db, dryRun: false, now: new Date(now + 60_000),
+        send: async (payload) => {
+          sentTo.push(payload.to);
+          // While the first reminder is on its way, the second hold's owner
+          // moves to another venue, or out of the roles that own holds.
+          if (payload.to === `${stays.id}@hot-paths.invalid`) {
+            await db.update(schema.users).set(removal === "venue" ? { venueId: elsewhere.venueId } : { role: "client" })
+              .where(eq(schema.users.id, removed.id));
+          }
+          return true;
+        },
+      });
+      const mine = summary.reminders.filter((row) => rows.some((booking) => booking.id === row.bookingId));
+      expect(Object.fromEntries(mine.map((row) => [row.holdTitle, [row.outcome, row.ownerName]]))).toEqual({
+        "Reminder sent first": ["sent", "Fixture"],
+        "Owner removed meanwhile": ["no_owner", null],
+      });
+      expect(sentTo).toContain(`${stays.id}@hot-paths.invalid`);
+      expect(sentTo).not.toContain(`${removed.id}@hot-paths.invalid`);
+      // The summary's counts agree with its lines.
+      expect(summary.sent + summary.failed).toBe(summary.due);
+      expect(summary.noOwner).toBe(summary.reminders.filter((row) => row.outcome === "no_owner").length);
+    });
+
+    // The hold itself is read again too: one confirmed, released, deleted or
+    // given another decision date while earlier reminders were being sent is
+    // not reminded about as it was read. A new date earns its own reminders
+    // on a later pass.
+    it("sends no reminder for a hold confirmed, released, deleted or extended while the pass was sending earlier ones", async () => {
+      const a = await venue("reminder hold changed mid-pass");
+      const now = Date.now();
+      const owner = await a.actor("staff");
+      // Each decides ten seconds after the one before, so the first goes first;
+      // each on its own evening, so none shares a ladder.
+      const hold = (title: string, order: number): typeof schema.bookings.$inferInsert => ({
+        venueId: a.venueId, spaceId: a.rooms[0] ?? "", kind: "hold", title, rank: 1, ownerUserId: owner.id,
+        decisionAt: new Date(now + 3 * DAY + order * 10_000),
+        startsAt: new Date(now + (10 + order) * DAY), endsAt: new Date(now + (10 + order) * DAY + 4 * HOUR),
+      });
+      const rows = await insertBoundBookings(db, [
+        hold("Reminder sent first", 0), hold("Confirmed meanwhile", 1), hold("Released meanwhile", 2),
+        hold("Deleted meanwhile", 3), hold("Extended meanwhile", 4),
+      ]);
+      const idOf = (title: string): string => rows.find((row) => row.title === title)?.id ?? "";
+
+      const sentTitles: string[] = [];
+      const summary = await runHoldReminderPass({
+        db, dryRun: false, now: new Date(now + 60_000),
+        send: async (_payload, options) => {
+          const mineSent = rows.find((row) => options.idempotencyKey.startsWith(`hold-reminder:${row.id}:`));
+          if (mineSent === undefined) return true;
+          sentTitles.push(mineSent.title);
+          // While the first reminder is on its way, colleagues take the other
+          // holds on: one confirmed, one released, one deleted, one given a
+          // decision date a day later.
+          if (mineSent.title === "Reminder sent first") {
+            await db.update(schema.bookings).set({ kind: "ink", rank: null }).where(eq(schema.bookings.id, idOf("Confirmed meanwhile")));
+            await db.update(schema.bookings).set({ status: "released" }).where(eq(schema.bookings.id, idOf("Released meanwhile")));
+            await db.update(schema.bookings).set({ deletedAt: new Date() }).where(eq(schema.bookings.id, idOf("Deleted meanwhile")));
+            await db.update(schema.bookings).set({ decisionAt: new Date(now + 4 * DAY + 40_000) })
+              .where(eq(schema.bookings.id, idOf("Extended meanwhile")));
+          }
+          return true;
+        },
+      });
+      const mine = summary.reminders.filter((row) => rows.some((booking) => booking.id === row.bookingId));
+      expect(Object.fromEntries(mine.map((row) => [row.holdTitle, row.outcome]))).toEqual({
+        "Reminder sent first": "sent",
+        "Confirmed meanwhile": "changed",
+        "Released meanwhile": "changed",
+        "Deleted meanwhile": "changed",
+        "Extended meanwhile": "changed",
+      });
+      expect(sentTitles).toEqual(["Reminder sent first"]);
+      // The summary's counts agree with its lines.
+      expect(summary.sent + summary.failed).toBe(summary.due);
+      expect(summary.changed).toBe(summary.reminders.filter((row) => row.outcome === "changed").length);
+    });
+
+    // A send the provider may yet take is tried again after a pause. Before
+    // each retry the mailer asks whether the reminder is still to go: an owner
+    // removed during the pause is not told.
+    it("hands the mailer a check, for each retry, that answers no once the owner is removed", async () => {
+      const a = await venue("reminder owner removed during a retry");
+      const now = Date.now();
+      const owner = await a.actor("staff");
+      const [row] = await insertBoundBookings(db, [{
+        venueId: a.venueId, spaceId: a.rooms[0] ?? "", kind: "hold", title: "Owner removed during a retry", rank: 1, ownerUserId: owner.id,
+        decisionAt: new Date(now + 3 * DAY), startsAt: new Date(now + 10 * DAY), endsAt: new Date(now + 10 * DAY + 4 * HOUR),
+      }]);
+      const answers: (boolean | undefined)[] = [];
+      await runHoldReminderPass({
+        db, dryRun: false, now: new Date(now + 60_000),
+        send: async (_payload, options) => {
+          if (row === undefined || !options.idempotencyKey.startsWith(`hold-reminder:${row.id}:`)) return true;
+          answers.push(await options.stillWanted?.());
+          await db.update(schema.users).set({ role: "client" }).where(eq(schema.users.id, owner.id));
+          answers.push(await options.stillWanted?.());
+          return false;
+        },
+      });
+      expect(answers).toEqual([true, false]);
     });
 
     it("lets one replay retry a failed reminder send, dedupes the others, and never reclaims a sent one", async () => {

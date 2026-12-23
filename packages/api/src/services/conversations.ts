@@ -188,6 +188,12 @@ interface ThreadSeed {
   readonly createdByUserId: string | null;
 }
 
+/** threads.title is varchar(160). A request's thread takes the request's
+ *  summary, which holds its room's name (up to 200 characters): unclipped, a
+ *  room longer than about 140 refused the request at its raise (22001; found
+ *  under #495's review, LN2). */
+export const THREAD_TITLE_MAX = 160;
+
 /** Insert-or-read against threads_one_per_subject: the index decides. */
 async function getOrCreateThread(conn: Conn, seed: ThreadSeed): Promise<{ created: boolean; row: ThreadRow }> {
   const inserted = await conn
@@ -200,7 +206,7 @@ async function getOrCreateThread(conn: Conn, seed: ThreadSeed): Promise<{ create
       eventId: seed.eventId,
       requestId: seed.requestId,
       subjectUserId: null,
-      title: seed.title,
+      title: seed.title === null ? null : clipName(seed.title, THREAD_TITLE_MAX),
       createdByUserId: seed.createdByUserId,
     })
     .onConflictDoNothing()
@@ -451,17 +457,25 @@ export async function sendMessageCore(
   if (thread === null) return THREAD_NOT_FOUND;
   if (!(await admits(db, actor, thread))) return FORBIDDEN;
 
-  const sent = await db.transaction((tx) => appendMessage(tx, thread, {
-    kind: "text", authorUserId: actor.id, authorName: actor.name, authorRole: actor.role,
-    body: input.body, idempotencyKey: input.idempotencyKey,
-  }));
-  const after = await loadThread(db, threadId);
-  const receipts = sent.replay ? (await receiptsFor(db, [sent.row.id])).get(sent.row.id) ?? [] : [];
+  // The thread as the message leaves it, and a replay's receipts, are read on
+  // the message's own connection before it commits. Read after, they could be
+  // refused in a full pool: the message stood, the sender was told 503, and
+  // their retry (the same key) was a replay, which is never announced, so the
+  // other side was never told of the message.
+  const sent = await db.transaction(async (tx) => {
+    const appended = await appendMessage(tx, thread, {
+      kind: "text", authorUserId: actor.id, authorName: actor.name, authorRole: actor.role,
+      body: input.body, idempotencyKey: input.idempotencyKey,
+    });
+    const after = await loadThread(tx, threadId);
+    const receipts = appended.replay ? (await receiptsFor(tx, [appended.row.id])).get(appended.row.id) ?? [] : [];
+    return { ...appended, after, receipts };
+  });
   return {
     ok: true,
     replay: sent.replay,
-    thread: serializeThread(after ?? thread),
-    message: serializeMessage(sent.row, receipts),
+    thread: serializeThread(sent.after ?? thread),
+    message: serializeMessage(sent.row, sent.receipts),
   };
 }
 

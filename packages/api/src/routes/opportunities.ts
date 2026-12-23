@@ -6,11 +6,18 @@ import {
   CreateActivitySchema,
   CreateFollowUpTaskSchema,
   CreateOpportunitySchema,
+  OPPORTUNITY_CHANGED_SINCE_SEEN,
+  OPPORTUNITY_SEEN_FIELDS,
   OPPORTUNITY_STAGES,
   UpdateFollowUpTaskSchema,
   UpdateOpportunitySchema,
   isValidOpportunityStageTransition,
+  opportunityFieldsChangedSinceSeen,
+  type OpportunityLostTo,
+  type OpportunitySeenField,
+  type OpportunitySeenValue,
   type OpportunityStage,
+  type UpdateOpportunity,
 } from "@omnitwin/types";
 import {
   activities,
@@ -49,6 +56,7 @@ import type { PeopleConn, PeopleTx } from "../services/people-records.js";
 import { mergedPerson } from "./people.js";
 import { lostToRefusal, recordLoss } from "../services/competitor-watch-data.js";
 import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 
 const IdParam = z.object({ id: z.uuid() });
 const TaskParam = z.object({ id: z.uuid(), taskId: z.uuid() });
@@ -81,6 +89,68 @@ const STAGE_CHANGED = {
   error: "The deal changed after this screen read it, so nothing was done. Reload it to see where it stands.",
   code: "OPPORTUNITY_STAGE_CHANGED",
 } as const;
+
+/** Refused because someone else changed a field this change changes after
+ *  the person's screen read it: the Diary's words, for a deal. */
+const CHANGED_SINCE_SEEN_WORDS = "This deal was changed elsewhere after it was opened here, so nothing was saved.";
+
+/** A deal's fields as the API answers them, to judge what a person saw. */
+function seenFormOf(row: typeof opportunities.$inferSelect): Record<OpportunitySeenField, OpportunitySeenValue> {
+  return {
+    title: row.title,
+    clientAccountId: row.clientAccountId,
+    primaryContactId: row.primaryContactId,
+    sourceEnquiryId: row.sourceEnquiryId,
+    eventType: row.eventType,
+    preferredDate: row.preferredDate,
+    guestCount: row.guestCount,
+    estimatedValueMinor: row.estimatedValueMinor,
+    currency: row.currency,
+    nextAction: row.nextAction,
+    nextActionDueAt: row.nextActionDueAt === null ? null : row.nextActionDueAt.toISOString(),
+  };
+}
+
+/** What a change sets, of the fields a person can say they saw. */
+function settingOf(patch: UpdateOpportunity): Partial<Record<OpportunitySeenField, OpportunitySeenValue>> {
+  return Object.fromEntries(OPPORTUNITY_SEEN_FIELDS.map((field) => [field, patch[field]]));
+}
+
+/**
+ * Whether the deal's newest line of history is this very closing: this
+ * person's move to this stage, for this reason and with this winner. Their
+ * first press then landed and only its answer was lost. Space around the
+ * reason aside, any other word, person, venue or figure is another closing.
+ */
+async function isClosingOnRecord(tx: PeopleTx, opportunityId: string, closing: {
+  readonly stage: OpportunityStage;
+  readonly actorId: string;
+  readonly note: string | null | undefined;
+  readonly lostTo: OpportunityLostTo | undefined;
+}): Promise<boolean> {
+  const [last] = await tx.select({
+    toStage: opportunityStatusHistory.toStage,
+    changedBy: opportunityStatusHistory.changedBy,
+    note: opportunityStatusHistory.note,
+    competitorId: competitorLosses.competitorId,
+    otherName: competitorLosses.otherName,
+    clientFigureMinor: competitorLosses.clientFigureMinor,
+    clientFigureBasis: competitorLosses.clientFigureBasis,
+  })
+    .from(opportunityStatusHistory)
+    .leftJoin(competitorLosses, eq(competitorLosses.statusHistoryId, opportunityStatusHistory.id))
+    .where(eq(opportunityStatusHistory.opportunityId, opportunityId))
+    .orderBy(desc(opportunityStatusHistory.createdAt), desc(opportunityStatusHistory.id))
+    .limit(1);
+  return last !== undefined
+    && last.toStage === closing.stage
+    && last.changedBy === closing.actorId
+    && (last.note ?? "").trim() === (closing.note ?? "").trim()
+    && last.competitorId === (closing.lostTo?.competitorId ?? null)
+    && last.otherName === (closing.lostTo?.otherName ?? null)
+    && last.clientFigureMinor === (closing.lostTo?.clientFigureMinor ?? null)
+    && last.clientFigureBasis === (closing.lostTo?.clientFigureBasis ?? null);
+}
 
 function isoToDate(value: string | null | undefined): Date | null {
   if (value === undefined || value === null) return null;
@@ -206,7 +276,7 @@ export async function opportunityRoutes(
     }
 
     const conditions = [isNull(opportunities.deletedAt)];
-    if (scope.venueId !== null) conditions.push(eq(opportunities.venueId, scope.venueId));
+    conditions.push(scope.venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, scope.venueId));
     if (parsed.data.stage !== undefined) conditions.push(eq(opportunities.stage, parsed.data.stage));
     const where = and(...conditions);
 
@@ -517,6 +587,8 @@ export async function opportunityRoutes(
     if (parsed.data.nextAction !== undefined) updateData.nextAction = parsed.data.nextAction;
     if (parsed.data.nextActionDueAt !== undefined) updateData.nextActionDueAt = isoToDate(parsed.data.nextActionDueAt);
     if (toStage !== undefined) updateData.stage = toStage;
+    // What this change sets of the fields a person can say they saw.
+    const setting = settingOf(parsed.data);
     // What a stage brings is written only on a real move: a save naming the
     // stage the deal already has keeps its step, its date and its closing date.
     if (toStage !== undefined && toStage !== fromStage) {
@@ -528,12 +600,18 @@ export async function opportunityRoutes(
         updateData.nextAction = nextActionForStage(toStage);
         if (parsed.data.nextActionDueAt === undefined) updateData.nextActionDueAt = null;
       }
+      // So a move sets the step and the date it writes, the stage's own and
+      // none included: a colleague who left them as the move leaves them has
+      // lost nothing to it, and one who set others has.
+      setting.nextAction = updateData.nextAction;
+      setting.nextActionDueAt = updateData.nextActionDueAt instanceof Date ? updateData.nextActionDueAt.toISOString() : updateData.nextActionDueAt;
     }
 
     type Updated =
       | { kind: "refused"; refusal: LinkRefusal }
       | { kind: "stage_refused"; refusal: StageRefusal }
-      | { kind: "stage_changed" }
+      | { kind: "stage_changed"; opportunity?: typeof opportunities.$inferSelect }
+      | { kind: "changed_since_seen"; fields: OpportunitySeenField[]; opportunity: typeof opportunities.$inferSelect }
       | { kind: "not_found" }
       | { kind: "updated"; opportunity: typeof opportunities.$inferSelect };
     // The deal, its stage move and who won are written together, or not at
@@ -544,12 +622,60 @@ export async function opportunityRoutes(
       // the reverse of a merge's order (see holdContact).
       const refusal = await refuseLinks(tx, opportunity.venueId, parsed.data);
       if (refusal !== null) return { kind: "refused", refusal };
-      if (stageRefusal !== null) return { kind: "stage_refused", refusal: stageRefusal };
       // An enquiry the edit names next, FOR NO KEY UPDATE, before the deal's
-      // row (the person, the enquiry, the deal): it may take the deal's event.
+      // row (the person, the enquiry, the deal), so before either reading below
+      // that locks the deal: it may take the deal's event.
       const namedEnquiry = parsed.data.sourceEnquiryId === undefined || parsed.data.sourceEnquiryId === null
         ? undefined
         : await lockDealEnquiry(tx, parsed.data.sourceEnquiryId, opportunity.venueId);
+      // A deal closed already, being closed again with a reason or a winner:
+      // saved when it is the very closing on record, and otherwise refused
+      // with the deal as it stands, so nobody's reason is called saved and
+      // thrown away. Before the stage's refusal, which would tell a person
+      // whose first press landed that a winner cannot be named. A page from
+      // before this says nothing of what it saw, and is answered as before.
+      const seen = parsed.data.seen;
+      if (seen !== undefined && toStage !== undefined && CLOSING_STAGES.has(toStage)
+        && ((parsed.data.note ?? "").trim() !== "" || lostTo !== undefined)) {
+        const [locked] = await tx.select().from(opportunities)
+          .where(eq(opportunities.id, opportunity.id))
+          .limit(1)
+          .for("no key update");
+        if (locked === undefined) return { kind: "not_found" };
+        if (locked.stage === toStage) {
+          const onRecord = await isClosingOnRecord(tx, locked.id, { stage: toStage, actorId: request.user.id, note: parsed.data.note, lostTo });
+          if (!onRecord) return { kind: "stage_changed", opportunity: locked };
+          // Anything else the change sets is still to be judged and written.
+          if (Object.values(settingOf(parsed.data)).every((value) => value === undefined)) return { kind: "updated", opportunity: locked };
+        }
+      }
+      if (stageRefusal !== null) return { kind: "stage_refused", refusal: stageRefusal };
+      // What the person saw of the fields this changes, judged under the
+      // deal's row lock: the lock the UPDATE below takes (FOR NO KEY UPDATE),
+      // taken a few statements early at the same point, so the person is
+      // still held before the deal. It waits for any other change to the deal
+      // and makes every other change wait for it, but not a new follow-up,
+      // note, move or quote that only names the deal. A field stored as neither
+      // what they saw nor what they set was changed by someone else since:
+      // nothing is written, and the deal is answered as it stands. A change
+      // that says nothing of what it saw (a page from before this) is judged
+      // as before. Only what the change writes is judged: a press on the stage
+      // the deal already has writes neither step nor date, and so judges
+      // neither, though it says what it saw of them.
+      if (seen !== undefined) {
+        const [locked] = await tx.select().from(opportunities)
+          .where(eq(opportunities.id, opportunity.id))
+          .limit(1)
+          .for("no key update");
+        if (locked === undefined) return { kind: "not_found" };
+        // A move is judged against the stage it was judged from before its
+        // step is: a deal that has left it is the stage's refusal, not a
+        // colleague's step (the move that landed first replaced the step).
+        if (toStage !== undefined && locked.stage !== fromStage) return { kind: "stage_changed" };
+        const fields = opportunityFieldsChangedSinceSeen(seenFormOf(locked), seen, setting)
+          .filter((field) => setting[field] !== undefined);
+        if (fields.length > 0) return { kind: "changed_since_seen", fields, opportunity: locked };
+      }
       // A stage is written only over the stage it was judged from: a move
       // that landed since (a colleague's, or the client's acceptance) stands,
       // and this one writes nothing, neither its history nor who won.
@@ -614,7 +740,13 @@ export async function opportunityRoutes(
     switch (outcome.kind) {
       case "refused": return reply.status(outcome.refusal.status).send(outcome.refusal.body);
       case "stage_refused": return reply.status(422).send(outcome.refusal);
-      case "stage_changed": return reply.status(409).send(STAGE_CHANGED);
+      case "stage_changed": return reply.status(409).send(outcome.opportunity === undefined ? STAGE_CHANGED
+        : { ...STAGE_CHANGED, details: { opportunity: outcome.opportunity } });
+      case "changed_since_seen": return reply.status(409).send({
+        error: CHANGED_SINCE_SEEN_WORDS,
+        code: OPPORTUNITY_CHANGED_SINCE_SEEN,
+        details: { fields: outcome.fields, opportunity: outcome.opportunity },
+      });
       case "not_found": return reply.status(404).send({ error: "Opportunity not found", code: "NOT_FOUND" });
       case "updated": return { data: outcome.opportunity };
     }

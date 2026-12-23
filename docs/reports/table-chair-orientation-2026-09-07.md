@@ -24,8 +24,8 @@ bundled and executed the actual baseline and corrected modules with Three.js:
 baseline passed 4/11 checks and failed 7 expected checks; corrected source passed
 11/11. Coverage includes round/rectangular seats at 0, 45 and 90 degrees, outside
 backrests, both theatre directions, off-centre imported models and actual generated
-chair explode/restore. Evidence: `D:/claude/chair-geometry-check.mjs` and
-`D:/claude/chair-geometry-{baseline,fixed}.log`.
+chair explode/restore. Evidence: `chair-geometry-check.mjs` and
+`chair-geometry-{baseline,fixed}.log`, kept outside the repository.
 
 Initial Vitest attempts failed during worker startup before any source imports or
 tests ran. Those infrastructure failures are not behavioral red tests. Duplicate
@@ -57,7 +57,7 @@ and all nine `ead48f86` files exactly match the deployed source. The release's
 stable-source, clean-tree typecheck, build and lint receipts have exit code 0;
 the affected web batch passed 65 files / 934 tests, with all four chair correction
 test files and imported-default coverage included in its argument manifest.
-Evidence lives under `D:/claude/venviewer-presentation-readiness-20260907/gates/`
+Evidence lives in the local `gates` evidence folder
 (`7f2a701-types`, `7f2a701-web-tests`, `7f2a701-build`,
 `7f2a701-remote-ci`) and `live-provider-7f2a701.json` in the parent directory.
 

@@ -5,17 +5,16 @@ code (T-652 drew the 20 Blake supplied as Hyper3D Rodin exports, 50k–217k
 triangles and up to 12 MB each; T-675 rebuilt those and drew the other 24). The
 other three are dressings, the two table cloths and the place setting: they
 dress a table they are dropped on (`lib/table-dressing.ts`) and draw nothing of
-their own. Blake, during T-652: "we don't need
-to use the furniture I uploaded, it would be good if they were of similar design
-but you can make them from scratch"; on 26 Oct 2026 (T-675): "rebuild all
-furniture to look recognisable but to be of the best quality visually and
-performance that will be able to hold shadows stunningly when the lighting in
-the rooms change".
+their own. Blake, during T-652, said the furniture he uploaded need not be
+used: pieces of similar design would be good, but they could be made from scratch; on 26 Oct 2026 (T-675)
+his brief was to rebuild all furniture to look recognisable but to be of the best
+quality visually and in performance, able to hold shadows stunningly when the lighting
+in the rooms changes.
 
 ## What it is modelled from
 
 Trades Hall's own photographs (tradeshallglasgow.co.uk) and its equipment
-inventory (`D:/claude/lane10-intake/trades-hall-equipment-source-review-2026-09-05.md`),
+inventory (`trades-hall-equipment-source-review-2026-09-05.md`),
 then Blake's supplied models and maker data. The photographs settle what the
 venue's events look like: gold Chiavari chairs with ivory pads at every round of
 a Grand Hall dinner or wedding (200 in stock), rounds in floor-length ivory

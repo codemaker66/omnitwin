@@ -64,10 +64,17 @@ next run.
 `spine_join_old_records()` returns `(joined, events_made, listed, deals_skipped)`
 (`deals_skipped`: below, under Locks and the command's line). The migration
 calls it once, bounded (below); the nightly run, and a run by hand asked to join, call
-it again, unbounded. Run twice, the second run changes nothing, unless the records
-needed more than the ten rounds one run makes (below): a later run finishes them. It
-is the only writer of `event_link_joins`, the record of every
-join it made (what makes it undoable).
+it again, unbounded. It is written to be run again: a run takes up what the one
+before left (records that needed more than the ten rounds one run makes, below), and
+the suite's first case runs it twice over its rows, the second run changing nothing.
+It alone adds rows to `event_link_joins`, the record of every join it made (what makes
+it undoable; the undo stamps them undone). One row is in force for a record at a time, and
+none stays in force behind an emptied link. An enquiry's, a deal's or a proposal's link
+cannot be emptied (the trigger), and the event row it names cannot be deleted (their
+keys restrict it). A deposit request's link has no such rule (its key empties the link
+when its event's row is deleted), but no code empties one, and an event row is deleted
+in one place only: the undo, which stamps each join undone as it empties its link. A
+case in the migration suite pins this.
 
 **The release's own run is bounded.** From the migration's two LOCK statements to its
 COMMIT, which ends the migrator's whole run (every pending migration in one
@@ -78,22 +85,40 @@ EXCLUSIVE (it can read them, not write them). The join is the long part of that
 hold, so the migration calls `spine_join_old_records(250)`: the function first counts
 what its three steps would read (enquiries that may become an event with none,
 undeleted deals with none, undeleted proposals with none: its own loops' predicates,
-which a case pins to them) and joins only when that is at most 250; otherwise it
-changes nothing and the nightly's run, which holds rows, not tables, does the first
-join. The bound, from measurements on seeded databases on a busy machine: about 0.1 s
-for the rest of the file, about 0.7 microseconds a row for the count (under 1 ms at 250, 22 ms
-over 33,000 rows), and 3.8 ms a record for the join at the slowest rate seen (0.95 s at
-250): about 1.05 s at the bound; over it, the hold is the file and the count (0.18 s
-at 33,000 records). The one-open-deal index's 100 ms wait cannot be reached inside the
+which a case pins to them) and the quotes it would read, and joins only when there are
+at most 250 records and at most 1,000 quotes (`release_quotes_at_most`, a constant in
+the function); otherwise it changes nothing and the nightly's run, which holds rows,
+not tables, does the first join. Quotes are bounded because an enquiry's worked test
+reads them by enquiry with no index, once for every left-over enquiry in every round,
+so they, not the records, set the worst hold (the index belongs to a later
+migration). The bounds, from measurements on seeded databases on a busy machine:
+about 0.1 s for the rest of the file; under 1 ms for the counts at the bounds (0.7
+microseconds a row); 3.8 ms a record for the join at the slowest rate seen on mixed
+records (0.95 s at 250): about 1.05 s in all; and the worst shape found at exactly 250
+records and 1,000 quotes (a chain that needs all ten rounds beside 215 unanswered
+enquiries) held the tables between 0.76 s and 0.91 s over seven runs, against 2.45 s
+beside 5,000 quotes and 7.1 s beside
+20,000. The bounds do not bound the server's speed. Nor do they bound the size of the
+tables: the counts, and each round's three loops, read past the rows the counts leave
+out (draft enquiries, enquiries that ask to book nothing, soft-deleted deals and
+proposals) where no index spares them; a scan of `quotes` reads its dead row versions
+as well as the rows counted; and the rest of the file (its keys, indexes and checks)
+reads whole tables. Over either bound, the hold is the file and the
+counts (0.10 s to 0.18 s measured). The one-open-deal index's 100 ms wait cannot be reached inside the
 release: the file creates that column and index itself and holds `opportunities` from
 its LOCK, so no other transaction can hold an uncommitted open deal on an event; two
 deals the join itself puts on one event meet at once and the second is listed.
 
-**After a deploy, read** (1) the deploy log's line
-`{"status":"notice","message":"spine_join_old_records: N records to consider, at most 250: joining them now"}`
-(the join ran in the release) or `... N records to consider, more than 250: nothing
-joined; the nightly run joins them` (it waits; one of the two is always there, a count
-only); and (2) when it waits, the next morning's Event rules run: its `joinRun`
+**After a deploy, read** (1) the deploy log: the release's run of the join prints exactly
+one `{"status":"notice","message":"spine_join_old_records: ..."}` line, a count only, and
+no other migration's notice is printed there. It is one of three (the bounds in them are
+the migration's own: the record bound is set in the release's call of the function, the
+quotes bound in the function's declarations):
+`... N records to consider, at most ...: joining them now` (the join ran in the release);
+`... N records to consider, more than ...: nothing joined; the nightly run joins them`
+(too many records to join inside the release); or `... M quotes to read, more than ...:
+nothing joined; the nightly run joins them` (too many quotes to read inside the release).
+And (2) when it waits, the next morning's Event rules run: its `joinRun`
 (`joined`, `eventsMade`, `listed`, `dealsSkipped`) and its counts.
 
 Its steps:
@@ -107,32 +132,43 @@ Its steps:
    no event reach, or listed when they reach several. With none of those either,
    joined to the one live event the deals of their proposals under another's deal
    are in (below), or listed when they are in several; while one of those deals has
-   no event yet, they wait. An event is made for one only when nothing of its own
-   (held dates, deals, proposals, floor plan, what its proposals with no event
-   reach, and those deals) reaches a live event.
+   no event yet and is still waited for (Rounds, below), they wait. Before an event is
+   made for one, the step reads what of its own reaches a live event (held dates,
+   deals and proposals in one, floor plan, what its proposals with no event reach, and
+   those deals) and makes one when it reads none, from the rows as they stand at that
+   moment; families 5 and 7 of Order and age, below, are the shapes found in which
+   that makes an event beside a deal of the enquiry's that has just joined a live
+   event, or beside a deal it waits on that a later round joins.
 2. **Deals** with no event, oldest first: joined to their enquiry's live event. With
    none, an open deal waits for its enquiry when the enquiry may become an event,
    has none, and something of the enquiry's own other than its deals reaches one
-   (or a deal of a proposal of it under another's deal has no event yet); otherwise
+   (or the deals of its proposals under another's deal are in one, or one of those has
+   no event yet and is still waited for); otherwise
    it joins the one live event its own proposals with no event reach, or is listed
-   when they reach several, and an event is made for it only when they reach none:
+   when they reach several, and when they reach none an event is made for it:
    for its enquiry too when the enquiry may become one and has none, so
    `eventsMade` can come from this step as well as from steps 1 and 3. An open deal
    is listed (`second_open_deal`), not joined, where an open deal already is. A
    closed deal whose enquiry has no live event is left, whatever its proposals
-   reach.
+   reach. A deal that would join an event, or be given one, is listed instead
+   (`paths_disagree`) while an undeleted proposal under it, of its venue, is already
+   in another event.
 3. **Proposals** with no event: joined to their deal's live event, else their
    enquiry's, else the one their deposit request in force names, and listed when the
    deposit request names another or a deleted event; one that must have an event is
    listed, too, when its floor plan is linked to a live event other than that one.
    With none of these, one that must have an event joins its floor plan's one live
-   event, is listed when the plan reaches several, or has an event made, only after
-   every proposal that reaches an existing event has been joined; one that need not
+   event, is listed when the plan reaches several, or has an event made, in the step's
+   second pass, after its first has joined the proposals that join an existing event;
+   one that need not
    joins its plan's one live event as history when it is over, and is otherwise
    left. A deposit request in force with no event takes its proposal's event in the
    same step. A deal of another venue counts as none. A proposal under another's
-   deal waits while that deal has no event, and is listed (`paths_disagree`) when
-   that deal and the proposal's enquiry are in different live events.
+   deal waits while that deal has no event, until a last round (below) decides it
+   without the deal (under an open deal it waits on, with the deal); it is listed
+   (`paths_disagree`) when that deal and the proposal's enquiry are in different
+   live events, and when it would be joined, or given an event, while its undeleted
+   deal's link names an event that has been deleted.
 4. Every event the join made gets the house's default phases, as 0090's did.
 
 **What a proposal with no event reaches** is one rule, written once in the function
@@ -140,8 +176,8 @@ Its steps:
 request in force, or through its floor plan when the plan is linked to exactly one;
 a plan linked to several reaches them all, but only for a proposal that must have an
 event. It is read for an enquiry's proposals (by `enquiry_id`) and for a deal's (by
-`opportunity_id`), so nothing is made for either while a proposal of it reaches an
-existing event. Read for an enquiry, the deal path counts the enquiry's own deals
+`opportunity_id`) before an event is made for either, and none is made when it then
+reaches an existing event. Read for an enquiry, the deal path counts the enquiry's own deals
 only. **A proposal under another's deal** (its enquiry is not its deal's: the deal
 comes from another enquiry, or from none; a deal re-pointed after its proposals were
 written leaves such pairs) is read apart (`other_deals`): its deal is decided by the
@@ -152,25 +188,183 @@ what the proposal reaches, and the enquiry, when nothing else of its own reaches
 event, follows its deal.
 
 **Rounds.** Steps 1 to 3 run in **up to ten rounds** (what needs more is finished by
-a later run). Rounds only join and list until one joins nothing anywhere in the
-database; the next may also make events; and when a round that may make changes nothing while
-something waits on another's deal, a last round decides that with what the run has,
-waiting there only for a deal that will still join its enquiry's live event in the
-run. After any round that joins or makes, rounds only join again. So an enquiry is
-settled from all of its deals and proposals together, nothing is made while
-something of the record's can still join an existing event, and nothing waits on
-another's deal from one run to the next. The rounds are the whole run's, over every
-venue, so one record's chain of joins puts off another's make by as many rounds; the
-migration suite's twenty-eight reach groups, written together, need nine to settle in one
-run, hence ten. **What a run leaves does not depend on the
-order records are read in**, but where a rule picks the older of two: of two open
-deals for one event the older joins it, and of enquiries that wait on each other's
-deal the older is made an event and the other joins it. Nor does a run between two
-records' arrivals change it, unless that run had already settled a record
-otherwise (a worked enquiry made an event the night before its proposal under
-another's deal was written, say). The migration suite checks both over every reach
-group: written whole, reversed in time, and cut after each write with a run
-between. A made event is named by the enquiry, deal or
+a later run). The rounds are the whole run's, over every venue: which kind of round
+comes next turns on whether anything joined anywhere in the database. Rounds only
+join and list until one joins nothing anywhere; the next may also make events. When a
+round that may make joins and makes nothing (a listing does not count) while something
+waits on another's deal, a last round follows. It still waits for such a deal when the
+deal is not listed and its enquiry is in a live event, or may become an event, has
+none, is not listed, and is open or has an undeleted proposal with no event under
+another's deal. That test stands for "this enquiry can still get an event in the run":
+an open one can be made, a closed one can follow such a proposal once the proposal is
+joined. It is read afresh for each record as the round comes to it, from the rows as
+they then stand, so it reads what the round has done so far. Two effects of that have
+been found, and are pinned (Order and age, below). An enquiry the round has **listed**
+is no longer waited for, and step 1 lists as it reads, oldest first: family 4. And a
+closed enquiry whose one such proposal the round has just **joined** reads as one that
+can get no event, though the next round's step 1 joins it: family 7. When a last round
+too joins and makes nothing, a cycle round follows. It waits for such a deal only when
+the deal's enquiry is in a live event by then, reading what it has itself made. As
+each step comes to a waiting record, oldest first, it makes an event for the record's
+enquiry (step 1 for an open enquiry, step 2 through its open deal, step 3 through a
+proposal of it that must have an event) unless a deal that enquiry waits on has its
+own enquiry in an event by then: that one waits, and joins there, where it can, in the
+rounds after. A cycle round is what settles a **ring** (enquiries that wait on each
+other's deals) where a last round leaves it waiting, and family 4 in the order that
+ends with two events. After any round that joins or makes, rounds only join again, so
+an enquiry whose deals or proposals were joined in one round is read again, with all
+of them, by step 1 of the next round, or of the next run.
+
+The rounds are written so that no event is made while something of the record's could
+still join an existing event. **They do not hold that for every shape.** In three
+places found so far an event is made though something of the record's would have
+joined an event later in the run, each pinned: in a cycle round, for what still waits
+on another's deal (the rings, and family 4); in step 2 of a last round or a cycle
+round, which decides each open deal of an enquiry by that deal's own proposals and
+leaves the enquiry's other deals out (family 5); and in the second pass of step 3 in
+a last round (family 7). A record a run leaves waiting on another's deal (its ten
+rounds ended, or a writer held a row) is read again by the next run; what waits with a
+listed record waits for a person. Because the rounds are the whole run's, one
+record's chain of joins puts off another's make by as many rounds; ten caps what one
+run costs (see the release's bound, above), and what needs more is finished the next
+night: the migration suite's thirty-three reach groups, written together, need more
+than one run's ten rounds.
+
+**Order and age.** Three things hold for every shape, for a run alone. First, **what
+a run leaves is a fixed function of what the database holds when the run starts**:
+the records of every venue, their `created_at` and `id`, and what earlier runs
+settled; not the order rows happen to be read in, as each of the three loops reads
+oldest first, by `created_at` and then `id`. Second, a run completes no disagreeing
+link (Nothing is left silently, below). Third, once runs change nothing more, every
+proposal, deal and enquiry with no event that the rules owe one is listed, or waits
+with a listed record (a proposal under an open deal that is itself listed or whose
+enquiry is listed; a deal or a proposal whose enquiry is listed). Before that a
+record can wait with nothing listed: a run ends at ten rounds. What a run leaves is
+not a function of the records alone, whatever nights they arrived on (Written in
+parts, below), nor of one venue's records alone (below).
+
+What backs the three: the first two are read from the function's text (the loops'
+`ORDER BY`; the guards before each write of a deal's or a proposal's link); the third
+is checked, not proved. Nothing is left silently, below, says which cases check
+them, and on what sample.
+
+Ages are part of what a run is a function of: each loop reads oldest first, so where
+two records compete the older is decided first, and the same records with other ages
+can end otherwise. These are the shapes found so far whose outcome turns on an age (1
+to 6), and one in which an event is made that one more round would have spared (7),
+each with how the migration suite pins it. **It is the list of what has been found and
+pinned, not a proof that there are no others.**
+
+1. Two open deals for one event: the older joins it and the other is listed. Pinned
+   in both orders.
+2. Two enquiries that wait on each other's deal, pinned in both orders for each of
+   five kinds of pair. Where the rules owe an event to one of them, or to a deal or a
+   proposal of theirs, the one a cycle round comes to first (of two open enquiries, the
+   older) is made an event and the other joins it; where they owe nothing (closed
+   enquiries, lost deals, declined proposals), none is made.
+3. **A ring of three or more, or an enquiry that waits on a ring: which enquiries are
+   made events, how many (from a ring of four, or with an enquiry waiting on the ring)
+   and what is listed turn on the records' ages.** Pinned in every order of the
+   enquiries' ages (a deal and its proposals take their enquiry's place in the order),
+   two rings of which one waits on the other's deals among them: their twenty-four
+   orders end in four ways.
+4. An enquiry R waits on the deal of an enquiry Q, which waits on the deal of an
+   enquiry M that a last round lists (no ring). Q read after M is listed: Q is made an
+   event in that round, and R joins it. Q read before: Q and R still wait when the
+   round ends, and when it joined nothing anywhere a cycle round follows and makes the
+   older of the two an event first: Q, and R joins it; or R, and then Q as well, and
+   R's proposal, under a deal in another event than its enquiry's, is listed. Pinned
+   in the six orders of the three enquiries' ages (their deals and proposals are
+   written in one order).
+5. A closed enquiry's two open deals waited for it until a last round, and a proposal
+   of one deal's own reaches a live event. That deal the older: it joins the live
+   event, and an event is then made for the enquiry through the other deal; the two
+   deals sit in two events and nothing is listed. The other the older: the event is
+   made through it, and the first follows the enquiry there and is listed as a second
+   open deal. Pinned in both orders.
+6. An event made for an enquiry through one of its deals takes that deal's occasion
+   when the enquiry names none: in step 2 the first of its open deals, oldest first,
+   that an event is made through; in step 3 the deal of the first of its proposals,
+   oldest first, that one is made through. (An event step 1 makes takes the enquiry's
+   own occasion, or none.) Pinned in both orders of two open deals and of two
+   proposals.
+7. An enquiry R waits on the deal of a closed enquiry C, which waits on the deal of an
+   enquiry W, which waits on a deal that can get no event (no ring). The last round
+   makes W an event; W's deal follows it, and the first pass of step 3 joins C's
+   proposal there. The second pass then reads C as an enquiry that can get no event
+   (Rounds, above) and makes R an event through R's proposal. The next round joins C
+   to W's event, and C's deal, which would follow C there beside R's proposal in R's
+   event, is listed. With C open, R waits that round out and all of them join W's
+   event: one event, nothing listed. Pinned in the six orders of the three enquiries'
+   ages, which end alike (their deals and proposals are written in one order), and
+   once with C open.
+
+**The whole database, not the venue.** A run is a function of the whole database. The
+rounds are the whole run's, so which kind of round comes next turns on whether
+anything joined anywhere, and what one venue's records end as can turn on what
+another venue's records do in the same run. It is pinned for family 4, in the one
+order that ends with two events alone (R, then Q, then M): beside another venue's
+record that joins or is made in that last round, a join round follows, not a cycle
+round, and it ends with one event; beside one that is only listed in that round, it
+ends as alone. Each is written with the neighbour's records all older and all
+younger, and each neighbour ends as it ends alone; that order is also written beside
+the order R, M, Q. Over those rows the case counts the links, deposit requests, join
+records, questions and questions' candidates of one venue that name a row of another:
+none. No other family is written in such contrasting company. The suite's groups and
+rows are each in a venue of its own, which keeps their records and counts apart; they
+are settled by the same runs, so each is pinned as it ends in that company.
+
+**Written in parts.** The same records written in two parts with a run between can
+end otherwise than written at once. Two ways have been found. The first run had already settled a
+record otherwise (a worked enquiry made an event the night before its proposal under
+another's deal was written, say). Or, in a ring, the first run gave one or more
+members an event before the ring closed: the others then join where they can, and the
+older member that a cycle round would have made an event is not made one. These
+tallies are of a run made once, outside the suite, when this was built: each ring of
+two, of three, with a waiter and with a waiter's waiter was written in every order of
+age and cut after every write, in both orders of writing: 680 cuts, of which 146
+could be compared (the first run settled nothing otherwise) and 21 of those ended
+otherwise than the ring written whole, each with one member alone, or with its deal,
+as its first part. The two rings of three whose deals are lost, cut the same way, gave
+192 cuts, 94 that could be compared and 22 of those ending otherwise (in six of them
+the first part holds two members, and the first run makes both an event). The
+migration suite writes those 43 cuts again, each pinned with how it ends; the
+tallies themselves are not something it can show.
+
+**Nothing is left silently.** The count reads as a disagreeing link an undeleted
+proposal and its undeleted deal, of one venue, on two events (and a deposit request in
+force on another event than its proposal). **A run alone completes none.** A proposal
+joins its deal's live event, is listed where another path disagrees, or waits with its
+listed enquiry; a deal that would join an event, or be given one, beside a proposal
+of it in another event is listed instead; so is a proposal whose deal's link names an
+event that has been deleted (steps 2 and 3, above). This holds for a run alone: no
+lock is taken on a deal's proposals (a proposal is never locked after its deal), so
+beside writers the count remains the check. And once runs change nothing more, every
+proposal, deal and enquiry with no event that the rules owe one is listed, or waits
+with a listed record (a proposal under an open deal that is itself listed or whose
+enquiry is listed; a deal or a proposal whose enquiry is listed).
+
+The suite checks both on every row of these cases: the rings, whole and in two parts;
+the records written after the first runs; the rows of families 4 to 7; and the reach
+groups, written whole, reversed in time, and cut after each write with a run between
+(a copy whose first run settled nothing otherwise ends as the group written whole,
+but for three groups reversed in time, where a rule picks by age, and one cut of the
+ring among them). Its other cases assert their own links and lists. It checks both
+again, with the first of the three things, on **a seeded sample**: 29 shapes from
+fixed seeds, each with what a later night brings (held dates, deleted events, a
+writer's links, new records, deals and proposals moved), written three times into one
+database and settled together. Nobody drew the shapes, but the seeds were chosen:
+twenty are the first twenty, and nine were picked from the first three hundred so
+that the checks fire (their shapes meet one of the two guards, or left records
+unaccounted for with the cycle round taken out of the function; the case pins which
+seeds meet each guard, and no more). The three copies of a sample shape end the same:
+they differ in their ids, and no two records of a sample shape are of one age, so no
+id breaks a tie (where two records are of one age the smaller id goes first, and
+copies with other ids can end otherwise; another case pins that tie). The sample is
+small; a larger one (340 shapes, three copies each, over three nights) was run once
+outside the suite when this was built, with the same three results.
+
+A made event is named by the enquiry, deal or
 proposal it was made for (never an email; `Event` when blank), with its occasion cut
 to 80 characters. **An event the join makes for an enquiry is named by the person's
 name alone** (not "name — occasion", as the API will name one), and keeps that name
@@ -203,7 +397,7 @@ that no later run reads again, both having links. The join never waits for one o
 these rows, so a writer that takes them in the other order (the People Book's merge
 undo takes a deal before its enquiry) is never half of a deadlock with it. **A row it
 cannot have at once,
-or that changed, is left to the next run.** It can wait in two places. A deal's update that meets a writer's
+or that changed, is left to the next run.** Two places are known where it can wait. A deal's update that meets a writer's
 uncommitted open deal on the same event waits at most 100 ms (set and restored
 inside the function), and the deal is then listed or left. And its foreign keys take
 key shares on venue rows: only a venue row held `FOR UPDATE` makes those wait, up to
@@ -222,7 +416,9 @@ no event, wait with it.
 
 `readSpineInvariant` (`services/event-spine-invariant.ts`) is one read-only
 statement: **nine numbers from thirteen sub-selects**, each of which can be scoped
-to one venue. Every number must read zero:
+to one venue. Read over every venue, as the nightly run reads them, they include a
+marked test venue ([its note](test-venue.md)), as the join does. Every number must
+read zero:
 
 | Number | What it counts |
 | --- | --- |
@@ -421,21 +617,28 @@ join has no name to copy back.
   answer RETRY, as a booking written meanwhile does. So does an enquiry of theirs
   edited then (its name, an address, its guest's details, or whose it is): read again
   under its lock, a change answers RETRY, and the retry reads what the edit wrote,
-  the name it carried onto the event the join made among it.
+  the name it carried onto the event the join made among it. Their addresses are taken
+  from their enquiries one read before the enquiries themselves; the two reads must
+  agree, so an address written between them answers RETRY too.
 - The join copies a name only from a row it holds (above). An erasure under way when
   the join reaches the person's records makes it leave them for its next run, which
   reads the reworded text; an erasure that meets rows the join holds waits for the
   join's run to commit (at most the run's 60 s statement limit), then finds the
   new event through the record's link and answers RETRY, and tried again rewords it.
-- The pass reads the same links with the same expression, so what it reads as kept
-  or near agrees with what its step finds. An enquiry it reads as one that never
+- The pass reads the same links with the same expression. Its reading and its step
+  can still disagree, in both directions; making the two agree in every case is its
+  own task (T-763). An enquiry it reads as one that never
   became a booking is read through that enquiry's own links too (its own, its deals'
-  and proposals' and the join's records of them), less any event another live
+  and proposals' and the join's records of them, its deals and proposals and the
+  events of its deals and plans taken at the person's venue only, as the step takes
+  them), less any event another live
   person's record points at, any near deal's event and any event laid out from a
   near deal's proposal (more than the step leaves out), so a kept person whose spare
   enquiry the step
-  keeps through a link is not looked at night after night; the pass may still look
-  at someone the step then keeps, never pass over one the step would take.
+  keeps through a link is not looked at night after night. One way, the pass may
+  still look at someone the step then keeps: nothing of theirs is removed. The other
+  way, it can read as kept an enquiry its step would remove: such a person is not
+  looked at, and that enquiry stays until T-763.
 - **Whoever adds a new way to tie a record to an event** (another column that names
   an event, or a writer that makes events from a person's record) teaches `around()`
   and `lapsedPeople` the same day, with a case in
@@ -532,7 +735,13 @@ The full order, combined with the Diary's, is kept in section 5.4 of the
 the status and the dates").
 
 - One order: a person, then a decision, then bookings, the proposal, the enquiry,
-  the deal, the event. A decision (`decideDecision`, `services/decisions.ts`) is
+  the deal, the event. It is the order in which the writers this piece adds, and the
+  locks it adds to writers that were already there, take these rows, and it is the
+  rule for later stages; it does not describe the whole API. Older writers elsewhere
+  in the API were not all written to it: a search of the tree by reading found some
+  that take two of these rows the other way round. PostgreSQL ends such a meeting by
+  rolling one side back whole, so nothing is written wrongly; they are with their
+  owners. A decision (`decideDecision`, `services/decisions.ts`) is
   taken `FOR UPDATE`, then the one booking it moves `FOR UPDATE`, then
   `updateBookingCore` takes that booking again and reaches its event. A decision
   moves only a booking's times, never its event, so its path never reaches an
@@ -545,8 +754,13 @@ the status and the dates").
   phases, `FOR UPDATE SKIP LOCKED`, so it never waits; an event it cannot have at
   once is left to its next run.
 - No table locks in product code. The spine's migration takes its tables first, in
-  two statements right after its 5 s lock limit, before any of its other steps
-  (section 0 of the file; its comment says the same in the same words):
+  two statements right after its 5 s lock limit, before any of its other steps. What
+  follows is promised for a release in which its file is the first pending migration
+  (migrations are released one at a time, each live before the next merges): run in
+  one transaction behind another pending file, which has taken its own tables first,
+  the order of its locks is no longer the writers' order. The four points (section 0
+  of the file; its comment says the same in the same words, and leaves to this note
+  how to tell that a stopped release changed nothing):
   - **On tables that existed before this migration, every lock stronger than ROW
     EXCLUSIVE is taken by these two statements, and no later statement takes a new
     one**: what a later statement takes on such a table is ROW EXCLUSIVE or weaker,
@@ -566,7 +780,24 @@ the status and the dates").
     that order, while a proposal sent during the release holds the proposal and then
     writes its enquiry: the two could wait for each other. With the lock limit set
     above, a table that cannot be had within five seconds fails the release cleanly,
-    and nothing changes.
+    and nothing changes. The order does not rule out a deadlock. The statement takes
+    the five one after another, and waits at each for every request that holds or is
+    reading a row of it; a request already part-way through these tables in another
+    order when the release begins (a hold bound through its enquiry goes enquiries,
+    events, opportunities, proposals) can hold one the statement waits for and then
+    ask for one it has taken. PostgreSQL ends that by stopping one of the two. If it
+    stops the request, that request fails once. If it stops the release, its
+    transaction has changed nothing, as when the lock limit stops it: run the release
+    again. How to tell that it changed nothing, either way: the pre-deploy command
+    prints `{"status":"failed","reason":"Migration before deployment failed"}` (it
+    prints no database error's text, so a deadlock and the lock limit read alike
+    there), with no `spine_join_old_records` notice line and no line of
+    `"status":"migrated"`, and Railway keeps the previous release serving; and,
+    the migrator running every pending migration in one transaction, the
+    migrations ledger holds no row for this migration (the operator's read-only
+    command, under "Where it runs", still lists it in `migrations.pending`) and
+    nothing the file adds is there (`enquiries` has no `event_id` column). One more
+    reason to release in a quiet hour.
   - Later statements lock existing tables no more strongly, each to the end of the
     transaction: the five, the modes their steps' keys, indexes, triggers and writes
     take (SHARE, SHARE ROW EXCLUSIVE, ROW EXCLUSIVE, ROW SHARE, ACCESS SHARE), and
@@ -660,6 +891,30 @@ Each of these runs in production only on the founder's word, in a transaction wi
         AND e.deleted_at IS NULL AND e.venue_id = q.venue_id AND e.id <> q.event_id);
   ```
 
+- **An event still named after a person erased, or renamed, during the switch-over.**
+  The migration's join has copied the name onto the event it made, and an instance
+  still running the previous release follows none of the three links: it erases the
+  person, or changes the enquiry's name, and leaves the event as it was. Nothing
+  finds that copy afterwards. **So nobody is erased and no enquiry is renamed from
+  the start of the migration until the new release alone is live.** Read afterwards
+  (by id alone, never the name) the events the join made for an enquiry that has
+  gone since:
+
+  ```sql
+  SELECT DISTINCT j.venue_id, j.event_id
+  FROM event_link_joins j
+  JOIN events e ON e.id = j.event_id AND e.venue_id = j.venue_id
+  WHERE j.subject_kind = 'enquiry' AND j.event_made AND j.undone_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM enquiries q WHERE q.id = j.subject_id)
+    AND (e.name <> 'Event' OR e.client_name IS NOT NULL);
+  ```
+
+  Read once right after the release, each row is such an erasure (later on, a name
+  staff typed on an event still in use is listed too). A person renames the event
+  `Event` and clears its client name. An enquiry renamed in those minutes is put
+  right in the enquiry itself: its old name back, saved, then the new one, saved. The
+  event holds the old name, and follows the second edit.
+
 ## Rolling back
 
 Every production step below is taken only on the founder's word. The order is the
@@ -734,7 +989,7 @@ ignore them. (The backup branch remains the last resort.)
    BEGIN;
    SET LOCAL lock_timeout = '5s';
    DROP FUNCTION IF EXISTS spine_undo_joins();
-   DROP FUNCTION IF EXISTS spine_join_old_records();
+   DROP FUNCTION IF EXISTS spine_join_old_records(integer);
    DROP TABLE IF EXISTS event_link_reviews;
    DROP TABLE IF EXISTS event_link_joins;
    DROP TRIGGER IF EXISTS proposals_event_link_kept ON proposals;
@@ -759,7 +1014,9 @@ ignore them. (The backup branch remains the last resort.)
    ```
 
    The statements undo the migration's steps in reverse, object by object: the undo
-   and the join functions, the two tables, the three triggers before their function,
+   and the join functions (the join by its signature, `(integer)`: a drop that names no
+   argument finds no such function and skips; a suite runs this block as written), the
+   two tables, the three triggers before their function,
    the indexes before the keys and the keys before the columns, then the
    single-column client-account key back in place before the venue-pinned one goes,
    and last the deal's `(id, venue_id)` key, which nothing else references. A
@@ -776,7 +1033,14 @@ ignore them. (The backup branch remains the last resort.)
   venue-pinned keys, a link moved never emptied, one open deal per event.
 - `packages/api/src/__tests__/event-spine-links-migration-postgres.test.ts`: the
   migration run by the real migrator over rows written before it, the join's paths
-  and kinds of doubt, a replay that changes nothing, and the undo.
+  and kinds of doubt, a replay that changes nothing, and the undo; rings of enquiries
+  that wait on each other's deals, in the orders of age that Order and age names, and
+  in two parts; four more shapes (an enquiry that waits on one a last round lists,
+  alone and beside another venue's records; a closed enquiry's two open deals; the
+  occasion of a made event; an enquiry that waits on a closed enquiry's deal); that no
+  run leaves a proposal and its deal on two events, or a record owed an event
+  unaccounted for, on the rows of the cases that Nothing is left silently names and on
+  a seeded sample of shapes; and the keys that keep a link while a join of it stands.
 - `packages/api/src/__tests__/event-spine-bind-postgres.test.ts`: a hold joins its
   enquiry's own event first and keeps the enquiry's link in step, and writes no link
   where the join would list the enquiry (checked against the join itself).

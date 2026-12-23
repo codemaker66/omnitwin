@@ -25,6 +25,7 @@ import { isCommercialMember } from "../services/people-records.js";
 import { clipped } from "../services/client-answer-notice.js";
 import { EVENT_HAS_OPEN_DEAL, EventHasOpenDeal, eventForNewDeal, openDealAnswer, openDealRefusedFor } from "../services/event-links.js";
 import { RETRY_ANSWER } from "../utils/sql-state.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 
 /** What opportunities.title holds (varchar(200)). */
 const OPPORTUNITY_TITLE_MAX = 200;
@@ -277,9 +278,10 @@ export async function crmRoutes(
       return reply.status(400).send({ error: "Invalid query", code: "VALIDATION_ERROR", details: query.error.issues });
     }
 
-    const where = scope.venueId === null
-      ? isNull(opportunities.deletedAt)
-      : and(eq(opportunities.venueId, scope.venueId), isNull(opportunities.deletedAt));
+    const where = and(
+      scope.venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, scope.venueId),
+      isNull(opportunities.deletedAt),
+    );
     const byDue = query.data.order === "due";
     const listed = and(
       where,
@@ -295,7 +297,8 @@ export async function crmRoutes(
     const stageRows = await db.select({
       stage: opportunities.stage,
       count: sql<number>`count(*)::int`,
-      value: sql<number>`coalesce(sum(${opportunities.estimatedValueMinor}), 0)`.mapWith(Number),
+      // Pounds only, as the board labels them; the count still has every deal.
+      value: sql<number>`coalesce(sum(${opportunities.estimatedValueMinor}) FILTER (WHERE ${opportunities.currency} = ${PIPELINE_VALUE_CURRENCY}), 0)`.mapWith(Number),
     })
       .from(opportunities)
       .where(where)
@@ -341,10 +344,7 @@ export async function crmRoutes(
     // the current page, so paging the board never hides a due task. They stay
     // in due-date order — this strip is the urgency queue, not a feed — with
     // createdAt/id as the tiebreak so its own paging is a total order too.
-    const taskScope = scope.venueId === null
-      ? isNull(opportunities.deletedAt)
-      : and(eq(opportunities.venueId, scope.venueId), isNull(opportunities.deletedAt));
-    const openVenueOpportunityIds = db.select({ id: opportunities.id }).from(opportunities).where(taskScope);
+    const openVenueOpportunityIds = db.select({ id: opportunities.id }).from(opportunities).where(where);
     const taskWhere = and(
       inArray(followUpTasks.opportunityId, openVenueOpportunityIds),
       eq(followUpTasks.status, "open"),

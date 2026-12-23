@@ -19,8 +19,10 @@ import {
 } from "@omnitwin/types";
 import { enquiries, enquiryStatusHistory, configurations, generalAuditLog, pricingRules, spaces, users, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { besideTheRequest } from "../db/connection-wait.js";
 import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
 import { paginate } from "../utils/pagination.js";
+import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { canAccessResource, canManageCommercial, canManageVenue, isVenueCommercialMember } from "../utils/query.js";
 import { canTransition, enquiryKind, ENQUIRY_STATES, isCustomerMove } from "../state-machines/enquiry.js";
 import { calculatePrice, type PricingRuleInput } from "../services/price-calculator.js";
@@ -30,6 +32,7 @@ import { lockFirstResponse, stampFirstResponse } from "../services/enquiry-funne
 import { ensureEnquiryEvent, type EnquiryEventRefusal } from "../services/enquiry-event.js";
 import { followEnquiryName } from "../services/people-erasure.js";
 import type { PeopleTx } from "../services/people-records.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 import { outerColumn } from "../utils/outer-column.js";
 
 // ---------------------------------------------------------------------------
@@ -231,7 +234,8 @@ export async function enquiryRoutes(
     // pipeline. Decision 6b takes the hallkeeper's edit on venue, spaces and
     // pricing — not this read. Everyone else sees only their own enquiries.
     if (isPlatformAdmin(user)) {
-      // Admin sees all
+      // Every venue's, and a test venue's only when it is the venue asked for.
+      if (query.data.venueId === undefined) whereConditions.push(outsideTestVenues(enquiries.venueId));
     } else if (user.venueId !== null
       && (canManageVenue(user, user.venueId) || canManageCommercial(user, user.venueId))) {
       whereConditions.push(eq(enquiries.venueId, user.venueId));
@@ -468,40 +472,61 @@ export async function enquiryRoutes(
     });
     if (updated === null) return reply.status(409).send(ENQUIRY_STATUS_CHANGED);
 
-    // Send notification emails on approval/rejection
+    // Send notification emails on approval/rejection. The decision is
+    // recorded above and is what the request is for: an email that cannot be
+    // prepared is logged, never answered as a decision that failed (a retry
+    // would be refused, the decision having been made).
     if (parsed.data.status === "approved" || parsed.data.status === "rejected") {
-      const recipientEmail = enquiry.guestEmail ?? enquiry.email;
-      // A guest who named no room is never told they asked for the room the
-      // enquiry is filed under; nor for a room that can no longer be read.
-      const [space] = enquiry.roomChosen
-        ? await db.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, enquiry.spaceId)).limit(1)
-        : [];
-      const [venue] = await db.select({ name: venues.name }).from(venues).where(eq(venues.id, enquiry.venueId)).limit(1);
-      const roomName = space?.name ?? null;
-      const venueName = venue?.name ?? "Unknown venue";
+      // Beside the request (db/connection-wait.ts): a busy minute delays the
+      // email rather than dropping it, and the decision is answered by the
+      // request's own deadline.
+      await besideTheRequest(async () => {
+        try {
+          const recipientEmail = enquiry.guestEmail ?? enquiry.email;
+          // A guest who named no room is never told they asked for the room the
+          // enquiry is filed under; nor for a room that can no longer be read.
+          const [space] = enquiry.roomChosen
+            ? await db.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, enquiry.spaceId)).limit(1)
+            : [];
+          const [venue] = await db.select({ name: venues.name }).from(venues).where(eq(venues.id, enquiry.venueId)).limit(1);
+          const roomName = space?.name ?? null;
+          const venueName = venue?.name ?? "Unknown venue";
 
-      if (parsed.data.status === "approved") {
-        const configUrl = enquiry.configurationId !== null
-          ? `${process.env["FRONTEND_URL"] ?? "http://localhost:5173"}/plan/${enquiry.configurationId}`
-          : null;
-        const emailData = await enquiryApproved({ venueName, roomName, eventDate: enquiry.preferredDate, configUrl });
-        // Idempotency: one approved notification per enquiry, regardless
-        // of how many times the transition handler re-fires. An accidental
-        // double-click, a client retry, or a replayed webhook all converge
-        // to a single email.
-        sendEmailAsync({ to: recipientEmail, ...emailData }, {
-          db,
-          idempotencyKey: `enquiry-approved:${enquiry.id}`,
-          logger: request.log,
-        });
-      } else {
-        const emailData = await enquiryRejected({ venueName, roomName, eventDate: enquiry.preferredDate, note: parsed.data.note ?? null });
-        sendEmailAsync({ to: recipientEmail, ...emailData }, {
-          db,
-          idempotencyKey: `enquiry-rejected:${enquiry.id}`,
-          logger: request.log,
-        });
-      }
+          if (parsed.data.status === "approved") {
+            const configUrl = enquiry.configurationId !== null
+              ? `${process.env["FRONTEND_URL"] ?? "http://localhost:5173"}/plan/${enquiry.configurationId}`
+              : null;
+            const emailData = await enquiryApproved({ venueName, roomName, eventDate: enquiry.preferredDate, configUrl });
+            // Idempotency: one approved notification per enquiry, regardless
+            // of how many times the transition handler re-fires. An accidental
+            // double-click, a client retry, or a replayed webhook all converge
+            // to a single email.
+            sendEmailAsync({ to: recipientEmail, ...emailData }, {
+              db,
+              idempotencyKey: `enquiry-approved:${enquiry.id}`,
+              logger: request.log,
+            });
+          } else {
+            const emailData = await enquiryRejected({ venueName, roomName, eventDate: enquiry.preferredDate, note: parsed.data.note ?? null });
+            sendEmailAsync({ to: recipientEmail, ...emailData }, {
+              db,
+              idempotencyKey: `enquiry-rejected:${enquiry.id}`,
+              logger: request.log,
+            });
+          }
+        } catch (err) {
+          // Answered 200, so the error normaliser never sees it: reported and logged here.
+          reportFailureAfterWrite(request.log, err, {
+            event: "enquiry.decision_email_failed",
+            message: "enquiry decision recorded but its email to the guest could not be prepared",
+            fields: { enquiryId: enquiry.id, venueId: enquiry.venueId, status: parsed.data.status },
+            tags: {
+              "enquiry.event": "enquiry.decision_email_failed", "enquiry.id": enquiry.id, "enquiry.venue": enquiry.venueId,
+              "enquiry.status": parsed.data.status,
+            },
+          });
+        }
+      });
     }
 
     return { data: asSeenBy(request.user, updated) };

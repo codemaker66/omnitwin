@@ -19,10 +19,39 @@ test('desk, Diary, API and document changes do not need the GPU run', () => {
     { status: 'A', path: 'packages/api/src/routes/requests.ts' },
     { status: 'M', path: 'docs/sessions/2026-09-26.md' },
     { status: 'M', path: 'packages/web/index.html' },
-    { status: 'M', path: '.github/gpu/source_manifest.py' },
+    { status: 'M', path: '.github/workflows/deploy.yml' },
+    { status: 'M', path: 'github/gpu/look-alike.mjs' },
   ], { head: { 'packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx': 'import { useState } from "react";' } });
-  assert.deepEqual(result, { required: false, reasons: [], changedFiles: 6 });
+  assert.deepEqual(result, { required: false, reasons: [], changedFiles: 7 });
 });
+
+// The GPU gate's own tooling proves itself on its own run. The rule works by exclusion: only files at
+// .github/gpu/'s top level that never run in the GPU gate are left out, and anything new is in.
+const inScope = (path) => {
+  for (const status of ['A', 'M', 'D']) {
+    assert.deepEqual(decide([{ status, path }]), { required: true, reasons: [{ path, rule: 'GPU gate tooling' }], changedFiles: 1 }, `${status} ${path}`);
+  }
+};
+const outOfScope = (path) => {
+  for (const status of ['A', 'M', 'D']) assert.deepEqual(decide([{ status, path }]), { required: false, reasons: [], changedFiles: 1 }, `${status} ${path}`);
+};
+test('the publisher and the pinned benchmark fixture are in GPU scope', () => {
+  for (const path of ['.github/gpu/publish-result.mjs', '.github/gpu/fixtures/pinned-twin-performance.spec.ts']) inScope(path);
+});
+test('every file the GPU gate runs or reads is in GPU scope, the scope rules included', () => {
+  for (const name of ['hosted-gate.mjs', 'verify-receipt.mjs', 'gpu-scope.mjs', 'run-worker.py', 'source_manifest.py', 'read-request-zip.py',
+    'worker-inner.sh', 'probe-runtime.cjs', 'gpu-tests.txt', 'worker-profile.json', 'fixtures/retained-rtx4090-results.json']) inScope(`.github/gpu/${name}`);
+});
+test('an unknown new file under .github/gpu/ is in GPU scope by default', () => {
+  for (const name of ['new-helper.mjs', 'launch-worker.ps1', 'policy.yaml', 'tools/new-probe.cjs', 'fixtures/notes.md', 'fixtures/case.test.mjs']) inScope(`.github/gpu/${name}`);
+});
+for (const [kind, names] of [
+  ['the gate\'s prose (*.md)', ['HOSTED_GATE.md', 'PUBLISHING.md', 'README.md', 'NEW-NOTE.md']],
+  ['the CPU browser gate\'s inventory (browser-baseline.json)', ['browser-baseline.json']],
+  ['the CPU browser gate\'s reconciler (reconcile-browser*.mjs)', ['reconcile-browser.mjs', 'reconcile-browser-report.mjs']],
+  ['the gate\'s node unit tests (*.test.mjs)', ['publish-result.test.mjs', 'gpu-scope.test.mjs', 'new-helper.test.mjs']],
+  ['the gate\'s Python unit tests (test_*.py)', ['test_run_worker.py', 'test_source_manifest.py', 'test_new_helper.py']],
+]) test(`${kind} under .github/gpu/ stays out of GPU scope`, () => { for (const name of names) outOfScope(`.github/gpu/${name}`); });
 
 for (const [path, rule] of [
   ['packages/web/e2e/twin-performance.spec.ts', 'benchmark'],
@@ -107,6 +136,15 @@ test('git comparison: a desk change skips the run and a tour change requires it'
   const loud = decideFromGit(desk, tour, repo.root);
   assert.equal(loud.required, true);
   assert.deepEqual(loud.reasons.map((reason) => reason.rule), ['tour', 'imports three or React Three']);
+});
+
+test('git comparison: a change to the publisher and the task list alone requires the run', (t) => {
+  const repo = repository(); t.after(repo.cleanup);
+  const first = repo.commit({ '.github/gpu/publish-result.mjs': 'export const sends = 1;\n', 'docs/state/tasks.md': 'row\n' }, 'publisher');
+  const next = repo.commit({ '.github/gpu/publish-result.mjs': 'export const sends = 4;\n', 'docs/state/tasks.md': 'row, edited\n' }, 'publisher again');
+  const result = decideFromGit(first, next, repo.root);
+  assert.equal(result.required, true);
+  assert.deepEqual(result.reasons, [{ path: '.github/gpu/publish-result.mjs', rule: 'GPU gate tooling' }]);
 });
 
 test('git comparison: a missing, zero or unknown base requires the run; an unknown head is refused', (t) => {

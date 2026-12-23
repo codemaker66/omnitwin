@@ -2,7 +2,7 @@
 
 Application source: `b04770376069bdb76bffd202a4c51556ee9c160a`, branch
 `codex/t599-reference-integration`, in
-`D:/claude/venviewer-t599-reference-integration-20260906`.
+a separate worktree, `venviewer-t599-reference-integration-20260906`.
 The application combines the reference viewer, frozen-layout/approval fixes,
 event-linked bootstrap, one-gesture Undo, captured tour, shared route arrival and
 optional panorama lighting/reflections with T599's correctness/dependency work.
@@ -24,7 +24,7 @@ demo passthrough 5204 remained unchanged. The API retains its synthetic test
 identity, isolated database and blocked external delivery. No migration, reseed,
 production write or draft clearing occurred. Exact PIDs, commands, startup
 provenance and HTTP checks are in
-`D:/claude/venviewer-final-demo-20260906/switch-after.json` and `README.md`.
+`switch-after.json` and `README.md` in the local final-demo evidence folder.
 
 ## Actual combined browser
 
@@ -48,7 +48,7 @@ application. Its source stayed frozen until the browser closed.
 - The optional environment is withdrawn in Model and recreated with a new UUID
   in Capture and the replacement 3D renderer. This does not accept its appearance.
 
-Evidence is `D:/claude/venviewer-final-demo-20260906/browser-*`. The collected tab
+Evidence is the `browser-*` files kept outside the repository. The collected tab
 error/warning log is empty. The proxy logs contain 48 GETs and no non-read request:
 40 local API responses (39 HTTP 200, one expected absent-mission 404), and eight
 anonymous public-demo responses (three 200, five protected schedule/runtime 401).

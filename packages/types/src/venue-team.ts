@@ -36,13 +36,14 @@ export const VENUE_TEAM_ROLE_LABELS: Readonly<Record<VenueTeamRole, string>> = {
 
 /** What each role opens, in a line, mirroring the API's capability gates
  *  (packages/api/src/utils/query.ts). Shown beside the role choice and in the
- *  email, so nobody grants access without seeing what it is. */
+ *  email, so nobody grants access without seeing what it is. The API's
+ *  venue-team-role-words test holds each line to what its role may do. */
 export const VENUE_TEAM_ROLE_SUMMARIES: Readonly<Record<VenueTeamRole, string>> = {
   admin: "Everything at the venue, including inviting its team",
-  manager: "The venue's settings, inventory, rota and operations",
-  staff: "Enquiries, the Diary, layouts and reviews",
+  manager: "Enquiries, the Diary, and the venue's settings, inventory, rota and operations",
+  staff: "Enquiries, the Diary, layouts and reviews, and the venue's details and rooms",
   sales: "The enquiry pipeline and proposals",
-  hallkeeper: "The room on the day: sheets, setup and requests",
+  hallkeeper: "The room on the day (sheets, setup and requests), and approving or declining enquiries",
   caterer: "Only the events they are invited to",
 };
 
@@ -98,3 +99,21 @@ export const InviteVenueTeamMemberResultSchema = z.object({
   emailDelivery: VenueTeamEmailDeliverySchema,
 }).strict();
 export type InviteVenueTeamMemberResult = z.infer<typeof InviteVenueTeamMemberResultSchema>;
+
+/**
+ * Why a removal from the team was refused (T-802: DELETE
+ * /venues/:venueId/team/members/:userId), one code per reason, so the Team
+ * tab can say each in its own words. Nothing changes in any of them.
+ *   FORBIDDEN: the remover does not, or no longer, manage the venue's team.
+ *   CANNOT_REMOVE_SELF: the remover asked to remove themselves.
+ *   NOT_FOUND: nobody on this venue's team has that id (the same answer
+ *     whether the person exists elsewhere or not).
+ *   PLATFORM_ROLE_HOLDER: the person holds a Venviewer platform role, which
+ *     only a platform administrator may take off a venue's team.
+ *   LAST_ADMIN: the person is the venue's only administrator.
+ *   ACCOUNT_CHANGED: their account's email changed during every try.
+ */
+export const VENUE_TEAM_REMOVAL_REFUSALS = [
+  "FORBIDDEN", "CANNOT_REMOVE_SELF", "NOT_FOUND", "PLATFORM_ROLE_HOLDER", "LAST_ADMIN", "ACCOUNT_CHANGED",
+] as const;
+export type VenueTeamRemovalRefusal = typeof VENUE_TEAM_REMOVAL_REFUSALS[number];

@@ -39,7 +39,7 @@ One polished landscape product screenshot, approximately 16:10. No device frame.
 
 ## Verification
 
-New conversation source: `C:/Users/blake/.codex/visualizations/2026/09/07/01a07bad-cdd7-72f2-88e3-2ff82e1fe7fe/hallkeeper-lifecycle.html`, SHA-256 `BACDBD7D5C0C3E8D001A3A8CA541B101022486ABE0BD979D0C30C73508F6DD91`. The original and care-and-craft sources are preserved.
+New conversation source: `hallkeeper-lifecycle.html` (in Codex's local data folder), SHA-256 `BACDBD7D5C0C3E8D001A3A8CA541B101022486ABE0BD979D0C30C73508F6DD91`. The original and care-and-craft sources are preserved.
 
 The [retained interaction exercise](../../../output/playwright/hallkeeper-lifecycle-2026-09-07/retained-scenarios.cjs) passed all 52 existing care/room/change/handover assertions. [Stage review](../../../output/playwright/hallkeeper-lifecycle-2026-09-07/stage-review.cjs) passed [26 checks](../../../output/playwright/hallkeeper-lifecycle-2026-09-07/stage-results.json), including distinct colours, selected-stage keyboard focus, unchanged receipt/transfer states, correct second-room context and usable targets without horizontal overflow at 1024, 736, 390, 360 and 320px. An independent source review caught the departure/reset label mismatch; it was corrected before final stage verification. The final presentation also closes stage details until requested; the stage exercise verifies this behaviour.
 

@@ -1,5 +1,6 @@
 import type { FastifyRequest, FastifyReply } from "fastify";
 import { verifyToken } from "@clerk/backend";
+import { decodeJwt } from "@clerk/backend/jwt";
 import { z } from "zod";
 import { and, asc, eq, gt, isNull, notExists, or, sql } from "drizzle-orm";
 import { PlatformRoleSchema, USER_ROLES, type PlatformRole } from "@omnitwin/types";
@@ -223,16 +224,26 @@ async function findLinkedUserWithoutPendingInvitation(
 /**
  * The audit record of a Clerk account's deletion. Clerk never gives a
  * deleted account's id to another, so the deletion is final: the user.deleted
- * webhook unlinks the local row and writes this, and a token that account
- * was issued before it was deleted never links a row again (release audit
- * events-diary-5: a Diary screen reconnecting with such a token would
- * otherwise re-link its row by email and stay open for hours).
+ * webhook unlinks the local row, takes its venue and platform access away and
+ * writes this, and a token that account was issued before it was deleted
+ * never links a row again (release audit events-diary-5: a Diary screen
+ * reconnecting with such a token would otherwise re-link its row by email and
+ * stay open for hours).
  */
 export const CLERK_ACCOUNT_DELETED = { action: "clerk.user_deleted", targetType: "clerk_user" } as const;
 
+/** Serialises everything that grants, accepts or takes away access by one
+ *  normalised email: a first sign-in, a venue's invitation and its
+ *  cancellation (workspace-invitations.ts, onboarding.ts take the same key)
+ *  and the user.deleted webhook. Taken before the account's lock and before
+ *  any users row. */
+export async function lockAuthEmail(db: Pick<Database, "execute">, normalizedEmail: string): Promise<void> {
+  await db.execute(sql`select pg_advisory_xact_lock(hashtext(${normalizedEmail}))`);
+}
+
 /** Serialises linking and unlinking one Clerk account: a sign-in that would
- *  link it and the user.deleted webhook. A sign-in takes it after its email's
- *  lock and before any users row; the webhook before its unlink. */
+ *  link it and the user.deleted webhook. Both take it after the email's lock
+ *  (lockAuthEmail) and before any users row. */
 export async function lockClerkAccount(db: Pick<Database, "execute">, clerkId: string): Promise<void> {
   await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`clerk-account:${clerkId}`}, 0))`);
 }
@@ -262,7 +273,7 @@ export async function getUserByClerkId(
     // HTTP, WebSocket, webhook and administrator writes share this lock.
     // A second first-login request observes the committed account instead of
     // losing an invitation race or creating a duplicate local identity.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${normalizedEmail}))`);
+    await lockAuthEmail(tx, normalizedEmail);
     // A deletion of this account under way finishes first, or waits for us.
     await lockClerkAccount(tx, clerkId);
     const [byClerk] = await tx.select().from(users).where(eq(users.clerkId, clerkId)).limit(1).for("update");
@@ -361,18 +372,38 @@ export function clerkTokenVerificationOptions(
   return jwtKey === undefined || jwtKey === "" ? { secretKey } : { secretKey, jwtKey };
 }
 
+/** Whether a bearer credential decodes as a token at all: verifyToken's own
+ *  first step, with the same function, so whatever fails here it refuses too. */
+function decodesAsToken(token: string): boolean {
+  try {
+    decodeJwt(token);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
-// authenticate — verifies Clerk session token, attaches user to request
+// verifySignIn: who a request's Authorization header says is asking
+//
+// The one place a token is judged. `authenticate` below answers its refusals
+// as they are; a route that people also open without an account asks through
+// middleware/optional-sign-in.ts.
 // ---------------------------------------------------------------------------
 
-export async function authenticate(
-  request: FastifyRequest,
-  reply: FastifyReply,
-): Promise<void> {
+/** A sign-in that stands, or the answer that refuses it. */
+export type SignInOutcome =
+  | { readonly ok: true; readonly user: JwtUser }
+  | { readonly ok: false; readonly status: 401 | 403 | 500; readonly body: { readonly error: string; readonly code: string } };
+
+function refusedSignIn(status: 401 | 403 | 500, error: string, code: string): SignInOutcome {
+  return { ok: false, status, body: { error, code } };
+}
+
+export async function verifySignIn(request: Pick<FastifyRequest, "headers">): Promise<SignInOutcome> {
   const authHeader = request.headers.authorization;
   if (authHeader === undefined || !authHeader.startsWith("Bearer ")) {
-    await reply.status(401).send({ error: "Authentication required", code: "UNAUTHORIZED" });
-    return;
+    return refusedSignIn(401, "Authentication required", "UNAUTHORIZED");
   }
 
   const token = authHeader.slice(7);
@@ -387,10 +418,7 @@ export async function authenticate(
     try {
       const parsed: unknown = JSON.parse(token);
       const result = MockTokenSchema.safeParse(parsed);
-      if (result.success) {
-        request.user = result.data;
-        return;
-      }
+      if (result.success) return { ok: true, user: result.data };
       // Shape doesn't match — fall through to Clerk verification.
       // In practice this means the token was JSON but not a valid
       // mock user, so Clerk will also reject it (401).
@@ -401,16 +429,20 @@ export async function authenticate(
 
   const secretKey = process.env["CLERK_SECRET_KEY"];
   if (secretKey === undefined || secretKey === "") {
-    await reply.status(500).send({ error: "Clerk not configured", code: "SERVER_ERROR" });
-    return;
+    // No token can be verified without the secret (production refuses to
+    // start without it, env.ts). One that does not even decode is refused
+    // under any key, so it is answered 401, as a missing credential is; only
+    // a decodable token, which a configured server would judge, answers 500.
+    // Before T-794 this answered every bearer token 500, a malformed one too.
+    if (!decodesAsToken(token)) return refusedSignIn(401, "Invalid or expired token", "UNAUTHORIZED");
+    return refusedSignIn(500, "Clerk not configured", "SERVER_ERROR");
   }
 
   let payload: Awaited<ReturnType<typeof verifyToken>>;
   try {
     payload = await verifyToken(token, clerkTokenVerificationOptions(secretKey));
   } catch {
-    await reply.status(401).send({ error: "Invalid or expired token", code: "UNAUTHORIZED" });
-    return;
+    return refusedSignIn(401, "Invalid or expired token", "UNAUTHORIZED");
   }
 
   const clerkId = payload.sub;
@@ -421,27 +453,33 @@ export async function authenticate(
     payload as Record<string, unknown>,
     clerkId,
   );
-  if (!emailResolution.ok) {
-    await reply.status(403).send({ error: emailResolution.message, code: emailResolution.code });
-    return;
-  }
+  if (!emailResolution.ok) return refusedSignIn(403, emailResolution.message, emailResolution.code);
 
-  if (_db === null) {
-    await reply.status(500).send({ error: "Database not available", code: "SERVER_ERROR" });
-    return;
-  }
+  if (_db === null) return refusedSignIn(500, "Database not available", "SERVER_ERROR");
 
   // A failure to read the user (the database is down, or the account changed
   // under a first sign-in) is thrown on: the error handler logs it with its
   // cause, reports it and answers 500. Answering it here left a bare 500 that
   // no log line and no report explained.
   const user = await getUserByClerkId(_db, clerkId, emailResolution.email);
-  if (user === null) {
-    await reply.status(403).send({ error: "Invitation required", code: "INVITATION_REQUIRED" });
+  if (user === null) return refusedSignIn(403, "Invitation required", "INVITATION_REQUIRED");
+  return { ok: true, user };
+}
+
+// ---------------------------------------------------------------------------
+// authenticate — verifies Clerk session token, attaches user to request
+// ---------------------------------------------------------------------------
+
+export async function authenticate(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  const signIn = await verifySignIn(request);
+  if (!signIn.ok) {
+    await reply.status(signIn.status).send(signIn.body);
     return;
   }
-
-  request.user = user;
+  request.user = signIn.user;
 }
 
 // ---------------------------------------------------------------------------
