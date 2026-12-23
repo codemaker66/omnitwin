@@ -1,0 +1,17 @@
+calls and notes, on migrated PostgreSQL > keeps a call on a person, an organisation, an enquiry, a deal, an event or a booking, and reads it back from each
+calls and notes, on migrated PostgreSQL > answers another venue's record as no record at all, for writing and for reading, whichever thing it is
+calls and notes, on migrated PostgreSQL > lets each role write and read on exactly what it works, and nobody else on anything
+calls and notes, on migrated PostgreSQL > never lets a client in, whichever venue their account names
+calls and notes, on migrated PostgreSQL > tells a reader only what else a note is on that they may see
+calls and notes, on migrated PostgreSQL > gathers a person's notes from everything of theirs, each once, and nobody else's
+calls and notes, on migrated PostgreSQL > finds a person's notes on an event that only their enquiry, deal or proposal points at, until somebody else's record points at it too
+calls and notes, on migrated PostgreSQL > reads fifty at a time, newest first, and goes on from where it stopped though many were written at once
+calls and notes, on migrated PostgreSQL > says a note's writer is a former colleague once their account has gone
+calls and notes, on migrated PostgreSQL > refuses somebody who has been merged away, with where they went
+calls and notes, on migrated PostgreSQL > keeps one note for a press sent twice, and answers the second with the first
+calls and notes, on migrated PostgreSQL > answers a press sent again for somebody merged since with the note that went with them
+calls and notes, on migrated PostgreSQL > keeps one note for two presses that arrive together
+calls and notes, on migrated PostgreSQL > brings the person's last contact forward for a call, on them or on their enquiry or deal, and for nothing else
+calls and notes, on migrated PostgreSQL > never moves the last contact back, for one call or for two at once
+calls and notes, on migrated PostgreSQL > changes nothing it is on, and tells nobody
+calls and notes, on migrated PostgreSQL > keeps a deal's note from the deal's own route the same way, and answers it as it always has

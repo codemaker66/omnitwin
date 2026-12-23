@@ -19,8 +19,9 @@ import { sql, type SQL } from "drizzle-orm";
 //
 // Nothing else in the API's TypeScript names made_for_kind, made_for_id or
 // event_link_joins (events-made-for-guard.test.ts reads that code and fails
-// when anything else names them): erasure's finder (linkedEvents) and the
-// 24-month pass's reading (lapsedPeople) take their sets from it; the pass's
+// when anything else names them): erasure's finder (linkedEvents, whose events
+// a person's file and notes read too: eventsTheyPointAt) and the 24-month
+// pass's readings (lapsedPeople, loneEnquiryDue) take their sets from it; the pass's
 // rename (unnameLeftEvents) and an edit's carry of an enquiry's name
 // (followEnquiryName; followRecordsEnquiry when a deal or proposal changes
 // enquiry) take the events they may change from it, and which maker made each

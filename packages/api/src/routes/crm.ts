@@ -208,6 +208,7 @@ export async function crmRoutes(
       if (opportunity === undefined) throw new Error("opportunity insert returned no row");
 
       await tx.insert(activities).values({
+        venueId: enquiry.venueId,
         opportunityId: opportunity.id,
         type: "system",
         body: "Opportunity created from enquiry. Planning details still require venue-team review.",

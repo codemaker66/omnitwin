@@ -37,6 +37,7 @@ export const MERGE_MOVE_TARGETS = [
   "opportunities.primary_contact_id",
   "client_accounts.primary_contact_id",
   "contacts.merged_into_id",
+  "activities.contact_id",
 ] as const;
 export const MergeMoveTargetSchema = z.enum(MERGE_MOVE_TARGETS);
 export type MergeMoveTarget = z.infer<typeof MergeMoveTargetSchema>;
@@ -404,7 +405,10 @@ export const MergeMovesSchema = z.object({
   "opportunities.primary_contact_id": CountSchema,
   "client_accounts.primary_contact_id": CountSchema,
   "contacts.merged_into_id": CountSchema,
-} satisfies Record<MergeMoveTarget, z.ZodNumber>);
+  /** The calls and notes on them. A merge made before a note could be on a
+   *  person moved none, and its kept report does not name them. */
+  "activities.contact_id": CountSchema.default(0),
+} satisfies Record<MergeMoveTarget, z.ZodNumber | z.ZodDefault<z.ZodNumber>>);
 export type MergeMoves = z.infer<typeof MergeMovesSchema>;
 
 const AlreadyHeldSchema = z.object({ contactPoints: CountSchema, memberships: CountSchema });

@@ -1,0 +1,412 @@
+{
+ "write-person-of-another-venue": {
+  "file": "packages/api/src/services/people-records.ts",
+  "from": ".where(personAt(venueId, personId)).limit(1).for(strength)",
+  "to": ".where(eq(contacts.id, personId)).limit(1).for(strength)"
+ },
+ "write-booking-of-another-venue": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": ".where(and(eq(key, id), eq(at, venueId), live())).limit(1).for(\"key share\")",
+  "to": ".where(and(eq(key, id), kind === \"booking\" ? undefined : eq(at, venueId), live())).limit(1).for(\"key share\")"
+ },
+ "write-enquiry-of-another-venue": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": ".where(and(eq(key, id), eq(at, venueId), live())).limit(1).for(\"key share\")",
+  "to": ".where(and(eq(key, id), kind === \"enquiry\" ? undefined : eq(at, venueId), live())).limit(1).for(\"key share\")"
+ },
+ "write-deal-of-another-venue": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": ".where(and(eq(key, id), eq(at, venueId), live())).limit(1).for(\"key share\")",
+  "to": ".where(and(eq(key, id), kind === \"deal\" ? undefined : eq(at, venueId), live())).limit(1).for(\"key share\")"
+ },
+ "write-event-of-another-venue": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": ".where(and(eq(key, id), eq(at, venueId), live())).limit(1).for(\"key share\")",
+  "to": ".where(and(eq(key, id), kind === \"event\" ? undefined : eq(at, venueId), live())).limit(1).for(\"key share\")"
+ },
+ "write-organisation-of-another-venue": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": ".where(and(eq(key, id), eq(at, venueId), live())).limit(1).for(\"key share\")",
+  "to": ".where(and(eq(key, id), kind === \"organisation\" ? undefined : eq(at, venueId), live())).limit(1).for(\"key share\")"
+ },
+ "read-another-venues-thing": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": ".from(table).where(and(eq(key, id), eq(at, venueId), live())).limit(1)).length === 1;",
+  "to": ".from(table).where(and(eq(key, id), live())).limit(1)).length === 1;"
+ },
+ "notes-of-every-venue": {
+  "file": "packages/api/src/services/note-links.ts",
+  "from": "and(eq(activities.venueId, venueId), or(...reach)) ?? null",
+  "to": "or(...reach) ?? null"
+ },
+ "client-reads-notes-on-contact": {
+  "file": "packages/api/src/services/note-links.ts",
+  "from": "live: liveContact, allows: canManageCommercial",
+  "to": "live: liveContact, allows: () => true"
+ },
+ "client-reads-notes-on-event": {
+  "file": "packages/api/src/services/note-links.ts",
+  "from": "live: () => isNull(events.deletedAt), allows: canManageVenue",
+  "to": "live: () => isNull(events.deletedAt), allows: () => true"
+ },
+ "sales-on-the-booking": {
+  "file": "packages/api/src/services/note-links.ts",
+  "from": "live: () => isNull(bookings.deletedAt), allows: canManageVenue",
+  "to": "live: () => isNull(bookings.deletedAt), allows: (reader, venueId) => canManageVenue(reader, venueId) || canManageCommercial(reader, venueId)"
+ },
+ "hallkeeper-on-the-deal": {
+  "file": "packages/api/src/services/note-links.ts",
+  "from": "live: () => isNull(opportunities.deletedAt), allows: canManageCommercial",
+  "to": "live: () => isNull(opportunities.deletedAt), allows: canManageVenue"
+ },
+ "only-the-first-link-judged": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "const kind = NOTE_LINK_KINDS.find((named) => links[named] !== undefined && !NOTE_ON[named].allows(actor, venueId));",
+  "to": "const kind = NOTE_LINK_KINDS.filter((named) => links[named] !== undefined).slice(0, 1).find((named) => !NOTE_ON[named].allows(actor, venueId));"
+ },
+ "unseen-link-shown": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "return on === null || !NOTE_ON[kind].allows(reader, venueId) ? [] :",
+  "to": "return on === null ? [] :"
+ },
+ "found-through-an-unseen-thing": {
+  "file": "packages/api/src/services/note-links.ts",
+  "from": "return ids.length === 0 || !NOTE_ON[kind].allows(reader, venueId) ? [] :",
+  "to": "return ids.length === 0 ? [] :"
+ },
+ "deleted-thing-still-named": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "return and(eq(id, link), eq(at, activities.venueId), live());",
+  "to": "return and(eq(id, link), eq(at, activities.venueId));"
+ },
+ "person-without-their-things": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "      things = await recordsOfPerson(tx, venueId, id);\n",
+  "to": ""
+ },
+ "former-colleague-unnamed": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "author: row.author ?? FORMER_COLLEAGUE,",
+  "to": "author: row.author ?? \"\","
+ },
+ "page-by-time-alone": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "sql`(${activities.createdAt}, ${activities.id}) < (${timeOf(place.at)}, ${place.id}::uuid)`",
+  "to": "sql`${activities.createdAt} < ${timeOf(place.at)}`"
+ },
+ "merged-person-as-nobody": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "if (held.state === \"merged\") return mergedAway(held.mergedIntoId);",
+  "to": "if (held.state === \"merged\") return notFound(\"contact\");"
+ },
+ "last-contact-moved-back": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "lastContactAt: sql`GREATEST(${contacts.lastContactAt}, now())`",
+  "to": "lastContactAt: sql`now()`"
+ },
+ "note-counts-as-contact": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "const call = note.kind === \"call\";",
+  "to": "const call = true;"
+ },
+ "call-on-a-deal-moves-nobody": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "links.contact !== undefined ? [links.contact] : await whoItIsWith(tx, venueId, links);",
+  "to": "links.contact !== undefined ? [links.contact] : [];"
+ },
+ "second-press-second-row": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "    idempotencyKey: key,\n",
+  "to": "    idempotencyKey: null,\n"
+ },
+ "two-at-once-not-decided-by-the-index": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "await insert.onConflictDoNothing({ target: [activities.venueId, activities.idempotencyKey] }).returning();",
+  "to": "await insert.returning();"
+ },
+ "key-answers-another-note": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "return same ? { ok: true, replay: true, row }",
+  "to": "return same || row.createdBy !== null ? { ok: true, replay: true, row }"
+ },
+ "key-answers-for-another-person": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": ": person !== null && (person.id === row.contactId || person.mergedIntoId === row.contactId);",
+  "to": ": links.contact !== undefined;"
+ },
+ "merged-since-is-another-person": {
+  "file": "packages/api/src/services/notes.ts",
+  "from": "(person.id === row.contactId || person.mergedIntoId === row.contactId);",
+  "to": "person.id === row.contactId;"
+ },
+ "deals-route-answers-more": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "send({ data: dealNoteOf(kept.row) })",
+  "to": "send({ data: kept.row })"
+ },
+ "file-shows-deal-notes-alone": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "const written = notesOnAny(actor, venueId, things);",
+  "to": "const written = notesOnAny(actor, venueId, { deal: things.deal });"
+ },
+ "file-opens-a-note-elsewhere": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "return id !== null && things[kind].includes(id) && NOTE_ON[kind].allows(actor, venueId)",
+  "to": "return id !== null && NOTE_ON[kind].allows(actor, venueId)"
+ },
+ "merge-leaves-the-notes": {
+  "file": "packages/api/src/services/people-merge.ts",
+  "from": "(await tx.update(activities).set({ contactId: S })",
+  "to": "(await tx.update(activities).set({ contactId: L })"
+ },
+ "undo-takes-what-was-written-since": {
+  "file": "packages/api/src/services/people-merge.ts",
+  "from": "inArray(activities.id, ids), eq(activities.contactId, S)",
+  "to": "eq(activities.contactId, S)"
+ },
+ "older-merge-unreadable": {
+  "file": "packages/api/src/services/people-merge.ts",
+  "from": "target === ADDED_SINCE || byTarget.has(target)",
+  "to": "byTarget.has(target)"
+ },
+ "erasure-misses-notes-on-contact": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "contact: { theirs: records.ids, going",
+  "to": "contact: { theirs: [], going"
+ },
+ "erasure-misses-notes-on-organisation": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "organisation: { theirs: records.accountIds, going",
+  "to": "organisation: { theirs: [], going"
+ },
+ "erasure-misses-notes-on-enquiry": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "enquiry: { theirs: enquiryIds, going",
+  "to": "enquiry: { theirs: [], going"
+ },
+ "erasure-misses-notes-on-deal": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "deal: { theirs: [...records.dealIds, ...nearby.dealIds], going",
+  "to": "deal: { theirs: [], going"
+ },
+ "erasure-misses-notes-on-event": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "event: { theirs: [...records.eventIds, ...nearby.eventIds], going",
+  "to": "event: { theirs: [], going"
+ },
+ "erasure-misses-notes-on-booking": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "booking: { theirs: [...records.bookingIds, ...nearby.bookingIds], going",
+  "to": "booking: { theirs: [], going"
+ },
+ "erasure-deletes-what-the-venue-keeps": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "deal: { theirs: [...records.dealIds, ...nearby.dealIds], going: [] },",
+  "to": "deal: { theirs: [...records.dealIds, ...nearby.dealIds], going: records.dealIds },"
+ },
+ "erasure-does-not-hold-an-organisation-they-lead": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    await lockRows(tx, \"client_accounts\", base.accountIds);\n",
+  "to": ""
+ },
+ "call-on-person-is-not-contact": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "where a2.\"contact_id\" = c.\"id\"",
+  "to": "where false"
+ },
+ "call-on-enquiry-is-not-contact": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "where a3.\"enquiry_id\" = any(linked.\"ids\")",
+  "to": "where false"
+ },
+ "call-on-event-is-not-contact": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "where a4.\"event_id\" = any(own_events.\"ids\" || near_events.\"ids\")",
+  "to": "where false"
+ },
+ "call-on-booking-is-not-contact": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "where (b5.\"enquiry_id\" = any(linked.\"ids\") or b5.\"event_id\" = any(own_events.\"ids\" || near_events.\"ids\"))",
+  "to": "where (false)"
+ },
+ "call-on-organisation-is-not-contact": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "where a6.\"client_account_id\" = any(accounts.\"ids\")",
+  "to": "where false"
+ },
+ "call-on-a-lone-enquiry-is-not-contact": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "as ln where ln.\"enquiry_id\" = ${id}",
+  "to": "as ln where false"
+ },
+ "call-on-a-lone-enquirys-hold-is-not-contact": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "on lbn.\"booking_id\" = lbk.\"id\" where lbk.\"enquiry_id\" = ${id}",
+  "to": "on lbn.\"booking_id\" = lbk.\"id\" where false"
+ },
+ "rows-without-a-venue": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "  WHERE deal.\"id\" = note.\"opportunity_id\";",
+  "to": "  WHERE deal.\"id\" = note.\"opportunity_id\" AND note.\"type\" = 'note';"
+ },
+ "a-note-on-nothing": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "\"event_id\", \"booking_id\") > 0)",
+  "to": "\"event_id\", \"booking_id\") >= 0)"
+ },
+ "note-with-a-direction": {
+  "file": "packages/types/src/notes.ts",
+  "from": "if (note.kind !== \"call\" && note.direction !== null) {",
+  "to": "if (note.kind === \"call\" && note.direction !== null && note.words === \"\") {"
+ },
+ "a-note-from-nobody": {
+  "file": "packages/api/src/routes/notes.ts",
+  "from": "server.post(\"/:venueId/notes\", { preHandler: [authenticate] }",
+  "to": "server.post(\"/:venueId/notes\", { preHandler: [] }"
+ },
+ "a-key-that-cannot-be-read-is-dropped": {
+  "file": "packages/api/src/routes/notes.ts",
+  "from": "return parsed.success ? { key: parsed.data } : null;",
+  "to": "return { key: parsed.success ? parsed.data : null };"
+ },
+ "a-read-a-cache-may-keep": {
+  "file": "packages/api/src/routes/notes.ts",
+  "from": "  server.get(\"/:venueId/notes\", { preHandler: [authenticate] }, async (request, reply) => {\n    reply.header(\"Cache-Control\", \"private, no-store\");\n",
+  "to": "  server.get(\"/:venueId/notes\", { preHandler: [authenticate] }, async (request, reply) => {\n"
+ },
+ "the-notes-are-locked-before-the-people": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "LOCK TABLE \"contacts\", \"bookings\", \"enquiries\", \"opportunities\", \"events\", \"client_accounts\", \"venues\" IN SHARE ROW EXCLUSIVE MODE;\n--> statement-breakpoint\nLOCK TABLE \"activities\" IN ACCESS EXCLUSIVE MODE;",
+  "to": "LOCK TABLE \"activities\" IN ACCESS EXCLUSIVE MODE;\n--> statement-breakpoint\nLOCK TABLE \"contacts\", \"bookings\", \"enquiries\", \"opportunities\", \"events\", \"client_accounts\", \"venues\" IN SHARE ROW EXCLUSIVE MODE;"
+ },
+ "the-limit-on-the-wait-is-left-on": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "SET LOCAL lock_timeout TO DEFAULT;",
+  "to": "SELECT 1;"
+ },
+ "a-call-that-does-not-say-which-way": {
+  "file": "packages/types/src/notes.ts",
+  "from": "if (note.kind === \"call\" && note.direction === null) {",
+  "to": "if (note.kind === \"call\" && note.direction === null && note.words === \"\") {"
+ },
+ "words-the-database-cannot-hold": {
+  "file": "packages/types/src/notes.ts",
+  "from": ".max(NOTE_WORDS_MAX).superRefine(refuseUnstorable),",
+  "to": ".max(NOTE_WORDS_MAX),"
+ },
+ "two-things-read-at-once": {
+  "file": "packages/types/src/notes.ts",
+  "from": "if (asked === undefined || another !== undefined) {",
+  "to": "if (asked === undefined) {"
+ },
+ "a-place-without-its-microseconds": {
+  "file": "packages/types/src/notes.ts",
+  "from": "\\.\\d{6}Z)_(",
+  "to": "\\.\\d{3,6}Z)_("
+ },
+ "db-every-row-is-given-one-venue": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "  SET \"venue_id\" = deal.\"venue_id\"\n  FROM \"opportunities\" AS deal\n  WHERE deal.\"id\" = note.\"opportunity_id\";\n--> statement-breakpoint\nALTER TABLE \"activities\"\n  ALTER COLUMN \"venue_id\" SET NOT NULL,\n  ALTER COLUMN \"opportunity_id\" DROP NOT NULL,\n  ADD CONSTRAINT \"activities_venue_id_venues_id_fk\" FOREIGN KEY (\"venue_id\") REFERENCES \"venues\"(\"id\"),\n  ADD CONSTRAINT \"activities_opportunity_venue_fk\" FOREIGN KEY (\"opportunity_id\", \"venue_id\") REFERENCES \"opportunities\"(\"id\", \"venue_id\") ON DELETE CASCADE,\n",
+  "to": "  SET \"venue_id\" = (SELECT min(\"id\"::text)::uuid FROM \"venues\")\n  FROM \"opportunities\" AS deal\n  WHERE deal.\"id\" = note.\"opportunity_id\";\n--> statement-breakpoint\nALTER TABLE \"activities\"\n  ALTER COLUMN \"venue_id\" SET NOT NULL,\n  ALTER COLUMN \"opportunity_id\" DROP NOT NULL,\n  ADD CONSTRAINT \"activities_venue_id_venues_id_fk\" FOREIGN KEY (\"venue_id\") REFERENCES \"venues\"(\"id\"),\n"
+ },
+ "db-a-rows-own-time-is-changed": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "SET \"venue_id\" = deal.\"venue_id\"",
+  "to": "SET \"venue_id\" = deal.\"venue_id\", \"created_at\" = now()"
+ },
+ "db-an-old-call-is-given-a-direction": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "SET \"venue_id\" = deal.\"venue_id\"",
+  "to": "SET \"venue_id\" = deal.\"venue_id\", \"direction\" = CASE WHEN note.\"type\" = 'call' THEN 'in' END"
+ },
+ "db-a-note-on-nothing": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "\"event_id\", \"booking_id\") > 0)",
+  "to": "\"event_id\", \"booking_id\") >= 0)"
+ },
+ "db-another-venues-person": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "FOREIGN KEY (\"contact_id\", \"venue_id\") REFERENCES \"contacts\"(\"id\", \"venue_id\") ON DELETE SET NULL (\"contact_id\")",
+  "to": "FOREIGN KEY (\"contact_id\") REFERENCES \"contacts\"(\"id\") ON DELETE SET NULL"
+ },
+ "db-the-venue-goes-with-the-enquiry": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "ON DELETE SET NULL (\"enquiry_id\")",
+  "to": "ON DELETE SET NULL"
+ },
+ "db-a-note-goes-with-its-booking": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "ON DELETE SET NULL (\"booking_id\")",
+  "to": "ON DELETE CASCADE"
+ },
+ "db-the-release-befores-note-is-refused": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "WHEN (NEW.\"venue_id\" IS NULL AND NEW.\"opportunity_id\" IS NOT NULL)",
+  "to": "WHEN (false)"
+ },
+ "db-a-direction-on-any-kind": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "(\"type\" = 'call' AND \"direction\" IN ('in', 'out'))",
+  "to": "\"direction\" IN ('in', 'out')"
+ },
+ "db-two-rows-for-one-press": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "CREATE UNIQUE INDEX \"activities_idempotency_idx\"",
+  "to": "CREATE INDEX \"activities_idempotency_idx\""
+ },
+ "db-one-press-over-every-venue": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "(\"venue_id\", \"idempotency_key\")",
+  "to": "(\"idempotency_key\")"
+ },
+ "db-no-limit-on-the-wait": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "SET LOCAL lock_timeout = '5s';",
+  "to": "SET LOCAL lock_timeout = '0';"
+ },
+ "db-another-venues-deal": {
+  "file": "packages/api/drizzle/0119_activity_notes_anywhere.sql",
+  "from": "  ADD CONSTRAINT \"activities_opportunity_venue_fk\" FOREIGN KEY (\"opportunity_id\", \"venue_id\") REFERENCES \"opportunities\"(\"id\", \"venue_id\") ON DELETE CASCADE,\n",
+  "to": ""
+ },
+ "an-event-only-their-records-point-at-is-missed": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  if (linked.length === 0) return [];\n  const ownDeals",
+  "to": "  if (linked.length >= 0) return [];\n  const ownDeals"
+ },
+ "an-event-somebody-else-points-at-too-is-theirs": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "    tied: await tiedEvents(conn, linked, records.personIds),",
+  "to": "    tied: [],"
+ },
+ "an-id-in-capitals-is-another-press": {
+  "file": "packages/types/src/notes.ts",
+  "from": "z.uuid().transform((id) => id.toLowerCase())",
+  "to": "z.uuid()"
+ },
+ "a-remark-is-contact": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "[\"call\", \"email\", \"meeting\"]",
+  "to": "[\"call\", \"email\", \"meeting\", \"note\"]"
+ },
+ "a-note-keeps-the-name-on-an-event": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "      and c.\"conrelid\" <> '\"activities\"'::regclass\n",
+  "to": ""
+ },
+ "notes-on-an-event-left-to-nobody-stay": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "const leftNotes = left.length === 0 ? []",
+  "to": "const leftNotes = left.length >= 0 ? []"
+ },
+ "a-kept-persons-note-is-put-on-nobody": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "  if (staying.noteIds.length > 0) {",
+  "to": "  if (staying.noteIds.length < 0) {"
+ },
+ "call-on-a-lone-enquirys-event-is-not-contact": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "as len where len.\"event_id\" in (${itsEvents})",
+  "to": "as len where false"
+ }
+}

@@ -1,0 +1,5 @@
+src/__tests__/crm-postgres.test.ts
+src/__tests__/opportunities-postgres.test.ts
+src/__tests__/competitor-watch-postgres.test.ts
+src/__tests__/commercial-spine-routes.test.ts
+src/__tests__/commercial-spine-schema.test.ts

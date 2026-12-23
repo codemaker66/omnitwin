@@ -74,6 +74,7 @@ import { requestRoutes, venueRequestRoutes } from "./routes/requests.js";
 import { pushRoutes } from "./routes/push.js";
 import { venueObservationRoutes } from "./routes/observations.js";
 import { supplierArrivalRoutes } from "./routes/supplier-arrivals.js";
+import { noteRoutes } from "./routes/notes.js";
 import { buildingCheckRoutes } from "./routes/building-checks.js";
 import { clientConversationRoutes, messageRoutes, threadRoutes, venueThreadRoutes } from "./routes/conversations.js";
 import { evidenceItemRoutes, evidencePackRoutes, reviewGateRoutes, truthModeRoutes } from "./routes/evidence-runtime.js";
@@ -674,6 +675,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(venueObservationRoutes, { db, prefix: "/venues" });
   // Supplier arrivals on the Day Board: the office enters them, the floor marks the door (T-692).
   await server.register(supplierArrivalRoutes, { db, prefix: "/venues" });
+  // A call or a note, kept on whatever it is about (T-1023).
+  await server.register(noteRoutes, { db, prefix: "/venues" });
   // Opening and lock-up: the venue's own checks, ticked each day on the Day Board (T-693).
   await server.register(buildingCheckRoutes, { db, prefix: "/venues" });
   await server.register(venueThreadRoutes, { db, prefix: "/venues" });

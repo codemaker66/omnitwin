@@ -2758,3 +2758,5 @@ export * from "./plan-envelope.js";
 // One person's file at a venue: the kinds, states and shape the API and the
 // Clients desk both keep to.
 export * from "./client-file.js";
+// A call or a note, kept where it belongs: on a person, an enquiry, a deal, an event or a booking (T-1023).
+export * from "./notes.js";

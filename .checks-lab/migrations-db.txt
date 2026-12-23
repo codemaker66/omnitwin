@@ -1,0 +1,2 @@
+src/__tests__/activity-notes-migration-postgres.test.ts
+src/__tests__/people-book-migration-postgres.test.ts

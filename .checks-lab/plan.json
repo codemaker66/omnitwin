@@ -1,0 +1,685 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "unit-cases-on-old-code",
+     "tests": "unit.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/api/drizzle/meta/_journal.json",
+       "packages/api/src/db/schema.ts",
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/scripts/check-required-postgres-suites.ts",
+       "packages/api/src/scripts/journeys-seed.ts",
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/client-file.ts",
+       "packages/api/src/services/events-made-for.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/people-merge.ts",
+       "packages/api/src/services/people-records.ts",
+       "packages/api/src/services/people-retention.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-unit-case-that-asks-for-the-change-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/unit-cases-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-unit.txt only"
+    },
+    {
+     "name": "types-cases-on-old-code",
+     "tests": "types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/types/src/event-day-ops.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/people.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-types-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/types-cases-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-types.txt only"
+    },
+    {
+     "name": "migration-cases-on-the-old-journal",
+     "tests": "migration-db.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/api/drizzle/meta/_journal.json"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "the-old-journal-has-no-such-migration",
+     "dir": ".",
+     "run": "grep -q \"exactly one journal entry should end with _activity_notes_anywhere\" \"$LAB_OUT/migration-cases-on-the-old-journal.log\""
+    },
+    {
+     "name": "unit-cases",
+     "tests": "unit.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "no-unit-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^unit-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-1.txt\""
+    },
+    {
+     "name": "types-cases",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "no-types-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^types-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-1.txt\""
+    },
+    {
+     "name": "migration-cases",
+     "tests": "migrations-db.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "no-migration-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^migration-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-1.txt\""
+    },
+    {
+     "name": "deals-pipeline-and-competitors-around",
+     "tests": "around.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "no-case-around-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^deals-pipeline-and-competitors-around exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-1.txt\""
+    },
+    {
+     "name": "enquiries-that-wait-for-one-another",
+     "tests": "enquiry-funnel.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "no-enquiry-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^enquiries-that-wait-for-one-another exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-1.txt\""
+    },
+    {
+     "name": "others-that-wait-for-a-lock",
+     "tests": "others-that-wait.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "no-other-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^others-that-wait-for-a-lock exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-1.txt\""
+    },
+    {
+     "name": "unit-cases-under-load",
+     "tests": "unit.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "migration-cases-under-load",
+     "tests": "migration-db.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "faults-in-who-may-and-the-migrations-text-part-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-what-a-note-may-be-part-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "faults-in-what-the-migration-does-part-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "the-events-that-are-theirs-part-k",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs k"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "the-release-before-writes-notes-on-its-own-tables",
+     "dir": ".",
+     "run": "! grep -q keepNote packages/api/src/routes/opportunities.ts && bash .checks-lab/platform-database.sh bash -c 'cd packages/api && NODE_ENV=test node --import tsx ../../.checks-lab/rows-from-before.mjs write old-tables \"$LAB_OUT/results-2.txt\"'",
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/api/drizzle/meta/_journal.json",
+       "packages/api/src/db/schema.ts",
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/scripts/check-required-postgres-suites.ts",
+       "packages/api/src/scripts/journeys-seed.ts",
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/client-file.ts",
+       "packages/api/src/services/events-made-for.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/people-merge.ts",
+       "packages/api/src/services/people-records.ts",
+       "packages/api/src/services/people-retention.ts"
+      ]
+     }
+    },
+    {
+     "name": "the-migration-on-those-rows",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh bash -c 'cd packages/api && NODE_ENV=test node --import tsx ../../.checks-lab/rows-from-before.mjs compare old-tables \"$LAB_OUT/results-2.txt\"'"
+    },
+    {
+     "name": "the-release-before-then-the-change-part-d",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "the-merge-part-e",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs e"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "platform-gate-shard-1-of-2",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 1/2"
+    },
+    {
+     "name": "platform-gate-receipt-1",
+     "dir": ".",
+     "run": "node .checks-lab/gate-receipt.mjs \"$LAB_OUT/results-3.txt\" people-erasure-postgres.test.ts people-erasure-given-on-postgres.test.ts people-routes-postgres.test.ts deal-stage-race-postgres.test.ts event-spine-writers-postgres.test.ts event-spine-proposal-writers-postgres.test.ts"
+    },
+    {
+     "name": "a-fresh-platform-database-1",
+     "dir": ".",
+     "run": "bash .checks-lab/fresh-platform-database.sh"
+    },
+    {
+     "name": "faults-in-a-note-part-f",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "faults-in-a-persons-file-part-g",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+    },
+    {
+     "name": "faults-in-a-merge-part-h",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs h"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "platform-gate-shard-2-of-2",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 2/2"
+    },
+    {
+     "name": "platform-gate-receipt-2",
+     "dir": ".",
+     "run": "node .checks-lab/gate-receipt.mjs \"$LAB_OUT/results-4.txt\" notes-postgres.test.ts client-file-postgres.test.ts people-merge-postgres.test.ts people-erasure-spine-links-postgres.test.ts people-enquiry-link-postgres.test.ts opportunity-merge-race-postgres.test.ts"
+    },
+    {
+     "name": "event-access-gate",
+     "dir": ".",
+     "run": "PGPASSWORD=postgres psql --host=127.0.0.1 --port=55477 --username=postgres --dbname=postgres --no-psqlrc --set=ON_ERROR_STOP=1 --command=\"CREATE DATABASE venviewer_event_access_test\" && VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test pnpm --filter @omnitwin/api test:event-access-db"
+    },
+    {
+     "name": "a-fresh-platform-database-2",
+     "dir": ".",
+     "run": "bash .checks-lab/fresh-platform-database.sh"
+    },
+    {
+     "name": "faults-in-an-erasure-and-the-24-months-part-i",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs i"
+    },
+    {
+     "name": "faults-in-what-becomes-of-notes-on-an-event-part-j",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs j"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "unit.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "notes-of-every-venue",
+     "client-reads-notes-on-contact",
+     "client-reads-notes-on-event",
+     "sales-on-the-booking",
+     "hallkeeper-on-the-deal",
+     "found-through-an-unseen-thing",
+     "a-note-from-nobody",
+     "a-key-that-cannot-be-read-is-dropped",
+     "a-read-a-cache-may-keep",
+     "rows-without-a-venue",
+     "a-note-on-nothing",
+     "the-notes-are-locked-before-the-people",
+     "the-limit-on-the-wait-is-left-on"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "workers": 1,
+    "names": [
+     "note-with-a-direction",
+     "a-call-that-does-not-say-which-way",
+     "words-the-database-cannot-hold",
+     "two-things-read-at-once",
+     "a-place-without-its-microseconds",
+     "an-id-in-capitals-is-another-press"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "migration-db.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "db-every-row-is-given-one-venue",
+     "db-a-rows-own-time-is-changed",
+     "db-an-old-call-is-given-a-direction",
+     "db-a-note-on-nothing",
+     "db-another-venues-person",
+     "db-the-venue-goes-with-the-enquiry",
+     "db-a-note-goes-with-its-booking",
+     "db-the-release-befores-note-is-refused",
+     "db-a-direction-on-any-kind",
+     "db-two-rows-for-one-press",
+     "db-one-press-over-every-venue",
+     "db-no-limit-on-the-wait",
+     "db-another-venues-deal"
+    ]
+   }
+  },
+  "d": {
+   "steps": [
+    {
+     "name": "types-of-the-release-before",
+     "dir": ".",
+     "run": "rm -f packages/types/src/notes.ts && pnpm --filter @omnitwin/types build && ! grep -q \"activities.contact_id\" packages/types/dist/people.js",
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/types/src"
+      ]
+     }
+    },
+    {
+     "name": "the-release-before-on-the-new-tables",
+     "tests": "release-before.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/api/src"
+      ]
+     }
+    },
+    {
+     "name": "no-case-of-the-release-before-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^the-release-before-on-the-new-tables exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-d.txt\""
+    },
+    {
+     "name": "the-release-before-writes-notes-on-the-new-tables",
+     "dir": ".",
+     "run": "! grep -q keepNote packages/api/src/routes/opportunities.ts && bash -c 'cd packages/api && NODE_ENV=test node --import tsx ../../.checks-lab/rows-from-before.mjs write new-tables \"$LAB_OUT/results-d.txt\"'",
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/api/src"
+      ]
+     }
+    },
+    {
+     "name": "types-of-the-change",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && grep -q \"activities.contact_id\" packages/types/dist/people.js"
+    },
+    {
+     "name": "those-notes-as-the-change-finds-them",
+     "dir": ".",
+     "run": "bash -c 'cd packages/api && NODE_ENV=test node --import tsx ../../.checks-lab/rows-from-before.mjs compare new-tables \"$LAB_OUT/results-d.txt\"'"
+    },
+    {
+     "name": "notes-cases-on-old-code",
+     "tests": "notes.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/api/src/db/schema.ts",
+       "packages/api/src/index.ts",
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/scripts/check-required-postgres-suites.ts",
+       "packages/api/src/scripts/journeys-seed.ts",
+       "packages/api/src/scripts/run-platform-postgres-tests.ts",
+       "packages/api/src/services/client-file.ts",
+       "packages/api/src/services/events-made-for.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/people-merge.ts",
+       "packages/api/src/services/people-records.ts",
+       "packages/api/src/services/people-retention.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-notes-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/notes-cases-on-old-code.json\" \"$LAB_OUT/results-d.txt\" on-old-notes.txt only"
+    },
+    {
+     "name": "file-and-erasure-cases-on-old-code",
+     "tests": "file-and-erasure.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/api/src/services/client-file.ts",
+       "packages/api/src/services/events-made-for.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/people-retention.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-changed-file-and-erasure-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/file-and-erasure-cases-on-old-code.json\" \"$LAB_OUT/results-d.txt\" on-old-file-and-erasure.txt only"
+    },
+    {
+     "name": "notes-and-file-cases",
+     "tests": "notes-and-file.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "no-notes-or-file-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^notes-and-file-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-d.txt\""
+    },
+    {
+     "name": "notes-and-file-cases-under-load",
+     "tests": "notes-and-file.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "erasure-cases",
+     "tests": "erasure.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "no-erasure-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^erasure-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-d.txt\""
+    },
+    {
+     "name": "erasure-cases-under-load",
+     "tests": "erasure.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 3,
+     "busy": 3
+    }
+   ]
+  },
+  "e": {
+   "steps": [
+    {
+     "name": "types-with-the-old-merge",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && ! grep -q \"activities.contact_id\" packages/types/dist/people.js",
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/types/src/people.ts"
+      ]
+     }
+    },
+    {
+     "name": "merge-cases-on-old-code",
+     "tests": "merge.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/api/src/services/people-merge.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-changed-merge-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/merge-cases-on-old-code.json\" \"$LAB_OUT/results-e.txt\" on-old-merge.txt only"
+    },
+    {
+     "name": "types-of-the-change-again",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && grep -q \"activities.contact_id\" packages/types/dist/people.js"
+    },
+    {
+     "name": "merge-cases",
+     "tests": "merge.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "no-merge-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^merge-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-e.txt\""
+    },
+    {
+     "name": "merge-cases-under-load",
+     "tests": "merge.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 4,
+     "busy": 3
+    }
+   ]
+  },
+  "f": {
+   "faults": {
+    "against": "notes.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "write-person-of-another-venue",
+     "write-booking-of-another-venue",
+     "write-enquiry-of-another-venue",
+     "write-deal-of-another-venue",
+     "write-event-of-another-venue",
+     "write-organisation-of-another-venue",
+     "read-another-venues-thing",
+     "only-the-first-link-judged",
+     "unseen-link-shown",
+     "deleted-thing-still-named",
+     "person-without-their-things",
+     "former-colleague-unnamed",
+     "page-by-time-alone",
+     "merged-person-as-nobody",
+     "last-contact-moved-back",
+     "note-counts-as-contact",
+     "call-on-a-deal-moves-nobody",
+     "second-press-second-row",
+     "two-at-once-not-decided-by-the-index",
+     "key-answers-another-note",
+     "key-answers-for-another-person",
+     "merged-since-is-another-person",
+     "deals-route-answers-more",
+     "an-event-only-their-records-point-at-is-missed",
+     "an-event-somebody-else-points-at-too-is-theirs"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "client-file.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "file-shows-deal-notes-alone",
+     "file-opens-a-note-elsewhere"
+    ]
+   }
+  },
+  "h": {
+   "faults": {
+    "against": "merge.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "merge-leaves-the-notes",
+     "undo-takes-what-was-written-since",
+     "older-merge-unreadable"
+    ]
+   }
+  },
+  "i": {
+   "faults": {
+    "against": "erasure.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "erasure-misses-notes-on-contact",
+     "erasure-misses-notes-on-organisation",
+     "erasure-misses-notes-on-enquiry",
+     "erasure-misses-notes-on-deal",
+     "erasure-misses-notes-on-event",
+     "erasure-misses-notes-on-booking",
+     "erasure-deletes-what-the-venue-keeps",
+     "erasure-does-not-hold-an-organisation-they-lead",
+     "call-on-person-is-not-contact",
+     "call-on-enquiry-is-not-contact",
+     "call-on-event-is-not-contact",
+     "call-on-booking-is-not-contact",
+     "call-on-organisation-is-not-contact",
+     "call-on-a-lone-enquiry-is-not-contact",
+     "call-on-a-lone-enquirys-hold-is-not-contact",
+     "a-remark-is-contact"
+    ]
+   }
+  },
+  "j": {
+   "faults": {
+    "against": "spine-links.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "a-note-keeps-the-name-on-an-event",
+     "notes-on-an-event-left-to-nobody-stay",
+     "a-kept-persons-note-is-put-on-nobody",
+     "call-on-a-lone-enquirys-event-is-not-contact"
+    ]
+   }
+  },
+  "k": {
+   "steps": [
+    {
+     "name": "spine-links-cases-on-old-code",
+     "tests": "spine-links.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "fe3977c0141687cf8f5302f2db7c4de5d552a9db",
+      "paths": [
+       "packages/api/src/services/client-file.ts",
+       "packages/api/src/services/events-made-for.ts",
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/people-retention.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-spine-links-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/spine-links-cases-on-old-code.json\" \"$LAB_OUT/results-k.txt\" on-old-spine-links.txt only"
+    },
+    {
+     "name": "spine-links-cases",
+     "tests": "spine-links.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "no-spine-links-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^spine-links-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-k.txt\""
+    },
+    {
+     "name": "spine-links-cases-under-load",
+     "tests": "spine-links.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 3,
+     "busy": 3
+    }
+   ]
+  }
+ }
+}

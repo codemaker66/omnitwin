@@ -1,0 +1,9 @@
+writing a call or a note > keeps the words as they were typed, trimmed, with what they are on
+writing a call or a note > takes one to four thousand characters and nothing the database cannot hold
+writing a call or a note > asks which way a call went, and takes no direction for a note
+writing a call or a note > writes only a note or a call: the older kinds are read, not written
+writing a call or a note > must be on something, one of each kind at most, and nothing it does not know
+writing a call or a note > reads an id in capitals as the same id, written or asked for
+reading the notes on one thing > names exactly one thing
+reading the notes on one thing > takes back the place it gave, to the microsecond, and no other
+reading the notes on one thing > reads the older kinds, a call with no direction, and an answer from a later release

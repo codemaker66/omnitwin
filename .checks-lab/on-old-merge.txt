@@ -1,0 +1,10 @@
+merging two people on the migrated disposable database > says what moves before anything moves
+merging two people on the migrated disposable database > moves everything to the survivor in one go, and keeps a record
+merging two people on the migrated disposable database > answers an old link to the merged person with where they went
+merging two people on the migrated disposable database > answers a second press with the same merge
+merging two people on the migrated disposable database > does one of two opposite merges pressed at once
+merging two people on the migrated disposable database > moves a household's primary contact while a deal for that household is being written
+merging two people on the migrated disposable database > waits for a deal being made from an enquiry for the household, then moves its primary contact
+merging two people on the migrated disposable database > puts everything back within 30 days
+merging two people on the migrated disposable database > reads and undoes a merge made before a note could be on a person
+merging two people on the migrated disposable database > leaves what a colleague changed since, and says so

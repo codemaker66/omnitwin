@@ -1,0 +1,12 @@
+migration activity_notes_anywhere > adds the columns the Drizzle schema declares, each empty until something fills it
+migration activity_notes_anywhere > changes one thing in today's rows: each is given its deal's venue
+migration activity_notes_anywhere > holds each link to the note's own venue, lets go of a deleted record alone, and lets a deal take its notes
+migration activity_notes_anywhere > declares the schema's own checks and indexes
+migration activity_notes_anywhere > takes its locks at once, on every table a key points at, the people first and the notes last, and waits a bounded time for them
+the notes' route, before the database > asks who is there first
+the notes' route, before the database > refuses anybody whose work the thing is not, for writing and for reading
+the notes' route, before the database > says what is wrong with a note that cannot be kept
+the notes' route, before the database > reads the notes of one thing at a time
+the notes on any of a person's things > are found only through the things their reader may open
+the notes on any of a person's things > are none when there is nothing of a kind to look through
+every reader of what an event was made for goes through the one definition > finds each reader calling the definition
