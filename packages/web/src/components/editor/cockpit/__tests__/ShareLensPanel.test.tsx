@@ -48,12 +48,23 @@ import { rememberVenueSlug, resetTradesHallVenueReads } from "../../../../hooks/
 import { roomGeometries } from "../../../../data/room-geometries.js";
 import { plannerRoomOf } from "../../../../lib/room-floor.js";
 import { drawnPierRuns } from "../../../../lib/__tests__/drawn-pier-runs.js";
+import { editorToPlacedItem, flushAutoSave } from "../../EditorBridge.js";
 import { letter, registerEscapeLayer, registerKeyBindings } from "../../../../lib/planner-keys.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 
+// Venue staff on a plan of their own venue: the API makes the client link
+// only for the venue's commercial team at the plan's venue (canManageCommercial).
 function signInStaff(): void {
-  useAuthStore.getState().setUser({ id: "u1", email: "staff@venue.test", role: "owner", platformRole: "none", venueId: "v1", name: "Staff" });
+  useAuthStore.getState().setUser({ id: "u1", email: "staff@venue.test", role: "staff", platformRole: "none", venueId: "v1", name: "Staff" });
+  useEditorStore.setState({ venueId: "v1" });
+}
+
+/** The API makes the proposal, adds its layout and marks it as sent; each case answers the link itself. */
+function chainAnswers(proposalId: string): void {
+  mocks.createProposal.mockResolvedValue({ id: proposalId, title: "Event plan" });
+  mocks.createProposalVersion.mockResolvedValue({});
+  mocks.transitionProposal.mockResolvedValue({});
 }
 
 beforeEach(() => {
@@ -245,7 +256,7 @@ describe("ShareLensPanel", () => {
     fireEvent.click(screen.getByTestId("share-create"));
 
     await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
-    expect(screen.getByTestId("share-url").textContent).toContain("/proposal-share/tok");
+    expect(screen.getByTestId<HTMLInputElement>("share-url").value).toContain("/proposal-share/tok");
     expect(mocks.createProposal).toHaveBeenCalledWith({ venueId: "v1", title: "Event plan", configurationId: CONFIG_ID });
     expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1);
     expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "sent");
@@ -379,13 +390,92 @@ describe("ShareLensPanel", () => {
     render(<ShareLensPanel />);
     fireEvent.click(screen.getByTestId("share-create"));
 
-    await waitFor(() => { expect(screen.getByTestId("share-error")).toBeTruthy(); });
+    await waitFor(() => { expect(screen.getByTestId("share-error").textContent).not.toBe(""); });
     expect(save).toHaveBeenCalledTimes(1);
     expect(mocks.createProposal).not.toHaveBeenCalled();
     expect(mocks.createProposalVersion).not.toHaveBeenCalled();
     expect(mocks.transitionProposal).not.toHaveBeenCalled();
-    expect(screen.getByTestId("share-error").textContent).toMatch(/couldn't create the share link/i);
+    // The planner shows why the save did not land; the lens names no cause of its own, nor says it did not save: a save
+    // whose answer was lost may have.
+    expect(screen.getByTestId("share-error").textContent)
+      .toBe("No link was made: the layout is not confirmed as saved yet. Once it has saved, try again.");
     expect(screen.queryByTestId("share-url")).toBeNull();
+  });
+
+  // What goes to the client is what is on screen (lib/saved-as-drawn), as for the PDF and a visitor's link: a save
+  // carries the pieces as they stood when it left, so one that lands is not yet the layout the person sees.
+  describe("a layout changed while its save is on its way", () => {
+    const chair = CATALOGUE_ITEMS.find((item) => item.category === "chair");
+    if (chair === undefined) throw new Error("no chair in the catalogue");
+    /** Each save waiting for its answer, oldest first; answering it gives back the pieces it sent, as the API does. */
+    let held: (() => void)[] = [];
+
+    /** One more chair on the floor, unsaved, in the plan that is saved and in the scene the lens reads. */
+    function placeChair(x: number): void {
+      useEditorStore.getState().addObject(chair?.id ?? "", x, 0, 0);
+      usePlacementStore.setState({ placedItems: useEditorStore.getState().objects.map(editorToPlacedItem) });
+    }
+    /** Answers the save that has waited longest, and lets what follows from it run. */
+    async function answerSave(): Promise<void> {
+      await waitFor(() => { expect(held.length).toBeGreaterThan(0); });
+      await act(async () => { held.shift()?.(); await new Promise((done) => { setTimeout(done, 0); }); });
+    }
+
+    beforeEach(() => {
+      held = [];
+      signInStaff();
+      useEditorStore.setState({ configId: CONFIG_ID, configRevision: 1, isPublicPreview: false });
+      chainAnswers("p1");
+      mocks.createProposalShareToken.mockResolvedValue({ token: "tok", shareUrl: "/proposal-share/tok", tokenPrefix: "tok", proposal: {} });
+      const text = (value: number): string => value.toFixed(3);
+      vi.spyOn(configurationApi, "authBatchSave").mockImplementation((_id, pieces, revision) => new Promise((resolve) => {
+        held.push(() => {
+          resolve({ revision: revision + 1, objects: pieces.map((piece, index) => ({
+            id: piece.id ?? `99999999-0000-4000-8000-${String(index).padStart(12, "0")}`, configurationId: CONFIG_ID,
+            assetDefinitionId: piece.assetDefinitionId,
+            positionX: text(piece.positionX), positionY: text(piece.positionY), positionZ: text(piece.positionZ),
+            rotationX: text(piece.rotationX), rotationY: text(piece.rotationY), rotationZ: text(piece.rotationZ),
+            scale: text(piece.scale), sortOrder: piece.sortOrder, metadata: piece.metadata ?? null,
+          })) });
+        });
+      }));
+    });
+
+    it("makes nothing until that change has saved too, and tells the client of the layout that did", async () => {
+      placeChair(1);
+      render(<ShareLensPanel />);
+      fireEvent.click(screen.getByTestId("share-create"));
+      await waitFor(() => { expect(held).toHaveLength(1); });
+      act(() => { placeChair(2); });
+      await answerSave();
+      // The save that landed holds one chair, and two are on screen: it is saved again first.
+      expect(mocks.createProposal).not.toHaveBeenCalled();
+      await answerSave();
+      await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+      expect(configurationApi.authBatchSave).toHaveBeenCalledTimes(2);
+      expect(mocks.createProposalVersion).toHaveBeenCalledWith("p1", expect.objectContaining({ layoutSummary: "2 chairs" }));
+    });
+
+    it("waits for a save another part of the planner asked for first, and never calls that a layout not saved", async () => {
+      placeChair(1);
+      // The automatic save is on its way, and the aisle check's own save waits behind it, before the press.
+      void flushAutoSave();
+      await waitFor(() => { expect(held).toHaveLength(1); });
+      const other = flushAutoSave();
+      render(<ShareLensPanel />);
+      fireEvent.click(screen.getByTestId("share-create"));
+      act(() => { placeChair(2); });
+      await answerSave();
+      // The other one took the change, and the press's own save was turned away at once: it waits for that answer.
+      await waitFor(() => { expect(configurationApi.authBatchSave).toHaveBeenCalledTimes(2); });
+      expect(screen.getByTestId("share-error").textContent).toBe("");
+      expect(mocks.createProposal).not.toHaveBeenCalled();
+      await answerSave();
+      await expect(other).resolves.toBe(true);
+      await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+      expect(configurationApi.authBatchSave).toHaveBeenCalledTimes(2);
+      expect(mocks.createProposalVersion).toHaveBeenCalledWith("p1", expect.objectContaining({ layoutSummary: "2 chairs" }));
+    });
   });
 
   it("shows a friendly error and does not break when the API fails", async () => {
@@ -396,8 +486,10 @@ describe("ShareLensPanel", () => {
     render(<ShareLensPanel />);
     fireEvent.click(screen.getByTestId("share-create"));
 
-    await waitFor(() => { expect(screen.getByTestId("share-error")).toBeTruthy(); });
-    expect(screen.getByTestId("share-error").textContent).toMatch(/couldn't create the share link/i);
+    await waitFor(() => { expect(screen.getByTestId("share-error").textContent).not.toBe(""); });
+    // It is not known whether the proposal was made: never said as not made.
+    expect(screen.getByTestId("share-error").textContent)
+      .toBe("No link was made. It is not known whether a proposal was made: check Proposals before making another.");
     expect(screen.queryByTestId("share-url")).toBeNull();
   });
 
@@ -438,12 +530,6 @@ describe("ShareLensPanel", () => {
 describe("share state belongs to the layout it was made in", () => {
   const OTHER_ID = "22222222-2222-4222-8222-222222222222";
 
-  function chainAnswers(proposalId: string): void {
-    mocks.createProposal.mockResolvedValue({ id: proposalId, title: "Event plan" });
-    mocks.createProposalVersion.mockResolvedValue({});
-    mocks.transitionProposal.mockResolvedValue({});
-  }
-
   it("leaves nothing of one layout's link, title or message on the next layout opened in the tab", () => {
     signInStaff();
     useEditorStore.setState({ configId: CONFIG_ID });
@@ -453,7 +539,7 @@ describe("share state belongs to the layout it was made in", () => {
       useShareStore.getState().setClientMessage("Dear Mrs Duncan, here is your plan.");
       useShareStore.getState().setLastShareUrl("https://venue.test/proposal-share/a", "p-a");
     });
-    expect(screen.getByTestId("share-url").textContent).toBe("https://venue.test/proposal-share/a");
+    expect(screen.getByTestId<HTMLInputElement>("share-url").value).toBe("https://venue.test/proposal-share/a");
 
     act(() => { useEditorStore.setState({ configId: OTHER_ID }); });
     expect(screen.queryByTestId("share-url")).toBeNull();
@@ -484,7 +570,7 @@ describe("share state belongs to the layout it was made in", () => {
       act(apply);
       expect(screen.getByTestId<HTMLInputElement>("share-title").value, change).toBe("Duncan wedding");
       expect(screen.getByTestId<HTMLTextAreaElement>("share-message").value, change).toBe("Dear Mrs Duncan, here is your plan.");
-      expect(screen.queryByTestId("share-url")?.textContent, change).toBe("https://venue.test/proposal-share/a");
+      expect(screen.queryByTestId<HTMLInputElement>("share-url")?.value, change).toBe("https://venue.test/proposal-share/a");
     }
     expect(useEditorStore.getState()).toMatchObject({ configId: CONFIG_ID, configRevision: 2, isDirty: true, isSaving: true });
     expect(useEditorStore.getState().objects).toHaveLength(1);
@@ -533,7 +619,7 @@ describe("share state belongs to the layout it was made in", () => {
       await Promise.resolve();
     });
     // It is this layout's own proposal, offered where it was made.
-    expect(screen.getByTestId("share-url").textContent).toContain("/proposal-share/tok-a");
+    expect(screen.getByTestId<HTMLInputElement>("share-url").value).toContain("/proposal-share/tok-a");
     expect(useShareStore.getState().lastShareProposalId).toBe("p-a");
   });
 
@@ -553,6 +639,7 @@ describe("share state belongs to the layout it was made in", () => {
       refuseToken?.(new Error("network"));
       await Promise.resolve();
     });
-    expect(screen.queryByTestId("share-error")).toBeNull();
+    // The lens's region for news is there, and says nothing.
+    expect(screen.getByTestId("share-error").textContent).toBe("");
   });
 });
