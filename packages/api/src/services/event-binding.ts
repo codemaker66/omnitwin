@@ -95,8 +95,8 @@ export interface EventSeed {
   /** Set only by the seed, as on its bookings (migration 0073). */
   readonly fixtureSource?: string | null;
   /** The record a live writer makes the event for and names it from (makeEnquiryEvent, eventOfItsOwn), kept on
-   *  the event (made_for_kind, made_for_id) so every rule that follows a copied name finds it (eventsMadeFor). A
-   *  booking's event (the bind) is made for no record. */
+   *  the event (made_for_kind, made_for_id) so every rule that follows a copied name finds it (eventsMadeFor). The
+   *  bind gives it for a booking of an enquiry; an event made for a booking with none is made for no record. */
   readonly madeFor?: { readonly kind: MadeForKind; readonly id: string };
 }
 
@@ -181,7 +181,7 @@ export async function createEventFor(conn: BindConn, seed: EventSeed): Promise<s
     guestCount: 0,
     clientName: seed.clientName ?? null,
     fixtureSource: seed.fixtureSource ?? null,
-    // What a live writer made it for, in the same INSERT; none for a booking's event.
+    // What a live writer made it for, in the same INSERT; none for the event of a booking with no enquiry.
     madeForKind: seed.madeFor?.kind ?? null,
     madeForId: seed.madeFor?.id ?? null,
   }).returning({ id: events.id });
@@ -358,8 +358,12 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
   if (enquiry === undefined || enquiry.venueId !== seed.venueId) return { ok: false, code: "ENQUIRY_VENUE_MISMATCH" };
   const joined = await enquiryEventOf(conn, enquiry);
   // A new event is named from the booking's title, unless that is only the
-  // enquiry's email cut short (eventNameFor sees any other address).
-  const eventId = joined ?? await createEventFor(conn, { ...seed, title: titleWithoutEnquiryEmail(seed.title, enquiry.email) });
+  // enquiry's email cut short (eventNameFor sees any other address). It is
+  // made for the enquiry, whose name that title and its client can hold, and
+  // says so: a booking moved out of it since takes the enquiry's link along.
+  const eventId = joined ?? await createEventFor(conn, {
+    ...seed, title: titleWithoutEnquiryEmail(seed.title, enquiry.email), madeFor: { kind: "enquiry", id: enquiry.id },
+  });
   const state = EnquiryStatusSchema.safeParse(enquiry.state);
   if (eventId !== enquiry.eventId && state.success
     && enquiryMayBecomeEvent({ state: state.data, eventType: enquiry.eventType })
