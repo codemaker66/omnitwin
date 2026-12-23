@@ -29,7 +29,12 @@ export interface SetupWords<Fields> {
   readonly workspaceId: string;
   readonly workspaceName: string;
   readonly changes: Changes<Fields>;
+  /** On its way to the server: it cannot be sent again until that has ended. */
+  readonly sending: boolean;
 }
+
+/** One of the two records, as the server tells it. */
+export type SetupRecord = { readonly project: OnboardingProject } | { readonly entitlement: WorkspaceEntitlement };
 
 export function reviewFields(project: OnboardingProject): ReviewFields {
   const { status, currentStep, operatorReviewState, evidenceNote } = project;

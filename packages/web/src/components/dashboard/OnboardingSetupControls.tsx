@@ -18,6 +18,7 @@ import { ActivityIndicator } from "../shared/Activity.js";
 import { answerUnknown } from "./answer-unknown.js";
 import { LEFT_BLANK, notSavedWords, savedElsewhereWords } from "./changed-elsewhere.js";
 import { amendWords, keepWords, recallWords, useDeskWords } from "./desk-words.js";
+import { tellDeskOnScreen } from "./left-save.js";
 import { changedByBoth, changeRecord, withChanges, type Changes } from "./record-changes.js";
 import {
   billingChange,
@@ -28,6 +29,7 @@ import {
   reviewFields,
   type BillingFields,
   type ReviewFields,
+  type SetupRecord,
   type SetupWords,
 } from "./setup-unsaved.js";
 
@@ -66,7 +68,7 @@ function setupForm<Fields extends object>(
     set: (patch) => {
       if (standing === null) return;
       const next = changeRecord(standing, changes, patch);
-      keep(next.length === 0 ? null : { workspaceId: workspace.id, workspaceName: workspace.name, changes: next });
+      keep(next.length === 0 ? null : { workspaceId: workspace.id, workspaceName: workspace.name, changes: next, sending: kept?.sending ?? false });
     },
   };
 }
@@ -80,7 +82,7 @@ function FormActions({ form, workspace, busy, disabled, unsaved, both, onSave, o
   return <>
     <div role="status">
       {both ? <p className="onboarding-note">This was changed elsewhere too. If you save, yours takes the place of what was saved there.</p>
-        : unsaved ? <p className="onboarding-note">Not saved yet. It stays here until you save or discard it.</p> : null}
+        : unsaved && !busy ? <p className="onboarding-note">Not saved yet. It stays here until you save or discard it.</p> : null}
     </div>
     <div className="onboarding-form-actions">
       <button type="button" className="onboarding-button onboarding-button--secondary" disabled={disabled} aria-busy={busy} aria-label={`Save ${what} for ${workspace.name}`} onClick={onSave}>
@@ -97,7 +99,10 @@ interface Typed {
 
 /** What one press of Save sends, and how its end is judged. */
 interface Step {
-  readonly send: () => Promise<void>;
+  /** Sends it, and gives the record as it then stands. */
+  readonly send: () => Promise<SetupRecord>;
+  /** Kept with the words, so that a page come back to knows of a save still on its way. */
+  readonly mark: (sending: boolean) => void;
   /** The record as the server says it stands, from a refusal that shows it. */
   readonly refusedOver: (caught: unknown) => OnboardingProject | WorkspaceEntitlement | null;
   /** Whether the record, read again, holds what was sent. */
@@ -111,7 +116,7 @@ export function OnboardingSetupControls({ workspace, project, entitlement, focus
   /** The form to go to as the client opens: the person asked for it by name. */
   readonly focusOn?: SetupForm | null;
   /** Puts a record on the page as the server has just told it. */
-  readonly onRecord: (record: { readonly project: OnboardingProject } | { readonly entitlement: WorkspaceEntitlement }) => void;
+  readonly onRecord: (record: SetupRecord) => void;
   /** Reads everything again; null when it could not be read. */
   readonly onChanged: () => Promise<OnboardingSummary | null>; readonly onBusy: (busy: boolean) => void;
 }): ReactElement {
@@ -121,7 +126,9 @@ export function OnboardingSetupControls({ workspace, project, entitlement, focus
   const [keptReview, keepReview] = useDeskWords("review", project?.id ?? "");
   const [keptBilling, keepBilling] = useDeskWords("billing", entitlement?.id ?? "");
   const [open, setOpen] = useState(() => keptReview !== null || keptBilling !== null || focusOn !== null);
-  const [busy, setBusy] = useState<SetupForm | null>(null);
+  const [saving, setSaving] = useState<SetupForm | null>(null);
+  // One sent from this page before it was left and come back to holds the forms too.
+  const busy = saving ?? (keptReview?.sending === true ? "review" : keptBilling?.sending === true ? "billing" : null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const lock = useRef(false);
@@ -173,7 +180,8 @@ export function OnboardingSetupControls({ workspace, project, entitlement, focus
       if (project === undefined || change === null) return null;
       const sent = review.changes;
       return {
-        send: async () => { onRecord({ project: await updateOnboardingProject(project.id, change) }); },
+        send: async () => ({ project: await updateOnboardingProject(project.id, change) }),
+        mark: (sending) => { amendWords(person, "review", project.id, (words) => ({ ...words, sending })); },
         refusedOver: reviewAsItStands,
         landed: ({ projects }) => projects.some((one) => one.id === project.id && holdsChange(one, change)),
         settle: () => { settle("review", project.id, sent); },
@@ -183,7 +191,8 @@ export function OnboardingSetupControls({ workspace, project, entitlement, focus
     if (entitlement === undefined || change === null) return null;
     const sent = billing.changes;
     return {
-      send: async () => { onRecord({ entitlement: await verifyWorkspaceEntitlement(entitlement, change) }); },
+      send: async () => ({ entitlement: await verifyWorkspaceEntitlement(entitlement, change) }),
+      mark: (sending) => { amendWords(person, "billing", entitlement.id, (words) => ({ ...words, sending })); },
       refusedOver: billingAsItStands,
       landed: ({ entitlements }) => entitlements.some((one) => one.id === entitlement.id && holdsChange(one, change)),
       settle: () => { settle("billing", entitlement.id, sent); },
@@ -202,7 +211,7 @@ export function OnboardingSetupControls({ workspace, project, entitlement, focus
   };
 
   const save = async (form: SetupForm): Promise<void> => {
-    if (lock.current) return;
+    if (lock.current || busy !== null) return;
     setError(null);
     setNotice(null);
     const step = stepOf(form);
@@ -212,16 +221,23 @@ export function OnboardingSetupControls({ workspace, project, entitlement, focus
     }
     pressed.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     lock.current = true;
-    setBusy(form);
+    setSaving(form);
     onBusy(true);
+    step.mark(true);
+    /** The record as the server has just told it. */
+    let told: SetupRecord | null = null;
     try {
-      await step.send();
+      told = await step.send();
+      onRecord(told);
       step.settle();
       tellSaved(form, form === "review" ? "Setup review saved." : "Billing verification saved.");
-      await onChanged();
+      if (here.current) await onChanged();
     } catch (failure) {
       const stands = step.refusedOver(failure);
-      if (stands !== null) onRecord("evidenceNote" in stands ? { project: stands } : { entitlement: stands });
+      if (stands !== null) {
+        told = "evidenceNote" in stands ? { project: stands } : { entitlement: stands };
+        onRecord(told);
+      }
       const now = await onChanged();
       if (answerUnknown(failure)) {
         if (now !== null && step.landed(now)) {
@@ -239,9 +255,12 @@ export function OnboardingSetupControls({ workspace, project, entitlement, focus
         tellNotSaved(form, `${why} Nothing was saved, and what you typed is still here.`, `${why} Nothing was saved.`);
       }
     } finally {
+      step.mark(false);
       lock.current = false;
-      setBusy(null);
+      setSaving(null);
       onBusy(false);
+      // The page has been left: the one on screen, if it was come back to, is told.
+      if (!here.current) tellDeskOnScreen("clients", { person, venueId: null }, told);
     }
   };
 
@@ -254,7 +273,7 @@ export function OnboardingSetupControls({ workspace, project, entitlement, focus
   };
 
   const hint = (field: string): string => `${id}-${field}`;
-  const unsaved = keptReview !== null || keptBilling !== null;
+  const unsaved = (keptReview !== null && busy !== "review") || (keptBilling !== null && busy !== "billing");
   return <details className="onboarding-details" open={open} onToggle={(event) => { setOpen(event.currentTarget.open); }}>
     <summary>Setup review and billing{unsaved && <span className="onboarding-unsaved">Not saved yet</span>}</summary>
     <p className="onboarding-note">These are records for the setup team. A review or a billing state does not stop or allow anyone's sign-in.</p>

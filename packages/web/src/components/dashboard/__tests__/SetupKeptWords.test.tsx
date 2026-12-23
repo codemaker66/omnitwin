@@ -327,6 +327,77 @@ describe("a setup change whose save ends otherwise than well", () => {
     expect(unsavedWordsNamed("u1")).toEqual(["a client's setup review"]);
   });
 
+  /** Sends a note, leaves the page before the answer, and opens the same client again. */
+  async function sendAndComeBack(): Promise<{ readonly come: (value: OnboardingProject) => Promise<void>; readonly fail: (error: Error) => Promise<void> }> {
+    let yes: (value: OnboardingProject) => void = () => undefined;
+    let no: (error: Error) => void = () => undefined;
+    mocks.updateOnboardingProject.mockReturnValueOnce(new Promise((come, fail) => { yes = come; no = fail; }));
+    const { unmount } = await openDesk();
+    type("Evidence note", "Mine.");
+    press(SAVE_REVIEW);
+    unmount();
+    render(<OnboardingView />);
+    await screen.findByText("People & access");
+    return {
+      come: async (value) => { await act(async () => { yes(value); await Promise.resolve(); }); },
+      fail: async (error) => { await act(async () => { no(error); await Promise.resolve(); }); },
+    };
+  }
+  /** The one frame round both forms, which closes every field and button in it. */
+  const held = (): boolean | undefined => field("Evidence note").closest("fieldset")?.disabled;
+  const notices = (): readonly unknown[] => useToastStore.getState().toasts.map(({ message, type: kind, stays }) => ({ message, kind, stays: stays === true }));
+
+  it("is held, not called unsaved, on the page come back to, which is read again once it is saved", async () => {
+    const sent = await sendAndComeBack();
+    expect(screen.queryByText("Not saved yet")).toBeNull();
+    expect(screen.queryByText("Not saved yet. It stays here until you save or discard it.")).toBeNull();
+    expect(field("Evidence note").value).toBe("Mine.");
+    expect(held()).toBe(true);
+    const button = screen.getByRole("button", { name: SAVE_REVIEW });
+    expect(button.textContent).toBe("Saving review…");
+    fireEvent.click(button);
+    expect(mocks.updateOnboardingProject).toHaveBeenCalledTimes(1);
+
+    const reads = mocks.getOnboardingSummary.mock.calls.length;
+    let read: (value: OnboardingSummary) => void = () => undefined;
+    mocks.getOnboardingSummary.mockReturnValue(new Promise((resolve) => { read = resolve; }));
+    await sent.come(review("1", { evidenceNote: "Mine." }));
+    // As the server has just told it, before everything has been read again.
+    expect(field("Evidence note").value).toBe("Mine.");
+    await act(async () => { read(summary([review("1", { evidenceNote: "Mine.", currentStep: "Owner accepted." }), review("2")])); await Promise.resolve(); });
+    expect(field("Current step").value).toBe("Owner accepted.");
+    expect(notices()).toEqual([{ message: `Setup review for ${HALL}: Setup review saved.`, kind: "success", stays: false }]);
+    expect(held()).toBe(false);
+    expect(mocks.getOnboardingSummary).toHaveBeenCalledTimes(reads + 1);
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+  });
+
+  it("is listed again on the page come back to, over the record read again, when no answer came", async () => {
+    const sent = await sendAndComeBack();
+    mocks.getOnboardingSummary.mockResolvedValue(summary([review("1", { currentStep: "Owner accepted." }), review("2")]));
+    await sent.fail(noAnswer);
+    await waitFor(() => { expect(field("Current step").value).toBe("Owner accepted."); });
+    expect(field("Evidence note").value).toBe("Mine.");
+    expect(held()).toBe(false);
+    expect(screen.getByText("Not saved yet")).toBeTruthy();
+    expect(notices()).toEqual([{ kind: "error", stays: true,
+      message: `Setup review for ${HALL}: No answer came. The record, read again just now, does not show your change. Saving again is safe: it is never saved twice. What you typed is kept under Clients & access.` }]);
+  });
+
+  it("is not listed over another client while it is on its way", async () => {
+    mocks.verifyWorkspaceEntitlement.mockReturnValueOnce(new Promise(() => undefined));
+    const { unmount } = await openDesk();
+    type("Customer reference", "cus_mine");
+    press(SAVE_BILLING);
+    unmount();
+    render(<OnboardingView />);
+    await screen.findByText("People & access");
+    openClient("City Rooms rollout");
+    expect(screen.queryByText("Not saved yet:")).toBeNull();
+    // Still the person's words, if they leave before the answer.
+    expect(unsavedWordsNamed("u1")).toEqual(["a client's billing record"]);
+  });
+
   it("takes one save at a time, and gives the keyboard its place back", async () => {
     let come: (value: OnboardingProject) => void = () => undefined;
     mocks.updateOnboardingProject.mockReturnValueOnce(new Promise((yes) => { come = yes; }));

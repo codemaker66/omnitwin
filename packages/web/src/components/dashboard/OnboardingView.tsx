@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { Building2, Check, Copy, Plus, RefreshCw, ShieldCheck, UserPlus } from "lucide-react";
 import { BILLING_PROVIDERS, VENUE_INVITATION_ROLES, type BillingProvider, type CreateManagedOnboardingResult,
-  type OnboardingProject, type OnboardingSummary, type VenueInvitationRole, type Workspace, type WorkspaceEntitlement, type WorkspaceMembership } from "@omnitwin/types";
+  type OnboardingSummary, type VenueInvitationRole, type Workspace, type WorkspaceMembership } from "@omnitwin/types";
 import { createManagedOnboarding, getOnboardingSummary, inviteWorkspaceMembers, revokeWorkspaceInvitation } from "../../api/onboarding.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { keepWords, unsavedRecords, useUnsavedRecords } from "./desk-words.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { useLeftSave } from "./left-save.js";
 import { NotSavedYet, type NotSaved } from "./NotSavedYet.js";
 import { OnboardingSetupControls, type SetupForm } from "./OnboardingSetupControls.js";
-import { billingChange, reviewChange, withBilling, withReview } from "./setup-unsaved.js";
+import { billingChange, reviewChange, withBilling, withReview, type SetupRecord } from "./setup-unsaved.js";
 import "./OnboardingView.css";
 
 // Every invitable role needs a name here; the Record type makes a new role in
@@ -209,8 +210,6 @@ function WorkspaceAccess({ workspace, summary, focusOn, onRecord, onChanged, onB
   </section>;
 }
 
-type SetupRecord = { readonly project: OnboardingProject } | { readonly entitlement: WorkspaceEntitlement };
-
 /** What the person has typed that the records, read again, now hold: a save
  *  whose answer was lost, or the same thing written by somebody else. */
 function letGoOfRecorded(person: string, summary: OnboardingSummary): void {
@@ -245,6 +244,12 @@ export function OnboardingView(): ReactElement {
     setSummary((current) => current === null ? current : "project" in record ? withReview(current, record.project) : withBilling(current, record.entitlement));
   }, []);
   useEffect(() => { void load(); return () => { requestId.current++; }; }, [load]);
+  // Told of a save sent before this page was left and come back to, it shows the record and reads everything again.
+  useLeftSave("clients", null, (told) => {
+    if (told !== null) adopt(told);
+    void load();
+    return false;
+  });
   const workspace = summary?.workspaces.find((item) => item.id === selectedId) ?? summary?.workspaces[0];
   const showCreate = creating || summary?.workspaces.length === 0;
   const handleCreated = (result: CreateManagedOnboardingResult): void => {
@@ -264,7 +269,7 @@ export function OnboardingView(): ReactElement {
   });
   const elsewhere = [...unsavedReviews.map(({ record, words }) => ({ words, item: notSaved("review", record, words) })),
     ...unsavedBilling.map(({ record, words }) => ({ words, item: notSaved("billing", record, words) }))]
-    .filter(({ words }) => showCreate || words.workspaceId !== workspace?.id).map(({ item }) => item);
+    .filter(({ words }) => !words.sending && (showCreate || words.workspaceId !== workspace?.id)).map(({ item }) => item);
   return <div className="onboarding-shell"><header className="onboarding-hero"><div><h1>Clients & access</h1></div><div className="onboarding-hero-mark" aria-hidden="true"><Building2 strokeWidth={0.8} /></div></header>
     <div className="onboarding-toolbar"><div><p>Venviewer platform administration</p></div><div className="onboarding-toolbar-actions">
       {summary !== null && summary.workspaces.length > 0 && <label className="onboarding-field"><span className="onboarding-sr-only">Client workspace</span><select disabled={busy} value={showCreate ? "" : workspace?.id ?? ""} onChange={(event) => { setSelectedId(event.target.value); setCreating(false); setCreatedEmail(null); setGoTo(null); }}><option value="" disabled>Choose a client</option>{summary.workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
