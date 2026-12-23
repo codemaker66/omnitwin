@@ -176,16 +176,21 @@ describe("a note for a decision", () => {
 
   it("is not thrown away by the plain button beside it, which sends none: the words are shown, and said not to have been saved", async () => {
     const words = "Asked about the lift for the band.";
+    const answer = held<Enquiry>();
     mocks.listEnquiryPage.mockResolvedValue(page([enquiry(1, { state: "submitted" }), enquiry(2)]));
-    mocks.transitionEnquiry.mockResolvedValue(moved(1, "under_review"));
+    mocks.transitionEnquiry.mockReturnValue(answer.promise);
     render(<EnquiriesView />);
     await open(1);
     press("Start review with a note");
     type(words);
     fireEvent.click(row(2));
     fireEvent.click(row(1));
-    expect(screen.getByText("Your note for starting the review is kept, and not saved yet. Press “Start review with a note” to go on with it.")).toBeDefined();
+    const kept = "Your note for starting the review is kept, and not saved yet. Press “Start review with a note” to go on with it.";
+    expect(screen.getByText(kept)).toBeDefined();
     press("Start review");
+    // The note is not what is on its way, so it does not go out of sight meanwhile.
+    expect(screen.getByText(kept)).toBeDefined();
+    await answer.answer(moved(1, "under_review"));
     expect(await screen.findByText("What you wrote for starting the review was not saved: this enquiry is in review now.")).toBeDefined();
     expect(mocks.transitionEnquiry).toHaveBeenCalledWith("enquiry-1", "under_review", undefined, "submitted");
     expect(within(panel(1)).getByText(words)).toBeDefined();
