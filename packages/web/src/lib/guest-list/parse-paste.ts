@@ -40,6 +40,12 @@ export interface ParsedPaste {
    * ask: tabs, the same commas on every line, or none.
    */
   readonly commas: "divide" | "in-names" | null;
+  /**
+   * The rows (by their place in `rows`) that commas divide into more cells than
+   * the heading has: a comma inside a name has moved the rest of the row one
+   * column along, so what stands under the name and the party may be wrong.
+   */
+  readonly longRows: readonly number[];
   /** A list downloaded from this page, known by its whole heading row: its table and seat columns are read too. */
   readonly ownFile: boolean;
 }
@@ -56,6 +62,8 @@ export interface Taken {
   readonly guests: readonly TakenGuest[];
   /** How many columns of the paste were not taken. */
   readonly droppedColumns: number;
+  /** The first guest taken from a row with more commas than the heading (see `ParsedPaste.longRows`), if there is one. */
+  readonly fromLongRow?: TakenGuest;
   readonly skipped: {
     /** The name was empty after cleaning. */
     readonly blank: number;
@@ -212,7 +220,7 @@ function runsOverLines(record: readonly string[]): boolean {
 function readCells(
   pasted: string,
   commasDivide: boolean | undefined,
-): { readonly rows: string[][]; readonly written: boolean; readonly commas: ParsedPaste["commas"] } {
+): { readonly rows: string[][]; readonly cellCounts: readonly number[]; readonly written: boolean; readonly commas: ParsedPaste["commas"] } {
   // A file's own mark at its start would stand before the first cell's quote, which would then be read as text.
   const text = pasted.startsWith("\uFEFF") ? pasted.slice(1) : pasted;
   let records: string[][];
@@ -235,10 +243,9 @@ function readCells(
       records = byComma.some(runsOverLines) ? byComma : linesOf(text);
     }
   }
-  const rows = records
-    .filter((r) => !isBlankRecord(r))
-    .map((r) => trimTrailingEmpty(r.map(cleanCell)));
-  return { rows, written, commas };
+  const filled = records.filter((r) => !isBlankRecord(r));
+  // Counted before the empty cells at a row's end go: "Smith, Ian," has one more than "Name,Party".
+  return { rows: filled.map((r) => trimTrailingEmpty(r.map(cleanCell))), cellCounts: filled.map((r) => r.length), written, commas };
 }
 
 function linesOf(text: string): string[][] {
@@ -358,17 +365,19 @@ function guessColumns(headings: readonly string[], columnCount: number): Guess {
  * not looked at anywhere else.
  */
 export function parsePaste(text: string, opts?: { readonly header?: boolean; readonly commasDivide?: boolean }): ParsedPaste {
-  const { rows: all, written, commas } = readCells(text, opts?.commasDivide);
+  const { rows: all, cellCounts, written, commas } = readCells(text, opts?.commasDivide);
   const columnCount = all.reduce((widest, row) => Math.max(widest, row.length), 0);
   const first = all[0];
   const isHeader = opts?.header ?? (first?.some(isHeaderCell) ?? false);
   const header = isHeader && first !== undefined ? first : null;
   const rows = header === null ? all : all.slice(1);
+  const [headingCells = 0, ...rowCells] = cellCounts;
+  const longRows = header !== null && commas === "divide" ? rowCells.flatMap((cells, at) => (cells > headingCells ? [at] : [])) : [];
   let guess: Guess;
   if (header !== null) guess = guessColumns(header, columnCount);
   else if (written && rows.every(isTwoSingleWords)) guess = SURNAME_FIRST_GUESS;
   else guess = NO_HEADER_GUESS;
-  return { rows, columnCount, hadHeader: header !== null, commas, ownFile: header !== null && isExportHeading(header), ...guess };
+  return { rows, columnCount, hadHeader: header !== null, commas, longRows, ownFile: header !== null && isExportHeading(header), ...guess };
 }
 
 // ---------------------------------------------------------------------------
@@ -421,12 +430,14 @@ export function takeNames(parsed: ParsedPaste, pick: ColumnPick, roomLeft: numbe
   const room = Number.isNaN(roomLeft) ? 0 : Math.max(0, Math.min(Math.floor(roomLeft), GUESTS_MAX));
   const secondColumn = pick.secondNameColumn === pick.nameColumn ? null : pick.secondNameColumn;
   const own = readsOwnFile(parsed, pick);
+  const longRows = new Set(parsed.longRows);
   const guests: TakenGuest[] = [];
+  let fromLongRow: TakenGuest | undefined;
   let blank = 0;
   let tooLong = 0;
   let overLimit = 0;
 
-  for (const row of parsed.rows) {
+  for (const [at, row] of parsed.rows.entries()) {
     const cell = cellAt(row, pick.nameColumn);
     const first = own ? unguarded(cell) : cell;
     const second = cellAt(row, secondColumn);
@@ -440,13 +451,16 @@ export function takeNames(parsed: ParsedPaste, pick: ColumnPick, roomLeft: numbe
       overLimit += 1;
     } else {
       const party = cellAt(row, pick.partyColumn);
-      guests.push({ name, party: firstChars(own ? unguarded(party) : party, PARTY_MAX), ...(own ? placeIn(row) : {}) });
+      const guest: TakenGuest = { name, party: firstChars(own ? unguarded(party) : party, PARTY_MAX), ...(own ? placeIn(row) : {}) };
+      guests.push(guest);
+      if (longRows.has(at)) fromLongRow ??= guest;
     }
   }
 
   return {
     guests,
     droppedColumns: own ? 0 : Math.max(0, parsed.columnCount - takenColumnCount(parsed.columnCount, { ...pick, secondNameColumn: secondColumn })),
+    ...(fromLongRow === undefined ? {} : { fromLongRow }),
     skipped: { blank, tooLong, overLimit },
   };
 }

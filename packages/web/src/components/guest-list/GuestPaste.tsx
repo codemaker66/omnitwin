@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type ReactElement, type Ref } from "react";
 import { parsePaste, takeNames, type ColumnPick, type ParsedPaste, type TakenGuest } from "../../lib/guest-list/parse-paste.js";
-import { CHOOSE_NAMES, COLUMNS_READ_AGAIN, counted, foundWords, leftOutWords } from "./words.js";
+import { CHOOSE_NAMES, COLUMNS_READ_AGAIN, counted, foundWords, leftOutWords, longLinesWords } from "./words.js";
 
 // ---------------------------------------------------------------------------
 // Adding guests by pasting a list. The planner pastes into the box (nothing is
@@ -94,6 +94,10 @@ export function GuestPaste({ roomLeft, onAdd, onClose, boxRef }: GuestPasteProps
   /** A line with a comma in it, as Add will add it: one name, where the commas do not divide the columns. */
   const commaName = parsed.commas === "in-names" ? taken.guests.find((guest) => guest.name.includes(",")) : undefined;
 
+  /** A guest as Add will add them: the party too, where a column is chosen for it. */
+  const asAdded = (guest: TakenGuest): string =>
+    `${guest.name}${chosen.partyColumn === null ? "" : `, party: ${guest.party === "" ? "none" : guest.party}`}`;
+
   const columns = Array.from({ length: parsed.columnCount }, (_, at) => at);
   const columnLabel = (at: number): string => {
     const cell = sample(firstRow[at] ?? "");
@@ -162,6 +166,7 @@ export function GuestPaste({ roomLeft, onAdd, onClose, boxRef }: GuestPasteProps
           </p>
         )}
         {pasted && leftOut !== null && <p className="gl-paste__left-out">{leftOut}</p>}
+        {parsed.longRows.length > 0 && <p className="gl-paste__left-out">{longLinesWords(parsed.longRows.length)}</p>}
         {pasted && readAgain && <p className="gl-paste__left-out">{COLUMNS_READ_AGAIN}</p>}
       </div>
 
@@ -188,6 +193,10 @@ export function GuestPaste({ roomLeft, onAdd, onClose, boxRef }: GuestPasteProps
           )}
           {commaName !== undefined && (
             <p className="gl-paste__example" translate="no">{`A line with a comma will be added as one name: ${commaName.name}`}</p>
+          )}
+
+          {taken.fromLongRow !== undefined && (
+            <p className="gl-paste__example" translate="no">{`A line with more commas than the heading will be added as: ${asAdded(taken.fromLongRow)}`}</p>
           )}
 
           {parsed.columnCount >= 2 && (
@@ -235,9 +244,7 @@ export function GuestPaste({ roomLeft, onAdd, onClose, boxRef }: GuestPasteProps
             <div className="gl-paste__first">
               {firstGuest !== undefined && (
                 <p className="gl-paste__words" translate="no">
-                  {`The first guest will be added as: ${firstGuest.name}${
-                    chosen.partyColumn === null ? "" : `, party: ${firstGuest.party === "" ? "none" : firstGuest.party}`
-                  }`}
+                  {`The first guest will be added as: ${asAdded(firstGuest)}`}
                 </p>
               )}
               {twoNameColumns && (

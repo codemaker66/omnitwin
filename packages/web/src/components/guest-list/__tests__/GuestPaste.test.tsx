@@ -255,6 +255,28 @@ describe("GuestPaste", () => {
     expect(screen.queryByLabelText("Commas divide the columns")).toBeNull();
   });
 
+  it("says when a line has more commas than the heading, and shows that line as it will be added", () => {
+    const { onAdd } = paste("Name,Party\nAda Bell,Choir\nSmith, Ian,The Smiths");
+    expect(screen.getByRole("status").textContent).toContain(
+      "1 line has more commas than the heading, so its name or party may be wrong. If a comma is inside a name, write that name without it in the box above.",
+    );
+    const shown = screen.getByText("A line with more commas than the heading will be added as: Smith, party: Ian");
+    expect(shown.getAttribute("translate")).toBe("no");
+    expect(screen.getByRole("status").textContent).not.toContain("Smith");
+
+    fireEvent.change(screen.getByLabelText("Paste the names"), { target: { value: "Name,Party\nAda Bell,Choir\nIan Smith,The Smiths" } });
+    expect(screen.queryByText(/more commas than the heading/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add 2 guests" }));
+    expect(added(onAdd)).toEqual([{ name: "Ada Bell", party: "Choir" }, { name: "Ian Smith", party: "The Smiths" }]);
+  });
+
+  it("counts the lines with more commas than the heading, and shows the first of them that will be added", () => {
+    paste("Name,Diet\nAda Bell,None\n, Smith,None\nKerr, Morag,None\nHall, Jo,None");
+    expect(screen.getByRole("status").textContent).toContain("3 lines have more commas than the heading, so their names or parties may be wrong.");
+    expect(screen.getByRole("status").textContent).toContain("1 row was left out: 1 with no name.");
+    expect(screen.getByText("A line with more commas than the heading will be added as: Kerr")).toBeTruthy();
+  });
+
   it("can be closed when the list already has guests", () => {
     const onClose = vi.fn<() => void>();
     render(<GuestPaste roomLeft={10} onAdd={() => undefined} onClose={onClose} />);

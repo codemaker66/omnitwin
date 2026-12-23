@@ -54,6 +54,17 @@ describe("comma text in which some rows are short", () => {
     expect(parsed.rows).toHaveLength(3);
   });
 
+  it("knows the rows with more commas than the heading: a comma in a name has moved the rest of the row along", () => {
+    const parsed = parsePaste("Name,Party\nAda Bell,Choir\nSmith, Ian,The Smiths\nJo Hall\nKerr, Morag,");
+    expect(parsed.longRows).toEqual([1, 3]);
+    expect(takenAsGuessed(parsed)[1]).toEqual({ name: "Smith", party: "Ian" });
+  });
+
+  it("knows of none where the comma is in quotes, or where no row is the heading", () => {
+    expect(parsePaste("Name,Party\nAda Bell,Choir\n\"Smith, Ian\",The Smiths\nJo Hall").longRows).toEqual([]);
+    expect(parsePaste("Jo Hall\nAda Bell,Nut allergy", { commasDivide: true }).longRows).toEqual([]);
+  });
+
   it("asks nothing about commas where there is nothing to ask: tabs, even columns, or no comma at all", () => {
     expect(parsePaste("Name\tDiet\nBell, Ada\tNone").commas).toBeNull();
     expect(parsePaste("Name,Diet\nAda Bell,None").commas).toBeNull();

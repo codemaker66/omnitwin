@@ -278,6 +278,11 @@ export function foundWords(found: number, droppedColumns: number, withSeats = fa
   return `${head} ${counted(droppedColumns, "other column is", "other columns are")} left on your computer.`;
 }
 
+/** Under a heading, `lines` lines have more commas than it has: a comma inside a name moves the rest of its line one column along. */
+export function longLinesWords(lines: number): string {
+  return `${counted(lines, "line has", "lines have")} more commas than the heading, so ${lines === 1 ? "its name or party" : "their names or parties"} may be wrong. If a comma is inside a name, write that name without it in the box above.`;
+}
+
 /** A guest's Edit was saved, and the list's own value of what they typed had changed since they began. */
 export const EDITED_GUEST_CHANGED = "This guest was changed while you were typing, so nothing was saved. Choose which to keep.";
 

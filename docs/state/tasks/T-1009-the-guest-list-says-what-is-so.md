@@ -23,8 +23,9 @@
 - **The downloaded file** is named after the event and its day. Pasted back, it brings the tables and seats with the names.
 - **Undo** says what it took back, in counts, and keeps the keyboard's place after the last step.
 - **Reading a paste.** A diet or an address is no longer offered as the names, nor joined to one when a row lacks its last
-  cell; where no column looks like names the planner is asked which. A cell on two lines is one guest. The planner's own
-  choice of columns outlasts a small change of the text, and is said when it does not.
+  cell; where no column looks like names the planner is asked which. Where a line has more commas than the heading, the
+  page says that its name or party may be wrong, and shows the first such guest as they will be added. A cell on two lines
+  is one guest. The planner's own choice of columns outlasts a small change of the text, and is said when it does not.
 - **The paper.** The covers sheet and the plans say how many guests have no table. "Ian Smith OBE", "Callum Reid Jr" and
   "Ailsa Fraser (plus one)" are filed under Smith, Reid and Fraser. The sheet on the screen says when it has changed since the
   version it names. Print prints only the sheet it was pressed on. A list that could not be read is not printed as
@@ -48,5 +49,7 @@
   compare what it removes, in the store.
 - A change still waiting to be kept here when Delete is pressed is saved first, over a newer list from another tab, and the
   question is then not asked again.
+- A name with a comma in it is still divided, without a word, where its line has no more commas than the heading: nothing
+  there tells it from two columns.
 - When the question is asked again, the second press of a double click on the red button can still answer it before it has been read.
 - On a browser without locks a save and a delete at the same instant can still cross (T-771).
