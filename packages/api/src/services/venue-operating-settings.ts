@@ -11,7 +11,8 @@ import type { Database } from "../db/client.js";
 // The venue's operating settings (goal 19 S7): one row per venue, read by the
 // escalation sweep, the office's presence line and the wall. A venue with no
 // row has no windows and never escalates, as slice 10 decided; the first
-// write creates the row with Blake's defaults and the change on top.
+// write creates the row with Blake's defaults and the change on top. Two people
+// changing two settings at once both get theirs; on one setting the later wins.
 // ---------------------------------------------------------------------------
 
 /** Postgres gives a `time` back as "HH:MM:SS"; the settings speak "HH:MM". */
@@ -64,28 +65,26 @@ export async function writeOperatingSettings(
     if (person === undefined) return { ok: false, code: "DUTY_ADMIN_NOT_IN_VENUE" };
   }
 
-  const current = await readOperatingSettings(db, venueId);
-  const next: VenueOperatingSettings = { ...(current ?? OPERATING_SETTINGS_DEFAULTS), ...patch };
+  // A change writes the settings it names and no other. Written back whole
+  // from a read made a moment before, the row also carried that read's copy of
+  // every other setting, and a colleague's change in between was undone
+  // without a word. The database joins the two: the row the statement finds
+  // keeps what this change does not name.
   const now = new Date();
-  const columns = {
-    // Slice 10's column is still NOT NULL; it mirrors the "now" window
-    // until a later migration drops it.
-    requestEscalationSeconds: next.escalationNowSeconds,
-    escalationNowSeconds: next.escalationNowSeconds,
-    escalationSoonSeconds: next.escalationSoonSeconds,
-    escalationRoutineSeconds: next.escalationRoutineSeconds,
-    quietHoursStart: next.quietHoursStart,
-    quietHoursEnd: next.quietHoursEnd,
-    dutyAdminUserId: next.dutyAdminUserId,
-    dayBoundaryHour: next.dayBoundaryHour,
-    handoverReliefSeconds: next.handoverReliefSeconds,
-    wallShowsGuestDetails: next.wallShowsGuestDetails,
-    updatedAt: now,
-  };
+  const first: VenueOperatingSettings = { ...OPERATING_SETTINGS_DEFAULTS, ...patch };
   const [row] = await db
     .insert(venueSettings)
-    .values({ venueId, createdAt: now, ...columns })
-    .onConflictDoUpdate({ target: venueSettings.venueId, set: columns })
+    // Slice 10's column is still NOT NULL; it mirrors the "now" window until
+    // a later migration drops it.
+    .values({ venueId, createdAt: now, updatedAt: now, requestEscalationSeconds: first.escalationNowSeconds, ...first })
+    .onConflictDoUpdate({
+      target: venueSettings.venueId,
+      set: {
+        ...patch,
+        ...(patch.escalationNowSeconds === undefined ? {} : { requestEscalationSeconds: patch.escalationNowSeconds }),
+        updatedAt: now,
+      },
+    })
     .returning();
   if (row === undefined) throw new Error("venue_settings upsert returned no row");
   return { ok: true, settings: serialize(row) };
