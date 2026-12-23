@@ -244,3 +244,12 @@
 .pr-contract__earlier ul { margin: 6px 0 0; padding-left: 18px; }
 /* A version's terms as written, line breaks kept. */
 .pr-contract__terms { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pr-contract__text { margin-top: 8px; color: var(--enq-forest-ink-2); font-size: 13.5px; }
+.pr-contract__text summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.pr-contract__text summary::before { content: "▸"; width: 18px; }
+.pr-contract__text[open] summary::before { content: "▾"; }
+.pr-contract__record .pr-contract__terms { margin: 0; color: var(--enq-forest-ink); line-height: 1.55; }
+.pr-contract__lines { margin: 4px 0 0; padding-left: 16px; font-variant-numeric: tabular-nums; }
+/* A record that could not be read again after a change. */
+.pr-out-of-date { margin: 0 0 14px; }
+.pr-out-of-date .enq-actions { margin-top: 8px; }

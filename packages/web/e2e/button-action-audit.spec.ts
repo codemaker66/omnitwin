@@ -2283,7 +2283,7 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
     await page.getByLabel("What would you like changed?").fill("Please move speeches before dinner.");
     await expect(sendRequest).toBeEnabled();
     await sendRequest.click();
-    await expect(page.getByRole("alert")).toContainText("Your answer did not reach the venue team.");
+    await expect(page.getByRole("alert")).toContainText("Your request did not reach the venue team.");
     // What was typed is still there to send again.
     await expect(page.getByLabel("What would you like changed?")).toHaveValue("Please move speeches before dinner.");
 
