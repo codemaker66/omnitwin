@@ -1,0 +1,92 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/startup-guardrails.test.ts src/components/guest-list/GuestPanel.tsx src/components/guest-list/GuestPaste.tsx src/components/guest-list/GuestRows.tsx src/components/guest-list/GuestTables.tsx src/components/guest-list/KitGate.tsx src/components/guest-list/__tests__/GuestPaste.test.tsx src/components/guest-list/__tests__/GuestRows.test.tsx src/components/guest-list/__tests__/GuestTables.test.tsx src/components/guest-list/words.ts src/lib/__tests__/event-layout-starts.test.ts src/lib/guest-list/__tests__/paper.test.ts src/lib/guest-list/__tests__/parse-paste.columns.test.ts src/lib/guest-list/__tests__/parse-paste.test.ts src/lib/guest-list/__tests__/seating.test.ts src/lib/guest-list/__tests__/table-ring-layout.test.ts src/lib/guest-list/after-a-name.ts src/lib/guest-list/export.ts src/lib/guest-list/model.ts src/lib/guest-list/paper.ts src/lib/guest-list/parse-paste.ts src/lib/guest-list/seating.ts src/lib/guest-list/table-ring-layout.ts src/lib/guest-list/use-private-page-head.ts src/main.tsx src/pages/GuestListPage.tsx src/pages/GuestPaperPage.tsx src/pages/__tests__/GuestListPage.test.tsx src/pages/__tests__/GuestPaperPage.test.tsx src/pages/__tests__/guest-paper-css.test.ts src/stores/__tests__/guest-list-store.test.ts src/stores/guest-list-store.ts"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "desk",
+     "tests": "desk.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "desk-under-load",
+     "tests": "desk.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "faults-on-the-desk-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at-the-list",
+     "dir": ".",
+     "run": "cp .checks-lab/look-guests.spec.ts packages/web/e2e/look-guests.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-guests.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": []
+  },
+  "b": {
+   "faults": {
+    "against": "desk.txt",
+    "pkg": "web",
+    "names": [
+     "the-file-has-no-event-in-its-name",
+     "a-number-for-other-tables-is-used",
+     "a-press-of-download-is-having-the-file",
+     "the-old-file-still-counts",
+     "undo-drops-the-keyboard",
+     "a-changed-list-is-deleted-unasked",
+     "the-question-goes-when-the-list-changed",
+     "the-page-is-open-while-a-delete-goes",
+     "undo-says-nothing",
+     "the-warning-is-the-first-one-always",
+     "a-colleagues-words-are-written-over",
+     "what-changed-again-is-not-shown",
+     "the-form-goes-with-the-filter",
+     "edit-on-another-guest-drops-the-words",
+     "a-form-with-nothing-typed-stays-open",
+     "a-look-at-the-tables-drops-the-words",
+     "coming-back-takes-the-keyboard",
+     "what-was-typed-for-a-gone-guest-is-lost",
+     "the-answers-go-at-every-letter",
+     "the-answers-outlast-another-text",
+     "same-names-look-alike",
+     "who-is-moving-is-not-told-apart",
+     "capitals-are-another-plan"
+    ]
+   }
+  }
+ }
+}
