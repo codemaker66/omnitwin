@@ -50,7 +50,8 @@ No layout is changed. A row of slanted chairs that somebody drew before stands w
 ## The layout check and the Event Architect
 
 They go out with T-926's change to the same check, because each change of the check costs a phase that was frozen before
-one more frozen entry, and an event one more approval of its stock. So that is asked for once and not twice.
+one more frozen entry, and may cost its event one more approval of the stock (T-926's record says when). So that is asked
+for once and not twice.
 
 - The check, the Event Architect and the setup sheet's brief all take the corners of a turned piece from one function,
   `turnedCorners` (`packages/types/src/turned-footprint.ts`), so none of them can pick the other sign. The brief already

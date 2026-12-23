@@ -146,7 +146,7 @@ it is for, tries it again. So what to do about it is settled before anything els
 
 ## Stored chairs are no seats (a change of its own, before saving opens)
 
-**For the venue.** Chairs nobody is sitting on are kept in stacks, up to sixteen on one spot, and a plan made in the
+**For the venue.** Chairs nobody is sitting on are kept in stacks, up to ten on one spot, and a plan made in the
 Studio planner can hold such a stack. Once those plans can be saved, a stack of ten is stored as ten chairs, because ten
 have to be carried. Two places work out how many people a frozen layout seats, and both counted every chair in it:
 
@@ -158,14 +158,19 @@ Both now leave a stack out. A room whose only chairs are stored is counted by it
 check says no seats and the timeline says that the capacity is unavailable. A layout without a stack gets the seats it got
 before. The setup sheet and the stock figures still count ten: they count pieces to carry.
 
-Nothing in Venviewer stores a stack until saving plan documents opens, so nobody using it has met this fault.
+Nothing in Venviewer stores a stack until saving plan documents opens. The older routes accept extra keys on a piece, so
+a request made by hand could have stored one; nobody has looked whether any did.
 
 **What somebody does see**, once for this and T-1027 together. Take a phase that was frozen before this change and whose
 layout has not changed since. The next time somebody presses "Freeze current saved plan" for it, its frozen history
 gains one more entry with the same seats, and the planner says "Frozen layout saved." where it would have said "This
 frozen layout is already current." The press after that says it is current. If the event's stock was approved before the
 first of those presses, the stock page then says "Source changed — review required" and the approval has to be given
-again. A layout nobody freezes again is left as it is.
+again. That is for one event in one room, and each time a phase from before is frozen again after an approval: two phases
+of one room, frozen on two days with an approval between them, ask twice. A hire or inspection request that waits for its
+approval at the same time has to be prepared afresh too: the page then says "Facts changed. Prepare a fresh request
+before approval." Any freeze does that today; new is that nobody changed the layout. A layout nobody freezes again is left
+as it is.
 
 **How it is built.**
 
@@ -182,7 +187,7 @@ again. A layout nobody freezes again is left as it is.
 - The seat check's own rule is version 2, and with T-1027 so are the check's two rules of geometry.
   `LAYOUT_VALIDATOR_VERSION` stays `0.1.0`, so every stored proof still reads and still proves itself. The validator's
   digest moves, and that is what makes a layout's proof again once, at its next freeze. It moves once for all three rules,
-  so the cost is one frozen row for a phase and one approval of the stock for an event, not three.
+  so the cost above is asked for once and not three times.
 - No migration, and no stored row is changed.
 
 **Decisions**, 23 December 2026.
@@ -216,8 +221,11 @@ again. A layout nobody freezes again is left as it is.
 - The older planner counts every chair of an open plan as a seat, in its guest and cost panels among others. It drops the
   key that names a stack when it reads a plan, so it cannot tell one. A plan saved as a document can only be looked at
   there; those figures are to be put right, or left out for such a plan, before one can be opened.
+  The counters are `lib/seating-counts.ts` (and through it `lib/blueprint/adapt.ts`), `lib/slate-facts.ts`,
+  `lib/reference-scene-model.ts` and `SelectedFurnitureInspector.tsx`, in the web app.
 - A client's proposal describes its drawing in words for a screen reader, "N tables, N seats", and counts every chair. What
-  it is given does not say which chairs are stored. It belongs with what 8.1 asks of the proposal's drawing before S5.
+  it is given does not say which chairs are stored (`ProposalLayoutVisual.tsx`). It belongs with what 8.1 asks of the
+  proposal's drawing before S5.
 - The setup sheet draws a stack as its pieces, on one spot (asked for in 8.1).
 - The older routes that write a piece accept any extra key with it, so a request made by hand could have stored one that
   reads as a stack. No page sends it. Whether any stored piece has one has not been counted on the live database.
