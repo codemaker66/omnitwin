@@ -68,13 +68,18 @@ describe("a heading row with no name heading the reader knows", () => {
     expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ada Bell", "Jo Hall"]);
   });
 
-  it.each(["Allergies", "Dietary needs", "Meal choice", "Address", "Postcode", "Mobile number", "Telephone", "Email address", "Attending", "Comments"])(
+  it.each(["Allergies", "Dietary needs", "Meal choice", "Address", "Postcode", "Mobile number", "Telephone", "Email address", "Comments"])(
     "knows that \"%s\" is not a name",
     (heading) => {
       const parsed = parsePaste(`${heading}\tInvitee\nx\tAda Bell`);
       expect([parsed.hadHeader, parsed.nameColumn]).toEqual([true, 1]);
     },
   );
+
+  it("passes over \"Attending\" beside a heading it knows", () => {
+    const parsed = parsePaste("Attending\tInvitee\tDiet\nYes\tAda Bell\tNone");
+    expect([parsed.hadHeader, parsed.nameColumn]).toEqual([true, 1]);
+  });
 
   it("takes a column with no heading before one it knows is not a name", () => {
     expect(parsePaste("Diet\t\nNone\tAda Bell").nameColumn).toBe(1);
@@ -89,6 +94,14 @@ describe("a heading row with no name heading the reader knows", () => {
 
   it("still takes a one-column sheet headed with a party word", () => {
     expect(parsePaste("Family\nThe Bells\nThe Halls").nameColumn).toBe(0);
+  });
+});
+
+describe("a sheet copied without its heading row", () => {
+  it.each([["tabs", "\t"], ["commas", ","]])("keeps its first guest, whose answer is \"Attending\" (%s)", (_, between) => {
+    const parsed = parsePaste([["Ailsa Fraser", "Attending"], ["Ian Smith", "Attending"], ["Morag Kerr", "Declined"]].map((row) => row.join(between)).join("\n"));
+    expect(parsed.hadHeader).toBe(false);
+    expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ailsa Fraser", "Ian Smith", "Morag Kerr"]);
   });
 });
 

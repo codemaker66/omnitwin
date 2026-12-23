@@ -262,7 +262,7 @@ const PARTY_HEADING = /^(?:household|party|group|family)(?:\s*\/\s*(?:household|
 const HEADER_ONLY_HEADING = new RegExp(
   `^(?:${[
     "(?:table|seat)(?:\\s*(?:no\\.?|number))?",
-    "rsvp|attending|response",
+    "rsvp|response",
     "e-?mails?(?:\\s*address(?:es)?)?",
     "(?:tele)?phone(?:\\s*(?:no\\.?|number))?|tel\\.?|mobile(?:\\s*(?:phone|no\\.?|number))?",
     "diets?|dietary(?:\\s*(?:requirements?|needs?|notes?|information|info))?|allerg(?:y|ies)|allergens?",
@@ -272,6 +272,13 @@ const HEADER_ONLY_HEADING = new RegExp(
   ].join("|")})$`,
   "i",
 );
+/**
+ * "Attending" heads a column, and is also the commonest answer in it. So it is
+ * passed over when the names are looked for, but does not by itself make the
+ * first row a heading: that would drop the first guest of a sheet copied
+ * without one.
+ */
+const HEADING_OR_ANSWER = /^attending$/i;
 
 function isHeaderCell(cell: string): boolean {
   return NAME_HEADING.test(cell) || GUEST_HEADING.test(cell) || PARTY_HEADING.test(cell) || HEADER_ONLY_HEADING.test(cell);
@@ -316,7 +323,7 @@ function isTwoSingleWords(row: readonly string[]): boolean {
  */
 function guessColumns(headings: readonly string[], columnCount: number): Guess {
   const header = Array.from({ length: columnCount }, (_, at) => headings[at] ?? "");
-  const notAName = (cell: string): boolean => HEADER_ONLY_HEADING.test(cell) || PARTY_HEADING.test(cell);
+  const notAName = (cell: string): boolean => HEADER_ONLY_HEADING.test(cell) || HEADING_OR_ANSWER.test(cell) || PARTY_HEADING.test(cell);
   const nameColumn =
     findColumn(header, (cell) => (NAME_HEADING.test(cell) && !SURNAME_HEADING.test(cell)) || GUEST_HEADING.test(cell)) ??
     findColumn(header, (cell) => NAME_HEADING.test(cell)) ??
