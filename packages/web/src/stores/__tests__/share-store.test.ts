@@ -47,14 +47,38 @@ describe("share-store", () => {
     expect(useShareStore.getState()).toMatchObject({ making: null, failure: null });
   });
 
-  it("never ends a newer press with an older one's end", () => {
+  describe("a press whose layout was left and opened again", () => {
     const older = { pressedAs: "Create client share link" };
     const newer = { pressedAs: "Create client share link" };
-    useShareStore.getState().startMaking(older);
-    // Another layout was opened, then the first again, and the link asked for anew.
-    useShareStore.getState().reset();
-    useShareStore.getState().startMaking(newer);
-    useShareStore.getState().endMaking(older, null);
-    expect(useShareStore.getState().making).toBe(newer);
+    const olderStop = { words: "The first made no link.", inProposals: true, proposalId: "p1" };
+    const newerStop = { words: "The second made no link.", inProposals: true, proposalId: "p2" };
+
+    it("changes nothing by its end, a stop or a link, while a newer one is being made", () => {
+      useShareStore.getState().startMaking(older);
+      // Another layout was opened, then the first again, and the link asked for anew.
+      useShareStore.getState().reset();
+      useShareStore.getState().startMaking(newer);
+      for (const end of [olderStop, null]) {
+        useShareStore.getState().endMaking(older, end);
+        expect(useShareStore.getState().making).toBe(newer);
+        expect(useShareStore.getState().failure).toBeNull();
+      }
+    });
+
+    it("has its stop said when no newer one is being made", () => {
+      useShareStore.getState().startMaking(older);
+      useShareStore.getState().reset();
+      useShareStore.getState().endMaking(older, olderStop);
+      expect(useShareStore.getState()).toMatchObject({ making: null, failure: olderStop });
+    });
+
+    it("leaves a newer one's stop said when its own link is made after it", () => {
+      useShareStore.getState().startMaking(older);
+      useShareStore.getState().reset();
+      useShareStore.getState().startMaking(newer);
+      useShareStore.getState().endMaking(newer, newerStop);
+      useShareStore.getState().endMaking(older, null);
+      expect(useShareStore.getState()).toMatchObject({ making: null, failure: newerStop });
+    });
   });
 });

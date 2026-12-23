@@ -350,6 +350,9 @@ function StaffShareLens(): ReactElement {
       // Another layout opened while the link was being made: it is this
       // layout's proposal, kept in Proposals, and never offered on the other.
       if (useEditorStore.getState().configId !== configId) return;
+      // Nor is it put beside a newer press, still being made, of someone who left this layout and came back to it.
+      const makingNow = useShareStore.getState().making;
+      if (makingNow !== null && makingNow !== press) return;
       setLastShareUrl(url, proposal.id);
       endMaking(press, null);
     };
