@@ -122,7 +122,7 @@ describe("ChangeoverSettings", () => {
     expect(within(row("Grand Hall", "Any event")).getByText("1 h 45")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(mocks.update).toHaveBeenCalledWith(VENUE, HALL_RULE, 105); });
-    expect(await screen.findByText("Someone changed this a moment ago. It now says 2 h 30.")).toBeDefined();
+    expect(await screen.findByText("Someone changed this a moment ago. It now says 2 h 30. Nothing of yours has been saved.")).toBeDefined();
     expect(within(row("Grand Hall", "Any event")).getByText("2 h 30")).toBeDefined();
   });
 
@@ -259,7 +259,82 @@ describe("ChangeoverSettings when an answer never comes, or a colleague was ther
     mocks.update.mockRejectedValue(LOST);
     mocks.list.mockResolvedValue(response([ALL, { ...HALL_RULE, minutes: 150, updatedAt: LATER }, WEDDING]));
     await setHall("105");
-    expect(await screen.findByText("Someone changed this a moment ago. It now says 2 h 30.")).toBeDefined();
+    expect(await screen.findByText("Someone changed this a moment ago. It now says 2 h 30. Nothing of yours has been saved.")).toBeDefined();
+  });
+
+  it("does not call a late save of this page's own somebody else's change", async () => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    await screen.findAllByText("Grand Hall", { selector: ".changeovers__room" });
+    mocks.update.mockRejectedValueOnce(LOST);
+    await setHall("105");
+    await screen.findByText(/We could not confirm that save/u);
+    // The 105 minutes arrive after all, before the next press.
+    mocks.update.mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", { ...HALL_RULE, minutes: 105, updatedAt: LATER }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, any event" }), { target: { value: "110" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("It now says 1 h 45, the time you asked for earlier. Your last press changed nothing.")).toBeDefined();
+    expect(screen.queryByText(/Someone changed this/u)).toBeNull();
+    // Said once: the same time found again later is somebody else's to have set.
+    mocks.update.mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", { ...HALL_RULE, minutes: 105, updatedAt: "2026-09-26T21:00:00.000Z" }));
+    await setHall("110");
+    expect(await screen.findByText("Someone changed this a moment ago. It now says 1 h 45. Nothing of yours has been saved.")).toBeDefined();
+  });
+
+  it("holds the other rows while one press is out, and leaves what is typed in them", async () => {
+    let refuse: (failure: Error) => void = () => undefined;
+    mocks.update.mockReturnValueOnce(new Promise<TurnaroundRuleSetting>((_resolve, reject) => { refuse = reject; }));
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    fireEvent.click(await screen.findByRole("button", { name: "Change the time for Grand Hall, any event" }));
+    const typed = screen.getByRole<HTMLInputElement>("spinbutton", { name: "Minutes for Grand Hall, any event" });
+    fireEvent.change(typed, { target: { value: "105" } });
+    await keepAll();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+    fireEvent.submit(typed);
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+    // The first press is answered, and its answer is said.
+    await act(async () => { refuse(new ApiError(500, "Nope", "INTERNAL_ERROR")); await Promise.resolve(); });
+    expect(await screen.findByText(/We could not confirm that save/u)).toBeDefined();
+    expect(typed.isConnected).toBe(true);
+    expect(typed.value).toBe("105");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false);
+  });
+
+  it("does not remove one time while another is being kept", async () => {
+    let answer: (saved: TurnaroundRuleSetting) => void = () => undefined;
+    mocks.update.mockReturnValueOnce(new Promise<TurnaroundRuleSetting>((resolve) => { answer = resolve; }));
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the time for Grand Hall, wedding" }));
+    const question = screen.getByRole("group", { name: "Remove the time for Grand Hall, wedding?" });
+    await keepAll();
+    fireEvent.click(within(question).getByRole("button", { name: "Remove" }));
+    expect(mocks.retire).not.toHaveBeenCalled();
+    await act(async () => { answer({ ...ALL, confirmedAt: LATER, updatedAt: LATER, updatedByName: "Elaine MacGregor" }); await Promise.resolve(); });
+    // The question asked of the other row still stands, and can be answered.
+    expect(within(question).getByRole<HTMLButtonElement>("button", { name: "Remove" }).disabled).toBe(false);
+    expect(question.isConnected).toBe(true);
+  });
+
+  it("puts the keyboard back on the row once a kept time is answered, and never takes it from minutes being typed", async () => {
+    let answer: (saved: TurnaroundRuleSetting) => void = () => undefined;
+    mocks.update.mockImplementation(() => new Promise<TurnaroundRuleSetting>((resolve) => { answer = resolve; }));
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    const keep = await screen.findByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" });
+    keep.focus();
+    fireEvent.click(keep);
+    const change = screen.getByRole<HTMLButtonElement>("button", { name: "Change the time for All rooms, any event" });
+    // A control that is held cannot take the keyboard: it waits for the answer.
+    expect(change.disabled).toBe(true);
+    expect(document.activeElement).not.toBe(change);
+    await act(async () => { answer({ ...ALL, confirmedAt: LATER, updatedAt: LATER }); await Promise.resolve(); });
+    await waitFor(() => { expect(document.activeElement).toBe(change); });
+
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    const typing = screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" });
+    fireEvent.click(screen.getByRole("button", { name: "Keep 2 hours for Grand Hall, any event" }));
+    typing.focus();
+    await act(async () => { answer({ ...HALL_RULE, confirmedAt: LATER, updatedAt: LATER }); await Promise.resolve(); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Keep 2 hours for Grand Hall, any event" })).toBeNull(); });
+    expect(document.activeElement).toBe(typing);
   });
 
   it("takes away a time a colleague has removed, and says that the change was not saved", async () => {

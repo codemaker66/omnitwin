@@ -15,7 +15,9 @@
   mine". Save waits until every such field is settled. This holds for a venue's name, address, logo and colour, and for a
   room's name, height and floor plan.
 - **A changeover time is not removed over a newer one.** Remove says which time was being looked at. If a colleague has
-  changed it since, it stays and is shown.
+  changed it since, it stays and is shown. While one time is on its way no other can be saved or removed, so no answer is
+  dropped, and what is being typed in another row stays. A time this page asked for earlier, in a press that was never
+  answered, is not called somebody else's.
 
 **A venue still booked ahead is not deleted**
 

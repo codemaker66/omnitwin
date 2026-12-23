@@ -5,7 +5,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema.js";
 import { spaceRoutes } from "../routes/spaces.js";
 import { venueRoutes } from "../routes/venues.js";
@@ -319,6 +319,28 @@ describe.skipIf(target === undefined)("rooms and venues on migrated PostgreSQL",
     expect((await editRoom(f.venueId, hall, f.admin, { name: "The Hall", expected: { name: "Grand Hall" } })).statusCode).toBe(404);
     expect((await server.inject({ method: "DELETE", url: `/venues/${f.venueId}`, headers: as(platform) })).statusCode).toBe(204);
     expect((await editVenue(f.venueId, f.admin, { name: "Back" })).statusCode).toBe(404);
+    expect((await storedVenue(f.venueId))?.name).toBe("TEST ONLY rooms");
+  });
+
+  it("does not save into a venue whose deletion was under way when the save arrived", async () => {
+    const f = await fixture();
+    const deleting = await pool.connect();
+    try {
+      await deleting.query("BEGIN");
+      const pid = (await deleting.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")).rows[0]?.pid;
+      await deleting.query("UPDATE venues SET deleted_at = now() WHERE id = $1", [f.venueId]);
+      // The save finds the venue still there, then waits for the deletion.
+      const saving = editVenue(f.venueId, f.admin, { name: "Back", expected: { name: "TEST ONLY rooms" } }).then((res) => res.statusCode);
+      await vi.waitFor(async () => {
+        const held = await pool.query<{ n: number }>("SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))", [pid]);
+        expect(held.rows[0]?.n).toBe(1);
+      }, { timeout: 5_000, interval: 25 });
+      await deleting.query("COMMIT");
+      expect(await saving).toBe(404);
+    } finally {
+      await deleting.query("ROLLBACK");
+      deleting.release();
+    }
     expect((await storedVenue(f.venueId))?.name).toBe("TEST ONLY rooms");
   });
 

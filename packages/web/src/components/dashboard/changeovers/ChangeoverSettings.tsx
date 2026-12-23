@@ -51,6 +51,9 @@ const UNREAD = {
 } as const;
 
 const changedWords = (minutes: number): string => `Someone changed this a moment ago. It now says ${changeoverDuration(minutes)}.`;
+/** The time stored is one this page asked for in a press that was never
+ *  answered: nobody else is said to have set it. */
+const askedForWords = (minutes: number): string => `It now says ${changeoverDuration(minutes)}, the time you asked for earlier.`;
 const isGone = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
 
 /** Where keyboard focus goes once the next render shows it: a row's control,
@@ -81,12 +84,16 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
   const presses = useLatestRequest();
   const sectionRef = useRef<HTMLElement>(null);
   const focusNext = useRef<FocusTarget | null>(null);
+  /** The minutes each time was asked to take by presses never answered. */
+  const unanswered = useRef(new Map<string, readonly number[]>());
 
   // A venue's times are never shown under another venue's name, so a new
   // load starts from nothing.
   useEffect(() => {
     const controller = new AbortController();
     presses.invalidate();
+    focusNext.current = null;
+    unanswered.current.clear();
     setLoad({ status: "loading" });
     setBusy(null);
     setEditing(null);
@@ -105,7 +112,9 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
   }, [presses, venueId, reloadCount]);
 
   // Focus follows the reader: back to the row's control after an edit, a
-  // keep or a cancelled removal; on to the next row after a removal.
+  // keep or a cancelled removal; on to the next row after a removal. A control
+  // held while a press is out takes it once that is answered, and someone who
+  // is typing another row's minutes keeps their place.
   useEffect(() => {
     const target = focusNext.current;
     if (target === null || sectionRef.current === null) return;
@@ -113,8 +122,9 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
       ? "[data-add-room]"
       : `[data-rule-id="${target.ruleId}"][data-rule-action="${target.action}"]`;
     const element = sectionRef.current.querySelector<HTMLElement>(selector);
-    if (element === null) return;
+    if (element === null || (element instanceof HTMLButtonElement && element.disabled)) return;
     focusNext.current = null;
+    if (document.activeElement?.matches(".changeovers__edit input") === true) return;
     element.focus();
   });
 
@@ -140,6 +150,17 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
     return now;
   };
 
+  /** Whether the time found is one an earlier press of this page asked for. */
+  const askedFor = (rule: TurnaroundRuleSetting): boolean => unanswered.current.get(rule.id)?.includes(rule.minutes) === true;
+  const wentUnanswered = (rule: TurnaroundRuleSetting, minutes: number): void => {
+    unanswered.current.set(rule.id, [...(unanswered.current.get(rule.id) ?? []), minutes]);
+  };
+  /** Closes what is open on one row; what is being typed in another stays. */
+  const closeRow = (ruleId: string): void => {
+    setEditing((open) => open?.id === ruleId ? null : open);
+    setRemoving((open) => open === ruleId ? null : open);
+  };
+
   /** Takes a time off the list: on to the next row, or to the add form. */
   const dropRule = (rule: TurnaroundRuleSetting): void => {
     const rules = data?.rules ?? [];
@@ -147,8 +168,7 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
     const neighbour = rules[index + 1] ?? rules[index - 1];
     focusNext.current = neighbour === undefined ? { kind: "add" } : { kind: "row", ruleId: neighbour.id, action: "change" };
     replaceRules((held) => held.filter((candidate) => candidate.id !== rule.id));
-    setEditing(null);
-    setRemoving(null);
+    closeRow(rule.id);
   };
 
   const save = async (rule: TurnaroundRuleSetting, minutes: number): Promise<void> => {
@@ -160,8 +180,9 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
     /** The rule as it stands: what was asked for, or a colleague's newer time. */
     const show = (now: TurnaroundRuleSetting): void => {
       replaceRules((rules) => rules.map((candidate) => candidate.id === now.id ? now : candidate));
-      setEditing(null);
-      if (now.minutes !== minutes) setNotice({ id: rule.id, text: changedWords(now.minutes) });
+      closeRow(rule.id);
+      if (now.minutes !== minutes) setNotice({ id: rule.id, text: askedFor(now) ? `${askedForWords(now.minutes)} Your last press changed nothing.` : `${changedWords(now.minutes)} Nothing of yours has been saved.` });
+      unanswered.current.delete(rule.id);
     };
     const gone = (): void => {
       dropRule(rule);
@@ -180,6 +201,7 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
         const now = await readAgain(isCurrent);
         if (!isCurrent()) return;
         const read = now?.rules.find((candidate) => candidate.id === rule.id);
+        if (now === null || read?.updatedAt === rule.updatedAt) wentUnanswered(rule, minutes);
         if (now === null) setNotice({ id: rule.id, text: UNREAD.save });
         else if (read === undefined) gone();
         else if (read.updatedAt !== rule.updatedAt) show(read);
@@ -205,8 +227,9 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
      *  asks again whether to remove it. */
     const changed = (now: TurnaroundRuleSetting): void => {
       replaceRules((rules) => rules.map((candidate) => candidate.id === now.id ? now : candidate));
-      setRemoving(null);
-      say(`${changedWords(now.minutes)} It has not been removed.`);
+      closeRow(rule.id);
+      say(`${askedFor(now) ? askedForWords(now.minutes) : changedWords(now.minutes)} It has not been removed.`);
+      unanswered.current.delete(rule.id);
     };
     try {
       await retireTurnaroundRule(venueId, rule);
@@ -355,7 +378,7 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
                       <form className="changeovers__edit" noValidate
                         onSubmit={(event) => {
                           event.preventDefault();
-                          if (editMinutes !== null) void save(rule, editMinutes);
+                          if (editMinutes !== null && busy === null) void save(rule, editMinutes);
                         }}>
                         <label>
                           <span>Minutes</span>
@@ -372,7 +395,7 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
                         <span className="changeovers__preview" aria-live="polite">
                           {editMinutes === null ? "Enter 0 to 1,440 minutes" : changeoverDuration(editMinutes)}
                         </span>
-                        <button type="submit" className="changeovers__primary" disabled={editMinutes === null || saving} aria-busy={saving}>
+                        <button type="submit" className="changeovers__primary" disabled={editMinutes === null || busy !== null} aria-busy={saving}>
                           {saving && <ActivityIndicator size={14} />}
                           {saving ? "Saving…" : "Save"}
                         </button>
@@ -386,7 +409,7 @@ export function ChangeoverSettings({ venueId, canEdit }: { readonly venueId: str
                       <div className="changeovers__confirm" role="group" aria-label={`Remove the time for ${scope}?`}>
                         <p>{removalConsequence(rule, data.rules, roomNames)}</p>
                         <div className="changeovers__actions">
-                          <button type="button" className="changeovers__primary" disabled={saving} aria-busy={saving}
+                          <button type="button" className="changeovers__primary" disabled={busy !== null} aria-busy={saving}
                             onClick={() => { void remove(rule); }}>
                             {saving && <ActivityIndicator size={14} />}
                             {saving ? "Removing…" : "Remove"}
