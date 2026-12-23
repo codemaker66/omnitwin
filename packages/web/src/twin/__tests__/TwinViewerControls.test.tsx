@@ -213,7 +213,7 @@ describe("TwinViewerControls — what the guest typed", () => {
 
     /** Sends, and waits past the 35 seconds the form is held for. */
     function sendAndWait(): void {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
       fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
       fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: MESSAGE } });
       fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
@@ -312,6 +312,24 @@ describe("TwinViewerControls — what the guest typed", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
       expect(screen.queryByText(REFUSED)).toBeNull();
+    });
+
+    // It goes with the words: whoever opens the form by then may be somebody else.
+    it.each([
+      { what: "an arrival", answer: (): void => { arrive(); } },
+      { what: "a refusal", answer: (): void => { refuse(); } },
+    ])("says nothing of $what once the ten minutes are up", async ({ answer }) => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes(answer);
+      vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+
+      fireEvent.click(enquire);
+      expect(typedMessage()).toBe("");
+      expect(screen.getByRole("status").textContent).toBe("");
+      expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBeNull();
     });
 
     it("keeps what was changed after the send, which has not been sent", async () => {

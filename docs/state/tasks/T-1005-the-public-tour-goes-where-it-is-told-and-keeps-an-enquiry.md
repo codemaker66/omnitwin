@@ -15,8 +15,8 @@
   `lib/use-focus-trap.ts`. The planner's pop-overs, the diary's question and the browser's own dialogs do not share it.
 - **Measuring.** Escape in the enquiry form closes the form and leaves the measurement behind it.
 - **The enquiry form.** What was typed is kept until it has been sent, however the form was closed, in the page's memory and nowhere else.
-  Ten minutes after it was closed the form opens empty, because one open page can serve several people. Until then the next of them
-  still sees what was typed.
+  Ten minutes after it was closed the form opens empty, and says nothing of what became of an enquiry sent before, because one open page
+  can serve several people. Until then the next of them still sees what was typed.
   The dark margin closes it only for a press that began and ended there. "1e2" guests is sent as 100. After a send, focus and the spoken
   line go to the outcome, Escape closes it, and the address named is the one the enquiry was sent with.
 - **While an enquiry is on its way** the form stays open, for 35 seconds at most, as the planner's does. Then it is given back and says

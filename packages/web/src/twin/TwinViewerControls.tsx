@@ -144,6 +144,9 @@ export function TwinViewerControls({
       const putAwayAt = enquiryPutAwayAt.current;
       if (putAwayAt !== null && Date.now() - putAwayAt >= TWIN_ENQUIRY_DRAFT_KEPT_MS) {
         setEnquiryDraft(EMPTY_TWIN_ENQUIRY_DRAFT);
+        // What became of a send goes with the words that were sent.
+        setArrivedUnsaid(false);
+        setRefusedUnsaid(null);
       }
       enquiryPutAwayAt.current = null;
       setEnquireOpen(true);

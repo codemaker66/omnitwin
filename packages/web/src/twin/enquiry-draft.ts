@@ -30,7 +30,8 @@ export const EMPTY_TWIN_ENQUIRY_DRAFT: TwinEnquiryDraft = {
   message: "",
 };
 
-/** How long what was typed is kept once the form has been put away. */
+/** How long what was typed, and what became of a send, is kept once the form
+ *  has been put away. */
 export const TWIN_ENQUIRY_DRAFT_KEPT_MS = 10 * 60 * 1000;
 
 const DRAFT_FIELDS = [
