@@ -131,6 +131,14 @@ describe("what is said before and after a pass is made", () => {
     expect(sentence.will).not.toContain("address");
   });
 
+  // A part is a note somebody wrote for the plan and goes on the pass as it
+  // stands, so no sentence may promise what the note itself does not hold.
+  it("says a ticked part goes word for word, and promises only what the rest of the pass leaves out", () => {
+    const sentence = seeSentence({ holder: "Piper Jo", day: null, rooms: null, parts: 1, hasAddress: false, contact: null });
+    expect(sentence.willNot).toBe("Each part goes word for word, so read it first: a price or a client's details written in one goes too. "
+      + "Nothing else shows them prices, the client's details, other suppliers' parts or anything you did not tick.");
+  });
+
   it("writes a message that still helps with no signal, without system words", () => {
     const message = passMessage({
       venueName: "Trades Hall Glasgow",

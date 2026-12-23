@@ -86,6 +86,7 @@ describe.skipIf(target === undefined)("the public enquiry route on the migrated 
   // Guest leads and people are found by email, so each address is this run's own.
   const run = randomUUID().slice(0, 8);
   const saved = new Map(SET_HERE.map((name) => [name, process.env[name]]));
+  const logged: string[] = [];
   /** The routes' connections, as pg_stat_activity names them. */
   const applicationName = `public_enquiry_intake_${randomUUID()}`;
 
@@ -118,7 +119,7 @@ describe.skipIf(target === undefined)("the public enquiry route on the migrated 
     __resetResendClientForTests();
 
     const db = drizzle(pool, { schema });
-    server = Fastify();
+    server = Fastify({ logger: { level: "info", stream: { write: (line: string) => { logged.push(line); } } } });
     await server.register(publicConfigRoutes, { db, prefix: "/public" });
     await server.register(publicEnquiryRoutes, { db, prefix: "/public" });
     await server.ready();
@@ -316,6 +317,12 @@ describe.skipIf(target === undefined)("the public enquiry route on the migrated 
       // A venue with no room left in use still keeps it, against the plan's own room, naming none.
       { id: fromBare, space_id: bareRoom, configuration_id: barePlan, source: "planner", room_chosen: false },
     ]);
+    // The log says which room, and never the plan's id: whoever holds that can open and change the guest's plan.
+    expect(logged.filter((line) => line.includes("enquiry.room_removed")).map((line) => JSON.parse(line) as Record<string, unknown>)).toEqual([
+      expect.objectContaining({ level: 40, venueId: liveVenue, spaceId: removedRoom }),
+      expect.objectContaining({ level: 40, venueId: bareVenue, spaceId: bareRoom }),
+    ]);
+    for (const id of [plan, barePlan]) expect(logged.join("\n"), "a log line holds a guest's plan id").not.toContain(id);
     // The reply does not name the room either.
     expect(readable((await handedTo(email)).html)).not.toContain("TEST ONLY Removed Room");
   });
