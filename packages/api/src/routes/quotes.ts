@@ -9,6 +9,7 @@ import { paginate } from "../utils/pagination.js";
 import { canManageCommercial } from "../utils/query.js";
 import { QUOTE_STATES, canTransitionQuote } from "../state-machines/proposal.js";
 import { multiplyMinor, sumMinor } from "../services/money.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 
 // ---------------------------------------------------------------------------
 // Quote routes — T-427 phase 2.
@@ -114,7 +115,8 @@ export async function quoteRoutes(
     // else is refused, as on opening one: a quote is money on a page, and who
     // made it grants nothing.
     if (isPlatformAdmin(user)) {
-      // Every venue.
+      // Every venue's, and a test venue's only for the proposal asked for.
+      if (query.data.proposalId === undefined) whereConditions.push(outsideTestVenues(quotes.venueId));
     } else if (user.venueId !== null && canManageCommercial(user, user.venueId)) {
       whereConditions.push(eq(quotes.venueId, user.venueId));
     } else {

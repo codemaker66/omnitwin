@@ -182,6 +182,26 @@ describe.skipIf(target === undefined)("the widened request on migrated PostgreSQ
     expect(again.request.id).toBe(made.request.id);
   });
 
+  it("answers a press repeated with another room by the request it holds, in that request's own room", async () => {
+    const f = await fixture();
+    const saloonId = randomUUID();
+    const saloonBookingId = randomUUID();
+    await db.insert(schema.spaces).values({
+      id: saloonId, venueId: f.venueId, name: "Saloon", slug: "saloon", widthM: "12", lengthM: "7", heightM: "5",
+      floorPlanOutline: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }],
+    });
+    await db.insert(schema.bookings).values({
+      id: saloonBookingId, venueId: f.venueId, spaceId: saloonId, eventId: f.eventId, kind: "ink", title: "Fixture drinks", createdBy: f.admin.id,
+      startsAt: new Date("2030-01-10T12:00:00.000Z"), endsAt: new Date("2030-01-10T14:00:00.000Z"),
+    });
+    const press = chairs(f);
+    const made = granted(await createClientRequestCore(db, f.client, f.eventId, press));
+    // The answer was lost, the client changed the room and the number, and pressed again.
+    const again = granted(await createClientRequestCore(db, f.client, f.eventId, { ...press, bookingId: saloonBookingId, quantity: 12 }));
+    expect(again.replay).toBe(true);
+    expect(again.request).toMatchObject({ id: made.request.id, bookingId: f.bookingId, roomId: f.roomId, roomName: "Grand Hall", quantity: 10 });
+  });
+
   it("refuses a client without a live link, and again the moment it is revoked", async () => {
     const f = await fixture();
     expect(refused(await createClientRequestCore(db, f.stranger, f.eventId, chairs(f))).status).toBe(403);

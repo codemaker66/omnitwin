@@ -137,6 +137,8 @@ function bearer(user: { readonly id: string; readonly role: string; readonly ven
  */
 export async function seedAcceptedProposal(pool: Pool, options: {
   readonly venueSlug?: string;
+  /** Makes the venue a test venue, whose email goes to this address. */
+  readonly testMailTo?: string;
   readonly totalMinor?: number;
   readonly status?: "accepted" | "sent";
 } = {}): Promise<AcceptedProposalFixture> {
@@ -150,8 +152,8 @@ export async function seedAcceptedProposal(pool: Pool, options: {
   const users = { staff: randomUUID(), otherStaff: randomUUID(), hallkeeper: randomUUID(), platformAdmin: randomUUID() };
   const clientEmail = `ada-${proposalId.slice(0, 8)}@example.test`;
   const totalMinor = options.totalMinor ?? 250_000;
-  await pool.query("INSERT INTO venues (id, name, slug, address) VALUES ($1, 'TEST ONLY Trades Hall', $2, '85 Glassford Street'), ($3, 'TEST ONLY other venue', $4, 'Elsewhere')",
-    [venueId, options.venueSlug ?? `deposits-${venueId.slice(0, 8)}`, otherVenueId, `other-${otherVenueId.slice(0, 8)}`]);
+  await pool.query("INSERT INTO venues (id, name, slug, address, test_mail_to) VALUES ($1, 'TEST ONLY Trades Hall', $2, '85 Glassford Street', $5), ($3, 'TEST ONLY other venue', $4, 'Elsewhere', NULL)",
+    [venueId, options.venueSlug ?? `deposits-${venueId.slice(0, 8)}`, otherVenueId, `other-${otherVenueId.slice(0, 8)}`, options.testMailTo ?? null]);
   await pool.query(
     `INSERT INTO users (id, email, name, role, venue_id, platform_role) VALUES
       ($1, $2, 'Fixture staff', 'staff', $3, 'none'), ($4, $5, 'Other venue staff', 'staff', $6, 'none'),

@@ -22,7 +22,7 @@ const VENUE_ID = "00000000-0000-4000-8000-000000000001";
 const SPACE_ID = "00000000-0000-4000-8000-000000000002";
 
 /** Every venue column that is not public, kept private on purpose. */
-const PRIVATE_VENUE_COLUMNS = ["subscriptionStatus", "planTier", "createdAt", "updatedAt", "deletedAt"];
+const PRIVATE_VENUE_COLUMNS = ["subscriptionStatus", "planTier", "createdAt", "updatedAt", "deletedAt", "testMailTo"];
 /** Every space column that is not on the public route. */
 const PRIVATE_SPACE_COLUMNS = ["description", "meshUrl", "thumbnailUrl", "sortOrder", "createdAt", "updatedAt", "deletedAt"];
 
@@ -39,6 +39,7 @@ const VENUE_ROW: Record<string, unknown> = {
   longitude: -4.2431,
   subscriptionStatus: "past_due",
   planTier: "enterprise-secret-plan",
+  testMailTo: "private-test-address@example.test",
   createdAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: new Date("2026-02-01T00:00:00Z"),
   deletedAt: null,
@@ -100,9 +101,12 @@ beforeEach(async () => {
 
 afterEach(async () => { await server.close(); });
 
-const FORBIDDEN_SUBSTRINGS = ["subscription", "plantier", "deletedat", "deleted_at", "past_due", "enterprise-secret-plan"];
+const FORBIDDEN_SUBSTRINGS = [
+  "subscription", "plantier", "deletedat", "deleted_at", "past_due", "enterprise-secret-plan",
+  "testmailto", "test_mail_to", "private-test-address",
+];
 
-function expectNoBillingOrDeletion(body: string): void {
+function expectNothingPrivate(body: string): void {
   const lower = body.toLowerCase();
   for (const word of FORBIDDEN_SUBSTRINGS) expect(lower).not.toContain(word);
 }
@@ -120,8 +124,8 @@ describe("public venue columns", () => {
     expect(classified).toEqual(all);
   });
 
-  it("never lists billing, plan or deletion columns as public", () => {
-    for (const forbidden of ["subscriptionStatus", "planTier", "deletedAt"]) {
+  it("never lists billing, plan, deletion or test-mail columns as public", () => {
+    for (const forbidden of ["subscriptionStatus", "planTier", "deletedAt", "testMailTo"]) {
       expect(Object.keys(PUBLIC_VENUE_COLUMNS)).not.toContain(forbidden);
       expect(Object.keys(PUBLIC_SPACE_COLUMNS)).not.toContain(forbidden);
     }
@@ -137,7 +141,7 @@ describe("GET /venues public shape", () => {
     expect(body.data).toHaveLength(1);
     expect(Object.keys(body.data[0] ?? {}).sort()).toEqual(Object.keys(PUBLIC_VENUE_COLUMNS).sort());
     expect(body.data[0]).toMatchObject({ id: VENUE_ID, slug: "trades-hall-glasgow", timezone: "Europe/London" });
-    expectNoBillingOrDeletion(response.body);
+    expectNothingPrivate(response.body);
   });
 
   it("names its columns rather than selecting the whole row", async () => {
@@ -158,7 +162,7 @@ describe("GET /venues/:id public shape", () => {
     expect(venueSpaces).toHaveLength(1);
     expect(Object.keys(venueSpaces[0] ?? {}).sort()).toEqual(Object.keys(PUBLIC_SPACE_COLUMNS).sort());
     expect(venueSpaces[0]).toMatchObject({ id: SPACE_ID, venueId: VENUE_ID, widthM: "21.00", slug: "grand-hall" });
-    expectNoBillingOrDeletion(response.body);
+    expectNothingPrivate(response.body);
     expect(response.body).not.toContain("private-description-sentinel");
     expect(response.body).not.toContain("private-mesh");
   });
