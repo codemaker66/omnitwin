@@ -58,7 +58,9 @@ enquiry page, telephone and email, and no date status at all
   record and hide actions say their consequence before saving ("Assistants and
   the website will start saying whether the Grand Hall has bookings on a
   date…"). A colleague's record is shown, never overwritten (409 with the
-  record that stands). API: `GET`/`POST /venues/:venueId/forward-book`,
+  record that stands). For a venue the public surfaces do not answer for
+  (`PUBLIC_DISCOVERY_VENUES`), the list says so (`servedPublicly`), and the
+  section speaks of a check that is kept, not of dates that are shown. API: `GET`/`POST /venues/:venueId/forward-book`,
   `POST /venues/:venueId/forward-book/:id/clear` (`routes/forward-book.ts`).
 - **How fast.** The public read caches the standing records for one minute
   (`PUBLIC_FORWARD_BOOK_CACHE_TTL_MS`), so recording or clearing takes effect

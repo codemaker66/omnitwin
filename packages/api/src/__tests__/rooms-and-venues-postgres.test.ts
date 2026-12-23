@@ -16,7 +16,10 @@ import { insertBoundBookings } from "../services/event-binding.js";
 // still booked ahead cannot be deleted out from under its Diary; a room's or
 // a venue's address that is already held answers 409, never 500, deleted
 // holders included; a deleted room can be restored; and a venue's rooms come
-// back in the venue's own order however the rows sit on disk.
+// back in the venue's own order however the rows sit on disk. A venue still
+// booked ahead is not deleted either; a save made over details that somebody
+// else has changed since is refused, whole, with what is stored now; and the
+// list of venues has each of them once, however many pages it takes.
 //
 // Never loads .env and never falls back to DATABASE_URL. The target is the
 // explicitly named disposable cluster the request tests use.
@@ -191,5 +194,145 @@ describe.skipIf(target === undefined)("rooms and venues on migrated PostgreSQL",
     const raced = `fixture-${randomUUID().slice(0, 8)}`;
     const results = await Promise.all([create(raced), create(raced)]);
     expect(results.map((res) => res.statusCode).sort()).toEqual([201, 409]);
+  });
+
+  async function platformAdmin(): Promise<Person> {
+    const person: Person = { id: randomUUID(), role: "admin", venueId: null, platformRole: "admin" };
+    await db.insert(schema.users).values({ id: person.id, venueId: null, name: "Fixture person", email: `${person.id}@rooms.invalid`, role: "admin", platformRole: "admin" });
+    return person;
+  }
+  const inHours = (hours: number): Date => new Date(Date.now() + hours * 3_600_000);
+
+  it("refuses to delete a venue still booked ahead, says what holds it, and deletes it once nothing is to come", async () => {
+    const f = await fixture();
+    const platform = await platformAdmin();
+    const hall = await roomId(f.venueId, f.admin, "Grand Hall");
+    const drop = () => server.inject({ method: "DELETE", url: `/venues/${f.venueId}`, headers: as(platform) });
+    const [ahead] = await insertBoundBookings(db, [
+      { venueId: f.venueId, spaceId: hall, kind: "ink", title: "The Smith wedding", createdBy: f.admin.id, startsAt: inHours(720), endsAt: inHours(726) },
+      { venueId: f.venueId, spaceId: hall, kind: "ink", title: "Last year's ball", createdBy: f.admin.id, startsAt: inHours(-726), endsAt: inHours(-720) },
+    ]);
+    if (ahead === undefined) throw new Error("expected a booking");
+
+    const refused = await drop();
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(JSON.parse(refused.body)).toEqual({
+      error: "TEST ONLY rooms has 1 booking still to come. Release them on the Diary before deleting the venue.",
+      code: "VENUE_HAS_BOOKINGS", details: { bookings: 1, phases: 0 },
+    });
+    expect(await roomNames(f.venueId)).toEqual(["Grand Hall"]);
+
+    await db.update(schema.bookings).set({ status: "released" }).where(eq(schema.bookings.id, ahead.id));
+    const [event] = await db.insert(schema.events).values({ venueId: f.venueId, name: "Spring fair", createdBy: f.admin.id }).returning();
+    if (event === undefined) throw new Error("expected an event");
+    await db.insert(schema.eventPhases).values({ eventId: event.id, spaceId: hall, name: "Doors", sortOrder: 0, startsAt: inHours(24), durationMinutes: 60 });
+    const byPhase = await drop();
+    expect(byPhase.statusCode).toBe(409);
+    expect((JSON.parse(byPhase.body) as { details: unknown }).details).toEqual({ bookings: 0, phases: 1 });
+
+    // The event is called off: nothing is to come, and last year's ball holds nothing.
+    await db.update(schema.events).set({ status: "cancelled" }).where(eq(schema.events.id, event.id));
+    expect((await drop()).statusCode).toBe(204);
+    expect((await drop()).statusCode).toBe(404);
+    expect((await server.inject({ method: "GET", url: `/venues/${f.venueId}` })).statusCode).toBe(404);
+  });
+
+  it("counts only the venue's own bookings when it is deleted", async () => {
+    const platform = await platformAdmin();
+    const busy = await fixture();
+    const quiet = await fixture();
+    const hall = await roomId(busy.venueId, busy.admin, "Grand Hall");
+    await insertBoundBookings(db, [{ venueId: busy.venueId, spaceId: hall, kind: "ink", title: "Theirs", createdBy: busy.admin.id, startsAt: inHours(48), endsAt: inHours(50) }]);
+    expect((await server.inject({ method: "DELETE", url: `/venues/${quiet.venueId}`, headers: as(platform) })).statusCode).toBe(204);
+  });
+
+  const editVenue = (venueId: string, by: Person, payload: Record<string, unknown>) => server.inject({ method: "PATCH", url: `/venues/${venueId}`, headers: as(by), payload });
+  const editRoom = (venueId: string, id: string, by: Person, payload: Record<string, unknown>) => server.inject({ method: "PATCH", url: `/venues/${venueId}/spaces/${id}`, headers: as(by), payload });
+  const storedVenue = async (venueId: string) => (await db.select().from(schema.venues).where(eq(schema.venues.id, venueId)))[0];
+  const storedRoom = async (id: string) => (await db.select().from(schema.spaces).where(eq(schema.spaces.id, id)))[0];
+
+  it("refuses a venue save made over a colleague's newer address, saves none of it, and answers with what is stored", async () => {
+    const f = await fixture();
+    expect((await editVenue(f.venueId, f.admin, { address: "85 Glassford Street", expected: { address: "Disposable fixture" } })).statusCode).toBe(200);
+    const stale = await editVenue(f.venueId, f.admin, {
+      address: "1 George Square", brandColour: "#c9a96a", expected: { address: "Disposable fixture", brandColour: null },
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(JSON.parse(stale.body)).toEqual({
+      error: "The venue's details changed after you opened them. Nothing of yours has been saved.",
+      code: "VENUE_CHANGED",
+      details: { changed: ["address"], name: "TEST ONLY rooms", address: "85 Glassford Street", logoUrl: null, brandColour: null },
+    });
+    expect(await storedVenue(f.venueId)).toMatchObject({ address: "85 Glassford Street", brandColour: null });
+  });
+
+  it("lets two people save different fields of one venue, and lets a save be made again after a lost answer", async () => {
+    const f = await fixture();
+    expect((await editVenue(f.venueId, f.admin, { address: "85 Glassford Street", expected: { address: "Disposable fixture" } })).statusCode).toBe(200);
+    expect((await editVenue(f.venueId, f.admin, { brandColour: "#c9a96a", expected: { brandColour: null } })).statusCode).toBe(200);
+    // The first save once more, as a page sends it that never heard the answer.
+    expect((await editVenue(f.venueId, f.admin, { address: "85 Glassford Street", expected: { address: "Disposable fixture" } })).statusCode).toBe(200);
+    // Emptying a field over a value the form never showed is refused too.
+    expect((await editVenue(f.venueId, f.admin, { brandColour: null, expected: { brandColour: "#000000" } })).statusCode).toBe(409);
+    expect(await storedVenue(f.venueId)).toMatchObject({ address: "85 Glassford Street", brandColour: "#c9a96a" });
+    // A page opened before this existed names nothing, and saves as it did.
+    expect((await editVenue(f.venueId, f.admin, { address: "1 George Square" })).statusCode).toBe(200);
+  });
+
+  it("lets one of two venue saves made at once over the same words stand, and answers the other with it", async () => {
+    const f = await fixture();
+    const results = await Promise.all(["One", "Two"].map((name) => editVenue(f.venueId, f.admin, { name, expected: { name: "TEST ONLY rooms" } })));
+    expect(results.map((res) => res.statusCode).sort()).toEqual([200, 409]);
+    const stands = (await storedVenue(f.venueId))?.name;
+    const refused = results.find((res) => res.statusCode === 409);
+    expect((JSON.parse(refused?.body ?? "{}") as { details?: { name?: string } }).details?.name).toBe(stands);
+  });
+
+  it("refuses a room save made over a colleague's newer height or floor plan, and tells 7 from 7.01 but not from 7.00", async () => {
+    const f = await fixture();
+    const hall = await roomId(f.venueId, f.admin, "Grand Hall");
+    expect((await editRoom(f.venueId, hall, f.admin, { heightM: 6.8, expected: { heightM: 7 } })).statusCode).toBe(200);
+    const stale = await editRoom(f.venueId, hall, f.admin, { heightM: 7.5, name: "The Hall", expected: { heightM: 7, name: "Grand Hall" } });
+    expect(stale.statusCode).toBe(409);
+    expect(JSON.parse(stale.body)).toMatchObject({ code: "SPACE_CHANGED", details: { changed: ["heightM"], name: "Grand Hall", heightM: "6.80", floorPlanOutline: OUTLINE } });
+    expect(await storedRoom(hall)).toMatchObject({ name: "Grand Hall", heightM: "6.80" });
+    expect((await editRoom(f.venueId, hall, f.admin, { heightM: 7.5, expected: { heightM: 6.81 } })).statusCode).toBe(409);
+    expect((await editRoom(f.venueId, hall, f.admin, { heightM: 7.5, expected: { heightM: 6.8 } })).statusCode).toBe(200);
+
+    const theirs = [...OUTLINE.slice(0, 3), { x: 0, y: 12 }];
+    expect((await editRoom(f.venueId, hall, f.admin, { floorPlanOutline: theirs, expected: { floorPlanOutline: OUTLINE } })).statusCode).toBe(200);
+    const mine = [...OUTLINE.slice(0, 3), { x: 0, y: 14 }];
+    const over = await editRoom(f.venueId, hall, f.admin, { floorPlanOutline: mine, expected: { floorPlanOutline: OUTLINE } });
+    expect(over.statusCode).toBe(409);
+    expect(JSON.parse(over.body)).toMatchObject({ details: { changed: ["floorPlanOutline"], floorPlanOutline: theirs } });
+    // Its size on record stays that of the plan which stands.
+    expect(await storedRoom(hall)).toMatchObject({ floorPlanOutline: theirs, lengthM: "12.00" });
+    // The same save again after a lost answer goes through.
+    expect((await editRoom(f.venueId, hall, f.admin, { floorPlanOutline: theirs, expected: { floorPlanOutline: OUTLINE } })).statusCode).toBe(200);
+  });
+
+  it("does not save into a room or a venue deleted since the form was opened", async () => {
+    const f = await fixture();
+    const platform = await platformAdmin();
+    const hall = await roomId(f.venueId, f.admin, "Grand Hall");
+    expect((await remove(f.venueId, hall, f.admin)).statusCode).toBe(204);
+    expect((await editRoom(f.venueId, hall, f.admin, { name: "The Hall", expected: { name: "Grand Hall" } })).statusCode).toBe(404);
+    expect((await server.inject({ method: "DELETE", url: `/venues/${f.venueId}`, headers: as(platform) })).statusCode).toBe(204);
+    expect((await editVenue(f.venueId, f.admin, { name: "Back" })).statusCode).toBe(404);
+    expect((await storedVenue(f.venueId))?.name).toBe("TEST ONLY rooms");
+  });
+
+  it("lists venues made at the same moment once each, page after page", async () => {
+    const at = new Date("2001-01-01T00:00:00.000Z");
+    const ids: readonly string[] = Array.from({ length: 9 }, () => randomUUID());
+    await db.insert(schema.venues).values(ids.map((id) => ({ id, name: "TEST ONLY rooms", slug: id, address: "Disposable fixture", createdAt: at })));
+    const seen: string[] = [];
+    for (let offset = 0; ; offset += 2) {
+      const res = await server.inject({ method: "GET", url: `/venues?limit=2&offset=${String(offset)}` });
+      const page = JSON.parse(res.body) as { data: readonly { id: string }[]; meta: { total: number } };
+      seen.push(...page.data.map((venue) => venue.id));
+      if (page.data.length === 0 || offset > 40) break;
+    }
+    expect(seen.filter((id) => ids.includes(id))).toEqual([...ids].sort());
   });
 });

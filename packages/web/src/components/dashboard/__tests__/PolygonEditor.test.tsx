@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { useState } from "react";
-import { render, cleanup, fireEvent } from "@testing-library/react";
+import { render, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { FloorPlanPoint } from "@omnitwin/types";
 import { PolygonEditor } from "../PolygonEditor.js";
 
@@ -34,6 +34,13 @@ function at(points: readonly FloorPlanPoint[], i: number): FloorPlanPoint {
   const p = points[i];
   if (p === undefined) throw new Error(`expected a point at index ${String(i)}`);
   return p;
+}
+
+/** A press and its click at one place, as a mouse makes them. */
+function pressAt(svg: HTMLElement, clientX: number, clientY: number): void {
+  fireEvent.pointerDown(svg, { button: 0, clientX, clientY });
+  fireEvent.pointerUp(svg);
+  fireEvent.click(svg, { clientX, clientY });
 }
 
 // happy-dom's getBoundingClientRect returns zeros, so clientX/Y === canvas
@@ -88,8 +95,7 @@ describe("PolygonEditor", () => {
 
     // Empty viewport is 12m square centred on origin, so canvas centre
     // (200, 200) maps to world (0, 0).
-    fireEvent.mouseDown(svg, { button: 0, clientX: 200, clientY: 200 });
-    fireEvent.mouseUp(svg);
+    pressAt(svg, 200, 200);
 
     const after = readValue(container);
     expect(after).toHaveLength(1);
@@ -101,12 +107,9 @@ describe("PolygonEditor", () => {
     const { container, getByRole, getByTestId } = render(<TestHarness initial={[]} />);
     const svg = getByRole("application");
 
-    fireEvent.mouseDown(svg, { button: 0, clientX: 150, clientY: 150 });
-    fireEvent.mouseUp(svg);
-    fireEvent.mouseDown(svg, { button: 0, clientX: 250, clientY: 150 });
-    fireEvent.mouseUp(svg);
-    fireEvent.mouseDown(svg, { button: 0, clientX: 200, clientY: 250 });
-    fireEvent.mouseUp(svg);
+    pressAt(svg, 150, 150);
+    pressAt(svg, 250, 150);
+    pressAt(svg, 200, 250);
 
     expect(readValue(container)).toHaveLength(3);
     // Once the polygon has ≥ 3 points, the closed <polygon> shape renders.
@@ -117,7 +120,7 @@ describe("PolygonEditor", () => {
   // Drag to reposition
   // -------------------------------------------------------------------------
 
-  it("moves a vertex on mousedown+mousemove+mouseup at its canvas location", () => {
+  it("moves a corner that is dragged to where it is let go", () => {
     const { container, getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
     const svg = getByRole("application");
 
@@ -127,11 +130,11 @@ describe("PolygonEditor", () => {
     const vx = 200 - 5 * scale;
     const vy = 200 - 5 * scale;
 
-    fireEvent.mouseDown(svg, { button: 0, clientX: vx, clientY: vy });
+    fireEvent.pointerDown(svg, { button: 0, clientX: vx, clientY: vy });
     // Drag to canvas (100, 100) → the viewport is frozen during drag, so
     // the world mapping continues to use size=13 centred on origin.
-    fireEvent.mouseMove(svg, { clientX: 100, clientY: 100 });
-    fireEvent.mouseUp(svg);
+    fireEvent.pointerMove(svg, { clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(svg);
 
     const after = readValue(container);
     expect(after).toHaveLength(4);
@@ -153,12 +156,14 @@ describe("PolygonEditor", () => {
     const svg = getByRole("application");
 
     const before = getByTestId("polygon-vertex-0");
-    fireEvent.mouseDown(svg, { button: 0, clientX: 100, clientY: 100 });
-    fireEvent.mouseMove(svg, { clientX: 120, clientY: 120 });
-    fireEvent.mouseMove(svg, { clientX: 140, clientY: 140 });
-    fireEvent.mouseMove(svg, { clientX: 160, clientY: 160 });
-    fireEvent.mouseUp(svg);
+    // The first corner stands at 61.54 on both axes.
+    fireEvent.pointerDown(svg, { button: 0, clientX: 62, clientY: 62 });
+    fireEvent.pointerMove(svg, { clientX: 120, clientY: 120 });
+    fireEvent.pointerMove(svg, { clientX: 140, clientY: 140 });
+    fireEvent.pointerMove(svg, { clientX: 160, clientY: 160 });
+    fireEvent.pointerUp(svg);
     const after = container.querySelector("[data-testid='polygon-vertex-0']");
+    expect(at(readValue(container), 0)).not.toEqual({ x: -5, y: -5 });
     // Same DOM node — React reused it instead of remounting on each tick.
     expect(after).toBe(before);
   });
@@ -168,8 +173,7 @@ describe("PolygonEditor", () => {
     // does NOT move an existing one.
     const { container, getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
     const svg = getByRole("application");
-    fireEvent.mouseDown(svg, { button: 0, clientX: 200, clientY: 200 }); // world (0, 0)
-    fireEvent.mouseUp(svg);
+    pressAt(svg, 200, 200); // world (0, 0)
 
     const after = readValue(container);
     expect(after).toHaveLength(5);
@@ -270,7 +274,132 @@ describe("PolygonEditor", () => {
     const { getByTestId } = render(<TestHarness initial={RECTANGLE_10X10} />);
     const readout = getByTestId("polygon-readout").textContent;
     expect(readout).toMatch(/10\.00m.*×.*10\.00m/);
-    expect(readout).toMatch(/4\s+vertices/i);
+    expect(readout).toMatch(/4\s+corners/i);
+  });
+
+  // -------------------------------------------------------------------------
+  // By finger
+  // -------------------------------------------------------------------------
+
+  it("takes hold of a corner within a fingertip's reach, and adds none on the way", () => {
+    const { container, getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const svg = getByRole("application");
+    // 20 px beside the first corner (61.54): out of a mouse's reach, inside a finger's.
+    fireEvent.pointerDown(svg, { button: 0, pointerType: "touch", clientX: 75, clientY: 75 });
+    fireEvent.pointerMove(svg, { pointerType: "touch", clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(svg);
+    fireEvent.click(svg, { clientX: 100, clientY: 100 });
+    const after = readValue(container);
+    expect(after).toHaveLength(4);
+    expect(at(after, 0).x).toBeCloseTo(-3.61, 5);
+  });
+
+  it("adds nothing for a finger that only passes over the drawing to scroll", () => {
+    const { container, getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const svg = getByRole("application");
+    fireEvent.pointerDown(svg, { button: 0, pointerType: "touch", clientX: 200, clientY: 200 });
+    fireEvent.pointerCancel(svg);
+    expect(readValue(container)).toEqual(RECTANGLE_10X10);
+  });
+
+  it("holds the page still for a finger on a corner only", () => {
+    const { getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const svg = getByRole("application");
+    const touch = (clientX: number, clientY: number): boolean => {
+      const event = new Event("touchstart", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "touches", { value: { length: 1, item: () => ({ clientX, clientY }) } });
+      svg.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(touch(62, 62)).toBe(true);
+    expect(touch(200, 200)).toBe(false);
+  });
+
+  it("removes nothing when a finger is held on a corner", () => {
+    const five = [...RECTANGLE_10X10, { x: -5, y: 0 }];
+    const { container, getByRole } = render(<TestHarness initial={five} />);
+    const held = new PointerEvent("contextmenu", { bubbles: true, cancelable: true, pointerType: "touch", clientX: 62, clientY: 62 });
+    fireEvent(getByRole("application"), held);
+    expect(readValue(container)).toEqual(five);
+  });
+
+  // -------------------------------------------------------------------------
+  // By numbers and by keyboard
+  // -------------------------------------------------------------------------
+
+  it("moves a corner to the distances typed for it, and lights it in both places", () => {
+    const { container, getByTestId } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const across = screen.getByLabelText<HTMLInputElement>("Corner 2, across");
+    expect(across.value).toBe("5");
+    fireEvent.focus(across);
+    fireEvent.change(across, { target: { value: "7." } });
+    // On the way to 7.25 the box keeps what is typed.
+    expect(across.value).toBe("7.");
+    fireEvent.change(across, { target: { value: "7.25" } });
+    expect(at(readValue(container), 1)).toEqual({ x: 7.25, y: -5 });
+    expect(getByTestId("polygon-vertex-1").getAttribute("data-lit")).toBe("true");
+    expect(getByTestId("polygon-vertex-0").getAttribute("data-lit")).toBe("false");
+    fireEvent.change(screen.getByLabelText("Corner 2, down"), { target: { value: "-6" } });
+    expect(at(readValue(container), 1)).toEqual({ x: 7.25, y: -6 });
+  });
+
+  it("leaves the corner where it was over something that is no distance, and says so", () => {
+    const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const across = screen.getByLabelText<HTMLInputElement>("Corner 1, across");
+    fireEvent.change(across, { target: { value: "five" } });
+    expect(across.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.blur(across);
+    expect(across.value).toBe("-5");
+    expect(readValue(container)).toEqual(RECTANGLE_10X10);
+    expect(screen.getByRole("status").textContent).toBe("\u201cfive\u201d is not a distance in metres, so corner 1 stays where it was.");
+  });
+
+  it("says how long each wall is, back to the first corner", () => {
+    render(<TestHarness initial={[{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 4 }]} />);
+    const walls = within(screen.getByRole("list", { name: "Corners" })).getAllByRole("listitem").map((row) => row.textContent);
+    expect(walls[0]).toContain("3.00 m to corner 2");
+    expect(walls[1]).toContain("4.00 m to corner 3");
+    expect(walls[2]).toContain("5.00 m to corner 1");
+  });
+
+  it("builds a whole room from the keyboard: each new corner is ready to be typed", () => {
+    const { container } = render(<TestHarness initial={[]} />);
+    const add = screen.getByRole("button", { name: "Add a corner" });
+    for (const [index, [x, y]] of ([["0", "0"], ["6", "0"], ["6", "4"]] as const).entries()) {
+      fireEvent.click(add);
+      const across = screen.getByLabelText(`Corner ${String(index + 1)}, across`);
+      expect(document.activeElement).toBe(across);
+      fireEvent.change(across, { target: { value: x } });
+      fireEvent.change(screen.getByLabelText(`Corner ${String(index + 1)}, down`), { target: { value: y } });
+    }
+    expect(readValue(container)).toEqual([{ x: 0, y: 0 }, { x: 6, y: 0 }, { x: 6, y: 4 }]);
+  });
+
+  it("puts a new corner into the wall after the one in hand", () => {
+    const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    fireEvent.focus(screen.getByLabelText("Corner 1, across"));
+    fireEvent.click(screen.getByRole("button", { name: "Add a corner" }));
+    expect(readValue(container)).toEqual([{ x: -5, y: -5 }, { x: 0, y: -5 }, { x: 5, y: -5 }, { x: 5, y: 5 }, { x: -5, y: 5 }]);
+    expect(document.activeElement).toBe(screen.getByLabelText("Corner 2, across"));
+  });
+
+  it("removes a corner by its button and keeps the keyboard in the list", () => {
+    const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    fireEvent.click(screen.getByRole("button", { name: "Remove corner 4" }));
+    expect(readValue(container)).toEqual(RECTANGLE_10X10.slice(0, 3));
+    expect(document.activeElement).toBe(screen.getByLabelText("Corner 3, across"));
+  });
+
+  it("removes the corner in hand with Delete on the drawing, never below three", () => {
+    const { container, getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const svg = getByRole("application");
+    fireEvent.pointerDown(svg, { button: 0, clientX: 62, clientY: 62 });
+    fireEvent.pointerUp(svg);
+    fireEvent.keyDown(svg, { key: "Delete" });
+    expect(readValue(container)).toEqual(RECTANGLE_10X10.slice(1));
+    fireEvent.focus(screen.getByLabelText("Corner 1, across"));
+    fireEvent.keyDown(svg, { key: "Delete" });
+    expect(readValue(container)).toHaveLength(3);
   });
 
   // -------------------------------------------------------------------------
@@ -282,11 +411,14 @@ describe("PolygonEditor", () => {
       <TestHarnessDisabled initial={RECTANGLE_10X10} />,
     );
     const svg = getByRole("application");
-    fireEvent.mouseDown(svg, { button: 0, clientX: 50, clientY: 50 });
+    pressAt(svg, 50, 50);
     fireEvent.contextMenu(svg, { clientX: 50, clientY: 50 });
     expect(readValue(container)).toEqual(RECTANGLE_10X10);
     expect((getByTestId("polygon-reset-rectangle") as HTMLButtonElement).disabled).toBe(true);
     expect((getByTestId("polygon-clear") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>("Corner 1, across").disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Remove corner 1" }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Add a corner" }).disabled).toBe(true);
   });
 });
 
