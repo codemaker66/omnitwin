@@ -16,8 +16,10 @@ import {
   summariseEventBookings,
   type EventStatus,
 } from "@omnitwin/types";
+import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { bookings, enquiries, eventPhases, events, venues } from "../db/schema.js";
+import type { MadeForKind } from "./events-made-for.js";
 
 // ---------------------------------------------------------------------------
 // The bind (event-spine Phase A, migration 0090; the enquiry's link, the
@@ -92,6 +94,10 @@ export interface EventSeed {
   readonly clientName?: string | null;
   /** Set only by the seed, as on its bookings (migration 0073). */
   readonly fixtureSource?: string | null;
+  /** The record a live writer makes the event for and names it from (makeEnquiryEvent, eventOfItsOwn), kept on
+   *  the event (made_for_kind, made_for_id) so every rule that follows a copied name finds it (eventsMadeFor). A
+   *  booking's event (the bind) is made for no record. */
+  readonly madeFor?: { readonly kind: MadeForKind; readonly id: string };
 }
 
 export type BindTarget =
@@ -137,38 +143,55 @@ export function defaultEventPhaseRows(eventId: string): (typeof eventPhases.$inf
 /** events.event_type holds this many characters; an enquiry's may hold 100. */
 const EVENT_TYPE_LENGTH = 80;
 
+/** The name and occasion createEventFor stores for an event made from a seed: the occasion trimmed (as
+ *  JavaScript trims), none when blank, then cut by characters to the column, as the join's left() cuts it; the
+ *  name eventNameFor makes from the seed's title, that occasion and the venue's day of its start. */
+export function eventNameOfSeed(
+  seed: Pick<EventSeed, "title" | "eventType" | "startsAt">,
+  timeZone: string,
+): { readonly name: string; readonly eventType: string | null } {
+  const occasion = seed.eventType?.trim() ?? "";
+  const eventType = occasion === "" ? null : Array.from(occasion).slice(0, EVENT_TYPE_LENGTH).join("");
+  return { name: eventNameFor({ title: seed.title, eventType, startsAt: seed.startsAt, timeZone }), eventType };
+}
+
 /** A new event for a booking or an enquiry. Headcounts stay unknown (0 and
  *  null) until someone enters them; nothing is copied that nobody stated. It
  *  is named by the seed's title, or, when it has none it can use, by its
  *  occasion and the venue's own day of its start, or by the occasion alone
  *  when it has no start (eventNameFor): an event named "" failed every read
  *  of its name, the client's schedule and home, the Diary range and the
- *  room's timeline among them. The occasion is cut to the column's width
- *  first, and the name made from it as stored, so syncEventStatus still
+ *  room's timeline among them. The occasion is trimmed (as JavaScript trims),
+ *  none when blank, then cut to the column's width, as the join of old
+ *  records stores it, so a hold's, a writer's and the join's events store
+ *  the same; the name is made from it as stored, so syncEventStatus still
  *  knows the name for a made one. */
 export async function createEventFor(conn: BindConn, seed: EventSeed): Promise<string> {
   const [venue] = await conn.select({ timeZone: venues.timezone }).from(venues).where(eq(venues.id, seed.venueId)).limit(1);
   if (venue === undefined) throw new Error("A new event's venue is missing");
-  const eventType = seed.eventType === null ? null : seed.eventType.slice(0, EVENT_TYPE_LENGTH);
+  const named = eventNameOfSeed(seed, venue.timeZone);
   const [created] = await conn.insert(events).values({
     venueId: seed.venueId,
     createdBy: seed.createdBy,
-    name: eventNameFor({ title: seed.title, eventType, startsAt: seed.startsAt, timeZone: venue.timeZone }),
-    eventType,
+    name: named.name,
+    eventType: named.eventType,
     status: "draft",
     startsAt: seed.startsAt,
     endsAt: seed.endsAt,
     guestCount: 0,
     clientName: seed.clientName ?? null,
     fixtureSource: seed.fixtureSource ?? null,
+    // What a live writer made it for, in the same INSERT; none for a booking's event.
+    madeForKind: seed.madeFor?.kind ?? null,
+    madeForId: seed.madeFor?.id ?? null,
   }).returning({ id: events.id });
   if (created === undefined) throw new Error("Event insert returned no row");
   await conn.insert(eventPhases).values(defaultEventPhaseRows(created.id));
   return created.id;
 }
 
-/** bookings.title holds this many characters; a longer title is cut there. */
-const BOOKING_TITLE_LENGTH = 200;
+/** bookings.title holds this many characters, and never none (booking.ts); a longer title is cut there. */
+export const BOOKING_TITLE_LENGTH = 200;
 
 /**
  * A booking's title, or "" when it is only its enquiry's email cut short. The
@@ -346,49 +369,72 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
   return { ok: true, eventId, created: joined === null };
 }
 
+/** What of an enquiry's own reaches a live event of its venue (readEnquiryReach). */
+export interface EnquiryReach {
+  /** The live events its undeleted bookings sit in (A), together with those its
+   *  undeleted deals and proposals are joined to (C): the join's M. */
+  readonly held: readonly string[];
+  /** The live events its floor plan is linked to (B). */
+  readonly plan: readonly string[];
+  /** The live events its undeleted proposals with no event reach (the join's
+   *  proposals_reach, read for the enquiry's proposals). */
+  readonly proposals: readonly string[];
+  /** The live events the deals of its undeleted proposals with no event are
+   *  in, where the deal is not the enquiry's own (another enquiry's, or none's):
+   *  the join's other_deals, which decide only when nothing of its own reaches
+   *  an event. */
+  readonly crossDeals: readonly string[];
+}
+
+const EnquiryReachRow = z.object({
+  held: z.array(z.string()), plan: z.array(z.string()), proposals: z.array(z.string()), cross_deals: z.array(z.string()),
+});
+
 /**
- * Whether anything of the enquiry's own reaches a live event of its venue
- * other than `eventId`, read as the join of old records reads it (step 1 of
- * spine_join_old_records, the spine's links migration): (A) an undeleted
- * booking of the enquiry sits in it; (C) an undeleted deal (source_enquiry_id)
- * or undeleted proposal (enquiry_id) of the enquiry is joined to it; (B) the
- * enquiry's floor plan is linked to it (event_configuration_links), or an
- * undeleted proposal of the enquiry with no event reaches it, as the join's
- * proposals_reach reads one for an enquiry: through its deal's event when the
- * deal is the enquiry's own (a proposal under another enquiry's deal, or under
- * a deal with no enquiry, is read apart by the join, and that deal's event is
- * none of the enquiry's own paths), through its deposit request in force, or
- * through its floor plan when the plan is linked to exactly one live event; a
- * plan linked to several reaches them all, but only for a proposal that must
- * have an event. When one does, the join would list the enquiry rather than
- * choose, so the bind does not choose for it either.
- * Plain reads, under the enquiry's lock the caller already holds; no lock is
+ * What of the enquiry's own reaches a live event of its venue, read as the
+ * join of old records reads it (step 1 of spine_join_old_records, the spine's
+ * links migration): (A) the events its undeleted bookings sit in; (C) those its
+ * undeleted deals (source_enquiry_id) and undeleted proposals (enquiry_id) are
+ * joined to; (B) those its floor plan is linked to (event_configuration_links);
+ * and what its undeleted proposals with no event reach, as the join's
+ * proposals_reach reads them for an enquiry: a proposal's deal's live event
+ * when the deal is the enquiry's own (a proposal under another enquiry's deal,
+ * or under a deal with no enquiry, is read apart by the join, and that deal's
+ * event is none of the enquiry's own paths); the live event its deposit request
+ * in force names; or its own floor plan's live events, when that plan is linked
+ * to exactly one, or to several for a proposal that must have an event (sent;
+ * with an agreement; with a deposit request in force; or a draft for a deal or
+ * an enquiry). A proposal that names only a deal is that deal's, not the
+ * enquiry's. The deposit request's event needs no venue test: the request's
+ * keys pin its proposal and its event to the request's own venue. The join
+ * holds that reading as text inside its own body, not as a function the
+ * writers could call, so this is the same SQL. Each set distinct and in id
+ * order, as the join holds them. One statement of plain reads, under the
+ * enquiry's lock the caller already holds; no lock is
  * taken here.
  */
-async function enquiryReachesAnotherEvent(
+export async function readEnquiryReach(
   conn: BindConn,
   enquiry: { readonly id: string; readonly venueId: string; readonly configurationId: string | null },
-  eventId: string,
-): Promise<boolean> {
+): Promise<EnquiryReach> {
   const result = await conn.execute(sql`
-    SELECT EXISTS (
-      SELECT 1 FROM bookings b JOIN events e ON e.id = b.event_id
-        WHERE b.enquiry_id = ${enquiry.id} AND b.deleted_at IS NULL
-          AND e.venue_id = ${enquiry.venueId} AND e.deleted_at IS NULL AND e.id <> ${eventId}
-      UNION ALL
-      SELECT 1 FROM opportunities o JOIN events e ON e.id = o.event_id
-        WHERE o.source_enquiry_id = ${enquiry.id} AND o.deleted_at IS NULL
-          AND e.venue_id = ${enquiry.venueId} AND e.deleted_at IS NULL AND e.id <> ${eventId}
-      UNION ALL
-      SELECT 1 FROM proposals p JOIN events e ON e.id = p.event_id
-        WHERE p.enquiry_id = ${enquiry.id} AND p.deleted_at IS NULL
-          AND e.venue_id = ${enquiry.venueId} AND e.deleted_at IS NULL AND e.id <> ${eventId}
-      UNION ALL
-      SELECT 1 FROM event_configuration_links k JOIN events e ON e.id = k.event_id
+    SELECT
+      ARRAY(SELECT DISTINCT e.id::text
+        FROM (SELECT b.event_id FROM bookings b WHERE b.enquiry_id = ${enquiry.id} AND b.deleted_at IS NULL
+              UNION ALL
+              SELECT o.event_id FROM opportunities o WHERE o.source_enquiry_id = ${enquiry.id} AND o.deleted_at IS NULL
+              UNION ALL
+              SELECT p.event_id FROM proposals p WHERE p.enquiry_id = ${enquiry.id} AND p.deleted_at IS NULL) k
+        JOIN events e ON e.id = k.event_id
+        WHERE e.venue_id = ${enquiry.venueId} AND e.deleted_at IS NULL
+        ORDER BY 1) AS held,
+      ARRAY(SELECT DISTINCT e.id::text
+        FROM event_configuration_links k JOIN events e ON e.id = k.event_id
         WHERE k.configuration_id = ${enquiry.configurationId}
-          AND e.venue_id = ${enquiry.venueId} AND e.deleted_at IS NULL AND e.id <> ${eventId}
-      UNION ALL
-      SELECT 1 FROM proposals s
+          AND e.venue_id = ${enquiry.venueId} AND e.deleted_at IS NULL
+        ORDER BY 1) AS plan,
+      ARRAY(SELECT DISTINCT r.event_id::text
+        FROM proposals s
         CROSS JOIN LATERAL (
           SELECT e.id AS event_id FROM opportunities o JOIN events e ON e.id = o.event_id
             WHERE o.id = s.opportunity_id AND e.venue_id = s.venue_id AND e.deleted_at IS NULL
@@ -407,13 +453,38 @@ async function enquiryReachesAnotherEvent(
             OR EXISTS (SELECT 1 FROM proposal_deposit_requests d WHERE d.proposal_id = s.id AND d.cancelled_at IS NULL)
             OR (s.status = 'draft' AND (s.opportunity_id IS NOT NULL OR s.enquiry_id IS NOT NULL))
         ) r
-        WHERE s.enquiry_id = ${enquiry.id} AND s.venue_id = ${enquiry.venueId}
-          AND s.deleted_at IS NULL AND s.event_id IS NULL AND r.event_id <> ${eventId}
-    ) AS reaches
+        WHERE s.venue_id = ${enquiry.venueId} AND s.deleted_at IS NULL AND s.event_id IS NULL
+          AND s.enquiry_id = ${enquiry.id}
+        ORDER BY 1) AS proposals,
+      ARRAY(SELECT DISTINCT e.id::text
+        FROM proposals s
+        JOIN opportunities o ON o.id = s.opportunity_id AND o.venue_id = s.venue_id
+        JOIN events e ON e.id = o.event_id AND e.venue_id = s.venue_id AND e.deleted_at IS NULL
+        WHERE s.venue_id = ${enquiry.venueId} AND s.enquiry_id = ${enquiry.id} AND s.deleted_at IS NULL AND s.event_id IS NULL
+          AND o.source_enquiry_id IS DISTINCT FROM ${enquiry.id}
+        ORDER BY 1) AS cross_deals
   `);
-  const reaches = result.rows[0]?.["reaches"];
-  if (typeof reaches !== "boolean") throw new Error("The enquiry's reach returned no answer");
-  return reaches;
+  const reach = EnquiryReachRow.safeParse(result.rows[0]);
+  if (!reach.success) throw new Error("The enquiry's reach returned no answer");
+  const { cross_deals: crossDeals, ...own } = reach.data;
+  return { ...own, crossDeals };
+}
+
+/**
+ * Whether anything of the enquiry's own (readEnquiryReach: its held dates,
+ * deals and proposals, its floor plan, and what its proposals with no event
+ * reach) reaches a live event of its venue other than `eventId`. When one
+ * does, the join would list the enquiry rather than choose, so the bind does
+ * not choose for it either; nor does a deal's edit that names the enquiry
+ * (services/event-links.ts).
+ */
+export async function enquiryReachesAnotherEvent(
+  conn: BindConn,
+  enquiry: { readonly id: string; readonly venueId: string; readonly configurationId: string | null },
+  eventId: string,
+): Promise<boolean> {
+  const reach = await readEnquiryReach(conn, enquiry);
+  return [...reach.held, ...reach.plan, ...reach.proposals].some((id) => id !== eventId);
 }
 
 interface SpanBooking {
