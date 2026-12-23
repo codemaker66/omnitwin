@@ -530,6 +530,24 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
     expect(store()).toMatchObject({ configId: OTHER_CONFIG, leftBehind: null });
   });
 
+  it("nor where I had only lifted a table and returned it: what I do on the newer version is not hidden behind that", async () => {
+    open(BASE, false);
+    const token = store().beginHistoryGesture();
+    for (const positionX of [3.4, 3]) store().replaceObjectsFromScene(store().objects.map((piece) => (piece.id === T3 ? { ...piece, positionX } : piece)));
+    if (token !== null) store().endHistoryGesture(token);
+    await meet();
+    await show();
+    expect(hasUnsavedWork(store())).toBe(false);
+    step(9);
+    await saved(4);
+    store().undo();
+
+    await openAgain(onServer(4, [wire(T1, 1), wire(T2, 20), wire(T4, 9)]));
+
+    expect([at(T1), at(T2), at(T4)]).toEqual([1, 20, 4]);
+    expect(store()).toMatchObject({ isDirty: true, saveConflict: null });
+  });
+
   it("keeping that version over a newer one still does not let go of mine", async () => {
     await saveWhatIOnlyLookAt();
     storedAs(5);
@@ -570,6 +588,119 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
     await openAgain(onServer(4, FOURTH));
 
     mineIsBack(4);
+  });
+
+  /** Table 4 is carried from place to place in one hold, each frame written as the scene writes it. */
+  function carry(...frames: readonly number[]): void {
+    const token = store().beginHistoryGesture();
+    if (token === null) throw new Error("the carry was refused");
+    for (const positionX of frames) store().replaceObjectsFromScene(store().objects.map((piece) => (piece.id === T4 ? { ...piece, positionX } : piece)));
+    store().endHistoryGesture(token);
+  }
+  function step(positionX: number): void {
+    store().bumpHistoryEpoch();
+    store().updateObject(T4, { positionX });
+  }
+  async function saved(revision: number): Promise<void> {
+    storedAs(revision);
+    expect(await store().saveToServer(true)).toBe(true);
+  }
+
+  // A second finger lands, or the browser takes the touch away, and the lifted table goes back: x + (origin - x), which
+  // can miss the origin by the last bits of a number.
+  it.each<readonly [string, number, () => Promise<void> | void]>([
+    ["a table lifted, moved and returned to its place", 3, () => { carry(4.2, 4.5, 4); }],
+    ["a table returned to its place but for the last bits of a number", 3, () => { carry(4.2, 4.5, 4 + 8e-16); }],
+    ["a table lifted and returned, and that saved", 4, async () => { carry(4.2, 4.5, 4); await saved(4); }],
+    ["a move undone", 3, () => { step(9); store().undo(); }],
+    ["a move walked back with the keys", 3, () => { step(4.5); step(4); }],
+    ["a move saved, and undone", 4, async () => { step(9); await saved(4); store().undo(); }],
+    ["a move saved, undone, and that saved too", 5, async () => { step(9); await saved(4); store().undo(); await saved(5); }],
+    ["a table taken away, that saved, and the table brought back", 4, async () => { store().removeObject(T4); await saved(4); store().undo(); }],
+    ["a table taken away, brought back, and the save of that", 4, async () => { store().removeObject(T4); store().undo(); await saved(4); }],
+  ])("mine waits again, here and on this device, after %s", async (_what, revision, act) => {
+    open(MINE, true);
+    await meet();
+    await show();
+    await act();
+
+    expect(hasUnsavedWork(store())).toBe(true);
+    expect(leaveLosesWork(store())).toBe(false);
+    expect(store().keptOnDevice).toBe(true);
+    requestedSaves.mockClear();
+    const last = vi.mocked(configApi.authBatchSave).mock.calls.length - 1;
+    await openAgain(onServer(revision, revision === 3 ? THEIRS : rowsOf(sent(last))));
+
+    mineIsBack(revision);
+  });
+
+  it.each<readonly [string, number, () => void]>([
+    ["a move undone and done again", 9, () => { step(9); store().undo(); store().redo(); }],
+    ["a table returned to its place and then moved", 9, () => { carry(4.2, 4); carry(4.2, 9); }],
+    ["a move walked back with the keys, and that step undone", 9, () => { step(9); step(4); store().undo(); }],
+    ["the second of two moves undone", 5, () => { step(5); step(9); store().undo(); }],
+  ])("the work on the newer version is what this device keeps after %s", async (_what, x, act) => {
+    open(MINE, true);
+    await meet();
+    await show();
+    act();
+
+    await openAgain(onServer(3, THEIRS));
+
+    expect([at(T1), at(T2), at(T4)]).toEqual([1, 20, x]);
+    expect(store()).toMatchObject({ isDirty: true, saveConflict: null });
+  });
+
+  it("mine waits again after a table is lifted and returned, where a piece of that version goes by another id by then", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // Revision 4 has Table 2 no more. Kept over it, revision 3 holds that table as a new piece; the save does not go through.
+    const without = [wire(T1, 1), wire(T4, 4)];
+    open(MINE, true);
+    await meet();
+    await show();
+    await meet(without, 4);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(NO_CONNECTION);
+    expect(await store().keepMine(true)).toBe(false);
+    expect(store().objects.map((piece) => piece.id)).not.toContain(T2);
+    carry(4.2, 4);
+    requestedSaves.mockClear();
+
+    await openAgain(onServer(4, without));
+
+    mineIsBack(4);
+  });
+
+  it.each<readonly [string, readonly PlacedObject[], () => void, readonly number[]]>([
+    ["a table placed there", THEIRS, () => { store().addObject(ASSET, 7, 0, 7); }, [1, 20, 4, 7]],
+    ["one of two that stood in one place moved there", [wire(T1, 1), wire(T2, 1, { displayLabel: "Table 1" }), wire(T4, 4)], () => {
+      store().bumpHistoryEpoch();
+      store().updateObject(T2, { positionX: 9 });
+    }, [1, 9, 4]],
+  ])("%s is work this device keeps", async (_what, theirs, act, places) => {
+    open(MINE, true);
+    await meet(theirs);
+    await show(theirs);
+    act();
+
+    await openAgain(onServer(3, theirs));
+
+    expect(store().objects.map((piece) => piece.positionX)).toEqual(places);
+    expect(store()).toMatchObject({ isDirty: true, saveConflict: null });
+  });
+
+  it("what I changed on a newer version waits again after a table is lifted and returned on a newer one still", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    step(44);
+    await meet(FOURTH, 4);
+    await show(FOURTH, 4);
+    carry(4.2, 4);
+
+    await openAgain(onServer(4, FOURTH));
+
+    expect([at(T1), at(T2), at(T4)]).toEqual([1, 20, 44]);
+    expect(store().saveConflict).toMatchObject({ expectedRevision: 3, currentRevision: 4 });
   });
 
   it.each([
@@ -1004,6 +1135,22 @@ describe("somebody else saves meanwhile", () => {
     store().undo();
     expect(store().objects).toEqual(MINE);
     expect(store().saveConflict?.currentRevision).toBe(5);
+  });
+
+  it("keeps such a change on this device, though no step of mine is left on the newer version", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    store().bumpHistoryEpoch();
+    store().updateObject(T4, { positionZ: 8 });
+    const theirs = onServer(4, [wire(T1, 1), wire(T2, 20), wire(T4, 9)]);
+    expect(store().adoptServerConfiguration(theirs).status).toBe("rebased");
+    expect(store().history.past).toHaveLength(1);
+
+    await openAgain(theirs);
+
+    expect(store().objects.find((piece) => piece.id === T4)?.positionZ).toBe(8);
+    expect(store()).toMatchObject({ isDirty: true, saveConflict: null });
   });
 });
 

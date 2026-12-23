@@ -81,11 +81,14 @@ notice that arrives with its words is not reliably announced.
 - **Which version waits** (`ownVersionWaiting`) is the one the person last
   changed, beneath any number of newer ones they opened and left as they were:
   saving such a one unchanged, or keeping it over a newer one still, is no
-  change to it. The mark is made where a change is recorded
-  (`recordedHistory`), not wherever the document is unsaved. A version that had
-  nothing unsaved in it counts as no unsaved work once a newer one is opened.
-  Undo past work done on a newer version makes the one beneath wait again, and
-  writes it to the device again.
+  change to it. The mark is made where a change is recorded, or a step taken
+  back or forward (`noteWorkedOn`), not wherever the document is unsaved, and
+  goes again when that work comes to nothing (`standsAsOpened`): every step on
+  the newer version is undone, or it is what was opened again. A table lifted
+  and returned as a second finger lands does that, so a mark once made cannot
+  be left to stand. The version beneath is then written to the device again. A
+  version that had nothing unsaved in it counts as no unsaved work once a newer
+  one is opened.
 - **A Keep mine that did not go through** has chosen nothing. The page has put
   the work over the newer version by then, but while the choice stands the
   device copy names the version the choice is asked from

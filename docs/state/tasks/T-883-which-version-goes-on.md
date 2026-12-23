@@ -21,7 +21,9 @@
   "Keep mine" that went through replaces a newer version, but for the third of the older faults under "Left as it is".
 - While the newer version is only looked at, this device keeps the person's own, so a page closed, reloaded or crashed
   before the Undo opens with their work and the choice. Once they change the newer version, that work is what the
-  device keeps, and the way back lasts until they leave the layout. The notice says so before the press: "until you
+  device keeps, unless it comes to nothing: a table lifted and returned to its place as a second finger lands, a move
+  undone, or one walked back with the keys. Then their own version waits again. The way back lasts until they leave the
+  layout. The notice says so before the press: "until you
   leave this layout, Undo brings yours back."
 - A "Keep mine" that did not go through has chosen nothing. By then the page has put the work over the newer version, and
   the copy on the device said so too: closed after it, the layout opened as if the choice had been made and saved the
@@ -114,7 +116,10 @@ Found by the review and left for a next change, because each alters what is draw
   version when it opens.
 - "Not now" pressed while "Show the newer version" is still reading does not stop it.
 - After Show, a change that was saved and an Undo of it, a second Undo at once brings the person's version back while the
-  newer version on the server still has that change.
+  newer version on the server still has that change. A page closed at that moment opens with the person's version too, and
+  the change is still in the newer one.
+- A table lifted and returned to its place can leave an Undo step that changes nothing to the eye: the place it goes back to
+  can differ in the last bits of a number. So it is on every layout, and was before.
 - On a phone the notice's heading stands in two places a screen reader is told of, the notice and the bar, and may be
   heard twice.
 - At 320 by 568, with a long reason in it, the notice can be taller than what is free above the bar, and its heading then
