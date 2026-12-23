@@ -36,7 +36,7 @@ import {
   realDiaryCommandDeps,
 } from "../services/diary-commands.js";
 import { announcePromotionNotices, loadPromotionDraft } from "../services/hold-promotion.js";
-import { bindBookingToEvent, syncEventStatus } from "../services/event-binding.js";
+import { BOOKING_TITLE_LENGTH, bindBookingToEvent, syncEventStatus } from "../services/event-binding.js";
 import { ensureEnquiryEvent, enquiryEventNaming, enquiryTitleName } from "../services/enquiry-event.js";
 import { lockLiveRoom } from "../services/room-liveness.js";
 import { canReadDiary } from "../utils/query.js";
@@ -61,9 +61,6 @@ const EnquiryBookingsQuery = z.object({ enquiryId: z.uuid() }).strict();
 
 /** Far above the bookings any one enquiry holds; the list is never paged. */
 const ENQUIRY_BOOKINGS_LIMIT = 100;
-
-/** Booking titles are at most 200 characters and never empty (booking.ts). */
-const MAX_BOOKING_TITLE_LENGTH = 200;
 
 // Who a hold made from an enquiry is titled after, offered here as it always
 // was; it lives with the enquiry's event, which is named the same way.
@@ -527,7 +524,7 @@ export async function bookingRoutes(
     if (!(await ownerWorksAtVenue(db, ownerUserId, enquiry.venueId))) {
       return reply.status(OWNER_VENUE_MISMATCH.status).send({ error: OWNER_VENUE_MISMATCH.error, code: OWNER_VENUE_MISMATCH.code });
     }
-    const title = input.title ?? enquiryTitleName(enquiry).slice(0, MAX_BOOKING_TITLE_LENGTH);
+    const title = input.title ?? enquiryTitleName(enquiry).slice(0, BOOKING_TITLE_LENGTH);
     const notes = input.notes ?? null;
 
     try {

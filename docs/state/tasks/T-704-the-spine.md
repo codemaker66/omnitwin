@@ -1,9 +1,9 @@
 # T-704: the spine: proposals, deals and enquiries point at their event
 
-- Status: in progress. Stage 1, part one is
+- Status: in progress. Stage 1, part one is live:
   [#436](https://github.com/codemaker66/omnitwin/pull/436), with its design and plan notes (once
   [#465](https://github.com/codemaker66/omnitwin/pull/465)) folded in. Part two is
-  [#468](https://github.com/codemaker66/omnitwin/pull/468), a draft that waits for part one.
+  [#468](https://github.com/codemaker66/omnitwin/pull/468), built and in review.
 - Dependencies: T-665.
 - [The design](../../superpowers/specs/2026-11-13-the-spine-design.md), approved on 13 November 2026, and
   [the plan of stage 1](../../superpowers/plans/2026-11-14-the-spine-links.md), each with dated amendments that say
@@ -19,6 +19,17 @@
   night in the Event rules workflow.
 - Erasing a person, and the 24-month pass, follow the three links.
 - What a person sees: an event the join named from an enquiry follows the enquiry's name until staff rename the event.
+
+## Part two
+
+- Each record gets its event as it is made, not the night after: an enquiry when someone first works it, a deal and a
+  proposal as they are made, a proposal made from a plan alone as it is sent. The nightly join stays for what a writer
+  leaves to it: it never chooses among several events, so a person does.
+- An event keeps a record of what a live writer made it for, so an erasure and the 24-month pass find it. That is the
+  `*_event_made_for` migration: two nullable columns, and an index on quotes. It rewrites no row.
+- What staff will notice: a second open deal for the same event is refused, and the Enquiries desk says to close the
+  open one first; and a change to a proposal with no plan is now announced on its event. An enquiry can also be opened
+  as an event on purpose through the API (`POST /enquiries/:id/event`); no screen has a button for it yet.
 
 ## 22 December 2026
 
@@ -44,7 +55,18 @@
 - The owner's read-only count of what the join would touch in production was taken on 22 December. Nothing in it
   stands in the way, and T-808 need not go first.
 
-## Before it merges
+- Part one went live in the early hours, and its join ran with the release. Part two is joined with it. The proposal's
+  writer, the last of the three, is built, and was compared with the join on all 34,080 combinations of a proposal's
+  records: none differs. Acts at the same moment on one enquiry were run ten times each: one event every time, and no
+  error.
+
+## Before part two merges
+
+- It has a migration, so it lands by hand, with nothing else merging until its release is live and read. Its number is
+  the next free one on the day.
+- A database slot not near 01:23 or 02:00 UTC, when the nightly runs use the repository's own checkout.
+
+## Before part one merged
 
 - The database gate's two halves (T-807) hold this change's six files: 288 s and 131 s on GitHub on 22 December, with
   no test skipped and before the suites that landed on the 23rd. The script stops a half at 480 s. The migration suite
@@ -59,7 +81,12 @@
   the three links, so an event the join made for an enquiry with none of those is missing from that page. Whose event it
   is, when another person's deal points at it, is settled in the same change.
 - T-763: the 24-month pass's reading and its step agree in every case.
-- The migration suite leaves the gate's list once the join has run live, and stays to be run by hand.
+- The migration suite may leave the gate's list now that the join has run live, and be run by hand. The list's own guard
+  (`required-postgres-suites-check.test.ts`) first needs a way to name a suite that is.
+- An event a proposal leaves when its deal or enquiry is changed is kept, with nothing pointing at it. The later stage
+  that merges and splits events should offer to tidy it away.
+- `EnquirySchema`, `ProposalSchema` and `OpportunitySchema` in the shared types do not name `eventId`, which the routes
+  already answer with.
 - T-808: the join settles each venue in rounds of its own, before a second venue's old records are brought in. A marked
-  test venue (T-997) counts as a second venue here: until part two is live, an enquiry sent to it is joined by the
-  nightly run, beside the real venue's.
+  test venue (T-997) counts as a second venue here: what a writer leaves of its records is joined by the nightly run,
+  beside the real venue's.

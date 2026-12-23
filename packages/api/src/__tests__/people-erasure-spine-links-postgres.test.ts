@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
@@ -10,7 +10,6 @@ import * as schema from "../db/schema.js";
 import { enquiryRoutes, writeEnquiryEdit } from "../routes/enquiries.js";
 import { opportunityRoutes } from "../routes/opportunities.js";
 import { enquiryTitleName } from "../services/enquiry-event.js";
-import { createEventFor } from "../services/event-binding.js";
 import {
   ErasureMovedOn,
   eraseLockedPerson,
@@ -21,6 +20,7 @@ import {
 } from "../services/people-erasure.js";
 import { lockPerson } from "../services/people-records.js";
 import { eraseLapsedPeople } from "../services/people-retention.js";
+import { ensureProposalEvent } from "../services/proposal-event.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { link, openSpineDatabase, platformTarget, venue as venueIn, type SpineDatabase, type SpineVenue } from "./helpers/event-spine-fixtures.js";
 
@@ -2131,19 +2131,22 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     // A request of hers (it books nothing) with a deal of hers: the deal's event is its own, named by the deal.
     const request = await enquiry(v, { contactId: wren, name: "Wren Writerson", eventType: "venue-enquiry" });
     const { dealId, eventId: dealsOwn } = await madeDeal(v, { title: "Dinner for Wren Writerson", sourceEnquiryId: request, primaryContactId: wren });
-    // An event for a proposal of hers through the writers' own INSERT, as a proposal's writer makes one.
-    const proposalId = await proposal(v, { title: "TEST ONLY a reception", status: "sent", enquiryId: asked });
-    const forProposal = await createEventFor(db, {
-      venueId: v.venueId, title: "TEST ONLY a reception", eventType: null, startsAt: null, endsAt: null, createdBy: null,
-      clientName: "Wren Writerson", madeFor: { kind: "proposal", id: proposalId },
-    });
+    // A proposal of hers for that request: its event is its own, named by the proposal.
+    const proposalId = await proposal(v, { title: "Supper for Wren Writerson", status: "sent", enquiryId: request });
+    const [stored] = await db.select().from(schema.proposals).where(eq(schema.proposals.id, proposalId));
+    if (stored === undefined) throw new Error("Missing proposal");
+    const forProposal = await db.transaction((tx) => ensureProposalEvent(tx, stored, null));
+    if (forProposal === null) throw new Error("The proposal was given no event");
     expect(await names(opened)).toEqual({ name: "Wren Writerson — Wedding", client_name: "Wren Writerson" });
     expect(await names(dealsOwn)).toEqual({ name: "Dinner for Wren Writerson", client_name: "Wren Writerson" });
     expect(await madeForOf(opened)).toEqual({ made_for_kind: "enquiry", made_for_id: asked });
     expect(await madeForOf(dealsOwn)).toEqual({ made_for_kind: "opportunity", made_for_id: dealId });
+    expect(await names(forProposal)).toEqual({ name: "Supper for Wren Writerson", client_name: "Wren Writerson" });
+    expect(await madeForOf(forProposal)).toEqual({ made_for_kind: "proposal", made_for_id: proposalId });
     // Each link moves to another event (as a Diary edit that moves an enquiry's last booking moves it).
     await link(pool, "enquiries", asked, await event(v, "TEST ONLY where her enquiry went", null));
     await link(pool, "opportunities", dealId, await event(v, "TEST ONLY where her deal went", null));
+    await link(pool, "proposals", proposalId, await event(v, "TEST ONLY where her proposal went", null));
 
     expect((await classified(v, wren)).own).toEqual(expect.arrayContaining([opened, dealsOwn, forProposal]));
     expect(await erase(v, wren)).toMatchObject({ ok: true });

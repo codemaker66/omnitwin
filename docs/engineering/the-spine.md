@@ -39,13 +39,15 @@ What the database holds already:
 
 ## Who writes each link
 
-| Writer | From | What it writes |
-| --- | --- | --- |
-| The bind (`services/event-binding.ts`) | this pull request | a booking bound through its enquiry keeps the enquiry's link in step with the event it joined (not for a draft, or an enquiry that asks to book nothing); and when a person moves the enquiry's last live booking in its linked event to another event, the link moves with it (`followBookingToEvent`) |
-| The deposit route (`routes/deposits.ts`, see [deposits](deposits-and-signatures.md)) | this pull request | a new request takes the event its proposal holds, read under the proposal's lock, or none when the proposal has none yet; the join then fills both together |
-| The join of old records, `spine_join_old_records()` | this pull request | every link it can settle (below), every night, and by hand when asked to join |
-| The undo, `spine_undo_joins()` | this pull request | empties what the join wrote; by hand only |
-| Enquiries, deals and proposals (their routes) | the next pull request | each keeps its own link as it is made or moved |
+| Writer | What it writes |
+| --- | --- |
+| The bind (`services/event-binding.ts`) | a booking bound through its enquiry keeps the enquiry's link in step with the event it joined (not for a draft, or an enquiry that asks to book nothing); and when a person moves the enquiry's last live booking in its linked event to another event, the link moves with it (`followBookingToEvent`) |
+| An enquiry's first work (`ensureEnquiryEvent`, `services/enquiry-event.ts`) | the enquiry's event, the moment someone first works it: a reply that is not a turn-down, an approval, a viewing, a price; or when its team opens it as an event (`POST /enquiries/:id/event`) |
+| A new deal (`eventForNewDeal`, `services/event-links.ts`) | the deal's event as it is made (`POST /crm/from-enquiry/:id`, `POST /opportunities`), and its enquiry's with it; a deal whose event already has an open deal is refused (409 `EVENT_HAS_OPEN_DEAL`, naming that deal). An edit that names an enquiry gives it the deal's event (`enquiryFollowsDeal`) |
+| A proposal (`services/proposal-event.ts`) | its event as it is made for a deal or an enquiry; as it is sent, or marked as answered, when it has none; and as its deal or enquiry is changed (below) |
+| The deposit route (`routes/deposits.ts`, see [deposits](deposits-and-signatures.md)) | a new request takes the event its proposal holds, read under the proposal's lock, or none when the proposal has none yet; the join then fills both together |
+| The join of old records, `spine_join_old_records()` | every link it can settle (below), every night, and by hand when asked to join |
+| The undo, `spine_undo_joins()` | empties what the join wrote; by hand only |
 
 The bind writes an enquiry's link only when nothing else of the enquiry's own (its
 bookings, deals and proposals, its floor plan, or what a proposal of it with no event
@@ -55,9 +57,40 @@ bind as in the join. (One case is not listed: an enquiry whose link already name
 deleted event keeps that link, and the join reads only enquiries with no link. The
 count shows it as a link to a closed event.)
 
-Until the next pull request lands, the join is what joins new enquiries, deals and
-proposals, so the count can read above zero between a record being made and the
-next run.
+Every live writer decides as the join decides, on the stored record and in the join's
+order; the few cases where one departs from it on purpose are listed at the top of its
+file, and the parity suites (Checks, below) hold it to those. None chooses among several events, and none makes
+one while something of the record's own reaches one: the act itself is still done,
+the link is left empty, and the next run lists the record for a person, or joins it
+once what it waits for is settled. So the count can read above zero until the next
+run where a writer left a record to it.
+
+**A proposal's event.** `ensureProposalEvent` decides a proposal with no event: its
+enquiry first (the join's step 1), then the proposal (step 3).
+
+- Made for a deal, it takes the deal's event; for an enquiry alone, the enquiry's,
+  made with it when nothing of the enquiry's reaches one. A draft made from a floor
+  plan alone has none.
+- As it is sent, by `/transition` or by a client link, or marked by an admin as
+  accepted or as having changes asked for, it is given one if it has none: its
+  links', else the one live event its plan is linked to, else one of its own, named
+  by its title. A plan linked to several events gives none, and the join lists the
+  proposal. Its deposit request in force, when that names no event, takes the same.
+- An edit is one transaction on the held row, and is refused when a colleague's move
+  lands first. A change of its deal or enquiry moves its event with it: to the
+  deal's, else, with no deal, to the enquiry's. It is never emptied: where the new
+  links give none it stays where it was, and a deal with no event is then listed by
+  the join. An enquiry that reaches no event joins the proposal's when nobody else is
+  on it. The event a proposal leaves is kept, though nothing may point at it any
+  more.
+- Once an agreement or a deposit request in force stands on it, an edit that would
+  move its event is refused whole (409 `PROPOSAL_EVENT_FIXED`): both were given for
+  that event.
+- What is announced about a proposal is announced on its own event
+  (`proposalEventContext`), never on one found through its plan. So a change staff
+  make to a proposal with no plan now reaches the people who read its event, and a
+  draft made from a plan alone is announced nowhere until it is sent. With no event,
+  a client's answer still reaches the venue's commercial team.
 
 ## The join of old records
 
@@ -656,8 +689,9 @@ hold would be titled ("<name> — <occasion>", cut to a booking title's length; 
 that holds an email address names nobody) with the enquiry's name as stored as its
 client (none when the name it is titled by is an email address or the enquiry's own
 address); and a deal's own event (`eventOfItsOwn`, `services/event-links.ts`), named
-by the deal, with the enquiry's name as its client. The join keeps its record of what
-it made in `event_link_joins`; a live writer's record is on the event itself
+by the deal, with the enquiry's name as its client; and a proposal's own event
+(`ensureProposalEvent`, `services/proposal-event.ts`), named by the proposal, the same
+way. The join keeps its record of what it made in `event_link_joins`; a live writer's record is on the event itself
 (migration `*_event_made_for`):
 
 - `events.made_for_kind` (`enquiry`, `opportunity` or `proposal`) and
@@ -668,7 +702,7 @@ it made in `event_link_joins`; a live writer's record is on the event itself
 - Written in the one INSERT that makes the event (`createEventFor`, given `madeFor`
   in its seed): an event made for an enquiry, alone or with its new deal, records the
   enquiry; a deal's own event records the deal, whose id the route chooses before
-  the event and inserts the deal with. A booking's event (the bind), an event staff
+  the event and inserts the deal with; a proposal's own event records the proposal. A booking's event (the bind), an event staff
   make, the seed's and the join's record nothing there.
 - **One definition** reads both records: `eventsMadeFor` (`services/events-made-for.ts`)
   answers "the events made for these records": the event's own record, or an
@@ -930,8 +964,8 @@ out by a new commit that keeps the migration file and its journal entry (and the
 `*_event_made_for` migration's, which ships with the live writers and is applied
 after it: its two columns stay too, nullable, and older code neither reads nor
 writes them; its index on quotes stays and changes nothing a query answers). The columns
-stay, nullable, holding only the links that writers other than the join wrote (the
-bind's, in this pull request) and any join the undo left alone; the older writers
+stay, nullable, holding only the links that writers other than the join wrote and
+any join the undo left alone; the older writers
 ignore them. (The backup branch remains the last resort.)
 
 1. **Stop the joins.** Disable the Event rules workflow (Actions → Event rules →
@@ -1086,8 +1120,7 @@ ignore them. (The backup branch remains the last resort.)
   the whole way, join, edit and pass, leaves neither
   name; the pass's readings agree with its step; a link written while the erasure
   waits answers RETRY; the join and the undo run cleanly afterwards. For the live
-  writers' events (made by the real writer for an enquiry and for a deal; the
-  proposal's through `createEventFor` directly, since no live writer makes one yet):
+  writers' events (made by the real writers for an enquiry, a deal and a proposal):
   erasure finds an event made for an enquiry, a deal and a proposal after each link
   has moved, and the pass's reading
   agrees (a confirmed booking in a deal's keeps the person; a date held since in an
@@ -1133,12 +1166,27 @@ ignore them. (The backup branch remains the last resort.)
   nothing; an older deal whose own question was resolved waits for the event again,
   and of two older deals waiting the oldest is named.
 
+- `packages/api/src/__tests__/event-spine-reach-parity-postgres.test.ts`: an enquiry's
+  and a deal's writers beside the join, on every combination of what an enquiry
+  reaches: never a step the join would not take.
+- `packages/api/src/__tests__/event-spine-proposal-parity-postgres.test.ts`: a
+  proposal's writer beside the join in the same way, over its status, enquiry, deal,
+  deposit request, plan and what else of the enquiry's reaches. The gate runs a
+  selection; `SPINE_PROPOSAL_PARITY=full` runs all 34,080 combinations (about
+  fifteen minutes), which a change to the rule asks for. The writer leaves a proposal
+  to the join in two named kinds of case only.
+- `packages/api/src/__tests__/event-spine-proposal-writers-postgres.test.ts`: a
+  proposal through its routes (made, sent, edited, refused, announced), the order
+  its locks are taken in, and acts at the same moment on one enquiry, ten times
+  each: replies, a hold, deals, proposals made, sent and edited, and the join
+  beside them. No request may answer a 500. A deposit asked for as its proposal is
+  moved is in `deposits-postgres.test.ts`.
+
 Each spine suite makes and drops a database of its own on the platform test
 cluster; the platform gate (`test:platform-db`) names them all.
 
 ## Not in this slice
 
-The enquiry, deal and proposal writers (the next pull request); the screen for the
-list of joins to check; merge and split; who may see an event; and the second
+The screen for the list of joins to check; merge and split; who may see an event; and the second
 migration, which refuses to run unless the count reads zero, then adds the checks
 and the unique rules and retires `events.opportunity_id` (stage 6).

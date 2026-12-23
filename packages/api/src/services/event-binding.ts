@@ -190,8 +190,8 @@ export async function createEventFor(conn: BindConn, seed: EventSeed): Promise<s
   return created.id;
 }
 
-/** bookings.title holds this many characters; a longer title is cut there. */
-const BOOKING_TITLE_LENGTH = 200;
+/** bookings.title holds this many characters, and never none (booking.ts); a longer title is cut there. */
+export const BOOKING_TITLE_LENGTH = 200;
 
 /**
  * A booking's title, or "" when it is only its enquiry's email cut short. The

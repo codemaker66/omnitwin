@@ -10,6 +10,7 @@ import {
 import { z } from "zod";
 import { enquiries, events } from "../db/schema.js";
 import {
+  BOOKING_TITLE_LENGTH,
   createEventFor,
   readEnquiryReach,
   setEnquiryEvent,
@@ -84,9 +85,6 @@ export type EnquiryEventRefusal =
 export type EnquiryEventOutcome =
   | { readonly ok: true; readonly eventId: string; readonly created: boolean }
   | { readonly ok: false; readonly code: EnquiryEventRefusal };
-
-/** Booking titles are at most 200 characters and never empty (booking.ts). */
-const BOOKING_TITLE_LENGTH = 200;
 
 const CLOSED_STATES: ReadonlySet<string> = new Set(CLOSED_ENQUIRY_STATES);
 
