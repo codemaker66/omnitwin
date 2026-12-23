@@ -465,7 +465,7 @@ function NextStep({ enquiry, transition, canMove, canCreateOpportunity, creating
               Start review with a note
             </button>
           </div>
-          <p className="enq-next__hint">Only your team sees this stage. Nothing is sent to the client.</p>
+          <p className="enq-next__hint">{reviewSeenBy(enquiry, false)}</p>
           {failure}
         </>
       );
@@ -578,10 +578,17 @@ interface ConfirmWords {
   readonly saving: string;
 }
 
+/** Who learns that a review has started. An enquiry sent from an account shows
+ *  its stage there, and never the team's note (GET /enquiries/:id/history). */
+function reviewSeenBy(enquiry: Pick<Enquiry, "userId">, withNote: boolean): string {
+  if (enquiry.userId === null) return `Only your team sees this stage${withNote ? " and the note" : ""}. Nothing is sent to the client.`;
+  return `${withNote ? "Only your team sees the note. " : ""}The account that sent this enquiry sees that its review has started. Nothing is emailed to the client.`;
+}
+
 const CONFIRM_WORDS: Readonly<Record<ConfirmTarget, ConfirmWords>> = {
   under_review: {
     question: (name) => `Start reviewing ${name}’s enquiry?`,
-    consequence: () => "Only your team sees this stage and the note. Nothing is sent to the client.",
+    consequence: (enquiry) => reviewSeenBy(enquiry, true),
     noteLabel: "Note for the timeline (optional)",
     confirm: "Start review",
     saving: "Starting review…",

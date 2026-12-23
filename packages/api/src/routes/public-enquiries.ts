@@ -17,7 +17,7 @@ import { enquiries, enquiryStatusHistory, configurations, configurationClaimSecr
 import type { Database } from "../db/client.js";
 import { besideTheRequest } from "../db/connection-wait.js";
 import { resolveEmailReplyTo, sendEmailAsync, type SendLimit } from "../services/email.js";
-import { enquiryAcknowledgement, newEnquiryNotification } from "../services/email-templates.js";
+import { enquiryAcknowledgement, enquiryNobodyIsToldOf, newEnquiryNotification } from "../services/email-templates.js";
 import { notifyCommercialTeam } from "../services/commercial-notifications.js";
 import { acquisitionContextFor, funnelBrowserSignalsEnabled, recordEnquiryEngagement } from "../services/enquiry-funnel.js";
 import { lockGuestLead } from "../services/guest-lead-lock.js";
@@ -326,8 +326,9 @@ export async function publicEnquiryRoutes(
       // plan's own when none is left, since the enquiry matters more than the room.
       let filedIn: { spaceId: string; roomName: string | null } = { spaceId: planned.spaceId, roomName: planned.roomName };
       if (planned.roomRemovedAt !== null) {
+        // Never the plan's id: whoever holds the id of a guest's plan can open and change it.
         request.log.warn(
-          { event: "enquiry.room_removed", venueId: planned.venueId, configurationId: parsed.data.configurationId },
+          { event: "enquiry.room_removed", venueId: planned.venueId, spaceId: planned.spaceId },
           "enquiry came from a plan whose room was taken out of use",
         );
         filedIn = { spaceId: (await flagshipRoom(db, planned.venueId))?.id ?? planned.spaceId, roomName: null };
@@ -716,6 +717,8 @@ export async function publicEnquiryRoutes(
           // enquiry is stored, this loop runs zero times, and the guest still gets a
           // 201 saying the events team has it. Fall back to a configured address so a
           // lead can never reach nobody, and log loudly when there is no one at all.
+          // One address serves every venue here, so it is told that the venue has an
+          // enquiry nobody is emailed about, and never whose or what it says.
           const fallbackRaw = process.env["ENQUIRY_FALLBACK_EMAIL"] ?? "";
           const fallback = fallbackRaw.trim();
           const recipients: readonly { id: string; email: string }[] =
@@ -733,7 +736,8 @@ export async function publicEnquiryRoutes(
           }
 
           for (const hk of recipients) {
-            const emailData = await newEnquiryNotification({
+            const frontendUrl = process.env["FRONTEND_URL"] ?? "http://localhost:5173";
+            const emailData = announced.length === 0 ? await enquiryNobodyIsToldOf({ venueName, dashboardUrl: `${frontendUrl}/dashboard` }) : await newEnquiryNotification({
               roomName,
               source,
               eventType: eventTypeWords,
@@ -743,7 +747,7 @@ export async function publicEnquiryRoutes(
               eventDate: parsed.data.eventDate ?? null,
               guestCount: parsed.data.guestCount ?? null,
               message: parsed.data.message ?? null,
-              enquiryUrl: enquiryDeskUrl(process.env["FRONTEND_URL"] ?? "http://localhost:5173", enquiry.id),
+              enquiryUrl: enquiryDeskUrl(frontendUrl, enquiry.id),
               layoutSent: anchor.configurationId !== null,
             });
             // Idempotency key scoped to (enquiry, recipient) so a webhook replay

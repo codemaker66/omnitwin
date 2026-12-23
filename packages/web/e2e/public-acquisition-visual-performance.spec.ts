@@ -254,8 +254,8 @@ async function expectFrontDoorActionsInsideViewport(page: Page): Promise<void> {
 }
 
 async function seedAdmin(page: Page): Promise<void> {
-  // The Venviewer subscription page is admin-only until billing exists
-  // (Blake, 26 September 2026).
+  // The Venviewer subscription page is for Venviewer's own admins only until
+  // billing exists (decided 26 September 2026).
   await page.addInitScript(() => {
     Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
     Object.defineProperty(window, "__OMNITWIN_SEED_USER__", {
@@ -263,7 +263,7 @@ async function seedAdmin(page: Page): Promise<void> {
         id: "00000000-0000-4000-8000-000000004094",
         email: "admin@public-acquisition.test",
         role: "admin",
-        platformRole: "none",
+        platformRole: "admin",
         venueId: "00000000-0000-4000-8000-000000004001",
         name: "Admin Audit",
       },
