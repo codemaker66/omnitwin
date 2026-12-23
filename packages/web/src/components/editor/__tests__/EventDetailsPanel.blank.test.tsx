@@ -39,7 +39,8 @@ afterEach(cleanup);
 const footer = (): HTMLElement => screen.getByRole("contentinfo");
 const save = (): HTMLElement => within(footer()).getByRole("button", { name: "Save" });
 const press = (name: string): void => { fireEvent.click(within(footer()).getByRole("button", { name })); };
-const add = (name: string): void => { fireEvent.click(screen.getByRole("button", { name })); };
+// A row's own Add button goes on to say which door it adds to.
+const add = (name: string): void => { fireEvent.click(screen.getByRole("button", { name: (called) => called.startsWith(name) })); };
 const text = (): HTMLElement => screen.getByPlaceholderText(/^e\.g\. Fire exits/u);
 const labels = (): readonly HTMLElement[] => screen.getAllByPlaceholderText(/^Door label/u);
 const type = (field: HTMLElement | undefined, value: string): void => { if (field === undefined) throw new Error("no field"); fireEvent.change(field, { target: { value } }); };
@@ -174,7 +175,7 @@ describe("a door with no label (T-1016)", () => {
     holding({ doorSchedule: { entries: [{ label: "Front door", events: [] }, { label: "Side door", events: [] }] } });
     await openSheet();
     add("+ Add door");
-    fireEvent.click(screen.getAllByRole("button", { name: "Remove door" })[0] ?? document.body);
+    fireEvent.click(screen.getByRole("button", { name: "Remove Door 1, Front door" }));
     expect(labels()).toHaveLength(2);
     expect(labels()[0]).toHaveProperty("value", "Side door");
     expect(saidOf(labels()[1])).toBe("Left out until it has a label.");

@@ -1205,12 +1205,26 @@
     },
     {
       "date": "2026-12-23",
+      "reason": "On a phone the rows of the Event details sheet ran past its edge, the words in a field were small enough that an iPhone zooms the page at every tap, and one tap on a small cross took a door away with all its times and no way back. How large a thing is, what lies under a thumb, and whether a sheet stays in its place while its fields scroll are the browser's to show, so one browser case holds them (T-1029).",
+      "sourceCommit": "984353809ea5ac027f003e09242a72ff3eee366a",
+      "sourceFile": "packages/web/e2e/event-details-by-touch.spec.ts",
+      "sourceFileGitBlobSha256": "d4a4fc2c3341c5488f448bd3051f45156ba980c69b7a053b0d11da1ded44d2dd",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/event-details-by-touch.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "6cbe041ce3da562f0442afd85a725a46f9c2ae93e4c40016a701a87a43ebd095",
+      "caseIds": [
+        "1f9acf1391062a4800ce-c7bac5f8b53f6f7452ae"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one phone size, 390 by 844 with touch, as a member of staff against a stand-in API held in memory: every field and button of the sheet is measured, the sheet's heading stays in view while a field is brought to the top, one of two doors is taken off by a double press and put back by a tap, the accessibility section comes back whole from a double press on its Undo, and the contact is taken off and saved. Keyboard and screen reader behaviour, the other sections, and a save that fails are covered by the component tests; an iPhone's own zoom is not run, only the size it depends on. Every current case still requires execution in the hosted CPU shards."
+    },
+    {
+      "date": "2026-12-23",
       "reason": "When another page had saved the same layout first, one press of the save notice's Reload, or of any of three save controls, let go of everything unsaved here without a word. The notice now asks which version goes on. Whether the press a thumb makes on a phone reaches those keys, whether the newer version and the way back from it are really drawn, and what two pages leave on one server are the browser's to show, so two browser cases hold them (T-883). The first also measures the notice of a save that plainly failed, which was half a phone's width.",
-      "sourceCommit": "34d4fb716ca21ccd27d24b83025adcadc0343e00",
+      "sourceCommit": "894d58b9a3a8c8da31a91ac7f6a22858d650b062",
       "sourceFile": "packages/web/e2e/planner-work-survives.spec.ts",
-      "sourceFileGitBlobSha256": "0bbc11b7088cd21e73d5d626bbd253cdda3c528a346b0bc441d192a44d625036",
+      "sourceFileGitBlobSha256": "4af0facf9bc0eaf22809b645704ed2cf612314752382bd6518801e4309e15bcc",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
-      "inventorySha256": "c767f426ff68e0406377277d3337234cf8990a152495a3529c9486508b89f831",
+      "inventorySha256": "ab2be28e165067ac79bed47560856713f8d75a2cb352f10b03a393d310e7337d",
       "caseIds": [
         "0d8ceb1ff5fdd4fd6824-40e40128a649bd79a5ba",
         "0d8ceb1ff5fdd4fd6824-bd374da2509399033b34"
@@ -6237,6 +6251,16 @@
       "title": "a row drawn with a turned chair runs under the pointer, and the 2D plan shows a slanted table as it stands",
       "suitePath": [
         "planner-turned-pieces.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1f9acf1391062a4800ce-c7bac5f8b53f6f7452ae",
+      "file": "event-details-by-touch.spec.ts",
+      "title": "on a phone every field of Event details can be read and tapped, and a door taken off by a tap comes back with its times",
+      "suitePath": [
+        "event-details-by-touch.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

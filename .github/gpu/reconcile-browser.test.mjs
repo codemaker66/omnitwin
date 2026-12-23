@@ -75,11 +75,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('the full 472 union requires 466 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
+test('the full 473 union requires 467 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 472, cpu: 466, builtSite: 1, gpu: 5, ordinaryPasses: 414,
+  assert.deepEqual(result.totals, { inventory: 473, cpu: 467, builtSite: 1, gpu: 5, ordinaryPasses: 415,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -89,10 +89,10 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 466);
+  assert.equal(result.totals.cpu, 467);
   assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 409);
+  assert.equal(result.totals.ordinaryPasses, 410);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -152,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 76);
+  assert.equal(baseline.inventoryAdmissions.length, 77);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -2150,12 +2150,35 @@ test('the turned pieces admission adds one ordinary case in its own spec', () =>
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 
+const eventDetailsByTouchCase = '1f9acf1391062a4800ce-c7bac5f8b53f6f7452ae';
+test('the Event details by touch admission adds one ordinary case in its own spec', () => {
+  const admission = baseline.inventoryAdmissions[75];
+  assert.equal(admission.date, '2026-12-23');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/event-details-by-touch.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [eventDetailsByTouchCase]);
+  const row = baseline.cases.find((entry) => entry.id === eventDetailsByTouchCase);
+  assert.equal(row?.file, 'event-details-by-touch.spec.ts');
+  assert.equal(row?.title, 'on a phone every field of Event details can be read and tapped, and a door taken off by a tap comes back with its times');
+  assert.deepEqual(row?.suitePath, ['event-details-by-touch.spec.ts']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  // The only case of a new spec.
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'event-details-by-touch.spec.ts').length, 1);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
 const newerVersionPhoneCases = [
   ['0d8ceb1ff5fdd4fd6824-40e40128a649bd79a5ba', 'v1 on a phone: a Keep mine that met no connection has chosen nothing, and the page opened again asks once more'],
   ['0d8ceb1ff5fdd4fd6824-bd374da2509399033b34', 'v1 on a phone: a newer version saved from another page opens with this one an Undo away, and only Keep mine replaces it'],
 ];
 test('the newer version admission adds two ordinary cases to the planner leaving spec', () => {
-  const admission = baseline.inventoryAdmissions[75];
+  const admission = baseline.inventoryAdmissions[76];
   assert.equal(admission.date, '2026-12-23');
   assert.equal(admission.sourceFile, 'packages/web/e2e/planner-work-survives.spec.ts');
   assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
