@@ -135,7 +135,7 @@ describe.skipIf(target === undefined)("API hot paths through real routes and Pos
     const guest = await server.inject({ method: "POST", url: `/public/configurations/${preview.id}/objects/batch`, payload: batch(preview.objects) });
     expect(guest.statusCode, guest.body).toBe(200);
     const edited = await server.inject({ method: "PATCH", url: `/configurations/${owned.id}`, headers: bearer(planner),
-      payload: { metadata: { instructions: { accessNotes: "Side door" } } } });
+      payload: { metadata: { instructions: { specialInstructions: "Keep", accessNotes: "Side door" } }, instructionsBase: { specialInstructions: "Keep" } } });
     expect(edited.statusCode, edited.body).toBe(200);
     const removed = await server.inject({ method: "DELETE", url: `/configurations/${doomed.id}`, headers: bearer(planner) });
     expect(removed.statusCode, removed.body).toBe(204);

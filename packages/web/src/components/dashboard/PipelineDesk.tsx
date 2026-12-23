@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
-import { isValidOpportunityStageTransition, type OpportunityLostTo, type OpportunitySeen } from "@omnitwin/types";
+import { isValidOpportunityStageTransition, type OpportunitySeen } from "@omnitwin/types";
 import { Plus, X } from "lucide-react";
 import {
   addFollowUpTask, addOpportunityActivity, createOpportunity, dealChangedSinceSeen, getOpportunity, getPipeline, moveOpportunityAsSeen,
   updateFollowUpTaskStatus, updateOpportunity, type FollowUpTask, type Opportunity, type PipelineOpportunity, type PipelineSummary,
 } from "../../api/crm.js";
 import {
-  CLOSING_OVERTAKEN, draftNotMovedWords, failedAwayWords, notChangedWords, notMovedWords, notSavedWords, refusedAwayWords,
+  CLOSING_OVERTAKEN, draftNotMovedWords, failedAwayWords, moveWords, notChangedWords, notDoneAwayWords, notMovedWords, notSavedWords, refusedAwayWords,
   refusedMoveAwayWords, typedStepWords,
 } from "./changed-elsewhere.js";
 import { ApiError } from "../../api/client.js";
@@ -20,7 +20,7 @@ import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, venueCalendarDate, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
 import {
-  DealPanel, type DealDetail, type DealPanelProps, type DealSaving, type NextStepChange, type SeenSave, type SeenStep,
+  DealPanel, type Closing, type DealDetail, type DealPanelProps, type DealSaving, type NextStepChange, type SeenSave, type SeenStep,
 } from "./pipeline/DealPanel.js";
 import { PipelineLedger } from "./pipeline/PipelineLedger.js";
 import { PipelineOverview } from "./pipeline/PipelineOverview.js";
@@ -318,28 +318,50 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
   const attempt = async (
     where: NonNullable<Failure>["where"],
     busy: DealSaving,
-    work: () => Promise<void>,
-    /** Says a failure that is a colleague's change refused, and answers how
-     *  the change ended; null for any other failure. */
-    saidRefused?: (error: unknown) => Promise<SeenSave | null>,
+    /** Makes the change, and answers what to say of it. */
+    work: () => Promise<string | null>,
+    /** What the person is doing, in words that begin a sentence's middle: for
+     *  a notice if it fails once they have gone to another deal. */
+    doing: string,
+    more: {
+      /** Says a failure that is a colleague's change refused, and answers how
+       *  the change ended; null for any other failure. */
+      readonly saidRefused?: (error: unknown) => Promise<SeenSave | null>;
+      /** The change is a closing: what fails is said with its form, and goes with it. */
+      readonly closing?: boolean;
+    } = {},
   ): Promise<SeenSave> => {
     if (current === null || saving !== null) return { kind: "failed" };
-    const id = current.opportunity.id;
+    const { id, title } = current.opportunity;
     if (outRef.current.has(id)) return { kind: "failed" };
+    // Taken now: the person may have gone to another deal, or signed out, when
+    // it answers. What became of this one is then not said on the panel open
+    // now, as if it were that deal's, but in a notice that names this one.
+    const opening = openingRef.current;
+    const person = user?.id ?? null;
     outRef.current.set(id, busy);
     setSaving(busy);
     setFailure(null);
     try {
-      await work();
+      const said = await work();
+      if (said !== null) {
+        if (openingRef.current === opening) setAnnouncement(said);
+        else addToast(said.startsWith(title) ? said : `${title}: ${said}`, "success", { person });
+      }
       afterChange(id);
       return { kind: "saved" };
     } catch (error: unknown) {
       // A colleague changed the deal's next step or its date since this screen
       // read it: said, with the deal shown as it stands, and read again.
-      const refused = saidRefused === undefined ? null : await saidRefused(error);
+      const refused = more.saidRefused === undefined ? null : await more.saidRefused(error);
       if (refused !== null) {
         afterChange(id);
         return refused;
+      }
+      if (openingRef.current !== opening) {
+        addToast(notDoneAwayWords(title, doing), "error", { stay: true, person });
+        afterChange(id);
+        return { kind: "failed" };
       }
       // The deal moved on since this screen read it: a move it no longer
       // allows, or a colleague's move that landed first.
@@ -347,7 +369,7 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
       const reason = movedOn
         ? "That move is not open from this stage any more. The deal has been read again."
         : FAILURE_WORDS[where];
-      setFailure({ where, message: reason });
+      setFailure({ where, message: reason, ofForm: more.closing === true });
       if (movedOn) afterChange(id);
       return { kind: "failed" };
     } finally {
@@ -389,8 +411,9 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     const opening = openingRef.current;
     const person = user?.id ?? null;
     return async (error: unknown): Promise<SeenSave | null> => {
-      if (words.overtaken !== undefined && openingRef.current === opening && error instanceof ApiError && error.code === STAGE_CHANGED) {
-        setFailure({ where: "step", message: words.overtaken });
+      if (words.overtaken !== undefined && error instanceof ApiError && error.code === STAGE_CHANGED) {
+        if (openingRef.current !== opening) addToast(words.away, "error", { stay: true, person });
+        else setFailure({ where: "step", message: words.overtaken, ofForm: true });
         return { kind: "failed" };
       }
       const changed = await dealChangedSinceSeen(error, deal.id, seen, {}, getOpportunity).catch(() => null);
@@ -400,27 +423,34 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
         return { kind: "failed" };
       }
       applyDeal(changed.opportunity);
-      setFailure({ where: "step", message: words.here(changed.opportunity.updatedAt) });
+      setFailure({ where: "step", message: words.here(changed.opportunity.updatedAt), ofForm: words.overtaken !== undefined });
       return { kind: "changed", standing: changed.opportunity };
     };
   };
 
-  const onMove = (to: string, reason: string | null, seen: SeenStep, lostTo?: OpportunityLostTo): Promise<SeenSave> => {
+  const onMove = (to: string, seen: SeenStep, closing: Closing | null): Promise<SeenSave> => {
     if (current === null) return Promise.resolve<SeenSave>({ kind: "failed" });
     const deal = current.opportunity;
-    const refused = refusedMoveSaid(deal, seen, {
-      here: (at) => notMovedWords(at, nowMs, reason !== null),
-      away: refusedMoveAwayWords(deal.title, { to: dealStageWords(to), reason, drafted: false }),
-      ...(reason === null ? {} : { overtaken: CLOSING_OVERTAKEN }),
+    const given = closing?.given ?? [];
+    const saidRefused = refusedMoveSaid(deal, seen, {
+      here: (at) => notMovedWords(at, nowMs, closing !== null),
+      away: refusedMoveAwayWords(deal.title, { to: dealStageWords(to), given, drafted: false }),
+      ...(closing === null ? {} : { overtaken: CLOSING_OVERTAKEN }),
     });
+    const opening = openingRef.current;
+    // The deal as the move left it, for what the panel then says of its step.
+    let standing: SeenStep | null = null;
     return attempt("step", "step", async () => {
       // Who won rides the move to lost, with its reason, when it was said.
-      const input = { stage: to, note: reason, ...(lostTo === undefined ? {} : { lostTo }), seen };
+      const lostTo = closing?.lostTo ?? null;
+      const input = { stage: to, note: closing?.reason ?? null, ...(lostTo === null ? {} : { lostTo }), seen };
       const updated = await moveOpportunityAsSeen(deal.id, input, updateOpportunity);
+      standing = updated;
       applyDeal(updated);
-      setStampKey(Date.now());
-      setAnnouncement(`${deal.title} is now ${dealStageWords(to).toLowerCase()}.`);
-    }, refused);
+      if (openingRef.current === opening) setStampKey(Date.now());
+      return `${deal.title} is now ${dealStageWords(to).toLowerCase()}.`;
+    }, moveWords(dealStageWords(to), given), { saidRefused, closing: closing !== null })
+      .then((outcome) => outcome.kind === "saved" && standing !== null ? { kind: "saved", standing } : outcome);
   };
 
   const onDraftProposal = (seen: SeenStep): Promise<SeenSave> => {
@@ -428,8 +458,10 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     const deal = current.opportunity;
     const refused = refusedMoveSaid(deal, seen, {
       here: (at) => draftNotMovedWords(at, nowMs),
-      away: refusedMoveAwayWords(deal.title, { to: dealStageWords("proposal_drafting"), reason: null, drafted: true }),
+      away: refusedMoveAwayWords(deal.title, { to: dealStageWords("proposal_drafting"), given: [], drafted: true }),
     });
+    const opening = openingRef.current;
+    const person = user?.id ?? null;
     // How the move ended, once the draft is made.
     let moved: SeenSave = { kind: "saved" };
     return attempt("step", "step", async () => {
@@ -443,7 +475,8 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
         try {
           const updated = await moveOpportunityAsSeen(deal.id, { stage: "proposal_drafting", note: "Proposal draft created", seen }, updateOpportunity);
           applyDeal(updated);
-          setStampKey(Date.now());
+          moved = { kind: "saved", standing: updated };
+          if (openingRef.current === opening) setStampKey(Date.now());
         } catch (caught: unknown) {
           // The proposal exists; only the move did not happen, and that is said.
           const said = await refused(caught);
@@ -451,12 +484,16 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
           // Listed once more: a re-read begun before the draft was made may
           // have landed over it while its move was out.
           showDraft(deal.id, draft);
-          if (said === null) setFailure({ where: "step", message: "The proposal draft is made, but the deal did not move to Proposal drafting." });
-          return;
+          if (said === null) {
+            const words = "The proposal draft is made, but the deal did not move to Proposal drafting.";
+            if (openingRef.current === opening) setFailure({ where: "step", message: words });
+            else addToast(`${deal.title}: ${words}`, "error", { stay: true, person });
+          }
+          return null;
         }
       }
-      setAnnouncement("A proposal draft is made. Open it under Proposals to write it.");
-    }).then((outcome) => outcome.kind === "saved" ? moved : outcome);
+      return "A proposal draft is made. Open it under Proposals to write it.";
+    }, "the proposal draft").then((outcome) => outcome.kind === "saved" ? moved : outcome);
   };
 
   /**
@@ -530,24 +567,24 @@ export function PipelineDesk({ opportunityId = null, onOpportunityShown, onOpenP
     saveAsSeen("next", change, seen, true, "The next step is saved.", typedStepWords(change));
 
   const onAddTask = (title: string, dueAt: string | null): Promise<boolean> => attempt("task", "task", async () => {
-    if (current === null) return;
+    if (current === null) return null;
     await addFollowUpTask(current.opportunity.id, title, dueAt);
-    setAnnouncement(`Follow-up added: ${title}.`);
-  }).then(wentThrough);
+    return `Follow-up added: ${title}.`;
+  }, `the follow-up "${title}"`).then(wentThrough);
 
   const onCompleteTask = (task: FollowUpTask): void => {
     void attempt("task", { task: task.id }, async () => {
-      if (current === null) return;
+      if (current === null) return null;
       await updateFollowUpTaskStatus(current.opportunity.id, task.id, "done");
-      setAnnouncement(`${task.title}: done.`);
-    });
+      return `${task.title}: done.`;
+    }, `marking "${task.title}" done`);
   };
 
   const onAddNote = (body: string): Promise<boolean> => attempt("note", "note", async () => {
-    if (current === null) return;
+    if (current === null) return null;
     await addOpportunityActivity(current.opportunity.id, body);
-    setAnnouncement("The note is added.");
-  }).then(wentThrough);
+    return "The note is added.";
+  }, `the note "${body}"`).then(wentThrough);
 
   // ---------------------------------------------------------------------------
   // The desk

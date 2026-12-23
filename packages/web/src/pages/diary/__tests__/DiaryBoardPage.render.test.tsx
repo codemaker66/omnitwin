@@ -207,8 +207,10 @@ describe("Diary Board render budget", () => {
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const input = screen.getByRole("combobox", { name: "Find" });
     fireEvent.change(input, { target: { value: "chamber" } });
+    // A client may answer the words better than the board does, so Enter opens the best of both once both are in.
     fireEvent.keyDown(input, { key: "Enter" });
-    expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull();
+    expect(screen.getByText("Searching clients, then opening the best match…")).toBeDefined();
+    await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull(); });
     expect(document.activeElement?.id).toBe("diary-block-00000000-0000-4000-8000-0000000000c1");
   });
 
@@ -296,7 +298,7 @@ describe("Diary Board render budget", () => {
       // Its bookings are still there to be found and focused.
       fireEvent.change(screen.getByRole("combobox", { name: "Find" }), { target: { value: "chamber" } });
       fireEvent.keyDown(screen.getByRole("combobox", { name: "Find" }), { key: "Enter" });
-      expect(document.activeElement?.id).toBe("diary-block-00000000-0000-4000-8000-0000000000c1");
+      await waitFor(() => { expect(document.activeElement?.id).toBe("diary-block-00000000-0000-4000-8000-0000000000c1"); });
     } finally {
       Object.defineProperty(window, "matchMedia", { configurable: true, value: matchMedia });
     }

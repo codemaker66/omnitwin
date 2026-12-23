@@ -417,13 +417,27 @@ describe("AdminPanel says what a delete does, and gives a way back", () => {
 
   it("says what still holds a space that is booked ahead, and offers nothing to undo (admin-venues-3)", async () => {
     mocks.deleteSpace.mockRejectedValue(new ApiError(409, "Grand Hall has 2 bookings still to come. Release or move them on the Diary before deleting the room.", "ROOM_HAS_BOOKINGS", { bookings: 2, phases: 0 }));
+    act(() => { useAuthStore.getState().setUser(MANAGER); });
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "Delete space Grand Hall" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Delete Space" })).getByRole("button", { name: "Delete" }));
     await waitFor(() => {
-      expect(mocks.addToast).toHaveBeenCalledWith("Grand Hall has 2 bookings still to come. Release or move them on the Diary before deleting the room.", "error");
+      expect(mocks.addToast).toHaveBeenCalledWith("Grand Hall has 2 bookings still to come. Release or move them on the Diary before deleting the room.", "error", { person: MANAGER.id });
     });
     expect(screen.queryByRole("button", { name: "Undo: bring back Grand Hall" })).toBeNull();
+  });
+
+  // The server's words name the room, so they are for the person who pressed, whoever is signed in when they come.
+  it("keeps a refusal that names a room for the person whose press it answers, though another has signed in since", async () => {
+    let refuse: (error: Error) => void = () => undefined;
+    mocks.deleteSpace.mockReturnValue(new Promise<void>((_resolve, reject) => { refuse = reject; }));
+    act(() => { useAuthStore.getState().setUser(MANAGER); });
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Delete space Grand Hall" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Delete Space" })).getByRole("button", { name: "Delete" }));
+    act(() => { useAuthStore.getState().setUser({ ...MANAGER, id: "u2", name: "Fiona Grant" }); });
+    await act(async () => { refuse(new ApiError(409, "Grand Hall has 2 bookings still to come.", "ROOM_HAS_BOOKINGS", { bookings: 2, phases: 0 })); await Promise.resolve(); });
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("Grand Hall has 2 bookings still to come.", "error", { person: MANAGER.id }); });
   });
 
   it("offers to bring back the deleted space a new one's name belongs to, keeping the form until it does (admin-venues-3)", async () => {

@@ -156,7 +156,12 @@ export const venues = pgTable("venues", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  // Migration 0116: set, this is a test venue, and the only address its email
+  // goes to (services/test-venue.ts). Written when the venue is made and never
+  // changed: a trigger refuses it. Only a platform admin is ever shown it.
+  testMailTo: varchar("test_mail_to", { length: 255 }),
 }, (table) => [
+  check("venues_test_mail_to_check", sql`${table.testMailTo} IS NULL OR ${table.testMailTo} ~ '^[A-Za-z0-9._%+''-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$'`),
   check("venues_location_check", sql`(${table.latitude} IS NULL AND ${table.longitude} IS NULL) OR (${table.latitude} IS NOT NULL AND ${table.longitude} IS NOT NULL AND ${table.latitude} BETWEEN -90 AND 90 AND ${table.longitude} BETWEEN -180 AND 180)`),
 ]);
 
@@ -583,6 +588,17 @@ export const configurations = pgTable("configurations", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  /**
+   * How the plan is kept (migration 0115; docs/engineering/studio-bridge.md
+   * 8.1): 1, a row plan, its pieces on placed_objects. The check admits
+   * nothing else until saving a plan as one document opens. The document's
+   * own tables are in ./plan-schema.ts.
+   */
+  planFormat: integer("plan_format").notNull().default(1),
+  /** A count that goes up each time words are taken out of any copy of the plan. Starts at 1. */
+  removals: integer("removals").notNull().default(1),
+  /** The removals count at the note-keeping pass's last removal. Starts at 1. */
+  notesRemovedAt: integer("notes_removed_at").notNull().default(1),
 }, (table) => [
   index("configurations_space_state_idx").on(table.spaceId, table.state),
   index("configurations_venue_visibility_idx").on(table.venueId, table.visibility),
@@ -595,6 +611,7 @@ export const configurations = pgTable("configurations", {
   check("configurations_review_status_check", sql`${table.reviewStatus} IN ('draft', 'submitted', 'under_review', 'approved', 'rejected', 'changes_requested', 'withdrawn', 'archived')`),
   check("configurations_visibility_check", sql`${table.visibility} IN ('private', 'staff', 'public')`),
   check("configurations_layout_style_check", sql`${table.layoutStyle} IN ('ceremony', 'dinner-rounds', 'dinner-banquet', 'theatre', 'boardroom', 'cabaret', 'cocktail', 'custom')`),
+  check("configurations_plan_format_check", sql`${table.planFormat} IN (1)`),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -6564,7 +6581,8 @@ export const pushSends = pgTable("push_sends", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   sentAt: timestamp("sent_at", { withTimezone: true }),
 }, (table) => [
-  check("push_sends_status", sql`${table.status} IN ('pending', 'sent', 'failed', 'gone')`),
+  // not_sent (migration 0116): a test venue's notice, handed to no push service.
+  check("push_sends_status", sql`${table.status} IN ('pending', 'sent', 'failed', 'gone', 'not_sent')`),
 ]);
 
 export const requests = pgTable("requests", {

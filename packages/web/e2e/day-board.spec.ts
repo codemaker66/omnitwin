@@ -3,19 +3,21 @@ import { CalendarResponseSchema, EventAwaitingAcknowledgementSchema, EventPhaseG
 import { unreadableText } from "./support/readability.js";
 
 // ---------------------------------------------------------------------------
-// E2E: the Day Board (/hallkeeper/today), goal 19 S3, read room by room in
-// the desks' register (concept C, 10 November 2026).
+// E2E: the Day Board (/hallkeeper/today), goal 19 S3, the sentence first
+// (direction A, 22 November 2026, T-753): the day's sentence, the next
+// action, one line of counts, and a card per room in the desks' register.
 //
 // The board breathes only where the attention system says (D3): a dot on a
-// slot whose moment approaches, the live slot's glow, a copper ring on a
-// request nobody owns; every breath shares one epoch phase, and nothing else
-// on the page moves. Its legend is worded as the slots are, every label
-// reads at 12 px and 4.5:1 on both registers, a finished booking keeps its
-// words at full strength, the rooms with nothing on share one line, the
-// arrow keys step the day, a phone reads every room in one column and opens
-// a slot under its own room, and reduced motion keeps every word and loses
-// every breath. The calendar is intercepted before transport with the clock
-// fixed at 13:00 on the day.
+// slot whose moment approaches, live's ink ring, and the halo round the next
+// action while a request nobody owns waits; every breath shares one epoch
+// phase, and nothing else on the page moves. Its legend, folded at the foot,
+// is worded as the slots are, every label reads at 12 px and 4.5:1 on both
+// registers, a finished booking keeps its words at full strength under All
+// of today, the rooms with nothing on share one line, the arrow keys step
+// the day, a phone reads the rooms one to a row with their photographs and
+// opens a slot under its own room, and reduced motion keeps every word and
+// loses every breath. The calendar is intercepted before transport with the
+// clock fixed at 13:00 on the day.
 // ---------------------------------------------------------------------------
 
 const API = "http://localhost:3001";
@@ -103,11 +105,48 @@ async function askEveryRoom(page: Page): Promise<void> {
   });
 }
 
+/** 13:00 with every room at risk: each has a function on, another that comes
+ *  too soon after it, and a reason that runs over a line on a short wall. */
+async function crowdTheWall(page: Page): Promise<void> {
+  const crowded = CalendarResponseSchema.parse({
+    ...DAY,
+    entries: ROOMS.flatMap((_, room) => [
+      booking(room * 2 + 1, room as 0 | 1 | 2 | 3, "Chamber of Commerce awards luncheon", "11:00", "13:12"),
+      booking(room * 2 + 2, room as 0 | 1 | 2 | 3, "Incorporation of Hammermen annual dinner", "14:00", "19:00"),
+    ]),
+    conflicts: { ...DAY.conflicts, conflicts: ROOMS.map(([id], room) => ({
+      id: `c${String(room)}`, type: "insufficient_turnaround", severity: "blocking", spaceId: id,
+      entryIds: [room * 2 + 1, room * 2 + 2].map((entry) => `50000000-0000-4000-8000-00000000000${String(entry)}`),
+      explanation: "48 minutes between the awards luncheon and the annual dinner; this changeover needs 4 hours, and the room is set again in between.",
+    })) },
+  });
+  await page.route(`${API}/calendar?**`, (route) => { void route.fulfill({ json: { data: crowded } }); });
+}
+
 /** The animation on the edge of the booking that owes a pulse, and how often it runs. */
 async function pulse(page: Page): Promise<readonly string[]> {
   return page.locator(".dayboard-signal[data-pulse]").evaluateAll((edges) => edges.map((edge) => {
     const style = getComputedStyle(edge);
     return `${style.animationName} ${style.animationIterationCount}`;
+  }));
+}
+
+/** What a wall hides without a word: a part of a card outside its room, a
+ *  card whose lines are taller than it is, or a room off the screen. */
+async function cutOnTheWall(page: Page): Promise<readonly string[]> {
+  return page.evaluate(() => Array.from(document.querySelectorAll(".dayboard-room")).flatMap((room) => {
+    const name = room.getAttribute("aria-label") ?? "a room";
+    const card = room.getBoundingClientRect();
+    const over = Array.from(room.querySelectorAll(".dayboard-duty, .dayboard-verb-words, .dayboard-slab-why, .dayboard-room-why, .dayboard-then"))
+      .filter((part) => part.getClientRects().length > 0)
+      .filter((part) => {
+        const box = part.getBoundingClientRect();
+        return box.bottom > card.bottom + 0.5 || box.right > card.right + 0.5 || box.top < card.top - 0.5;
+      }).map((part) => `${name}: ${part.className}`);
+    const main = room.querySelector(".dayboard-room-main");
+    if (main !== null && main.scrollHeight > main.clientHeight) over.push(`${name}: ${String(main.scrollHeight - main.clientHeight)} px of its lines are cut`);
+    if (card.bottom > window.innerHeight + 0.5) over.push(`${name} leaves the screen`);
+    return over;
   }));
 }
 
@@ -186,9 +225,10 @@ interface Breaths {
 }
 
 /** Every endless animation inside the board, and whether the attention
- *  system sanctions it: a dot on a slab with a motion, the live slab's
- *  overlay, or a ring. Whether the board was at rest is read in the same
- *  instant, so a count is never of one moment and its rest of another. */
+ *  system sanctions it: a dot on a slab with a motion, live's ring round
+ *  its dot, or the halo round the next action's mark. Whether the board was
+ *  at rest is read in the same instant, so a count is never of one moment
+ *  and its rest of another. */
 async function endlessAnimations(page: Page): Promise<Breaths> {
   return page.evaluate(() => {
     const atRest = document.querySelector(".dayboard [data-activity-indicator]") === null;
@@ -197,15 +237,14 @@ async function endlessAnimations(page: Page): Promise<Breaths> {
     for (const element of Array.from(document.querySelectorAll(".dayboard *"))) {
       const own = getComputedStyle(element);
       if (own.animationName !== "none" && own.animationIterationCount.includes("infinite")) {
-        const sanctioned = (element.classList.contains("dayboard-dot") && element.closest(".dayboard-slab")?.getAttribute("data-motion") !== "none")
-          || element.classList.contains("dayboard-ring");
+        const sanctioned = element.classList.contains("dayboard-dot") && element.closest(".dayboard-slab")?.getAttribute("data-motion") !== "none";
         seen.push({ sanctioned, delay: lastDelay(own) });
       }
       const after = getComputedStyle(element, "::after");
       if (after.animationName !== "none" && after.animationIterationCount.includes("infinite")) {
         seen.push({
-          sanctioned: (element.classList.contains("dayboard-slab") && element.getAttribute("data-motion") === "live-breath")
-            || element.classList.contains("dayboard-ring"),
+          sanctioned: (element.classList.contains("dayboard-dot") && element.closest(".dayboard-slab")?.getAttribute("data-motion") === "live-breath")
+            || element.classList.contains("dayboard-next-mark"),
           delay: lastDelay(after),
         });
       }
@@ -237,11 +276,11 @@ test.describe("Day Board", () => {
     const asked = await openBoard(page);
     await expect(page.getByText("Chamber dinner")).toBeVisible();
 
-    // Three dots breathe (doors soon, live, guests due) and the live slab's
-    // overlay; nothing else moves, and every breath shares one epoch phase.
+    // Two dots breathe (doors soon, guests due) and live's ring round its
+    // ink dot; nothing else moves, and every breath shares one epoch phase.
     const breaths = await endlessAnimationsAtRest(page);
     expect(breaths.rogue).toBe(0);
-    expect(breaths.total).toBe(4);
+    expect(breaths.total).toBe(3);
     expect(breaths.delays).toHaveLength(1);
 
     // Every state pairs an icon, a verb and a tone, and the legend is worded
@@ -257,21 +296,27 @@ test.describe("Day Board", () => {
       await expect(slab).toHaveCount(1);
       await expect(slab.locator(".dayboard-verb-words")).toHaveText(verb);
     }
+    // The legend waits folded at the foot until asked for.
+    await page.getByRole("button", { name: "What the colours mean" }).click();
     const legend = page.getByLabel("What the colours mean");
     for (const label of ["Scheduled", "Organisers due", "Guests due", "Doors soon", "Live", "Clear-down", "Ended", "Changeover at risk"]) {
       await expect(legend.getByText(label, { exact: true })).toBeVisible();
     }
 
-    // One sentence of the day, the hours across the rooms with the present
-    // on them, the turn-round before each function whose setup is still
-    // ahead, and the next action the room nearest its moment.
+    // The day and the venue's time over the day's sentence, the turn-round
+    // before what a room will do first, the counts in one line, what comes
+    // then, and the next action the room nearest its moment.
+    await expect(page.locator(".dayboard-overline")).toHaveText("Saturday 3 October · 13:00");
     await expect(page.locator(".dayboard-summary")).toHaveText("One function is live and two are getting ready.");
-    await expect(page.locator(".dayboard-now-plaque")).toHaveText("NOW13:00");
-    await expect(page.locator(".dayboard-gap-words")).toHaveText(["Turn-round 1 h 35", "Turn-round 3 h 30"]);
+    await expect(page.locator(".dayboard-gap-words")).toHaveText(["Turn-round 1 h 35"]);
+    await expect(page.locator(".dayboard-counts")).toHaveText("1 live·2 setting up·1 still to come");
+    await expect(page.locator(".dayboard-then")).toHaveText(["then 17:30 · Board meeting"]);
     await expect(page.locator(".dayboard-next")).toHaveText("Grand Hall · Doors · 5 min");
 
-    // A finished booking keeps its words; a room with nothing on is one name.
-    // (Its title, exactly: the building's line may name it too.)
+    // A finished booking keeps its words under All of today; a room with
+    // nothing on is one name. (Its title, exactly: the building's line may
+    // name it too.)
+    await page.getByRole("region", { name: "Grand Hall" }).getByRole("button", { name: "All of today" }).click();
     await expect(page.getByText("Hammermen lunch", { exact: true })).toBeVisible();
     expect(await page.locator(".dayboard-tone-faded").evaluate((element) => getComputedStyle(element).opacity)).toBe("1");
     await expect(page.locator(".dayboard-free")).toHaveText("Also free today: South Gallery.");
@@ -323,27 +368,44 @@ test.describe("Day Board", () => {
     await moving.emulateMedia({ reducedMotion: "no-preference" });
     expect(await pulse(moving)).toEqual(["lt-signal 2"]);
     await expect(moving.locator(".dayboard-signal[data-pulse]")).toHaveCount(0, { timeout: 8_000 });
+
+    // The keyboard stays in its room when the function it was on goes under All of today.
+    const saloon = moving.locator(".dayboard-room").filter({ has: moving.getByRole("heading", { name: "Saloon" }) });
+    await saloon.getByRole("button", { name: /^Drinks reception,/u }).focus();
+    await moving.clock.pauseAt(new Date(at("15:01")));
+    await expect(saloon.locator(".dayboard-room-main").getByRole("button", { name: /^Board meeting,/u })).toBeVisible();
+    await expect(saloon.getByRole("button", { name: /^All of today/u })).toBeFocused();
   });
 
-  test("reads the rooms down a phone in one column, the present on their hours, and opens a slot under its own room", async ({ page }) => {
+  test("reads the rooms down a phone one to a row with their photographs, the next action held at the top, and opens a slot under its own room", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openBoard(page);
     await expect(page.getByText("Chamber dinner")).toBeVisible();
 
-    // Every room in use in one column (concept C), none wider than the
-    // phone, and the page never wider than the screen.
+    // Every room in use, one to a row, none wider than the phone, and the
+    // page never wider than the screen.
     await expect(page.locator(".dayboard")).toHaveAttribute("data-layout", "phone");
     await expect(page.locator(".dayboard-room")).toHaveCount(3);
     const fit = await page.evaluate(() => ({
       page: document.documentElement.scrollWidth,
       screen: window.innerWidth,
-      rooms: [...document.querySelectorAll(".dayboard-room")].map((room) => Math.round(room.getBoundingClientRect().right)),
+      rooms: [...document.querySelectorAll(".dayboard-room")].map((room) => {
+        const box = room.getBoundingClientRect();
+        return { left: Math.round(box.left), right: Math.round(box.right) };
+      }),
+      photos: [...document.querySelectorAll(".dayboard-room-photo")].map((photo) => {
+        const box = photo.getBoundingClientRect();
+        return [Math.round(box.width), Math.round(box.height)];
+      }),
     }));
     expect(fit.page).toBeLessThanOrEqual(fit.screen);
-    for (const right of fit.rooms) expect(right).toBeLessThanOrEqual(fit.screen);
-    // The present on the hours above the rooms and on every room's bar.
-    await expect(page.locator(".dayboard-now-plaque")).toHaveText("NOW13:00");
-    await expect(page.locator(".dayboard-bar-now")).toHaveCount(3);
+    for (const room of fit.rooms) expect(room.right).toBeLessThanOrEqual(fit.screen);
+    expect(new Set(fit.rooms.map((room) => room.left)).size).toBe(1);
+    // Each with a small square photograph of the room.
+    expect(fit.photos).toEqual([[64, 64], [64, 64], [64, 64]]);
+    // The next action held at the top while the rooms scroll under it.
+    expect(await page.locator(".dayboard-next").evaluate((next) => getComputedStyle(next).position)).toBe("sticky");
+    await expect(page.locator(".dayboard-next")).toHaveText("Grand Hall · Doors · 5 min");
     expect(await unreadableText(page, ".dayboard", "the phone")).toEqual([]);
 
     await linkTheSheet(page);
@@ -440,7 +502,7 @@ test.describe("Day Board", () => {
     await page.screenshot({ path: test.info().outputPath("wall-timetable.png") });
 
     // The wall says what each room is asked for next, never the running order's own words or a supplier's; and a short
-    // wall keeps that line inside its room, with the day's bar and the next function still in it.
+    // wall keeps that line inside its room, with what comes then still in it.
     await askEveryRoom(page);
     await page.reload();
     const duties = page.locator(".dayboard-duty");
@@ -452,16 +514,18 @@ test.describe("Day Board", () => {
     await expect(duties).toHaveCount(2);
     expect(await unreadableText(page, ".dayboard", "a short wall's instructions")).toEqual([]);
     await page.screenshot({ path: test.info().outputPath("short-wall-instructions.png") });
-    const cut = await page.evaluate(() => Array.from(document.querySelectorAll(".dayboard-room")).flatMap((room) => {
-      const card = room.getBoundingClientRect();
-      const inside = Array.from(room.querySelectorAll(".dayboard-duty, .dayboard-bar, .dayboard-verb-words, .is-next"))
-        .filter((part) => part.getClientRects().length > 0);
-      const over = inside.filter((part) => {
-        const box = part.getBoundingClientRect();
-        return box.bottom > card.bottom + 0.5 || box.right > card.right + 0.5 || box.top < card.top - 0.5;
-      }).map((part) => `${room.getAttribute("aria-label") ?? "a room"}: ${part.className}`);
-      return card.bottom > window.innerHeight + 0.5 ? [...over, `${room.getAttribute("aria-label") ?? "a room"} leaves the screen`] : over;
-    }));
-    expect(cut).toEqual([]);
+    expect(await cutOnTheWall(page)).toEqual([]);
+
+    // Every room at risk with a long reason: the reason gives way, and what comes then stays whole.
+    await crowdTheWall(page);
+    for (const [width, height] of [[1920, 1080], [1280, 720]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.reload();
+      await expect(page.locator(".dayboard-slab-why")).toHaveCount(4);
+      await expect(page.locator(".dayboard-then")).toHaveText(ROOMS.map(() => /^then 14:00 · Incorporation of Hammermen annual dinner/u));
+      expect(await cutOnTheWall(page)).toEqual([]);
+      expect(await unreadableText(page, ".dayboard", `a crowded wall, ${String(height)} high`)).toEqual([]);
+      await page.screenshot({ path: test.info().outputPath(`crowded-wall-${String(height)}.png`) });
+    }
   });
 });

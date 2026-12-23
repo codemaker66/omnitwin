@@ -35,16 +35,31 @@
   and that the note did not say what an erasure or a rename by the old release leaves behind during the switch-over. All
   three are put right.
 
+## 23 December 2026
+
+- 0115 and 0116 are live, so 0117 is the next migration, and the newest default branch is merged in again. Two files
+  met: the list of migrations, and one group of imports in `routes/enquiries.ts`. A reader who had not worked on this
+  read the joined server code: no writer the default branch brought crosses the spine's lock order, and nobody but the
+  venue is told an enquiry's event. The one gap it found is the first follow-up below.
+- The owner's read-only count of what the join would touch in production was taken on 22 December. Nothing in it
+  stands in the way, and T-808 need not go first.
+
 ## Before it merges
 
-- The database gate's two halves (T-807) hold this change's six files: 288 s and 131 s on GitHub on 22 December, of the
-  360 s each may take, with no test skipped. The migration suite alone takes 113 s.
-- The owner's read-only count of what the join would touch in production. If two venues or more have such records, the
-  join must settle each venue in rounds of its own first (T-808).
-- A database slot of its own, with nothing else merging until its release is live and read.
+- The database gate's two halves (T-807) hold this change's six files: 288 s and 131 s on GitHub on 22 December, with
+  no test skipped and before the suites that landed on the 23rd. The script stops a half at 480 s. The migration suite
+  alone takes 113 s; if a half passes 360 s, its line moves by one in the list, which puts it in the other half.
+- A database slot of its own, with nothing else merging until its release is live and read, and not near 01:23 or 02:00
+  UTC: the nightly Event rules and clean-up runs use the repository's own checkout, not the deployed release, so between
+  the merge and the migration they would ask for what is not there yet, fail, and wait a night.
 
 ## Follow-ups
 
+- A client's whole history (`services/client-file.ts`) finds events through deals, bookings and layouts, not yet through
+  the three links, so an event the join made for an enquiry with none of those is missing from that page. Whose event it
+  is, when another person's deal points at it, is settled in the same change.
 - T-763: the 24-month pass's reading and its step agree in every case.
 - The migration suite leaves the gate's list once the join has run live, and stays to be run by hand.
-- T-808: the join settles each venue in rounds of its own, before a second venue's old records are brought in.
+- T-808: the join settles each venue in rounds of its own, before a second venue's old records are brought in. A marked
+  test venue (T-997) counts as a second venue here: until part two is live, an enquiry sent to it is joined by the
+  nightly run, beside the real venue's.

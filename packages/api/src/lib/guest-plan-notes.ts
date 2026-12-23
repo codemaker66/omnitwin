@@ -83,12 +83,11 @@ export function settledMetadata(
  * Must run inside the save's transaction, after the revision is advanced, so
  * the notes read are the ones this save replaces: every route that writes a
  * plan's notes holds the plan's row first, so no note can be written between
- * this read and the batch. The retention pass (services/piece-note-retention.ts),
- * which takes the layout FOR KEY SHARE, which a revision advance does not wait
- * on, may still remove one in between, and the batch would then write it back.
- * The signed-in batch closes that by holding the layout FOR UPDATE before it
- * reads (routes/placed-objects.ts). The public save does not: there a later
- * pass removes the note again.
+ * this read and the batch. The retention pass (services/piece-note-retention.ts)
+ * takes the layout FOR NO KEY UPDATE, the lock the revision advance takes: the
+ * pass waits for this save, or this save for the pass, so it removes none in
+ * between either. The signed-in batch also holds the layout FOR UPDATE before
+ * it reads (routes/placed-objects.ts).
  */
 export async function settledNotes(
   tx: Transaction,

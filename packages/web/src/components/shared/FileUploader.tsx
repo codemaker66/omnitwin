@@ -12,10 +12,14 @@ const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 /** Maximum file size in bytes (10 MB). */
 const MAX_FILE_SIZE = 10 * 1024 * 1024;
 
-interface FileUploadStatus {
+interface UploadRow {
+  /** One file given once: two of the same name and size are two rows. */
+  readonly key: number;
   readonly file: File;
+  /** The person who gave it, taken then: a notice naming the file is shown to them alone, though they may have signed out by the time it is said. */
+  readonly person: string | null;
   readonly progress: number;
-  readonly status: "uploading" | "done" | "error";
+  readonly status: "uploading" | "adding" | "done" | "not-uploaded" | "not-added";
   readonly fileId: string | null;
   readonly error: string | null;
 }
@@ -23,7 +27,11 @@ interface FileUploadStatus {
 interface FileUploaderProps {
   readonly context: string;
   readonly contextId: string;
-  readonly onUploaded: (fileId: string, filename: string) => void;
+  /**
+   * Puts the uploaded file where it belongs, for the person who gave it. "Done" is said once this has ended. Where it
+   * fails, the row says what it failed with and offers to try again with the same file, without a second upload.
+   */
+  readonly onUploaded: (fileId: string, filename: string, person: string | null) => Promise<void>;
 }
 
 const dropZoneStyle: React.CSSProperties = {
@@ -33,17 +41,47 @@ const dropZoneStyle: React.CSSProperties = {
   background: "rgba(255,247,232,0.04)",
 };
 
+let rowsGiven = 0;
+
 export function FileUploader({ context, contextId, onUploaded }: FileUploaderProps): React.ReactElement {
-  const [uploads, setUploads] = useState<FileUploadStatus[]>([]);
+  const [uploads, setUploads] = useState<readonly UploadRow[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const addToast = useToastStore((s) => s.addToast);
   const viewerId = useAuthStore((s) => s.user?.id ?? null);
 
+  const change = (row: UploadRow, next: Partial<UploadRow>): void => {
+    setUploads((prev) => prev.map((one) => (one.key === row.key ? { ...one, ...next } : one)));
+  };
+
+  /** Puts a file that is uploaded where it belongs. */
+  const add = async (row: UploadRow, fileId: string): Promise<void> => {
+    change(row, { status: "adding", fileId, progress: 100, error: null });
+    try {
+      await onUploaded(fileId, row.file.name, row.person);
+      change(row, { status: "done" });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Uploaded, but not added";
+      change(row, { status: "not-added", error: message });
+      addToast(`${row.file.name}: ${message}`, "error", { person: row.person });
+    }
+  };
+
+  const upload = async (row: UploadRow): Promise<void> => {
+    change(row, { status: "uploading", progress: 0, error: null });
+    let fileId: string;
+    try {
+      ({ fileId } = await uploadFile(row.file, context, contextId, (p: UploadProgress) => { change(row, { progress: p.percent }); }));
+    } catch (error: unknown) {
+      change(row, { status: "not-uploaded", error: error instanceof Error ? error.message : "Upload failed" });
+      addToast(`Failed to upload ${row.file.name}`, "error", { person: row.person });
+      return;
+    }
+    await add(row, fileId);
+  };
+
   const handleFiles = (files: FileList | null): void => {
     if (files === null) return;
-    // The person uploading, taken now: a notice naming a file, said when its upload fails,
-    // is shown to them alone, though they may have signed out by then.
     const person = viewerId;
     const validFiles = Array.from(files).filter((f) => {
       if (!ACCEPTED_TYPES.includes(f.type)) return false;
@@ -59,47 +97,16 @@ export function FileUploader({ context, contextId, onUploaded }: FileUploaderPro
     }
 
     for (const file of validFiles) {
-      const entry: FileUploadStatus = { file, progress: 0, status: "uploading", fileId: null, error: null };
-      setUploads((prev) => [...prev, entry]);
-
-      void uploadFile(file, context, contextId, (p: UploadProgress) => {
-        setUploads((prev) => prev.map((u) =>
-          u.file === file ? { ...u, progress: p.percent } : u,
-        ));
-      }).then(({ fileId }) => {
-        setUploads((prev) => prev.map((u) =>
-          u.file === file ? { ...u, status: "done" as const, fileId, progress: 100 } : u,
-        ));
-        onUploaded(fileId, file.name);
-      }).catch((err: unknown) => {
-        const message = err instanceof Error ? err.message : "Upload failed";
-        setUploads((prev) => prev.map((u) =>
-          u.file === file ? { ...u, status: "error" as const, error: message } : u,
-        ));
-        addToast(`Failed to upload ${file.name}`, "error", { person });
-      });
+      rowsGiven += 1;
+      const row: UploadRow = { key: rowsGiven, file, person, progress: 0, status: "uploading", fileId: null, error: null };
+      setUploads((prev) => [...prev, row]);
+      void upload(row);
     }
   };
 
-  const retryUpload = (upload: FileUploadStatus): void => {
-    setUploads((prev) => prev.map((u) =>
-      u.file === upload.file ? { ...u, status: "uploading" as const, progress: 0, error: null } : u,
-    ));
-    void uploadFile(upload.file, context, contextId, (p: UploadProgress) => {
-      setUploads((prev) => prev.map((u) =>
-        u.file === upload.file ? { ...u, progress: p.percent } : u,
-      ));
-    }).then(({ fileId }) => {
-      setUploads((prev) => prev.map((u) =>
-        u.file === upload.file ? { ...u, status: "done" as const, fileId, progress: 100 } : u,
-      ));
-      onUploaded(fileId, upload.file.name);
-    }).catch((err: unknown) => {
-      const message = err instanceof Error ? err.message : "Upload failed";
-      setUploads((prev) => prev.map((u) =>
-        u.file === upload.file ? { ...u, status: "error" as const, error: message } : u,
-      ));
-    });
+  const tryAgain = (row: UploadRow): void => {
+    if (row.status === "not-added" && row.fileId !== null) void add(row, row.fileId);
+    else void upload(row);
   };
 
   return (
@@ -136,23 +143,24 @@ export function FileUploader({ context, contextId, onUploaded }: FileUploaderPro
       {uploads.length > 0 && (
         <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
           {uploads.map((u) => (
-            <div key={`${u.file.name}-${String(u.file.size)}`} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "rgba(246,241,232,0.72)" }}>
-              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            <div key={u.key} data-upload-row={u.status} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: 12, color: "rgba(246,241,232,0.72)" }}>
+              <span style={{ flex: "1 1 120px", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {u.file.name}
               </span>
               {u.status === "uploading" && (
                 <ActivityStatus progress={u.progress}>Uploading {String(Math.round(u.progress))}%</ActivityStatus>
               )}
+              {u.status === "adding" && <ActivityStatus>Uploaded. Adding it…</ActivityStatus>}
               {u.status === "done" && <span style={{ color: "#22c55e" }}>Done</span>}
-              {u.status === "error" && (
+              {(u.status === "not-uploaded" || u.status === "not-added") && (
                 <>
-                  <span role="alert" style={{ color: "#ffd89a" }}>{u.error ?? "Upload failed"}</span>
+                  <span role="alert" style={{ color: "#ffd89a" }}>{u.error}</span>
                   <button
                     type="button"
-                    onClick={() => { retryUpload(u); }}
+                    onClick={() => { tryAgain(u); }}
                     style={{ background: "none", border: "none", color: "#68d8d2", cursor: "pointer", fontSize: 12, textDecoration: "underline" }}
                   >
-                    Retry
+                    {u.status === "not-added" ? "Try again" : "Retry"}
                   </button>
                 </>
               )}

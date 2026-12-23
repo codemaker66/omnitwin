@@ -1,0 +1,299 @@
+import { randomUUID } from "node:crypto";
+import type { FastifyInstance } from "fastify";
+import { readPlanLoadResponse, type PlanEnvelopeV1 } from "@omnitwin/types";
+import { PlanStateAnswerSchema, type PlanStateAnswer } from "@omnitwin/types/plan-save";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as schema from "../db/schema.js";
+import type { PlanSwitches } from "../services/plan-access.js";
+import type { PlanSaving } from "../services/plan-save-admit.js";
+import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
+import {
+  PLAN_ASKERS, PLAN_ASKER_NAMES, PLAN_KINDS, PLAN_KIND_NAMES, PLAN_MEETINGS_OPEN,
+  disposablePlatformDatabase, plantPlansAndReaders, serverOn, watchedPlanRoutes,
+  type PlanAskerName, type PlanKindName, type PlansAndReaders,
+} from "./helpers/plan-readers.js";
+import { storedPlan } from "./helpers/stored-plans.js";
+
+// ---------------------------------------------------------------------------
+// Where a plan stands, asked without its document: GET /plans/:id/state
+// (T-926).
+//
+// A device asks this before it sends and while it waits, and goes by it. So
+// every kind of reader asks it of every kind of plan, through the whole app on
+// the migrated database, and each answer is held to what the load tells the
+// same reader of the same plan. What the load tells each is written down in
+// plan-load-postgres.test.ts.
+//
+// Opt-in, disposable PostgreSQL only.
+// ---------------------------------------------------------------------------
+
+process.env["NODE_ENV"] = "test";
+const target = disposablePlatformDatabase("Plan state tests");
+
+// No sign-in library is asked anything: a token that is no test user is refused here.
+vi.mock("@clerk/backend", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  verifyToken: () => Promise.reject(new Error("not a token of this suite")),
+}));
+
+const NOON = Date.UTC(2026, 11, 21, 12, 0, 0);
+const MINUTE_MS = 60_000;
+const NO_STORE = "private, no-store";
+const ENDED = { authorization: "Bearer not.a.token" };
+
+describe.skipIf(target === undefined)("where a plan stands, on the migrated database", () => {
+  let pool: Pool;
+  let server: FastifyInstance;
+  let them: PlansAndReaders;
+  let clock = NOON;
+  const lines: string[] = [];
+
+  /** A minute on: every limiter's window is over. */
+  function nextMinute(): void {
+    clock += MINUTE_MS + 1_000;
+    vi.setSystemTime(clock);
+  }
+
+  beforeAll(async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(clock);
+    pool = new Pool({ connectionString: target, application_name: `plan_state_${randomUUID()}`, max: 4 });
+    them = await plantPlansAndReaders(pool, drizzle(pool, { schema }), new Date(NOON - 3 * MINUTE_MS));
+    server = await serverOn(target, (line) => { lines.push(line); });
+  }, 180_000);
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    nextMinute();
+  });
+  afterEach(() => { vi.useRealTimers(); });
+  afterAll(async () => {
+    vi.useRealTimers();
+    await server?.close();
+    await them?.giveBack();
+    await pool?.end();
+  });
+
+  const ask = async (at: FastifyInstance, url: string, headers: Record<string, string> = {}) => {
+    const answer = await at.inject({ method: "GET", url, headers });
+    return { status: answer.statusCode, body: answer.json<unknown>(), cacheControl: answer.headers["cache-control"] };
+  };
+  const loadOf = (at: FastifyInstance, id: string, headers?: Record<string, string>) => ask(at, `/plans/${id}`, headers);
+  const stateOf = (at: FastifyInstance, id: string, headers?: Record<string, string>) => ask(at, `/plans/${id}/state`, headers);
+
+  function envelopeIn(body: unknown): PlanEnvelopeV1 {
+    const read = readPlanLoadResponse(body);
+    if (read.kind !== "whole") throw new Error("A document this version cannot read");
+    return read.envelope;
+  }
+  /** Strict at every level: a field nobody named fails here. */
+  const stateIn = (body: unknown): PlanStateAnswer["data"] => PlanStateAnswerSchema.parse(body).data;
+  const accessOf = ({ access: { mode, viewReason, withheld } }: PlanEnvelopeV1 | PlanStateAnswer["data"]) => ({ mode, viewReason, withheld });
+
+  it("the state is the load's own revision, removals, review status and access", async () => {
+    // Two plans whose counts are not where every plan starts, so that none of them can be a constant.
+    const MOVED: Partial<Record<PlanKindName, readonly [number, number, number]>> = { "a public preview": [12, 4, 3], "a claimed plan, sent": [31, 2, 1] };
+    const count = (name: PlanKindName, [revision, removals, notesRemovedAt]: readonly [number, number, number]) => pool.query(
+      "UPDATE configurations SET revision = $2, removals = $3, notes_removed_at = $4 WHERE id = $1", [them.plan(name).id, revision, removals, notesRemovedAt],
+    );
+    for (const name of PLAN_KIND_NAMES) if (MOVED[name] !== undefined) await count(name, MOVED[name]);
+    let opened = 0;
+    for (const name of PLAN_KIND_NAMES) {
+      nextMinute();
+      const plan = them.plan(name);
+      const [revision, removals, notesRemovedAt] = MOVED[name] ?? [7, 1, 1];
+      for (const asker of PLAN_ASKER_NAMES) {
+        const where = `${asker} at ${name}`;
+        const headers = them.headersFor(PLAN_ASKERS[asker], plan);
+        const load = await loadOf(server, plan.id, headers);
+        const state = await stateOf(server, plan.id, headers);
+        // Whoever the load refuses is told the same here, to the letter.
+        if (load.status !== 200) {
+          expect(state, where).toEqual(load);
+          continue;
+        }
+        opened += 1;
+        const envelope = envelopeIn(load.body);
+        expect({ status: state.status, cacheControl: state.cacheControl, data: stateIn(state.body) }, where).toEqual({
+          status: 200, cacheControl: NO_STORE, data: {
+            revision, removals, notesRemovedAt, reviewStatus: PLAN_KINDS[name].review, access: accessOf(envelope),
+            savedAt: new Date(NOON - 3 * MINUTE_MS).toISOString(), guests: null, serverNow: new Date(clock).toISOString(),
+          },
+        });
+        expect({ revision: envelope.plan.revision, removals: envelope.plan.removals, status: envelope.review.status, savedAt: envelope.plan.savedAt }, where)
+          .toEqual({ revision, removals, status: PLAN_KINDS[name].review, savedAt: new Date(NOON - 3 * MINUTE_MS).toISOString() });
+        // And no word of the plan: not its name, a piece's label or note, the venue's note with its review, its code or its picture.
+        expect(JSON.stringify(state.body), where).not.toContain("CANARY");
+        expect(JSON.stringify(state.body), where).not.toContain(plan.code);
+      }
+    }
+    // Every meeting of a plan and a reader that the load's own suite says opens, and no other.
+    expect(opened).toBe(PLAN_MEETINGS_OPEN);
+    for (const name of PLAN_KIND_NAMES) if (MOVED[name] !== undefined) await count(name, [7, 1, 1]);
+  }, 60_000);
+
+  it("removals is 1 on every plan from this release", async () => {
+    // Of every kind, and one made and saved by today's routes.
+    const made = await server.inject({ method: "POST", url: "/public/configurations", payload: { spaceId: them.hallId } });
+    expect(made.statusCode, made.body.slice(0, 300)).toBe(201);
+    const { id, claimSecret, revision } = made.json<{ data: { id: string; claimSecret: string; revision: number } }>().data;
+    const maker = { "x-plan-claim-secret": claimSecret };
+    const saved = await server.inject({ method: "POST", url: `/public/configurations/${id}/objects/batch`, headers: maker, payload: { expectedRevision: revision, notesIncluded: true, objects: [] } });
+    expect(saved.statusCode, saved.body.slice(0, 300)).toBe(200);
+    expect(stateIn((await stateOf(server, id, maker)).body)).toMatchObject({ revision: revision + 1, removals: 1, notesRemovedAt: 1 });
+    const ids = [id, ...PLAN_KIND_NAMES.map((name) => them.plan(name).id)];
+    const { rows } = await pool.query("SELECT removals, notes_removed_at, plan_format, count(*)::int AS plans FROM configurations WHERE id = ANY($1::uuid[]) GROUP BY 1, 2, 3", [ids]);
+    expect(rows).toEqual([{ removals: 1, notes_removed_at: 1, plan_format: 1, plans: ids.length }]);
+  });
+
+  it("a stranger's statements are those for no plan", async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    const watched = await watchedPlanRoutes(target, "plan_state_stranger");
+    try {
+      const work = async (id: string, headers: Record<string, string>) => {
+        watched.statements.length = 0;
+        return { ...await stateOf(watched.alone, id, headers), statements: [...watched.statements] };
+      };
+      const nothing = await work(randomUUID(), {});
+      expect(nothing).toMatchObject({ status: 404, cacheControl: NO_STORE, body: { error: "This plan was not found. If it is saved to an account, sign in to open it.", code: "PLAN_NOT_FOUND" } });
+      expect(nothing.statements.length).toBeGreaterThan(0);
+      for (const name of ["a claimed plan", "a claimed plan, approved", "a plan a departed account left", "a deleted public preview", "a deleted claimed plan"] as const) {
+        const plan = them.plan(name);
+        for (const asker of ["a link", "its maker", "the maker of another plan"] as const) {
+          expect(await work(plan.id, them.headersFor(PLAN_ASKERS[asker], plan)), `${asker} at ${name}`).toEqual(nothing);
+        }
+      }
+      // Whoever may open the plan is answered from one read-only snapshot, and the document is not read for it.
+      const opened = await work(them.plan("a public preview").id, them.headersFor(PLAN_ASKERS["its maker"], them.plan("a public preview")));
+      expect(opened.status).toBe(200);
+      expect(opened.statements[0]).toMatch(/^begin\b.*\brepeatable read\b.*\bread only$/iu);
+      expect(opened.statements.at(-1)).toBe("commit");
+      const between = opened.statements.slice(1, -1);
+      expect(between.length).toBeGreaterThan(0);
+      expect(between.filter((statement) => !/^\s*select\b/iu.test(statement) || /placed_objects|plan_documents/iu.test(statement))).toEqual([]);
+    } finally {
+      await watched.close();
+    }
+  });
+
+  it("the answer is never kept by anything in between", async () => {
+    const plan = them.plan("a claimed plan");
+    const owner = them.headersFor(PLAN_ASKERS["the owner"]);
+    const answers: readonly (readonly [string, number, string, Record<string, string>])[] = [
+      ["opened", 200, `/plans/${plan.id}/state`, owner],
+      ["not an id", 400, `/plans/${plan.code}/state`, owner],
+      ["a query", 400, `/plans/${plan.id}/state?view=approved`, owner],
+      ["a sign-in that has ended", 401, `/plans/${plan.id}/state`, ENDED],
+      ["not theirs", 403, `/plans/${plan.id}/state`, them.headersFor(PLAN_ASKERS["somebody signed in"])],
+      ["not found", 404, `/plans/${plan.id}/state`, {}],
+      ["whether a plan can be made", 200, "/plans/new", {}],
+    ];
+    for (const [what, status, url, headers] of answers) {
+      const answer = await ask(server, url, headers);
+      expect([what, answer.status, answer.cacheControl]).toEqual([what, status, NO_STORE]);
+    }
+    // One address answers two readers differently: the maker is told more than a reader by link.
+    const preview = them.plan("a public preview");
+    const withheld = async (asker: PlanAskerName) => stateIn((await stateOf(server, preview.id, them.headersFor(PLAN_ASKERS[asker], preview))).body).access.withheld;
+    expect([await withheld("its maker"), await withheld("a link")]).toEqual([[], ["notes", "brief"]]);
+  });
+
+  it("a code is not a plan's id here", async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    const watched = await watchedPlanRoutes(target, "plan_state_code");
+    try {
+      // A plan's own code, a code of none and no code at all are answered alike, and nothing is looked up.
+      for (const ref of [them.plan("a public preview").code, "zzzzzz", "local-12"]) {
+        expect(await stateOf(watched.alone, ref), ref).toEqual({ status: 400, body: { error: "Not a plan's id", code: "VALIDATION_ERROR" }, cacheControl: NO_STORE });
+      }
+      expect(watched.statements).toEqual([]);
+      expect((await stateOf(watched.alone, them.plan("a public preview").id.toUpperCase())).status).toBe(200);
+    } finally {
+      await watched.close();
+    }
+  });
+
+  it("the load and the state read give one `access` for every kind of plan and reader, because one function builds the facts", async () => {
+    if (target === undefined) throw new Error("Explicit test database required");
+    // Once saving opens, both must also agree on who may change what: a plan the load calls editable and the state
+    // read does not is a device that never sends. So the same matrix with the switches open, which this release
+    // never answers. A plan Studio would number otherwise than its tables are cannot be adopted; one is planted here.
+    const renumbered = await them.insertPlan({ ownerId: them.readers.owner.id, tableLabel: "Table 9" });
+    const named = them.plan("a claimed plan").id;
+    const settings: readonly (readonly [string, PlanSwitches, (name: PlanKindName) => boolean])[] = [
+      ["every plan may be adopted", { saveRoute: "open", adoption: "open", adoptionPlanIds: new Set() }, () => true],
+      ["one named plan may be adopted", { saveRoute: "open", adoption: "named", adoptionPlanIds: new Set([named, renumbered.id]) }, (name) => name === "a claimed plan"],
+      ["saving is closed", { saveRoute: "closed", adoption: "open", adoptionPlanIds: new Set() }, () => false],
+    ];
+    const HELD = ["submitted", "under_review", "approved", "archived"];
+    for (const [setting, switches, openTo] of settings) {
+      const saving: PlanSaving = {
+        save: () => Promise.reject(new Error("nothing is saved here")), make: () => Promise.reject(new Error("nothing is made here")),
+        open: () => Promise.resolve(true), switches: () => Promise.resolve(switches),
+      };
+      const { alone, close } = await watchedPlanRoutes(target, "plan_state_switches", saving);
+      try {
+        let opened = 0;
+        for (const name of PLAN_KIND_NAMES) {
+          const plan = them.plan(name);
+          for (const asker of PLAN_ASKER_NAMES) {
+            const headers = them.headersFor(PLAN_ASKERS[asker], plan);
+            const load = await loadOf(alone, plan.id, headers);
+            if (load.status !== 200) continue;
+            opened += 1;
+            const where = `${asker} at ${name}, where ${setting}`;
+            const { access } = stateIn((await stateOf(alone, plan.id, headers)).body);
+            expect(access, where).toEqual(accessOf(envelopeIn(load.body)));
+            // Written down here, not taken from either: who may change it.
+            const held = HELD.includes(PLAN_KINDS[name].review) && asker !== "the venue's admin" && asker !== "a platform administrator";
+            const furnished = !name.includes("not furnished");
+            expect(access.mode, where).toBe(openTo(name) && furnished && !held ? "edit" : "view");
+          }
+        }
+        expect(opened, setting).toBe(PLAN_MEETINGS_OPEN);
+        const owner = them.headersFor(PLAN_ASKERS["the owner"]);
+        const kept = stateIn((await stateOf(alone, renumbered.id, owner)).body).access;
+        expect(kept, setting).toEqual({ mode: "view", viewReason: "saving-not-open", withheld: [] });
+        expect(accessOf(envelopeIn((await loadOf(alone, renumbered.id, owner)).body)), setting).toEqual(kept);
+      } finally {
+        await close();
+      }
+    }
+
+    // A document plan needs no adoption: it may be changed as soon as the save route is open.
+    await withDocumentPlans(pool, async () => {
+      const id = randomUUID();
+      const { stored, notes } = storedPlan("stack-of-ten");
+      await plantDocumentPlan(pool, { id, venueId: them.venueId, spaceId: them.hallId, ownerId: null, isPublicPreview: true, stored, notes });
+      const saving: PlanSaving = {
+        save: () => Promise.reject(new Error("nothing is saved here")), make: () => Promise.reject(new Error("nothing is made here")),
+        open: () => Promise.resolve(true), switches: () => Promise.resolve({ saveRoute: "open", adoption: "closed", adoptionPlanIds: new Set() }),
+      };
+      const watched = await watchedPlanRoutes(target, "plan_state_document", saving);
+      try {
+        const access = { mode: "edit", viewReason: null, withheld: ["notes", "brief"] };
+        const state = stateIn((await stateOf(watched.alone, id)).body);
+        expect(state).toMatchObject({ revision: 1, removals: 1, access });
+        expect(watched.statements.filter((statement) => /placed_objects|plan_documents/iu.test(statement))).toEqual([]);
+        expect(accessOf(envelopeIn((await loadOf(watched.alone, id)).body))).toEqual(access);
+      } finally {
+        await watched.close();
+      }
+    });
+  }, 60_000);
+
+  it("a plan in another venue's room opens for nobody here either, and only who might have opened it meets the server's failure", async () => {
+    const roomId = randomUUID();
+    await pool.query("INSERT INTO spaces (id, venue_id, name, slug, width_m, length_m, height_m, floor_plan_outline) VALUES ($1, $2, 'TEST ONLY room', $3, 21.14, 10.59, 6.70, '[]'::jsonb)", [roomId, them.otherVenueId, `odd-${roomId}`]);
+    const owned = await them.insertPlan({ ownerId: them.readers.owner.id, spaceId: roomId });
+    for (const asker of PLAN_ASKER_NAMES) {
+      const headers = them.headersFor(PLAN_ASKERS[asker], owned);
+      const load = await loadOf(server, owned.id, headers);
+      expect(await stateOf(server, owned.id, headers), asker).toEqual(load);
+      expect(load.status, asker).toBe(["the owner", "the venue's admin", "the venue's manager", "the venue's staff", "the venue's hallkeeper", "a platform administrator"].includes(asker) ? 500
+        : "user" in PLAN_ASKERS[asker] ? 403 : 404);
+    }
+  });
+});

@@ -8,8 +8,7 @@ import type { ReactNode } from "react";
 // Mock all API modules
 vi.mock("../api/clients.js", () => ({
   searchClients: vi.fn(),
-  getClientProfile: vi.fn(),
-  getLeadProfile: vi.fn(),
+  getClientFile: vi.fn(),
   getRecentEnquiries: vi.fn(),
 }));
 
@@ -508,8 +507,7 @@ describe("clients API", () => {
   it("exports all functions", async () => {
     const mod = await import("../api/clients.js");
     expect(typeof mod.searchClients).toBe("function");
-    expect(typeof mod.getClientProfile).toBe("function");
-    expect(typeof mod.getLeadProfile).toBe("function");
+    expect(typeof mod.getClientFile).toBe("function");
     expect(typeof mod.getRecentEnquiries).toBe("function");
   });
 });
@@ -784,7 +782,7 @@ describe("LoadoutDetail photo improvements (#37, #38) — source-grep", () => {
 
   it("disables Move Up on the first photo and Move Down on the last", async () => {
     const { codeOnly } = await readSource("src/components/dashboard/LoadoutDetail.tsx");
-    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*0\s*\|\|\s*busyAction\s*!==\s*null\}/);
-    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*loadout\.photos\.length\s*-\s*1\s*\|\|\s*busyAction\s*!==\s*null\}/);
+    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*0\s*\|\|\s*busy\}/);
+    expect(codeOnly).toMatch(/disabled=\{idx\s*===\s*loadout\.photos\.length\s*-\s*1\s*\|\|\s*busy\}/);
   });
 });

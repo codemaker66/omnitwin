@@ -144,6 +144,23 @@
         "const API_ENQUIRY_ROUTE = resolve(import.meta.dirname, \"../../../../../api/src/routes/public-enquiries.ts\");"
       ]
     },
+    "packages/web/src/components/editor/__tests__/review-move-refusal.test.ts": {
+      "why": "Reads what the API answers when a Submit or a Withdraw for review does not go through (the review route, the practice-review rule, the lock answer, the limiter and the error normaliser), to hold the words the planner says for each to the answers the API gives.",
+      "reads": [
+        "packages/api/src/index.ts",
+        "packages/api/src/middleware/error-normalizer.ts",
+        "packages/api/src/routes/configuration-reviews.ts",
+        "packages/api/src/services/internal-demo-review.ts",
+        "packages/api/src/utils/sql-state.ts"
+      ],
+      "lines": [
+        "const API_REVIEW_ROUTE = resolve(import.meta.dirname, \"../../../../../api/src/routes/configuration-reviews.ts\");",
+        "const API_PRACTICE_RULE = resolve(import.meta.dirname, \"../../../../../api/src/services/internal-demo-review.ts\");",
+        "const API_LOCK_ANSWER = resolve(import.meta.dirname, \"../../../../../api/src/utils/sql-state.ts\");",
+        "const API_SERVER = resolve(import.meta.dirname, \"../../../../../api/src/index.ts\");",
+        "const API_ERROR_NORMALIZER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/error-normalizer.ts\");"
+      ]
+    },
     "packages/web/src/pages/TradesHallVisualPage.tsx": {
       "why": "A state of the replay panel, named after where its data came from. It is a word, not a path.",
       "lines": [

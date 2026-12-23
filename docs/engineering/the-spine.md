@@ -416,7 +416,9 @@ no event, wait with it.
 
 `readSpineInvariant` (`services/event-spine-invariant.ts`) is one read-only
 statement: **nine numbers from thirteen sub-selects**, each of which can be scoped
-to one venue. Every number must read zero:
+to one venue. Read over every venue, as the nightly run reads them, they include a
+marked test venue ([its note](test-venue.md)), as the join does. Every number must
+read zero:
 
 | Number | What it counts |
 | --- | --- |

@@ -15,6 +15,11 @@
 //   - `handle.put(key, value)`   — upsert.
 //   - `handle.get(key)`          — returns StoredValue<T> | null.
 //   - `handle.delete(key)`       — idempotent.
+//   - `handle.durable`           — whether what is put here outlasts the page.
+//
+// A write (put, delete and the one-step writes below) settles when its
+// transaction has committed, and rejects when the transaction is aborted:
+// a caller told "written" may tell a person "saved".
 //   - `handle.deleteIf(key, matches)` — deletes only while the entry still
 //     matches, compared and deleted in one step of the store.
 //   - `handle.upsert(key, compute)`   — writes what `compute` makes of the
@@ -70,6 +75,10 @@ export interface CacheBackend {
 }
 
 export interface CacheHandle<T> {
+  /** Whether what is put here outlasts the page. False for the in-memory
+   *  store a browser without IndexedDB falls back to: a caller that tells a
+   *  person their work is saved on the device asks this first. */
+  readonly durable: boolean;
   get(key: string): Promise<StoredValue<T> | null>;
   put(key: string, value: T): Promise<void>;
   delete(key: string): Promise<void>;
@@ -177,11 +186,28 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
       const transaction = db.transaction(storeName, mode);
       const store = transaction.objectStore(storeName);
       const req = op(store);
-      req.onsuccess = () => {
+      if (mode === "readonly") {
+        req.onsuccess = () => {
+          resolve(req.result);
+        };
+        req.onerror = () => {
+          reject(req.error ?? new Error("indexedDB op failed"));
+        };
+        return;
+      }
+      // A write is kept only once its transaction has committed. The request
+      // succeeds before that, and the commit can still fail (the store is
+      // full, the disk errs, the page is closing): the transaction aborts and
+      // nothing is stored. So a write settles with its transaction, as the
+      // one-step writes below do, never with its request.
+      transaction.oncomplete = () => {
         resolve(req.result);
       };
-      req.onerror = () => {
-        reject(req.error ?? new Error("indexedDB op failed"));
+      transaction.onerror = () => {
+        reject(transaction.error ?? req.error ?? new Error("indexedDB write failed"));
+      };
+      transaction.onabort = () => {
+        reject(transaction.error ?? req.error ?? new Error("indexedDB write aborted"));
       };
     });
   }
@@ -329,17 +355,16 @@ function idbBackend(dbName: string, storeName: string): CacheBackend {
 
 /**
  * Open a typed cache. In a browser with IndexedDB, uses IDB; falls
- * back to in-memory when unavailable (SSR, Safari private mode).
+ * back to in-memory when unavailable (SSR, Safari private mode), and the
+ * handle then says it is not durable: nothing put there outlasts the page.
  */
 export function openCache<T>(opts: {
   readonly dbName: string;
   readonly storeName: string;
 }): CacheHandle<T> {
-  const backend: CacheBackend = typeof indexedDB === "undefined"
-    ? memoryBackend()
-    : idbBackend(opts.dbName, opts.storeName);
-
-  return withBackend<T>(backend);
+  return typeof indexedDB === "undefined"
+    ? withBackend<T>(memoryBackend(), false)
+    : withBackend<T>(idbBackend(opts.dbName, opts.storeName));
 }
 
 /** A stored entry, or null for anything that is not one. */
@@ -353,10 +378,13 @@ function asStoredValue<T>(raw: unknown): StoredValue<T> | null {
 /**
  * Construct a typed handle given a specific backend. Pure wiring —
  * exported so tests can inject `memoryBackend()` directly without
- * touching `openCache`.
+ * touching `openCache`. `durable` is what the handle says of itself
+ * (CacheHandle.durable); a backend handed in is taken to keep what it is
+ * given unless the caller says otherwise.
  */
-export function withBackend<T>(backend: CacheBackend): CacheHandle<T> {
+export function withBackend<T>(backend: CacheBackend, durable = true): CacheHandle<T> {
   return {
+    durable,
     async get(key) {
       return asStoredValue<T>(await backend.get(key));
     },

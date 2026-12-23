@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { eq, and, asc, inArray, isNull, sql } from "drizzle-orm";
 import {
-  users, configurations, contacts, enquiries, guestLeads,
+  users, configurations, enquiries, guestLeads,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
@@ -11,7 +11,8 @@ import { canManageCommercial, canReadClients } from "../utils/query.js";
 import {
   contactProfile, leadGivenToVenue, OUTER_GUEST_LEAD, searchClients, type GuestLeadColumns,
 } from "../services/client-search.js";
-import { onePerHuman, PERSON_KINDS, readPersonFile } from "../services/client-file.js";
+import { onePerHuman, PERSON_KINDS, readPersonFile, venuesOf } from "../services/client-file.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -99,7 +100,9 @@ export async function clientRoutes(
   // opened from any record that stands for them (a People Book person, a
   // signed-in user or a guest lead). Each entry only for the roles that read
   // it on its own route; another venue's person is not found. A platform
-  // admin names the venue (?venueId=), or reads a person at their own venue.
+  // admin names the venue (?venueId=), or reads a person at their own venue;
+  // with neither, at the one venue that holds them, and is asked which where
+  // more than one does.
   server.get("/file/:kind/:id", { preHandler: [authenticate] }, async (request, reply) => {
     // A client's requests and conversations, as their own reads keep them:
     // never stored by a browser or a shared cache.
@@ -112,13 +115,13 @@ export async function clientRoutes(
     let venueId = request.user.venueId;
     if (isPlatformAdmin(request.user)) {
       venueId = query.data.venueId ?? venueId;
-      if (venueId === null && params.data.kind === "contact") {
-        const [person] = await db.select({ venueId: contacts.venueId }).from(contacts)
-          .where(eq(contacts.id, params.data.id)).limit(1);
-        venueId = person?.venueId ?? null;
-      }
       if (venueId === null) {
-        return reply.status(400).send({ error: "Name the venue whose record to read", code: "VENUE_REQUIRED" });
+        const [only, another] = await venuesOf(db, params.data);
+        if (only === undefined) return reply.status(404).send({ error: "Client not found", code: "NOT_FOUND" });
+        if (another !== undefined) {
+          return reply.status(400).send({ error: "Name the venue whose record to read", code: "VENUE_REQUIRED" });
+        }
+        venueId = only;
       }
     }
     if (venueId === null || !canReadClients(request.user, venueId)) {
@@ -307,14 +310,15 @@ export async function clientRoutes(
     };
   });
 
-  // GET /clients/recent — last 20 enquiries with contact info
+  // GET /clients/recent — last 20 enquiries with contact info. For a platform
+  // admin, every venue's but a test one's, here and in the list below.
   server.get("/recent", { preHandler: [authenticate] }, async (request, reply) => {
     if (!canReadClients(request.user, request.user.venueId ?? "")) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
 
     const venueFilter = isPlatformAdmin(request.user)
-      ? undefined
+      ? outsideTestVenues(enquiries.venueId)
       : eq(enquiries.venueId, request.user.venueId ?? "");
 
     const recentEnquiries = await db.select(enquiryClientColumns)
@@ -335,7 +339,7 @@ export async function clientRoutes(
     const upcoming = await db.select(enquiryClientColumns)
       .from(enquiries)
       .where(and(
-        isPlatformAdmin(request.user) ? undefined : eq(enquiries.venueId, request.user.venueId ?? ""),
+        isPlatformAdmin(request.user) ? outsideTestVenues(enquiries.venueId) : eq(enquiries.venueId, request.user.venueId ?? ""),
         inArray(enquiries.state, [...LIVE_ENQUIRY_STATES]),
         sql`${enquiries.preferredDate} >= (now() AT TIME ZONE 'Europe/London')::date`,
         sql`${enquiries.preferredDate} < (now() AT TIME ZONE 'Europe/London')::date + 366`,

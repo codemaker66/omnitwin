@@ -10,9 +10,13 @@ import { isUnstaffed, UNSTAFFED_HORIZON_MS, type TurnRoundCrew } from "./turn-ro
 //
 // The edge moves only for a new instruction. Every instruction that stands is
 // named here, shown or covered by a stronger one, so that falling back to one
-// (a request taken, an activity under way, a supplier marked in) is never
-// taken for a new one. Each is named by the read it came from, so that a read
-// landing for the first time is not either.
+// (an activity under way, a supplier marked in) is never taken for a new one.
+// Each is named by the read it came from, so that a read landing for the
+// first time is not either.
+//
+// A request is no part of it: the cards draw none, so an edge for one would
+// be a colour with no words. The next action and the panel carry requests,
+// and the next action's mark has their arrival stamp.
 // ---------------------------------------------------------------------------
 
 const MINUTE = 60_000;
@@ -29,7 +33,7 @@ export type Instruction = `${Source}:${string}`;
 
 type TaskTone = "finish" | "supplier" | "staffing" | "phase";
 type StageTone = "green" | "amber" | "amber-deep" | "live" | "reset";
-export type SignalTone = TaskTone | StageTone | "urgent" | "risk" | "request" | "changed";
+export type SignalTone = TaskTone | StageTone | "risk" | "changed";
 
 export interface BoardTask {
   readonly tone: TaskTone;
@@ -39,7 +43,7 @@ export interface BoardTask {
 export interface BoardSignal {
   /** The edge: the most pressing thing about the booking. */
   readonly tone: SignalTone;
-  /** The booking's own next instruction, in its own tone under a request or a risk. */
+  /** The booking's own next instruction, in its own tone under a risk. */
   readonly task: BoardTask | null;
   /** The instructions the edge and the words are showing. */
   readonly shown: readonly Instruction[];
@@ -179,23 +183,18 @@ export function boardSignals(
     const tasks = tasksOf(slot);
     const task = tasks[0] ?? null;
     const stage = stageOf(slot);
-    const ring = slot.attention?.level;
-    const requests = (slot.attention?.unownedIds ?? []).map((id): Instruction => `board:request/${id}`);
-    if (ring === "urgent") requests.push("board:urgent");
     const risk = slot.exception === null ? null : riskOf(slot.exception);
     // Numbered, so one more is new and one fewer is not.
     const changed = Array.from({ length: changes.get(slot.bookingId) ?? 0 }, (_, index): Instruction => `board:change/${String(index + 1)}`);
 
-    // One moving edge. Even when a request wins it, the other instruction,
-    // the booking's own clock and the request ring remain legible.
+    // One moving edge. Even when a risk wins it, the other instruction and
+    // the booking's own clock remain legible.
     const edge: { readonly tone: SignalTone; readonly shown: readonly Instruction[] } | null =
-      ring === "urgent" ? { tone: "urgent", shown: requests }
-        : risk !== null ? { tone: "risk", shown: [risk] }
-          : ring === "attention" ? { tone: "request", shown: requests }
-            : task !== null ? { tone: task.tone, shown: task.instructions }
-              : changed.length > 0 && stage?.tone !== "reset" ? { tone: "changed", shown: changed }
-                : stage !== null ? { tone: stage.tone, shown: [stage.instruction] }
-                  : null;
+      risk !== null ? { tone: "risk", shown: [risk] }
+        : task !== null ? { tone: task.tone, shown: task.instructions }
+          : changed.length > 0 && stage?.tone !== "reset" ? { tone: "changed", shown: changed }
+            : stage !== null ? { tone: stage.tone, shown: [stage.instruction] }
+              : null;
     if (edge === null) continue;
     byBooking.set(slot.bookingId, {
       tone: edge.tone,
@@ -203,7 +202,6 @@ export function boardSignals(
       shown: task === null ? edge.shown : [...new Set([...edge.shown, ...task.instructions])],
       standing: [
         ...tasks.flatMap((one) => one.instructions),
-        ...requests,
         ...(risk === null ? [] : [risk]),
         ...changed,
         ...(stage === null ? [] : [stage.instruction]),

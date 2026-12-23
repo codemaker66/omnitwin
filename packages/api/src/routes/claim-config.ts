@@ -9,6 +9,7 @@ import {
   proposals,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { configurationAnswer } from "../lib/configuration-answer.js";
 import { authenticate } from "../middleware/auth.js";
 import { claimSecretMatches } from "../services/configuration-claim-secrets.js";
 
@@ -124,7 +125,7 @@ export async function claimConfigRoutes(
       case "claimed":
         // Audit log — visible in production logs, so ops can see who took which plan.
         request.log.info({ configId, userId: request.user.id }, "configuration claimed");
-        return { data: outcome.config };
+        return { data: configurationAnswer(outcome.config) };
     }
   });
 }

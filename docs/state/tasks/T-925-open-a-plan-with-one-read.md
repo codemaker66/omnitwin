@@ -1,6 +1,9 @@
 # T-925: a plan is opened with one read
 
-- Status: in review, in the pull request that adds this file.
+- Status: done. [#714](https://github.com/codemaker66/omnitwin/pull/714) merged on 22 December 2026 (master 32a81dbd1)
+  and is live. Its refusals were read on the live API without a sign-in; no plan has been opened there yet, so the end
+  check under Open still stands, as does what must hold before anything calls the route. What is marked for slice S2 is
+  taken up in [T-926](T-926-saving-a-plan-document.md).
 - Impact: 4. Effort: 3 days. Dependencies: T-923 (the platform on the Studio planner), of which this is the first
   slice's platform side. The bridge inside Studio's pages is a later part of the same task.
 - Source: slice S1 of [the contract](../../engineering/studio-bridge.md) between the Studio planner and the platform.
@@ -12,9 +15,9 @@
 
 - `GET /plans/:ref` opens a plan by its id or its six-character code, with a sign-in or without one. It answers with
   the plan, its room, what this reader may do, its review, its document and a report of what the document does not
-  carry as stored, read in one snapshot of the database. It writes nothing, and nothing in the web application calls
-  it yet. It takes no query but the two the contract names for a frozen version, and refuses those until one can be
-  opened.
+  carry as stored, read in one snapshot of the database. It changes no plan (a person's first signed-in request can
+  make or link their account, here as on every route), and nothing in the web application calls it yet. It takes no
+  query but the two the contract names for a frozen version, and refuses those until one can be opened.
 - `packages/types` has the typed plan document (`plan-document.ts`), the document a plan's stored rows give
   (`plan-rows.ts`), what a table is laid with (`plan-table-service.ts`), the rooms Studio furnishes (`plan-rooms.ts`)
   and the answer's shape (`plan-envelope.ts`). A client reads an answer in two steps (`readPlanLoadResponse`): the
@@ -74,7 +77,9 @@ document's own fields that it does not carry as stored, by the piece's id, the f
   an account that has gone left behind, deleted plans), each by id and by code. Each answer is held to its exact
   status, code and fields, its report included, to a list of fields that must be absent at any depth, and to what
   today's routes tell the same caller of the same plan: nobody who can open a plan today is refused it, nobody opens
-  one they cannot, and every value given of a piece is one that today's answers give that caller.
+  one they cannot, and every value given of a piece is one that today's answers give that caller. There is one
+  exception, made on purpose: a token that is sent and does not stand is refused at every plan, a public preview too,
+  which today's public read opens without looking at the token.
 - A token that has ended, a false one, a header of another kind, and the three refusals of a token that stands, at
   every plan and at none, by id and by code.
 - The same statements, answer and headers for a plan a stranger may not open as for no plan at all.
@@ -183,3 +188,8 @@ access, of what is withheld and of these, each of which the cases catch.
     `SELECT id FROM spaces WHERE width_m::text IN ('NaN', 'Infinity', '-Infinity') OR length_m::text IN ('NaN', 'Infinity', '-Infinity') OR height_m::text IN ('NaN', 'Infinity', '-Infinity');`
   - plans whose room is another venue's:
     `SELECT count(*) AS plans, count(*) FILTER (WHERE c.deleted_at IS NULL) AS live FROM configurations c JOIN spaces s ON s.id = c.space_id WHERE s.venue_id <> c.venue_id;`
+- 22 December 2026. Nothing people use may call this route until the design for older table numbers is agreed. The
+  older planner works a table's number out from the floor, or stores it as the table's label, and Studio numbers
+  tables by their order, so a plan can open with its tables numbered otherwise than the venue's papers have them.
+- 22 December 2026. Among rows of the same sort order a numbered table comes first, by its number, and then the rest,
+  by id. With tied rows, a chair equally near two tables of its group can be seated at either.

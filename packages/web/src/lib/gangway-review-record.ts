@@ -42,6 +42,10 @@ import { useDoorClearSpaceStore } from "../stores/door-clear-space-store.js";
 
 /** How long the pinches must stay still before the review is written, ms: a drag writes once, after it ends. */
 export const GANGWAY_RECORD_DELAY_MS = 3000;
+/** How long a written review that failed waits before it is tried again by itself, ms. */
+export const GANGWAY_RECORD_RETRY_MS = 10_000;
+/** How many times a failed write is tried again by itself; after that it waits for the next change, a submit or the person. */
+export const GANGWAY_RECORD_RETRIES = 2;
 
 /**
  * The room's pinches as derived now, open, its walls named as its staff name
@@ -91,16 +95,40 @@ export class GangwayRoomNotReadError extends Error {
   }
 }
 
+/**
+ * The review was worked out from the layout's own room, but reading the review
+ * stored with it, or writing the new one, failed: the venue's side holds an
+ * older review, or none. Until a record of that layout succeeds,
+ * isGangwayReviewNotSaved holds for it, so the review panel can say so.
+ */
+export class GangwayReviewNotSavedError extends Error {
+  readonly configId: string;
+  constructor(configId: string, cause: unknown) {
+    super("The layout's gangway review could not be saved with it.", { cause });
+    this.name = "GangwayReviewNotSavedError";
+    this.configId = configId;
+  }
+}
+
+/** A layout as stored now: its metadata, and the revision of its pieces, which only a save of the pieces moves on. */
+export interface StoredLayout {
+  readonly metadata: unknown;
+  readonly revision: number;
+}
+
 export interface GangwayRecordDeps {
-  /** The layout's metadata as stored now. */
-  readonly read: (configId: string) => Promise<unknown>;
+  /** The layout as stored now. */
+  readonly read: (configId: string) => Promise<StoredLayout>;
   readonly write: (configId: string, metadata: ConfigMetadataInput) => Promise<unknown>;
   /** Saves the layout's pieces first, so the items name saved ids; false when the save failed. */
   readonly flush: () => Promise<boolean>;
 }
 
 const DEFAULT_DEPS: GangwayRecordDeps = {
-  read: async (configId) => (await getConfig(configId)).metadata,
+  read: async (configId) => {
+    const { metadata, revision } = await getConfig(configId);
+    return { metadata, revision };
+  },
   write: (configId, metadata) => patchConfigMetadata(configId, metadata),
   flush: () => Promise.resolve(true),
 };
@@ -108,9 +136,46 @@ const DEFAULT_DEPS: GangwayRecordDeps = {
 /** The derived pinches this tab last recorded, per layout: unchanged pinches are not read or written again. */
 let recorded: { readonly configId: string; readonly derived: string } | null = null;
 let pending: ReturnType<typeof setTimeout> | null = null;
+/** The layout the waiting try is for, when it is a try by itself after a failure (not a change's own record). */
+let retryFor: string | null = null;
 /** Stops waiting for the open layout's room, while a review waits for it. */
 let stopWaitingForRoom: (() => void) | null = null;
 let running: Promise<boolean> = Promise.resolve(true);
+/** What the last scheduled record was given: the review panel's Try again records with the same. */
+let lastDeps: Partial<GangwayRecordDeps> = {};
+/**
+ * The layouts whose review could not be saved, each said in the review panel until a record of that layout
+ * succeeds. One per layout: another layout's failure, or its success, says nothing of this one's.
+ */
+const notSaved = new Set<string>();
+const notSavedListeners = new Set<() => void>();
+
+function tellNotSavedListeners(): void {
+  for (const listener of notSavedListeners) listener();
+}
+
+function markNotSaved(configId: string): void {
+  if (notSaved.has(configId)) return;
+  notSaved.add(configId);
+  tellNotSavedListeners();
+}
+
+/** A record of this layout has succeeded: it is no longer said to be unsaved. */
+function markSaved(configId: string): void {
+  if (!notSaved.delete(configId)) return;
+  tellNotSavedListeners();
+}
+
+/** Whether this layout's gangway review failed to save and has not been saved since. */
+export function isGangwayReviewNotSaved(configId: string | null): boolean {
+  return configId !== null && notSaved.has(configId);
+}
+
+/** Calls `listener` whenever isGangwayReviewNotSaved changes for any layout; returns the way to stop. */
+export function subscribeGangwayReviewNotSaved(listener: () => void): () => void {
+  notSavedListeners.add(listener);
+  return () => { notSavedListeners.delete(listener); };
+}
 
 /**
  * Whether the size and the doors the planner holds are the open layout's own
@@ -127,55 +192,149 @@ function holdsOwnRoom(): boolean {
  * the venue's decisions are kept, when it differs from the review stored. A
  * guest's preview, or no layout, records nothing (true: nothing is owed). A
  * layout with no pinch and none stored writes nothing either. Rejects when
- * the save or the write fails, and while the layout's own room is not known.
- * Runs one at a time.
+ * the save fails, while the layout's own room is not known, and, with
+ * GangwayReviewNotSavedError, when the stored review cannot be read or the new
+ * one written; isGangwayReviewNotSaved then holds for the layout at once, since
+ * a person is waiting on this (a submit, or the panel's Try again). Runs one at
+ * a time.
  */
 export function recordGangwayReview(deps: Partial<GangwayRecordDeps> = {}): Promise<boolean> {
-  const use = { ...DEFAULT_DEPS, ...deps };
-  running = running.catch(() => false).then(() => recordNow(use));
+  return queueRecord({ ...DEFAULT_DEPS, ...deps }, null).catch((error: unknown) => {
+    if (error instanceof GangwayReviewNotSavedError) markNotSaved(error.configId);
+    throw error;
+  });
+}
+
+function queueRecord(deps: GangwayRecordDeps, retryOf: string | null): Promise<boolean> {
+  running = running.catch(() => false).then(() => recordNow(deps, retryOf));
   return running;
 }
 
-async function recordNow(deps: GangwayRecordDeps): Promise<boolean> {
+/**
+ * Whether the tab holds the open layout as the server stores it: nothing
+ * unsaved, nothing on its way, and the revision the server holds.
+ */
+function holdsStoredLayout(revision: number): boolean {
+  const { isDirty, isSaving, configRevision } = useEditorStore.getState();
+  return !isDirty && !isSaving && configRevision === revision;
+}
+
+/**
+ * Records the open layout's review. One tried again by itself (`retryOf`, the
+ * layout that failed) records only that layout, still open: one that starts
+ * after another layout was opened names its own instead. It writes only from a
+ * tab that held the layout as stored when its pinches were worked out and still
+ * does: pieces saved from another tab since are recorded by that tab, and
+ * these are older. It then answers false, having written nothing.
+ */
+async function recordNow(deps: GangwayRecordDeps, retryOf: string | null): Promise<boolean> {
   const { configId, isPublicPreview } = useEditorStore.getState();
+  if (retryOf !== null && configId !== retryOf) {
+    // Queued behind another record, it started after another layout was opened: its own is still unsaved.
+    markNotSaved(retryOf);
+    return false;
+  }
   if (configId === null || isPublicPreview) return true;
   if (!(await deps.flush())) throw new Error("The layout did not save, so its gangway review was not recorded.");
   if (useEditorStore.getState().configId !== configId) return true;
   if (!holdsOwnRoom()) throw new GangwayRoomNotReadError(useEditorStore.getState().spaceLoadFailed);
+  const derivedFrom = useEditorStore.getState().configRevision;
   const items = derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, useDoorClearSpaceStore.getState().recordedRoom);
-  const stored = storedGangwayReview(await deps.read(configId));
-  const review: GangwayReview = { items: [...withGangwayDecisions(items, stored?.items ?? [])] };
   const derived = JSON.stringify(items);
-  if (stored === null ? review.items.length === 0 : JSON.stringify(stored) === JSON.stringify(review)) {
-    recorded = { configId, derived };
-    return true;
+  try {
+    const layout = await deps.read(configId);
+    if (retryOf !== null && (useEditorStore.getState().configId !== configId || derivedFrom !== layout.revision || !holdsStoredLayout(layout.revision))) return false;
+    const stored = storedGangwayReview(layout.metadata);
+    const review: GangwayReview = { items: [...withGangwayDecisions(items, stored?.items ?? [])] };
+    if (stored === null ? review.items.length !== 0 : JSON.stringify(stored) !== JSON.stringify(review)) {
+      await deps.write(configId, { gangwayReview: review });
+    }
+  } catch (error) {
+    throw new GangwayReviewNotSavedError(configId, error);
   }
-  await deps.write(configId, { gangwayReview: review });
   recorded = { configId, derived };
+  markSaved(configId);
+  // Saved, it needs no try by itself: one still waiting would only say, later, that it was not.
+  if (pending !== null && retryFor === configId) {
+    clearTimeout(pending);
+    pending = null;
+    retryFor = null;
+  }
   return true;
 }
 
 /**
  * Asks for the open layout's review to be recorded once its pinches have
  * stayed still for GANGWAY_RECORD_DELAY_MS. Pinches unchanged since the last
- * record cost nothing. A failed record is tried again at the next change, and
- * the submit records again before it goes (and stops if that fails). The
- * layout is the one open as this is asked: another opened before the pause is
- * over has had no change of its own to record.
+ * record cost nothing. A review that could not be read or written is tried
+ * again by itself, GANGWAY_RECORD_RETRY_MS later, up to GANGWAY_RECORD_RETRIES
+ * times, without a word while those tries are to come; once they are spent,
+ * isGangwayReviewNotSaved holds for the layout. A try made by itself is for the
+ * layout that failed, never another opened since (its own review is still
+ * unsaved, so it is named instead, whether that is found as its time comes or
+ * as it starts behind another record), and writes only from a tab holding that
+ * layout as stored. A layout that did not save is left to its own save. Either
+ * way it is tried again at the next change, and the submit records again
+ * before it goes (and stops if that fails). The layout is the one open as this
+ * is asked: another opened before the pause is over has had no change of its
+ * own to record.
  */
 export function scheduleGangwayReviewRecord(deps: Partial<GangwayRecordDeps>): void {
-  if (pending !== null) clearTimeout(pending);
+  scheduleRecord(deps, GANGWAY_RECORD_DELAY_MS, { configId: useEditorStore.getState().configId, retried: 0 });
+}
+
+/** What a scheduled record is for: the layout, and how many tries it has had by itself. */
+interface Asked {
+  readonly configId: string | null;
+  readonly retried: number;
+}
+
+function scheduleRecord(deps: Partial<GangwayRecordDeps>, delay: number, asked: Asked): void {
+  if (pending !== null) {
+    clearTimeout(pending);
+    // Another layout's change takes the place of a try by itself still owed to this one: it is named instead.
+    if (retryFor !== null && retryFor !== asked.configId) markNotSaved(retryFor);
+  }
   stopWaitingForRoom?.();
-  const askedFor = useEditorStore.getState().configId;
+  lastDeps = deps;
+  const retryOf = asked.retried > 0 ? asked.configId : null;
+  retryFor = retryOf;
   pending = setTimeout(() => {
     pending = null;
+    retryFor = null;
     const { configId, isPublicPreview } = useEditorStore.getState();
-    if (configId === null || configId !== askedFor || isPublicPreview) return;
+    if (retryOf !== null && (configId !== retryOf || isPublicPreview || !holdsOwnRoom())) {
+      // Its layout is no longer open as it was: nothing more is tried for it here.
+      markNotSaved(retryOf);
+      return;
+    }
+    if (configId === null || configId !== asked.configId || isPublicPreview) return;
     if (!holdsOwnRoom()) { recordOnceRoomIsKnown(deps, configId); return; }
     const derived = JSON.stringify(derivedItems(usePlacementStore.getState().placedItems, useRoomDimensionsStore.getState().dimensions, useDoorClearSpaceStore.getState().recordedRoom));
     if (recorded !== null && recorded.configId === configId && recorded.derived === derived) return;
-    recordGangwayReview(deps).catch(() => { recorded = null; });
-  }, GANGWAY_RECORD_DELAY_MS);
+    queueRecord({ ...DEFAULT_DEPS, ...deps }, retryOf).catch((error: unknown) => {
+      recorded = null;
+      // A change made meanwhile has asked for its own record already, with its own tries.
+      if (!(error instanceof GangwayReviewNotSavedError) || pending !== null) return;
+      if (asked.retried < GANGWAY_RECORD_RETRIES) {
+        scheduleRecord(deps, GANGWAY_RECORD_RETRY_MS, { configId: error.configId, retried: asked.retried + 1 });
+      } else {
+        markNotSaved(error.configId);
+      }
+    });
+  }, delay);
+}
+
+/**
+ * Records the open layout's review now, with what the last scheduled record
+ * was given, in place of any try still waiting: the review panel's Try again.
+ * Rejects as recordGangwayReview does.
+ */
+export function retryGangwayReviewRecord(): Promise<boolean> {
+  if (pending !== null) clearTimeout(pending);
+  pending = null;
+  retryFor = null;
+  return recordGangwayReview(lastDeps);
 }
 
 /** The layout has changed and its room is not known yet: asks again once it is, unless another layout is open by then. */
@@ -187,11 +346,17 @@ function recordOnceRoomIsKnown(deps: Partial<GangwayRecordDeps>, configId: strin
   stopWaitingForRoom = () => { unsubscribe(); stopWaitingForRoom = null; };
 }
 
-/** Forgets what was recorded and any record waiting. */
+/** Forgets what was recorded, any record waiting and any that failed. */
 export function resetGangwayReviewRecordForTesting(): void {
   if (pending !== null) clearTimeout(pending);
   stopWaitingForRoom?.();
   pending = null;
+  retryFor = null;
   recorded = null;
   running = Promise.resolve(true);
+  lastDeps = {};
+  if (notSaved.size > 0) {
+    notSaved.clear();
+    tellNotSavedListeners();
+  }
 }

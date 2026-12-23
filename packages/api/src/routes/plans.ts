@@ -1,19 +1,25 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { ShortCodeSchema } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { optionalSignIn } from "../middleware/optional-sign-in.js";
 import { PLAN_CLAIM_SECRET_HEADER } from "../services/configuration-claim-secrets.js";
-import { loadPlan, type PlanRef } from "../services/plan-load.js";
+import { PlanIdRefSchema, planNotOpenedAnswer, type PlanRef } from "../services/plan-access.js";
+import { loadPlan } from "../services/plan-load.js";
+import { BODY_TOO_LARGE, type PlanSaving } from "../services/plan-save-admit.js";
 import type { RequestLimiter } from "./layouts.js";
+import { closedSaving, registerPlanSaveRoutes } from "./plan-save-routes.js";
 
 // ---------------------------------------------------------------------------
-// GET /plans/:ref opens a plan with one read (T-925)
+// GET /plans/:ref opens a plan with one read (T-925). The routes that save a
+// plan and say where it stands are registered here too, from
+// routes/plan-save-routes.ts (T-926).
 //
 // `:ref` is the plan's id or its six-character code. The sign-in is optional
 // (middleware/optional-sign-in.ts), and a browser that made the plan presents
 // its claim secret in X-Plan-Claim-Secret. Who may open what, and what each
-// reader is shown, is in services/plan-load.ts. It writes nothing.
+// reader is shown, is in services/plan-access.ts; the answer is made in
+// services/plan-load.ts. Opening a plan changes no plan.
 //
 // A code can be guessed and an id cannot, so a request by code draws on the
 // same thirty a minute as the code resolver (GET /layouts/resolve), whoever is
@@ -29,12 +35,14 @@ interface PlanRoutesOptions {
   readonly db: Database;
   /** The code resolver's own limiter: the same one, so that both draw on it. */
   readonly codeLimit: RequestLimiter;
+  /** What a save and a new plan do once admitted, and what saving is open to. Left out, saving is not open. */
+  readonly saving?: PlanSaving;
+  /** The allowance making a plan draws on, when it shares one. */
+  readonly makeLimit?: RequestLimiter;
 }
 
-const IdRef = z.uuid().toLowerCase();
-
 function planRef(raw: unknown): PlanRef | null {
-  const id = IdRef.safeParse(raw);
+  const id = PlanIdRefSchema.safeParse(raw);
   if (id.success) return { id: id.data };
   const code = ShortCodeSchema.safeParse(raw);
   return code.success ? { code: code.data } : null;
@@ -70,24 +78,30 @@ const LimitedSchema = z.object({
   retryAfterSeconds: z.number(),
 });
 
-const NOT_YOURS = { error: "This plan is not open to your account.", code: "PLAN_NOT_YOURS" } as const;
-const NOT_FOUND = { error: "This plan was not found.", code: "PLAN_NOT_FOUND" } as const;
-const NOT_FOUND_SIGNED_OUT = {
-  error: "This plan was not found. If it is saved to an account, sign in to open it.",
-  code: "PLAN_NOT_FOUND",
-} as const;
+/**
+ * What is refused before a route runs, in the plan routes' own words. A page on another origin cannot read the
+ * Retry-After header, so a limiter's refusal says in its body how long to wait. A body over the general limit is
+ * refused as one over the smaller limit is, or one mistake would have two answers. Every other error is the API's.
+ *
+ * A limiter throws a plain object, and one thrown again from an error handler is sent as an answer: it is asked first.
+ */
+function answerPlanError(error: FastifyError, _request: FastifyRequest, reply: FastifyReply): FastifyReply {
+  const limited = LimitedSchema.safeParse(error);
+  if (limited.success) {
+    const { error: message, code, retryAfterSeconds } = limited.data;
+    return reply.status(429).send({ error: message, code, details: { retryAfterSeconds } });
+  }
+  if (error.code === BODY_TOO_LARGE.body.code) return reply.status(BODY_TOO_LARGE.status).send(BODY_TOO_LARGE.body);
+  throw error;
+}
 
 export async function planRoutes(server: FastifyInstance, opts: PlanRoutesOptions): Promise<void> {
   const { db, codeLimit } = opts;
+  // One for all of them: a load says a plan may be changed exactly when a save here would be accepted.
+  const { switches } = opts.saving ?? closedSaving;
 
-  // A page on another origin cannot read the Retry-After header, so the
-  // refusal's body says how long to wait. Every other error is the API's.
-  server.setErrorHandler((error, _request, reply) => {
-    const limited = LimitedSchema.safeParse(error);
-    if (!limited.success) throw error;
-    const { error: message, code, retryAfterSeconds } = limited.data;
-    return reply.status(429).send({ error: message, code, details: { retryAfterSeconds } });
-  });
+  server.setErrorHandler(answerPlanError);
+  registerPlanSaveRoutes(server, opts);
 
   server.get("/:ref", {
     // Ahead of the general limiter, which lets through any request that
@@ -115,9 +129,11 @@ export async function planRoutes(server: FastifyInstance, opts: PlanRoutesOption
 
     const user = signIn.kind === "somebody" ? signIn.user : null;
     const secret = request.headers[PLAN_CLAIM_SECRET_HEADER];
-    const load = await loadPlan(db, ref, { user, claimSecret: typeof secret === "string" ? secret : null });
-    if (load.kind === "not-yours") return reply.status(403).send(NOT_YOURS);
-    if (load.kind === "not-found") return reply.status(404).send(user === null ? NOT_FOUND_SIGNED_OUT : NOT_FOUND);
+    const load = await loadPlan(db, ref, { user, claimSecret: typeof secret === "string" ? secret : null }, switches);
+    if (load.kind !== "opened") {
+      const { status, body } = planNotOpenedAnswer(load.kind, user);
+      return reply.status(status).send(body);
+    }
 
     if (load.unfit.length > 0) {
       // By field and count, never by value: the values are a person's words. A

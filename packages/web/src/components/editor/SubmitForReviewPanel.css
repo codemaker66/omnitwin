@@ -55,8 +55,73 @@
 .submit-review__notification-choice input { accent-color: #c98a5b; vertical-align: middle; margin: 0 7px 2px 0; }
 .submit-review__notification-choice span { display: block; margin-top: 5px; color: #c5bdad; font-size: 12px; }
 .submit-review__message { font-size: 12px; line-height: 1.5; }
+/* What happened, said where it happened. It is there from the start so a screen reader hears it fill; empty, it is
+   taken out of the column, so it leaves no gap. */
+.submit-review__said { margin: 0; }
+.submit-review__said:empty { position: absolute; }
+
+/* What to know before pressing: who is emailed, what is held, what withdrawing does. */
+.submit-review__line { margin: 0 0 -4px; color: #c5bdad; font-size: 12px; line-height: 1.5; text-wrap: pretty; }
+/* What to do before sending again, where the venue's answer asks for it: said in the note's own voice, before the send. */
+.submit-review__next { margin: 0; color: #f2e8d5; font-size: 13px; line-height: 1.5; text-wrap: pretty; }
+
+/* The venue's answer, its date and its note as written. */
+.submit-review__answer {
+  display: grid;
+  gap: 2px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid #dca475;
+}
+.submit-review__answer[data-decision="approved"] { border-left-color: #8fbf9a; }
+.submit-review__answer[data-decision="rejected"] { border-left-color: #d79a8c; }
+.submit-review__answer p { margin: 0; }
+.submit-review__answer-title { color: #f2e8d5; font-size: 13px; font-weight: 600; line-height: 1.45; }
+.submit-review__answer-date { color: #c5bdad; font-size: 12px; line-height: 1.45; }
+.submit-review__answer .submit-review__answer-note {
+  margin-top: 6px;
+  color: #f2e8d5;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  text-wrap: pretty;
+}
+
+/* Something that could not be done, said plainly, with the way to try again. */
+.submit-review__notice { display: grid; gap: 8px; justify-items: start; }
+.submit-review__notice p { margin: 0; color: #f2e8d5; font-size: 13px; line-height: 1.5; }
+.submit-review__retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(220, 164, 117, .55);
+  border-radius: 6px;
+  background: transparent;
+  color: #f2e8d5;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+/* At work it takes no press (aria-disabled) but is not switched off, so it keeps the keyboard; it looks the same. */
+.submit-review__retry:hover:not(:disabled):not([aria-disabled="true"]) { background: rgba(220, 164, 117, .12); }
+.submit-review__retry:active:not(:disabled):not([aria-disabled="true"]) { transform: translateY(1px); }
+.submit-review__retry:disabled,
+.submit-review__retry[aria-disabled="true"] { opacity: .6; cursor: default; }
+.submit-review__retry:focus-visible { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 
 @media (max-width: 640px) {
   .submit-review { width: min(360px, calc(100vw - 32px)); }
   .submit-review__body { padding: 12px; }
+}
+
+/* The phone and tablet planner (EditorPage: a narrow window or a touch screen) has its top bar, then a row holding
+   Event details 119 px down and 44 px tall (MobilePlannerChrome.css, .mobile-planner-utilities). The panel stands
+   under that row, so it covers neither, open or folded. */
+@media (max-width: 640px), (hover: none) and (pointer: coarse) {
+  .submit-review { top: calc(env(safe-area-inset-top, 0px) + 171px); }
+  /* A finger's target: on a phone this is the only way to fold a panel that opened by itself over the room. */
+  .submit-review__summary { min-height: 44px; }
+  .submit-review__body { max-height: max(160px, calc(100dvh - env(safe-area-inset-top, 0px) - 400px)); }
 }
