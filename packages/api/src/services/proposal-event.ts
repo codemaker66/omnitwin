@@ -298,8 +298,8 @@ async function hasPapers(conn: BindConn, proposalId: string): Promise<boolean> {
 }
 
 /** Whether the event is only this proposal's: no enquiry, undeleted deal or other undeleted proposal is on it, and
- *  no undeleted booking sits in it. A booking that names no enquiry may be anyone's, so it counts too, but in an
- *  event made for this proposal, where it is this proposal's occasion that was booked. */
+ *  no undeleted booking sits in it. What names no enquiry may be anyone's, so it counts too (a booking, or a client
+ *  staff gave the event), but in an event made for this proposal, where it is this proposal's occasion. */
 async function isItsAlone(conn: BindConn, proposalId: string, venueId: string, eventId: string): Promise<boolean> {
   const [enquiry] = await conn.select({ id: enquiries.id }).from(enquiries).where(eq(enquiries.eventId, eventId)).limit(1);
   const [deal] = await conn.select({ id: opportunities.id }).from(opportunities)
@@ -307,13 +307,12 @@ async function isItsAlone(conn: BindConn, proposalId: string, venueId: string, e
   const [other] = await conn.select({ id: proposals.id }).from(proposals)
     .where(and(eq(proposals.eventId, eventId), isNull(proposals.deletedAt), ne(proposals.id, proposalId))).limit(1);
   const forIt = eventsMadeFor({ venueId: sql`${venueId}::uuid`, records: { proposal: (id) => sql`${id} = ${proposalId}::uuid` } });
+  const madeForAnother = sql`${eventId}::uuid not in (select "made"."event_id" from (${forIt}) as "made")`;
   const [booking] = await conn.select({ id: bookings.id }).from(bookings)
-    .where(and(
-      eq(bookings.eventId, eventId),
-      isNull(bookings.deletedAt),
-      or(isNotNull(bookings.enquiryId), sql`${eventId}::uuid not in (select "made"."event_id" from (${forIt}) as "made")`),
-    )).limit(1);
-  return enquiry === undefined && deal === undefined && other === undefined && booking === undefined;
+    .where(and(eq(bookings.eventId, eventId), isNull(bookings.deletedAt), or(isNotNull(bookings.enquiryId), madeForAnother))).limit(1);
+  const [client] = await conn.select({ id: events.id }).from(events)
+    .where(and(eq(events.id, eventId), or(isNotNull(events.clientName), isNotNull(events.clientAccountId)), madeForAnother)).limit(1);
+  return [enquiry, deal, other, booking, client].every((found) => found === undefined);
 }
 
 /** Where the edited links put a proposal that is on `current` (above): theirs, or where it is. */

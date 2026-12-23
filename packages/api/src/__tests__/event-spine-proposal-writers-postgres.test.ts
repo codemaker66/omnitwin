@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
-import type { Pool, PoolClient } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool, type PoolClient } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { DEFAULT_EVENT_PHASE_TEMPLATE, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION } from "@omnitwin/types";
+import * as schema from "../db/schema.js";
 import { bookingRoutes } from "../routes/bookings.js";
 import { crmRoutes } from "../routes/crm.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
@@ -439,7 +441,7 @@ describe.skipIf(target === undefined)("a proposal takes its event when it is mad
     await countHolds(v);
   });
 
-  it("an enquiry named on a proposal whose event holds a booking nobody's enquiry made gets its own event; in the event made for the proposal it joins it", async () => {
+  it("an enquiry named on a proposal whose event holds a booking nobody's enquiry made, or a client staff gave it, gets its own event; in the event made for the proposal it joins it", async () => {
     const v = await venue("a booking of nobody's enquiry");
     const holdIn = async (eventId: string, room: string): Promise<void> => {
       await pool.query(`INSERT INTO bookings (venue_id, space_id, kind, title, starts_at, ends_at, event_id, created_by)
@@ -458,6 +460,13 @@ describe.skipIf(target === undefined)("a proposal takes its event when it is mad
     const moved = known(answered(await patchRaw(bearer(v.admin), onTheirs.id, { enquiryId: first }), 200).eventId);
     expect(moved).not.toBe(theirs);
     expect(await eventOf("enquiries", first)).toBe(moved);
+
+    const named = await eventIn(pool, v.venueId, "Another lunch");
+    await pool.query("UPDATE events SET client_name = 'Typed by staff' WHERE id = $1", [named]);
+    const onNamed = await askedForChanges({ configurationId: await planOf(v, [named]) });
+    const third = await enquiryIn(pool, v.venueId);
+    expect(answered(await patchRaw(bearer(v.admin), onNamed.id, { enquiryId: third }), 200).eventId).not.toBe(named);
+    expect(await eventOf("enquiries", third)).not.toBe(named);
 
     const onItsOwn = await askedForChanges({});
     const own = known(onItsOwn.eventId);
@@ -509,6 +518,20 @@ describe.skipIf(target === undefined)("a proposal takes its event when it is mad
     await pool.query("UPDATE events SET client_name = 'The Firstclient party' WHERE id = $1", [typed.eventId]);
     await give(typed.url, null);
     expect(await clientOf(typed.eventId)).toBe("The Firstclient party");
+  });
+
+  it.each(["proposal", "deal"] as const)("an event that another enquiry is on takes no client name from the %s's next one", async (kind) => {
+    const v = await venue(`another enquiry is on it, a ${kind}`);
+    const field = kind === "deal" ? "sourceEnquiryId" : "enquiryId";
+    const ada = await requestFrom(v, "Ada Firstclient");
+    const response = await (kind === "deal" ? createDeal(v, { [field]: ada }) : createRaw(v, { [field]: ada }));
+    expect(response.statusCode, response.body).toBe(201);
+    const id = kind === "deal" ? response.json<{ data: { opportunity: { id: string } } }>().data.opportunity.id : response.json<{ data: { id: string } }>().data.id;
+    const eventId = known(await eventOf(kind === "deal" ? "opportunities" : "proposals", id));
+    await link(pool, "enquiries", ada, eventId);
+    const next = await call("PATCH", bearer(v.admin), kind === "deal" ? `/opportunities/${id}` : `/proposals/${id}`, { [field]: await requestFrom(v, "Ben Nextclient") });
+    expect(next.statusCode, next.body).toBe(200);
+    expect((await eventRow(eventId)).client_name).toBeNull();
   });
 
   it("a proposal that moves to its new enquiry's event leaves no client's name on the event it was made one of", async () => {
@@ -678,13 +701,21 @@ describe.skipIf(target === undefined)("a proposal takes its event when it is mad
     await pool.query("UPDATE enquiries SET configuration_id = $2 WHERE id = $1", [enquiryId, plan]);
     await link(pool, "enquiries", enquiryId, eventId);
     const draft = await create(v);
+    // PostgreSQL looks for a ring once a wait has lasted so long, and ends the one that looks: the request, on
+    // connections of its own, looks after 3 s, which leaves a busy machine time to close the ring first.
+    const waiting = new Pool({ connectionString: spine.url, application_name: APPLICATION_NAME, max: 2, options: "-c deadlock_timeout=3s" });
+    const patient = Fastify();
+    await patient.register(proposalRoutes, { db: drizzle(waiting, { schema }), prefix: "/proposals" });
     const other = await pool.connect();
     try {
       await other.query("BEGIN");
-      // The request, waiting first and for the shorter time, is the one PostgreSQL ends.
       await other.query("SET LOCAL deadlock_timeout = '20s'");
       await other.query("SELECT id FROM events WHERE id = $1 FOR UPDATE", [eventId]);
-      const writing = how === "made" ? createRaw(v, { enquiryId }) : patchRaw(bearer(v.admin), draft.id, { enquiryId });
+      const writing: Promise<LightMyRequestResponse> = patient.inject({
+        headers: { ...bearer(v.admin) },
+        ...(how === "made" ? { method: "POST", url: "/proposals", payload: { venueId: v.venueId, title: "Burns Supper", enquiryId } }
+          : { method: "PATCH", url: `/proposals/${draft.id}`, payload: { enquiryId } }),
+      });
       await blocked(1);
       await other.query("SELECT id FROM configurations WHERE id = $1 FOR UPDATE", [plan]);
       const response = await writing;
@@ -693,6 +724,8 @@ describe.skipIf(target === undefined)("a proposal takes its event when it is mad
     } finally {
       await other.query("ROLLBACK");
       other.release();
+      await patient.close();
+      await waiting.end();
     }
     expect([await eventOf("proposals", draft.id), await eventOf("enquiries", enquiryId)]).toEqual([null, eventId]);
     expect((await pool.query("SELECT 1 FROM proposals WHERE venue_id = $1", [v.venueId])).rowCount).toBe(1);

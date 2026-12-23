@@ -61,9 +61,10 @@
   error.
 - Two readers who had not worked on part two read it whole. Their points are in, each with a test that failed first: the
   client name on an event made for a deal or a proposal follows that record's own enquiry; an erasure answers RETRY when
-  a deal or a proposal is made for the person while it waits; a client's answer is marked as needing attention with an
-  event or without one; an enquiry named on a proposal is never put on an event that holds a booking nobody's enquiry
-  made, unless the event was made for that proposal; and a proposal's write that meets a lock conflict answers RETRY.
+  a deal or a proposal is made for the person, or given to someone else, while it waits; a client's acceptance is marked
+  as needing attention with an event or without one; an enquiry that reaches nothing, named on a proposal, gets an event
+  of its own when the proposal's holds a booking or a client that names no enquiry, unless it was made for that proposal;
+  and a proposal being made or edited that meets a lock conflict answers RETRY.
 
 ## Before part two merges
 
@@ -90,6 +91,8 @@
   (`required-postgres-suites-check.test.ts`) first needs a way to name a suite that is.
 - An event a proposal leaves when its deal or enquiry is changed is kept, with nothing pointing at it. The later stage
   that merges and splits events should offer to tidy it away.
+- Changes a client asks for through their page are announced as information, where an acceptance is marked as needing
+  attention. Whether the first should be marked too is a question for the proposal desk, with an event or without one.
 - `EnquirySchema`, `ProposalSchema` and `OpportunitySchema` in the shared types do not name `eventId`, which the routes
   already answer with.
 - T-808: the join settles each venue in rounds of its own, before a second venue's old records are brought in. A marked

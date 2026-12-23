@@ -2193,8 +2193,12 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await names(given.eventId)).toEqual({ name: "TEST ONLY a dinner", client_name: "Bram Stayshere" });
   });
 
-  it.each(["deal", "proposal"] as const)("a %s made for a person's enquiry while the erasure waits on an earlier lock answers RETRY, and the retry takes their name off its event", async (kind) => {
-    const v = await venueIn(pool, `erasure, a ${kind} made meanwhile`);
+  it.each([
+    ["deal", "made for a person's enquiry"], ["proposal", "made for a person's enquiry"],
+    ["deal", "given another client's enquiry"], ["proposal", "given another client's enquiry"],
+  ] as const)("a %s %s while the erasure waits on an earlier lock answers RETRY, and the retry leaves the person's name on no event", async (kind, act) => {
+    const v = await venueIn(pool, `erasure, a ${kind} ${act} meanwhile`);
+    const given = act === "given another client's enquiry";
     const cora = await person(v, "Cora Meanwhile");
     const request = await enquiry(v, { contactId: cora, name: "Cora Meanwhile", eventType: "venue-enquiry" });
     // A viewing she called off, which the erasure locks before her enquiry.
@@ -2202,7 +2206,8 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     const holder = await pool.connect();
     let open = false;
     let settled: Settled;
-    let made: { readonly eventId: string } | undefined;
+    let made = given ? await madeForRequest(v, kind, request) : undefined;
+    const other = given ? await enquiry(v, { contactId: await person(v, "Dov Stayshere"), name: "Dov Stayshere", eventType: "venue-enquiry" }) : undefined;
     try {
       await holder.query("BEGIN");
       open = true;
@@ -2211,8 +2216,14 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
         .then((outcome): Settled => ({ ok: true, outcome }), (error: unknown): Settled => ({ ok: false, error }));
       try {
         await waitForLockWait(`%from "bookings"%for update%`);
-        made = await madeForRequest(v, kind, request);
-        expect(await names(made.eventId)).toEqual({ name: "TEST ONLY a dinner", client_name: "Cora Meanwhile" });
+        if (made === undefined) {
+          made = await madeForRequest(v, kind, request);
+          expect(await names(made.eventId)).toEqual({ name: "TEST ONLY a dinner", client_name: "Cora Meanwhile" });
+        } else {
+          const response = await server?.inject({ method: "PATCH", url: made.url, headers: adminOf(v),
+            payload: { [kind === "deal" ? "sourceEnquiryId" : "enquiryId"]: other } });
+          expect(response?.statusCode, response?.body).toBe(200);
+        }
       } finally {
         await holder.query("COMMIT");
         open = false;
@@ -2226,6 +2237,7 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     if (!settled.ok) expect(settled.error).toBeInstanceOf(ErasureMovedOn);
     expect(await erase(v, cora)).toMatchObject({ ok: true });
     expect(await namedAnywhere(v, "Cora Meanwhile")).toBe(0);
+    if (given && made !== undefined) expect(await names(made.eventId)).toEqual({ name: "TEST ONLY a dinner", client_name: "Dov Stayshere" });
   });
 
   /** How many people, at every venue, the pass reads as due before any step (a dry run that looks at nobody). */

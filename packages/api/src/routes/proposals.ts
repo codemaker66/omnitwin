@@ -503,8 +503,8 @@ async function announceProposalChange(
       audienceRoles: notifyHallkeeper
         ? [...eventReaders, "hallkeeper"]
         : [...eventReaders],
-      // A client's answer (accepted, or changes asked for) is one the team
-      // acts on, with an event or without one (the notice above).
+      // A client's answer is one the team acts on, with an event or without
+      // one, and is marked the same (the notice above).
       riskLevel: notifyHallkeeper || input.sourceKind === "proposal_response" ? "attention" : "info",
       requiresHallkeeperAcknowledgement: notifyHallkeeper,
       // The hallkeeper is taken to the event it disturbs; otherwise everyone

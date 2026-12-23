@@ -81,8 +81,8 @@ enquiry first (the join's step 1), then the proposal (step 3).
   deal's, else, with no deal, to the enquiry's. It is never emptied: where the new
   links give none it stays where it was, and a deal with no event is then listed by
   the join. An enquiry that reaches no event joins the proposal's when nobody else is
-  on it: a booking there that names no enquiry may be anybody's, so it counts, but in
-  an event made for this proposal. The event a proposal leaves is kept, though
+  on it: a booking there that names no enquiry, or a client staff gave the event, may
+  be anybody's, so each counts, but in an event made for this proposal. The event a proposal leaves is kept, though
   nothing may point at it any more, without the client name it was given from the
   proposal's enquiry (below).
 - Once an agreement or a deposit request in force stands on it, an edit that would
@@ -93,9 +93,10 @@ enquiry first (the join's step 1), then the proposal (step 3).
   make to a proposal with no plan now reaches the people who read its event, the
   hallkeepers among them, and a draft made from a plan alone is announced nowhere
   until it is sent. With no event, a client's answer still reaches the venue's
-  commercial team; with one or without, it is marked as needing attention.
-- A write that PostgreSQL ends for a lock conflict is answered 409 `RETRY`, as a
-  deal's is: nothing of it is kept, and the same request may then succeed.
+  commercial team; either way the notice is marked the same.
+- A proposal being made or edited that PostgreSQL ends for a lock conflict is answered
+  409 `RETRY`, as a deal's write is: nothing of it is kept, and the same request may
+  then succeed.
 
 ## The join of old records
 
@@ -646,9 +647,9 @@ join has no name to copy back.
   enquiry (`followRecordsEnquiry`). An edit that gives the record another enquiry, or
   none (`PATCH /opportunities/:id`, `PATCH /proposals/:id`), holds both enquiries, the
   lower id first, and in the same transaction the copy of the old one's name becomes
-  the new one's, or none; on an event the record has left it goes. A client name typed
-  since stays. So the enquiry a client name came from is always the one that leads an
-  erasure to the event.
+  the new one's, or none; on an event the record has left, or that another enquiry is
+  on, it goes. A client name typed since stays. So the enquiry such a client name came
+  from leads an erasure to the event.
 - Every removal of an enquiry (a person's erasure, the lone-enquiry step, a kept
   person's enquiry that never became a booking) also takes the join's exact copy of
   its name off the events it made, by the column rule above: a name the erasure's
@@ -660,7 +661,8 @@ join has no name to copy back.
   columns would lose the person's name, read `Event` where they now read `Erased`.
 - A record of theirs linked between the erasure's reads and its locks makes it
   answer RETRY, as a booking written meanwhile does, and so does a deal or a proposal
-  made for them then, whose new event nothing read before leads to. So does an enquiry of theirs
+  made for them then, whose new event nothing read before leads to, or one given to
+  another client then. So does an enquiry of theirs
   edited then (its name, an address, its guest's details, or whose it is): read again
   under its lock, a change answers RETRY, and the retry reads what the edit wrote,
   the name it carried onto the event the join made among it. Their addresses are taken
