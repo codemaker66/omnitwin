@@ -110,29 +110,37 @@ pass, its periods and the wording a client agrees to (which is recorded with the
 
 ## Checked
 
-On hosted runners at 7732316b7, joined with master at 579ce1d61 (run 51225463741). The commits after it add one case and
-change the records; that case ran on our own computer.
+On hosted runners at ceecea6a1, joined with master at da3cb9d89 (run 51256976402). The commit after it changes this record
+alone. One of its steps did not finish; it is the last point here.
 
-- The faults on master first: 72 of 205 cases of the sheet fail on master's sheet, and 2 of 15 of the concurrent saves on
-  master's route. The rest are controls, most of them that nobody is asked, and cases master already met.
-- All 495 cases of the 22 files about these details pass, and twenty times over beside three busy processes. So do the 72
-  API cases of the same, also twenty times over (50 of them: the merge and the concurrent saves).
-- What loads a changed module: 327 web files (6,611 cases) and 83 API files (1,305). Also the shared types' 4,656 cases,
-  the web tests that read source files (4,385 pass, 45 are left out by their own files), the platform's and the
-  integration tests on PostgreSQL (1,417 and 49), the lint and the typechecks of the three packages.
+- The faults on master first: 73 of 206 cases of the sheet fail on master's sheet, and 2 of 15 of the concurrent saves on
+  master's route. The rest are controls, most of them that nobody is asked, and cases master already met. With master's
+  setup sheet, submission and freeze, 3 of 14 cases of those readers fail, two of them on PostgreSQL through the routes, and
+  1 of 46 of the freeze.
+- On PostgreSQL, a layout with an address whose middle is gone, and one with an allergy note a letter past its limit:
+  another field is saved, the setup sheet reads and prints, the layout goes for review, is withdrawn and sent again as the
+  same version, and another allergy note makes a new one. A layout with such an address is frozen for two phases of its
+  event on one piece of evidence.
+- All 496 cases of the 22 files about these details pass, and twenty times over beside three busy processes. So do the 72
+  API cases of the same, also twenty times over (50 of them: the merge and the concurrent saves), and the 51 of the setup
+  sheet's details, twenty times over.
+- What loads a changed module: 325 web files (6,574 cases) and 105 API files (1,754), 21 of them on PostgreSQL. Also the
+  shared types' 4,666 cases, the web tests that read source files (4,384 pass, 45 are left out by their own files), the
+  integration tests on PostgreSQL (49), the lint and the typechecks of the three packages.
 - On PostgreSQL beside a real erasure and the real allergy-note pass: 13 cases pass; on master's route one of them fails.
-- 270 planted faults, one changed decision each: 269 caught. The other, in which the sheet goes on naming a field that the
-  last reading showed again, was caught by no case; the case it lacked was added and catches it.
+- 285 planted faults, one changed decision each, all caught.
 - 12,000 random layouts through the sheet's rule and the API's merge, and 960 random walks of a person, a colleague and lost
-  answers. In the hosted run two of 960 walks were called wrong. Read step by step, one was the person's ordinary change
-  after the sheet had read the layout and had nothing left to send; the other is the sheet's own late save, under "Open".
-  The judge of the walks now knows both, and the 960 walks pass on our own computer. With the question taken out it still
-  finds 97 of 960 wrong.
+  answers, none of them wrong. An earlier run called two of the 960 wrong: one was a mistake of the walks' own judge, the
+  other is the sheet's own late save, under "Open". With the question taken out the judge finds 97 of 960 wrong.
 - The files about times pass with the computer's own zone in Auckland, London and New York, across both changes of the
   clocks.
 - In Chromium, 61 pictures at 1366 by 768, 390 by 844, 320 by 568 and on a phone on its side (run 51201854298, at
   3397647b2, after which this sheet is drawn the same but for how an emoji is counted), and 15 more, nine of them
-  on a device in New York (run 51225463741), each looked at.
+  on a device in New York (run 51225463741), each looked at. In those nine a stored 16:30 reads "04:30" ("Open").
+- Not finished: the platform's PostgreSQL suites were run as one list, which with #436's suites takes longer than the eight
+  minutes their script allows. 47 of the 97 files ran, 1,189 cases, none failed; the other 50 had no turn. CI deals the
+  list out to two jobs, so the pull request's own run is the one to read for them. The 90 files of the list as it was all
+  passed at 7732316b7, before the readers beside the sheet were changed.
 
 ## Open
 
