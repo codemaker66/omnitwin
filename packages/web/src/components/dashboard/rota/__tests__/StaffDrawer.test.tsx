@@ -5,7 +5,7 @@ import type { StaffRecord } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
 import { forgetAllDeskWords } from "../../desk-words.js";
-import type { PanelMessage } from "../ShiftEditor.js";
+import type { StaffEnd } from "../rota-unsaved.js";
 import { StaffDrawer } from "../StaffDrawer.js";
 import { CALLUM, RECORDS, VENUE, record, rotaWeek } from "./rota-fixtures.js";
 
@@ -29,7 +29,7 @@ vi.mock("../../../../api/rota.js", async (importOriginal) => ({
 }));
 
 const changed = vi.fn<(saved: StaffRecord | null) => void>();
-const onAside = vi.fn<(message: PanelMessage) => void>();
+const onAside = vi.fn<(name: string, end: StaffEnd, said: boolean) => void>();
 const onClose = vi.fn<() => void>();
 
 /** The drawer as the Rota view holds it: a saved record goes into the week at once. */
@@ -196,8 +196,9 @@ describe("StaffDrawer", () => {
     fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
     fireEvent.click(within(drawer).getByRole("button", { name: "All staff" }));
     fireEvent.click(within(drawer).getByRole("button", { name: /^Morag Sinclair/u }));
-    answer({ ...callum, phone: "07700 900123", revision: 2 });
-    await waitFor(() => { expect(onAside).toHaveBeenCalledWith({ tone: "settled", text: "Callum Reid: Saved." }); });
+    const saved = { ...callum, phone: "07700 900123", revision: 2 };
+    answer(saved);
+    await waitFor(() => { expect(onAside).toHaveBeenCalledWith("Callum Reid", { at: CALLUM, form: "staff", message: { tone: "settled", text: "Saved." }, saved }, false); });
     expect(within(drawer).getByRole("heading", { name: "Morag Sinclair" })).toBeDefined();
     expect(within(drawer).queryByText("Saved.")).toBeNull();
   });

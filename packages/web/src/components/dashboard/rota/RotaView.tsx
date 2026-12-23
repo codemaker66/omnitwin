@@ -15,16 +15,20 @@ import {
 import { getCalendar } from "../../../api/diary.js";
 import { getRotaWeek } from "../../../api/rota.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
+import { useToastStore } from "../../../stores/toast-store.js";
 import { useMediaQuery } from "../../../hooks/use-media-query.js";
 import { ActivityStatus } from "../../shared/Activity.js";
-import { keepWords, unsavedRecords, useUnsavedRecords } from "../desk-words.js";
+import { hasUnsavedWords, keepWords, unsavedRecords, useUnsavedRecords } from "../desk-words.js";
+import { tellDeskOnScreen, useLeftSave } from "../left-save.js";
 import { unsavedChanges } from "../record-changes.js";
 import { PublishControl } from "./PublishControl.js";
 import { RotaDayList, RotaWeekTable } from "./RotaWeekTable.js";
 import { ShiftEditor, type PanelMessage } from "./ShiftEditor.js";
 import { StaffDrawer } from "./StaffDrawer.js";
 import { carriedDrafts, functionsByDay, prefillShift, rotaWeekTitle, shiftDate, weekSummary, type ShiftDraft } from "./rota-format.js";
-import { draftOfRecord, newShiftRecord, newShiftTitle, settleShift, shiftTitle, type ShiftWords } from "./rota-unsaved.js";
+import {
+  awayWords, draftOfRecord, newShiftRecord, newShiftTitle, settleShift, shiftTitle, type RotaEnd, type ShiftWords, type StaffEnd,
+} from "./rota-unsaved.js";
 import "./Rota.css";
 
 // ---------------------------------------------------------------------------
@@ -63,6 +67,7 @@ function upsert<T extends { readonly id: string }>(rows: readonly T[], row: T): 
 export function RotaView(): ReactElement {
   const venueId = useAuthStore((state) => state.user?.venueId ?? null);
   const userId = useAuthStore((state) => state.user?.id ?? "");
+  const addToast = useToastStore((state) => state.addToast);
   const [searchParams, setSearchParams] = useSearchParams();
   const weekParam = searchParams.get("week");
   const requestedWeek = weekParam !== null && DATE.test(weekParam) ? rotaMondayOf(weekParam) : null;
@@ -153,22 +158,59 @@ export function RotaView(): ReactElement {
     });
   };
 
-  // What became of a shift is said in its own panel, or, when the person has
-  // gone on to something else, above the week with the shift's name. It never
-  // takes the panel they have open now.
-  const openRecord = useRef<string | null>(null);
-  openRecord.current = panel === null || panel.kind === "staff" ? null : panel.record;
-  const say = (record: string, title: string, message: PanelMessage, next?: Panel | null): void => {
-    if (openRecord.current !== record) {
-      setPageMessage({ tone: message.tone, text: `${title}: ${message.text}` });
-      return;
-    }
-    if (next !== undefined) setPanel(next);
-    setPanelMessage(message);
-    setTurn((count) => count + 1);
+  const savedRecord = (record: StaffRecord): void => {
+    setLoad((previous) => previous.status === "ready" ? { ...previous, week: { ...previous.week, records: upsert(previous.week.records, record) } } : previous);
+  };
+
+  // Another desk may be opened while a save is on its way, and this rota is then
+  // gone. What became of it is said by name in a notice of the person's own, and
+  // told to the rota they may have come back to since.
+  const here = useRef(true);
+  useLayoutEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
+  const sayAway = (name: string, message: PanelMessage, kept: boolean, end: RotaEnd): void => {
+    const alert = message.tone === "alert";
+    addToast(awayWords(name, message, kept), alert ? "error" : "success", { person: userId, stay: alert });
+    tellDeskOnScreen("rota", { person: userId, venueId }, end);
   };
 
   const shiftPanel = (shift: RotaShift, weekStart: string): Panel => ({ kind: "shift", record: shift.id, fallback: shift, week: weekStart });
+
+  // What became of a shift is said in its own panel, or, when the person has
+  // gone on to something else, above the week with the shift's name. It never
+  // takes the panel they have open now. The panel of a new shift that was added
+  // goes on to it, also while another week is on screen: it is never a blank one
+  // to add it again.
+  const openRecord = useRef<string | null>(null);
+  openRecord.current = panel === null || panel.kind === "staff" ? null : panel.record;
+  const sayInPanel = (record: string, message: PanelMessage, saved: RotaShift | null, weekStart?: string): boolean => {
+    if (saved !== null) setPanel((held) => held !== null && held.kind !== "staff" && held.record === record ? shiftPanel(saved, weekStart ?? held.week) : held);
+    if (openRecord.current !== record) return false;
+    setPanelMessage(message);
+    setTurn((count) => count + 1);
+    return true;
+  };
+  const say = (record: string, title: string, message: PanelMessage, saved: RotaShift | null = null, weekStart?: string): void => {
+    if (!here.current) sayAway(title, message, hasUnsavedWords(userId, "shift", record), { form: "shift", record, message, saved });
+    else if (!sayInPanel(record, message, saved, weekStart)) setPageMessage({ tone: message.tone, text: `${title}: ${message.text}` });
+  };
+  const sayOfStaff = (name: string, { at, form, message, saved }: StaffEnd, said: boolean): void => {
+    if (!here.current) sayAway(name, message, hasUnsavedWords(userId, form, at), { form: "staff", saved });
+    else if (!said) setPageMessage({ tone: message.tone, text: `${name}: ${message.text}` });
+  };
+  // Told of a save that an earlier rota sent, this one shows what came of it and reads its week again.
+  useLeftSave("rota", venueId, (end) => {
+    if (end.form === "staff") {
+      if (end.saved !== null) savedRecord(end.saved);
+    } else {
+      if (end.saved !== null) savedShift(end.saved);
+      sayInPanel(end.record, end.message, end.saved);
+    }
+    refresh();
+    return false;
+  });
 
   // A week read again answers for a save nobody answered, and lets go of
   // words that are on record now, whoever put them there.
@@ -177,13 +219,9 @@ export function RotaView(): ReactElement {
       const settled = settleShift(record, words, read);
       if (settled === null) continue;
       const { added, words: left, said: outcome } = settled;
-      if (added !== null) {
-        keepWords(userId, "shift", record, null);
-        // Its panel, held until this week was read, opens on the shift there is now, not on a new one.
-        setPanel((held) => held?.kind === "new" && held.record === record ? shiftPanel(added, read.weekStart) : held);
-      }
+      if (added !== null) keepWords(userId, "shift", record, null);
       keepWords(userId, "shift", added?.id ?? record, left);
-      if (outcome !== null) say(record, words.title, outcome, added === null ? undefined : shiftPanel(added, read.weekStart));
+      if (outcome !== null) say(record, words.title, outcome, added, read.weekStart);
     }
     for (const { record, words } of unsavedRecords(userId, "staff")) {
       const person = read.records.find((one) => one.id === record);
@@ -192,9 +230,6 @@ export function RotaView(): ReactElement {
   };
   const weekReadRef = useRef(weekRead);
   weekReadRef.current = weekRead;
-  const savedRecord = (record: StaffRecord): void => {
-    setLoad((previous) => previous.status === "ready" ? { ...previous, week: { ...previous.week, records: upsert(previous.week.records, record) } } : previous);
-  };
 
   const goToWeek = (weekStart: string | null): void => {
     setPageMessage(null);
@@ -299,10 +334,11 @@ export function RotaView(): ReactElement {
     openPanel(words.shift !== null ? shiftPanel(words.shift, words.week)
       : { kind: "new", draft: words.from ?? prefillShift({ record: null, date: words.week, functions: [], timeZone: tz }), record, week: words.week }, trigger);
   };
+  // Not what is on its way: that is held in its own form, and its end is said.
   const notSaved: readonly { readonly key: string; readonly title: string; readonly open: (trigger: HTMLElement) => void }[] = !manage ? [] : [
-    ...unsavedShifts.filter(({ record }) => record !== openRecord.current)
+    ...unsavedShifts.filter(({ record, words }) => record !== openRecord.current && !words.sending)
       .map(({ record, words }) => ({ key: `shift ${record}`, title: words.title, open: (trigger: HTMLElement) => { openUnsaved(record, words, trigger); } })),
-    ...(panel?.kind === "staff" ? [] : [...unsavedStaff, ...unsavedLeave])
+    ...(panel?.kind === "staff" ? [] : [...unsavedStaff, ...unsavedLeave]).filter(({ words }) => !words.sending)
       .map(({ record, words }) => ({ key: `${words.title} ${record}`, title: words.title, open: (trigger: HTMLElement) => { openPanel({ kind: "staff", personId: record, key: `${record}|${String(Date.now())}` }, trigger); } })),
   ];
 
@@ -314,12 +350,12 @@ export function RotaView(): ReactElement {
         shift={shift} gone={gone} newDraft={draft} canManage={manage} message={panelMessage}
         onSaved={(saved, message) => {
           savedShift(saved);
-          say(record, title, message, shiftPanel(saved, shown.weekStart));
+          say(record, title, message, saved);
           refresh();
         }}
         onRemoved={(words) => {
-          if (openRecord.current === record) { setPageMessage({ tone: "settled", text: words }); closePanel(); }
-          else setPageMessage({ tone: "settled", text: `${title}: ${words}` });
+          if (here.current && openRecord.current === record) { setPageMessage({ tone: "settled", text: words }); closePanel(); }
+          else say(record, title, { tone: "settled", text: words });
           // Off the week at once: read again, it would still be there until the answer.
           if (shift !== null) setLoad((previous) => previous.status === "ready" ? { ...previous, week: { ...previous.week, shifts: previous.week.shifts.filter((one) => one.id !== shift.id) } } : previous);
           refresh();
@@ -434,7 +470,7 @@ export function RotaView(): ReactElement {
           {panel.kind === "staff" && (
             <StaffDrawer key={panel.key} venueId={venueId} week={shown} today={today} openPersonId={panel.personId}
               onChanged={(saved) => { if (saved !== null) savedRecord(saved); refresh(); }}
-              onAside={setPageMessage} onClose={closePanel} />
+              onAside={sayOfStaff} onClose={closePanel} />
           )}
           {panel.kind === "new" && editor(panel.record, null, panel.draft)}
           {panel.kind === "shift" && panelShift !== null && editor(panel.record, panelShift, null)}

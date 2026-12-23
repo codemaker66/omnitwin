@@ -1,13 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RotaShift, RotaWeek } from "@omnitwin/types";
+import type { RotaShift, RotaWeek, StaffRecord, StaffUnavailability } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
+import { useToastStore } from "../../../../stores/toast-store.js";
 import { forgetAllDeskWords, forgetDeskWords, unsavedWordsNamed } from "../../desk-words.js";
 import { RotaView } from "../RotaView.js";
 import {
-  CALLUM, CALLUM_FRIDAY, HALL, JAMIE, MORAG, MORAG_SATURDAY, RECORDS, UNFILLED_BAR, VENUE, WEDDING_EVENT, hallCalendar, rotaWeek, shift,
+  CALLUM, CALLUM_FRIDAY, HALL, JAMIE, MORAG, MORAG_SATURDAY, RECORDS, UNFILLED_BAR, VENUE, WEDDING_EVENT, hallCalendar, record, rotaWeek, shift,
 } from "./rota-fixtures.js";
 
 // ---------------------------------------------------------------------------
@@ -21,7 +22,7 @@ import {
 const { mocks, media } = vi.hoisted(() => ({
   mocks: {
     week: vi.fn(), calendar: vi.fn(), create: vi.fn(), publish: vi.fn(), updatePerson: vi.fn(),
-    update: vi.fn(), remove: vi.fn(), keep: vi.fn(),
+    update: vi.fn(), remove: vi.fn(), keep: vi.fn(), addPerson: vi.fn(), addLeave: vi.fn(),
   },
   media: { phone: false, turnTaking: false },
 }));
@@ -32,6 +33,8 @@ vi.mock("../../../../api/rota.js", async (importOriginal) => ({
   createRotaShift: mocks.create,
   publishRotaWeek: mocks.publish,
   updateStaffMember: mocks.updatePerson,
+  createStaffMember: mocks.addPerson,
+  addUnavailability: mocks.addLeave,
   updateRotaShift: mocks.update,
   removeRotaShift: mocks.remove,
   keepRotaWarning: mocks.keep,
@@ -872,5 +875,251 @@ describe("RotaView keeps what is typed on a staff record", () => {
     await first.answer(saved);
     expect(await screen.findByText("Callum Reid: Saved.")).toBeDefined();
     expect(notSaved()).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Another desk is opened while a save is on its way. The rota that sent it has
+// gone, so its end is said in a notice, by name, and the rota on screen, come
+// back to meanwhile, reads its week again and offers nothing twice.
+// ---------------------------------------------------------------------------
+
+describe("RotaView left during a save and come back to", () => {
+  const NEW_SHIFT = "New shift, Jamie Kerr, Wednesday 7 October";
+  const CELL = "Add a shift for Jamie Kerr on Wednesday 7 October";
+  const ADDED = "Added as a draft. Nobody is told until the week is published.";
+  const added = shift({ id: "00000000-0000-4000-8000-0000000000b9", staffMemberId: JAMIE, role: "av", startsAt: "2026-10-07T08:00:00.000Z",
+    endsAt: "2026-10-07T16:00:00.000Z", breakMinutes: 20, spaceId: null, spaceName: null, note: "Bring the long cable", updatedByName: "Elaine MacGregor" });
+  const rhona = record({ id: "00000000-0000-4000-8000-0000000000a9", displayName: "Rhona Bell" });
+  const leave: StaffUnavailability = { id: "00000000-0000-4000-8000-0000000000f1", staffMemberId: CALLUM, startsAt: "2026-10-04T23:00:00.000Z",
+    endsAt: "2026-10-05T23:00:00.000Z", reason: "leave", note: "A family wedding" };
+
+  const notices = (): readonly unknown[] => useToastStore.getState().toasts.map(({ message, type: kind, stays, person }) =>
+    ({ message, kind, stays: stays === true, own: person === useAuthStore.getState().user?.id }));
+  const staff = (): HTMLElement => screen.getByRole("complementary", { name: "Staff" });
+  const inStaff = (name: string): HTMLElement => within(staff()).getByRole("button", { name });
+  const addShift = (): HTMLElement => within(panelNow()).getByRole("button", { name: /^(?:Add shift|Saving…)$/u });
+
+  /** Opens Jamie's Wednesday, asks for nine to five with a note, and leaves the desk before the answer. */
+  async function sendAndLeave(): Promise<ReturnType<typeof held<RotaShift>>> {
+    const sent = held<RotaShift>();
+    mocks.create.mockReturnValueOnce(sent.promise);
+    const left = renderView();
+    fireEvent.click(await screen.findByRole("button", { name: CELL }));
+    for (const [label, value] of [["Starts", "09:00"], ["Ends", "17:00"], ["Room", ""]] as const) {
+      fireEvent.change(within(panelNow()).getByLabelText(label), { target: { value } });
+    }
+    type("Bring the long cable");
+    press("Add shift");
+    left.unmount();
+    return sent;
+  }
+  /** Opens the rota again and, in it, the same day. */
+  async function comeBack(): Promise<number> {
+    renderView();
+    const cell = await screen.findByRole("button", { name: CELL });
+    // On its way, so it is not among what is waiting to be saved.
+    expect(notSaved()).toEqual([]);
+    fireEvent.click(cell);
+    expect(addShift().textContent).toBe("Saving…");
+    return mocks.week.mock.calls.length;
+  }
+  const readAgain = async (reads: number): Promise<void> => {
+    await waitFor(() => { expect(mocks.week).toHaveBeenCalledTimes(reads + 1); });
+  };
+
+  it("goes on to the shift that was added, says so by name, and reads the week again", async () => {
+    const sent = await sendAndLeave();
+    const reads = await comeBack();
+    serverHas(added);
+    await sent.answer(added);
+    expect(notices()).toEqual([{ message: `${NEW_SHIFT}: ${ADDED}`, kind: "success", stays: false, own: true }]);
+    expect(within(panelNow()).getByRole("heading", { name: "Draft shift" })).toBeDefined();
+    expect(within(panelNow()).getByText(ADDED)).toBeDefined();
+    expect(within(panelNow()).queryByRole("button", { name: "Add shift" })).toBeNull();
+    await readAgain(reads);
+    expect(await screen.findByRole("button", { name: /^Jamie Kerr, Wednesday 7 October, 09:00/u })).toBeDefined();
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("never offers a shift again whose answer was lost: the week is read, and it is there", async () => {
+    const sent = await sendAndLeave();
+    const reads = await comeBack();
+    serverHas(added);
+    await sent.refuse(NO_ANSWER);
+    expect(notices()).toEqual([{ kind: "error", stays: true, own: true,
+      message: `${NEW_SHIFT}: No answer came, so nobody can tell yet whether the shift was added. Reading the week again will show it. What you typed is kept on the rota.` }]);
+    await readAgain(reads);
+    expect(await within(panelNow()).findByText("Added as a draft: the answer was lost, but the shift is on the rota.")).toBeDefined();
+    expect(within(panelNow()).getByRole("heading", { name: "Draft shift" })).toBeDefined();
+    expect(within(panelNow()).queryByRole("button", { name: "Add shift" })).toBeNull();
+  });
+
+  it("leaves the shift that was opened meanwhile alone", async () => {
+    const sent = await sendAndLeave();
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    note().focus();
+    const reads = mocks.week.mock.calls.length;
+    serverHas(added);
+    await sent.answer(added);
+    await readAgain(reads);
+    expect(await screen.findByRole("button", { name: /^Jamie Kerr, Wednesday 7 October, 09:00/u })).toBeDefined();
+    expect(note().value).toBe("Nut allergy at table 4");
+    expect(document.activeElement).toBe(note());
+  });
+
+  it("says a refusal by name in a notice that stays, and has the words there on return", async () => {
+    const sent = held<RotaShift>();
+    mocks.update.mockReturnValueOnce(sent.promise);
+    const left = renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    press("Save changes");
+    left.unmount();
+    await sent.refuse(new ApiError(422, "The shift must end after it starts.", "VALIDATION_ERROR"));
+    expect(notices()).toEqual([{ kind: "error", stays: true, own: true,
+      message: "Morag Sinclair, Saturday 10 October: The shift must end after it starts. What you typed is kept on the rota." }]);
+    renderView();
+    await screen.findByRole("heading", { name: "Rota", level: 1 });
+    expect(notSaved()).toEqual(["Morag Sinclair, Saturday 10 October"]);
+  });
+
+  /** Adds Rhona from the drawer, leaves the desk before the answer, and opens the same form again. */
+  async function addRhona(): Promise<ReturnType<typeof held<StaffRecord>>> {
+    const sent = held<StaffRecord>();
+    mocks.addPerson.mockReturnValueOnce(sent.promise);
+    const left = renderView();
+    const openForm = async (): Promise<void> => {
+      fireEvent.click(await screen.findByRole("button", { name: "Staff" }));
+      fireEvent.click(inStaff("Add a person"));
+    };
+    await openForm();
+    fireEvent.change(within(staff()).getByLabelText("Name"), { target: { value: "Rhona Bell" } });
+    fireEvent.click(inStaff("Add to the rota"));
+    left.unmount();
+    renderView();
+    await screen.findByRole("heading", { name: "Rota", level: 1 });
+    expect(notSaved()).toEqual([]);
+    await openForm();
+    expect(inStaff("Saving…").hasAttribute("disabled")).toBe(true);
+    mocks.week.mockResolvedValue(rotaWeek({ records: [...RECORDS, rhona] }));
+    return sent;
+  }
+
+  it("goes on to the person who was added, and has no blank form to add them again", async () => {
+    const sent = await addRhona();
+    const reads = mocks.week.mock.calls.length;
+    await sent.answer(rhona);
+    expect(notices()).toEqual([{ message: "Rhona Bell: Added Rhona Bell to the rota.", kind: "success", stays: false, own: true }]);
+    expect(within(staff()).getByRole("heading", { name: "Rhona Bell" })).toBeDefined();
+    expect(within(staff()).getByText("Added Rhona Bell to the rota.")).toBeDefined();
+    expect(within(staff()).queryByRole("button", { name: "Add to the rota" })).toBeNull();
+    await readAgain(reads);
+  });
+
+  it("warns where the person is, and in a notice that stays, when nobody can tell whether they were added", async () => {
+    const sent = await addRhona();
+    const reads = mocks.week.mock.calls.length;
+    await sent.refuse(NO_ANSWER);
+    const warning = "No answer came, so nobody can tell whether they were added. Look for them in the staff list before you add them again.";
+    expect(notices()).toEqual([{ message: `A new person: ${warning} What you typed is kept on the rota.`, kind: "error", stays: true, own: true }]);
+    expect(within(staff()).getByRole("alert").textContent).toBe(warning);
+    expect(within(staff()).getByLabelText<HTMLInputElement>("Name").value).toBe("Rhona Bell");
+    // The list it sends them to has been read again since.
+    await readAgain(reads);
+    fireEvent.click(inStaff("All staff"));
+    expect(await within(staff()).findByRole("button", { name: /^Rhona Bell/u })).toBeDefined();
+  });
+
+  /** Records leave for Callum, leaves the desk before the answer, and opens his record again. */
+  async function recordLeave(): Promise<ReturnType<typeof held<undefined>>> {
+    const sent = held<undefined>();
+    mocks.addLeave.mockReturnValueOnce(sent.promise);
+    const left = renderView();
+    const openRecord = async (): Promise<void> => { fireEvent.click(await screen.findByRole("button", { name: "Callum Reid: open their staff record" })); };
+    await openRecord();
+    fireEvent.change(within(staff()).getByLabelText("Note"), { target: { value: "A family wedding" } });
+    fireEvent.click(inStaff("Record"));
+    left.unmount();
+    renderView();
+    await screen.findByRole("heading", { name: "Rota", level: 1 });
+    expect(notSaved()).toEqual([]);
+    await openRecord();
+    expect(inStaff("Recording…").hasAttribute("disabled")).toBe(true);
+    mocks.week.mockResolvedValue(rotaWeek({ unavailability: [leave] }));
+    return sent;
+  }
+
+  it("says beside the leave form that it was recorded, and lists it, rather than leaving a blank form without a word", async () => {
+    const sent = await recordLeave();
+    const reads = mocks.week.mock.calls.length;
+    await sent.answer(undefined);
+    const said = "On leave recorded for Callum Reid. Shifts on those days now say so.";
+    expect(notices()).toEqual([{ message: `Leave for Callum Reid: ${said}`, kind: "success", stays: false, own: true }]);
+    expect(within(staff()).getByText(said)).toBeDefined();
+    await readAgain(reads);
+    expect(await within(staff()).findByRole("button", { name: /^Remove on leave/u })).toBeDefined();
+  });
+
+  it("warns beside the leave form when nobody can tell whether it was recorded, over a week read again", async () => {
+    const sent = await recordLeave();
+    const reads = mocks.week.mock.calls.length;
+    await sent.refuse(NO_ANSWER);
+    const warning = "No answer came, so nobody can tell whether it was recorded. Look at those days on the rota before you record it again.";
+    expect(notices()).toEqual([{ message: `Leave for Callum Reid: ${warning} What you typed is kept on the rota.`, kind: "error", stays: true, own: true }]);
+    expect(within(staff()).getByRole("alert").textContent).toBe(warning);
+    expect(within(staff()).getByLabelText<HTMLInputElement>("Note").value).toBe("A family wedding");
+    await readAgain(reads);
+    expect(await within(staff()).findByRole("button", { name: /^Remove on leave/u })).toBeDefined();
+  });
+
+  it("goes on to the shift that was added while a link had led to another week, never to a blank new one", async () => {
+    let here: readonly RotaShift[] = rotaWeek().shifts;
+    mocks.week.mockImplementation((_venue: string, start: string | null) =>
+      Promise.resolve(start === NEXT_WEEK.weekStart ? rotaWeek({ ...NEXT_WEEK, shifts: [] }) : rotaWeek({ shifts: [...here] })));
+    const sent = held<RotaShift>();
+    mocks.create.mockReturnValueOnce(sent.promise);
+    render(
+      <MemoryRouter initialEntries={["/dashboard?view=rota&week=2026-10-05"]}>
+        <Link to="/dashboard?view=rota&week=2026-10-12">The week after</Link>
+        <Link to="/dashboard?view=rota&week=2026-10-05">This one</Link>
+        <RotaView />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: CELL }));
+    type("Bring the long cable");
+    press("Add shift");
+    fireEvent.click(screen.getByRole("link", { name: "The week after" }));
+    await screen.findByText("Week of 12 October 2026");
+    here = [...here, added];
+    await sent.answer(added);
+    expect(screen.getByText(`${NEW_SHIFT}: ${ADDED}`)).toBeDefined();
+    fireEvent.click(screen.getByRole("link", { name: "This one" }));
+    await screen.findByText("Week of 5 October 2026");
+    expect(within(panelNow()).getByRole("heading", { name: "Draft shift" })).toBeDefined();
+    expect(within(panelNow()).queryByRole("button", { name: "Add shift" })).toBeNull();
+    // The rota never went, so nothing is said in a notice as well.
+    expect(notices()).toEqual([]);
+  });
+
+  it("goes on to a person added while the drawer was closed and opened again, and says it once, there", async () => {
+    const sent = held<StaffRecord>();
+    mocks.addPerson.mockReturnValueOnce(sent.promise);
+    renderView();
+    fireEvent.click(await screen.findByRole("button", { name: "Staff" }));
+    fireEvent.click(inStaff("Add a person"));
+    fireEvent.change(within(staff()).getByLabelText("Name"), { target: { value: "Rhona Bell" } });
+    fireEvent.click(inStaff("Add to the rota"));
+    fireEvent.click(inStaff("Close staff"));
+    fireEvent.click(screen.getByRole("button", { name: "Staff" }));
+    fireEvent.click(inStaff("Add a person"));
+    mocks.week.mockResolvedValue(rotaWeek({ records: [...RECORDS, rhona] }));
+    await sent.answer(rhona);
+    expect(within(staff()).getByRole("heading", { name: "Rhona Bell" })).toBeDefined();
+    expect(within(staff()).queryByRole("button", { name: "Add to the rota" })).toBeNull();
+    expect(screen.getAllByText(/Added Rhona Bell to the rota\.$/u)).toHaveLength(1);
+    expect(notices()).toEqual([]);
   });
 });

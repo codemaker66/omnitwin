@@ -19,10 +19,11 @@ import { useAuthStore } from "../../../stores/auth-store.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { answerUnknown } from "../answer-unknown.js";
 import { amendWords, keepWords, useDeskWords } from "../desk-words.js";
+import { tellDeskOnScreen, useLeftSave } from "../left-save.js";
 import { changeRecord, changedByBoth, unsavedChanges, withChanges } from "../record-changes.js";
 import { AlsoChanged } from "./AlsoChanged.js";
 import { leaveSpan, personFacts, personMeta } from "./rota-format.js";
-import { draftOfRecord, personBothChanged, type LeaveDraft, type PersonDraft, type StaffWords } from "./rota-unsaved.js";
+import { draftOfRecord, personBothChanged, type LeaveDraft, type PersonDraft, type StaffEnd, type StaffWords } from "./rota-unsaved.js";
 import type { PanelMessage } from "./ShiftEditor.js";
 
 // ---------------------------------------------------------------------------
@@ -485,11 +486,13 @@ export function StaffDrawer({ venueId, week, today, openPersonId, onChanged, onA
   readonly openPersonId: string | null;
   /** Something changed: the saved record when there is one, then read the week again. */
   readonly onChanged: (saved: StaffRecord | null) => void;
-  /** What became of a record or leave the person has left since: said on the page. */
-  readonly onAside: (message: PanelMessage) => void;
+  /** What became of a record or leave the person has left since, by name;
+   *  `said` when they have it open again, and it was said there. */
+  readonly onAside: (name: string, end: StaffEnd, said: boolean) => void;
   readonly onClose: () => void;
 }): ReactElement {
   const titleId = useId();
+  const person = useAuthStore((store) => store.user?.id ?? "");
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [view, setView] = useState<DrawerView>(() => openPersonId === "new" ? { kind: "new" }
     : openPersonId === null ? { kind: "list" } : { kind: "person", id: openPersonId });
@@ -506,21 +509,26 @@ export function StaffDrawer({ venueId, week, today, openPersonId, onChanged, onA
   useLayoutEffect(() => { if (openPersonId === null) headingRef.current?.focus(); }, []);
 
   // An answer can come after the person has gone back to the list, to somebody
-  // else or away. It is then said on the page, by name, and moves nothing.
+  // else or away. It is then said on the page, by name, and moves nothing. Where
+  // the drawer has been opened again at the same form, it is said there: one that
+  // added a person goes on to them, and is never a blank one to add them again.
   const onScreen = useRef<DrawerView | null>(view);
   useLayoutEffect(() => {
     onScreen.current = view;
     return () => { onScreen.current = null; };
   }, [view]);
-  const say = (at: string, name: string, place: "person" | "leave", message: PanelMessage, saved: StaffRecord | null = null): void => {
+  const sayHere = ({ at, form, message, saved }: StaffEnd): boolean => {
     const now = onScreen.current;
-    if ((now?.kind === "person" ? now.id : now?.kind) !== at) {
-      onAside({ tone: message.tone, text: `${name}: ${message.text}` });
-      return;
-    }
+    if ((now?.kind === "person" ? now.id : now?.kind) !== at) return false;
     if (saved !== null && at === "new") setView({ kind: "person", id: saved.id });
-    if (place === "leave") setLeaveSaid(message);
+    if (form === "leave") setLeaveSaid(message);
     else setSaid((last) => ({ message, turn: last.turn + 1 }));
+    return true;
+  };
+  useLeftSave("staff", venueId, sayHere);
+  const say = (name: string, end: StaffEnd): void => {
+    if (sayHere(end)) return;
+    onAside(name, end, onScreen.current === null && tellDeskOnScreen("staff", { person, venueId }, end));
   };
 
   const show = (next: DrawerView): void => {
@@ -589,8 +597,8 @@ export function StaffDrawer({ venueId, week, today, openPersonId, onChanged, onA
       {view.kind === "new" && (
         <PersonForm key={`new:${String(said.turn)}`} venueId={venueId} week={week} record={null} message={said.message}
           onBack={() => { show({ kind: "list" }); }}
-          onSaved={(saved, next) => { onChanged(saved); say("new", saved.displayName, "person", next, saved); }}
-          onFailed={(next) => { onChanged(null); say("new", "A new person", "person", next); }} />
+          onSaved={(saved, message) => { onChanged(saved); say(saved.displayName, { at: "new", form: "staff", message, saved }); }}
+          onFailed={(message) => { onChanged(null); say("A new person", { at: "new", form: "staff", message, saved: null }); }} />
       )}
 
       {view.kind === "person" && record === null && (
@@ -602,12 +610,12 @@ export function StaffDrawer({ venueId, week, today, openPersonId, onChanged, onA
           <PersonForm key={`${record.id}:${String(said.turn)}`} venueId={venueId} week={week} record={record}
             message={said.message}
             onBack={() => { show({ kind: "list" }); }}
-            onSaved={(saved, next) => { onChanged(saved); say(record.id, record.displayName, "person", next); }}
-            onFailed={(next) => { onChanged(null); say(record.id, record.displayName, "person", next); }} />
+            onSaved={(saved, message) => { onChanged(saved); say(record.displayName, { at: record.id, form: "staff", message, saved }); }}
+            onFailed={(message) => { onChanged(null); say(record.displayName, { at: record.id, form: "staff", message, saved: null }); }} />
           <LeaveSection key={`leave:${record.id}`} venueId={venueId} week={week} record={record}
             message={leaveSaid}
-            onChanged={(next) => { onChanged(null); say(record.id, `Leave for ${record.displayName}`, "leave", next); }}
-            onFailed={(next) => { onChanged(null); say(record.id, `Leave for ${record.displayName}`, "leave", next); }} />
+            onChanged={(message) => { onChanged(null); say(`Leave for ${record.displayName}`, { at: record.id, form: "leave", message, saved: null }); }}
+            onFailed={(message) => { onChanged(null); say(`Leave for ${record.displayName}`, { at: record.id, form: "leave", message, saved: null }); }} />
         </>
       )}
     </section>

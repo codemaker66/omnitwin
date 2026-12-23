@@ -5,7 +5,7 @@ import { answerUnknown } from "../../answer-unknown.js";
 import { changeRecord } from "../../record-changes.js";
 import { draftFromShift, type ShiftDraft } from "../rota-format.js";
 import {
-  draftOfRecord, isShiftUnsaved, leftUnsaved, newShiftTitle, peopleAreToldOf, personBothChanged, settleShift, shiftBody, shiftBothChanged, shiftTitle,
+  awayWords, draftOfRecord, isShiftUnsaved, leftUnsaved, newShiftTitle, peopleAreToldOf, personBothChanged, settleShift, shiftBody, shiftBothChanged, shiftTitle,
   type ShiftWords,
 } from "../rota-unsaved.js";
 import { HALL, MORAG, MORAG_SATURDAY, RECORDS, TZ, UNFILLED_BAR, WEEK_START, rotaWeek, shift } from "./rota-fixtures.js";
@@ -79,6 +79,23 @@ describe("the same thing changed by two people", () => {
     const person = draftOfRecord(morag);
     expect(personBothChanged("barTrainedOn", person, { ...person, barTrainedOn: "" }, rotaWeek()))
       .toEqual({ label: "Bar training done on", recorded: "1 April 2025", mine: "Not recorded" });
+  });
+});
+
+describe("what became of a save whose rota has been left", () => {
+  const failed = (text: string): string => awayWords("Morag Sinclair, Saturday 10 October", { tone: "alert", text }, true).replace("Morag Sinclair, Saturday 10 October: ", "");
+
+  it("sends nobody to what is \"here\", and says once that what they typed is kept", () => {
+    expect(failed("The shift could not be saved. Nothing has changed, and your changes are still here."))
+      .toBe("The shift could not be saved. Nothing has changed, and your changes are kept on the rota.");
+    expect(failed("Someone changed this shift a moment ago, so that was not done. Here is how it stands now. Your other changes are still here, and not saved yet."))
+      .toBe("Someone changed this shift a moment ago, so that was not done. The rota shows how it stands now. Your other changes are kept on the rota, and not saved yet.");
+    expect(failed("Shift not found.")).toBe("Shift not found. What you typed is kept on the rota.");
+  });
+
+  it("claims nothing kept where nothing is, and adds nothing to a success", () => {
+    expect(awayWords("New shift", { tone: "alert", text: "Shift not found." }, false)).toBe("New shift: Shift not found.");
+    expect(awayWords("New shift", { tone: "settled", text: "Saved." }, true)).toBe("New shift: Saved.");
   });
 });
 

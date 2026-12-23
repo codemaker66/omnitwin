@@ -219,6 +219,32 @@ export function settleShift(record: string, words: ShiftWords, week: RotaWeek): 
     : { tone: "alert", text: "No answer came, and your changes are not on the rota as it has just been read. They are still here: save them again." } };
 }
 
+// ---------------------------------------------------------------------------
+// A save that ends after its rota was left (left-save.ts)
+// ---------------------------------------------------------------------------
+
+/** What became of it, for the rota on screen since. */
+export type RotaEnd =
+  | { readonly form: "shift"; readonly record: string; readonly message: PanelMessage; readonly saved: RotaShift | null }
+  /** Somebody's record, or leave, which the week lists once it is read again. */
+  | { readonly form: "staff"; readonly saved: StaffRecord | null };
+
+/** The same for the staff drawer. */
+export interface StaffEnd {
+  /** The staff record it was about, or "new". */
+  readonly at: string;
+  readonly form: "staff" | "leave";
+  readonly message: PanelMessage;
+  readonly saved: StaffRecord | null;
+}
+
+/** What a panel would have said, for somebody who no longer has the rota before them. */
+export function awayWords(name: string, message: PanelMessage, kept: boolean): string {
+  const said = message.text.replaceAll("are still here", "are kept on the rota").replace("Here is how it stands now.", "The rota shows how it stands now.");
+  const typed = kept && message.tone === "alert" && !said.includes("kept on the rota") ? " What you typed is kept on the rota." : "";
+  return `${name}: ${said}${typed}`;
+}
+
 /** Changes the people on a published shift are told of (services/rota.ts). */
 const TOLD_OF: readonly (keyof ShiftDraft)[] = ["staffMemberId", "role", "date", "start", "end", "breakMinutes", "spaceId"];
 export function peopleAreToldOf(changes: Changes<ShiftDraft>): boolean {
