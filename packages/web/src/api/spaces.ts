@@ -53,11 +53,13 @@ const VenueDetailSchema = VenueSchema.extend({
 
 export type VenueDetail = z.infer<typeof VenueDetailSchema>;
 
-export interface UpdateVenueInput {
-  readonly name?: string;
-  readonly address?: string;
-  readonly logoUrl?: string | null;
-  readonly brandColour?: string | null;
+/** What the venue's own form shows and changes. */
+export type VenueFormValues = Pick<Venue, "name" | "address" | "logoUrl" | "brandColour">;
+
+export interface UpdateVenueInput extends Partial<VenueFormValues> {
+  /** What the form was showing for the fields it changes. One changed since by
+   *  someone else is refused with what it says now (venueFromRefusal). */
+  readonly expected?: Partial<VenueFormValues>;
 }
 
 export interface CreateVenueInput {
@@ -77,6 +79,48 @@ export interface UpdateSpaceInput {
   readonly name?: string;
   readonly heightM?: number;
   readonly floorPlanOutline?: readonly FloorPlanPoint[];
+  /** What the form was showing for the fields it changes, as for a venue
+   *  (spaceFromRefusal). */
+  readonly expected?: {
+    readonly name?: string;
+    readonly heightM?: number;
+    readonly floorPlanOutline?: readonly FloorPlanPoint[];
+  };
+}
+
+const VenueChangedDetailsSchema = z.object({
+  changed: z.array(z.enum(["name", "address", "logoUrl", "brandColour"])).min(1),
+  name: z.string(),
+  address: z.string(),
+  logoUrl: z.string().nullable(),
+  brandColour: z.string().nullable(),
+});
+
+const SpaceChangedDetailsSchema = z.object({
+  changed: z.array(z.enum(["name", "heightM", "floorPlanOutline"])).min(1),
+  name: z.string(),
+  heightM: z.string(),
+  floorPlanOutline: z.array(FloorPlanPointSchema),
+});
+
+/** A refusal's fields that someone changed since the form opened, and all of
+ *  the form's fields as they are stored now. Nothing of the save was kept. */
+export type VenueChanged = z.infer<typeof VenueChangedDetailsSchema>;
+export type SpaceChanged = z.infer<typeof SpaceChangedDetailsSchema>;
+
+/** What the venue says now, from the refusal of a save over someone's newer
+ *  change (409 VENUE_CHANGED); null for any other failure. */
+export function venueFromRefusal(error: unknown): VenueChanged | null {
+  if (!(error instanceof ApiError) || error.code !== "VENUE_CHANGED") return null;
+  const parsed = VenueChangedDetailsSchema.safeParse(error.details);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The same for a room (409 SPACE_CHANGED). */
+export function spaceFromRefusal(error: unknown): SpaceChanged | null {
+  if (!(error instanceof ApiError) || error.code !== "SPACE_CHANGED") return null;
+  const parsed = SpaceChangedDetailsSchema.safeParse(error.details);
+  return parsed.success ? parsed.data : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -123,10 +167,36 @@ async function writing<T>(write: Promise<T>): Promise<T> {
 // API functions
 // ---------------------------------------------------------------------------
 
+const VenuePageSchema = z.object({
+  data: z.array(VenueSchema),
+  /** Absent from recorded fixtures: then the page is the list. */
+  meta: z.object({ total: z.number().int().nonnegative() }).optional(),
+});
+
+/** The most venues the API gives in one page. */
+const VENUE_PAGE = 100;
+
+/** Every venue. The API gives them a page at a time, twenty unless asked for
+ *  more: the first request is the plain one, which holds them all while there
+ *  are few, and the rest are read only when it says there are more. */
+async function everyVenue(read: (path: string) => Promise<z.infer<typeof VenuePageSchema>>): Promise<Venue[]> {
+  const first = await read("/venues");
+  const venues = new Map(first.data.map((venue) => [venue.id, venue]));
+  const total = first.meta?.total ?? first.data.length;
+  let offset = first.data.length;
+  while (offset < total) {
+    const page = await read(`/venues?limit=${String(VENUE_PAGE)}&offset=${String(offset)}`);
+    if (page.data.length === 0) break;
+    for (const venue of page.data) venues.set(venue.id, venue);
+    offset += page.data.length;
+  }
+  return [...venues.values()];
+}
+
 export async function listVenues(options: ListOptions = {}): Promise<Venue[]> {
-  if (options.shared !== true) return api.get("/venues", z.array(VenueSchema));
+  if (options.shared !== true) return everyVenue((path) => api.getEnvelope(path, VenuePageSchema));
   // Each reader gets its own array, so no reader can change another's list.
-  const venues = await sharedVenueLists.read("venues", () => api.getPublic("/venues", z.array(VenueSchema)));
+  const venues = await sharedVenueLists.read("venues", () => everyVenue((path) => api.getPublicEnvelope(path, VenuePageSchema)));
   return [...venues];
 }
 
