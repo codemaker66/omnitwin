@@ -6,7 +6,8 @@ import type { ComposerDraft, KeptVersion } from "./proposals-desk-format.js";
 // What a booker has written on the Proposals desk this visit, per person and
 // proposal: the words in a composer not yet saved, the copies kept of words
 // that did not save, a reply to the client not yet posted, and a contract's
-// terms not yet saved. It lives as long as the page does, so moving to
+// terms not yet saved; and the client's link made this visit, which the API
+// keeps hashed and can never give again. It lives as long as the page does, so moving to
 // another proposal, or to another part of the dashboard, loses nothing, and a
 // save that answers after the desk was left still finds its words. A reload
 // starts afresh, so the page asks before one while any words are here, until
@@ -23,6 +24,8 @@ export interface WrittenDraft {
 }
 
 export type KeptCopies = Readonly<Record<string, readonly KeptVersion[]>>;
+/** The clients' links made this visit, by proposal. */
+export type MadeLinks = Readonly<Record<string, string>>;
 
 /** A contract's terms being written, and the contract version they were
  *  started from (0 when none was prepared yet), as a composer's words keep
@@ -33,6 +36,8 @@ export interface WrittenTerms {
 }
 
 const NONE: KeptCopies = {};
+const NO_LINKS: MadeLinks = {};
+const links = new Map<string, MadeLinks>();
 const drafts = new Map<string, WrittenDraft>();
 const kept = new Map<string, KeptCopies>();
 const replies = new Map<string, string>();
@@ -94,6 +99,18 @@ export function updateKept(person: string, update: (current: KeptCopies) => Kept
   for (const listener of listeners) listener();
 }
 
+/** The links the person has made this visit, the same object until one is
+ *  made. They are nobody's unsaved words, so no reload is asked about. */
+export function recallLinks(person: string): MadeLinks {
+  return links.get(person) ?? NO_LINKS;
+}
+
+/** Keeps a link just made, in place of one made before, telling any desk. */
+export function rememberLink(person: string, proposalId: string, url: string): void {
+  links.set(person, { ...recallLinks(person), [proposalId]: url });
+  for (const listener of listeners) listener();
+}
+
 /** The words of a reply to the client not yet posted on this proposal. */
 export function recallReply(person: string, proposalId: string): string {
   return replies.get(key(person, proposalId)) ?? "";
@@ -144,7 +161,7 @@ export function rememberTerms(person: string, proposalId: string, written: Writt
   guardUnload();
 }
 
-/** Tells a desk when kept copies or replies change; returns how to stop. */
+/** Tells a desk when kept copies, replies or links change; returns how to stop. */
 export function subscribeKept(listener: () => void): () => void {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
@@ -161,13 +178,15 @@ export function proposalsWithWords(person: string): number {
   return ids.size;
 }
 
-/** Forgets the person's words, as they sign out having chosen to leave them. */
+/** Forgets the person's words, as they sign out having chosen to leave them,
+ *  and the links they made. */
 export function forgetWords(person: string): void {
   const prefix = key(person, "");
   for (const written of [...drafts.keys()]) if (written.startsWith(prefix)) drafts.delete(written);
   for (const written of [...replies.keys()]) if (written.startsWith(prefix)) replies.delete(written);
   for (const written of [...contractTerms.keys()]) if (written.startsWith(prefix)) contractTerms.delete(written);
   kept.delete(person);
+  links.delete(person);
   guardUnload();
   for (const listener of listeners) listener();
 }
@@ -179,6 +198,7 @@ export function forgetProposalMemory(): void {
   replies.clear();
   replySends.clear();
   contractTerms.clear();
+  links.clear();
   guardUnload();
   for (const listener of listeners) listener();
 }

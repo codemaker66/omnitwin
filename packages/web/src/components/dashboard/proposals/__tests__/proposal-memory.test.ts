@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { letPageGo } from "../../../../lib/page-leave.js";
 import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 import {
-  forgetProposalMemory, forgetWords, proposalsWithWords, recallDraft, recallKept, recallReply, recallTerms, rememberDraft, rememberReply, rememberTerms,
-  subscribeKept, updateKept,
+  forgetProposalMemory, forgetWords, proposalsWithWords, recallDraft, recallKept, recallLinks, recallReply, recallTerms, rememberDraft, rememberLink, rememberReply,
+  rememberTerms, subscribeKept, updateKept,
 } from "../proposal-memory.js";
 
 // ---------------------------------------------------------------------------
@@ -130,6 +130,32 @@ describe("a reply not yet posted, and contract terms not yet saved", () => {
     rememberTerms("u1", "p1", { start: 1, words: "1. Deposit 30%." });
     expect(reloadHeld()).toBe(true);
     rememberTerms("u1", "p1", null);
+    expect(reloadHeld()).toBe(false);
+  });
+});
+
+describe("the clients' links a person has made", () => {
+  it("are kept for the visit, each told to any desk, and gone at sign-out with the person's words", () => {
+    const told = vi.fn();
+    const stop = subscribeKept(told);
+    expect(recallLinks("u1")).toBe(recallLinks("u2"));
+    rememberLink("u1", "p1", "https://venue.example.test/p/one");
+    rememberLink("u1", "p2", "https://venue.example.test/p/two");
+    rememberLink("u1", "p1", "https://venue.example.test/p/three");
+    expect(told).toHaveBeenCalledTimes(3);
+    expect(recallLinks("u1")).toEqual({ p1: "https://venue.example.test/p/three", p2: "https://venue.example.test/p/two" });
+    expect(recallLinks("u1")).toBe(recallLinks("u1"));
+    // Another person at this screen is never shown them.
+    expect(recallLinks("u2")).toEqual({});
+    forgetWords("u1");
+    stop();
+    expect(recallLinks("u1")).toEqual({});
+  });
+
+  it("are not words to lose: no reload is asked about, and none are counted at sign-out", () => {
+    useAuthStore.getState().setUser(person);
+    rememberLink("u1", "p1", "https://venue.example.test/p/one");
+    expect(proposalsWithWords("u1")).toBe(0);
     expect(reloadHeld()).toBe(false);
   });
 });
