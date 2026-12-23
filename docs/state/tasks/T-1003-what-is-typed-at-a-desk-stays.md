@@ -33,8 +33,9 @@
   enquiry's slow change no longer shows as saving on the next.
 - **A desk left during a save and come back to knows of it.** On the rota, at Pricing and in a client's setup, what is
   still being saved is not listed as not saved, nor sent a second time. When the answer comes, the desk on screen is
-  told (`dashboard/left-save.ts`) and reads its own list again. On the rota and at Pricing a form held for that save
-  goes on to what was added, and is never a blank one to add it again.
+  told (`dashboard/left-save.ts`) and reads its own list again. The form held for a new shift or a new person, and any
+  at Pricing, goes on to what was saved, and is never a blank one to add it again. The form for leave is empty again,
+  with a line below it saying that the leave was recorded; another press of "Record" there records another.
 - **Two administrators no longer overwrite each other's setup or billing record.** `PATCH
   /onboarding/projects/:projectId` and `PATCH /onboarding/entitlements/:entitlementId/provider-verification` take only
   what changed, with `seen`: what the page showed of those fields when Save was pressed. If one of them has been changed
