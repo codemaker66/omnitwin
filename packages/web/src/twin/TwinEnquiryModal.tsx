@@ -286,7 +286,9 @@ export function TwinEnquiryModal({
         unansweredTwinEnquiries.delete(thisSend);
         if (unansweredTwinEnquiries.size === 0) setEarlierUnanswered(false);
       };
+      let waitedOut = false;
       const limit = window.setTimeout(() => {
+        waitedOut = true;
         unansweredTwinEnquiries.add(thisSend);
         giveBack(TWIN_ENQUIRE_UNANSWERED);
       }, ANSWER_LIMIT_MS);
@@ -321,8 +323,10 @@ export function TwinEnquiryModal({
           // Every word is the form's own, never the API's or the client's.
           const words = enquiryFailureWords(err, { refused: TWIN_ENQUIRE_GENERIC_ERROR, unanswered: TWIN_ENQUIRE_UNANSWERED });
           if (!enquiryWasRefused(err)) {
-            // Once the form has said that nobody can tell, only a refusal says more.
-            if (unansweredTwinEnquiries.has(thisSend)) return;
+            // Once the form has said that nobody can tell, only a refusal says
+            // more. It was counted then, and may have been let go since, with a
+            // later one that arrived or with the last guest's words.
+            if (waitedOut) return;
             unansweredTwinEnquiries.add(thisSend);
             giveBack(words);
             return;

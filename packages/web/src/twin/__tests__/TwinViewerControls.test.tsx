@@ -205,9 +205,11 @@ describe("TwinViewerControls — what the guest typed", () => {
   describe("when the answer to a send comes late", () => {
     let arrive: () => void;
     let refuse: () => void;
+    let lose: () => void;
 
     beforeEach(() => {
       submitMock.mockImplementation(() => new Promise((resolve, reject) => {
+        lose = () => { reject(new ApiError(0, "Network error", "NETWORK_ERROR")); };
         arrive = () => { resolve({ enquiryId: "e1", message: "ok" }); };
         refuse = () => {
           reject(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
@@ -421,7 +423,7 @@ describe("TwinViewerControls — what the guest typed", () => {
     });
 
     // "An earlier one you sent" is said to the guest who sent it, while it matters.
-    it.each([
+    const FORGOTTEN = [
       { once: "the ten minutes are up", forgets: async (enquire: HTMLElement): Promise<void> => {
         fireEvent.click(screen.getByRole("button", { name: "Close" }));
         vi.setSystemTime(Date.now() + 10 * 60 * 1000);
@@ -434,12 +436,28 @@ describe("TwinViewerControls — what the guest typed", () => {
         fireEvent.click(screen.getByRole("button", { name: "Back to the walkthrough" }));
         fireEvent.click(enquire);
       } },
-    ])("speaks of no earlier enquiry beside a refusal once $once", async ({ forgets }) => {
+    ];
+    it.each(FORGOTTEN)("speaks of no earlier enquiry beside a refusal once $once", async ({ forgets }) => {
       renderControls();
       const enquire = await openForm();
       sendAndWait();
       await forgets(enquire);
       expect(typedMessage()).toBe("");
+
+      fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "another@example.com" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      await theAnswerComes(refuse);
+      expect(screen.getByRole("alert").textContent).toBe(NOT_SENT);
+    });
+
+    // Its connection may be lost long after the form said that nobody can tell.
+    it.each(FORGOTTEN)("still speaks of none when that one's connection is lost after $once", async ({ forgets }) => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      const theFirstIsLost = lose;
+      await forgets(enquire);
+      await theAnswerComes(theFirstIsLost);
 
       fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "another@example.com" } });
       fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));

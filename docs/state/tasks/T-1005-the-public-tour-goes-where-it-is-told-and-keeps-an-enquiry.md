@@ -28,7 +28,7 @@
 - **What the form says of a refusal** comes from the one place every public form takes it from (`api/enquiry-limit-words.ts`, T-963): which
   limit was met and when to send again, never the server's words or the browser's. This form can be answered after it was closed, so it
   keeps its own count of the sends nobody can tell the end of. While there is one, a later refusal adds that the earlier enquiry may have
-  arrived, until that one's end is known. Said at the next opening, a refusal is called the last enquiry's, with the wait as it then stands.
+  arrived, until that one's end is known, a later one arrives, or the ten minutes are over. Said at the next opening, a refusal is called the last enquiry's, with the wait as it then stands.
 - **Reduced motion.** The gold dot in the dollhouse keeps still, and the view comes to rest. The tour asks the browser for that
   preference once and reads it from there, so the dot no longer asks anew in every frame; a change of it counts from the next frame drawn.
 
@@ -41,12 +41,13 @@
 
 ## What ran
 
-- On hosted runners, 23 December, on the code as it stands: the cases that changed, on master's code, where each of the 60 named to
-  fail there fails, and on this code, 227 green; nineteen suites beside them, 501 green, and the 5 that need a built site run with it;
-  61 planted faults, 59 caught; four of the tour's five browser specs; and the production build with its size limits. Of the other two
-  faults, one changes nothing a visitor can meet; the other, the tour's page not telling a ride where the glide before it lands, has no
-  case, because no test here draws that page and picks a room.
-- In a browser on a desk, with made-up answers: the enquiry form at 1440 and 390 wide, with one send and with two.
+- On hosted runners, 23 December: the cases that changed, on master's code, where those named to fail there fail, and on this code;
+  the suites beside them; each decision deliberately broken, one at a time; four of the tour's five browser specs; the production build
+  with its size limits; and the whole suites. The pull request gives the numbers. Three of the planted faults are not caught. One changes
+  nothing a visitor can meet. One takes away one of two guards that hold the same thing. The third, the tour's page not telling a ride
+  where the glide before it lands, has no case, because no test here draws that page and picks a room.
+- In a browser, with made-up answers: the enquiry form at 320, 390 and 1440 wide: empty, on its way, when nobody can tell, sent,
+  refused, and what the next opening says.
 
 ## Open
 
