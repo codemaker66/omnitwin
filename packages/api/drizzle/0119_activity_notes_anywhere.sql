@@ -1,9 +1,9 @@
 -- A call or a note kept where it belongs (T-NNN, 23 December 2026).
--- 0118 at journal idx 113, after master's 0115 (plan documents); 0116 and
--- 0117 are other work's. A renumber changes this file's name, this line, and
--- the journal entry's tag, idx and `when`. Its `when` must be strictly later
--- than the entry before it: drizzle applies a migration only when its `when`
--- is later than the last one applied, so an equal value is skipped.
+-- 0119 at journal idx 116, after 0118 (what an event was made for). A
+-- renumber changes this file's name, this line, and the journal entry's tag,
+-- idx and `when`. Its `when` must be strictly later than the entry before it:
+-- drizzle applies a migration only when its `when` is later than the last one
+-- applied, so an equal value is skipped.
 --
 -- "activities" holds what the venue's people write down: until now only on a
 -- deal. This widens it, so that one record holds a call or a note on a
