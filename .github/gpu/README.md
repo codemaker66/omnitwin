@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 470 cases. Eight hosted CPU shards execute
-464 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 472 cases. Eight hosted CPU shards execute
+466 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures.
@@ -397,6 +397,15 @@ A row of chairs dragged with a chair turned by two presses of Q runs under the
 pointer, and the 2D plan shows a slanted table leaning as it stands in the room
 (`planner-turned-pieces.spec.ts`). This changes the inventory from 469 to 470
 and the CPU partition from 463 to 464.
+
+On 23 December 2026 two ordinary cases are admitted to the spec for planner work
+that survives leaving (T-883). A phone and another page save the same layout,
+and the phone's save meets the other's version. In the first that version opens
+with the phone's own an Undo away, and only "Keep mine" replaces it; the notice
+of a save that plainly failed is then measured on that phone. In the second a
+"Keep mine" meets no connection, the page closes, and opened again it asks once
+more (`planner-work-survives.spec.ts`). This changes the inventory from 470 to
+472 and the CPU partition from 464 to 466.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

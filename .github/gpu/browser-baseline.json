@@ -1202,6 +1202,21 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one desk size, 1440 by 900, as a visitor against a stand-in API, in an uncaptured room: the chair is put in hand through the development bridge, turned 30 degrees by two presses of Q and dragged 4 m along its own side, and the 2D plan is then opened on a table turned by the same angle. It does not cover other angles, a block of chairs, a phone, the small plans of the layout strip or an older setup sheet, which component cases hold. The listing covers this one spec file; its bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires execution in the hosted browser gate."
+    },
+    {
+      "date": "2026-12-23",
+      "reason": "When another page had saved the same layout first, one press of the save notice's Reload, or of any of three save controls, let go of everything unsaved here without a word. The notice now asks which version goes on. Whether the press a thumb makes on a phone reaches those keys, whether the newer version and the way back from it are really drawn, and what two pages leave on one server are the browser's to show, so two browser cases hold them (T-883). The first also measures the notice of a save that plainly failed, which was half a phone's width.",
+      "sourceCommit": "34d4fb716ca21ccd27d24b83025adcadc0343e00",
+      "sourceFile": "packages/web/e2e/planner-work-survives.spec.ts",
+      "sourceFileGitBlobSha256": "0bbc11b7088cd21e73d5d626bbd253cdda3c528a346b0bc441d192a44d625036",
+      "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
+      "inventorySha256": "c767f426ff68e0406377277d3337234cf8990a152495a3529c9486508b89f831",
+      "caseIds": [
+        "0d8ceb1ff5fdd4fd6824-40e40128a649bd79a5ba",
+        "0d8ceb1ff5fdd4fd6824-bd374da2509399033b34"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in today's planner, signed in, on a phone with touch, 320 by 568 and in the first also 390 by 844, against an in-memory layout server that keeps revisions; another signed-in page moves one table and saves it by the app's own API calls, with no room drawn on it, and the phone moves another and its save is refused. The first goes through the choice, the newer version, Undo and Keep mine on that page. In the second a Keep mine meets no connection, the page closes, and the choice is made on the page opened again. They do not cover a guest, the live room (no page is on it), two rooms drawn at once, the heads-up chrome or a real screen reader. The listing was made with E2E_START_SERVER=false; its bytes carry absolute paths and its start time, so a re-listing reproduces these identities, not this hash. Every current case still requires execution in the hosted browser gate."
     }
   ],
   "cases": [
@@ -6222,6 +6237,26 @@
       "title": "a row drawn with a turned chair runs under the pointer, and the 2D plan shows a slanted table as it stands",
       "suitePath": [
         "planner-turned-pieces.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0d8ceb1ff5fdd4fd6824-bd374da2509399033b34",
+      "file": "planner-work-survives.spec.ts",
+      "title": "v1 on a phone: a newer version saved from another page opens with this one an Undo away, and only Keep mine replaces it",
+      "suitePath": [
+        "planner-work-survives.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "0d8ceb1ff5fdd4fd6824-40e40128a649bd79a5ba",
+      "file": "planner-work-survives.spec.ts",
+      "title": "v1 on a phone: a Keep mine that met no connection has chosen nothing, and the page opened again asks once more",
+      "suitePath": [
+        "planner-work-survives.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
