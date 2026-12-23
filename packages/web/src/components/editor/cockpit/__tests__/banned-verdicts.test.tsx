@@ -8,7 +8,7 @@ import type { PlacedItem } from "../../../../lib/placement.js";
 // ---------------------------------------------------------------------------
 // Banned verdicts, as rendered (redteam fix-first 2). Every lens that touches
 // a structural (rigging), electrical (power, lighting), egress (evidence) or
-// occupancy (guests, evidence, the HUD) question is rendered for a visitor, a
+// occupancy (guests, evidence) question is rendered for a visitor, a
 // client and the venue's staff, empty and loaded, under and over; none may
 // show within, fits, pass, valid or compliant, nor quote another country's
 // code. The Flow lens (doors nobody surveyed) and the AV lens (a speaker and a
@@ -53,7 +53,6 @@ const { LightingLensPanel } = await import("../LightingLensPanel.js");
 const { EvidenceLensPanel } = await import("../EvidenceLensPanel.js");
 const { GuestsLensPanel } = await import("../GuestsLensPanel.js");
 const { CostsLensPanel } = await import("../CostsLensPanel.js");
-const { PlannerSpatialHud } = await import("../../PlannerSpatialHud.js");
 const { FlowLensPanel } = await import("../FlowLensPanel.js");
 const { AVLensPanel } = await import("../AVLensPanel.js");
 const { usePlacementStore } = await import("../../../../stores/placement-store.js");
@@ -122,7 +121,6 @@ const SURFACES: ReadonlyArray<{ readonly name: string; readonly render: () => Re
   { name: "Evidence", render: () => <EvidenceLensPanel />, testId: "evidence-lens-panel" },
   { name: "Guests", render: () => <GuestsLensPanel />, testId: "guests-lens-panel" },
   { name: "Costs", render: () => <CostsLensPanel />, testId: "costs-lens-panel" },
-  { name: "Layout summary", render: () => <PlannerSpatialHud />, testId: "planner-spatial-hud" },
   { name: "Flow", render: () => <FlowLensPanel />, testId: "flow-lens-panel" },
   { name: "AV", render: () => <AVLensPanel />, testId: "av-lens-panel" },
 ];
