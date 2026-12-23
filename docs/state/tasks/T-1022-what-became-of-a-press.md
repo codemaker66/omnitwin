@@ -52,6 +52,13 @@
   kept beside it. A note, a follow-up or a draft counts as the one sent only if it is that person's own. A closing counts
   as made when the deal's newest move holds all that was given: its reason, and who won and for how much.
 
+## The stored picture
+
+- `mobile-event-day-acknowledgement-error` is recorded anew by `record-baselines.yml` on the CI runner and was looked at
+  beside the one before. What the board says of a lost answer now stands at the head of "Required acknowledgements",
+  above the change it is about, and says that nobody can tell. It stood above "Start Mission Control" before, one card
+  away from the change.
+
 ## Open
 
 - A write that never answers still holds back the later changes on the same loadout's page.
