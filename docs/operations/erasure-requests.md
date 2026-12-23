@@ -190,9 +190,9 @@ now reads; a client's copy is left out, because their link is revoked or what th
 written before the erasure takes the proposal is found by it. A client's answer on someone else's proposal that
 commits after the erasure's reads counts as made after the erasure.
 
-A booking written from one of their enquiries, or onto one of their events, or a deal or proposal made for them
-or given to someone else,
-between the erasure's reads and its locks makes the erasure answer `RETRY` itself (nothing is half-done; try again).
+A booking written from one of their enquiries, or onto one of their events, or a deal or proposal made for them or
+given to someone else, between the erasure's reads and its locks makes the erasure answer `RETRY` itself (nothing is
+half-done; try again).
 
 These can still meet the erasure in a circle, a real deadlock that PostgreSQL ends by rolling one side back: two
 erasures of one household's members at the same moment (erase household members one after the other); the demo
