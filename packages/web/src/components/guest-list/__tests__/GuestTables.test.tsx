@@ -102,6 +102,24 @@ describe("GuestTables", () => {
     expect(within(item).getByText("8 free")).toBeTruthy();
   });
 
+  it("tells two guests of the same name apart where one is chosen, to the eye and to a screen reader", () => {
+    const list = listOf({
+      tables: [table(1)],
+      guests: [
+        { ...guest(1, "Alex Bell"), party: "Bride's family" },
+        { ...guest(2, "Alex Bell"), party: "Choir" },
+        guest(3, "Morag Kerr"),
+      ],
+    });
+    const chosen = vi.fn<(guestId: string) => void>();
+    render(<Harness initial={list} onChoose={chosen} />);
+    const item = openRow(1);
+    fireEvent.click(within(item).getByRole("button", { name: "Alex Bell (Choir)" }));
+    expect(chosen).toHaveBeenCalledWith(uuid(1002));
+    expect(within(item).getByRole("button", { name: "Alex Bell (Bride's family)" })).toBeTruthy();
+    expect(within(item).getByRole("button", { name: "Morag Kerr" })).toBeTruthy();
+  });
+
   it("a full table shows no free seats", () => {
     render(<Harness initial={listOf({ tables: [table(1, 1)], guests: [guest(1, "Ailsa Fraser", uuid(1), 1)] })} />);
     const item = row(1);

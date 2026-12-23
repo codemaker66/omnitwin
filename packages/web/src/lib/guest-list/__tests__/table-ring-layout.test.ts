@@ -16,6 +16,9 @@ describe("guestInitials and guestMonogram", () => {
     expect(guestInitials("Ailsa Jean Fraser")).toBe("A. F.");
     expect(guestInitials("Fraser, Ailsa Jean")).toBe("A. F.");
     expect(guestInitials("Madonna")).toBe("M.");
+    // Letters and notes after a name are not its surname, here or in the A to Z.
+    expect(guestInitials("Ian Smith OBE")).toBe("I. S.");
+    expect(guestInitials("Ailsa Fraser (plus one)")).toBe("A. F.");
     expect(guestInitials("Élodie Łukasik")).toBe("É. Ł.");
 
     expect(guestMonogram("Sarah Taylor")).toBe("ST");
