@@ -41,12 +41,12 @@
 - **An erasure reaches a note by whatever it is on.** One about the person alone (on them, on an enquiry that goes, on
   their own household) is deleted with them; one that is also on something the venue keeps stays there without their
   name. Every kind of thing a note can be on is asked for in one list there, by the compiler.
-- **Nothing about them is left where nobody will look.** An event made for an enquiry that goes, with nothing but notes
-  left on it, is in use no more, and the notes on it alone go too. An erasure, and the pass for an enquiry with no
+- **The notes on an event left with nothing else on it go too.** An event made for an enquiry that goes, with nothing
+  but notes left on it, is in use no more, and the notes on it alone go too. An erasure, and the pass for an enquiry with no
   person, take the person's full name out of that event's name, with any copy of the enquiry's name, and leave what
   else staff typed there; the pass that keeps the person replaces the name, whatever it holds. When the
-  24-month pass keeps the person and removes only their old enquiry, a note that stays on what that enquiry led to is
-  put on the person, so that their own erasure finds it.
+  24-month pass keeps the person and removes only their old enquiry, a note that stays on its event or its hold is put
+  on the person, so that their own erasure finds it. What no later erasure of theirs finds is under "Open".
 - **A note is no contact.** The privacy page promises that somebody is deleted 24 months after our last contact with
   them. A call kept on anything of theirs counts as that (and an email or a meeting, which the page does not write yet);
   a remark about them does not, as an edit to their record does not. A deal's own notes count as they always did,
@@ -104,3 +104,10 @@ still writes a deal's note without a venue, so the database fills that in from t
   notes already. Its words are to be agreed before the page that writes one from a person goes live.
 - A note that names somebody but is on none of their things is not found by their erasure, nor is one on something
   the venue keeps that waited for the erasure and was written after it. The runbook says to look for both.
+- When the 24-month pass keeps a person and removes their old enquiry, three things can stay with their name where no
+  later erasure of theirs looks:
+  - the title of a deal made from that enquiry that names no main contact, and a note on that deal alone;
+  - a note on an event that somebody else's record points at too. It is left on purpose, since it may be about them,
+    and the runbook has it read by hand;
+  - what staff typed in the notes of that enquiry's event, and in those of its phases.
+  The first and the last were so before this change.
