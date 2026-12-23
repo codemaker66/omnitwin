@@ -256,6 +256,37 @@ describe("room layout timeline UI model", () => {
     )).toBe(0);
   });
 
+  // The API lists phases by start, so a phase nested inside a longer earlier
+  // one comes later in the list but ends sooner. The gap after the long phase
+  // starts where IT ended: blending from the nested one showed one phase's
+  // layout while the slider named the gap after the other.
+  it("starts a gap at the phase that ended last, not the one listed last", () => {
+    const frames = [
+      { startsAt: "2026-07-18T07:00:00.000Z", endsAt: "2026-07-18T13:00:00.000Z", kind: "phase", keyframe: { state: "available" } },
+      { startsAt: "2026-07-18T08:00:00.000Z", endsAt: "2026-07-18T09:00:00.000Z", kind: "phase", keyframe: { state: "available" } },
+      { startsAt: "2026-07-18T15:00:00.000Z", endsAt: "2026-07-18T16:00:00.000Z", kind: "phase", keyframe: { state: "available" } },
+    ] as const;
+    const afterTheLongPhase = Date.parse("2026-07-18T13:30:00.000Z");
+
+    expect(activeTimelineFrameIndexAtTime(frames, afterTheLongPhase)).toBeNull();
+    // From the long phase to the third, the nested phase stands between them
+    // in the list: no layout is blended across it.
+    expect(availableFrameCursorAtTime(frames, [0, 1, 2], afterTheLongPhase)).toBeNull();
+
+    // Where the phase that ended last is also the one listed last, the gap
+    // still blends from it to the next.
+    const overlapping = [
+      { startsAt: "2026-07-18T07:00:00.000Z", endsAt: "2026-07-18T09:00:00.000Z", kind: "phase", keyframe: { state: "available" } },
+      { startsAt: "2026-07-18T08:00:00.000Z", endsAt: "2026-07-18T12:00:00.000Z", kind: "phase", keyframe: { state: "available" } },
+      { startsAt: "2026-07-18T15:00:00.000Z", endsAt: "2026-07-18T16:00:00.000Z", kind: "phase", keyframe: { state: "available" } },
+    ] as const;
+    expect(availableFrameCursorAtTime(
+      overlapping,
+      [0, 1, 2],
+      Date.parse("2026-07-18T13:00:00.000Z"),
+    )).toBeCloseTo(1 + 1 / 3, 5);
+  });
+
   it("does not bridge through an invalid or unsnapshotted real phase", () => {
     const frames = [
       { startsAt: "2026-07-18T16:00:00.000Z", endsAt: "2026-07-18T18:00:00.000Z", kind: "phase", keyframe: { state: "available" } },
@@ -341,7 +372,8 @@ describe("room layout timeline UI model", () => {
   });
 
   it("frames a day around its event envelope while preserving a full-day query", () => {
-    const queryRange = boardRange(Date.parse("2026-07-18T12:00:00.000Z"), "day");
+    // The dock passes the range the API read: the venue's day, 04:00 to 04:00.
+    const queryRange = operationalDayRange(Date.parse("2026-07-18T12:00:00.000Z"));
     const display = timelineDisplayRange(queryRange, [{
       startsAt: "2026-07-18T16:00:00.000Z",
       endsAt: "2026-07-19T00:30:00.000Z",
@@ -361,6 +393,33 @@ describe("room layout timeline UI model", () => {
     const dayDisplay = timelineDisplayRange(queryRange, frames, "day");
     expect(dayDisplay.toMs - dayDisplay.fromMs).toBe(8 * 60 * 60 * 1_000);
     expect(timelineDisplayRange(queryRange, frames, "week")).toBe(queryRange);
+  });
+
+  // Only the phases of the day that was read are known. Hours shown past it
+  // looked free even where another booking stood in them.
+  it("keeps the Day view inside the day that was read", () => {
+    const day = operationalDayRange(Date.parse("2026-07-18T12:00:00.000Z"));
+    const display = timelineDisplayRange(day, [
+      // Began at 03:00, before the day's 04:00 start.
+      { startsAt: "2026-07-18T02:00:00.000Z", endsAt: "2026-07-18T06:00:00.000Z" },
+      // Runs on to 10:00 the next morning.
+      { startsAt: "2026-07-18T20:00:00.000Z", endsAt: "2026-07-19T09:00:00.000Z" },
+    ], "day");
+
+    expect(display.fromMs).toBe(day.fromMs);
+    expect(display.toMs).toBe(day.toMs);
+  });
+
+  it("finds a late evening's eight hours inside the day, not past its 04:00 end", () => {
+    const day = operationalDayRange(Date.parse("2026-07-18T12:00:00.000Z"));
+    // 22:00 to 03:30 venue time.
+    const display = timelineDisplayRange(day, [
+      { startsAt: "2026-07-18T21:00:00.000Z", endsAt: "2026-07-19T02:30:00.000Z" },
+    ], "day");
+
+    expect(display.toMs).toBe(day.toMs);
+    expect(display.toMs - display.fromMs).toBe(8 * 60 * 60 * 1_000);
+    expect(display.fromMs).toBe(Date.parse("2026-07-18T19:00:00.000Z"));
   });
 
   it("can run the 20-second playback across the padded display window", () => {

@@ -49,6 +49,7 @@
     flex-wrap: wrap;
     align-items: flex-start;
     width: min(480px, calc(100vw - 32px));
+    max-width: none;
     /* Solid: on a phone it stands over the pale card above the bar, whose words would show through. */
     background: #141311;
   }

@@ -9,9 +9,12 @@ DEVICES["phone-390"] = { ...DEVICES.phone, viewport: { width: 390, height: 844 }
 const SIZES = [
   ["1366x641", { viewport: [1366, 641], as: "staff" }],
   ["390x844", { device: "phone-390", as: "client" }],
-  ["320x568", { device: "phone-320", as: "client" }],
+  // Set down on the larger phone, then drawn at the smaller size: at 320 by 568 the placing card and the client's
+  // schedule leave no floor to tap.
+  ["320x568", { device: "phone-390", as: "client" }, { width: 320, height: 568 }],
 ];
-const history = { "GET /configurations/*/review/history": { json: { data: [] } } };
+const history = { "GET /configurations/*/review/history": { json: { data: [] } }, "POST /configurations/*/actions": { json: { data: { accepted: 1, duplicates: 0 } } } };
+const plain = { "GET /configurations/*/review/history": { json: { data: [] } } };
 const saves = "POST /configurations/*/objects/batch";
 const LOCKED = { status: 409, json: { error: "Configuration is locked for editing in state 'submitted'. Withdraw the submission to edit, or request an admin override.", code: "CONFIG_LOCKED", reviewStatus: "submitted" } };
 const FAILED = { status: 500, json: { error: "The server could not save the layout.", code: "INTERNAL_ERROR" } };
@@ -69,7 +72,7 @@ const placed = (page, selector) => page.evaluate((one) => {
 }, selector);
 
 await photograph(async (session) => {
-  for (const [size, window] of SIZES) {
+  for (const [size, window, drawnAt] of SIZES) {
     const touch = window.device !== undefined;
     const press = (locator) => (touch ? locator.tap() : locator.click());
 
@@ -79,6 +82,9 @@ await photograph(async (session) => {
       const notice = page.locator(".save-clash");
       const choose = (label) => press(notice.getByRole("button", { name: label, exact: true }));
       const take = async (state, facts = {}) => {
+        // Software drawing can be seconds behind the page: the room is photographed once it has long been still.
+        await page.waitForTimeout(1500);
+        await shot.run.settle(3000, 40000);
         await shot.take(`${state}-${size}`, {
           panel: (await notice.count()) > 0 ? notice : null,
           facts: { revision: layout().revision, tablesHeld: layout().objects.length, says: await words(notice), at: await placed(page, ".save-clash"), receipt: await words(page.getByTestId("placement-notice")), panelSays: await words(page.getByTestId("submit-for-review-panel").getByRole("alert")), ...facts },
@@ -88,6 +94,7 @@ await photograph(async (session) => {
       layout().objects = touch ? [table(8, "-4.000", "0.000"), table(9, "4.000", "0.000")] : [table(1, "-6.000", "-3.500"), table(2, "6.500", "2.500"), table(9, "-8.000", "3.500")];
       layout().revision += 1;
       await personChanges(page, touch);
+      if (drawnAt !== undefined) await page.setViewportSize(drawnAt);
       await notice.waitFor({ state: "visible", timeout: 20000 });
       await take("1-choice");
 
@@ -123,9 +130,10 @@ await photograph(async (session) => {
     });
 
     for (const [name, answer] of [["7-locked", LOCKED], ["8-failed", FAILED]]) {
-      await session.open({ name: `${name}-${size}`, ...window, objects: touch ? [] : [table(1, "-6.000", "-3.500"), table(2, "-3.000", "-3.500")], answers: { ...history, [saves]: answer } }, async (shot) => {
+      await session.open({ name: `${name}-${size}`, ...window, objects: touch ? [] : [table(1, "-6.000", "-3.500"), table(2, "-3.000", "-3.500")], answers: { ...plain, [saves]: answer } }, async (shot) => {
         const { page } = shot;
         await personChanges(page, touch);
+        if (drawnAt !== undefined) await page.setViewportSize(drawnAt);
         const notice = page.locator(".save-error");
         await notice.waitFor({ state: "visible", timeout: 20000 });
         const summary = page.getByRole("button", { name: /^Review saved plan:/u });
