@@ -1,0 +1,4 @@
+src/lib/__tests__/chair-brush.test.ts
+src/lib/blueprint/__tests__/adapt.test.ts
+src/__tests__/blueprint-from-store.test.tsx
+src/components/editor/cockpit/__tests__/LayoutPlanThumbnail.test.tsx

@@ -1,0 +1,42 @@
+{
+ "brush-reads-the-drag-the-other-way": {
+  "file": "packages/web/src/lib/chair-brush.ts",
+  "from": "x: dx * cos - dz * sin,",
+  "to": "x: dx * cos + dz * sin,"
+ },
+ "brush-reads-the-depth-the-other-way": {
+  "file": "packages/web/src/lib/chair-brush.ts",
+  "from": "z: dx * sin + dz * cos,",
+  "to": "z: -dx * sin + dz * cos,"
+ },
+ "brush-sets-the-side-the-other-way": {
+  "file": "packages/web/src/lib/chair-brush.ts",
+  "from": "x: localX * cos + localZ * sin,",
+  "to": "x: localX * cos - localZ * sin,"
+ },
+ "brush-sets-the-depth-the-other-way": {
+  "file": "packages/web/src/lib/chair-brush.ts",
+  "from": "z: -localX * sin + localZ * cos,",
+  "to": "z: localX * sin + localZ * cos,"
+ },
+ "flat-page-turns-as-the-room-counts": {
+  "file": "packages/web/src/lib/blueprint/adapt.ts",
+  "from": "radToDeg(0 - o.rotationY)",
+  "to": "radToDeg(o.rotationY)"
+ },
+ "flat-page-forgets-the-turn": {
+  "file": "packages/web/src/lib/blueprint/adapt.ts",
+  "from": "radToDeg(0 - o.rotationY)",
+  "to": "radToDeg(0)"
+ },
+ "small-plan-turns-as-the-room-counts": {
+  "file": "packages/web/src/components/editor/cockpit/LayoutPlanThumbnail.tsx",
+  "from": "context.rotate(-object.rotation.y);",
+  "to": "context.rotate(object.rotation.y);"
+ },
+ "small-plan-forgets-the-turn": {
+  "file": "packages/web/src/components/editor/cockpit/LayoutPlanThumbnail.tsx",
+  "from": "context.rotate(-object.rotation.y);",
+  "to": "context.rotate(0);"
+ }
+}

@@ -1,0 +1,120 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "new-cases-on-the-public-code",
+     "tests": "new.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "731a0350d8e240bf6aaa302b6f58499b16ff8b37",
+      "paths": [
+       "packages/web/src/lib/chair-brush.ts",
+       "packages/web/src/lib/blueprint/adapt.ts",
+       "packages/web/src/components/editor/cockpit/LayoutPlanThumbnail.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "new.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/lib/chair-brush.ts src/lib/__tests__/chair-brush.test.ts src/lib/blueprint/adapt.ts src/lib/blueprint/types.ts src/lib/blueprint/__tests__/adapt.test.ts src/__tests__/blueprint-from-store.test.tsx src/components/editor/cockpit/LayoutPlanThumbnail.tsx src/components/editor/cockpit/__tests__/LayoutPlanThumbnail.test.tsx && node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/planner-turned-pieces.spec.ts"
+    },
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "under-load",
+     "tests": "new.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "new.txt",
+    "pkg": "web",
+    "names": [
+     "brush-reads-the-drag-the-other-way",
+     "brush-reads-the-depth-the-other-way",
+     "brush-sets-the-side-the-other-way",
+     "brush-sets-the-depth-the-other-way",
+     "flat-page-turns-as-the-room-counts",
+     "flat-page-forgets-the-turn",
+     "small-plan-turns-as-the-room-counts",
+     "small-plan-forgets-the-turn"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "guards",
+     "tests": "guards.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "list-the-case",
+     "run": "cd packages/web && E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/planner-turned-pieces.spec.ts --list --project=chromium --update-snapshots=none --reporter=json > \"$LAB_OUT/listing.json\""
+    },
+    {
+     "name": "browser-case",
+     "run": "PART=3 SPECS=\"planner-turned-pieces\" bash .checks-lab/e2e.sh browser-case --repeat-each=3"
+    },
+    {
+     "name": "browser-case-on-the-public-code",
+     "run": "git show 731a0350d8e240bf6aaa302b6f58499b16ff8b37:packages/web/src/lib/chair-brush.ts > packages/web/src/lib/chair-brush.ts; git show 731a0350d8e240bf6aaa302b6f58499b16ff8b37:packages/web/src/lib/blueprint/adapt.ts > packages/web/src/lib/blueprint/adapt.ts; git show 731a0350d8e240bf6aaa302b6f58499b16ff8b37:packages/web/src/components/editor/cockpit/LayoutPlanThumbnail.tsx > packages/web/src/components/editor/cockpit/LayoutPlanThumbnail.tsx; PART=3 SPECS=\"planner-turned-pieces\" bash .checks-lab/e2e.sh browser-case-on-the-public-code; s=$?; git checkout --quiet HEAD -- packages/web/src/lib/chair-brush.ts packages/web/src/lib/blueprint/adapt.ts packages/web/src/components/editor/cockpit/LayoutPlanThumbnail.tsx; exit $s",
+     "expect": "fail"
+    },
+    {
+     "name": "look-after",
+     "run": "cp .checks-lab/look.spec.ts packages/web/e2e/look.spec.ts; PART=3 SPECS=\"look\" bash .checks-lab/e2e.sh look-after; s=$?; rm packages/web/e2e/look.spec.ts; exit $s"
+    },
+    {
+     "name": "look-before",
+     "run": "cp .checks-lab/look.spec.ts packages/web/e2e/look.spec.ts; git show 731a0350d8e240bf6aaa302b6f58499b16ff8b37:packages/web/src/lib/chair-brush.ts > packages/web/src/lib/chair-brush.ts; git show 731a0350d8e240bf6aaa302b6f58499b16ff8b37:packages/web/src/lib/blueprint/adapt.ts > packages/web/src/lib/blueprint/adapt.ts; git show 731a0350d8e240bf6aaa302b6f58499b16ff8b37:packages/web/src/components/editor/cockpit/LayoutPlanThumbnail.tsx > packages/web/src/components/editor/cockpit/LayoutPlanThumbnail.tsx; PART=3 SPECS=\"look\" bash .checks-lab/e2e.sh look-before; s=$?; rm packages/web/e2e/look.spec.ts; git checkout --quiet HEAD -- packages/web/src/lib/chair-brush.ts packages/web/src/lib/blueprint/adapt.ts packages/web/src/components/editor/cockpit/LayoutPlanThumbnail.tsx; exit $s"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "specs-beside",
+     "run": "PART=4 SPECS=\"editor plan-tool-pill planner-touch-arbiter editor-interactions\" bash .checks-lab/e2e.sh specs-beside"
+    }
+   ]
+  }
+ }
+}
