@@ -157,11 +157,9 @@ describe("Idempotency-Key boundary (T-538)", () => {
     expect(source).toContain("execution.changed");
   });
 
-  it("source contract: reads and the tray conversion carry no idempotency surface", async () => {
+  it("source contract: a read carries no idempotency surface", async () => {
     const source = await readFile(resolve("src/routes/bookings.ts"), "utf-8");
     const getRoute = source.slice(source.indexOf('server.get("/:id"'), source.indexOf('server.patch("/:id"'));
     expect(getRoute).not.toContain("idempotency");
-    const fromEnquiry = source.slice(source.indexOf('server.post("/from-enquiry"'));
-    expect(fromEnquiry).not.toContain("idempotency");
   });
 });

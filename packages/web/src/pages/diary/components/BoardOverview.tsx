@@ -1,9 +1,9 @@
 import { memo, useCallback, useMemo, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type ReactElement } from "react";
 import { AlertTriangle, ArrowRight, CalendarDays, Plus } from "lucide-react";
 import type { CalendarBookingEntry, CalendarEntry, CalendarRoom, ConflictSeverity } from "@omnitwin/types";
-import { diaryRoomPhoto, DIARY_ROOM_PHOTO_SIZES } from "../../../lib/diary-room-photos.js";
+import { DIARY_ROOM_PHOTO_SIZES } from "../../../lib/diary-room-photos.js";
+import { roomIdentity } from "../lib/room-identity.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
-import { TRADES_HALL_ROOM_CAPACITIES, type PublishedRoomSlug } from "@omnitwin/types";
 import { dayColumns, msToWallInput, type BoardRange } from "../lib/board-time.js";
 import { buildOverviewIndex, type OverviewItem } from "../lib/board-overview.js";
 import { decisionAge } from "../lib/decision-age.js";
@@ -28,6 +28,8 @@ export interface BoardOverviewProps {
   readonly pending?: boolean;
   /** The day Go to date named, marked in the axis. */
   readonly soughtDayMs?: number | null;
+  /** Whose rooms these are; undefined until the server says. */
+  readonly venueSlug?: string;
 }
 
 const NO_ITEMS: readonly OverviewItem[] = [];
@@ -47,7 +49,7 @@ function placeOf(target: EventTarget | null): NavPlace | null {
  *  enquiry loads, none of which change what the overview shows. The index
  *  is rebuilt only when the entries (or the visible days) change, so a render
  *  costs one pass over the visible cards — no per-cell filtering or Intl. */
-export const BoardOverview = memo(function BoardOverview({ rooms, entries, range, nowMs, conflictSeverity, onOpenBooking, onOpenDay, onCreateOnDay, pending = false, soughtDayMs = null }: BoardOverviewProps): ReactElement {
+export const BoardOverview = memo(function BoardOverview({ venueSlug, rooms, entries, range, nowMs, conflictSeverity, onOpenBooking, onOpenDay, onCreateOnDay, pending = false, soughtDayMs = null }: BoardOverviewProps): ReactElement {
   const days = useMemo(() => dayColumns(range), [range]);
   const columns = useMemo(() => days.map((day) => ({ day, date: msToWallInput(day.startMs).slice(0, 10) })), [days]);
   const index = useMemo(() => buildOverviewIndex(entries, days), [entries, days]);
@@ -109,8 +111,7 @@ export const BoardOverview = memo(function BoardOverview({ rooms, entries, range
         </div>
         {rooms.map((room, roomIndex) => {
           const row = roomIndex + 1;
-          const photo = diaryRoomPhoto(room.slug);
-          const capacity = room.slug in TRADES_HALL_ROOM_CAPACITIES ? TRADES_HALL_ROOM_CAPACITIES[room.slug as PublishedRoomSlug].reception : null;
+          const { photo, reception } = roomIdentity(venueSlug, room.slug);
           const activeCount = index.activeBookings.get(room.id) ?? 0;
           const roomCells = index.cells.get(room.id);
           return <div key={room.id} className="diary-overview-row" data-diary-room={room.id}>
@@ -118,7 +119,7 @@ export const BoardOverview = memo(function BoardOverview({ rooms, entries, range
               {photo === null ? null : <img src={photo.src} srcSet={photo.srcSet} sizes={DIARY_ROOM_PHOTO_SIZES} alt=""
                 width={photo.width} height={photo.height} style={{ objectPosition: photo.objectPosition }} loading="lazy" decoding="async"
                 onError={(event) => { event.currentTarget.hidden = true; }} />}
-              <div><h2>{room.name}</h2>{capacity !== null ? <span>{capacity} reception</span> : null}
+              <div><h2>{room.name}</h2>{reception !== null ? <span>{reception} reception</span> : null}
                 <small className={pending ? "is-pending" : undefined} aria-hidden={pending || undefined}>{activeCount} {activeCount === 1 ? "booking" : "bookings"}</small></div>
             </div>
             {columns.map(({ day, date }, col) => {
@@ -127,7 +128,7 @@ export const BoardOverview = memo(function BoardOverview({ rooms, entries, range
               return <div key={day.startMs} className={`diary-overview-cell${day.isWeekend ? " is-weekend" : ""}`}
               data-diary-day={date} aria-label={`${room.name}, ${day.label}`}>
               {items.map((item) => {
-                if (item.type === "phase") return <div key={item.entry.id} className="diary-overview-phase">
+                if (item.type === "phase") return <div key={item.entry.id} className="diary-overview-phase" data-diary-phase={item.entry.id} tabIndex={-1}>
                   <span>Occupancy footprint</span><strong>{item.entry.name}</strong><small>{item.entry.eventName}</small><time>{item.timeLabel}</time></div>;
                 const { entry, timeLabel, stateLabel } = item;
                 const severity = conflictSeverity.get(entry.id);

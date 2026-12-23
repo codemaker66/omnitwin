@@ -2,18 +2,9 @@
    Booking summaries do not represent duration. The precise timeline remains linear. */
 .diary-page {
   --diary-rail-width: 196px;
-  --diary-line: #e1e4d9;
-  --diary-paper: #fffef9;
-  --diary-paper-2: #f1f2e9;
-  --diary-paper-ink: #203b31;
-  --diary-wax: #a33b30;
-  --diary-brass: #426653;
   --diary-brass-bright: #294f40;
-  --diary-brass-deep: #345543;
   /* Newsreader, the house's one serif (Blake, 26 September 2026). */
   --diary-hand: var(--house-serif);
-  --diary-mono: inherit;
-  --diary-ease-out: cubic-bezier(.2,.8,.2,1);
   color: #203b31;
   background: #f6f5ed;
   min-height: calc(100dvh - 72px);
@@ -76,7 +67,7 @@
 .diary-view-switch, .diary-range-nav { display: flex; gap: 4px; }
 .diary-range-title { font-weight: 650; padding: 0 6px; font-size: 14px; }
 .diary-readonly { color: #536359; font-size: 12px; }
-.diary-live { border: 1px solid #d4dfcf; background: #f1f4eb; color: #627363; border-radius: 20px; padding: 6px 11px; font-size: 12px; white-space: nowrap; }
+.diary-live { display: inline-flex; align-items: center; gap: 7px; border: 1px solid #d4dfcf; background: #f1f4eb; color: #627363; border-radius: 20px; padding: 6px 11px; font-size: 12px; white-space: nowrap; }
 .diary-live.is-connected { color: #31553e; }
 .diary-legend { display: flex; flex-wrap: wrap; gap: 9px 18px; list-style: none; padding: 0; margin: 17px 0 0; color: var(--house-ink-3); font-size: 12px; }
 /* The legend and the board's one status line share a row (roadmap N3), so a
@@ -219,7 +210,7 @@
 .diary-panel-title { font: 500 23px/1.2 var(--diary-hand); color: #284936; margin: 0 0 14px; display: flex; justify-content: space-between; align-items: center; }
 .diary-tray > .diary-panel-title { margin: -15px -15px 15px; padding: 15px; background: #2f5845; color: #fffef3; }
 .diary-panel-empty { font-size: 12px; line-height: 1.55; color: var(--house-ink-3); margin: 8px 0 15px; }
-.diary-tray-count, .diary-conflict-count { font: 600 12px/1.2 sans-serif; background: #e4edda; color: #3a5c3b; border-radius: 16px; padding: 3px 7px; }
+.diary-tray-count, .diary-conflict-count { font-size: 12px; font-weight: 600; line-height: 1.2; background: #e4edda; color: #3a5c3b; border-radius: 16px; padding: 3px 7px; }
 .diary-tray-list, .diary-conflict-list, .diary-checks { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 9px; }
 .diary-tray-item, .diary-tray-enquiry { border: 1px solid #d8dfcf; background: #fffdf7; border-radius: 7px; padding: 12px; width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left; color: #34503c; }
 .diary-tray-item:hover { background: #e9efdf; }
@@ -381,6 +372,16 @@ button.diary-slip-date:active { transform: scale(0.97); }
 button.diary-gap-chip { pointer-events: auto; }
 button.diary-gap-chip::before { content: ""; position: absolute; inset: -6px -6px; }
 button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(--house-ink-1); }
+/* A gap too narrow for its time carries it on a chip of its own, over the foot
+   of the bookings beside it. One too short for the room's changeover is marked
+   in the colour its words have where there is room for them. */
+.diary-gap.is-short .diary-gap-chip { max-width: 100%; padding: 0 4px; border-radius: 4px; background: #fffef9; box-shadow: 0 0 0 1px #d4dfcf; white-space: nowrap; }
+.diary-gap.is-short .diary-gap-label { padding: 0; background: none; }
+.diary-gap.is-short.is-tight .diary-gap-chip { background: #fff6dc; color: #7d5423; box-shadow: 0 0 0 1px #dfc3a0; }
+.diary-gap.is-short button.diary-gap-chip:hover .diary-gap-label { background: none; color: inherit; text-decoration: underline; }
+.diary-gap-mark { flex: none; }
+/* A phase takes focus only when a conflict brings it into view. */
+[data-diary-phase]:focus { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }
 /* The ghost passes under the sticky room rail and time axis, as blocks do, and
    its time stays readable beside the rail while its start is scrolled out of
    view: on a phone a lifted evening booking is wider than the lane (T-619).
@@ -400,6 +401,12 @@ button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(-
 .diary-ink-confirm { position: fixed; z-index: 120; bottom: 24px; left: 50%; transform: translateX(-50%); width: min(480px,calc(100vw - 30px)); background: #fffdf2; border: 1px solid #acbea0; border-radius: 12px; box-shadow: 0 10px 40px #284b3330; padding: 22px; }
 .diary-ink-confirm-title { font: 500 23px var(--diary-hand); margin: 0 0 10px; }
 .diary-ink-confirm-body { color: var(--house-ink-3); font-size: 13px; line-height: 1.6; }
+/* Where a confirmed booking stands and where it would go, one above the other,
+   so that the room, the day and the hours can be read against each other. */
+.diary-ink-confirm-places { margin: 0 0 10px; display: grid; gap: 4px; }
+.diary-ink-confirm-places > div { display: grid; grid-template-columns: 3.4em minmax(0,1fr); gap: 10px; align-items: baseline; }
+.diary-ink-confirm-places dt { font-size: 12px; }
+.diary-ink-confirm-places dd { margin: 0; color: var(--house-ink-1); font-size: 14px; overflow-wrap: anywhere; }
 .diary-ink-confirm-actions, .diary-drawer-actions { display: flex; flex-wrap: wrap; gap: 9px; }
 .diary-drawer { position: fixed; z-index: 100; top: 0; right: 0; bottom: 0; width: 430px; max-width: 100vw; overflow-y: auto; padding: 26px; display: flex; flex-direction: column; gap: 20px; background: #fcfcf5; color: #264530; border-left: 1px solid #cbd8be; box-shadow: -8px 0 35px #243f2420; }
 .diary-drawer-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -429,6 +436,10 @@ button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(-
 .diary-choice-option:has(input:checked) { border-color: #2f5947; background: #edf2e6; }
 .diary-field-error, .diary-drawer-error { font-size: 12px; line-height: 1.5; }
 .diary-drawer-note { font-size: 12px; line-height: 1.55; color: var(--house-ink-3); }
+/* A line that says what the Diary could not hear or read, over the button
+   that asks it again. */
+.diary-unheard, .diary-ladder-unread { display: grid; gap: 10px; justify-items: start; }
+.diary-unheard .diary-drawer-error, .diary-ladder-unread .diary-drawer-note { margin: 0; }
 /* A change refused because someone else changed the booking since (the owner's
    decision of 5 December 2026): what was saved, in the amber of a question,
    under the person's draft; two notes side by side on the ivory card. */
@@ -446,6 +457,8 @@ button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(-
 .diary-changeover-room, .diary-changeover-kicker { margin: 0; color: var(--house-ink-3); font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .diary-changeover-figure { margin: 0; color: var(--house-ink-1); font: 300 56px/1.05 var(--house-serif); letter-spacing: -.02em; font-variant-numeric: lining-nums; }
 .diary-changeover-between { margin: 4px 0 0; color: var(--house-ink-2); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.diary-changeover-since { margin: 6px 0 0; color: var(--house-ink-1); font-size: 14px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.diary-changeover-since:empty { margin: 0; }
 .diary-changeover-rule { display: grid; gap: 6px; padding: 16px 18px; border: 1px solid #d5dfca; border-radius: 10px; background: #fffef9; }
 .diary-changeover-time { margin: 2px 0 0; color: var(--house-ink-1); font: 400 34px/1.1 var(--house-serif); font-variant-numeric: lining-nums; }
 .diary-changeover-scope, .diary-changeover-confirmation, .diary-changeover-note, .diary-changeover-none { margin: 0; color: var(--house-ink-2); font-size: 13px; line-height: 1.5; }
@@ -506,7 +519,7 @@ button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(-
   .diary-heading { gap: 8px 12px; }
   .diary-title { font-size: 36px; }
   .diary-controls { gap: 8px; margin-top: 16px; }
-  .diary-button { min-height: 40px; padding: 8px 11px; font-size: 12px; }
+  .diary-button { min-height: 44px; padding: 8px 11px; font-size: 12px; }
   .diary-range-title { order: -1; flex-basis: 100%; padding: 0 0 5px; }
   .diary-legend { gap: 8px 12px; font-size: 12px; }
   .diary-overview-intro { padding: 13px; }

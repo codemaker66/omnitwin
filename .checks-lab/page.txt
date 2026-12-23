@@ -1,0 +1,2 @@
+src/pages/diary/__tests__/DiaryBoardPage.test.tsx
+src/pages/diary/__tests__/DiaryBoardPage.render.test.tsx

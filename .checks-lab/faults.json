@@ -1,0 +1,437 @@
+{
+ "two-holds-have-one-option": {
+  "file": "packages/api/src/services/hold-option.ts",
+  "from": "  if (holder === undefined) return null;\n",
+  "to": "  if (holder === undefined || holder !== undefined) return null;\n"
+ },
+ "a-joint-option-is-refused": {
+  "file": "packages/api/src/services/hold-option.ts",
+  "from": "  if (asked.jointFlag) return null;\n",
+  "to": ""
+ },
+ "a-released-hold-keeps-its-place": {
+  "file": "packages/api/src/services/hold-option.ts",
+  "from": "      eq(bookings.status, \"active\"),\n",
+  "to": ""
+ },
+ "a-hold-that-only-touches-has-the-place": {
+  "file": "packages/api/src/services/hold-option.ts",
+  "from": "      gt(bookings.endsAt, asked.startsAt),\n",
+  "to": ""
+ },
+ "another-rooms-hold-has-the-place": {
+  "file": "packages/api/src/services/hold-option.ts",
+  "from": "      eq(bookings.spaceId, asked.spaceId),\n",
+  "to": ""
+ },
+ "two-at-one-moment-both-stand": {
+  "file": "packages/api/src/services/hold-option.ts",
+  "from": "  await conn.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`hold-options:${spaceId}`}, 0))`);\n",
+  "to": "  await conn.execute(sql`SELECT ${spaceId}::text`);\n"
+ },
+ "the-next-free-one-is-taken-too": {
+  "file": "packages/api/src/services/hold-option.ts",
+  "from": "?? 0)) + 1;",
+  "to": "?? 0));"
+ },
+ "a-new-hold-is-not-judged": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "const optionAsked = input.kind === \"hold\" ? input.rank : undefined;",
+  "to": "const optionAsked = input.kind === \"viewing\" ? input.rank : undefined;"
+ },
+ "interest-made-provisional-is-not-judged": {
+  "file": "packages/api/src/services/booking-mutations.ts",
+  "from": "const optionAsked = becomesLiveHold ? given.rank : undefined;",
+  "to": "const optionAsked = becomesLiveHold ? undefined : undefined;"
+ },
+ "a-hold-from-an-enquiry-is-not-judged": {
+  "file": "packages/api/src/services/enquiry-hold.ts",
+  "from": "        if (taken !== null) return taken;\n",
+  "to": ""
+ },
+ "a-closed-enquiry-holds-a-date": {
+  "file": "packages/api/src/services/enquiry-hold.ts",
+  "from": "      if (!HOLDABLE_ENQUIRY_STATES.includes(asked.state)) return enquiryClosed(asked.state);\n",
+  "to": ""
+ },
+ "a-withdrawal-under-way-is-not-waited-for": {
+  "file": "packages/api/src/services/enquiry-hold.ts",
+  "from": "        .limit(1)\n        .for(\"no key update\");\n",
+  "to": "        .limit(1);\n"
+ },
+ "long-words-refuse-the-hold": {
+  "file": "packages/api/src/services/enquiry-hold.ts",
+  "from": "occasionAsHeld(input.eventType ?? enquiry.eventType)",
+  "to": "(input.eventType ?? enquiry.eventType)"
+ },
+ "a-stranger-is-answered": {
+  "file": "packages/api/src/routes/bookings.ts",
+  "from": "      if (!canWriteBookings(request.user, asked.venueId)) {\n",
+  "to": "      if (!canWriteBookings(request.user, asked.venueId) && asked.venueId === \"\") {\n"
+ },
+ "an-email-while-the-date-is-taken": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  if (taken.length > 0) {\n",
+  "to": "  if (taken.length < 0) {\n"
+ },
+ "ready-though-another-is-confirmed": {
+  "file": "packages/api/src/services/hold-promotion.ts",
+  "from": "  if (input.confirmedOver.length > 0) {\n",
+  "to": "  if (input.confirmedOver.length < 0) {\n"
+ },
+ "whose-rooms-is-not-said": {
+  "file": "packages/api/src/routes/calendar.ts",
+  "from": "\n      venueSlug: venue?.slug,\n",
+  "to": "\n"
+ },
+ "a-refusal-asked-again-says-nothing-of-it": {
+  "file": "packages/api/src/services/diary-commands.ts",
+  "from": "...(recorded.outcome === \"applied\" ? {} : { error: REFUSED_BEFORE }),",
+  "to": "...(recorded.outcome === \"applied\" ? {} : {}),"
+ },
+ "the-wrong-slot-is-promoted": {
+  "file": "packages/web/src/pages/diary/lib/lifecycle-ending.ts",
+  "from": "    if (current === undefined || Date.parse(hold.startsAt) >= endMs) slots.push([hold]);\n",
+  "to": "    if (current === undefined) slots.push([hold]);\n"
+ },
+ "half-a-slot-names-a-client": {
+  "file": "packages/web/src/pages/diary/lib/lifecycle-ending.ts",
+  "from": "    if (!slot.every(readWhole)) {\n",
+  "to": "    if (slot.length === 0) {\n"
+ },
+ "a-joint-first-leaving-promotes": {
+  "file": "packages/web/src/pages/diary/lib/lifecycle-ending.ts",
+  "from": "    if (first.some((hold) => hold.rank === 1)) continue;\n",
+  "to": ""
+ },
+ "two-level-holds-are-both-first": {
+  "file": "packages/web/src/pages/diary/lib/lifecycle-ending.ts",
+  "from": "    if (first.length === 1 || first.every((hold) => hold.rank !== null && hold.jointFlag)) promoted.push(...first);\n",
+  "to": "    if (first.length > 0) promoted.push(...first);\n"
+ },
+ "a-barred-hold-is-free": {
+  "file": "packages/web/src/pages/diary/lib/lifecycle-ending.ts",
+  "from": " && confirmedOver([hold], standing).length === 0",
+  "to": ""
+ },
+ "a-half-read-hold-is-free": {
+  "file": "packages/web/src/pages/diary/lib/lifecycle-ending.ts",
+  "from": "      crosses(hold, booking) && readWhole(hold) && ",
+  "to": "      crosses(hold, booking) && "
+ },
+ "chips-lie-on-one-another": {
+  "file": "packages/web/src/pages/diary/lib/gap-chips.ts",
+  "from": "    if (![...drawn].some((other) => chip.from < other.to && other.from < chip.to)) drawn.add(chip);\n",
+  "to": "    drawn.add(chip);\n"
+ },
+ "a-short-changeover-gives-way": {
+  "file": "packages/web/src/pages/diary/lib/gap-chips.ts",
+  "from": "(chip.gap.tight ? 0 : 2)",
+  "to": "(chip.gap.tight ? 2 : 0)"
+ },
+ "a-chip-runs-off-the-lane": {
+  "file": "packages/web/src/pages/diary/lib/gap-chips.ts",
+  "from": "Math.min(Math.max(middle - chip / 2, 0), Math.max(canvasWidth - chip, 0))",
+  "to": "middle - chip / 2"
+ },
+ "requests-without-a-room-end-the-list": {
+  "file": "packages/web/src/pages/diary/lib/open-enquiries.ts",
+  "from": "page.length < PAGE || fresh.length === 0",
+  "to": "page.length <= PAGE || fresh.length === 0"
+ },
+ "the-same-page-for-ever": {
+  "file": "packages/web/src/pages/diary/lib/open-enquiries.ts",
+  "from": " || fresh.length === 0) break;",
+  "to": " || offset > 20 * PAGE) break;"
+ },
+ "one-enquiry-listed-twice": {
+  "file": "packages/web/src/pages/diary/lib/open-enquiries.ts",
+  "from": "    const fresh = page.filter((enquiry) => !read.has(enquiry.id));\n",
+  "to": "    const fresh = page;\n"
+ },
+ "requests-without-a-room-are-listed": {
+  "file": "packages/web/src/pages/diary/lib/open-enquiries.ts",
+  "from": " && isBookingEnquiry(enquiry.eventType)) open.push(enquiry);",
+  "to": ") open.push(enquiry);"
+ },
+ "every-grand-hall-is-trades-halls": {
+  "file": "packages/web/src/pages/diary/lib/room-identity.ts",
+  "from": "venueSlug === undefined || !isTradesHallVenueSlug(venueSlug)",
+  "to": "venueSlug === \"\""
+ },
+ "a-partly-taken-hold-is-left-out": {
+  "file": "packages/web/src/pages/diary/lib/go-to-date.ts",
+  "from": "  return reachedMs >= endMs;\n",
+  "to": "  return reachedMs > Date.parse(span.startsAt);\n"
+ },
+ "a-set-up-before-its-hours-is-left-out": {
+  "file": "packages/web/src/pages/diary/lib/go-to-date.ts",
+  "from": "        && !coveredOnDay(phase, that.filter((entry) => entry.kind !== \"prospect\" && entry.eventId === phase.eventId), day))\n",
+  "to": "        && !that.some((entry) => entry.kind !== \"prospect\" && entry.eventId === phase.eventId))\n"
+ },
+ "a-viewing-takes-the-room": {
+  "file": "packages/web/src/pages/diary/lib/board-layout.ts",
+  "from": "entry.kind !== \"prospect\" && entry.kind !== \"viewing\";",
+  "to": "entry.kind !== \"prospect\";"
+ },
+ "a-hold-between-hides-a-short-changeover": {
+  "file": "packages/web/src/pages/diary/lib/board-layout.ts",
+  "from": "for (const gap of [...checked].filter((candidate) => candidate.tight)",
+  "to": "for (const gap of [...checked].filter((candidate) => candidate.tight && candidate.minutes < 0)"
+ },
+ "a-set-up-goes-by-any-event": {
+  "file": "packages/web/src/pages/diary/lib/board-layout.ts",
+  "from": "eventType: entry.eventType ?? null,",
+  "to": "eventType: null,"
+ },
+ "one-events-days-are-checked": {
+  "file": "packages/web/src/pages/diary/lib/board-layout.ts",
+  "from": "before.eventId !== null && before.eventId === after.eventId ? \"same_event\"",
+  "to": "before.eventId !== null && before.eventId === \"\" ? \"same_event\""
+ },
+ "a-phase-goes-to-the-wrong-evening": {
+  "file": "packages/web/src/pages/diary/lib/board-layout.ts",
+  "from": "closeness(phase, candidate) >= closeness(phase, best) ? candidate : best",
+  "to": "closeness(phase, candidate) >= closeness(phase, best) ? best : best"
+ },
+ "a-skipped-time-is-moved": {
+  "file": "packages/web/src/pages/diary/lib/board-time.ts",
+  "from": "  return msToWallInput(ms, timeZone) === input ? { kind: \"instant\", ms } : { kind: \"skipped\" };\n",
+  "to": "  return { kind: \"instant\", ms };\n"
+ },
+ "the-thirty-first-of-february": {
+  "file": "packages/web/src/pages/diary/lib/board-time.ts",
+  "from": "  if (onCalendar.toISOString().slice(0, 16) !== input) return { kind: \"unreadable\" };\n",
+  "to": ""
+ },
+ "no-date-is-a-made-up-evening": {
+  "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+  "from": "      startsAt: startMs === null ? \"\" : msToWallInput(startMs),\n",
+  "to": "      startsAt: msToWallInput(startMs ?? Date.UTC(2026, 11, 5, 17)),\n"
+ },
+ "a-start-past-the-end-is-sent": {
+  "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+  "from": "Date.parse(ends) <= Date.parse(starts)) {",
+  "to": "Date.parse(ends) <= Date.parse(starts) && patch[\"startsAt\"] !== undefined && patch[\"endsAt\"] !== undefined) {"
+ },
+ "long-words-stay-long": {
+  "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+  "from": "  return text.slice(0, length).replace(",
+  "to": "  return text.slice(0, length * 9).replace("
+ },
+ "what-was-typed-for-an-ended-one-goes": {
+  "file": "packages/web/src/pages/diary/lib/drawer-form.ts",
+  "from": "!sameFormValue(draft[field], filled[field]) && !sameFormValue(draft[field], stands[field])",
+  "to": "sameFormValue(draft[field], filled[field]) && !sameFormValue(draft[field], stands[field])"
+ },
+ "a-drop-outside-moves-in-time": {
+  "file": "packages/web/src/pages/diary/lib/board-drag.ts",
+  "from": "  if (state.ghost.outside === true) return { state: { phase: \"idle\" }, effect: \"outside\" };\n",
+  "to": ""
+ },
+ "a-panel-is-a-room": {
+  "file": "packages/web/src/pages/diary/hooks/useBoardDrag.ts",
+  "from": "    if (element.getAttribute(\"role\") === \"dialog\") return null;\n",
+  "to": ""
+ },
+ "outside-is-not-told": {
+  "file": "packages/web/src/pages/diary/hooks/useBoardDrag.ts",
+  "from": "      else if (outcome.effect === \"outside\" && dropped.phase !== \"idle\") argsRef.current.onOutside(dropped.context.title);\n",
+  "to": ""
+ },
+ "a-read-from-the-future-is-recent": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "  return readAtMs <= atMs && readAtMs >= atMs - sinceMs;\n",
+  "to": "  return readAtMs >= atMs - sinceMs;\n"
+ },
+ "a-clock-set-back-hides-the-read": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "const ownRead = stored !== undefined && stored.landed > arrived.landed;",
+  "to": "const ownRead = stored !== undefined && stored.readAtMs > arrived.atMs;"
+ },
+ "neighbours-are-read-for-every-change": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "      calm = window.setTimeout(readAhead, NEIGHBOUR_CALM_MS);\n",
+  "to": "      readAhead();\n"
+ },
+ "an-old-neighbour-opens-as-new": {
+  "file": "packages/web/src/pages/diary/hooks/useCalendar.ts",
+  "from": "(stored.outdated !== true && readWithin(",
+  "to": "(readWithin("
+ },
+ "never-reconnecting": {
+  "file": "packages/web/src/pages/diary/hooks/useDiaryLive.ts",
+  "from": "      if (hadConnection) setDropped(true);\n",
+  "to": ""
+ },
+ "here-while-the-line-is-down": {
+  "file": "packages/web/src/pages/diary/hooks/useDiaryLive.ts",
+  "from": "      if (hadConnection) setDropped(true);\n      setPresence([]);\n",
+  "to": "      if (hadConnection) setDropped(true);\n"
+ },
+ "asked-again-is-a-new-one": {
+  "file": "packages/web/src/api/diary.ts",
+  "from": "{ idempotencyKey: commandId, signal }));",
+  "to": "{ idempotencyKey: crypto.randomUUID(), signal }));"
+ },
+ "waited-for-ever": {
+  "file": "packages/web/src/api/diary.ts",
+  "from": "restTimeoutMs: 30_000",
+  "to": "restTimeoutMs: 30_000_000"
+ },
+ "a-lost-answer-is-a-refusal": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "  return saveMayHaveLanded(caught) || (askedAgain",
+  "to": "  return (askedAgain"
+ },
+ "signed-out-settles-the-first": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "(askedAgain && caught instanceof ApiError && SETTLES_NOTHING.includes(caught.status))",
+  "to": "(askedAgain && caught === null)"
+ },
+ "signed-out-at-first-is-unknown": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "(askedAgain && caught instanceof ApiError &&",
+  "to": "(caught instanceof ApiError &&"
+ },
+ "asked-twice-at-once": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "onClick={() => { if (!busy) unheard.ask(); }}",
+  "to": "onClick={() => { unheard.ask(); }}"
+ },
+ "left-and-nothing-said": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "      if (left !== null) saidAfterRef.current?.(BOARD_COPY.drawer.unheard.left(left.title));\n",
+  "to": ""
+ },
+ "the-form-opens-while-unknown": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "  const held = busy || unheard !== null;\n",
+  "to": "  const held = busy;\n"
+ },
+ "an-option-from-an-unread-date": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "rank: place.kind === \"read\" ? String(place.rank) : \"\" };",
+  "to": "rank: place.kind === \"read\" ? String(place.rank) : \"1\" };"
+ },
+ "the-bookers-option-is-overwritten": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "typed.kind !== \"hold\" || optionChosen || place === null",
+  "to": "typed.kind !== \"hold\" || place === null"
+ },
+ "the-board-stays-behind": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    if (caught instanceof ApiError && BOARD_IS_BEHIND.includes(caught.code)) onBehind?.();\n",
+  "to": ""
+ },
+ "an-ended-one-can-be-changed": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "  const canEdit = canWriteDiary && !ended;\n",
+  "to": "  const canEdit = canWriteDiary;\n"
+ },
+ "who-has-the-room-is-not-said": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "const standing = found?.kind === \"read\" ? found.confirmed.filter((booking) => booking.id !== own) : [];",
+  "to": "const standing = found?.kind === \"read\" ? found.confirmed.filter((booking) => booking.id === \"\" && booking.id !== own) : [];"
+ },
+ "a-first-option-over-a-confirmed-one-goes-unsaid": {
+  "file": "packages/web/src/pages/diary/components/BookingDrawer.tsx",
+  "from": "    if (over.length > 0) sentences.push(BOARD_COPY.drawer.ladder.confirmed(over));\n",
+  "to": ""
+ },
+ "a-read-that-failed-is-still-reading": {
+  "file": "packages/web/src/pages/diary/hooks/useDayRead.ts",
+  "from": "          if (!controller.signal.aborted) setFailed(true);\n",
+  "to": ""
+ },
+ "read-again-for-each-change": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    if (liveWaitRef.current !== null) return;\n",
+  "to": ""
+ },
+ "read-again-for-its-own-save": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "      if (readsSetOut() === boardReads) refetch();\n",
+  "to": "      refetch();\n"
+ },
+ "the-tray-blinks": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "enquiryRead.quiet && sameVenue && previous.status === \"ready\" ? \"ready\" : \"loading\"",
+  "to": "\"loading\""
+ },
+ "a-move-is-asked-once": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "        if (saveMayHaveLanded(caught)) return send();\n",
+  "to": ""
+ },
+ "a-move-nobody-answered-failed": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "              : saveMayHaveLanded(caught) ? BOARD_COPY.undo.unheard(title) : BOARD_COPY.undo.failed;\n",
+  "to": "              : BOARD_COPY.undo.failed;\n"
+ },
+ "only-the-first-of-two": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "conflict.entryIds.some((entryId) => focusEntry(entryId))",
+  "to": "conflict.entryIds.slice(0, 1).some((entryId) => focusEntry(entryId))"
+ },
+ "the-room-is-not-gone-to": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    roomOnBoard(conflict.spaceId)?.scrollIntoView({ block: \"center\", inline: \"nearest\" });\n",
+  "to": ""
+ },
+ "focus-goes-to-the-top": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "      if (bookingId !== null && focusEntry(bookingId)) return;\n",
+  "to": ""
+ },
+ "the-sheet-keeps-the-old-gap": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "  if (gapSheet !== null && gapNow !== null && !sameGap(gapNow, gapSheet.gap)) setGapSheet({ ...gapSheet, gap: gapNow });\n",
+  "to": ""
+ },
+ "a-gap-gone-is-elsewhere": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "gapOpen.endMs >= range.toMs ? \"elsewhere\" : \"gone\"",
+  "to": "gapOpen.endMs >= range.toMs ? \"elsewhere\" : \"elsewhere\""
+ },
+ "live-before-it-is": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "            {live.connected ? (\n",
+  "to": "            {live.connected || !live.dropped ? (\n"
+ },
+ "windows-asked-for-by-anyone": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "    if (venueId === null || !mayReadWindows) return;\n",
+  "to": "    if (venueId === null) return;\n"
+ },
+ "the-computers-own-clock": {
+  "file": "packages/web/src/pages/diary/DiaryBoardPage.tsx",
+  "from": "      if (Math.abs(clockOffsetMs() - offsetUsed) >= CLOCK_MOVED_MS) tick();\n",
+  "to": ""
+ },
+ "a-gone-gap-keeps-its-time": {
+  "file": "packages/web/src/pages/diary/components/GapSheet.tsx",
+  "from": "        {standing === \"gone\" ? null : (\n",
+  "to": "        {(\n"
+ },
+ "a-changed-gap-says-nothing": {
+  "file": "packages/web/src/pages/diary/components/GapSheet.tsx",
+  "from": "      : gap.minutes !== opened.minutes ? COPY.changed(changeoverDuration(opened.minutes))\n        : gap.startMs !== opened.startMs",
+  "to": "      : gap.startMs !== opened.startMs"
+ },
+ "a-short-chip-has-no-mark": {
+  "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+  "from": "              {short && gap.tight ? <AlertTriangle className=\"diary-gap-mark\" size={12} aria-hidden=\"true\" /> : null}\n",
+  "to": ""
+ },
+ "a-short-chip-has-no-words": {
+  "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+  "from": "title={short ? words : undefined} aria-hidden=\"true\"",
+  "to": "aria-hidden=\"true\""
+ },
+ "a-room-has-no-name-of-its-own": {
+  "file": "packages/web/src/pages/diary/components/BoardGrid.tsx",
+  "from": "<div className=\"diary-lane-row\" role=\"group\" aria-label={room.name}>",
+  "to": "<div className=\"diary-lane-row\">"
+ }
+}

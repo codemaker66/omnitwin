@@ -75,7 +75,9 @@ export const BOARD_COPY = {
   /** The server refused this account the venue's diary: what the board had
    *  read has gone with it. */
   accessRefused: "Your account can no longer read this venue's diary, so nothing from it is shown — ask an administrator if it should.",
-  readOnly: "Read-only · Sales team edits bookings.",
+  readOnly: "Read-only · A venue coordinator can make changes.",
+  /** The timeline inside the page: rooms down the side, time across. */
+  timelineLabel: "Room timeline",
   emptyRange: "No bookings in this range.",
   showExited: "Show released & cancelled",
   /** The reduced toolbar (roadmap N3): what changes how the board is read,
@@ -122,7 +124,17 @@ export const BOARD_COPY = {
     everyRoom: "This time is for every room without its own.",
     enough: "Enough time",
     short: (by: string): string => `${by} short`,
-    unchecked: "Checked once both functions are confirmed",
+    unchecked: {
+      provisional: "Checked once both functions are confirmed",
+      closure: "Not checked beside a closure of the room",
+      same_event: "Not checked between two days of one event",
+    } as const,
+    /** The board moved on under an open sheet. */
+    changed: (was: string): string => `Changed while this was open. It was ${was}.`,
+    movedTogether: "Changed while this was open. The gap is as long as it was.",
+    gone: (before: string, after: string): string =>
+      `${before} and ${after} no longer follow one another in this room.`,
+    elsewhere: "The Diary is showing other dates now. This is the gap as it was last read.",
     keep: (duration: string): string => `Keep ${duration}`,
     change: "Change",
     changeLabel: (scope: string): string => `Change the time for ${scope}`,
@@ -137,6 +149,7 @@ export const BOARD_COPY = {
     stale: (duration: string): string => `Someone changed this a moment ago. It now says ${duration}.`,
     exists: (duration: string): string => `This room already has its own time: ${duration}. It is shown above.`,
     saveFailed: "The time could not be saved. Try again.",
+    unheard: "The Diary did not say whether that time was saved. Save it again: the time you wrote is what will stand.",
     allTimes: "All changeover times",
     readOnly: "The venue's administrators set changeover times.",
   },
@@ -238,6 +251,10 @@ export const BOARD_COPY = {
 
   drag: {
     grabHint: "Space lifts the block for arrow-key moves; Enter opens it.",
+    /** Beside a booking dragged off the rooms, and once it is let go there. */
+    outsideHint: "Let go here and it stays where it is.",
+    outside: (title: string): string =>
+      `${title.trim() === "" ? "That booking" : title.trim()} was let go outside the rooms, so it was not moved.`,
     blockedDrop: "That placement is blocked — the block returned to its slot.",
   },
 
@@ -255,10 +272,12 @@ export const BOARD_COPY = {
       convert: "Hold the date",
       viewing: "Book the viewing",
     } as const,
+    /** Neither moves the enquiry on: it stays at the stage it is at, new or
+     *  in review. */
     convertNote: (name: string): string =>
-      `A provisional date for ${name}. The enquiry stays in review.`,
+      `A provisional date for ${name}. The enquiry stays at the stage it is at.`,
     viewingNote: (name: string): string =>
-      `A viewing of a room for ${name}. It does not hold the date, and the enquiry stays in review.`,
+      `A viewing of a room for ${name}. It does not hold the date, and the enquiry stays at the stage it is at.`,
     /** What the drawer opened from an enquiry books: a hold, as it always
      *  has, or a viewing for the same enquiry. */
     convertChoice: {
@@ -267,6 +286,19 @@ export const BOARD_COPY = {
       viewing: "Book a viewing",
     } as const,
     hygieneLegend: "Keeping the hold current",
+    hygieneNeeds: "A provisional hold needs a decision date, a next action and the day it is due.",
+    /** Who may change a booking, for someone who may not. */
+    readOnly: "Read-only booking details. A venue coordinator can make changes.",
+    /** A booking that was released, expired, cancelled or lost. */
+    ended: "This booking has ended. It is kept as a record and can no longer be changed.",
+    /** The same, found out when a change to it was refused. */
+    endedSince: "This booking has ended since you last saw it, so nothing was changed.",
+    /** Confirmed bookings have the room and time asked for, by name where the
+     *  board has read them. */
+    slotTaken: (titles: readonly string[], room: string | null): string =>
+      titles.length === 0
+        ? "Another booking is confirmed in that room at that time, so nothing was changed."
+        : `${listNames(titles)} ${titles.length === 1 ? "is" : "are"} confirmed in ${room ?? "that room"} at that time, so nothing was changed.`,
     ownerNote: "You will own this hold.",
     viewingOwnerNote: "You will host this viewing.",
     /** What a field needs, in plain words (roadmap N3). The schema's own
@@ -274,6 +306,7 @@ export const BOARD_COPY = {
      *  the booker; its hold requirements already read plainly and pass as
      *  they are. */
     problems: {
+      optionTaken: "Another hold has this option.",
       room: "Choose a room.",
       titleMissing: "Give the booking a title.",
       titleLong: "Keep the title to 200 characters.",
@@ -287,6 +320,8 @@ export const BOARD_COPY = {
       notesLong: "Keep the notes to 2,000 characters.",
       owner: "Choose who owns the hold.",
       date: "Enter a valid date and time.",
+      /** A time the clocks jump over in spring: it does not happen that day. */
+      skipped: "The clocks go forward that night and skip this time. Choose an earlier or a later one.",
       commitment: "Choose a commitment.",
       needsDecision: "A provisional hold needs a decision date.",
       needsNextAction: "A provisional hold needs a next action.",
@@ -301,7 +336,9 @@ export const BOARD_COPY = {
         `Held then: ${listNames(holds.map((hold) => `${hold.title} (${hold.place.toLowerCase()})`))}.`,
       confirmed: (titles: readonly string[]): string =>
         `${listNames(titles)} ${titles.length === 1 ? "is" : "are"} confirmed then; a hold cannot be confirmed while ${titles.length === 1 ? "it stands" : "they stand"}.`,
-      unread: "The board has not read that date, so no option is suggested.",
+      reading: "Reading that date…",
+      unread: "That date could not be read, so no option is suggested.",
+      readAgain: "Read it again",
     },
     // The edit drawer's facts (T-619). Each absence is stated as an answer
     // rather than left as a blank line to interpret.
@@ -318,6 +355,18 @@ export const BOARD_COPY = {
     eventLabel: "Event",
     guestsLabel: "Guests",
     saveFailed: "That change could not be saved — nothing was altered.",
+    /** The Diary gave no answer, or one that settles nothing: said where the
+     *  button was pressed, with the way to find out. */
+    unheard: {
+      added: (title: string): string =>
+        `The Diary did not say whether ${title} was added. Ask again to find out: it is not added twice.`,
+      saved: "The Diary did not say whether this was saved. Ask again to find out: it is not saved twice.",
+      ask: "Ask again",
+      /** Said on the page once the drawer has gone. */
+      left: (title: string): string =>
+        `The Diary did not say whether ${title} was saved. Look for it on the board before you do it again.`,
+      refusedAfter: (title: string, reason: string): string => `${title} was not saved. ${reason}`,
+    },
     created: (title: string): string => `Added ${title} to the diary.`,
     saved: (title: string): string => `Saved ${title}.`,
     converted: (title: string): string => `Held a provisional date for ${title}.`,
@@ -458,14 +507,20 @@ export const BOARD_COPY = {
       words: LOST_REASON_WORDS,
     },
     promoted: (titles: readonly string[]): string => `${listNames(titles)} ${titles.length === 1 ? "becomes" : "become"} 1st option.`,
-    free: (titles: readonly string[]): string => `${listNames(titles)}, 1st option, can then be confirmed.`,
-    /** A hold opened from another week: the board has not read its date. */
+    /** `place`: the hold's own, "1st option". */
+    free: (holds: readonly { readonly title: string; readonly place: string }[]): string => holds.length === 1
+      ? `${holds.map((hold) => `${hold.title}, ${hold.place}`).join("")}, can then be confirmed.`
+      : `No confirmed booking then stands over ${listNames(holds.map((hold) => `${hold.title} (${hold.place})`))}.`,
+    /** Holds the board cannot name: it has not read all their time, or two
+     *  stand level. */
     ladderUnread: "Any hold behind it on that date moves up.",
     nothingSent: "Nothing is sent to the client.",
     noteLabel: "Reason (optional, kept with this change)",
     keep: "Keep it",
     nowFirst: (titles: readonly string[]): string => `${listNames(titles)} ${titles.length === 1 ? "is" : "are"} now 1st option.`,
-    nowFree: (titles: readonly string[]): string => `${listNames(titles)}, 1st option, can now be confirmed.`,
+    nowFree: (holds: readonly { readonly title: string; readonly place: string }[]): string => holds.length === 1
+      ? `${holds.map((hold) => `${hold.title}, ${hold.place}`).join("")}, can now be confirmed.`
+      : `No confirmed booking now stands over ${listNames(holds.map((hold) => `${hold.title} (${hold.place})`))}.`,
   },
 
   transitions: {
@@ -485,6 +540,9 @@ export const BOARD_COPY = {
 
   presence: {
     live: "Live",
+    /** Before the first time colleagues' changes reach this page, and after
+     *  that has stopped. */
+    connecting: "Connecting…",
     offline: "Reconnecting…",
     here: (names: readonly string[]): string =>
       names.length === 0 ? "Only you are here." : `Also here: ${names.join(", ")}.`,
@@ -527,8 +585,10 @@ export const BOARD_COPY = {
   },
 
   confirmInk: {
-    title: "Move this confirmed booking?",
-    body: "This changes the client's confirmed time or room.",
+    title: (name: string): string => (name.trim() === "" ? "Move this confirmed booking?" : `Move ${name.trim()}?`),
+    from: "From",
+    to: "To",
+    body: "This booking is confirmed: the move changes the client's time or room.",
     confirm: "Move it",
     cancel: "Keep it where it is",
   },
@@ -596,7 +656,13 @@ export const BOARD_COPY = {
     action: "Undo",
     undone: "Move undone.",
     failed: "That move could not be saved — the board has been restored.",
-    slotTaken: "That slot was just confirmed by someone else — the board has been refreshed.",
+    unheard: (title: string): string =>
+      `The Diary did not say whether ${title.trim() === "" ? "that booking" : title.trim()} was moved. The board is being read again to show where it stands.`,
+    slotTaken: "Another booking is confirmed in that room at that time, so nothing was moved. The board is being read again.",
+    /** A move refused because the booking ended or changed its standing as
+     *  the move was made. */
+    changedSince: (title: string): string =>
+      `${title.trim() === "" ? "This booking" : title.trim()} has changed since you last saw it, so nothing was moved. The board is being read again.`,
     /** A move or an Undo refused because the booking was moved after the
      *  board here last read it (the owner's decision of 5 December 2026). */
     movedSince: (title: string): string =>

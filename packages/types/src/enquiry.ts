@@ -36,6 +36,11 @@ export const ENQUIRY_STATUSES = [
 
 export const EnquiryStatusSchema = z.enum(ENQUIRY_STATUSES);
 
+/** The stages a date may be held for: every stage still going, never one
+ *  declined, withdrawn or closed, nor a draft nobody has sent. The Diary
+ *  offers a hold for these, and the API holds a date for no other. */
+export const HOLDABLE_ENQUIRY_STATES: readonly string[] = ["submitted", "under_review", "approved"];
+
 export type EnquiryStatus = z.infer<typeof EnquiryStatusSchema>;
 
 // ---------------------------------------------------------------------------

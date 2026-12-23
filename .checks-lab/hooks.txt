@@ -1,0 +1,4 @@
+src/pages/diary/hooks/__tests__/useBoardDrag.test.tsx
+src/pages/diary/hooks/__tests__/useCalendar.test.ts
+src/pages/diary/hooks/__tests__/useDiaryLive.test.tsx
+src/api/__tests__/diary-asked-again.test.ts

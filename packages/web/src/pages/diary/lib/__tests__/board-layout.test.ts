@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { CalendarBookingEntry, CalendarEntry, CalendarPhaseEntry } from "@omnitwin/types";
 import {
   filterBoardEntries,
+  gapAsItStands,
+  gapFit,
   laneGaps,
   laneUtilisation,
   layoutLane,
@@ -77,7 +79,7 @@ describe("laneGaps — the dimensioned changeovers", () => {
       startsAt: "2026-09-18T17:00:00.000Z",
       endsAt: "2026-09-18T22:00:00.000Z",
     });
-    const gaps = laneGaps(laneFor([first, second]).blocks, RULES, SPACE);
+    const gaps = laneGaps(laneFor([first, second]), RULES);
     expect(gaps).toHaveLength(1);
     expect(gaps[0]?.minutes).toBe(60);
     expect(gaps[0]?.guidelineMinutes).toBe(90);
@@ -93,7 +95,7 @@ describe("laneGaps — the dimensioned changeovers", () => {
       startsAt: "2026-09-18T15:00:00.000Z",
       endsAt: "2026-09-18T20:00:00.000Z",
     });
-    const gaps = laneGaps(laneFor([first, second]).blocks, RULES, SPACE);
+    const gaps = laneGaps(laneFor([first, second]), RULES);
     expect(gaps[0]?.minutes).toBe(180);
     expect(gaps[0]?.tight).toBe(false);
   });
@@ -110,7 +112,7 @@ describe("laneGaps — the dimensioned changeovers", () => {
       startsAt: "2026-09-18T16:30:00.000Z",
       endsAt: "2026-09-18T20:00:00.000Z",
     });
-    const gaps = laneGaps(laneFor([first, pencil]).blocks, RULES, SPACE);
+    const gaps = laneGaps(laneFor([first, pencil]), RULES);
     expect(gaps).toHaveLength(1);
     expect(gaps[0]?.guidelineMinutes).toBeNull();
     expect(gaps[0]?.tight).toBe(false);
@@ -127,7 +129,7 @@ describe("laneGaps — the dimensioned changeovers", () => {
       startsAt: "2026-09-18T16:15:00.000Z",
       endsAt: "2026-09-18T18:00:00.000Z",
     });
-    expect(laneGaps(laneFor([first, prospect]).blocks, RULES, SPACE)).toHaveLength(0);
+    expect(laneGaps(laneFor([first, prospect]), RULES)).toHaveLength(0);
   });
 
   it("a gap is measured from occupancy extents — a setup phase eats into it", () => {
@@ -146,7 +148,7 @@ describe("laneGaps — the dimensioned changeovers", () => {
       startsAt: "2026-09-18T14:00:00.000Z",
       endsAt: "2026-09-18T16:00:00.000Z",
     });
-    const gaps = laneGaps(laneFor([first, second, setup]).blocks, RULES, SPACE);
+    const gaps = laneGaps(laneFor([first, second, setup]), RULES);
     expect(gaps[0]?.minutes).toBe(120); // 12:00 → 14:00, not 12:00 → 16:00
   });
 
@@ -159,7 +161,7 @@ describe("laneGaps — the dimensioned changeovers", () => {
       startsAt: "2026-09-18T16:30:00.000Z",
       endsAt: "2026-09-18T20:00:00.000Z",
     });
-    const gaps = laneGaps(laneFor([first, second]).blocks, undefined, SPACE);
+    const gaps = laneGaps(laneFor([first, second]), undefined);
     expect(gaps[0]?.minutes).toBe(30);
     expect(gaps[0]?.tight).toBe(false);
   });
@@ -178,12 +180,12 @@ describe("laneGaps — the dimensioned changeovers", () => {
       startsAt: "2026-09-18T13:00:00.000Z",
       endsAt: "2026-09-18T18:00:00.000Z",
     });
-    const gaps = laneGaps(laneFor([first, viewing, second]).blocks, RULES, SPACE);
+    const gaps = laneGaps(laneFor([first, viewing, second]), RULES);
     // One gap, ink into ink, measured and short, as the server's turnaround
     // check measures it; not two unchecked gaps either side of the viewing.
     expect(gaps).toHaveLength(1);
     expect(gaps[0]).toMatchObject({
-      id: `${first.id}:${second.id}`, minutes: 60, guidelineMinutes: 90, tight: true, checked: true,
+      id: `${first.id}:${second.id}`, minutes: 60, guidelineMinutes: 90, tight: true, unchecked: null,
     });
   });
 
@@ -197,7 +199,103 @@ describe("laneGaps — the dimensioned changeovers", () => {
       startsAt: "2026-09-18T12:30:00.000Z",
       endsAt: "2026-09-18T13:30:00.000Z",
     });
-    expect(laneGaps(laneFor([first, viewing]).blocks, RULES, SPACE)).toHaveLength(0);
+    expect(laneGaps(laneFor([first, viewing]), RULES)).toHaveLength(0);
+  });
+
+  // -------------------------------------------------------------------------
+  // The timeline measures as the server's check does (T-1031): a page that
+  // worked it out again said "Enough time" where the check finds it short,
+  // and drew gaps over time the room was taken.
+  // -------------------------------------------------------------------------
+  const EVENT = "00000000-0000-4000-8000-0000000000e1";
+  const at = (day: number, time: string): string => `2026-09-${String(day).padStart(2, "0")}T${time}:00.000Z`;
+
+  it("draws no gap inside a function that is still in the room, and measures from it to the next", () => {
+    const wedding = bookingEntry({ startsAt: at(18, "09:00"), endsAt: at(18, "16:00") });
+    const option = bookingEntry({ kind: "hold", state: "hold", rank: 1, startsAt: at(18, "10:00"), endsAt: at(18, "12:00") });
+    const dinner = bookingEntry({ startsAt: at(18, "17:00"), endsAt: at(18, "22:00") });
+    const gaps = laneGaps(laneFor([wedding, option, dinner]), RULES);
+    expect(gaps).toHaveLength(1);
+    expect(gaps[0]).toMatchObject({ id: `${wedding.id}:${dinner.id}`, minutes: 60, tight: true, unchecked: null });
+  });
+
+  it("counts a phase with no booking in the room as somebody there, named by its event", () => {
+    const lunch = bookingEntry({ startsAt: at(18, "10:00"), endsAt: at(18, "12:00") });
+    const setup = phaseEntry({ eventId: EVENT, eventName: "Guild dinner", startsAt: at(18, "12:30"), endsAt: at(18, "14:00") });
+    const evening = bookingEntry({ startsAt: at(18, "16:00"), endsAt: at(18, "20:00") });
+    const gaps = laneGaps(laneFor([lunch, setup, evening]), RULES);
+    expect(gaps.map((gap) => [gap.before.title, gap.after.title, gap.minutes, gap.tight])).toEqual([
+      [lunch.title, "Guild dinner", 30, true],
+      ["Guild dinner", evening.title, 120, false],
+    ]);
+  });
+
+  it("takes the changeover time for a phase's own kind of event, as the check does", () => {
+    const lunch = bookingEntry({ startsAt: at(18, "10:00"), endsAt: at(18, "12:00") });
+    const setup = phaseEntry({ eventId: EVENT, eventType: "wedding", startsAt: at(18, "14:00"), endsAt: at(18, "16:00") });
+    const rules = [...RULES, { spaceId: null, eventType: "wedding", name: "Weddings", minutes: 180, isActive: true }];
+    expect(laneGaps(laneFor([lunch, setup]), rules)[0]).toMatchObject({ minutes: 120, guidelineMinutes: 180, tight: true });
+    // An older server's answer names no kind: only a time for any event applies.
+    const unnamed = laneFor([lunch, phaseEntry({ eventId: EVENT, startsAt: at(18, "14:00"), endsAt: at(18, "16:00") })]);
+    expect(laneGaps(unnamed, rules)[0]).toMatchObject({ guidelineMinutes: 90, tight: false });
+  });
+
+  it("does not stretch Friday's booking over Monday because one event has both", () => {
+    const friday = bookingEntry({ eventId: EVENT, startsAt: at(18, "09:00"), endsAt: at(18, "17:00") });
+    const between = bookingEntry({ startsAt: at(19, "18:00"), endsAt: at(19, "22:00") });
+    const monday = bookingEntry({ eventId: EVENT, startsAt: at(21, "10:00"), endsAt: at(21, "17:00") });
+    const mondaySetup = phaseEntry({ eventId: EVENT, startsAt: at(21, "08:00"), endsAt: at(21, "10:00") });
+    const lane = laneFor([friday, between, monday, mondaySetup]);
+    expect(lane.subRowCount).toBe(1);
+    expect(lane.blocks.map((block) => block.segments.length)).toEqual([0, 0, 1]);
+    expect(laneGaps(lane, RULES).map((gap) => [gap.before.id, gap.after.id, gap.minutes, gap.unchecked])).toEqual([
+      [friday.id, between.id, 25 * 60, null],
+      [between.id, monday.id, 34 * 60, null],
+    ]);
+  });
+
+  it("says why it does not check: a provisional side, a closure, or one event's own days", () => {
+    const first = bookingEntry({ eventId: EVENT, startsAt: at(18, "09:00"), endsAt: at(18, "12:00") });
+    const second = bookingEntry({ eventId: EVENT, startsAt: at(19, "09:00"), endsAt: at(19, "12:00") });
+    const closure = bookingEntry({ kind: "internal_block", state: "internal_block", startsAt: at(19, "13:00"), endsAt: at(19, "14:00") });
+    const option = bookingEntry({ kind: "hold", state: "hold", rank: 1, startsAt: at(19, "15:00"), endsAt: at(19, "16:00") });
+    const late = bookingEntry({ startsAt: at(19, "17:00"), endsAt: at(19, "18:00") });
+    const lane = laneFor([first, second, closure, option, late]);
+    // Two functions are four hours apart and every rule here is met.
+    const easy = [{ spaceId: null, eventType: null, name: "House default", minutes: 60, isActive: true }];
+    expect(laneGaps(lane, easy).map((gap) => gap.unchecked)).toEqual(["same_event", "closure", "closure", "provisional"]);
+    const sameEvent = laneGaps(lane, easy)[0];
+    if (sameEvent === undefined) throw new Error("no gap");
+    expect(gapFit(sameEvent, { minutes: 60 })).toEqual({ kind: "unchecked", because: "same_event" });
+  });
+
+  it("does not let a provisional booking in between hide a changeover that is too short even without it", () => {
+    const lunch = bookingEntry({ startsAt: at(18, "10:00"), endsAt: at(18, "12:00") });
+    const option = bookingEntry({ kind: "hold", state: "hold", rank: 1, startsAt: at(18, "12:15"), endsAt: at(18, "12:30") });
+    const dinner = bookingEntry({ startsAt: at(18, "13:00"), endsAt: at(18, "18:00") });
+    const gaps = laneGaps(laneFor([lunch, option, dinner]), RULES);
+    expect(gaps.map((gap) => [gap.id, gap.minutes, gap.tight])).toEqual([
+      [`${lunch.id}:${option.id}`, 15, false],
+      // The whole hour between the two is what is short, drawn where the room is free.
+      [`${lunch.id}:${dinner.id}`, 60, true],
+    ]);
+    expect(gaps[1]).toMatchObject({
+      startMs: Date.parse(lunch.endsAt), endMs: Date.parse(dinner.startsAt),
+      drawnFromMs: Date.parse(option.endsAt), drawnToMs: Date.parse(dinner.startsAt),
+    });
+  });
+
+  it("re-reads the gap between the same two functions, and finds none once another stands between them", () => {
+    const lunch = bookingEntry({ startsAt: at(18, "10:00"), endsAt: at(18, "12:00") });
+    const dinner = bookingEntry({ startsAt: at(18, "17:00"), endsAt: at(18, "22:00") });
+    const id = `${lunch.id}:${dinner.id}`;
+    expect(gapAsItStands(laneFor([lunch, dinner]), RULES, id)?.minutes).toBe(300);
+    expect(gapAsItStands(laneFor([{ ...lunch, endsAt: at(18, "16:00") }, dinner]), RULES, id)).toMatchObject({ minutes: 60, tight: true });
+    const tea = bookingEntry({ startsAt: at(18, "14:00"), endsAt: at(18, "15:00") });
+    expect(gapAsItStands(laneFor([lunch, tea, dinner]), RULES, id)).toBeNull();
+    // A provisional booking between them does not end their changeover.
+    const option = bookingEntry({ kind: "hold", state: "hold", rank: 1, startsAt: at(18, "14:00"), endsAt: at(18, "15:00") });
+    expect(gapAsItStands(laneFor([lunch, option, dinner]), RULES, id)?.minutes).toBe(300);
   });
 });
 
@@ -218,7 +316,7 @@ describe("laneUtilisation — booked share, pure arithmetic", () => {
       startsAt: "2026-09-18T14:00:00.000Z",
       endsAt: "2026-09-18T18:00:00.000Z",
     });
-    const share = laneUtilisation(layoutLane([first, second], SPACE).blocks, RANGE);
+    const share = laneUtilisation(layoutLane([first, second], SPACE), RANGE);
     expect(share).toBeCloseTo(8 / 24, 5);
   });
 
@@ -232,12 +330,25 @@ describe("laneUtilisation — booked share, pure arithmetic", () => {
       startsAt: "2026-09-18T10:00:00.000Z",
       endsAt: "2026-09-18T22:00:00.000Z",
     });
-    const share = laneUtilisation(layoutLane([spillsOut, prospect], SPACE).blocks, RANGE);
+    const share = laneUtilisation(layoutLane([spillsOut, prospect], SPACE), RANGE);
     expect(share).toBeCloseTo(4 / 24, 5);
   });
 
   it("an empty lane is 0 percent, never NaN", () => {
-    expect(laneUtilisation([], RANGE)).toBe(0);
+    expect(laneUtilisation(layoutLane([], SPACE), RANGE)).toBe(0);
+  });
+
+  it("counts a phase with no booking in the room: somebody is setting up there", () => {
+    const setup = phaseEntry({ startsAt: "2026-09-18T08:00:00.000Z", endsAt: "2026-09-18T14:00:00.000Z" });
+    expect(laneUtilisation(layoutLane([setup], SPACE), RANGE)).toBeCloseTo(6 / 24, 5);
+  });
+
+  it("does not count the days between two bookings of one event", () => {
+    const eventId = "00000000-0000-4000-8000-0000000000ee";
+    const before = bookingEntry({ eventId, startsAt: "2026-09-17T09:00:00.000Z", endsAt: "2026-09-17T17:00:00.000Z" });
+    const after = bookingEntry({ eventId, startsAt: "2026-09-19T09:00:00.000Z", endsAt: "2026-09-19T17:00:00.000Z" });
+    const setup = phaseEntry({ eventId, startsAt: "2026-09-19T07:00:00.000Z", endsAt: "2026-09-19T09:00:00.000Z" });
+    expect(laneUtilisation(layoutLane([before, after, setup], SPACE), RANGE)).toBe(0);
   });
 
   it("never counts a viewing as booked time: it makes no date look busy (migration 0100)", () => {
@@ -250,8 +361,8 @@ describe("laneUtilisation — booked share, pure arithmetic", () => {
       startsAt: "2026-09-18T18:00:00.000Z",
       endsAt: "2026-09-18T22:00:00.000Z",
     });
-    expect(laneUtilisation(layoutLane([viewing], SPACE).blocks, RANGE)).toBe(0);
-    expect(laneUtilisation(layoutLane([viewing, dinner], SPACE).blocks, RANGE)).toBeCloseTo(4 / 24, 5);
+    expect(laneUtilisation(layoutLane([viewing], SPACE), RANGE)).toBe(0);
+    expect(laneUtilisation(layoutLane([viewing, dinner], SPACE), RANGE)).toBeCloseTo(4 / 24, 5);
   });
 });
 
@@ -313,6 +424,25 @@ describe("layoutLane packing", () => {
     expect(lane.blocks).toHaveLength(1);
     expect(lane.blocks[0]?.segments.map((segment) => segment.name)).toEqual(["Setup", "Ceremony"]);
     expect(lane.orphanPhases).toHaveLength(0);
+  });
+
+  it("draws each phase in the booking it shares its time with, not in a later one it only touches", () => {
+    const eventId = "00000000-0000-4000-8000-0000000000ee";
+    const ceremony = bookingEntry({ eventId, startsAt: "2026-09-19T10:00:00.000Z", endsAt: "2026-09-19T14:00:00.000Z" });
+    const dinner = bookingEntry({ eventId, startsAt: "2026-09-19T14:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z" });
+    const vows = phaseEntry({ eventId, name: "Vows", startsAt: "2026-09-19T10:00:00.000Z", endsAt: "2026-09-19T14:00:00.000Z" });
+    const lane = layoutLane([ceremony, dinner, vows], SPACE);
+    expect(lane.blocks.map((block) => block.segments.map((segment) => segment.name))).toEqual([["Vows"], []]);
+    expect(lane.subRowCount).toBe(1);
+  });
+
+  it("leaves a phase on another day where it is, on a strip of its own", () => {
+    const eventId = "00000000-0000-4000-8000-0000000000ee";
+    const wedding = bookingEntry({ eventId, startsAt: "2026-09-19T10:00:00.000Z", endsAt: "2026-09-19T22:00:00.000Z" });
+    const dayBefore = phaseEntry({ eventId, name: "Early set-up", startsAt: "2026-09-18T15:00:00.000Z", endsAt: "2026-09-18T17:00:00.000Z" });
+    const lane = layoutLane([wedding, dayBefore], SPACE);
+    expect(lane.blocks[0]?.segments).toEqual([]);
+    expect(lane.orphanPhases.map((phase) => phase.phase.id)).toEqual([dayBefore.id]);
   });
 
   it("renders phases with no booking in the lane as standalone footprint strips", () => {

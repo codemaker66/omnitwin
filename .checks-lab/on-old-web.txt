@@ -1,0 +1,101 @@
+a booking carried off the rooms > waits where it stands, and letting go there moves nothing
+a booking carried off the rooms > is carried on when it comes back over a room, the slot it left included
+a booking carried off the rooms > asks nothing about a confirmed booking let go there
+cancel and announcements > says a place as the room, the day and the hours, with both days past midnight
+cancel and announcements > asks about a confirmed booking by its new room, day and hours
+laneGaps — the dimensioned changeovers > draws no gap inside a function that is still in the room, and measures from it to the next
+laneGaps — the dimensioned changeovers > counts a phase with no booking in the room as somebody there, named by its event
+laneGaps — the dimensioned changeovers > takes the changeover time for a phase's own kind of event, as the check does
+laneGaps — the dimensioned changeovers > does not stretch Friday's booking over Monday because one event has both
+laneGaps — the dimensioned changeovers > says why it does not check: a provisional side, a closure, or one event's own days
+laneGaps — the dimensioned changeovers > does not let a provisional booking in between hide a changeover that is too short even without it
+laneGaps — the dimensioned changeovers > re-reads the gap between the same two functions, and finds none once another stands between them
+laneUtilisation — booked share, pure arithmetic > counts a phase with no booking in the room: somebody is setting up there
+laneUtilisation — booked share, pure arithmetic > does not count the days between two bookings of one event
+layoutLane packing > draws each phase in the booking it shares its time with, not in a later one it only touches
+layoutLane packing > leaves a phase on another day where it is, on a strip of its own
+findPaletteResults > tells apart the evenings of one booking that runs over several days
+readWallInput — a typed time that does not happen is said, never moved > Europe/London skips 2027-03-28T01:00
+readWallInput — a typed time that does not happen is said, never moved > Europe/London skips 2027-03-28T01:30
+readWallInput — a typed time that does not happen is said, never moved > Europe/London skips 2027-03-28T01:59
+readWallInput — a typed time that does not happen is said, never moved > America/New_York skips 2027-03-14T02:00
+readWallInput — a typed time that does not happen is said, never moved > America/New_York skips 2027-03-14T02:59
+readWallInput — a typed time that does not happen is said, never moved > Australia/Lord_Howe skips 2027-10-03T02:15
+readWallInput — a typed time that does not happen is said, never moved > Europe/London has 2027-03-28T00:59
+readWallInput — a typed time that does not happen is said, never moved > Europe/London has 2027-03-28T02:00
+readWallInput — a typed time that does not happen is said, never moved > America/New_York has 2027-03-14T01:59
+readWallInput — a typed time that does not happen is said, never moved > America/New_York has 2027-03-14T03:00
+readWallInput — a typed time that does not happen is said, never moved > Australia/Lord_Howe has 2027-10-03T02:30
+readWallInput — a typed time that does not happen is said, never moved > Europe/London has 2027-10-31T01:30
+readWallInput — a typed time that does not happen is said, never moved > "" is no date and time
+readWallInput — a typed time that does not happen is said, never moved > "soon" is no date and time
+readWallInput — a typed time that does not happen is said, never moved > "2027-02-31T18:00" is no date and time
+readWallInput — a typed time that does not happen is said, never moved > "2027-13-01T18:00" is no date and time
+readWallInput — a typed time that does not happen is said, never moved > "2027-03-28T25:00" is no date and time
+readWallInput — a typed time that does not happen is said, never moved > "2027-03-28T18:75" is no date and time
+what the edit form sends > says that it must end after it starts when either time alone is moved past the other, and sends nothing
+what the question and the form say once the booking has changed elsewhere > names everything the person wrote for a booking that has ended elsewhere, but not what it now says anyway
+formToCreatePayload > refuses a time the clocks skip in spring under its own field, in every form that saves one, and moves nothing
+formToCreatePayload > saves the times on either side of the hour the clocks skip as they were typed
+initialDrawerForm > gives an enquiry that asks for no date no times of its own, and asks for them
+initialDrawerForm > cuts a guest's own long occasion to what a booking holds, where it is shown, and holds the date
+roomsOnDay > lists a hold that confirmed bookings have only part of: the rest of it is still wanted
+roomsOnDay > judges a hold by this day alone when it runs over several
+roomsOnDay > lists an event's set-up beside its own booking when it begins before the hours it has booked
+roomStanding > keeps the other holds and confirmed bookings live in the booking's room, whether or not they cross it
+ladderAfterExit — a hold leaves > names the first of each of the two slots only the leaving hold joined
+ladderAfterExit — a hold leaves > names a hold that moves up without touching the one that left, at the end of a chain
+ladderAfterExit — a hold leaves > names the hold behind a 2nd option that leaves, when no 1st option contests its time
+ladderAfterExit — a hold leaves > promotes no one while the slot keeps a 1st option: a joint 1st leaving, or a hold behind it
+ladderAfterExit — a hold leaves > names a hold alone behind it that has no option yet, which the API makes 1st
+ladderAfterExit — a hold leaves > names nobody of two that stand level, and says holds move up
+ladderAfterExit — a hold leaves > names nobody in a slot that runs past what the board has read, where a 1st option may stand
+ladderAfterExit — a hold leaves > says only that holds move up from a date the board has not read
+ladderAfterExit — a hold leaves > says nothing where the board has read the time and nothing contests it
+ladderAfterExit — a confirmed booking leaves > names the 1st option nothing confirmed then stands over
+ladderAfterExit — a confirmed booking leaves > does not name a hold another confirmed booking still stands over
+ladderAfterExit — a confirmed booking leaves > names the next in line where the 1st option is still barred, and one for each slot
+ladderAfterExit — a confirmed booking leaves > does not name a hold whose time the board has not read whole
+ladderAfterExit — a confirmed booking leaves > says nothing of the ladder for interest only, a viewing or a house block
+confirmedOver > names each confirmed booking whose time crosses one of the holds
+a booking let go over no room > stays where it stands, says so while it is carried, and is told of once
+a booking let go over no room > is judged by where it was let go, not by the last movement heard
+a booking let go over no room > does not land in the room behind a panel that covers it
+a booking let go over no room > asks nothing about a confirmed booking there
+a booking let go over no room > moves when it comes back over a room before it is let go
+useCalendar when the device's clock changes > shows a range's own read when the clock was set back while it was on its way
+useCalendar when the device's clock changes > keeps that read on screen however far the clock moves after it, and still reads the neighbours ahead
+useCalendar when the device's clock changes > does not call a kept read recent when the clock puts it in the future: its age is not known
+useCalendar's count of the range's own reads > counts each read of the range on screen as it sets out, and none read ahead for a neighbour
+useCalendar reads the neighbours again only once the board is calm > reads them at once on arrival, and once more after a burst of changes, when the last of it has been calm a while
+useCalendar reads the neighbours again only once the board is calm > goes by the last read of each past the edges until then, but does not open on one
+useCalendar reads the neighbours again only once the board is calm > reads the neighbours of another week at once, however soon after a change
+useDiaryLive says whether it is being made or being made again, and who is here > is not dropped before it has been up, is dropped once it has gone, and knows of nobody while it is down
+BookingDrawer — ending a booking asks first (roadmap N3) > does not say a hold can be confirmed while another confirmed booking stands over it, before or after
+BookingDrawer — ending a booking asks first (roadmap N3) > calls a 2nd option a 2nd option when a cancelled booking frees it, before and after
+BookingDrawer — ending a booking asks first (roadmap N3) > says what is confirmed on the date a hold becomes 1st option for
+BookingDrawer — a time the clocks skip > is refused under its field with focus on it, nothing sent and what was typed kept, until another is chosen
+BookingDrawer — a booking that has ended is a record > says each thing typed for one that ended while it was open, shows the record, and offers no more changes
+BookingDrawer — a booking that has ended is a record > says it has ended and keeps what was typed when the record cannot be read, and has the board read again
+BookingDrawer — a booking that has ended is a record > names the confirmed bookings that have the room when Confirm is refused, and has the board read again
+BookingDrawer — a booking that has ended is a record > says before it is pressed what a provisional hold needs, on the fields themselves too
+DiaryBoardPage > restores the board and says so when a move is refused
+DiaryBoardPage > asks once more about a move nobody answered, under the same id, and says it moved when it did
+DiaryBoardPage > says it cannot say whether a move was saved when it is never answered, and reads the board again
+DiaryBoardPage > says what is not known of a save once its drawer has been left, and reads the board again
+DiaryBoardPage — a conflict leads to what is in conflict > brings a phase into view and focuses it, on the overview
+DiaryBoardPage — a conflict leads to what is in conflict > brings a phase into view and focuses it, on the timeline
+DiaryBoardPage — a conflict leads to what is in conflict > goes to the second of the two when the board shows only that one
+DiaryBoardPage — a conflict leads to what is in conflict > goes to the room when the board shows neither
+DiaryBoardPage — what an enquiry without a date is held for > opens with no times of its own, and holds nothing until they are given
+DiaryBoardPage — focus after a save > goes to the booking that was saved, not to the top of the page
+Diary Board render budget > holds no date for an enquiry when the browser takes the gesture back
+Diary Board render budget > holds no date for an enquiry when it is let go off the rooms
+GapSheet > says what the gap was when the board moved on under it, and nothing while it has not
+GapSheet > shows no time and no verdict for two functions that no longer follow one another
+GapSheet > says that the gap is the one last read while the Diary shows other dates
+BoardGrid gaps too narrow for their words > marks one too short for the room, says it whole in its name and tooltip, and opens its sheet
+BoardGrid gaps too narrow for their words > shows the time of one that is long enough, with no mark
+BoardGrid — what a screen reader is told it is in > names the timeline, and each room's row in it
+BoardGrid — whose rooms these are > pictures a room and gives its reception figure at Trades Hall only: another venue's Grand Hall has neither
+BoardOverview > pictures a room and gives its reception figure at Trades Hall only: another venue's Grand Hall has neither

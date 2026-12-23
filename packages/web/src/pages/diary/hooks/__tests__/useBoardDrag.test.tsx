@@ -1,12 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useBoardDrag } from "../useBoardDrag.js";
-import type { CommitPayload } from "../../lib/board-drag.js";
+import type { CommitPayload, GhostRect } from "../../lib/board-drag.js";
 
 const block = { id: "booking", title: "Briefing", spaceId: "room", startMs: Date.parse("2026-09-07T08:00Z"), endMs: Date.parse("2026-09-07T08:15Z"), isInk: false };
-function Harness({ writable = true, onOpen = vi.fn(), onCommit = vi.fn() }) {
-  const drag = useBoardDrag({ laneOrder: ["room"], inksByLane: new Map(), pxPerHour: 96, writable, onCommit, onRejected: vi.fn(), onOpenBlock: onOpen });
-  return <><button type="button" {...drag.handlersFor(block)}>Booking</button><button type="button" onClick={drag.cancel}>Cancel movement</button></>;
+const REST = { onOutside: () => undefined, place: (rect: GhostRect) => rect.spaceId };
+function Harness({ writable = true, onOpen = vi.fn(), onCommit = vi.fn(), onOutside = vi.fn(), isInk = false }) {
+  const drag = useBoardDrag({ ...REST, laneOrder: ["room"], inksByLane: new Map(), pxPerHour: 96, writable, onCommit, onRejected: vi.fn(), onOutside, onOpenBlock: onOpen });
+  return <><button type="button" {...drag.handlersFor({ ...block, isInk })}>Booking</button><button type="button" onClick={drag.cancel}>Cancel movement</button>
+    <output>{drag.state.phase === "idle" ? "idle" : drag.ghost?.outside === true ? "outside" : new Date(drag.ghost?.startMs ?? 0).toISOString()}</output></>;
+}
+/** What lies under the pointer, topmost first, as the browser answers it. */
+function under(...elements: readonly HTMLElement[]): void {
+  Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: vi.fn(() => [...elements]) });
+}
+function lane(): HTMLElement {
+  const element = document.createElement("div");
+  element.dataset["diaryLane"] = "room";
+  return element;
+}
+function panel(): HTMLElement {
+  const element = document.createElement("div");
+  element.setAttribute("role", "dialog");
+  return element;
 }
 beforeEach(() => {
   class TestPointerEvent extends MouseEvent {
@@ -22,7 +38,7 @@ beforeEach(() => {
   }
   vi.stubGlobal("PointerEvent", TestPointerEvent);
   Object.defineProperty(HTMLElement.prototype, "setPointerCapture", { configurable: true, value: vi.fn() });
-  Object.defineProperty(document, "elementsFromPoint", { configurable: true, value: vi.fn(() => []) });
+  under(lane());
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -58,12 +74,67 @@ describe("precise timeline pointer activation", () => {
   });
 });
 
+describe("a booking let go over no room", () => {
+  const carried = (to: () => void, props: { readonly isInk?: boolean } = {}) => {
+    const onCommit = vi.fn(); const onOutside = vi.fn(); const onOpen = vi.fn();
+    render(<Harness onCommit={onCommit} onOutside={onOutside} onOpen={onOpen} {...props} />);
+    const button = screen.getByRole("button", { name: "Booking" });
+    fireEvent.pointerDown(button, { pointerId: 1, button: 0, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 44, clientY: 20 });
+    expect(screen.getByRole("status").textContent).toBe("2026-09-07T08:15:00.000Z");
+    to();
+    return { button, onCommit, onOutside, onOpen };
+  };
+
+  it("stays where it stands, says so while it is carried, and is told of once", () => {
+    const { button, onCommit, onOutside, onOpen } = carried(() => { under(); });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 60, clientY: 900 });
+    expect(screen.getByRole("status").textContent).toBe("outside");
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 60, clientY: 900 }); fireEvent.click(button);
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onOutside).toHaveBeenCalledExactlyOnceWith("Briefing");
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.getByRole("status").textContent).toBe("idle");
+  });
+
+  it("is judged by where it was let go, not by the last movement heard", () => {
+    const { button, onCommit, onOutside } = carried(() => { under(); });
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 44, clientY: 900 });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onOutside).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not land in the room behind a panel that covers it", () => {
+    const { button, onCommit, onOutside } = carried(() => { under(panel(), lane()); });
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 44, clientY: 20 });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onOutside).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks nothing about a confirmed booking there", () => {
+    const { button, onOutside } = carried(() => { under(); }, { isInk: true });
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 44, clientY: 900 });
+    expect(screen.getByRole("status").textContent).toBe("idle");
+    expect(onOutside).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves when it comes back over a room before it is let go", () => {
+    const { button, onCommit, onOutside } = carried(() => { under(); });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 60, clientY: 900 });
+    under(lane());
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 44, clientY: 20 });
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 44, clientY: 20 });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onOutside).not.toHaveBeenCalled();
+  });
+});
+
 describe("render cost of a drag", () => {
   it("keeps handler identities across renders with fresh args, yet acts on the latest committed args", () => {
     const identities = new Set<unknown>();
     function Probe({ writable, onCommit }: { readonly writable: boolean; readonly onCommit: (payload: CommitPayload) => void }) {
       // A fresh args object with fresh collections every render, as the page builds it.
-      const drag = useBoardDrag({ laneOrder: ["room"], inksByLane: new Map(), pxPerHour: 96, writable, onCommit, onRejected: () => undefined });
+      const drag = useBoardDrag({ ...REST, laneOrder: ["room"], inksByLane: new Map(), pxPerHour: 96, writable, onCommit, onRejected: () => undefined });
       identities.add(drag.handlersFor);
       identities.add(drag.cancel);
       return <button type="button" {...drag.handlersFor(block)}>Booking</button>;
@@ -95,7 +166,7 @@ describe("render cost of a drag", () => {
     }
     function Probe() {
       hookRenders += 1;
-      const drag = useBoardDrag({ laneOrder: ["room"], inksByLane: new Map(), pxPerHour: 96, writable: true, onCommit: vi.fn(), onRejected: vi.fn() });
+      const drag = useBoardDrag({ ...REST, laneOrder: ["room"], inksByLane: new Map(), pxPerHour: 96, writable: true, onCommit: vi.fn(), onRejected: vi.fn() });
       return <><button type="button" {...drag.handlersFor(block)}>Booking</button><Board ghostStartMs={drag.ghost?.startMs ?? null} /></>;
     }
     render(<Probe />);
@@ -202,7 +273,7 @@ describe("touch: a finger scrolls, a long press lifts", () => {
     const onCommit = vi.fn();
     let lifted: string | null = "unset";
     function Probe() {
-      const drag = useBoardDrag({ laneOrder: ["room"], inksByLane: new Map(), pxPerHour: 96, writable: true, onCommit, onRejected: vi.fn() });
+      const drag = useBoardDrag({ ...REST, laneOrder: ["room"], inksByLane: new Map(), pxPerHour: 96, writable: true, onCommit, onRejected: vi.fn() });
       lifted = drag.liftedBlockId;
       return <button type="button" {...drag.handlersFor(block)}>Booking</button>;
     }
@@ -281,7 +352,7 @@ describe("touch: a finger scrolls, a long press lifts", () => {
   it("reports the carried block only while a finger carries it", () => {
     let lifted: string | null = "unset";
     function Probe() {
-      const drag = useBoardDrag({ laneOrder: ["room"], inksByLane: new Map(), pxPerHour: 96, writable: true, onCommit: vi.fn(), onRejected: vi.fn() });
+      const drag = useBoardDrag({ ...REST, laneOrder: ["room"], inksByLane: new Map(), pxPerHour: 96, writable: true, onCommit: vi.fn(), onRejected: vi.fn() });
       lifted = drag.liftedBlockId;
       return <button type="button" {...drag.handlersFor(block)}>Booking</button>;
     }

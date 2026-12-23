@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TurnaroundRuleSetting, TurnaroundRulesResponse } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import type { LaneGap } from "../../lib/board-layout.js";
-import { GapSheet } from "../GapSheet.js";
+import { GapSheet, type GapStanding } from "../GapSheet.js";
 
 // ---------------------------------------------------------------------------
 // The changeover sheet (T-637): a gap says how long the room has and what the
@@ -52,10 +52,12 @@ function gap(overrides: Partial<LaneGap> = {}): LaneGap {
     startMs: Date.parse("2026-09-19T16:00:00Z"),
     endMs: Date.parse("2026-09-19T18:30:00Z"),
     minutes: 150,
+    drawnFromMs: Date.parse("2026-09-19T16:00:00Z"),
+    drawnToMs: Date.parse("2026-09-19T18:30:00Z"),
     guidelineMinutes: null,
     guidelineName: null,
     tight: false,
-    checked: true,
+    unchecked: null,
     before: { id: "b1", title: "Chamber lunch", eventType: "lunch" },
     after: { id: "b2", title: "MacLeod wedding", eventType: "wedding" },
     ...overrides,
@@ -67,12 +69,14 @@ interface Rendered {
   readonly onChanged: ReturnType<typeof vi.fn>;
 }
 
-function renderSheet(options: { readonly gap?: LaneGap; readonly canEdit?: boolean } = {}): Rendered {
+function renderSheet(options: {
+  readonly gap?: LaneGap; readonly opened?: LaneGap; readonly standing?: GapStanding; readonly canEdit?: boolean;
+} = {}): Rendered {
   const onClose = vi.fn();
   const onChanged = vi.fn();
   render(
     <MemoryRouter>
-      <GapSheet venueId={VENUE} room={{ id: HALL, name: "Grand Hall" }} gap={options.gap ?? gap()}
+      <GapSheet venueId={VENUE} room={{ id: HALL, name: "Grand Hall" }} gap={options.gap ?? gap()} standing={options.standing ?? "shown"} opened={options.opened ?? options.gap ?? gap()}
         canEdit={options.canEdit ?? true} onClose={onClose} onChanged={onChanged} />
     </MemoryRouter>,
   );
@@ -117,10 +121,46 @@ describe("GapSheet", () => {
   });
 
   it("checks only a gap between two confirmed functions, as the lane does", async () => {
-    renderSheet({ gap: gap({ checked: false }) });
+    renderSheet({ gap: gap({ unchecked: "provisional" }) });
     const card = await ruleCard();
     expect(within(card).getByText("Checked once both functions are confirmed")).toBeDefined();
     expect(within(card).queryByText("30 min short")).toBeNull();
+  });
+
+  it.each([
+    ["closure", "Not checked beside a closure of the room"],
+    ["same_event", "Not checked between two days of one event"],
+  ] as const)("says why a gap is not checked: %s", async (because, words) => {
+    renderSheet({ gap: gap({ unchecked: because }) });
+    const card = await ruleCard();
+    expect(within(card).getByText(words)).toBeDefined();
+    expect(within(card).queryByText(/once both functions are confirmed/u)).toBeNull();
+  });
+
+  it("says what the gap was when the board moved on under it, and nothing while it has not", () => {
+    renderSheet({ gap: gap({ minutes: 60, startMs: Date.parse("2026-09-19T17:30:00Z") }), opened: gap() });
+    expect(screen.getByText("1 h")).toBeDefined();
+    expect(screen.getByText("Changed while this was open. It was 2 h 30.")).toBeDefined();
+    cleanup();
+    renderSheet();
+    expect(screen.queryByText(/while this was open/u)).toBeNull();
+  });
+
+  it("shows no time and no verdict for two functions that no longer follow one another", async () => {
+    renderSheet({ standing: "gone" });
+    expect(screen.getByText("Chamber lunch and MacLeod wedding no longer follow one another in this room.")).toBeDefined();
+    expect(screen.queryByText("2 h 30")).toBeNull();
+    const card = await ruleCard();
+    // What the room needs still stands, and can still be changed; no verdict.
+    expect(within(card).getByText("3 h")).toBeDefined();
+    expect(within(card).queryByText("30 min short")).toBeNull();
+    expect(card.getAttribute("data-fit")).toBe("none");
+  });
+
+  it("says that the gap is the one last read while the Diary shows other dates", () => {
+    renderSheet({ standing: "elsewhere" });
+    expect(screen.getByText("2 h 30")).toBeDefined();
+    expect(screen.getByText("The Diary is showing other dates now. This is the gap as it was last read.")).toBeDefined();
   });
 
   it("keeps a demo time with one press, and the board re-reads its gaps", async () => {

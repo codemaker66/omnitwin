@@ -115,17 +115,28 @@ const SMALL_HOURS_END = "06:00";
 
 const UNRANKED = Number.MAX_SAFE_INTEGER;
 
-function overlaps(a: CalendarBookingEntry, b: CalendarBookingEntry): boolean {
-  return Date.parse(a.startsAt) < Date.parse(b.endsAt) && Date.parse(a.endsAt) > Date.parse(b.startsAt);
+type Times = Pick<CalendarEntry, "startsAt" | "endsAt">;
+
+/** Whether what stands in the room, taken together, has all of a span's time
+ *  on this day. */
+function coveredOnDay(span: Times, by: readonly Times[], day: { readonly startMs: number; readonly endMs: number }): boolean {
+  const endMs = Math.min(Date.parse(span.endsAt), day.endMs);
+  let reachedMs = Math.max(Date.parse(span.startsAt), day.startMs);
+  for (const each of [...by].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))) {
+    if (Date.parse(each.startsAt) > reachedMs) break;
+    reachedMs = Math.max(reachedMs, Date.parse(each.endsAt));
+  }
+  return reachedMs >= endMs;
 }
 
 /**
  * What each room holds on one day. An event that began the day before and
  * ends by 06:00 is that night running late: it does not take the day, and a
- * room with nothing else is free from when it ends. A hold that a confirmed
- * booking overlaps is left out, since the confirmed booking has that time.
- * An event's timed phase uses a room as the conflict engine counts it; in a
- * room the event has booked, the booking already says so.
+ * room with nothing else is free from when it ends. A hold is left out when
+ * confirmed bookings have all of its time that day; one that still wants part
+ * of it is listed. An event's timed phase uses a room as the conflict engine
+ * counts it; within the hours the event has the room booked, the booking
+ * already says so, and a set-up before them is listed beside it.
  */
 export function roomsOnDay(
   entries: readonly CalendarEntry[],
@@ -150,12 +161,12 @@ export function roomsOnDay(
     const confirmed = that.filter((entry) => entry.kind === "ink");
     const bookings = that
       .filter((entry) => entry.kind === "ink" || entry.kind === "internal_block"
-        || (entry.kind === "hold" && !confirmed.some((ink) => overlaps(ink, entry))))
+        || (entry.kind === "hold" && !coveredOnDay(entry, confirmed, day)))
       .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)
         || (a.rank ?? UNRANKED) - (b.rank ?? UNRANKED) || a.id.localeCompare(b.id));
-    const booked = new Set(that.flatMap((entry) => entry.kind === "prospect" || entry.eventId === null ? [] : [entry.eventId]));
     const phases = phasesInRoom
-      .filter((phase) => !lateNight(phase) && !booked.has(phase.eventId))
+      .filter((phase) => !lateNight(phase)
+        && !coveredOnDay(phase, that.filter((entry) => entry.kind !== "prospect" && entry.eventId === phase.eventId), day))
       .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.id.localeCompare(b.id));
     if (bookings.length > 0 || phases.length > 0) {
       return { roomId: room.id, room: room.name, bookings, phases, interest: [], freeFromMs: null };

@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef } from "react";
 import type { ReactElement } from "react";
+import { AlertTriangle } from "lucide-react";
 import type {
   CalendarTurnaroundRule,
   CalendarEntry,
@@ -7,12 +8,11 @@ import type {
   ConflictSeverity,
 } from "@omnitwin/types";
 import { BOARD_COPY, ordinal } from "../board-copy.js";
-import { diaryRoomPhoto, DIARY_ROOM_PHOTO_SIZES } from "../../../lib/diary-room-photos.js";
+import { DIARY_ROOM_PHOTO_SIZES } from "../../../lib/diary-room-photos.js";
+import { roomIdentity } from "../lib/room-identity.js";
 import { statedGuestCount } from "../../../lib/stated-guest-count.js";
 import {
-  TRADES_HALL_ROOM_CAPACITIES,
   VENUE_TRUTH_PROVENANCE,
-  type PublishedRoomSlug,
 } from "@omnitwin/types";
 import {
   dayColumns,
@@ -29,6 +29,7 @@ import { laneGaps, laneUtilisation, layoutLane, type LaneGap, type LaneLayout, t
 import { changeoverDuration, changeoverDurationWords } from "../../../components/dashboard/changeovers/changeover-format.js";
 import type { Ghost } from "../lib/board-drag.js";
 import { dayOpeningMs } from "../lib/day-opening.js";
+import { GAP_NOTE_MIN_PX, placeGapChips } from "../lib/gap-chips.js";
 import type { BoardDrag, DragBlockDescriptor } from "../hooks/useBoardDrag.js";
 
 // ---------------------------------------------------------------------------
@@ -49,8 +50,6 @@ const COUNTDOWN_WINDOW_MS = 4 * 3_600_000;
 const SEGMENT_LABEL_MIN_PX = 46;
 /** "Provisional, no option yet" crowds out the title below this. */
 const UNRANKED_CHIP_MIN_WIDTH = 300;
-const GAP_LABEL_MIN_PX = 56;
-const GAP_NOTE_MIN_PX = 120;
 const CREATE_SNAP_MINUTES = 15;
 
 /** Create-in-context on the timeline (T-619). A pointer says WHERE and the
@@ -78,6 +77,8 @@ export interface BoardGridProps {
   /** The venue's turnaround rules (optional on the wire) — gap dimensions
    *  degrade to plain durations when an older server omits them. */
   readonly turnaroundRules?: readonly CalendarTurnaroundRule[];
+  /** Whose rooms these are; undefined until the server says. */
+  readonly venueSlug?: string;
   /** Opens the changeover sheet for a gap (T-637); undefined leaves a gap's
    *  time as a plain label. `opener` takes focus back when the sheet closes. */
   readonly onOpenGap?: OpenGap;
@@ -99,17 +100,6 @@ function rankChip(block: PositionedBlock, width: number): string | null {
   if (entry.rank === null) return width >= UNRANKED_CHIP_MIN_WIDTH ? BOARD_COPY.block.unranked : null;
   if (entry.rank === 1 && entry.jointFlag) return roomy ? BOARD_COPY.block.jointFirst : BOARD_COPY.block.jointFirstShort;
   return roomy ? BOARD_COPY.block.rank(ordinal(entry.rank)) : ordinal(entry.rank);
-}
-
-
-/** Published reception capacity for the rail, or null — CalendarRoom.slug is
- *  a plain string, so the venue-truth record needs a runtime guard. Only
- *  published figures render; a room the venue publishes no number for shows
- *  none (never a scan-derived guess). */
-function railCapacity(slug: string): number | null {
-  return slug in TRADES_HALL_ROOM_CAPACITIES
-    ? TRADES_HALL_ROOM_CAPACITIES[slug as PublishedRoomSlug].reception
-    : null;
 }
 
 
@@ -338,6 +328,7 @@ interface BoardLaneProps {
   readonly writable: boolean;
   readonly nowMs: number;
   readonly turnaroundRules: readonly CalendarTurnaroundRule[] | undefined;
+  readonly venueSlug: string | undefined;
   readonly handlersFor: BoardDrag["handlersFor"];
   readonly onOpenBlock: ((blockId: string) => void) | undefined;
   /** The lifted block, if any — constant for the whole drag. */
@@ -364,6 +355,7 @@ const BoardLane = memo(function BoardLane({
   writable,
   nowMs,
   turnaroundRules,
+  venueSlug,
   handlersFor,
   onOpenBlock,
   activeBlockId,
@@ -373,15 +365,17 @@ const BoardLane = memo(function BoardLane({
   onOpenGap,
   pending,
 }: BoardLaneProps): ReactElement {
-  const photo = diaryRoomPhoto(room.slug);
+  const { photo, reception } = roomIdentity(venueSlug, room.slug);
+  const gaps = useMemo(() => placeGapChips(laneGaps(lane, turnaroundRules), range, pxPerHour, canvasWidth),
+    [lane, turnaroundRules, range, pxPerHour, canvasWidth]);
   const laneHeight = Math.max(118, lane.subRowCount * SUB_ROW_HEIGHT + LANE_PADDING * 2);
   const activeBookings = lane.blocks.filter((block) => block.entry.status === "active");
   const inkCount = activeBookings.filter((block) => block.entry.kind === "ink").length;
   const holdCount = activeBookings.filter((block) => block.entry.kind === "hold").length;
 
   return (
-    <div className="diary-lane-row" role="row">
-      <div className="diary-rail" role="rowheader">
+    <div className="diary-lane-row" role="group" aria-label={room.name}>
+      <div className="diary-rail">
         {/* The room's own scan poster (lightweight tier) — a broken
             or missing file collapses to the typographic rail. */}
         {photo === null ? null : <img
@@ -399,12 +393,12 @@ const BoardLane = memo(function BoardLane({
         />}
         <span className="diary-rail-id">
           <span className="diary-rail-name">{room.name}</span>
-          {railCapacity(room.slug) !== null ? (
+          {reception !== null ? (
             <span
               className="diary-rail-capacity"
               title={VENUE_TRUTH_PROVENANCE.capacities}
             >
-              {railCapacity(room.slug)} reception
+              {reception} reception
             </span>
           ) : null}
           <span className={`diary-rail-counts${pending ? " is-pending" : ""}`} aria-hidden={pending || undefined}>
@@ -416,7 +410,7 @@ const BoardLane = memo(function BoardLane({
             </span>
           </span>
           {(() => {
-            const pct = Math.round(laneUtilisation(lane.blocks, range) * 100);
+            const pct = Math.round(laneUtilisation(lane, range) * 100);
             return (
               <span
                 className={`diary-rail-utilisation${pending ? " is-pending" : ""}`}
@@ -474,19 +468,16 @@ const BoardLane = memo(function BoardLane({
           />
         ))}
 
-        {laneGaps(lane.blocks, turnaroundRules, room.id).map((gap) => {
-          const gapStart = Math.max(gap.startMs, range.fromMs);
-          const gapEnd = Math.min(gap.endMs, range.toMs);
-          if (gapEnd <= gapStart) return null;
-          const gapLeft = msToX(gapStart, range, pxPerHour);
-          const gapWidth = widthPx(gapStart, gapEnd, pxPerHour);
-          if (gapWidth < GAP_LABEL_MIN_PX) return null;
+        {gaps.map(({ gap, left: gapLeft, width: gapWidth, short }) => {
           // The time, in Venue settings' words ("2 h 30"), and beside a gap
-          // shorter than the room's changeover time, what the room needs.
+          // shorter than the room's changeover time, what the room needs: in
+          // words where there is room for them, else as a mark, with the words
+          // in the chip's name and tooltip.
           const chip = (
             <>
+              {short && gap.tight ? <AlertTriangle className="diary-gap-mark" size={12} aria-hidden="true" /> : null}
               <span className="diary-gap-label">{changeoverDuration(gap.minutes)}</span>
-              {gap.tight && gap.guidelineMinutes !== null && gapWidth >= GAP_NOTE_MIN_PX ? (
+              {!short && gap.tight && gap.guidelineMinutes !== null && gapWidth >= GAP_NOTE_MIN_PX ? (
                 <span className="diary-gap-note">
                   {BOARD_COPY.card.tightGap(changeoverDuration(gap.guidelineMinutes))}
                 </span>
@@ -496,20 +487,22 @@ const BoardLane = memo(function BoardLane({
           const needs = gap.tight && gap.guidelineMinutes !== null
             ? `, ${BOARD_COPY.card.tightGap(changeoverDurationWords(gap.guidelineMinutes))}`
             : "";
+          const words = `${BOARD_COPY.changeover.gapLabel(room.name, changeoverDurationWords(gap.minutes), gap.before.title, gap.after.title)}${needs}`;
           return (
             <span
               key={gap.id}
-              className={`diary-gap${gap.tight ? " is-tight" : ""}`}
+              className={`diary-gap${gap.tight ? " is-tight" : ""}${short ? " is-short" : ""}`}
               style={{ left: gapLeft, width: gapWidth }}
             >
-              <span className="diary-gap-line" aria-hidden="true" />
+              {short ? null : <span className="diary-gap-line" aria-hidden="true" />}
               {onOpenGap === undefined ? (
-                <span className="diary-gap-chip" aria-hidden="true">{chip}</span>
+                <span className="diary-gap-chip" title={short ? words : undefined} aria-hidden="true">{chip}</span>
               ) : (
                 <button
                   type="button"
                   className="diary-gap-chip"
-                  aria-label={`${BOARD_COPY.changeover.gapLabel(room.name, changeoverDurationWords(gap.minutes), gap.before.title, gap.after.title)}${needs}`}
+                  title={short ? words : undefined}
+                  aria-label={words}
                   onClick={(event) => { onOpenGap({ id: room.id, name: room.name }, gap, event.currentTarget); }}
                 >
                   {chip}
@@ -530,6 +523,8 @@ const BoardLane = memo(function BoardLane({
             <div
               key={positioned.phase.id}
               className="diary-phase-strip"
+              data-diary-phase={positioned.phase.id}
+              tabIndex={-1}
               style={{
                 left,
                 width: Math.max(right - left, MIN_BLOCK_WIDTH),
@@ -600,7 +595,7 @@ const BoardLane = memo(function BoardLane({
 /** Memoised: the page re-renders for toasts, presence and enquiry loads that
  *  leave the board untouched; `drag` keeps one identity per drag state. */
 export const BoardGrid = memo(function BoardGrid(props: BoardGridProps): ReactElement {
-  const { rooms, entries, range, pxPerHour, conflictSeverity, drag, writable, nowMs, turnaroundRules, onOpenBlock, create, onOpenGap, pending = false } = props;
+  const { rooms, entries, range, pxPerHour, conflictSeverity, drag, writable, nowMs, turnaroundRules, venueSlug, onOpenBlock, create, onOpenGap, pending = false } = props;
   const canvasWidth = widthPx(range.fromMs, range.toMs, pxPerHour);
   const columns = useMemo(() => dayColumns(range), [range]);
   const ticks = useMemo(() => (range.view === "day" ? hourTicks(range) : []), [range]);
@@ -626,12 +621,12 @@ export const BoardGrid = memo(function BoardGrid(props: BoardGridProps): ReactEl
   }, [entries, nowMs, pending, pxPerHour, range]);
 
   return (
-    <div ref={scrollRef} className={`diary-scroll${pending ? " is-pending" : ""}`} role="region" aria-label={BOARD_COPY.title} aria-busy={pending} tabIndex={0}>
+    <div ref={scrollRef} className={`diary-scroll${pending ? " is-pending" : ""}`} role="region" aria-label={BOARD_COPY.timelineLabel} aria-busy={pending} tabIndex={0}>
       <div
         className="diary-canvas"
         style={{ width: `calc(var(--diary-rail-width) + ${String(canvasWidth)}px)` }}
       >
-        <div className="diary-axis-row" role="row">
+        <div className="diary-axis-row">
           <div className="diary-rail diary-axis-corner" aria-hidden="true" />
           <div className="diary-axis" style={{ width: canvasWidth }}>
             {columns.map((column) => (
@@ -672,6 +667,7 @@ export const BoardGrid = memo(function BoardGrid(props: BoardGridProps): ReactEl
               writable={writable}
               nowMs={nowMs}
               turnaroundRules={turnaroundRules}
+              venueSlug={venueSlug}
               handlersFor={handlersFor}
               onOpenBlock={onOpenBlock}
               activeBlockId={activeBlockId}
