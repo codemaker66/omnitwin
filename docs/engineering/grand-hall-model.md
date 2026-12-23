@@ -84,7 +84,8 @@ development builds only) shows the room alone, posed through a window bridge for
   20%), and from a phone 1.9 m away 91.8% (0% on its half-size atlas); method and the other
   measurements in the [22 October session log](../sessions/2026-10-22.md).
 - **The relief's arrival** (`hall-arrival.ts`, `hall-slices.ts`): what the relief makes is built as
-  it arrives in slices of about 8 ms, each handing the thread back: the relief as drawn, the walls'
+  it arrives in slices of about 8 ms (6 under the arrival's curtain), each handing the thread back for
+  one task and none waiting for an animation frame: the relief as drawn, the walls'
   geometry (a material's typed arrays a step), the section's cap and the slicer's index, each cached
   as it finishes, so the render and its effects find them built. At once that was one task of
   150-250 ms on a desktop CPU and 220-300 ms (with this pass's leaner loops; twice that before) at 4x
@@ -641,10 +642,17 @@ material for the scene pass in one task, 2.4-2.6 s with the room fixes (master 1
 first reflection capture compiles them for its own target, 1.0-1.3 s; master then rebuilt every
 material once more when the capture's texture became the environment, 2.1-2.4 s, which
 `HallEnvironmentCapture.prepare` removes here. Each material of the scene pass is built once (42
-builds, 66 before). Splitting the first compile needs a precompile into the pass's own render
-context, and three r186 keys a context by its call depth as well as its target and MRT
-(`RenderContexts.get`): `compileAsync` always builds at depth 0, while the planner's pipeline draws
-the scene pass at depth 1, inside its output quad's render. Not built: it needs three's internals. Frame cost on the phone profile, 780 x 1688 with 4x MSAA, on the 4090
+builds, 66 before). The compile ahead goes into the pass's own render context (T-1018): three r186
+keys a context by its call depth as well as its target and MRT (`RenderContexts.get`), and
+`compileAsync` always asks for depth 0, while the planner's pipeline draws the scene pass at depth 1
+on a phone, inside its output quad's render, and at depth 2 where edge smoothing draws first. So
+`compileEach` takes the depth and asks for it (`lib/native-precompile.ts`), and the pipeline names its
+own (`scenePassDepth`). Compiled for the wrong depth, every shader is built again on the first frame.
+Under temporal smoothing each shader also measures motion, and must do it with the projection from
+before TRAA shifts the camera, or a still room is drawn soft: the pass has a velocity node of its own
+that always holds it (`PlannerRenderPipeline.tsx`). `native-precompile-depth.test.ts` counts the builds
+on three's own renderer, for every profile, and checks that projection: run it after a change to the
+pipeline's chain or to three. Frame cost on the phone profile, 780 x 1688 with 4x MSAA, on the 4090
 (240 forced frames, three runs each): at the opening view GPU p95 5.0-5.5 ms (master 5.0-5.1) and
 CPU p95 1.5-1.6 ms (1.2-1.3); on a walk GPU 5.3-5.7 (5.1-5.2), CPU 1.7-2.0 (1.3-1.4). No real
 phone was measured.
