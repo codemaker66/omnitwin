@@ -22,14 +22,14 @@ const HALL = "00000000-0000-4000-8000-0000000000a1";
 const DINNER = "dinner";
 const at = (minutes: number): string => new Date(NOW + minutes * MIN).toISOString();
 
-function response(entries: readonly unknown[]): CalendarResponse {
+function response(entries: readonly unknown[], conflicts: readonly unknown[] = []): CalendarResponse {
   const day = boardRange(NOW, "day", TZ);
   return {
     venueId: VENUE,
     range: { from: new Date(day.fromMs).toISOString(), to: new Date(day.toMs).toISOString() },
     rooms: [{ id: HALL, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 }],
     entries: entries as CalendarResponse["entries"],
-    conflicts: { conflicts: [], checks: { inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" }, turnaround: { status: "checked", uncoveredPairCount: 0, detail: "" } } },
+    conflicts: { conflicts: conflicts as CalendarResponse["conflicts"]["conflicts"], checks: { inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" }, turnaround: { status: "checked", uncoveredPairCount: 0, detail: "" } } },
     turnaroundRules: [{ spaceId: null, eventType: null, name: "House", minutes: 60, isActive: true }],
   };
 }
@@ -57,6 +57,7 @@ function request(id: string, urgency: "now" | "soon", ownerUserId: string | null
 interface Moment {
   readonly entries?: readonly unknown[];
   readonly requests?: readonly DayBoardSlotRequest[];
+  readonly conflicts?: readonly unknown[];
   readonly changes?: number;
   /** Undefined while the suppliers have not been read. */
   readonly suppliers?: readonly SupplierArrival[] | undefined;
@@ -68,7 +69,7 @@ const RUNNING = [booking(-60, 120)];
 
 function signalsAt(minutes: number, moment: Moment = {}): BoardSignals {
   const now = NOW + minutes * MIN;
-  const { lanes } = deriveDayBoard(response(moment.entries ?? RUNNING), now, TZ, moment.requests ?? []);
+  const { lanes } = deriveDayBoard(response(moment.entries ?? RUNNING, moment.conflicts), now, TZ, moment.requests ?? []);
   return boardSignals(lanes, now, new Map(moment.changes === undefined ? [] : [[DINNER, moment.changes]]), moment.wall === true ? null : {
     suppliers: moment.suppliers === undefined ? undefined : new Map([[DINNER, moment.suppliers]]),
     crew: moment.crew === undefined ? undefined : new Map([[DINNER, moment.crew]]),
@@ -107,17 +108,12 @@ describe("the pulse a booking's edge owes", () => {
     expect(board.see(175)).toBe(true);
   });
 
-  it("is not owed when a request is taken, and is when another comes in the same moment", () => {
+  it("is never owed for a request, which a card does not show: the requests nobody has are listed beside the rooms", () => {
     const board = watch();
     board.see(0);
-    expect(board.see(1, { requests: [request("tea", "soon")] })).toBe(true);
-    expect(board.see(2, { requests: [request("tea", "soon"), request("chairs", "now")] })).toBe(true);
-    // The urgent one is taken: the ordinary one shows again, then the live tone.
-    expect(board.see(3, { requests: [request("tea", "soon"), request("chairs", "now", "keeper")] })).toBe(false);
-    expect(board.see(4, { requests: [request("tea", "soon", "keeper"), request("chairs", "now", "keeper")] })).toBe(false);
-    // One is taken as another lands: as many as before, and one of them is new.
-    expect(board.see(5, { requests: [request("cups", "soon")] })).toBe(true);
-    expect(board.see(6, { requests: [request("lamp", "soon"), request("cups", "soon", "keeper")] })).toBe(true);
+    expect(board.see(1, { requests: [request("tea", "soon")] })).toBe(false);
+    expect(board.see(2, { requests: [request("tea", "soon"), request("chairs", "now")] })).toBe(false);
+    expect(signalsAt(2, { requests: [request("chairs", "now")] }).byBooking.get(DINNER)?.tone).toBe("live");
   });
 
   it("is not owed when a change is acknowledged, and is for one more change to read", () => {
@@ -170,6 +166,14 @@ describe("the pulse a booking's edge owes", () => {
     expect(signalsAt(15, { suppliers: both }).byBooking.get(DINNER)?.task?.words).toBe("2 suppliers late");
     expect(board.see(16, { suppliers: [arrival("flowers", -5, 16), arrival("band", 5)] })).toBe(false);
     expect(board.see(17, { suppliers: [arrival("flowers", -5, 16), arrival("band", 5, 17)] })).toBe(false);
+    // One is marked in as another falls late: as many as before, and one of them is new.
+    const swapped = watch();
+    swapped.see(5, { suppliers: both });
+    expect(signalsAt(14, { suppliers: both }).byBooking.get(DINNER)?.task?.words).toBe("Supplier late");
+    expect(swapped.see(14, { suppliers: both })).toBe(false);
+    const next = [arrival("flowers", -5, 15), arrival("band", 5)];
+    expect(signalsAt(15, { suppliers: next }).byBooking.get(DINNER)?.task?.words).toBe("Supplier late");
+    expect(swapped.see(15, { suppliers: next })).toBe(true);
   });
 
   it("is not owed when the rota is first read, and is when somebody is then taken off the turn-round", () => {
@@ -187,14 +191,18 @@ describe("the pulse a booking's edge owes", () => {
     expect(later.see(2, { entries, crew: crew(0) })).toBe(true);
   });
 
-  it("is owed for the booking's own next instruction while a request keeps the edge", () => {
+  it("is owed for the booking's own next instruction while a risk keeps the edge", () => {
     const board = watch();
-    const requests = [request("tea", "now")];
-    board.see(100, { requests });
-    expect(board.see(105, { requests })).toBe(true);
-    expect(board.see(115, { requests })).toBe(true);
-    const signal = signalsAt(115, { requests }).byBooking.get(DINNER);
-    expect(signal?.tone).toBe("urgent");
+    // A dance that comes too soon after the dinner holds both at risk.
+    const tight: Moment = {
+      entries: [booking(-60, 120), booking(125, 240, { id: "dance", title: "Dance" })],
+      conflicts: [{ id: "x", type: "insufficient_turnaround", severity: "blocking", spaceId: HALL, entryIds: [DINNER, "dance"], explanation: "5 minutes between events; this changeover needs 60." }],
+    };
+    board.see(100, tight);
+    expect(board.see(105, tight)).toBe(true);
+    expect(board.see(115, tight)).toBe(true);
+    const signal = signalsAt(115, tight).byBooking.get(DINNER);
+    expect(signal?.tone).toBe("risk");
     expect(signal?.task).toEqual({ tone: "finish", words: "Ends in 5 min" });
   });
 
@@ -217,9 +225,9 @@ describe("the pulse a booking's edge owes", () => {
     // Never painted (a line the short wall leaves out), then overtaken.
     const taken = watch();
     taken.see(0);
-    taken.see(1, { requests: [request("tea", "soon")] });
+    taken.see(1, { changes: 1 });
     expect(taken.told().pulses.has(DINNER)).toBe(true);
-    taken.see(2, { requests: [request("tea", "soon", "keeper")] });
+    taken.see(2);
     expect(taken.told().pulses.has(DINNER)).toBe(false);
   });
 

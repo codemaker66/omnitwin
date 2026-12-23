@@ -1,9 +1,13 @@
-import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
-import { normaliseEmail, threadAudienceAdmits } from "@omnitwin/types";
+import { and, desc, eq, inArray, isNotNull, isNull, notExists, notInArray, or, sql, type SQL } from "drizzle-orm";
+import {
+  CLIENT_FILE_ENTRY_KINDS, CLIENT_RECORD_KINDS, deriveBookingState, normaliseEmail, normalisePhone, threadAudienceAdmits,
+  type ClientFileFacts, type ClientFileLayout,
+} from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import {
   activities,
   bookings,
+  clientAccounts,
   configurations,
   contactPoints,
   contacts,
@@ -21,15 +25,18 @@ import {
   proposalVersions,
   proposals,
   requests,
+  spaces,
   threads,
   users,
+  venues,
 } from "../db/schema.js";
 import type { JwtUser } from "../middleware/auth.js";
 import { outerColumn } from "../utils/outer-column.js";
 import { canManageCommercial, canManageVenue, canReadDiary } from "../utils/query.js";
 import { leadGivenToVenue, OUTER_GUEST_LEAD, userAtVenue, type ClientSearchResults } from "./client-search.js";
+import { dealWasWonSql } from "./commercial-pipeline.js";
 import { storedDocument } from "./contracts.js";
-import { paymentView } from "./deposits.js";
+import { paymentView, requestView } from "./deposits.js";
 import { liveContact, readPersonProfile, type PeopleConn } from "./people-records.js";
 import { canSeeRequest } from "./requests.js";
 
@@ -60,7 +67,7 @@ import { canSeeRequest } from "./requests.js";
 // never summarised.
 // ---------------------------------------------------------------------------
 
-export const PERSON_KINDS = ["contact", "user", "lead"] as const;
+export const PERSON_KINDS = CLIENT_RECORD_KINDS;
 export type PersonKind = (typeof PERSON_KINDS)[number];
 
 export interface PersonRef {
@@ -117,7 +124,10 @@ function nodeOf(kind: PersonKind | "enquiry", id: string): LinkNode {
  * Book will not link an enquiry by: people-link.ts), or one the venue's
  * enquiries file under two different people or two different accounts, joins
  * nobody: neither the lead that stands for it nor its other enquiries are
- * reached by it. Which of the records reached are one person is
+ * reached by it. An enquiry from it that names nobody (no account sent it,
+ * and no live person is filed on it or was made from it) is in no other file,
+ * so it is the lead's own, as one a shared account sent is the account's
+ * (personOf). Which of the records reached are one person is
  * linkedGroups' to settle, from the links alone. The People Book's marks
  * that two people are two (contact_kept_apart) are not read: two of its
  * people are never one person here, marked or not, so no mark is needed,
@@ -218,11 +228,20 @@ export async function linkPeople(
     // Enquiries that name a person, a user or a lead already reached (by an
     // address that is one person's), or that a person reached came from.
     const leadEmails = await unsharedOf(leads.values());
+    const sharedEmails = [...new Set(leads.values())].filter((email) => !leadEmails.has(email));
     const reach: SQL[] = [];
     if (userIds.size > 0) reach.push(inArray(enquiries.userId, [...userIds]));
     if (leadEmails.size > 0) reach.push(inArray(enquiries.guestEmail, [...leadEmails]));
     if (contactIds.size > 0) reach.push(inArray(enquiries.contactId, [...contactIds]));
     if (sourcedBy.size > 0) reach.push(inArray(enquiries.id, [...sourcedBy.keys()]));
+    if (sharedEmails.length > 0) {
+      const nobodys = and(inArray(enquiries.guestEmail, sharedEmails), isNull(enquiries.userId), notExists(
+        db.select({ one: sql`1` }).from(contacts).where(and(
+          or(eq(contacts.id, enquiries.contactId), eq(contacts.sourceEnquiryId, enquiries.id)), eq(contacts.venueId, venueId), liveContact(),
+        )),
+      ));
+      if (nobodys !== undefined) reach.push(nobodys);
+    }
     // At the limit the read still asks for one more row, so a link left to
     // follow is known, never taken for the end of the history.
     const room = Math.max(MAX_ENQUIRIES - enquiryIds.size, 0);
@@ -296,7 +315,9 @@ export async function linkPeople(
       edges.push([nodeOf("lead", lead.id), nodeOf("user", lead.convertedToUserId), "lead-user"]);
     }
     for (const row of found) {
-      if (row.guestEmail === null || !followed.has(row.guestEmail)) continue;
+      if (row.guestEmail === null) continue;
+      const nobodys = row.userId === null && !contactIds.has(row.contactId ?? "") && !sourcedBy.has(row.id);
+      if (!followed.has(row.guestEmail) && !nobodys) continue;
       for (const [leadId, email] of leads) {
         if (email === row.guestEmail) edges.push([nodeOf("enquiry", row.id), nodeOf("lead", leadId), "enquiry-lead"]);
       }
@@ -406,11 +427,25 @@ function nodesOf(links: PersonLinks): LinkNode[] {
   ];
 }
 
-/** The links of the one person `seed` stands for: the records in its group
- *  (linkedGroups), so another person the walk passed through is left out. */
+/**
+ * The links of the one person `seed` stands for: the records in its group
+ * (linkedGroups), so another person the walk passed through is left out.
+ *
+ * An account two people enquire from stands alone, so an enquiry it sent that
+ * names nobody is in no person's group: it is the account's own, and is in
+ * the account's file. Only an enquiry whose group holds no person, account or
+ * lead is taken back, so nothing that is in anyone's file is in two.
+ */
 export function personOf(links: PersonLinks, seed: PersonRef): PersonLinks {
   const at = nodeOf(seed.kind, seed.id);
-  const group = new Set(linkedGroups(nodesOf(links), links.edges).find((members) => members.includes(at)) ?? [at]);
+  const groups = linkedGroups(nodesOf(links), links.edges);
+  const group = new Set(groups.find((members) => members.includes(at)) ?? [at]);
+  if (seed.kind === "user") {
+    const nobodys = new Set(groups.filter((members) => members.every((node) => node.startsWith("enquiry:"))).flat());
+    for (const [enquiry, account, by] of links.edges) {
+      if (by === "enquiry-user" && account === at && nobodys.has(enquiry)) group.add(enquiry);
+    }
+  }
   const idsIn = (kind: PersonKind | "enquiry", ids: Iterable<string>): Set<string> =>
     new Set([...ids].filter((id) => group.has(nodeOf(kind, id))));
   return {
@@ -543,10 +578,7 @@ const PEOPLE_ROWS_LIMIT = 20;
 // The file
 // ---------------------------------------------------------------------------
 
-export const FILE_ENTRY_KINDS = [
-  "enquiry", "deal", "deal-note", "follow-up", "proposal", "proposal-version", "agreement", "signature",
-  "deposit-request", "deposit-payment", "booking", "event", "request", "conversation",
-] as const;
+export const FILE_ENTRY_KINDS = CLIENT_FILE_ENTRY_KINDS;
 export type FileEntryKind = (typeof FILE_ENTRY_KINDS)[number];
 
 export interface FileEntry {
@@ -558,6 +590,10 @@ export interface FileEntry {
   readonly summary: string;
   /** The API read a desk opens it with; the caller may read it there. */
   readonly route: string;
+  /** What the summary is made from, as stored: its instants, so a reader puts
+   *  each on the venue's own clock (the summary's days are UTC), and its state
+   *  and type, for the reader to word. Nothing its own route does not show. */
+  readonly facts: ClientFileFacts;
 }
 
 export interface PersonFile {
@@ -571,8 +607,18 @@ export interface PersonFile {
     readonly phones: readonly string[];
     /** Every record that stands for them here, as the caller may read. */
     readonly records: readonly PersonRef[];
+    /** Their organisation and their part in it (or in the event), where recorded. */
+    readonly organisation: string | null;
+    readonly role: string | null;
   };
   readonly entries: readonly FileEntry[];
+  /** The venue's enquiries sent from an account or an address of theirs that
+   *  are not in this file: another person uses it too, or nobody has filed
+   *  the enquiry yet. Never read as "no enquiry". */
+  readonly enquiriesElsewhere: number;
+  /** The layouts their account owns at the venue, newest first, as the
+   *  account's own profile lists them (routes/clients.ts). */
+  readonly layouts: readonly ClientFileLayout[];
 }
 
 export interface MergedPersonFile {
@@ -608,6 +654,27 @@ async function seedIsTheVenues(db: PeopleConn, venueId: string, seed: PersonRef)
   return false;
 }
 
+/**
+ * The venues a record is on the books of, two at most: enough to tell one from
+ * several. For a platform admin with no venue of their own, who then need not
+ * name the venue of a person who has only one; each venue is held to the same
+ * rule the file itself is (seedIsTheVenues, and the book for a contact).
+ */
+export async function venuesOf(db: PeopleConn, seed: PersonRef): Promise<string[]> {
+  if (seed.kind === "contact") {
+    return (await db.select({ id: contacts.venueId }).from(contacts).where(eq(contacts.id, seed.id)).limit(1)).map((row) => row.id);
+  }
+  const here = outerColumn(venues.id);
+  if (seed.kind === "lead") {
+    return idsOf(await db.select({ id: venues.id }).from(venues).innerJoin(guestLeads, eq(guestLeads.id, seed.id))
+      .where(leadGivenToVenue(OUTER_GUEST_LEAD, here)).limit(2));
+  }
+  return idsOf(await db.select({ id: venues.id }).from(venues).where(or(
+    sql`EXISTS (SELECT 1 FROM configurations c WHERE c.user_id = ${seed.id} AND c.venue_id = ${here} AND c.deleted_at IS NULL)`,
+    sql`EXISTS (SELECT 1 FROM enquiries e WHERE e.user_id = ${seed.id} AND e.venue_id = ${here})`,
+  )).limit(2));
+}
+
 function dateOf(value: Date | string | null): string | null {
   if (value === null) return null;
   return typeof value === "string" ? value : value.toISOString().slice(0, 10);
@@ -630,6 +697,37 @@ function money(amountMinor: number, currency: string): string {
 
 function idsOf(rows: readonly { readonly id: string }[]): string[] {
   return rows.map((row) => row.id);
+}
+
+/** A stored instant as a line's fact, or nothing where none is stored. */
+function instant(value: Date | null): string | undefined {
+  return value?.toISOString();
+}
+
+/** Each value once, as first written, though it is written two ways: an
+ *  address in another case, a number with its spaces or its +44. */
+function distinctBy(values: readonly (string | null)[], keyOf: (value: string) => string | null): string[] {
+  const written = new Map<string, string>();
+  for (const value of values) {
+    const text = value?.trim() ?? "";
+    if (text === "") continue;
+    const key = keyOf(text) ?? text;
+    if (!written.has(key)) written.set(key, text);
+  }
+  return [...written.values()];
+}
+
+/** The addresses and numbers given on a person's enquiries, in the order the
+ *  enquiries come. The address of an account that sent one and is not this
+ *  person's (`othersAddress`: a household's, a planner's) is that account's,
+ *  and is left out. */
+export function givenOnEnquiries(
+  rows: readonly { readonly email: string; readonly phone: string | null; readonly othersAddress: string | null }[],
+): { emails: string[]; phones: string[] } {
+  return {
+    emails: rows.flatMap((row) => (row.othersAddress !== null && normaliseEmail(row.email) === normaliseEmail(row.othersAddress) ? [] : [row.email])),
+    phones: rows.flatMap((row) => row.phone ?? []),
+  };
 }
 
 /**
@@ -685,10 +783,21 @@ async function gatherFile(
   // leads, then what their enquiries say.
   const people = contactIds.length === 0 ? [] : await db.select({
     id: contacts.id, name: contacts.name, email: contacts.email, phone: contacts.phone, createdAt: contacts.createdAt,
-  }).from(contacts).where(and(inArray(contacts.id, contactIds), eq(contacts.venueId, venueId), liveContact()))
+    role: contacts.roleLabel, organisation: clientAccounts.name,
+  }).from(contacts)
+    .leftJoin(clientAccounts, and(
+      eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),
+    ))
+    .where(and(inArray(contacts.id, contactIds), eq(contacts.venueId, venueId), liveContact()))
     .orderBy(contacts.createdAt, contacts.id);
+  // Every address and number the book holds for them, the primary first.
+  const points = people.length === 0 ? [] : await db.select({ kind: contactPoints.kind, written: contactPoints.displayValue })
+    .from(contactPoints)
+    .where(and(inArray(contactPoints.contactId, idsOf(people)), eq(contactPoints.venueId, venueId)))
+    .orderBy(desc(contactPoints.isPrimary), contactPoints.createdAt, contactPoints.id);
   const userRows = userIds.length === 0 ? [] : await db.select({
     id: users.id, name: sql<string | null>`COALESCE(${users.displayName}, ${users.name})`, email: users.email, phone: users.phone,
+    organisation: users.organizationName,
   }).from(users).where(inArray(users.id, userIds)).orderBy(users.id);
   const leadIds = [...links.leads.keys()];
   const leadRowsFound = leadIds.length === 0 ? [] : await db.select({
@@ -698,8 +807,13 @@ async function gatherFile(
   const enquiryRows = enquiryIds.length === 0 ? [] : await db.select({
     id: enquiries.id, state: enquiries.state, name: enquiries.name, email: enquiries.email, guestPhone: enquiries.guestPhone,
     eventType: enquiries.eventType, preferredDate: enquiries.preferredDate, estimatedGuests: enquiries.estimatedGuests,
-    createdAt: enquiries.createdAt, layoutId: enquiries.configurationId,
-  }).from(enquiries).where(and(inArray(enquiries.id, enquiryIds), eq(enquiries.venueId, venueId)));
+    createdAt: enquiries.createdAt, layoutId: enquiries.configurationId, roomChosen: enquiries.roomChosen, room: spaces.name,
+    userId: enquiries.userId, sentFrom: users.email,
+  }).from(enquiries)
+    .leftJoin(spaces, and(eq(spaces.id, enquiries.spaceId), eq(spaces.venueId, enquiries.venueId)))
+    .leftJoin(users, eq(users.id, enquiries.userId))
+    .where(and(inArray(enquiries.id, enquiryIds), eq(enquiries.venueId, venueId)))
+    .orderBy(desc(enquiries.createdAt), enquiries.id);
   // Enquiries: the venue floor and the commercial team (canWorkEnquiry).
   if (floor || commercial) {
     for (const row of enquiryRows) {
@@ -707,6 +821,11 @@ async function gatherFile(
         kind: "enquiry", id: row.id, at: row.createdAt.toISOString(), route: `/enquiries/${row.id}`,
         summary: line("Enquiry", row.eventType, dateOf(row.preferredDate),
           row.estimatedGuests === null ? null : `${String(row.estimatedGuests)} guests`, row.state),
+        facts: {
+          state: row.state, type: row.eventType ?? undefined, day: row.preferredDate ?? undefined, guests: row.estimatedGuests ?? undefined,
+          // The room an enquiry that names none is filed under is not the guest's choice.
+          room: row.roomChosen ? row.room ?? undefined : undefined,
+        },
       });
     }
   }
@@ -722,7 +841,8 @@ async function gatherFile(
   if (enquiryIds.length > 0) dealReach.push(inArray(opportunities.sourceEnquiryId, enquiryIds));
   const dealsReached = dealReach.length === 0 ? [] : await db.select({
     id: opportunities.id, title: opportunities.title, stage: opportunities.stage, createdAt: opportunities.createdAt,
-    lead: opportunities.primaryContactId,
+    lead: opportunities.primaryContactId, valueMinor: opportunities.estimatedValueMinor, currency: opportunities.currency, won: dealWasWonSql(),
+    preferredDate: opportunities.preferredDate, guests: opportunities.guestCount,
   }).from(opportunities).where(and(eq(opportunities.venueId, venueId), isNull(opportunities.deletedAt), or(...dealReach)));
   const ours = new Set(linkedContactIds);
   const otherLeads = [...new Set(dealsReached.flatMap((deal) => (deal.lead === null || ours.has(deal.lead) ? [] : [deal.lead])))];
@@ -741,7 +861,7 @@ async function gatherFile(
   if (enquiryIds.length > 0) proposalReach.push(inArray(proposals.enquiryId, enquiryIds));
   const proposalRows = (proposalReach.length === 0 ? [] : await db.select({
     id: proposals.id, title: proposals.title, status: proposals.status, createdAt: proposals.createdAt,
-    dealId: proposals.opportunityId, layoutId: proposals.configurationId,
+    dealId: proposals.opportunityId, layoutId: proposals.configurationId, sentAt: proposals.sentAt, sentVersion: proposals.sentVersion,
   }).from(proposals).where(and(eq(proposals.venueId, venueId), isNull(proposals.deletedAt), or(...proposalReach))))
     .filter((row) => ownDeal(row.dealId));
   const proposalIds = idsOf(proposalRows);
@@ -751,6 +871,11 @@ async function gatherFile(
       entries.push({
         kind: "deal", id: deal.id, at: deal.createdAt.toISOString(), route: `/opportunities/${deal.id}`,
         summary: line("Deal", deal.title, deal.stage),
+        facts: {
+          title: deal.title, state: deal.stage, won: deal.won,
+          ...(deal.valueMinor > 0 ? { amountMinor: deal.valueMinor, currency: deal.currency } : {}),
+          day: deal.preferredDate ?? undefined, guests: deal.guests ?? undefined,
+        },
       });
     }
     if (dealIds.length > 0) {
@@ -760,6 +885,7 @@ async function gatherFile(
         entries.push({
           kind: "deal-note", id: note.id, at: note.createdAt.toISOString(), route: `/opportunities/${note.opportunityId}`,
           summary: line(kind, firstLine(note.body)),
+          facts: { type: note.type, text: firstLine(note.body) },
         });
       }
       const tasks = await db.select().from(followUpTasks).where(inArray(followUpTasks.opportunityId, dealIds));
@@ -768,6 +894,7 @@ async function gatherFile(
         entries.push({
           kind: "follow-up", id: task.id, at: task.createdAt.toISOString(), route: `/opportunities/${task.opportunityId}`,
           summary: line("Follow-up", task.title, task.status, due === null ? null : `due ${due}`),
+          facts: { title: task.title, state: task.status, dueAt: instant(task.dueAt), doneAt: instant(task.completedAt) },
         });
       }
     }
@@ -777,6 +904,7 @@ async function gatherFile(
       entries.push({
         kind: "proposal", id: proposal.id, at: proposal.createdAt.toISOString(), route: `/proposals/${proposal.id}`,
         summary: line("Proposal", proposal.title, proposal.status),
+        facts: { title: proposal.title, state: proposal.status, sentAt: instant(proposal.sentAt), version: proposal.sentVersion ?? undefined },
       });
     }
     if (proposalIds.length > 0) {
@@ -788,6 +916,7 @@ async function gatherFile(
           kind: "proposal-version", id: version.id, at: version.createdAt.toISOString(),
           route: `/proposals/${version.proposalId}/versions/${String(version.version)}`,
           summary: line(`Proposal version ${String(version.version)}`, titleOf.get(version.proposalId)),
+          facts: { title: titleOf.get(version.proposalId), version: version.version },
         });
       }
       // Agreements as the contract read shows them: a version whose document
@@ -799,6 +928,7 @@ async function gatherFile(
         entries.push({
           kind: "agreement", id: agreement.id, at: agreement.createdAt.toISOString(), route: `/proposals/${agreement.proposalId}/contract`,
           summary: line(`Agreement version ${String(agreement.version)}`, titleOf.get(agreement.proposalId)),
+          facts: { title: titleOf.get(agreement.proposalId), version: agreement.version },
         });
       }
       const versionOf = new Map(sound.map((row) => [row.id, row]));
@@ -810,25 +940,35 @@ async function gatherFile(
         entries.push({
           kind: "signature", id: signature.id, at: signature.signedAt.toISOString(), route: `/proposals/${agreement.proposalId}/contract`,
           summary: line("Agreement signed", signature.signerName, `version ${String(agreement.version)}`),
+          facts: { title: titleOf.get(agreement.proposalId), signer: signature.signerName, version: agreement.version },
         });
       }
       const deposits = await db.select().from(proposalDepositRequests)
         .where(and(inArray(proposalDepositRequests.proposalId, proposalIds), eq(proposalDepositRequests.venueId, venueId)));
+      const proposalOfDeposit = new Map(deposits.map((row) => [row.id, row.proposalId]));
+      const payments = deposits.length === 0 ? [] : await db.select().from(depositPayments)
+        .where(and(inArray(depositPayments.depositRequestId, idsOf(deposits)), eq(depositPayments.venueId, venueId)));
       for (const deposit of deposits) {
         entries.push({
           kind: "deposit-request", id: deposit.id, at: deposit.createdAt.toISOString(), route: `/proposals/${deposit.proposalId}/deposit`,
           summary: line("Deposit asked", money(deposit.amountMinor, deposit.currency), deposit.cancelledAt === null ? null : "cancelled"),
+          facts: {
+            title: titleOf.get(deposit.proposalId), amountMinor: deposit.amountMinor, currency: deposit.currency,
+            // Where it stands, as the deposit read says it.
+            state: requestView(deposit, payments.filter((payment) => payment.depositRequestId === deposit.id)).state,
+          },
         });
       }
-      const proposalOfDeposit = new Map(deposits.map((row) => [row.id, row.proposalId]));
-      const payments = deposits.length === 0 ? [] : await db.select().from(depositPayments)
-        .where(and(inArray(depositPayments.depositRequestId, idsOf(deposits)), eq(depositPayments.venueId, venueId)));
       for (const payment of payments) {
         entries.push({
           kind: "deposit-payment", id: payment.id, at: payment.createdAt.toISOString(),
           route: `/proposals/${proposalOfDeposit.get(payment.depositRequestId) ?? ""}/deposit`,
           // The state the deposit read shows: never "paid" for a payment reported without its amount.
           summary: line("Deposit payment", money(payment.amountMinor, payment.currency), paymentView(payment).state.replace(/_/gu, " ")),
+          facts: {
+            title: titleOf.get(proposalOfDeposit.get(payment.depositRequestId) ?? ""), amountMinor: payment.amountMinor, currency: payment.currency,
+            state: paymentView(payment).state,
+          },
         });
       }
     }
@@ -840,8 +980,13 @@ async function gatherFile(
   // reads a link (client-home.ts).
   const bookingsFromEnquiries = enquiryIds.length === 0 ? [] : await db.select({ eventId: bookings.eventId }).from(bookings)
     .where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), inArray(bookings.enquiryId, enquiryIds)));
-  const ownedLayouts = userIds.length === 0 ? [] : await db.select({ id: configurations.id }).from(configurations)
-    .where(and(inArray(configurations.userId, userIds), eq(configurations.venueId, venueId), isNull(configurations.deletedAt)));
+  const ownedLayouts = userIds.length === 0 ? [] : await db.select({
+    id: configurations.id, name: configurations.name, room: spaces.name,
+    pieces: sql<number>`(SELECT count(*)::int FROM placed_objects po WHERE po.configuration_id = ${outerColumn(configurations.id)})`,
+  }).from(configurations)
+    .leftJoin(spaces, and(eq(spaces.id, configurations.spaceId), eq(spaces.venueId, configurations.venueId)))
+    .where(and(inArray(configurations.userId, userIds), eq(configurations.venueId, venueId), isNull(configurations.deletedAt)))
+    .orderBy(desc(configurations.createdAt), configurations.id);
   const layoutIds = [...new Set([
     ...idsOf(ownedLayouts),
     ...enquiryRows.flatMap((row) => (row.layoutId === null ? [] : [row.layoutId])),
@@ -878,7 +1023,7 @@ async function gatherFile(
   // An event of another person's deal is theirs, though a booking from one
   // of these enquiries was pencilled onto it.
   const eventRows = (eventReach.length === 0 ? [] : await db.select({
-    id: events.id, name: events.name, status: events.status, startsAt: events.startsAt, createdAt: events.createdAt,
+    id: events.id, name: events.name, status: events.status, startsAt: events.startsAt, endsAt: events.endsAt, createdAt: events.createdAt,
     dealId: events.opportunityId,
   }).from(events).where(and(eq(events.venueId, venueId), isNull(events.deletedAt), or(...eventReach))))
     .filter((row) => ownDeal(row.dealId));
@@ -889,6 +1034,7 @@ async function gatherFile(
       entries.push({
         kind: "event", id: event.id, at: event.createdAt.toISOString(), route: `/events/${event.id}`,
         summary: line("Event", event.name, event.status, dateOf(event.startsAt)),
+        facts: { title: event.name, state: event.status, startsAt: instant(event.startsAt), endsAt: instant(event.endsAt), eventId: event.id },
       });
     }
   }
@@ -899,8 +1045,11 @@ async function gatherFile(
   // A booking from their enquiry onto someone else's event is that event's.
   const bookingRows = (bookingReach.length === 0 ? [] : await db.select({
     id: bookings.id, title: bookings.title, kind: bookings.kind, status: bookings.status, startsAt: bookings.startsAt,
+    endsAt: bookings.endsAt, rank: bookings.rank, joint: bookings.jointFlag, room: spaces.name,
     createdAt: bookings.createdAt, eventId: bookings.eventId,
-  }).from(bookings).where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), or(...bookingReach))))
+  }).from(bookings)
+    .leftJoin(spaces, and(eq(spaces.id, bookings.spaceId), eq(spaces.venueId, bookings.venueId)))
+    .where(and(eq(bookings.venueId, venueId), isNull(bookings.deletedAt), or(...bookingReach))))
     .filter((row) => row.eventId === null || eventIds.includes(row.eventId));
   const bookingIds = idsOf(bookingRows);
   // Bookings: whoever reads the Diary.
@@ -909,6 +1058,11 @@ async function gatherFile(
       entries.push({
         kind: "booking", id: booking.id, at: booking.createdAt.toISOString(), route: `/bookings/${booking.id}`,
         summary: line("Diary", booking.title, booking.kind, booking.status, dateOf(booking.startsAt)),
+        facts: {
+          title: booking.title, state: deriveBookingState(booking.kind, booking.status), type: booking.kind,
+          startsAt: instant(booking.startsAt), endsAt: instant(booking.endsAt), room: booking.room ?? undefined,
+          rank: booking.rank ?? undefined, joint: booking.joint, bookingId: booking.id,
+        },
       });
     }
   }
@@ -927,6 +1081,11 @@ async function gatherFile(
       kind: "request", id: request.id, at: request.createdAt.toISOString(), route: `/requests/${request.id}`,
       summary: line("Request", request.kind, request.quantity === null ? null : String(request.quantity),
         request.detail === null ? null : firstLine(request.detail, 100), request.state),
+      facts: {
+        type: request.kind, state: request.state, outcome: request.outcome ?? undefined, quantity: request.quantity ?? undefined,
+        text: request.detail === null ? undefined : firstLine(request.detail, 100),
+        eventId: request.eventId ?? undefined, bookingId: request.bookingId ?? undefined,
+      },
     });
   }
 
@@ -946,6 +1105,10 @@ async function gatherFile(
       kind: "conversation", id: thread.id, at: thread.createdAt.toISOString(), route: `/threads/${thread.id}`,
       summary: line("Conversation", thread.title ?? thread.subject, thread.audience === "staff-private" ? "staff only" : "with the client",
         `${String(thread.messageCount)} ${thread.messageCount === 1 ? "message" : "messages"}`),
+      facts: {
+        title: thread.title ?? undefined, type: thread.audience, messages: thread.messageCount,
+        eventId: thread.eventId ?? undefined, bookingId: thread.bookingId ?? undefined,
+      },
     });
   }
 
@@ -956,8 +1119,16 @@ async function gatherFile(
     ...userRows.map((row) => ({ kind: "user" as const, id: row.id })),
     ...leadRowsFound.map((row) => ({ kind: "lead" as const, id: row.id })),
   ];
-  const distinct = (values: readonly (string | null)[]): string[] =>
-    [...new Set(values.flatMap((value) => (value === null || value.trim() === "" ? [] : [value.trim()])))];
+  const inTheBook = (kind: "email" | "phone"): string[] => points.flatMap((point) => (point.kind === kind ? [point.written] : []));
+  const addresses = distinctBy([
+    ...inTheBook("email"), ...people.map((row) => row.email), ...userRows.map((row) => row.email), ...leadRowsFound.map((row) => row.email),
+  ], normaliseEmail);
+  // Last, what only an enquiry says: a returning guest's new number is on it alone.
+  const given = givenOnEnquiries(floor || commercial ? enquiryRows.map((row) => ({
+    email: row.email, phone: row.guestPhone, othersAddress: row.userId === null || links.users.has(row.userId) ? null : row.sentFrom,
+  })) : []);
+  // The addresses the page shows as theirs, and so the ones it says other enquiries came from.
+  const emails = distinctBy([...addresses, ...given.emails], normaliseEmail);
   const name = people[0]?.name ?? userRows.find((row) => row.name !== null)?.name
     ?? leadRowsFound.find((row) => row.name !== null)?.name ?? enquiryRows[0]?.name ?? null;
   return {
@@ -965,10 +1136,39 @@ async function gatherFile(
     complete: links.complete,
     person: {
       name,
-      emails: distinct([...people.map((row) => row.email), ...userRows.map((row) => row.email), ...leadRowsFound.map((row) => row.email)]),
-      phones: distinct([...people.map((row) => row.phone), ...userRows.map((row) => row.phone), ...leadRowsFound.map((row) => row.phone)]),
+      emails,
+      phones: distinctBy([
+        ...inTheBook("phone"), ...people.map((row) => row.phone), ...userRows.map((row) => row.phone), ...leadRowsFound.map((row) => row.phone),
+        ...given.phones,
+      ], normalisePhone),
       records,
+      organisation: people.find((row) => row.organisation !== null)?.organisation
+        ?? userRows.find((row) => row.organisation !== null && row.organisation.trim() !== "")?.organisation ?? null,
+      role: people.find((row) => row.role !== null && row.role.trim() !== "")?.role ?? null,
     },
     entries,
+    enquiriesElsewhere: await countEnquiriesElsewhere(db, venueId, userIds, emails, enquiryIds),
+    layouts: ownedLayouts,
   };
+}
+
+/** How many of the venue's enquiries came from these accounts, or from these
+ *  addresses however they were typed, and are not among those shown. An
+ *  enquiry sent signed in keeps its address in `email` alone; a visitor's has
+ *  it in `guest_email` too. */
+async function countEnquiriesElsewhere(
+  db: PeopleConn,
+  venueId: string,
+  accounts: readonly string[],
+  addresses: readonly string[],
+  shown: readonly string[],
+): Promise<number> {
+  const keys = addresses.flatMap((address) => normaliseEmail(address) ?? []);
+  const from: SQL[] = [];
+  if (accounts.length > 0) from.push(inArray(enquiries.userId, [...accounts]));
+  if (keys.length > 0) from.push(...[enquiries.guestEmail, enquiries.email].map((address) => inArray(sql`lower(btrim(${address}))`, keys)));
+  if (from.length === 0) return 0;
+  const [row] = await db.select({ count: sql<number>`count(*)::int` }).from(enquiries)
+    .where(and(eq(enquiries.venueId, venueId), or(...from), shown.length === 0 ? undefined : notInArray(enquiries.id, [...shown])));
+  return row?.count ?? 0;
 }

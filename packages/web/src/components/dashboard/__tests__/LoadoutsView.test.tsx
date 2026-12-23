@@ -61,7 +61,7 @@ vi.mock("../../../api/spaces.js", () => ({
 }));
 
 vi.mock("../../../stores/auth-store.js", () => ({
-  useAuthStore: (selector: (state: typeof authState) => unknown): unknown => selector(authState),
+  useAuthStore: Object.assign((selector: (state: typeof authState) => unknown): unknown => selector(authState), { getState: () => authState }),
 }));
 
 vi.mock("../../../stores/toast-store.js", () => ({
@@ -70,10 +70,10 @@ vi.mock("../../../stores/toast-store.js", () => ({
 }));
 
 vi.mock("../../shared/FileUploader.js", () => ({
-  FileUploader: (props: { readonly onUploaded: (fileId: string, filename: string) => void }) => (
+  FileUploader: (props: { readonly onUploaded: (fileId: string, filename: string, person: string | null) => Promise<void> }) => (
     <button
       type="button"
-      onClick={() => { props.onUploaded("00000000-0000-4000-8000-000000008099", "uploaded.jpg"); }}
+      onClick={() => { void props.onUploaded("00000000-0000-4000-8000-000000008099", "uploaded.jpg", authState.user?.id ?? null); }}
     >
       Mock upload
     </button>
@@ -386,6 +386,14 @@ describe("LoadoutDetail keeps what is typed and says what a delete does", () => 
     await screen.findByRole("button", { name: "Main entrance" });
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getAllByText("main.jpg").length).toBeGreaterThan(0);
+  });
+
+  // The nightly clean-up deletes the file of a photo that is on no loadout (T-668).
+  it("says before a photo is removed that its file is then deleted for good", async () => {
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove main.jpg" }));
+    expect(within(screen.getByRole("dialog", { name: "Remove Photo" }))
+      .getByText("Remove this photo from the loadout? Its file is then deleted for good, within a few days.")).toBeTruthy();
   });
 
   // Master CI 43218818843 (12 Nov 2026): a photo's Remove stayed live while

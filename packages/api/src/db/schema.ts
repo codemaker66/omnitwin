@@ -588,6 +588,17 @@ export const configurations = pgTable("configurations", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  /**
+   * How the plan is kept (migration 0115; docs/engineering/studio-bridge.md
+   * 8.1): 1, a row plan, its pieces on placed_objects. The check admits
+   * nothing else until saving a plan as one document opens. The document's
+   * own tables are in ./plan-schema.ts.
+   */
+  planFormat: integer("plan_format").notNull().default(1),
+  /** A count that goes up each time words are taken out of any copy of the plan. Starts at 1. */
+  removals: integer("removals").notNull().default(1),
+  /** The removals count at the note-keeping pass's last removal. Starts at 1. */
+  notesRemovedAt: integer("notes_removed_at").notNull().default(1),
 }, (table) => [
   index("configurations_space_state_idx").on(table.spaceId, table.state),
   index("configurations_venue_visibility_idx").on(table.venueId, table.visibility),
@@ -600,6 +611,7 @@ export const configurations = pgTable("configurations", {
   check("configurations_review_status_check", sql`${table.reviewStatus} IN ('draft', 'submitted', 'under_review', 'approved', 'rejected', 'changes_requested', 'withdrawn', 'archived')`),
   check("configurations_visibility_check", sql`${table.visibility} IN ('private', 'staff', 'public')`),
   check("configurations_layout_style_check", sql`${table.layoutStyle} IN ('ceremony', 'dinner-rounds', 'dinner-banquet', 'theatre', 'boardroom', 'cabaret', 'cocktail', 'custom')`),
+  check("configurations_plan_format_check", sql`${table.planFormat} IN (1)`),
 ]);
 
 // ---------------------------------------------------------------------------

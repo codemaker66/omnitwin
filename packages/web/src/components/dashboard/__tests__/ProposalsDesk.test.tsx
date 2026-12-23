@@ -679,15 +679,45 @@ describe("the next step", () => {
     expect(panel.getByText("£10,000, as sent in version 2", { selector: "dd" })).toBeDefined();
   });
 
-  it("offers archive, and no link, composer or withdrawal, once a proposal is settled", async () => {
+  it("offers archive, and no composer or withdrawal, once a proposal is accepted", async () => {
     existing = [proposal({ status: "accepted", currentVersion: 3, sentAt: NOW })];
     render(<ProposalsDesk />);
     const panel = within(await openProposal());
     expect(panel.getByTestId("archive-button")).toBeDefined();
-    expect(panel.queryByTestId("send-open")).toBeNull();
     expect(panel.queryByTestId("composer-save")).toBeNull();
     expect(panel.queryByTestId("withdraw-button")).toBeNull();
     expect(panel.queryByTestId("share-link-unavailable")).toBeNull();
+  });
+
+  // The client signs and pays on their link, and a link is never shown twice.
+  it("gives a client who has lost their link another to the proposal they accepted, and says that nothing is sent or changed", async () => {
+    const accepted = proposal({ status: "accepted", currentVersion: 3, sentVersion: 3, sentAt: NOW });
+    existing = [accepted];
+    mocks.createProposalShareToken.mockResolvedValue({
+      token: "fresh-token", shareUrl: "/proposal-share/fresh-token", tokenPrefix: "fresh-to", proposal: accepted,
+    });
+    render(<ProposalsDesk />);
+    const panel = within(await openProposal());
+    fireEvent.click(panel.getByRole("button", { name: "Issue a new link…" }));
+    expect(panel.getByText("Issue a new link to the accepted proposal?")).toBeDefined();
+    expect(panel.getByTestId("send-consequence").textContent)
+      .toBe("It opens the version the client accepted, with its contract and deposit. Links they already have keep working. Nothing is emailed; you send the link.");
+    expect(mocks.createProposalShareToken).not.toHaveBeenCalled();
+    fireEvent.click(panel.getByRole("button", { name: "Issue the link" }));
+    expect((await panel.findByTestId("share-link")).textContent).toContain("/proposal-share/fresh-token");
+    expect(mocks.createProposalShareToken).toHaveBeenCalledWith("p1", 3);
+    expect(mocks.transitionProposal).not.toHaveBeenCalled();
+    expect(panel.getByTestId("archive-button")).toBeDefined();
+  });
+
+  it("offers no link to a proposal declined, expired, withdrawn or archived", async () => {
+    for (const status of ["declined", "expired", "withdrawn", "archived"] as const) {
+      existing = [proposal({ status, currentVersion: 3, sentVersion: 3, sentAt: NOW })];
+      const view = render(<ProposalsDesk proposalId="p1" />);
+      await screen.findByRole("heading", { level: 2, name: "Autumn gala" });
+      expect(screen.queryByTestId("send-open")).toBeNull();
+      view.unmount();
+    }
   });
 
   it("asks before withdrawing, naming what it ends", async () => {

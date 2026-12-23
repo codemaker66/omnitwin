@@ -1,8 +1,7 @@
 -- A marked test venue (T-997, 22 December 2026).
--- 0116 at journal idx 112, straight after 0114: 0115 belongs to another change
--- that was still open when this was written, and nothing here depends on it. A
--- renumber changes this file's name, this line, and the journal entry's tag,
--- idx and `when`. Its `when` must be strictly later than the entry before it:
+-- 0116 at journal idx 113, straight after 0115. A renumber changes this file's
+-- name, this line, and the journal entry's tag, idx and `when`. Its `when`
+-- must be strictly later than the entry before it:
 -- drizzle applies a migration only when its `when` is later than the last one
 -- applied, so an earlier or equal value is skipped.
 --

@@ -179,8 +179,7 @@ export async function actionLogRoutes(
   // history is sent beside every save of the layout, and after a failure again
   // without one, so its requests draw on an allowance of their own (the limiter
   // counts a route with its own limit apart): however many there are, they
-  // never use up the one the layout's saves draw on. It is as large as that
-  // one and no larger.
+  // use up neither the saves' own nor the hundred that most requests share.
   server.post("/", {
     preHandler: [authenticate],
     bodyLimit: ACTION_LOG_MAX_REQUEST_BYTES,
