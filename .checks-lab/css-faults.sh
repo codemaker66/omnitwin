@@ -17,4 +17,5 @@ try failure-not-the-screens-width $CSS/SaveErrorToast.css "max-width: none;" ""
 try failure-keys-beside-the-words $CSS/SaveErrorToast.css "flex: 1 0 100%;" ""
 try autosave-chooses-mine $CSS/EditorBridge.tsx "  if (state.saveConflict !== null) return;" "  if (state.saveConflict !== null) { void state.keepMine(isAuthenticated); return; }"
 try undo-chooses-mine-in-a-browser stores/editor-store.ts $'    ...document,\n    saveConflict: conflict,' $'    ...document,\n    saveConflict: null,'
+try unkept-choice-taken-as-made stores/editor-store.ts "    configRevision: clash === null ? configRevision : clash.expectedRevision," "    configRevision,"
 exit $missed

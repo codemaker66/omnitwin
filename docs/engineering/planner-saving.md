@@ -78,6 +78,13 @@ notice that arrives with its words is not reliably announced.
   the choice. Once they change the newer version, that work is what the device
   keeps, and their earlier version lasts until they leave the layout: the notice
   says so before the press.
+- **A Keep mine that did not go through** has chosen nothing. The page has put
+  the work over the newer version by then, but while the choice stands the
+  device copy names the version the choice is asked from
+  (`keepWorkOnDevice`), so the next opening asks again and saves nothing first.
+  It cannot say again what the newer version changed: the copy's base is that
+  version already, and the notice leaves that line out. A save that landed
+  unheard is recognised on opening (`serverHoldsKept`), and nothing is asked.
 - **Not now** puts the notice away (`putAwayConflict`). A newer version still,
   a save control, or a send the clash stops brings it back.
 
@@ -90,7 +97,9 @@ record of what the person did), and e2e `planner-work-survives.spec.ts`.
 A save the review lock refuses (409 `CONFIG_LOCKED`) is not a clash: the
 planner says that the layout has gone to the venue and is locked, and where the
 changes are (`lockedLayoutLine`), and offers no Retry, which would be refused
-again.
+again. When the page learns that the layout has come back to its planner
+(withdrawn, or sent back for changes), those words go (`lockLifted`) and the work
+held back is saved, unless a choice between two versions still stands.
 
 ## A piece's identity in the batch save
 

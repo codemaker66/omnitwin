@@ -369,6 +369,76 @@
   "from": "state.saveConflict === null && setAsideFor(state) === null;",
   "to": "state.saveConflict === null;"
  },
+ "kept-as-if-mine-was-chosen": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    configRevision: clash === null ? configRevision : clash.expectedRevision,",
+  "to": "    configRevision,"
+ },
+ "set-aside-copy-kept-as-if-mine-was-chosen": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  const clash = aside?.conflict ?? state.saveConflict;",
+  "to": "  const clash = state.saveConflict;"
+ },
+ "work-on-theirs-asked-about": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  const clash = aside?.conflict ?? state.saveConflict;",
+  "to": "  const clash = setAsideFor(state)?.conflict ?? state.saveConflict;"
+ },
+ "set-aside-version-lost-unsaid": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "get().configId === leaving && hasUnsavedWork(get());",
+  "to": "get().configId === leaving && get().isDirty;"
+ },
+ "set-aside-version-not-written-as-the-page-goes": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "signedOutHere() || !hasUnsavedWork(state)) return;",
+  "to": "signedOutHere() || !state.isDirty) return;"
+ },
+ "set-aside-copy-written-again": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  if (!state.isDirty && state.keptOnDevice) return;\n",
+  "to": ""
+ },
+ "lock-words-outlive-the-lock": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    set({ reviewStatus: status, ...lifted });",
+  "to": "    set({ reviewStatus: status, ...(lifted.reviewLockRefused === undefined ? {} : { reviewLockRefused: false }) });"
+ },
+ "work-held-by-the-lock-not-sent": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    if (before.reviewLockRefused && lifted.reviewLockRefused === false && before.saveConflict === null) requestAutosave();\n",
+  "to": ""
+ },
+ "lock-lifted-saves-under-the-choice": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "lifted.reviewLockRefused === false && before.saveConflict === null) requestAutosave();",
+  "to": "lifted.reviewLockRefused === false) requestAutosave();"
+ },
+ "any-status-asks-for-a-save": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    if (before.reviewLockRefused && lifted.reviewLockRefused === false",
+  "to": "    if (lifted.reviewLockRefused === false"
+ },
+ "lock-lifted-by-any-status": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  if (status === undefined || status === null || !isPlannerEditable(status)) return {};\n",
+  "to": "  if (status === undefined || status === null) return {};\n"
+ },
+ "lock-lifted-clears-another-reason": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "  if (state.saveErrorCode !== CONFIG_LOCKED_CODE) return { reviewLockRefused: false };\n",
+  "to": ""
+ },
+ "lock-lifted-forgets-the-clash": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "    ...(state.saveConflict === null ? standingRefusal(state) : { saveError: CONFLICT_SAVE_ERROR, saveErrorCode: \"REVISION_CONFLICT\" }),",
+  "to": "    ...standingRefusal(state),"
+ },
+ "lock-words-stay-in-the-choice": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "          ...lockLifted(s, config.reviewStatus),\n",
+  "to": ""
+ },
  "undo-chooses-mine": {
   "file": "packages/web/src/stores/editor-store.ts",
   "from": "    ...document,\n    saveConflict: conflict,\n    putAwayConflict: null,\n    saveError: CONFLICT_SAVE_ERROR,\n    saveErrorCode: \"REVISION_CONFLICT\",",

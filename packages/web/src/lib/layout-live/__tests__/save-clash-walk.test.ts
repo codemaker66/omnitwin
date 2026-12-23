@@ -31,6 +31,10 @@ import { Planner, ROUND_TABLE, StandInServer, storedTable, type PlannerModules, 
 //    not shown, and did not choose to replace;
 //  - what the planner stores is a version the person had on their screen.
 //
+// A page that closes while the choice stands, or waits behind the newer version,
+// asks it again when it opens on the person's work. A "Keep mine" whose save did
+// not go through has chosen nothing.
+//
 // Every table is known by where it stands across the room, which nobody
 // changes here; what changes is how deep it stands, a value used once.
 // ---------------------------------------------------------------------------
@@ -55,7 +59,9 @@ type Step =
 
 /**
  * `base` is the revision the page says it stands on: the one it opened, was last answered for, or was put over by the
- * person's choice. `returned` holds the tables a step brought back after they were gone, and nobody here has moved since.
+ * person's choice. Work put over a newer version by a "Keep mine" that did not go through stands on that one still when its
+ * page has closed and opened again, though the page then names the older one, which the choice is asked from. `returned`
+ * holds the tables a step brought back after they were gone, and nobody here has moved since.
  */
 interface Version { readonly room: Room; readonly past: readonly Step[]; readonly future: readonly Room[]; readonly base: number; readonly returned: ReadonlySet<string> }
 
@@ -163,7 +169,7 @@ class Judge {
 
   /** The revision the page says it stands on now. */
   standsOn(revision: number | null): void {
-    if (revision === null || revision === this.version.base) return;
+    if (revision === null || revision <= this.version.base) return;
     this.version = { ...this.version, base: revision };
     this.#sent = null;
   }
@@ -221,7 +227,7 @@ class Judge {
     const asFound = words(room) === this.#had.get(found);
     if (asFound) this.known.add(found);
     this.stored(server);
-    this.#now({ room, past: asFound ? [] : [{ kind: "brought back" }], future: [], base: base ?? found, returned: asFound ? new Set() : own.returned });
+    this.#now({ room, past: asFound ? [] : [{ kind: "brought back" }], future: [], base: asFound ? base ?? found : Math.max(base ?? found, own.base), returned: asFound ? new Set() : own.returned });
   }
 
   /** Every save stored since last asked. */
@@ -291,6 +297,8 @@ describe("a layout two people save without seeing each other", () => {
       const opened = words(roomOf(server.rows));
       let depth = 1;
       let across = 100;
+      /** The person's last "Keep mine" did not go through, and no page has opened since. */
+      let keptInVain = false;
       const state = (): ReturnType<typeof store.useEditorStore.getState> => store.useEditorStore.getState();
       const idOf = (table: string): string => state().objects.find((piece) => piece.positionX.toFixed(3) === table)?.id ?? "";
       const inOrder = (when: string): void => {
@@ -327,11 +335,20 @@ describe("a layout two people save without seeing each other", () => {
         const over = state().saveConflict?.currentRevision;
         if (over === undefined) return;
         say(`the person keeps theirs over ${String(over)}`);
+        const knownBefore = judge.known.has(over);
         judge.known.add(over);
         const keeping = state().keepMine(!guest);
         await vi.advanceTimersByTimeAsync(1_000);
-        if (await keeping) reach("the person's version kept over the newer one");
-        else say("  which did not go through");
+        const kept = await keeping;
+        keptInVain = !kept;
+        if (kept) {
+          reach("the person's version kept over the newer one");
+          return;
+        }
+        say("  which did not go through");
+        // Stored all the same, its answer lost, it is on the server's record by now. If not, that version is as it was: not to be replaced unasked.
+        judge.stored(server);
+        if (!knownBefore) judge.known.delete(over);
       };
       const colleague = (): void => {
         const rows = server.rows;
@@ -395,6 +412,12 @@ describe("a layout two people save without seeing each other", () => {
           expect([judge.had(found), words(roomOf(server.rows))], `session ${String(seed)}\n${steps.join("\n")}`).toContain(words(screen));
           reach(why);
         }
+        if ((asking || looking !== null) && words(screen) !== judge.had(found)) {
+          // The choice was not made when the page closed. It opened on more than the server has, so it asks again.
+          expect(state().saveConflict, `session ${String(seed)}: the choice gone with the page\n${steps.join("\n")}`).not.toBeNull();
+          if (keptInVain) reach("the choice asked again on opening after a Keep mine that did not go through");
+        }
+        keptInVain = false;
         judge.comesBack(screen, found, server, state().configRevision, own);
       };
 
@@ -486,6 +509,7 @@ describe("a layout two people save without seeing each other", () => {
       "the newer version opened", "a newer version still opened from the newer one", "the person's own version brought back by Undo", "an Undo that had to wait",
       "the person's version kept over the newer one", "a save stored whose answer was lost",
       "the page closed while the newer version was only looked at", "the page closed with the choice still to be made", "the page closed with work unsaved",
+      "the choice asked again on opening after a Keep mine that did not go through",
     ]) expect(reached.get(what) ?? 0, `${what}: ${JSON.stringify([...reached])}`).toBeGreaterThan(4);
   }, 120_000);
 

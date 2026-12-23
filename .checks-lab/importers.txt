@@ -112,7 +112,6 @@ src/components/editor/cockpit/__tests__/CanvasLayerControls.device-day.test.tsx
 src/components/editor/cockpit/__tests__/CanvasLayerControls.test.tsx
 src/components/editor/cockpit/__tests__/ChromeFold.test.tsx
 src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx
-src/components/editor/cockpit/__tests__/CockpitTopBar.test.tsx
 src/components/editor/cockpit/__tests__/CockpitTruthRail.test.tsx
 src/components/editor/cockpit/__tests__/EvidenceLensPanel.change-history.test.tsx
 src/components/editor/cockpit/__tests__/EvidenceLensPanel.test.tsx

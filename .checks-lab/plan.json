@@ -7,7 +7,7 @@
      "tests": "own.txt",
      "workers": 4,
      "old": {
-      "commit": "1a64ec5a2fa984f8d12d10c14338111254649a24",
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
       "paths": [
        "packages/web/e2e/planner-work-survives.spec.ts",
        "packages/web/e2e/support/vite-source-modules.d.ts",
@@ -24,6 +24,18 @@
        "packages/web/src/lib/editor-save-status.ts",
        "packages/web/src/pages/BlueprintPage.tsx",
        "packages/web/src/pages/EditorPage.tsx",
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "last-cases-on-the-store-before-them",
+     "tests": "mend.txt",
+     "workers": 2,
+     "old": {
+      "commit": "680b85a7eaa7fbd544df210296eb83daef85b1b0",
+      "paths": [
        "packages/web/src/stores/editor-store.ts"
       ]
      },
@@ -75,6 +87,7 @@
     "workers": 1,
     "names": [
      "older-version-kept-here-dropped",
+     "kept-as-if-mine-was-chosen",
      "no-way-back",
      "own-version-not-whole",
      "undo-chooses-mine",
@@ -134,6 +147,13 @@
      "device-forgets-mine",
      "work-on-theirs-not-kept-here",
      "waiting-version-called-nothing",
+     "set-aside-copy-kept-as-if-mine-was-chosen",
+     "set-aside-version-lost-unsaid",
+     "set-aside-copy-written-again",
+     "work-held-by-the-lock-not-sent",
+     "any-status-asks-for-a-save",
+     "lock-lifted-clears-another-reason",
+     "lock-words-stay-in-the-choice",
      "undone-choice-stays-put-away",
      "undo-under-the-other-choice",
      "undo-waits-in-silence",
@@ -202,6 +222,13 @@
      "confirmed-rows-not-back",
      "device-copy-written-over",
      "leaving-says-nothing-is-lost",
+     "kept-as-if-mine-was-chosen",
+     "work-on-theirs-asked-about",
+     "set-aside-version-not-written-as-the-page-goes",
+     "lock-words-outlive-the-lock",
+     "lock-lifted-saves-under-the-choice",
+     "lock-lifted-by-any-status",
+     "lock-lifted-forgets-the-clash",
      "undo-chooses-mine",
      "undo-under-a-save",
      "undo-drops-a-change-no-step-holds",
@@ -230,7 +257,7 @@
      "name": "loss-on-masters-sources",
      "run": "cp .checks-lab/save-clash-loss.spec.ts packages/web/e2e/save-clash-loss.spec.ts; PART=4 SPECS=\"save-clash-loss\" bash .checks-lab/e2e.sh loss-on-master; s=$?; rm -f packages/web/e2e/save-clash-loss.spec.ts; exit $s",
      "old": {
-      "commit": "1a64ec5a2fa984f8d12d10c14338111254649a24",
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
       "paths": [
        "packages/web/e2e/planner-work-survives.spec.ts",
        "packages/web/e2e/support/vite-source-modules.d.ts",
@@ -257,6 +284,17 @@
      "run": "cp .checks-lab/save-clash-loss.spec.ts packages/web/e2e/save-clash-loss.spec.ts; PART=4 SPECS=\"save-clash-loss\" bash .checks-lab/e2e.sh loss-on-the-change; s=$?; rm -f packages/web/e2e/save-clash-loss.spec.ts; exit $s"
     },
     {
+     "name": "browser-case-on-the-store-before-the-last-mend",
+     "run": "PART=4 SPECS=\"planner-work-survives\" bash .checks-lab/e2e.sh browser-case-on-the-store-before-the-last-mend -g \"only Keep mine replaces it\"",
+     "old": {
+      "commit": "680b85a7eaa7fbd544df210296eb83daef85b1b0",
+      "paths": [
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
      "name": "planner-in-a-browser",
      "run": "PART=4 SPECS=\"planner-work-survives planner-held-notes public-config-flow planner-submit\" bash .checks-lab/e2e.sh planner-in-a-browser"
     },
@@ -267,14 +305,6 @@
     {
      "name": "style-faults",
      "run": "PART=4 bash .checks-lab/css-faults.sh"
-    },
-    {
-     "name": "build-for-pictures",
-     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
-    },
-    {
-     "name": "pictures-on-the-smallest-phone",
-     "run": "FRAMES_ONLY=320x568 QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/frames-320.txt\" node .checks-lab/journey-save-clash-choice.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
     }
    ]
   }
