@@ -471,13 +471,6 @@ describe("DashboardPage", () => {
 // Shared components
 // ---------------------------------------------------------------------------
 
-describe("StatusBadge", () => {
-  it("exports", async () => {
-    const { StatusBadge } = await import("../components/shared/StatusBadge.js");
-    expect(typeof StatusBadge).toBe("function");
-  });
-});
-
 describe("ConfirmModal", () => {
   it("exports", async () => {
     const { ConfirmModal } = await import("../components/shared/ConfirmModal.js");

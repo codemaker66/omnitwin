@@ -3,12 +3,57 @@
   "1": {
    "steps": [
     {
+     "name": "readers-on-masters-services",
+     "tests": "readers-on-a-database.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "paths": [
+       "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+       "packages/api/src/services/sheet-snapshot.ts",
+       "packages/api/src/services/saved-layout-evidence.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "readers",
+     "tests": "readers.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "evidence",
+     "tests": "evidence.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "freeze-on-masters-services",
+     "dir": ".",
+     "run": "node .checks-lab/freeze.mjs before",
+     "old": {
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "paths": [
+       "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+       "packages/api/src/services/sheet-snapshot.ts",
+       "packages/api/src/services/saved-layout-evidence.ts"
+      ]
+     }
+    },
+    {
+     "name": "freeze-and-its-faults",
+     "dir": ".",
+     "run": "node .checks-lab/freeze.mjs faults evidence-takes-details-unread evidence-never-states-them-again"
+    },
+    {
      "name": "api-new-cases-on-masters-route",
      "tests": "api-new.txt",
      "pkg": "api",
      "workers": 1,
      "old": {
-      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
       "paths": [
        "packages/api/src/lib/event-instructions-merge.ts",
        "packages/api/src/routes/configurations.ts"
@@ -37,7 +82,7 @@
     {
      "name": "api-lint",
      "dir": "packages/api",
-     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/__tests__/event-details-concurrent-save-postgres.test.ts src/__tests__/event-instructions-merge.test.ts src/__tests__/remembered-dietary-notes-postgres.test.ts src/lib/event-instructions-merge.ts src/routes/configurations.ts"
+     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/__tests__/event-details-concurrent-save-postgres.test.ts src/__tests__/event-instructions-merge.test.ts src/__tests__/hallkeeper-long-notes-postgres.test.ts src/__tests__/phase-layout-snapshot-postgres.test.ts src/__tests__/remembered-dietary-notes-postgres.test.ts src/__tests__/saved-layout-evidence.test.ts src/__tests__/services/hallkeeper-sheet-v2-data.test.ts src/__tests__/stored-event-details.test.ts src/lib/event-instructions-merge.ts src/lib/stored-event-details.ts src/routes/configurations.ts src/services/hallkeeper-sheet-v2-data.ts src/services/saved-layout-evidence.ts src/services/sheet-snapshot.ts"
     },
     {
      "name": "api-typecheck",
@@ -69,7 +114,7 @@
      "dir": "packages/api",
      "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test node node_modules/vitest/vitest.mjs run src/__tests__/remembered-dietary-notes-postgres.test.ts; s=$?; kill $P; exit $s",
      "old": {
-      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
       "paths": [
        "packages/api/src/lib/event-instructions-merge.ts",
        "packages/api/src/routes/configurations.ts"
@@ -90,7 +135,7 @@
     {
      "name": "types-lint",
      "dir": "packages/types",
-     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/event-instructions-read.test.ts src/event-instructions-read.ts src/index.ts"
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/event-instructions-read.test.ts src/event-instructions-read.ts src/hallkeeper-instructions.ts src/index.ts src/protected-premises.ts"
     },
     {
      "name": "types-typecheck",
@@ -116,6 +161,16 @@
      "name": "faults-event-details-unanswered-save",
      "dir": ".",
      "run": "node .checks-lab/run.mjs w-event-details-unanswered-save"
+    },
+    {
+     "name": "faults-readers",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs readers"
+    },
+    {
+     "name": "faults-evidence",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs evidence"
     }
    ],
    "faults": {
@@ -172,7 +227,7 @@
      "tests": "sheet-cases.txt",
      "pkg": "web",
      "old": {
-      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
       "paths": [
        "packages/web/src/api/configurations.ts",
        "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -271,7 +326,7 @@
      "dir": "packages/web",
      "run": "mkdir -p \"$LAB_OUT/before\"; export LAB_OUT=\"$LAB_OUT/before\"; cp ../../.checks-lab/walk.test.tsx src/components/editor/__tests__/zz-walk.test.tsx && WALKS=480 node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-walk.test.tsx; s=$?; rm -f src/components/editor/__tests__/zz-walk.test.tsx; exit $s",
      "old": {
-      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
       "paths": [
        "packages/web/src/api/configurations.ts",
        "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -328,16 +383,6 @@
   "4": {
    "steps": [
     {
-     "name": "build-for-frames",
-     "dir": ".",
-     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
-    },
-    {
-     "name": "frames-of-the-times",
-     "dir": ".",
-     "run": "QOL_SOFTWARE=1 SHEET_SIZES=desk,phone-390,phone-320 SHEET_SCREENS=times,only-added FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-event-details-t1016.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
-    },
-    {
      "name": "under-load",
      "tests": "new.txt",
      "pkg": "web",
@@ -347,6 +392,14 @@
     {
      "name": "api-under-load",
      "tests": "api-cases.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 20,
+     "busy": 3
+    },
+    {
+     "name": "readers-under-load",
+     "tests": "readers.txt",
      "pkg": "api",
      "workers": 1,
      "times": 20,
@@ -378,6 +431,40 @@
      "run": "node .checks-lab/run.mjs w-event-details-times"
     }
    ]
+  },
+  "readers": {
+   "steps": [],
+   "faults": {
+    "against": "readers.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "sheet-takes-details-unread",
+     "hash-without-the-details",
+     "a-long-text-left-out",
+     "cut-not-said",
+     "cut-one-too-long",
+     "cut-by-half-characters",
+     "a-line-told-in-full",
+     "a-box-ends-in-dots",
+     "a-list-not-looked-into",
+     "a-time-with-an-offset-left-out",
+     "the-offset-taken-off",
+     "what-is-beside-dropped",
+     "none-given-to-a-layout-without"
+    ]
+   }
+  },
+  "evidence": {
+   "steps": [],
+   "faults": {
+    "against": "evidence.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "evidence-takes-details-unread"
+    ]
+   }
   },
   "types": {
    "steps": [],

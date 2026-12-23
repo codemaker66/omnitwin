@@ -1,0 +1,3 @@
+src/__tests__/stored-event-details.test.ts
+src/__tests__/services/hallkeeper-sheet-v2-data.test.ts
+src/__tests__/hallkeeper-long-notes-postgres.test.ts

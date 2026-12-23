@@ -180,6 +180,23 @@ describe("stored details that do not read (T-1016)", () => {
     expect(layout.details()).toMatchObject({ ...HELD, specialInstructions: "Mine, and more." });
   });
 
+  it("are named as the layout was last read, also where the save that followed that reading has no answer either", async () => {
+    await openSheet();
+    patchMock.mockImplementation((...save: Parameters<LayoutStandIn["lands"]>) => layout.neverArrives(...save));
+    type(access(), "Side door only.");
+    press("Save");
+    await within(footer()).findByRole("alert");
+    expect(screen.getByText(EMAIL_STAYS)).toBeTruthy();
+
+    // Somebody else puts a whole address there meanwhile.
+    layout.colleague({ dayOfContact: { name: "Anna Reid", role: "Planner", phone: "0141 000 0000", email: ["anna", "example.test"].join("@") } });
+    press("Save");
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(2); });
+    await within(footer()).findByRole("alert");
+    expect(screen.queryByText(EMAIL_STAYS)).toBeNull();
+    expect(saidOf(instructions())).toBe(STAYS);
+  });
+
   it("are no reason to open empty when it is something beside the event details that does not read", async () => {
     holding({ specialInstructions: "Old text", accessNotes: "South door." });
     layout.written({}, { eventKind: "gala" });

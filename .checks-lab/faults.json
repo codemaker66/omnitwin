@@ -1348,5 +1348,80 @@
   "file": "packages/web/src/lib/event-details-draft.ts",
   "from": "Array.from(text).length;",
   "to": "text.length;"
+ },
+ "sheet-takes-details-unread": {
+  "file": "packages/api/src/services/hallkeeper-sheet-v2-data.ts",
+  "from": "  const instructions = detailsToRead((raw as Record<string, unknown>)[\"instructions\"]);\n",
+  "to": "  const instructions = (raw as { instructions?: EventInstructions }).instructions;\n  if (instructions === undefined || detailsToRead === undefined) return null;\n"
+ },
+ "hash-without-the-details": {
+  "file": "packages/api/src/services/sheet-snapshot.ts",
+  "from": "safeParse(withDetailsToRead(config.metadata))",
+  "to": "safeParse(withDetailsToRead === undefined ? null : config.metadata)"
+ },
+ "a-long-text-left-out": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "    return withText(stored, refusal.path, (text) => cutOff(text, most));",
+  "to": "    return most < 0 ? withText(stored, refusal.path, (text) => cutOff(text, most)) : stored;"
+ },
+ "cut-not-said": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "  return `${cutToCharacters(text, most - word.length)}${word}`;",
+  "to": "  return cutToCharacters(text, word === \"\" ? 0 : most);"
+ },
+ "cut-one-too-long": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "cutToCharacters(text, most - word.length)",
+  "to": "cutToCharacters(text, most - word.length + 1)"
+ },
+ "cut-by-half-characters": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "cutToCharacters(text, most - word.length)",
+  "to": "cutToCharacters(text, most).slice(0, most - word.length)"
+ },
+ "a-line-told-in-full": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "most < BOX_OF_TEXT ?",
+  "to": "most < 0 * BOX_OF_TEXT ?"
+ },
+ "a-box-ends-in-dots": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "most < BOX_OF_TEXT ?",
+  "to": "most <= BOX_OF_TEXT ?"
+ },
+ "a-list-not-looked-into": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "(index === at ? withText(item, rest, change) : item)",
+  "to": "(index === at && rest.length < 0 ? withText(item, rest, change) : item)"
+ },
+ "a-time-with-an-offset-left-out": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "refusal.format === \"datetime\"",
+  "to": "refusal.format === \"date\""
+ },
+ "the-offset-taken-off": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "new Date(at).toISOString()",
+  "to": "time.replace(WITH_OFFSET, \"Z\")"
+ },
+ "what-is-beside-dropped": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "  return { ...metadata, instructions: detailsToRead(metadata[\"instructions\"]) };",
+  "to": "  return { instructions: detailsToRead(metadata[\"instructions\"]) };"
+ },
+ "none-given-to-a-layout-without": {
+  "file": "packages/api/src/lib/stored-event-details.ts",
+  "from": "if (!isRecord(metadata) || metadata[\"instructions\"] === undefined) return metadata;",
+  "to": "if (!isRecord(metadata)) return metadata;"
+ },
+ "evidence-takes-details-unread": {
+  "file": "packages/api/src/services/saved-layout-evidence.ts",
+  "from": "ConfigurationMetadataSchema.parse(withDetailsToRead(configuration.metadata ?? {}))",
+  "to": "ConfigurationMetadataSchema.parse(configuration.metadata ?? {})"
+ },
+ "evidence-never-states-them-again": {
+  "file": "packages/api/src/services/saved-layout-evidence.ts",
+  "from": "ConfigurationMetadataSchema.safeParse(withDetailsToRead(configuration.metadata ?? {}))",
+  "to": "ConfigurationMetadataSchema.safeParse(configuration.metadata ?? {})"
  }
 }

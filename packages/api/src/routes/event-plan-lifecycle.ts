@@ -36,6 +36,7 @@ import {
   serializeNotification,
 } from "../services/event-plan-lifecycle.js";
 import { pgErrorCode } from "../services/booking-mutations.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 import { outerColumn } from "../utils/outer-column.js";
 
 const PG_FOREIGN_KEY_VIOLATION = "23503";
@@ -157,9 +158,12 @@ export async function notificationRoutes(server: FastifyInstance, opts: { db: Da
 
     if (role !== null) {
       if (isPlatformAdmin(request.user)) {
+        // Every venue's notices for the role, but a test venue's (T-997): one
+        // addressed to the person themselves still reaches them.
         const roleCondition = and(
           isNull(eventPlanNotifications.recipientUserId),
           eq(eventPlanNotifications.audienceRole, role),
+          outsideTestVenues(eventPlanNotifications.venueId),
         );
         if (roleCondition !== undefined) conditions.push(roleCondition);
       } else if (request.user.venueId !== null) {
@@ -242,9 +246,12 @@ export async function notificationRoutes(server: FastifyInstance, opts: { db: Da
 
     if (role !== null) {
       if (isPlatformAdmin(request.user)) {
+        // Every venue's notices for the role, but a test venue's (T-997): one
+        // addressed to the person themselves still reaches them.
         const roleCondition = and(
           isNull(eventPlanNotifications.recipientUserId),
           eq(eventPlanNotifications.audienceRole, role),
+          outsideTestVenues(eventPlanNotifications.venueId),
         );
         if (roleCondition !== undefined) conditions.push(roleCondition);
       } else if (request.user.venueId !== null) {

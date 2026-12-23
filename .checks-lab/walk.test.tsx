@@ -67,19 +67,27 @@ let shown = new Set<string>();
 /** Every value a refusal has named, field by field, latest first: what a notice may be showing. */
 let told: Record<Field, string[]> = { specialInstructions: [], accessNotes: [] };
 /** What the walks met: how often a notice showed a value cut short, and whole though long. */
-const met = { cut: 0, wholeThoughLong: 0, refusals: 0, putBack: 0, askedAboutPutBack: 0, gonOverInTheOpen: 0 };
+const met = { cut: 0, wholeThoughLong: 0, refusals: 0, putBack: 0, askedAboutPutBack: 0, gonOverInTheOpen: 0, settledWithNothingToSend: 0, askedAfterTheirOwnLateSave: 0 };
 /** Whether colleagues put fields back in this walk, and move tables. */
 let putting = false;
 /** Moved by every write to the layout, as the API's own time is; and the revision by a table's move alone. */
 let writes = 0;
 let revision = 1;
-/** What others than this sheet have written: a field, and whether that put it back; or a table moved (no field). */
-let others: { readonly field: Field | null; readonly back: boolean }[] = [];
+/**
+ * What others than this sheet have written: a field, and whether that put it back; or a table moved (no field). And, as
+ * `own`, a save of this sheet's that had no answer and landed only after a later one: it moves the layout's time as well.
+ */
+let others: { readonly field: Field | null; readonly back: boolean; readonly own?: true }[] = [];
 /** How many of those the sheet had read, when it last stood on a reading; and at its last look at the layout, with what that showed. */
 let stoodAt = 0;
 let looked: { readonly at: number; readonly layout: EventInstructions } | null = null;
 /** The person's last save, where it had no answer: the values it changed, from what and to what. */
 let lost: { readonly fields: readonly Field[]; readonly from: EventInstructions; readonly to: EventInstructions } | null = null;
+/**
+ * That save, once it is behind the person: the judge owes nothing for it any more. `lost` itself stays, for the steps of a
+ * walk are chosen from it, and what the judge knows must never change what a walk does.
+ */
+let behind: typeof lost = null;
 /** The fields the person has been asked about, since that save, as put back. */
 let askedAbout = new Set<Field>();
 let violations: string[] = [];
@@ -91,12 +99,12 @@ const holding = (): object => ({ id: "cfg-evt", venueId: "venue-1", userId: null
 interface Owed { readonly field: Field; readonly words: string; readonly inTheOpen: boolean }
 /** A save is being sent after one that had no answer: the fields the reading in between showed as put back, that nobody was asked about. */
 function owedAQuestion(mine: EventInstructions): readonly Owed[] {
-  if (lost === null || looked === null || looked.at < stoodAt) return [];
+  if (lost === null || lost === behind || looked === null || looked.at < stoodAt) return [];
   const { fields, from, to } = lost;
   const seen = looked;
   const since = others.slice(stoodAt, seen.at);
   const putBack = fields.filter((field) => since.filter((one) => one.field === field).at(-1)?.back === true && seen.layout[field] === from[field]);
-  const besides = since.some((one) => one.field === null || !putBack.includes(one.field));
+  const besides = since.some((one) => one.own !== true && (one.field === null || !putBack.includes(one.field)));
   const stillThere = fields.some((field) => seen.layout[field] === to[field]);
   return putBack.filter((field) => !askedAbout.has(field) && mine[field] !== seen.layout[field]).map((field) => ({ field, words: from[field], inTheOpen: besides && !stillThere }));
 }
@@ -154,6 +162,7 @@ const patch = (_id: string, body: { readonly instructions: EventInstructions }, 
   if (outcome === "lost-before") return Promise.reject(LOST());
   if (outcome === "too-late") return Promise.reject(TOO_LATE());
   if (outcome === "lost-after") return Promise.resolve().then(() => { write(body, options, owed); throw LOST(); });
+  const record = lost;
   return new Promise<object>((resolve, reject) => {
     let done = false;
     const one = {
@@ -163,6 +172,7 @@ const patch = (_id: string, body: { readonly instructions: EventInstructions }, 
         held = null;
         try {
           const answer = write(body, options, owed, one === discarded);
+          if (noAnswer && one !== discarded && (lost !== record || behind === record)) others.push({ field: null, back: false, own: true });
           if (outcome === "held-answered" && one !== discarded) stoodAt = others.length;
           if (outcome === "held-answered") resolve(answer);
         } catch (refused) {
@@ -268,6 +278,7 @@ function look(): void {
   if (asksAboutPutBack() && askedAbout.size === 0) {
     if (!putting) violations.push(`${step}: asks about a field put back, and nobody put any back`);
     else if (looked !== null && looked.at === stoodAt) violations.push(`${step}: asks about a field put back, and nobody else has written to the layout`);
+    else if (looked !== null && others.slice(stoodAt, looked.at).every((one) => one.own === true)) met.askedAfterTheirOwnLateSave += 1;
     for (const field of onScreen().keys()) {
       met.askedAboutPutBack += 1;
       askedAbout.add(field);
@@ -295,6 +306,16 @@ function look(): void {
 
 function judge(): void {
   if (box("specialInstructions") === null || saving() || notice() !== null || question() !== null || alertShown()) return;
+  // A save with no answer is behind the person where the layout was read since, nothing was sent after that reading, and
+  // it showed in each field of that save the very words that stand in the box: what they type next is an ordinary change.
+  if (lost !== null && lost !== behind && looked !== null && looked.at >= stoodAt) {
+    const seen = looked;
+    if (lost.fields.every((field) => box(field)?.value === seen.layout[field])) {
+      stoodAt = seen.at;
+      behind = lost;
+      met.settledWithNothingToSend += 1;
+    }
+  }
   const says = status();
   const settledAll = /^(Saved at |No unsaved changes)/u.test(says);
   const settledTaken = says.startsWith("Now showing what is saved");
@@ -324,6 +345,9 @@ async function quiesce(): Promise<void> {
 }
 
 // ---- One walk --------------------------------------------------------------------------------------------------------
+
+/** Walks to write down whole, whatever they find. */
+const WATCH = (process.env["WATCH"] ?? "").split(",");
 
 async function walk(seed: number, steps: number): Promise<readonly string[]> {
   // By the walk's number, so that every pair of shapes is walked: one third of the walks as before, with both fields short.
@@ -486,6 +510,7 @@ async function walk(seed: number, steps: number): Promise<readonly string[]> {
     if (violations.length > 0) break;
   }
   cleanup();
+  if (WATCH.includes(String(seed))) for (const line of [`WATCHED seed ${String(seed)}: ${violations[0] ?? "no violation"}`, ...log.map((line) => `  ${line}`)]) saw(line);
   return violations.length > 0 ? [`seed ${String(seed)}: ${violations[0] ?? ""}`, ...log.slice(-14).map((line) => `  ${line}`)] : [];
 }
 

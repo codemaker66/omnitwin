@@ -39,10 +39,17 @@ import { paginate } from "../utils/pagination.js";
 import { canManageCommercial } from "../utils/query.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { nextActionForStage } from "../services/deal-next-action.js";
+import {
+  REOPENED_BESIDE_OPEN_DEAL,
+  isOpenDealConflict,
+  openDealAnswer,
+  openDealBeside,
+} from "../services/event-links.js";
 import type { PeopleConn, PeopleTx } from "../services/people-records.js";
 import { mergedPerson } from "./people.js";
 import { lostToRefusal, recordLoss } from "../services/competitor-watch-data.js";
 import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 
 const IdParam = z.object({ id: z.uuid() });
 const TaskParam = z.object({ id: z.uuid(), taskId: z.uuid() });
@@ -262,7 +269,7 @@ export async function opportunityRoutes(
     }
 
     const conditions = [isNull(opportunities.deletedAt)];
-    if (scope.venueId !== null) conditions.push(eq(opportunities.venueId, scope.venueId));
+    conditions.push(scope.venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, scope.venueId));
     if (parsed.data.stage !== undefined) conditions.push(eq(opportunities.stage, parsed.data.stage));
     const where = and(...conditions);
 
@@ -675,6 +682,13 @@ export async function opportunityRoutes(
     try {
       outcome = await db.transaction(write);
     } catch (error) {
+      // A deal reopened beside another open deal on its event (a platform
+      // admin may move a deal to any stage): the one-open-deal index refused
+      // it, and the open deal is read afresh to name it.
+      if (isOpenDealConflict(error)) {
+        const openDeal = await openDealBeside(db, opportunity.id);
+        return reply.status(409).send(openDeal === null ? RETRY_ANSWER : openDealAnswer(REOPENED_BESIDE_OPEN_DEAL, openDeal));
+      }
       // A deadlock or serialisation failure rolled the whole write back.
       const pgCode = lockConflictOf(error);
       if (pgCode === null) throw error;

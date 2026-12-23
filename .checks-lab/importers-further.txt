@@ -1,3 +1,4 @@
+src/__tests__/App.command-deck.test.tsx
 src/__tests__/App.phone-notices.test.tsx
 src/__tests__/App.test.tsx
 src/__tests__/PlannerAuthBoundary.test.tsx
@@ -57,7 +58,6 @@ src/components/editor/__tests__/PlannerLeavingNotes.test.tsx
 src/components/editor/__tests__/PlannerScene.assembly-code.test.tsx
 src/components/editor/__tests__/PlannerScene.recorded-hall.test.tsx
 src/components/editor/__tests__/PlannerSceneLighting.test.tsx
-src/components/editor/__tests__/PlannerSpatialHud.test.tsx
 src/components/editor/__tests__/VerticalToolbox.account.test.tsx
 src/components/editor/__tests__/VerticalToolbox.sheet-event.test.tsx
 src/components/editor/__tests__/VerticalToolbox.touch-list.test.tsx
@@ -80,7 +80,6 @@ src/components/editor/cockpit/__tests__/CanvasLayerControls.test.tsx
 src/components/editor/cockpit/__tests__/ChromeFold.test.tsx
 src/components/editor/cockpit/__tests__/CockpitMinimap.test.tsx
 src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx
-src/components/editor/cockpit/__tests__/CockpitTopBar.test.tsx
 src/components/editor/cockpit/__tests__/CockpitTruthRail.test.tsx
 src/components/editor/cockpit/__tests__/CostsLensPanel.margin.test.tsx
 src/components/editor/cockpit/__tests__/EvidenceLensPanel.change-history.test.tsx
@@ -150,7 +149,6 @@ src/lib/__tests__/auto-fill.saves.test.ts
 src/lib/__tests__/auto-fill.test.ts
 src/lib/__tests__/caption-model.test.ts
 src/lib/__tests__/chair-question.test.ts
-src/lib/__tests__/cockpit-topbar-model.test.ts
 src/lib/__tests__/door-clear-actions.test.ts
 src/lib/__tests__/editor-save-status.test.ts
 src/lib/__tests__/event-chair.test.ts
