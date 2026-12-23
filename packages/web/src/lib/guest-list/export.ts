@@ -7,13 +7,33 @@
  * a leading apostrophe, so a guest's name can never run as one.
  */
 
-import type { GuestList } from "./model.js";
+import { firstChars, oneLine, type GuestList } from "./model.js";
 import { seatedGuests } from "./paper.js";
 
 const BYTE_ORDER_MARK = "\uFEFF";
 const LINE_END = "\r\n";
 const HEADER = ["Name", "Party", "Table", "Seat"] as const;
 const FORMULA_START = /^[=+\-@\t\r]/;
+/** The longest event name a file's name takes, in characters. */
+const FILE_TITLE_MAX = 60;
+/** What a file's name cannot hold on Windows, macOS or Linux, and control characters. */
+const NOT_IN_A_FILE_NAME = /[\p{Cc}<>:"/\\|?*]+/gu;
+
+/** Whether `cells` is the heading row `toCsv` writes. */
+export function isExportHeading(cells: readonly string[]): boolean {
+  return cells.length === HEADER.length && HEADER.every((heading, at) => cells[at] === heading);
+}
+
+/** A cell as it was before `toCsv` put an apostrophe in front of what a spreadsheet could read as a formula. */
+export function unguarded(cell: string): string {
+  return cell.startsWith("'") && FORMULA_START.test(cell.slice(1)) ? cell.slice(1) : cell;
+}
+
+/** The downloaded file's name: the event and its day, so two events' lists are told apart in a folder. */
+export function exportFileName(title: string, eventDate: string | null): string {
+  const event = firstChars(oneLine(title.replace(NOT_IN_A_FILE_NAME, " ")), FILE_TITLE_MAX).trim();
+  return `${["Guest list", event, eventDate ?? ""].filter((part) => part !== "").join(" - ")}.csv`;
+}
 
 function cell(text: string): string {
   const safe = FORMULA_START.test(text) ? `'${text}` : text;

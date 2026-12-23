@@ -1,0 +1,6 @@
+src/lib/guest-list/__tests__/paper.test.ts
+src/lib/guest-list/__tests__/parse-paste.test.ts
+src/lib/guest-list/__tests__/parse-paste.columns.test.ts
+src/lib/guest-list/__tests__/seating.test.ts
+src/lib/guest-list/__tests__/table-ring-layout.test.ts
+src/lib/guest-list/__tests__/export.test.ts

@@ -121,6 +121,29 @@ export const GuestListSchema = z.strictObject({
   revision: z.number().int().min(0).default(0),
 });
 
+// ---------------------------------------------------------------------------
+// What a person typed or pasted
+// ---------------------------------------------------------------------------
+
+/**
+ * A zero-width space, a word joiner and a byte order mark: nobody can see them,
+ * and two names that differ only by one would sort and search apart. The
+ * joiners and direction marks that some scripts are written with are kept.
+ */
+const UNSEEN = /[\u200B\u2060\uFEFF]/gu;
+const WHITESPACE_RUN = /\s+/gu;
+
+/** One line of text as the kit keeps it: nothing unseen in it, whitespace runs to one space, trimmed. */
+export function oneLine(text: string): string {
+  return text.replace(UNSEEN, "").replace(WHITESPACE_RUN, " ").trim();
+}
+
+/** The first `max` characters of `text`, counted as the schemas count them (code points), never half of one. */
+export function firstChars(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return Array.from(text).slice(0, max).join("");
+}
+
 export type Guest = z.infer<typeof GuestSchema>;
 export type KitTable = z.infer<typeof KitTableSchema>;
 export type GuestList = z.infer<typeof GuestListSchema>;

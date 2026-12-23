@@ -11,7 +11,8 @@
  * could not take is reported as counts.
  */
 
-import { GUEST_NAME_MAX, PARTY_MAX, GUESTS_MAX } from "./model.js";
+import { isExportHeading, unguarded } from "./export.js";
+import { firstChars, GUEST_NAME_MAX, GUESTS_MAX, oneLine, PARTY_MAX } from "./model.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -23,16 +24,37 @@ export interface ParsedPaste {
   /** The widest row, counting the header; trailing empty cells do not count. */
   readonly columnCount: number;
   readonly hadHeader: boolean;
-  /** The reader's guess at the column holding the name. */
-  readonly nameColumn: number;
+  /**
+   * The reader's guess at the column holding the name. Null when every heading
+   * is one that is known not to be a name (a diet, an email address): nothing
+   * is taken until the planner has chosen.
+   */
+  readonly nameColumn: number | null;
   /** A separate surname column, when one was found. */
   readonly secondNameColumn: number | null;
   readonly partyColumn: number | null;
+  /**
+   * What the commas were read as, where the text alone does not settle it: its
+   * lines have commas, but not the same number of them. They "divide" the
+   * columns, or are "in-names", one name a line. Null where there is nothing to
+   * ask: tabs, the same commas on every line, or none.
+   */
+  readonly commas: "divide" | "in-names" | null;
+  /** A list downloaded from this page, known by its whole heading row: its table and seat columns are read too. */
+  readonly ownFile: boolean;
+}
+
+/** A guest a paste holds; with a table's number and a seat only from a list downloaded from this page. */
+export interface TakenGuest {
+  readonly name: string;
+  readonly party: string;
+  readonly table?: number;
+  readonly seat?: number;
 }
 
 export interface Taken {
-  readonly guests: readonly { readonly name: string; readonly party: string }[];
-  /** How many columns of the paste were not taken as a name, a second name or a party. */
+  readonly guests: readonly TakenGuest[];
+  /** How many columns of the paste were not taken. */
   readonly droppedColumns: number;
   readonly skipped: {
     /** The name was empty after cleaning. */
@@ -45,7 +67,8 @@ export interface Taken {
 }
 
 export interface ColumnPick {
-  readonly nameColumn: number;
+  /** Null while no column has been chosen for the name: nothing is taken. */
+  readonly nameColumn: number | null;
   readonly secondNameColumn: number | null;
   /** Join the two name columns as "second first" instead of "first second". */
   readonly secondFirst: boolean;
@@ -58,28 +81,15 @@ export interface ColumnPick {
 
 /** Control characters (tabs and line ends have already become spaces). */
 const CONTROL_CHARACTERS = /\p{Cc}/gu;
-const WHITESPACE_RUN = /\s+/g;
-const SPACE_RUN = / {2,}/g;
 
-/** NFC, whitespace runs to one space, control characters out, trimmed. */
+/** NFC, on one line with nothing unseen in it, control characters out. */
 function cleanCell(raw: string): string {
-  return raw
-    .normalize("NFC")
-    .replace(WHITESPACE_RUN, " ")
-    .replace(CONTROL_CHARACTERS, "")
-    .replace(SPACE_RUN, " ")
-    .trim();
+  return oneLine(oneLine(raw.normalize("NFC")).replace(CONTROL_CHARACTERS, ""));
 }
 
 /** True when the name is over the name limit, counted in characters (code points), not UTF-16 units. */
 function overNameLimit(name: string): boolean {
   return name.length > GUEST_NAME_MAX && Array.from(name).length > GUEST_NAME_MAX;
-}
-
-/** The first `max` characters of `text`, never splitting a surrogate pair. */
-function firstChars(text: string, max: number): string {
-  if (text.length <= max) return text;
-  return Array.from(text).slice(0, max).join("");
 }
 
 // ---------------------------------------------------------------------------
@@ -178,18 +188,36 @@ function trimTrailingEmpty(cells: readonly string[]): string[] {
   return cells.slice(0, end);
 }
 
+/** A quoted cell written over two or more lines: only a quoted cell can hold a line end once the text is split. */
+function runsOverLines(record: readonly string[]): boolean {
+  return record.some((cell) => /[\n\r]/u.test(cell));
+}
+
 /**
  * Any tab in the text means tab-separated. Otherwise it is comma-separated
- * only when every non-blank line has the same number (one or more) of commas
- * outside quotes; otherwise it is one name a line.
+ * when every non-blank line has the same number (one or more) of commas
+ * outside quotes, and when the first line, split at its commas, is a heading
+ * row: a row with its last field missing (`Jo Hall` under `Name,Diet`) must not
+ * turn every other guest's diet into part of a name. Otherwise it is one name a
+ * line, unless `commasDivide` says the commas divide the columns.
+ *
+ * One name a line is read as it was written, quotes and all, so a nickname
+ * keeps its own; but where a quoted cell runs over two lines, the paste is a
+ * spreadsheet's column, and its quoted cells are read whole.
  *
  * `written` is true when the text is two cells a line, every line with a
  * comma followed by a space between them ("Fraser, Ailsa"): the way a list is
  * written by hand. A spreadsheet's export puts no space after its comma.
  */
-function readCells(text: string): { readonly rows: string[][]; readonly written: boolean } {
+function readCells(
+  pasted: string,
+  commasDivide: boolean | undefined,
+): { readonly rows: string[][]; readonly written: boolean; readonly commas: ParsedPaste["commas"] } {
+  // A file's own mark at its start would stand before the first cell's quote, which would then be read as text.
+  const text = pasted.startsWith("\uFEFF") ? pasted.slice(1) : pasted;
   let records: string[][];
   let written = false;
+  let commas: ParsedPaste["commas"] = null;
   if (text.includes("\t")) {
     records = splitRecords(text, "\t");
   } else {
@@ -199,14 +227,22 @@ function readCells(text: string): { readonly rows: string[][]; readonly written:
     if (width >= 2 && byComma.every((r) => r.length === width)) {
       records = byComma;
       written = width === 2 && byComma.every((r) => r[1]?.startsWith(" ") === true);
+    } else if (byComma.some((r) => r.length >= 2)) {
+      const headed = first !== undefined && width >= 2 && first.some((cell) => isHeaderCell(cleanCell(cell)));
+      commas = commasDivide ?? headed ? "divide" : "in-names";
+      records = commas === "divide" ? byComma : linesOf(text);
     } else {
-      records = text.split(/\r\n|\n|\r/).map((line) => [line]);
+      records = byComma.some(runsOverLines) ? byComma : linesOf(text);
     }
   }
   const rows = records
     .filter((r) => !isBlankRecord(r))
     .map((r) => trimTrailingEmpty(r.map(cleanCell)));
-  return { rows, written };
+  return { rows, written, commas };
+}
+
+function linesOf(text: string): string[][] {
+  return text.split(/\r\n|\n|\r/).map((line) => [line]);
 }
 
 // ---------------------------------------------------------------------------
@@ -216,15 +252,26 @@ function readCells(text: string): { readonly rows: string[][]; readonly written:
 // Cells are cleaned before they are tested: single spaces, trimmed.
 /** A surname heading: "surname", "last name", "family name", "last names", "surname(s)". */
 const SURNAME_HEADING = /^(?:sur|last|family)\s*names?(?:\(s\))?$/i;
-/** A name heading: "name", "names", "name(s)", "guest name", "given name", "full names", and the surname ones. */
-const NAME_HEADING = /^(?:(?:guest|first|given|last|sur|family|full)\s*)?names?(?:\(s\))?$/i;
+/** A name heading: "name", "names", "name(s)", "guest name", "forename", "given name", "full names", and the surname ones. */
+const NAME_HEADING = /^(?:(?:guest|first|fore|christian|given|last|sur|family|full)\s*)?names?(?:\(s\))?$/i;
 /** "guest" or "guests" on its own: the name column of a one-column sheet. */
 const GUEST_HEADING = /^guests?$/i;
 /** A party heading: "household", "party", "group", "family", or two of them as "party/household". */
 const PARTY_HEADING = /^(?:household|party|group|family)(?:\s*\/\s*(?:household|party|group|family))?$/i;
-/** Headings that only a header row carries: no guest is named like this. */
-const HEADER_ONLY_HEADING =
-  /^(?:table(?:\s*(?:no\.?|number))?|seat|rsvp|e-?mail|phone|diet|dietary(?:\s*requirements)?|notes|title)$/i;
+/** Headings that only a header row carries: no guest is named like this, and no such column holds a name. */
+const HEADER_ONLY_HEADING = new RegExp(
+  `^(?:${[
+    "(?:table|seat)(?:\\s*(?:no\\.?|number))?",
+    "rsvp|attending|response",
+    "e-?mails?(?:\\s*address(?:es)?)?",
+    "(?:tele)?phone(?:\\s*(?:no\\.?|number))?|tel\\.?|mobile(?:\\s*(?:phone|no\\.?|number))?",
+    "diets?|dietary(?:\\s*(?:requirements?|needs?|notes?|information|info))?|allerg(?:y|ies)|allergens?",
+    "(?:meal|menu)(?:\\s*(?:choices?|options?|selections?))?",
+    "(?:postal\\s*|home\\s*)?address|post\\s*code",
+    "notes?|comments?|title",
+  ].join("|")})$`,
+  "i",
+);
 
 function isHeaderCell(cell: string): boolean {
   return NAME_HEADING.test(cell) || GUEST_HEADING.test(cell) || PARTY_HEADING.test(cell) || HEADER_ONLY_HEADING.test(cell);
@@ -236,7 +283,7 @@ function findColumn(header: readonly string[], test: (cell: string, at: number) 
 }
 
 interface Guess {
-  readonly nameColumn: number;
+  readonly nameColumn: number | null;
   readonly secondNameColumn: number | null;
   readonly partyColumn: number | null;
 }
@@ -261,11 +308,22 @@ function isTwoSingleWords(row: readonly string[]): boolean {
   return row.length === 2 && row.every((cell) => NAME_WORD.test(cell));
 }
 
-function guessColumns(header: readonly string[]): Guess {
+/**
+ * The columns by their headings. With no name heading it knows, the reader
+ * passes over every heading it knows is something else (a diet, a party) and
+ * takes the first it does not know, such as "Attendee", then the first column
+ * with no heading at all. When neither is there, no column is chosen.
+ */
+function guessColumns(headings: readonly string[], columnCount: number): Guess {
+  const header = Array.from({ length: columnCount }, (_, at) => headings[at] ?? "");
+  const notAName = (cell: string): boolean => HEADER_ONLY_HEADING.test(cell) || PARTY_HEADING.test(cell);
   const nameColumn =
     findColumn(header, (cell) => (NAME_HEADING.test(cell) && !SURNAME_HEADING.test(cell)) || GUEST_HEADING.test(cell)) ??
     findColumn(header, (cell) => NAME_HEADING.test(cell)) ??
-    0;
+    findColumn(header, (cell) => cell !== "" && !notAName(cell)) ??
+    findColumn(header, (cell) => cell === "") ??
+    // A one-column sheet headed "Family" or "Party" is its list of names.
+    (header.length === 1 && header.some((cell) => PARTY_HEADING.test(cell)) ? 0 : null);
   const secondNameColumn = findColumn(header, (cell, at) => at !== nameColumn && SURNAME_HEADING.test(cell));
   const partyColumn = findColumn(
     header,
@@ -288,20 +346,22 @@ function guessColumns(header: readonly string[]): Guess {
  *
  * The first row is a header when one of its cells is a usual heading (see
  * `isHeaderCell`). `opts.header` overrules that test: true takes the first
- * row as the header, false takes it as a guest.
+ * row as the header, false takes it as a guest. `opts.commasDivide` settles
+ * what commas mean where the text does not (see `ParsedPaste.commas`); it is
+ * not looked at anywhere else.
  */
-export function parsePaste(text: string, opts?: { readonly header?: boolean }): ParsedPaste {
-  const { rows: all, written } = readCells(text);
+export function parsePaste(text: string, opts?: { readonly header?: boolean; readonly commasDivide?: boolean }): ParsedPaste {
+  const { rows: all, written, commas } = readCells(text, opts?.commasDivide);
   const columnCount = all.reduce((widest, row) => Math.max(widest, row.length), 0);
   const first = all[0];
   const isHeader = opts?.header ?? (first?.some(isHeaderCell) ?? false);
   const header = isHeader && first !== undefined ? first : null;
   const rows = header === null ? all : all.slice(1);
   let guess: Guess;
-  if (header !== null) guess = guessColumns(header);
+  if (header !== null) guess = guessColumns(header, columnCount);
   else if (written && rows.every(isTwoSingleWords)) guess = SURNAME_FIRST_GUESS;
   else guess = NO_HEADER_GUESS;
-  return { rows, columnCount, hadHeader: header !== null, ...guess };
+  return { rows, columnCount, hadHeader: header !== null, commas, ownFile: header !== null && isExportHeading(header), ...guess };
 }
 
 // ---------------------------------------------------------------------------
@@ -322,22 +382,46 @@ function takenColumnCount(columnCount: number, pick: ColumnPick): number {
   return used.size;
 }
 
+/** The page's own file, with its columns as the page wrote them: anything else the planner picks makes it a sheet like any other. */
+function readsOwnFile(parsed: ParsedPaste, pick: ColumnPick): boolean {
+  return parsed.ownFile && pick.nameColumn === 0 && pick.secondNameColumn === null && pick.partyColumn === 1;
+}
+
+/** A guest's table number and seat from the page's own file, or neither where either is missing. */
+function placeIn(row: readonly string[]): { readonly table?: number; readonly seat?: number } {
+  const table = cellAt(row, 2);
+  const seat = cellAt(row, 3);
+  return /^\d+$/u.test(table) && /^\d+$/u.test(seat) ? { table: Number(table), seat: Number(seat) } : {};
+}
+
 /**
- * Takes names and parties from the picked columns, nothing else. A name over
+ * Takes names and parties from the picked columns, nothing else: but for a
+ * list downloaded from this page, whose tables and seats come too, so that it
+ * can stand in for a list this browser did not keep. A name over
  * the limit is refused and counted, never cut; a party label over its limit
  * is cut and the guest kept. Rows past `roomLeft` (never more than the list
- * limit) are counted, not taken.
+ * limit) are counted, not taken. With no column chosen for the name nothing is
+ * taken, and no row is counted as left out.
  */
 export function takeNames(parsed: ParsedPaste, pick: ColumnPick, roomLeft: number): Taken {
+  if (pick.nameColumn === null) {
+    return {
+      guests: [],
+      droppedColumns: Math.max(0, parsed.columnCount - takenColumnCount(parsed.columnCount, pick)),
+      skipped: { blank: 0, tooLong: 0, overLimit: 0 },
+    };
+  }
   const room = Number.isNaN(roomLeft) ? 0 : Math.max(0, Math.min(Math.floor(roomLeft), GUESTS_MAX));
   const secondColumn = pick.secondNameColumn === pick.nameColumn ? null : pick.secondNameColumn;
-  const guests: { name: string; party: string }[] = [];
+  const own = readsOwnFile(parsed, pick);
+  const guests: TakenGuest[] = [];
   let blank = 0;
   let tooLong = 0;
   let overLimit = 0;
 
   for (const row of parsed.rows) {
-    const first = cellAt(row, pick.nameColumn);
+    const cell = cellAt(row, pick.nameColumn);
+    const first = own ? unguarded(cell) : cell;
     const second = cellAt(row, secondColumn);
     const parts = pick.secondFirst ? [second, first] : [first, second];
     const name = parts.filter((part) => part !== "").join(" ");
@@ -348,13 +432,14 @@ export function takeNames(parsed: ParsedPaste, pick: ColumnPick, roomLeft: numbe
     } else if (guests.length >= room) {
       overLimit += 1;
     } else {
-      guests.push({ name, party: firstChars(cellAt(row, pick.partyColumn), PARTY_MAX) });
+      const party = cellAt(row, pick.partyColumn);
+      guests.push({ name, party: firstChars(own ? unguarded(party) : party, PARTY_MAX), ...(own ? placeIn(row) : {}) });
     }
   }
 
   return {
     guests,
-    droppedColumns: Math.max(0, parsed.columnCount - takenColumnCount(parsed.columnCount, { ...pick, secondNameColumn: secondColumn })),
+    droppedColumns: own ? 0 : Math.max(0, parsed.columnCount - takenColumnCount(parsed.columnCount, { ...pick, secondNameColumn: secondColumn })),
     skipped: { blank, tooLong, overLimit },
   };
 }
