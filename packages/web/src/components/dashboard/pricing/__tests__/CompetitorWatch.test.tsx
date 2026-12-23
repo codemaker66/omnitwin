@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { MarketContext, PricingAdvice } from "@omnitwin/types";
 import type { PricingDesk as Desk } from "../../../../api/pricing-desk.js";
+import { forgetAllDeskWords } from "../../desk-words.js";
 import { PricingDesk } from "../PricingDesk.js";
 import { ApiError } from "../../../../api/client.js";
 import { ART_CLUB, VOCO, capture, competitor, watch } from "./competitor-watch-fixtures.js";
@@ -144,6 +145,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
   vi.restoreAllMocks();
   for (const mock of Object.values(mocks)) mock.mockReset();
 });
@@ -521,7 +523,8 @@ describe("changing a venue in the set", () => {
     expect(described(screen.getByRole("textbox", { name: "Name" }))).toBe("Saved elsewhere: voco Grand Central Hotel");
     expect(described(screen.getByLabelText("Their website"))).toBe("Saved elsewhere: https://www.vocohotels.com");
     expect(described(screen.getByLabelText("The page with their prices, on that website (optional)"))).toBe("Saved elsewhere: left blank");
-    expect(described(screen.getByRole("group", { name: "In the set as" }))).toBe("Saved elsewhere: Secondary");
+    // Both chose Secondary, so there is nothing of a colleague's to set beside it.
+    expect(described(screen.getByRole("group", { name: "In the set as" }))).toBe("");
     expect(described(screen.getByLabelText("Why it is in the set"))).toBe("Saved elsewhere: Hotel weddings for 150 and more.");
   });
 

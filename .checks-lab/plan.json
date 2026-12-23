@@ -1,0 +1,60 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "a-caller-who-asks-to-be-forgotten-part-f",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "erasure-cases-on-old-code",
+     "tests": "gone.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "1a64ec5a2fa984f8d12d10c14338111254649a24",
+      "paths": [
+       "packages/api/src/services/people-erasure.ts",
+       "packages/api/src/services/people-retention.ts",
+       "packages/api/src/services/people-erasure-text.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-erasure-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/erasure-cases-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-gone.txt only"
+    },
+    {
+     "name": "erasure-cases-under-load",
+     "tests": "gone.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "gone.txt",
+    "pkg": "api",
+    "names": [
+     "a-caller-linked-to-nobody-is-left",
+     "somebody-elses-address-beside-the-number-goes",
+     "a-shared-number-finds-the-others-call",
+     "the-notice-of-a-call-stays",
+     "a-number-beside-an-address-keeps-anothers-notice",
+     "another-callers-notice-goes-with-hers",
+     "a-number-for-a-name-stays-in-a-title",
+     "a-shared-number-is-taken-from-the-others-title",
+     "last-weeks-call-does-not-count-as-in-touch",
+     "a-shared-old-call-goes-with-one-of-two",
+     "a-clients-old-call-goes-as-nobodys"
+    ]
+   }
+  }
+ }
+}

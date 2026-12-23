@@ -6,6 +6,7 @@ import type { LoadoutDetail as LoadoutDetailData, LoadoutDetailPhoto } from "../
 import { uploadFile } from "../../../api/uploads.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { useToastStore } from "../../../stores/toast-store.js";
+import { forgetAllDeskWords, unsavedWordsNamed } from "../desk-words.js";
 import { LoadoutDetail } from "../LoadoutDetail.js";
 
 // ---------------------------------------------------------------------------
@@ -92,7 +93,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.resetAllMocks();
+  act(() => { forgetAllDeskWords(); });
   act(() => { useAuthStore.getState().logout(); });
 });
 
@@ -296,5 +299,211 @@ describe("a page that could not be read again after a change", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
     await waitFor(() => { expect(screen.getByRole("button", { name: "Remove stage.jpg" })).toBeTruthy(); });
     expect(behind.isConnected).toBe(false);
+  });
+});
+
+const captions = (): (string | null)[] => onServer.map((one) => one.caption);
+const captionField = (filename: string): HTMLInputElement => screen.getByRole<HTMLInputElement>("textbox", { name: `Caption for ${filename}` });
+/** The next caption save, held until the case lets it go; let go, it reaches the server as any other does. */
+function holdCaption(): () => void {
+  const saving = held<undefined>();
+  const save = vi.mocked(loadoutsApi.updatePhoto).getMockImplementation();
+  if (save === undefined) throw new Error("The server's stand-in is not set");
+  vi.mocked(loadoutsApi.updatePhoto).mockImplementationOnce(async (loadout, id, data) => { await saving.promise; return save(loadout, id, data); });
+  return () => { saving.resolve(undefined); };
+}
+
+describe("a caption written while something else saves", () => {
+  it("is saved in its turn, though the next one is opened and written meanwhile", async () => {
+    onServer = [...onServer, photo("file-of-side.jpg", "side.jpg", "Side door")];
+    const adding = held<LoadoutDetailPhoto>();
+    vi.mocked(loadoutsApi.addPhoto).mockReturnValueOnce(adding.promise);
+    await open();
+    drop("stage.jpg");
+    await settle();
+    fireEvent.blur(typeCaption("Main entrance", "Keep the main route clear"));
+    fireEvent.blur(typeCaption("Side door", "Locked after six"));
+    await settle();
+    // The photo is still on its way: neither is saved yet, and both are still on the page.
+    expect(captions()).toEqual(["Main entrance", "Side door"]);
+    expect(screen.getByRole("button", { name: "Keep the main route clear" })).toBeTruthy();
+
+    adding.resolve(link("file-of-stage.jpg"));
+    await waitFor(() => { expect(captions()).toEqual(["Keep the main route clear", "Locked after six", null]); });
+    await waitFor(() => { expect(screen.queryByText("Saving…")).toBeNull(); });
+    expect(screen.queryByRole("textbox", { name: /^Caption for/ })).toBeNull();
+    expect(unsavedWordsNamed(OPS.id)).toEqual([]);
+  });
+
+  it("keeps what is typed in it after its save went, and saves that too", async () => {
+    await open();
+    const letGo = holdCaption();
+    typeCaption("Main entrance", "Keep the main route clear");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.change(captionField("main.jpg"), { target: { value: "Keep the main route clear, both sides" } });
+    letGo();
+    await waitFor(() => { expect(captions()).toEqual(["Keep the main route clear"]); });
+    await settle();
+    expect(captionField("main.jpg").value).toBe("Keep the main route clear, both sides");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(captions()).toEqual(["Keep the main route clear, both sides"]); });
+  });
+
+  it("saves the words put back while a changed caption was still going", async () => {
+    await open();
+    const letGo = holdCaption();
+    typeCaption("Main entrance", "Keep the main route clear");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    fireEvent.change(captionField("main.jpg"), { target: { value: "Main entrance" } });
+    fireEvent.blur(captionField("main.jpg"));
+    letGo();
+    await waitFor(() => { expect(loadoutsApi.updatePhoto).toHaveBeenCalledTimes(2); });
+    await settle();
+    expect(captions()).toEqual(["Main entrance"]);
+  });
+
+  it("is sent once, however often it is left or its Save is pressed", async () => {
+    await open();
+    const letGo = holdCaption();
+    const field = typeCaption("Main entrance", "Keep the main route clear");
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.blur(field);
+    letGo();
+    await waitFor(() => { expect(captions()).toEqual(["Keep the main route clear"]); });
+    await settle();
+    expect(loadoutsApi.updatePhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not saved for the next person to sign in", async () => {
+    const adding = held<LoadoutDetailPhoto>();
+    vi.mocked(loadoutsApi.addPhoto).mockReturnValueOnce(adding.promise);
+    await open();
+    drop("stage.jpg");
+    await settle();
+    fireEvent.blur(typeCaption("Main entrance", "Keep the main route clear"));
+    act(() => { useAuthStore.getState().setUser(NEXT_PERSON); });
+    adding.resolve(link("file-of-stage.jpg"));
+    await settle();
+    expect(loadoutsApi.updatePhoto).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("Keep the main route clear");
+  });
+});
+
+describe("a caption that did not save", () => {
+  const refuse = (): void => { vi.mocked(loadoutsApi.updatePhoto).mockRejectedValueOnce(new ApiError(403, "You cannot change this loadout", "FORBIDDEN")); };
+
+  it("stays with its photo, marked, and opens again as it was written", async () => {
+    refuse();
+    await open();
+    fireEvent.blur(typeCaption("Main entrance", "Keep the main route clear"));
+    await screen.findByTestId("loadout-action-error");
+    fireEvent.keyDown(captionField("main.jpg"), { key: "Tab" });
+    cleanup();
+    // The page is left and opened again.
+    await open();
+    expect(screen.getByText("Not saved yet")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep the main route clear" }));
+    expect(captionField("main.jpg").value).toBe("Keep the main route clear");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(captions()).toEqual(["Keep the main route clear"]); });
+    await waitFor(() => { expect(screen.queryByText("Not saved yet")).toBeNull(); });
+  });
+
+  it("is asked about at Sign Out until it is saved or let go with Escape", async () => {
+    refuse();
+    await open();
+    fireEvent.blur(typeCaption("Main entrance", "Keep the main route clear"));
+    await screen.findByTestId("loadout-action-error");
+    expect(unsavedWordsNamed(OPS.id)).toEqual(["a photo's caption"]);
+    fireEvent.keyDown(captionField("main.jpg"), { key: "Escape" });
+    expect(unsavedWordsNamed(OPS.id)).toEqual([]);
+    expect(screen.getByRole("button", { name: "Main entrance" })).toBeTruthy();
+  });
+
+  it("is saved when only the answer was lost and the loadout, read again, has it", async () => {
+    await open();
+    vi.mocked(loadoutsApi.updatePhoto).mockImplementationOnce((_loadout, id) => {
+      onServer = onServer.map((one) => (one.id === id ? { ...one, caption: "Keep the main route clear" } : one));
+      return Promise.reject(new ApiError(0, "Failed to fetch", "NETWORK_ERROR"));
+    });
+    fireEvent.blur(typeCaption("Main entrance", "Keep the main route clear"));
+    await waitFor(() => { expect(screen.queryByRole("textbox", { name: "Caption for main.jpg" })).toBeNull(); });
+    expect(screen.getByRole("button", { name: "Keep the main route clear" })).toBeTruthy();
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+    expect(unsavedWordsNamed(OPS.id)).toEqual([]);
+  });
+
+  it("is not called unsaved when neither the answer nor the page came", async () => {
+    await open();
+    vi.mocked(loadoutsApi.updatePhoto).mockRejectedValueOnce(new ApiError(0, "Failed to fetch", "NETWORK_ERROR"));
+    vi.mocked(loadoutsApi.getLoadout).mockRejectedValueOnce(new ApiError(0, "Failed to fetch", "NETWORK_ERROR"));
+    fireEvent.blur(typeCaption("Main entrance", "Keep the main route clear"));
+    const said = await screen.findByTestId("loadout-action-error");
+    expect(said.textContent).toContain("may or may not be saved");
+    expect(said.textContent).not.toContain("is not saved");
+    expect(captionField("main.jpg").value).toBe("Keep the main route clear");
+    cleanup();
+    await open();
+    expect(screen.getByText("May not be saved")).toBeTruthy();
+    expect(screen.queryByText("Not saved yet")).toBeNull();
+  });
+
+  it("is said, and let go, when its photo is no longer on the loadout", async () => {
+    refuse();
+    await open();
+    fireEvent.blur(typeCaption("Main entrance", "Keep the main route clear"));
+    await screen.findByTestId("loadout-action-error");
+    cleanup();
+    onServer = [];
+    await open();
+    const said = await screen.findByTestId("loadout-action-error");
+    expect(said.textContent).toContain("main.jpg is no longer on this loadout");
+    expect(said.textContent).toContain("Keep the main route clear");
+    expect(unsavedWordsNamed(OPS.id)).toEqual([]);
+  });
+
+  it("goes with its photo when the person removes that", async () => {
+    refuse();
+    vi.mocked(loadoutsApi.deletePhoto).mockImplementation((_loadout, id) => { onServer = onServer.filter((one) => one.id !== id); return Promise.resolve(undefined); });
+    await open();
+    fireEvent.blur(typeCaption("Main entrance", "Keep the main route clear"));
+    await screen.findByTestId("loadout-action-error");
+    fireEvent.click(screen.getByRole("button", { name: "Remove main.jpg" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Remove Photo" })).getByRole("button", { name: "Remove" }));
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Remove main.jpg" })).toBeNull(); });
+    expect(unsavedWordsNamed(OPS.id)).toEqual([]);
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+  });
+});
+
+describe("a loadout whose read never answers", () => {
+  const never = (): Promise<LoadoutDetailData> => new Promise(() => undefined);
+  const wait = async (ms: number): Promise<void> => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+
+  it("does not hold the next change for ever, and says that the page may be behind", async () => {
+    await open();
+    vi.useFakeTimers();
+    vi.mocked(loadoutsApi.getLoadout).mockImplementationOnce(never);
+    drop("stage.jpg");
+    await wait(10);
+    expect(linked()).toEqual(["main.jpg", "stage.jpg"]);
+    fireEvent.blur(typeCaption("Main entrance", "Keep the main route clear"));
+    await wait(10);
+    expect(captions()[0]).toBe("Main entrance");
+    await wait(20_000);
+    expect(captions()[0]).toBe("Keep the main route clear");
+  });
+
+  it("offers another try when nothing is on the page yet, and still opens if the answer comes", async () => {
+    vi.useFakeTimers();
+    const late = held<LoadoutDetailData>();
+    vi.mocked(loadoutsApi.getLoadout).mockReturnValueOnce(late.promise);
+    render(<LoadoutDetail venueId="venue-1" spaceId="space-1" loadoutId="loadout-1" onBack={() => undefined} onDeleted={() => undefined} />);
+    await wait(20_000);
+    expect(screen.getByTestId("loadout-detail-error").textContent).toContain("No answer has come");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    late.resolve(detail());
+    await wait(10);
+    expect(screen.getByRole("heading", { name })).toBeTruthy();
   });
 });

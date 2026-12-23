@@ -1,0 +1,57 @@
+{
+ "a-caller-linked-to-nobody-is-left": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "        allOf(holdsNoAddress(enquiries.email, enquiries.guestEmail), among(phoneTailOf(enquiries.guestPhone), ownLines)),\n",
+  "to": ""
+ },
+ "somebody-elses-address-beside-the-number-goes": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "allOf(holdsNoAddress(enquiries.email, enquiries.guestEmail), among(phoneTailOf(enquiries.guestPhone), ownLines)),",
+  "to": "among(phoneTailOf(enquiries.guestPhone), ownLines),"
+ },
+ "a-shared-number-finds-the-others-call": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "phoneTails(await withoutOthersPhones(tx, venueId, ids, await phonesOf(tx, ids, people.map((row) => row.phone))));",
+  "to": "phoneTails(await phonesOf(tx, ids, people.map((row) => row.phone)));"
+ },
+ "the-notice-of-a-call-stays": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "[enquiry.guestName, enquiry.email, enquiry.guestEmail, enquiry.guestPhone].flatMap",
+  "to": "[enquiry.guestName, enquiry.email, enquiry.guestEmail].flatMap"
+ },
+ "a-number-beside-an-address-keeps-anothers-notice": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "case when btrim(coalesce(rival.\"guest_name\", '')) = '' and ${holdsNoAddress(sql`rival.\"email\"`, sql`rival.\"guest_email\"`)}\n                then btrim(rival.\"guest_phone\") end]",
+  "to": "btrim(rival.\"guest_phone\")]"
+ },
+ "another-callers-notice-goes-with-hers": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "then btrim(rival.\"guest_phone\") end]",
+  "to": "then null end]"
+ },
+ "a-number-for-a-name-stays-in-a-title": {
+  "file": "packages/api/src/services/people-erasure-text.ts",
+  "from": "if (isNumberForAName(name) || (words.length >= 2 && words.every(long))) seen.add(name);",
+  "to": "if (words.length >= 2 && words.every(long) && !isNumberForAName(name)) seen.add(name);"
+ },
+ "a-shared-number-is-taken-from-the-others-title": {
+  "file": "packages/api/src/services/people-erasure.ts",
+  "from": "(!taken.has(name.toLowerCase()) && (!isNumberForAName(name) || ownNumbers.has(name)))",
+  "to": "!taken.has(name.toLowerCase())"
+ },
+ "last-weeks-call-does-not-count-as-in-touch": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          and ${phoneHeld(sql`n.\"guest_phone\"`, sql`c.\"venue_id\"`, sql`nh.\"id\" = c.\"id\"`)}\n",
+  "to": "          and false\n"
+ },
+ "a-shared-old-call-goes-with-one-of-two": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "          and not ${phoneHeld(sql`n.\"guest_phone\"`, sql`c.\"venue_id\"`, sql`nh.\"id\" <> c.\"id\" and ${livePerson(\"nh\")}`)}\n",
+  "to": ""
+ },
+ "a-clients-old-call-goes-as-nobodys": {
+  "file": "packages/api/src/services/people-retention.ts",
+  "from": "    sql`not (${holdsNoAddress(outerColumn(enquiries.email), outerColumn(enquiries.guestEmail))}\n      and ${phoneHeld(outerColumn(enquiries.guestPhone), outerColumn(enquiries.venueId), livePerson(\"nh\"))})`,\n",
+  "to": ""
+ }
+}

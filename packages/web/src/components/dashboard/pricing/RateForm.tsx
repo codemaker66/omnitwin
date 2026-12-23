@@ -1,11 +1,14 @@
-import { useEffect, useId, useState, type FormEvent, type KeyboardEvent, type ReactElement, type RefObject } from "react";
+import { useId, type FormEvent, type ReactElement, type RefObject } from "react";
 import type { CreatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule } from "../../../api/pricing-desk.js";
 import { ActivityIndicator } from "../../shared/Activity.js";
+import { savedElsewhereWords } from "../changed-elsewhere.js";
+import { useDeskWords } from "../desk-words.js";
 import { WINDOW_COPY } from "../pricing-rule-window.js";
+import { changedByBoth, changeRecord, unsavedChanges, withChanges, type Changes } from "../record-changes.js";
+import { rateFieldWords, rateRecord, rateStanding, type RateOpened, type UnfinishedDate } from "./pricing-unsaved.js";
 import {
   consequenceWords,
-  draftChanged,
   readDraft,
   type DraftField,
   type RateDraft,
@@ -15,6 +18,9 @@ import {
 // Add or change a rate, in the forest panel beside the list. What saving
 // does is said above Save before it is pressed; nothing is sent until it is.
 // A form opened from a suggestion says so, and is the person's to change.
+// What is typed stays when the form is put away (desk-words.ts), over the
+// rate as it then stands: a colleague's change shows in every field left
+// alone, and beside the person's own words in one they both changed.
 // ---------------------------------------------------------------------------
 
 const TYPES: readonly { readonly value: RateDraft["type"]; readonly label: string }[] = [
@@ -23,78 +29,83 @@ const TYPES: readonly { readonly value: RateDraft["type"]; readonly label: strin
   { value: "per_head", label: "By the head" },
 ];
 
+/** The parts of a rate that each part of the form holds. */
+const FIELDS_OF: Readonly<Record<DraftField | "room" | "type" | "offered", readonly (keyof RateDraft)[]>> = {
+  name: ["name"], amount: ["amount"], time: ["from", "until"], dates: ["validFrom", "validTo"], minimum: ["minimum"],
+  room: ["spaceId"], type: ["type"], offered: ["isActive"],
+};
+
 export interface RateFormProps {
-  readonly mode: "create" | "edit";
-  /** The rate being changed, for the heading. */
-  readonly ruleName: string | null;
-  /** What the rate was when the form opened; null for a new rate. */
-  readonly original: RateDraft | null;
-  readonly initial: RateDraft;
+  readonly venueId: string;
+  readonly form: RateOpened;
+  /** The rate being changed, as it is now; null for a new one. */
+  readonly rule: DeskRule | null;
   readonly rooms: readonly { readonly id: string; readonly name: string }[];
   readonly currency: string;
   /** The venue's other live rates, to say which one a dated rate replaces. */
   readonly others: readonly DeskRule[];
-  /** Opened from a suggestion: "From a suggestion for Sat 12 Jun 2027". */
-  readonly fromAdvice: string | null;
   readonly saving: boolean;
+  /** Another change is being saved, and this one waits for it. */
+  readonly waiting: boolean;
   readonly error: string | null;
   readonly headingRef: RefObject<HTMLHeadingElement>;
   readonly onCancel: () => void;
-  readonly onSave: (draft: RateDraft, body: CreatePricingRuleInput) => void;
-  /** Whether something is typed that closing the form would lose. */
-  readonly onDirtyChange: (dirty: boolean) => void;
+  /** The rate it stands on, for a change; null for a new one. */
+  readonly onSave: (draft: RateDraft, body: CreatePricingRuleInput, standing: RateDraft | null) => void;
 }
 
 export function RateForm(props: RateFormProps): ReactElement {
-  const { mode, original, initial, rooms, currency, others, saving, error, headingRef, onDirtyChange } = props;
-  const [draft, setDraft] = useState<RateDraft>(initial);
-  // A half-typed date reads as empty to the page; it is held here so it is
-  // never taken for "every date".
-  const [unfinished, setUnfinished] = useState<ReadonlySet<"validFrom" | "validTo">>(new Set());
-  const ids = { title: useId(), problem: useId(), time: useId(), dates: useId(), consequence: useId() };
-  const dirty = draftChanged(initial, draft);
-  useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
+  const { venueId, form, rule, rooms, currency, others, saving, waiting, error, headingRef } = props;
+  const { mode } = form;
+  const [kept, keep] = useDeskWords("rate", rateRecord(venueId, form));
+  const { standing, opened } = rateStanding(form, rule);
+  const original = mode === "edit" ? standing : null;
+  const changes = kept?.changes ?? opened;
+  const draft = withChanges(standing, changes);
+  const dirty = kept !== null;
+  const both = original === null ? [] : changedByBoth(standing, changes);
+  const unfinished = kept?.unfinished ?? [];
+  // A colleague has taken it off the list: nothing can be saved on it there.
+  const retired = rule !== null && rule.deletedAt !== null;
+  const ids = { title: useId(), problem: useId(), time: useId(), dates: useId(), consequence: useId(), elsewhere: useId() };
 
   const reading = readDraft(draft);
-  const problem: { readonly field: DraftField; readonly text: string } | null = unfinished.size > 0
+  const problem: { readonly field: DraftField; readonly text: string } | null = unfinished.length > 0
     ? { field: "dates", text: "Finish the date, or clear it." }
     : reading.ok ? null : { field: reading.field, text: reading.problem };
-  const unchanged = mode === "edit" && original !== null && !draftChanged(original, draft);
+  const unchanged = original !== null && unsavedChanges(standing, changes).length === 0;
   const consequence = reading.ok && problem === null && !unchanged
     ? consequenceWords({ mode, original, body: reading.body, currency, others })
     : [];
 
-  const set = <K extends keyof RateDraft>(key: K, value: RateDraft[K]): void => {
-    setDraft((current) => ({ ...current, [key]: value }));
+  const hold = (next: Changes<RateDraft>, begun: readonly UnfinishedDate[]): void => {
+    // Put back to what the form opened with, there is nothing to keep.
+    const asOpened = begun.length === 0 && JSON.stringify(withChanges(standing, next)) === JSON.stringify(withChanges(standing, opened));
+    keep(asOpened ? null : { venueId, form, ruleName: rule?.name ?? form.original?.name ?? null, changes: next, unfinished: begun });
   };
-
-  const readDate = (key: "validFrom" | "validTo", input: HTMLInputElement): void => {
-    const bad = input.validity.badInput;
-    setUnfinished((current) => {
-      if (bad === current.has(key)) return current;
-      const next = new Set(current);
-      if (bad) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-    set(key, input.value);
+  const set = <K extends keyof RateDraft>(key: K, value: RateDraft[K]): void => {
+    hold(changeRecord(standing, changes, { [key]: value }), unfinished);
+  };
+  const readDate = (key: UnfinishedDate, input: HTMLInputElement): void => {
+    const others = unfinished.filter((date) => date !== key);
+    hold(changeRecord(standing, changes, { [key]: input.value }), input.validity.badInput ? [...others, key] : others);
   };
 
   const submit = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    if (saving || problem !== null || unchanged || !reading.ok) return;
-    props.onSave(draft, reading.body);
+    if (saving || waiting || retired || problem !== null || unchanged || !reading.ok) return;
+    props.onSave(draft, reading.body, original);
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLFormElement>): void => {
-    if (event.key !== "Escape") return;
-    // Escape leaves an untouched form; with something typed, Cancel does.
-    event.stopPropagation();
-    if (!dirty && !saving) props.onCancel();
-  };
+  const elsewhereId = (field: keyof RateDraft): string => `${ids.elsewhere}-${field}`;
+  /** What a colleague has saved in a field this person has changed too. */
+  const savedElsewhere = (field: keyof RateDraft, part = ""): ReactElement | null => !both.some((change) => change.field === field) ? null : (
+    <p className="pdk-quiet pdk-field--wide" id={elsewhereId(field)}>{part}{savedElsewhereWords(rateFieldWords(field, standing, rooms))}</p>
+  );
 
-  const describedBy = (field: DraftField, ...more: string[]): string | undefined => {
-    const list = [problem?.field === field ? ids.problem : "", ...more].filter((id) => id !== "");
+  const describedBy = (field: DraftField | "room" | "type" | "offered", ...more: string[]): string | undefined => {
+    const said = both.filter((change) => FIELDS_OF[field].includes(change.field)).map((change) => elsewhereId(change.field));
+    const list = [problem?.field === field ? ids.problem : "", ...said, ...more].filter((id) => id !== "");
     return list.length === 0 ? undefined : list.join(" ");
   };
   const counted = draft.type === "per_head" || draft.type === "per_hour";
@@ -103,10 +114,10 @@ export function RateForm(props: RateFormProps): ReactElement {
     : draft.type === "tiered" ? "Base price, £" : "Price, £";
 
   return (
-    <form className="pdk-form" aria-labelledby={ids.title} onSubmit={submit} onKeyDown={onKeyDown} noValidate>
-      <p className="enq-eyebrow">{props.fromAdvice ?? (mode === "create" ? "New rate" : "Change a rate")}</p>
+    <form className="pdk-form" aria-labelledby={ids.title} onSubmit={submit} noValidate>
+      <p className="enq-eyebrow">{form.fromAdvice ?? (mode === "create" ? "New rate" : "Change a rate")}</p>
       <h2 id={ids.title} ref={headingRef} tabIndex={-1} className="enq-panel__name">
-        {mode === "create" ? "Add a rate" : props.ruleName ?? "Change this rate"}
+        {mode === "create" ? "Add a rate" : rule?.name ?? form.original?.name ?? "Change this rate"}
       </h2>
 
       <div className="pdk-fields">
@@ -116,22 +127,25 @@ export function RateForm(props: RateFormProps): ReactElement {
             aria-invalid={problem?.field === "name"} aria-describedby={describedBy("name")}
             onChange={(event) => { set("name", event.target.value); }} />
         </label>
+        {savedElsewhere("name")}
 
         <label className="pdk-field">
           <span>Room</span>
-          <select value={draft.spaceId} disabled={saving} onChange={(event) => { set("spaceId", event.target.value); }}>
+          <select value={draft.spaceId} disabled={saving} aria-describedby={describedBy("room")} onChange={(event) => { set("spaceId", event.target.value); }}>
             {rooms.map((room) => <option key={room.id} value={room.id}>{room.name}</option>)}
             <option value="">Every room</option>
           </select>
         </label>
+        {savedElsewhere("spaceId")}
 
         <label className="pdk-field">
           <span>Charged</span>
-          <select value={draft.type} disabled={saving}
+          <select value={draft.type} disabled={saving} aria-describedby={describedBy("type")}
             onChange={(event) => { set("type", event.target.value as RateDraft["type"]); }}>
             {types.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
           </select>
         </label>
+        {savedElsewhere("type")}
 
         <label className="pdk-field">
           <span>{priceLabel}</span>
@@ -139,6 +153,7 @@ export function RateForm(props: RateFormProps): ReactElement {
             aria-invalid={problem?.field === "amount"} aria-describedby={describedBy("amount")}
             onChange={(event) => { set("amount", event.target.value); }} />
         </label>
+        {savedElsewhere("amount")}
 
         {counted && (
           <label className="pdk-field">
@@ -148,6 +163,7 @@ export function RateForm(props: RateFormProps): ReactElement {
               onChange={(event) => { set("minimum", event.target.value); }} />
           </label>
         )}
+        {counted && savedElsewhere("minimum")}
 
         <fieldset className="pdk-pair pdk-field--wide" aria-describedby={describedBy("time", ids.time)}>
           <legend>Time of day</legend>
@@ -161,6 +177,8 @@ export function RateForm(props: RateFormProps): ReactElement {
             <input type="text" inputMode="numeric" placeholder="00:30" value={draft.until} autoComplete="off" disabled={saving}
               aria-invalid={problem?.field === "time"} onChange={(event) => { set("until", event.target.value); }} />
           </label>
+          {savedElsewhere("from", "From: ")}
+          {savedElsewhere("until", "Until: ")}
           <p className="pdk-hint" id={ids.time}>{WINDOW_COPY.hint}</p>
         </fieldset>
 
@@ -178,17 +196,21 @@ export function RateForm(props: RateFormProps): ReactElement {
               onChange={(event) => { readDate("validTo", event.currentTarget); }}
               onBlur={(event) => { readDate("validTo", event.currentTarget); }} />
           </label>
+          {savedElsewhere("validFrom", "First date: ")}
+          {savedElsewhere("validTo", "Last date: ")}
           <p className="pdk-hint" id={ids.dates}>Leave both empty for every date. A rate for particular dates takes the place of the everyday rate for the same room, time and charge on those dates.</p>
         </fieldset>
 
         <label className="pdk-check pdk-field--wide">
-          <input type="checkbox" checked={draft.isActive} disabled={saving} onChange={(event) => { set("isActive", event.target.checked); }} />
+          <input type="checkbox" checked={draft.isActive} disabled={saving} aria-describedby={describedBy("offered")} onChange={(event) => { set("isActive", event.target.checked); }} />
           <span>Offer this rate in quotes and estimates</span>
         </label>
+        {savedElsewhere("isActive")}
       </div>
 
       {problem !== null && <p className="pdk-problem" id={ids.problem}>{problem.text}</p>}
-      {unchanged && <p className="pdk-problem">Nothing has changed yet.</p>}
+      {unchanged && problem === null && !retired && <p className="pdk-problem">Nothing has changed yet.</p>}
+      {retired && <p className="pdk-problem">This rate has been retired since you opened it. Bring it back from Retired before you change it.</p>}
 
       {consequence.length > 0 && (
         <div className="enq-confirm pdk-consequence" id={ids.consequence}>
@@ -198,14 +220,15 @@ export function RateForm(props: RateFormProps): ReactElement {
       )}
 
       {error !== null && <p className="enq-confirm__error" role="alert">{error}</p>}
+      {waiting && <p className="pdk-problem">Waiting for the other change to save.</p>}
 
       <div className="enq-actions pdk-form__actions">
         <button type="submit" className="enq-cta" aria-busy={saving} aria-describedby={consequence.length > 0 ? ids.consequence : undefined}
-          disabled={saving || problem !== null || unchanged}>
+          disabled={saving || waiting || retired || problem !== null || unchanged}>
           {saving && <ActivityIndicator size={18} />}
           {saving ? "Saving…" : mode === "create" ? "Save rate" : "Save change"}
         </button>
-        <button type="button" className="enq-quiet" disabled={saving} onClick={props.onCancel}>Cancel</button>
+        <button type="button" className="enq-quiet" disabled={saving} onClick={() => { keep(null); props.onCancel(); }}>{dirty ? "Discard changes" : "Cancel"}</button>
       </div>
     </form>
   );

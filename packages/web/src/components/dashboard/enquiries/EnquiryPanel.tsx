@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { occasionLabel } from "@omnitwin/types";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
@@ -17,9 +17,11 @@ import type { RoomPhoto } from "./enquiry-room-photo.js";
 import type { EnquiryStanding } from "./enquiry-standing.js";
 import type { VenueRoom } from "./use-venue-rooms.js";
 import { theRoom } from "../proposals/template-format.js";
+import { useDeskWords, useUnsavedRecords, type KeptRecord } from "../desk-words.js";
+import { NOTE_WORDS, noteRecord, offersDecision } from "./decision-note.js";
 import {
-  eventDateLong, eventDateParts, eventLead, eventWeekday, relativeAge, requestKind, requestWords, sourceWords, stageLabel, stageTone,
-  venueMoment, type RequestKind,
+  enquiryAddress, eventDateLong, eventDateParts, eventLead, eventWeekday, isLoggedCall, relativeAge, requestKind, requestWords,
+  sourceWords, stageLabel, stageTone, venueMoment, type RequestKind,
 } from "./enquiry-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -27,7 +29,8 @@ import {
 // type, what the client wrote, and the next step in the same place every
 // time. Approving or declining emails the client, so both ask once, inline,
 // and say what will be sent; starting a review sends nothing and needs no
-// confirmation.
+// confirmation. A caller who gave no email is sent nothing: both say so, and
+// that somebody has to ring them.
 //
 // An access request or a Venviewer enquiry asks to book nothing, so it is
 // never approved or declined (the API refuses both): it says what it asks
@@ -118,9 +121,12 @@ interface EnquiryPanelProps {
   readonly reply: PanelReply | null;
   readonly navigation: PanelNavigation;
   readonly headingRef: RefObject<HTMLHeadingElement>;
+  /** What the desk has to say while the list, which would say it, is hidden. */
+  readonly news: ReactNode;
   readonly onRequest: (to: TransitionTarget, withNote: boolean) => void;
   readonly onConfirm: (note: string) => void;
   readonly onCancel: () => void;
+  readonly onLetNoteGo: (to: ConfirmTarget) => void;
   readonly onCreateOpportunity: () => void;
 }
 
@@ -137,6 +143,7 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
   const kindLabel = request !== null ? requestWords(request).label : occasionLabel(enquiry.eventType) ?? "Enquiry";
   const eyebrow = `${kindLabel}${received === null ? "" : ` · received ${received}`}`;
   const source = sourceWords(enquiry.source);
+  const address = enquiryAddress(enquiry);
   // Every move offered below is the venue's (review, decide, mark done,
   // reopen): a customer reading their own enquiry is offered none of them.
   const canMove = useAuthStore((state) => movesEnquiry(state.user, enquiry.venueId));
@@ -175,6 +182,7 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
             </button>
           )}
         </div>
+        {props.news}
 
         {request === null && room?.photo !== undefined && room.photo !== null && <RoomPhotoBand photo={room.photo} />}
         <p className="enq-eyebrow">{eyebrow}</p>
@@ -193,6 +201,7 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
         <section className="enq-section">
           <h3>Next step</h3>
           <StagePath state={enquiry.state} request={request !== null} />
+          {transition.confirming === null && <KeptNotes enquiry={enquiry} request={request !== null} onLetGo={props.onLetNoteGo} />}
           {transition.confirming !== null ? (
             <ConfirmStep enquiry={enquiry} to={transition.confirming} roomName={room?.name ?? null}
               diarySays={transition.confirming === "approved" && props.diary !== null ? props.diary.approve : undefined}
@@ -217,20 +226,21 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
         <section className="enq-section">
           <h3>Contact</h3>
           <div className="enq-contact">
-            <a href={`mailto:${enquiry.guestEmail ?? enquiry.email}`}>{enquiry.guestEmail ?? enquiry.email}</a>
+            {address !== null && <a href={`mailto:${address}`}>{address}</a>}
             {enquiry.guestPhone !== null && enquiry.guestPhone.trim() !== "" && (
               <a href={`tel:${enquiry.guestPhone.replace(/[^\d+]/gu, "")}`}>{enquiry.guestPhone}</a>
             )}
             {/* An access request comes from someone signed in but not invited, so
                 requests leave the note off. */}
-            {enquiry.userId === null && request === null
+            {enquiry.userId === null && request === null && !isLoggedCall(enquiry)
               && <span className="enq-contact__note">Sent without a Venviewer account</span>}
+            {address === null && <span className="enq-contact__note">No email address given</span>}
           </div>
         </section>
 
         {enquiry.message !== null && enquiry.message.trim() !== "" && (
           <section className="enq-section">
-            <h3>Their message</h3>
+            <h3>{isLoggedCall(enquiry) ? "Note of the call" : "Their message"}</h3>
             <blockquote className="enq-quote">{enquiry.message.trim()}</blockquote>
           </section>
         )}
@@ -476,7 +486,9 @@ function NextStep({ enquiry, transition, canMove, canCreateOpportunity, creating
               Decline…
             </button>
           </div>
-          <p className="enq-next__hint">Either decision emails the client. You will see what is sent before it goes.</p>
+          <p className="enq-next__hint">{enquiryAddress(enquiry) === null
+            ? "They gave no email address, so neither decision sends them anything. Ring them to say which it is."
+            : "Either decision emails the client. You will see what is sent before it goes."}</p>
           {failure}
         </>
       );
@@ -571,6 +583,19 @@ interface ConfirmWords {
   readonly saving: string;
 }
 
+/** "the enquiry for the Grand Hall on Saturday 14 June 2027", as the approval email names it. */
+function whatIsTakenOn(enquiry: Enquiry, roomName: string | null): string {
+  const date = eventDateLong(enquiry.preferredDate);
+  return `the enquiry${roomName === null ? "" : ` for ${theRoom(roomName)}`}${date === null ? "" : ` on ${date}`}`;
+}
+
+/** What a decision says of a caller who gave no email address: nothing is
+ *  sent, so somebody has to ring them. */
+function ringThem(enquiry: Enquiry, toSay: string): string {
+  const number = enquiry.guestPhone?.trim() ?? "";
+  return `No email is sent: they gave no address. Ring ${number === "" ? "them" : number} to say ${toSay}.`;
+}
+
 const CONFIRM_WORDS: Readonly<Record<ConfirmTarget, ConfirmWords>> = {
   under_review: {
     question: (name) => `Start reviewing ${name}’s enquiry?`,
@@ -583,10 +608,12 @@ const CONFIRM_WORDS: Readonly<Record<ConfirmTarget, ConfirmWords>> = {
     question: (name) => `Approve ${name}’s enquiry?`,
     // The room and the date as the email names them.
     consequence: (enquiry, roomName) => {
-      const date = eventDateLong(enquiry.preferredDate);
-      const what = `the enquiry${roomName === null ? "" : ` for ${theRoom(roomName)}`}${date === null ? "" : ` on ${date}`}`;
+      const address = enquiryAddress(enquiry);
       // What the email says (enquiryApproved): taken further, never booked.
-      return `Approving emails ${enquiry.guestEmail ?? enquiry.email} to say you would like to take ${what} further${enquiry.configurationId === null ? "" : ", with a link to their layout"}. It does not book or hold a date.`;
+      const further = `you would like to take ${whatIsTakenOn(enquiry, roomName)} further`;
+      return `${address === null ? ringThem(enquiry, further)
+        : `Approving emails ${address} to say ${further}${enquiry.configurationId === null ? "" : ", with a link to their layout"}.`
+      } It does not book or hold a date.`;
     },
     noteLabel: "Note for the timeline (optional, not in the email)",
     confirm: "Approve and email",
@@ -594,7 +621,11 @@ const CONFIRM_WORDS: Readonly<Record<ConfirmTarget, ConfirmWords>> = {
   },
   rejected: {
     question: (name) => `Decline ${name}’s enquiry?`,
-    consequence: (enquiry) => `Declining emails ${enquiry.guestEmail ?? enquiry.email} to say the venue cannot take this request, and invites them to try other dates or rooms.`,
+    consequence: (enquiry) => {
+      const address = enquiryAddress(enquiry);
+      return address === null ? ringThem(enquiry, "the venue cannot take this request")
+        : `Declining emails ${address} to say the venue cannot take this request, and invites them to try other dates or rooms.`;
+    },
     noteLabel: "Note to the client (optional, shown in the email as “Note from the events team”)",
     confirm: "Decline and email",
     saving: "Declining…",
@@ -607,6 +638,39 @@ const CONFIRM_WORDS: Readonly<Record<ConfirmTarget, ConfirmWords>> = {
     saving: "Marking done…",
   },
 };
+
+/** What differs when the decision emails nobody: no note goes to the client,
+ *  and no button says that one does. */
+const UNSENT_WORDS: Partial<Readonly<Record<ConfirmTarget, Pick<ConfirmWords, "noteLabel" | "confirm">>>> = {
+  approved: { noteLabel: "Note for the timeline (optional)", confirm: "Approve" },
+  rejected: { noteLabel: "Note for the timeline (optional)", confirm: "Decline" },
+};
+
+/** Notes written for a decision that has not been made: where to go on with
+ *  each, or, once the enquiry has moved past it, the words themselves. */
+function KeptNotes({ enquiry, request, onLetGo }: {
+  readonly enquiry: Enquiry;
+  readonly request: boolean;
+  readonly onLetGo: (to: ConfirmTarget) => void;
+}): ReactElement | null {
+  const notes = useUnsavedRecords("decision").filter(({ words }) => words.enquiryId === enquiry.id && !words.sending);
+  if (notes.length === 0) return null;
+  const state = stageLabel(enquiry.state, request).toLowerCase();
+  const line = ({ words }: KeptRecord<"decision">): ReactElement => {
+    const said = enquiryAddress(enquiry) === null ? { ...NOTE_WORDS[words.to], not: "saved" } : NOTE_WORDS[words.to];
+    const offered = offersDecision(enquiry.state, request, words.to);
+    return (
+      <div key={words.to} className="enq-kept">
+        <p>{offered
+          ? `Your note for ${said.doing} is kept, and not ${said.not} yet. Press “${said.button}” to go on with it.`
+          : `What you wrote for ${said.doing} was not ${said.not}: this ${request ? "request" : "enquiry"} is ${state} now.`}</p>
+        {!offered && <blockquote className="enq-quote">{words.note}</blockquote>}
+        <button type="button" className="enq-quiet" onClick={() => { onLetGo(words.to); }}>Let the note go</button>
+      </div>
+    );
+  };
+  return <>{notes.map(line)}</>;
+}
 
 function ConfirmStep({ enquiry, to, roomName, diarySays, saving, failure, onConfirm, onCancel }: {
   readonly enquiry: Enquiry;
@@ -623,10 +687,20 @@ function ConfirmStep({ enquiry, to, roomName, diarySays, saving, failure, onConf
   const questionId = useId();
   const consequenceId = useId();
   const diaryId = useId();
-  const [note, setNote] = useState("");
+  const [kept, keep] = useDeskWords("decision", noteRecord(enquiry.id, to));
+  const note = kept?.note ?? "";
+  const write = (next: string): void => {
+    keep(next.trim() === "" ? null
+      : { enquiryId: enquiry.id, title: enquiryName(enquiry), to, note: next, sending: false, setAside: false });
+  };
+  // Asked again, a note set aside is being written again.
+  const setAside = kept?.setAside === true;
+  useEffect(() => {
+    if (kept !== null && setAside) keep({ ...kept, setAside: false });
+  }, [kept, setAside, keep]);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const questionRef = useRef<HTMLParagraphElement>(null);
-  const words = CONFIRM_WORDS[to];
+  const words = { ...CONFIRM_WORDS[to], ...(enquiryAddress(enquiry) === null ? UNSENT_WORDS[to] : undefined) };
 
   // A precise pointer goes straight to the note; on touch the keyboard would
   // cover the confirmation, so focus lands on the question instead.
@@ -649,7 +723,7 @@ function ConfirmStep({ enquiry, to, roomName, diarySays, saving, failure, onConf
       <label>
         <span>{words.noteLabel}</span>
         <textarea ref={noteRef} value={note} maxLength={1000} rows={3} disabled={saving}
-          onChange={(event) => { setNote(event.target.value); }}
+          onChange={(event) => { write(event.target.value); }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();

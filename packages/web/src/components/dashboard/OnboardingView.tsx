@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { Building2, Check, Copy, Plus, RefreshCw, ShieldCheck, UserPlus } from "lucide-react";
 import { BILLING_PROVIDERS, VENUE_INVITATION_ROLES, type BillingProvider, type CreateManagedOnboardingResult,
-  type OnboardingSummary, type VenueInvitationRole, type Workspace, type WorkspaceMembership } from "@omnitwin/types";
+  type OnboardingProject, type OnboardingSummary, type VenueInvitationRole, type Workspace, type WorkspaceEntitlement, type WorkspaceMembership } from "@omnitwin/types";
 import { createManagedOnboarding, getOnboardingSummary, inviteWorkspaceMembers, revokeWorkspaceInvitation } from "../../api/onboarding.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { OnboardingSetupControls } from "./OnboardingSetupControls.js";
+import { keepWords, unsavedRecords, useUnsavedRecords } from "./desk-words.js";
+import { useAuthStore } from "../../stores/auth-store.js";
+import { NotSavedYet, type NotSaved } from "./NotSavedYet.js";
+import { OnboardingSetupControls, type SetupForm } from "./OnboardingSetupControls.js";
+import { billingChange, reviewChange, withBilling, withReview } from "./setup-unsaved.js";
 import "./OnboardingView.css";
 
 // Every invitable role needs a name here; the Record type makes a new role in
@@ -145,8 +149,9 @@ function membershipState(member: WorkspaceMembership, summary: OnboardingSummary
   return { label: "Awaiting sign-in", tone: "pending", expiresAt: invitation?.expiresAt ?? null };
 }
 
-function WorkspaceAccess({ workspace, summary, onChanged, onBusy }: {
-  readonly workspace: Workspace; readonly summary: OnboardingSummary; readonly onChanged: () => Promise<void>; readonly onBusy: (busy: boolean) => void;
+function WorkspaceAccess({ workspace, summary, focusOn, onRecord, onChanged, onBusy }: {
+  readonly workspace: Workspace; readonly summary: OnboardingSummary; readonly focusOn: SetupForm | null;
+  readonly onRecord: (record: SetupRecord) => void; readonly onChanged: () => Promise<OnboardingSummary | null>; readonly onBusy: (busy: boolean) => void;
 }): ReactElement {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<VenueInvitationRole>("admin");
@@ -200,20 +205,44 @@ function WorkspaceAccess({ workspace, summary, onChanged, onBusy }: {
       </fieldset></form></div>
     {error !== null && <p className="onboarding-error" role="alert">{error}</p>}{notice !== null && <p className="onboarding-success" role="status">{notice}</p>}
     <RegistrationLink /><OnboardingSetupControls workspace={workspace} project={summary.projects.find((item) => item.workspaceId === workspace.id)}
-      entitlement={summary.entitlements.find((item) => item.workspaceId === workspace.id)} onChanged={onChanged} onBusy={onBusy} />
+      entitlement={summary.entitlements.find((item) => item.workspaceId === workspace.id)} focusOn={focusOn} onRecord={onRecord} onChanged={onChanged} onBusy={onBusy} />
   </section>;
 }
 
+type SetupRecord = { readonly project: OnboardingProject } | { readonly entitlement: WorkspaceEntitlement };
+
+/** What the person has typed that the records, read again, now hold: a save
+ *  whose answer was lost, or the same thing written by somebody else. */
+function letGoOfRecorded(person: string, summary: OnboardingSummary): void {
+  for (const { record, words } of unsavedRecords(person, "review")) {
+    const project = summary.projects.find((item) => item.id === record);
+    if (project !== undefined && reviewChange(project, words.changes) === null) keepWords(person, "review", record, null);
+  }
+  for (const { record, words } of unsavedRecords(person, "billing")) {
+    const entitlement = summary.entitlements.find((item) => item.id === record);
+    if (entitlement !== undefined && billingChange(entitlement, words.changes) === null) keepWords(person, "billing", record, null);
+  }
+}
+
 export function OnboardingView(): ReactElement {
+  const person = useAuthStore((state) => state.user?.id ?? "");
+  const unsavedReviews = useUnsavedRecords("review"); const unsavedBilling = useUnsavedRecords("billing");
+  const [goTo, setGoTo] = useState<{ readonly workspaceId: string; readonly form: SetupForm } | null>(null);
   const [summary, setSummary] = useState<OnboardingSummary | null>(null); const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null); const [selectedId, setSelectedId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false); const [busy, setBusy] = useState(false); const [createdEmail, setCreatedEmail] = useState<string | null>(null);
   const requestId = useRef(0);
-  const load = useCallback(async (): Promise<void> => {
+  const load = useCallback(async (): Promise<OnboardingSummary | null> => {
     const request = ++requestId.current; setLoading(true); setError(null);
-    try { const data = await getOnboardingSummary(); if (request === requestId.current) setSummary(data); }
-    catch (failure) { if (request === requestId.current) setError(errorMessage(failure)); }
+    try {
+      const data = await getOnboardingSummary();
+      if (request === requestId.current) { letGoOfRecorded(useAuthStore.getState().user?.id ?? "", data); setSummary(data); }
+      return data;
+    } catch (failure) { if (request === requestId.current) setError(errorMessage(failure)); return null; }
     finally { if (request === requestId.current) setLoading(false); }
+  }, []);
+  const adopt = useCallback((record: SetupRecord): void => {
+    setSummary((current) => current === null ? current : "project" in record ? withReview(current, record.project) : withBilling(current, record.entitlement));
   }, []);
   useEffect(() => { void load(); return () => { requestId.current++; }; }, [load]);
   const workspace = summary?.workspaces.find((item) => item.id === selectedId) ?? summary?.workspaces[0];
@@ -225,16 +254,29 @@ export function OnboardingView(): ReactElement {
       projects: [...current.projects, result.project], entitlements: [...current.entitlements, result.entitlement] });
     setCreatedEmail(result.ownerMembership.email); setSelectedId(result.workspace.id); setCreating(false); void load();
   };
+  const notSaved = (form: SetupForm, record: string, words: { readonly workspaceId: string; readonly workspaceName: string }): NotSaved => ({
+    key: `${form}/${record}`, title: `${form === "review" ? "Setup review" : "Billing verification"} for ${words.workspaceName}`, opening: busy,
+    onOpen: summary?.workspaces.some((item) => item.id === words.workspaceId) !== true ? null : () => {
+      if (busy) return;
+      setSelectedId(words.workspaceId); setCreating(false); setCreatedEmail(null); setGoTo({ workspaceId: words.workspaceId, form });
+    },
+    onLetGo: () => { keepWords(person, form, record, null); },
+  });
+  const elsewhere = [...unsavedReviews.map(({ record, words }) => ({ words, item: notSaved("review", record, words) })),
+    ...unsavedBilling.map(({ record, words }) => ({ words, item: notSaved("billing", record, words) }))]
+    .filter(({ words }) => showCreate || words.workspaceId !== workspace?.id).map(({ item }) => item);
   return <div className="onboarding-shell"><header className="onboarding-hero"><div><h1>Clients & access</h1></div><div className="onboarding-hero-mark" aria-hidden="true"><Building2 strokeWidth={0.8} /></div></header>
     <div className="onboarding-toolbar"><div><p>Venviewer platform administration</p></div><div className="onboarding-toolbar-actions">
-      {summary !== null && summary.workspaces.length > 0 && <label className="onboarding-field"><span className="onboarding-sr-only">Client workspace</span><select disabled={busy} value={showCreate ? "" : workspace?.id ?? ""} onChange={(event) => { setSelectedId(event.target.value); setCreating(false); setCreatedEmail(null); }}><option value="" disabled>Choose a client</option>{summary.workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+      {summary !== null && summary.workspaces.length > 0 && <label className="onboarding-field"><span className="onboarding-sr-only">Client workspace</span><select disabled={busy} value={showCreate ? "" : workspace?.id ?? ""} onChange={(event) => { setSelectedId(event.target.value); setCreating(false); setCreatedEmail(null); setGoTo(null); }}><option value="" disabled>Choose a client</option>{summary.workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
       <button type="button" className="onboarding-button onboarding-button--secondary" disabled={loading || busy} onClick={() => { void load(); }} aria-label="Refresh clients"><RefreshCw size={17} aria-hidden="true" />Refresh</button>
-      {summary !== null && !showCreate && <button type="button" className="onboarding-button" disabled={busy} onClick={() => { setCreating(true); setCreatedEmail(null); }}><Plus size={18} aria-hidden="true" />Add client</button>}
+      {summary !== null && !showCreate && <button type="button" className="onboarding-button" disabled={busy} onClick={() => { setCreating(true); setCreatedEmail(null); setGoTo(null); }}><Plus size={18} aria-hidden="true" />Add client</button>}
     </div></div>
+    <div role="status">{summary !== null && <NotSavedYet on="clients" intro="Not saved yet:" items={elsewhere} />}</div>
     {loading && <ActivityStatus variant={summary === null ? "panel" : "inline"}>{summary === null ? "Loading client workspaces…" : "Refreshing client access…"}</ActivityStatus>}
     {error !== null && <div className="onboarding-error" role="alert"><strong>{summary === null ? "Client workspaces are unavailable." : "The latest access state could not be loaded."}</strong><p>{error}</p><button type="button" className="onboarding-button onboarding-button--secondary" disabled={loading || busy} onClick={() => { void load(); }}>Retry</button></div>}
     {summary !== null && showCreate && <CreateWorkspace summary={summary} onCreated={handleCreated} onBusy={setBusy} onCancel={() => { setCreating(false); }} />}
     {summary !== null && !showCreate && workspace !== undefined && <>{createdEmail !== null && <div role="status" className="onboarding-success">Client workspace created. Access is recorded for {createdEmail}; share the account link below.</div>}
-      <WorkspaceAccess key={workspace.id} workspace={workspace} summary={summary} onChanged={load} onBusy={setBusy} /></>}
+      <WorkspaceAccess key={workspace.id} workspace={workspace} summary={summary} focusOn={goTo?.workspaceId === workspace.id ? goTo.form : null}
+        onRecord={adopt} onChanged={load} onBusy={setBusy} /></>}
   </div>;
 }

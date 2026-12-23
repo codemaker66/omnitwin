@@ -11,7 +11,7 @@ import type {
   OpsTask,
   UpdateOnboardingProject,
   VenueDashboardAnalytics,
-  VerifyWorkspaceEntitlement,
+  ChangeWorkspaceEntitlement,
   WorkspaceEntitlement,
   WorkspaceMembership,
 } from "@omnitwin/types";
@@ -1603,20 +1603,21 @@ async function mockDashboardRoutes(page: Page, options: DashboardMockOptions = {
     void route.fulfill({ json: { data: updatedProject } });
   });
   await page.route(`${API}/onboarding/entitlements/${ONBOARDING_ENTITLEMENT_ID}/provider-verification`, (route) => {
-    const body = route.request().postDataJSON() as VerifyWorkspaceEntitlement;
+    const body = route.request().postDataJSON() as ChangeWorkspaceEntitlement;
     const fallbackEntitlement = onboardingCreateResultFixture().entitlement;
     const currentEntitlement = onboardingSummary.entitlements.find((entitlement) => entitlement.id === ONBOARDING_ENTITLEMENT_ID) ?? fallbackEntitlement;
-    const providerVerifiedAt = body.providerVerificationStatus === "provider_verified" ? NOW : null;
+    const providerVerificationStatus = body.providerVerificationStatus ?? currentEntitlement.providerVerificationStatus;
+    const providerVerifiedAt = providerVerificationStatus === "provider_verified" ? NOW : null;
     const updatedEntitlement: WorkspaceEntitlement = {
       ...currentEntitlement,
-      billingProvider: body.billingProvider,
-      providerCustomerRef: body.providerCustomerRef ?? null,
-      providerEntitlementRef: body.providerEntitlementRef ?? null,
-      providerEvidenceRef: body.providerEvidenceRef ?? null,
-      providerVerificationStatus: body.providerVerificationStatus,
+      billingProvider: body.billingProvider ?? currentEntitlement.billingProvider,
+      providerCustomerRef: body.providerCustomerRef === undefined ? currentEntitlement.providerCustomerRef : body.providerCustomerRef,
+      providerEntitlementRef: body.providerEntitlementRef === undefined ? currentEntitlement.providerEntitlementRef : body.providerEntitlementRef,
+      providerEvidenceRef: body.providerEvidenceRef === undefined ? currentEntitlement.providerEvidenceRef : body.providerEvidenceRef,
+      providerVerificationStatus,
       providerVerifiedAt,
-      accessEnforced: body.accessEnforced,
-      status: body.providerVerificationStatus === "provider_verified" ? "active" : "pending_provider_verification",
+      accessEnforced: body.accessEnforced ?? currentEntitlement.accessEnforced,
+      status: providerVerificationStatus === "provider_verified" ? "active" : "pending_provider_verification",
       updatedAt: NOW,
     };
     savedProviderGates.push(`${updatedEntitlement.billingProvider}|${updatedEntitlement.providerVerificationStatus}|${String(updatedEntitlement.accessEnforced)}`);
@@ -3049,12 +3050,20 @@ test.describe("SS++ deep modal, drawer, role, disabled, and error states", () =>
 
     await page.getByText("Setup review and billing", { exact: true }).click();
     const saveProjectGate = page.getByRole("button", { name: "Save setup review for Trades Hall deployment" });
+    const currentStep = page.getByLabel("Current step for Trades Hall deployment");
+    await currentStep.fill("Owner accepted by telephone.");
     await saveProjectGate.click();
     await expect(page.getByRole("alert")).toContainText("button audit project gate failure");
     await expect(saveProjectGate).toBeEnabled();
+    await expect(currentStep).toHaveValue("Owner accepted by telephone.");
+
+    // Called away to another client, the person finds what they typed again.
+    await page.getByRole("button", { name: "Add client", exact: true }).click();
+    await page.getByRole("button", { name: "Setup review for Trades Hall deployment", exact: true }).click();
+    await expect(currentStep).toHaveValue("Owner accepted by telephone.");
 
     await saveProjectGate.click();
-    await expect.poll(() => mock.savedProjectGates).toContain("admin_invite|pending_review|Workspace owner invitation is pending acceptance.");
+    await expect.poll(() => mock.savedProjectGates).toContain("admin_invite|pending_review|Owner accepted by telephone.");
     await expect(page.getByText("Setup review saved.", { exact: true })).toBeVisible();
   });
 });

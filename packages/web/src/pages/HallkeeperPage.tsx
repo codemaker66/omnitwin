@@ -49,7 +49,7 @@ import { PaperCopyStamp, paperCopyLine, usePrintedAt } from "../components/hallk
 import { formatSheetTimes } from "../components/hallkeeper/sheet-facts.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
-import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow } from "../lib/device-answer.js";
+import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow, SEND_HOLDS_SYNC_MS } from "../lib/device-answer.js";
 import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
 import { useAuthStore } from "../stores/auth-store.js";
 import { CLIENT_SIDE_ROLES, hasRole } from "../lib/role-capabilities.js";
@@ -1114,6 +1114,19 @@ export function HallkeeperPage(): React.ReactElement {
     const person = { refused: false };
     /** Asked afresh before each read and each tick: an answer in between may have refused them. */
     const personRefused = (): boolean => person.refused;
+    // Turns that had no end in time: a tick whose send hangs, or whose row a
+    // tap still holds. The sync goes on to the ticks behind them, which wait
+    // for nobody, and each is settled by its own answer when that comes.
+    const stillOut: Promise<void>[] = [];
+    const goOnAfter = async (turn: Promise<void>): Promise<void> => {
+      if (!(await answeredWithin(turn, SEND_HOLDS_SYNC_MS)).answered) stillOut.push(turn);
+    };
+    /** What the sheet shows once ticks have landed, or been refused and set
+     *  aside: what the server now holds, not what was hoped for. */
+    const showAnswers = (): void => {
+      if (replays.answered && mountedRef.current && activeConfigRef.current === sheetId) refreshChecksRef.current();
+      readRefused();
+    };
     // A tick the server refused for good, set aside on the device first, then
     // cleared from the queue: a page that dies in between leaves it in both,
     // and the next sync sets it aside again. Not kept aside, it stays queued.
@@ -1167,10 +1180,10 @@ export function HallkeeperPage(): React.ReactElement {
             // for good and named, as a refused write is, rather than left
             // waiting unseen for a read that will never come.
             for (const op of ops) {
-              await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
+              await goOnAfter(inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
                 if (!(await stillQueued(op)) || waitsForItsAuthor(op, sentAs)) return;
                 if (await setAsideThenClear(op, 404)) replays.answered = true;
-              });
+              }));
             }
             continue;
           }
@@ -1182,7 +1195,9 @@ export function HallkeeperPage(): React.ReactElement {
         }
 
         const converged = partitionReplay(ops, serverChecked).converged.filter((op) => !moving.has(op));
-        const replay = ops.filter((op) => !converged.includes(op));
+        // The rows nobody is writing go first: a tap that hangs holds up only its own.
+        const waits = ops.filter((op) => !converged.includes(op));
+        const replay = [...waits.filter((op) => !moving.has(op)), ...waits.filter((op) => moving.has(op))];
 
         // Each queued tick takes its row's turn, behind any tap already
         // on its way, and is looked up again when the turn comes: a tap
@@ -1191,13 +1206,13 @@ export function HallkeeperPage(): React.ReactElement {
 
         // Server already satisfies these — safe to drop, no network.
         for (const op of converged) {
-          await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => { await ackProgressIf(op); });
+          await goOnAfter(inRowOrder(op.configId, op.rowKey, scopeEventId, async () => { await ackProgressIf(op); }));
         }
 
         // Server still differs — replay each desired checked state.
         for (const op of replay) {
           if (personRefused()) break;
-          await inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
+          await goOnAfter(inRowOrder(op.configId, op.rowKey, scopeEventId, async () => {
             // Gone since the queue was listed: the sheet may still show it.
             if (!(await stillQueued(op))) { replays.answered = true; return; }
             const sentAs = useAuthStore.getState().user?.id ?? null;
@@ -1225,7 +1240,7 @@ export function HallkeeperPage(): React.ReactElement {
               await ackProgressIf(op);
               replays.answered = true;
             }
-          });
+          }));
         }
       }
 
@@ -1239,10 +1254,11 @@ export function HallkeeperPage(): React.ReactElement {
         next.delete(sheetId);
         return next;
       });
-      // The open sheet's ticks have landed, or been refused and set aside:
-      // show what the server now holds, not what was hoped for.
-      if (replays.answered && mountedRef.current && activeConfigRef.current === sheetId) refreshChecksRef.current();
-      readRefused();
+      showAnswers();
+      if (stillOut.length > 0) void Promise.allSettled(stillOut).then(async () => {
+        showPending(await listPendingProgress());
+        showAnswers();
+      }).catch(() => undefined);
     }
   }, [showPending, noteAnswer, refusedStore, readRefused]);
 
