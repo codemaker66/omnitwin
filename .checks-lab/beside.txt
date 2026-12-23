@@ -1,0 +1,11 @@
+src/components/dashboard/__tests__/DashboardAsyncAccessibility.test.tsx
+src/components/dashboard/__tests__/DashboardLayout.test.tsx
+src/components/dashboard/__tests__/LoadoutsView.test.tsx
+src/components/dashboard/__tests__/StaffShell.test.tsx
+src/components/dashboard/__tests__/EnquiriesView.test.tsx
+src/components/dashboard/find/__tests__/FindPalette.test.tsx
+src/pages/__tests__/DashboardPage.venue.test.tsx
+src/__tests__/dashboard.test.ts
+src/pages/diary/__tests__/DiaryBoardPage.test.tsx
+src/hooks/__tests__/use-planner-venue-identity.test.tsx
+src/lib/__tests__/planner-venue-resolution.test.ts

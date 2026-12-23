@@ -1,0 +1,29 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route-beside",
+          "tests": "route-beside.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "the-freeze",
+          "tests": "freeze.txt",
+          "pkg": "api",
+          "times": 3
+        }
+      ]
+    }
+  }
+}
