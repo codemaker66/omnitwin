@@ -16,6 +16,8 @@ import {
   latestObservation,
   observationMeansInUse,
   observationMeansOver,
+  requestRoundStart,
+  requestWaitingSince,
 } from "@omnitwin/types";
 import { VENUE_TIME_ZONE, formatWallDay, formatWallTime, msToWallInput } from "../../diary/lib/board-time.js";
 import { boardDate } from "./board-day-date.js";
@@ -116,7 +118,8 @@ export interface SlotAttention {
   readonly unownedCount: number;
   /** The owner to name when every open request has one. */
   readonly ownerName: string | null;
-  /** The oldest unowned request's arrival, for "waiting 3 min". */
+  /** Since when the longest-waiting unowned request has waited, for "waiting
+   *  3 min": since it was asked, reopened or handed on. */
   readonly waitingSinceMs: number | null;
   /** One 200 ms arrival stamp while the newest request is fresh. */
   readonly arrived: boolean;
@@ -200,12 +203,19 @@ export interface DayBoardSlotRequest {
   readonly ownerName?: string | null;
   /** ISO-8601 instant, as the API serialises it. */
   readonly createdAt: string;
+  /** When it was last opened again, and last handed on: it has waited since. */
+  readonly reopenedAt?: string | null;
+  readonly handedOverAt?: string | null;
+  /** While it is handed on and not taken yet: who it was handed to. */
+  readonly handoverToUserId?: string | null;
+  readonly handoverToName?: string | null;
 }
 
 export interface DayBoardRequestSignal {
   /** Everything not yet finished. */
   readonly openCount: number;
-  /** Of those, the ones nobody has even said they have seen. */
+  /** Of those, the ones nobody has taken: seen is not taken, and one handed
+   *  on waits until its relief takes it. */
   readonly waitingCount: number;
   /** At least one urgent request is still waiting. */
   readonly urgent: boolean;
@@ -227,6 +237,21 @@ function unowned(request: DayBoardSlotRequest): boolean {
   return isUnownedRequest({ state: request.state, ownerUserId: request.ownerUserId ?? null });
 }
 
+/** When this round of a request began: it arrives again when it is reopened. */
+function arrivedAtMs(request: DayBoardSlotRequest): number {
+  return Date.parse(requestRoundStart({ createdAt: request.createdAt, reopenedAt: request.reopenedAt ?? null }));
+}
+
+/** Since when it has waited for somebody to take it. */
+function waitingSinceMs(request: DayBoardSlotRequest): number {
+  return Date.parse(requestWaitingSince({
+    state: request.state,
+    createdAt: request.createdAt,
+    reopenedAt: request.reopenedAt ?? null,
+    handedOverAt: request.handedOverAt ?? null,
+  }));
+}
+
 /**
  * What a slot says about its open requests at a given instant. Pure, so the
  * slab, the board and the tests all agree — and so "one pulse, then steady"
@@ -239,12 +264,12 @@ export function deriveSlotRequestSignal(
   const open = requests.filter(isOpenRequest);
   if (open.length === 0) return null;
 
-  const waiting = open.filter((request) => request.state === "sent" || request.state === "reopened");
+  const waiting = open.filter(unowned);
   const newest = open.reduce<DayBoardSlotRequest | null>((latest, request) => {
     if (latest === null) return request;
-    return Date.parse(request.createdAt) > Date.parse(latest.createdAt) ? request : latest;
+    return arrivedAtMs(request) > arrivedAtMs(latest) ? request : latest;
   }, null);
-  const newestAtMs = newest === null ? null : Date.parse(newest.createdAt);
+  const newestAtMs = newest === null ? null : arrivedAtMs(newest);
   const fresh = newestAtMs !== null
     && nowMs - newestAtMs >= 0
     && nowMs - newestAtMs < REQUEST_PULSE_WINDOW_MS;
@@ -278,7 +303,7 @@ export function deriveSlotAttention(
   if (open.length === 0) return null;
   const nobodyHas = open.filter(unowned);
   const urgent = nobodyHas.some((request) => request.urgency === "now");
-  const newestAtMs = Math.max(...open.map((request) => Date.parse(request.createdAt)));
+  const newestAtMs = Math.max(...open.map(arrivedAtMs));
   const arrived = nowMs - newestAtMs >= 0 && nowMs - newestAtMs < REQUEST_PULSE_WINDOW_MS;
   const owned = open.filter((request) => !unowned(request));
   const ownerName = owned.length === 0
@@ -289,7 +314,7 @@ export function deriveSlotAttention(
     count: open.length,
     unownedCount: nobodyHas.length,
     ownerName,
-    waitingSinceMs: nobodyHas.length === 0 ? null : Math.min(...nobodyHas.map((request) => Date.parse(request.createdAt))),
+    waitingSinceMs: nobodyHas.length === 0 ? null : Math.min(...nobodyHas.map(waitingSinceMs)),
     arrived,
   };
 }
@@ -421,8 +446,13 @@ export interface UnownedRequest {
   readonly quantity: number | null;
   readonly urgency: RequestUrgency;
   readonly state: RequestState;
-  readonly createdAtMs: number;
-  /** "Chairs × 10 · Grand Hall · waiting 3 min" */
+  /** Since when it has waited: asked, reopened or handed on. */
+  readonly waitingSinceMs: number;
+  /** Whether the reader of the board may be told to take it. One handed to a
+   *  colleague is that colleague's to take, and nobody else's to be sent to. */
+  readonly forReader: boolean;
+  /** "Chairs × 10 · Grand Hall · waiting 3 min", or "… · handed to Callum,
+   *  waiting 3 min" while his taking it is waited for. */
   readonly line: string;
 }
 
@@ -432,7 +462,8 @@ export type NextActionKind = "request" | "slot" | "quiet";
 export interface NextAction {
   readonly kind: NextActionKind;
   /** Before the words of a request: "URGENT" for an urgent one, "Take now"
-   *  for any other. Null for a slot or a quiet day. */
+   *  for any other, "Not taken yet" for one a colleague was handed. Null for
+   *  a slot or a quiet day. */
   readonly label: string | null;
   /** What to take or where to look: "Chairs × 10 · Saloon · waiting 3 min". */
   readonly words: string;
@@ -625,29 +656,44 @@ export function isBoardWorthy(entry: CalendarBookingEntry): boolean {
   return entry.status === "active" && entry.kind !== "prospect";
 }
 
-function unownedLine(request: DayBoardSlotRequest, roomName: string | null, nowMs: number): string {
+function unownedLine(request: DayBoardSlotRequest, roomName: string | null, nowMs: number, readerId: string | null): string {
   const what = request.quantity === null
     ? describeRequestKind(request.kind)
     : `${describeRequestKind(request.kind)} × ${String(request.quantity)}`;
-  const waiting = Math.max(0, Math.floor((nowMs - Date.parse(request.createdAt)) / MIN_MS));
+  const waiting = Math.max(0, Math.floor((nowMs - waitingSinceMs(request)) / MIN_MS));
   const where = roomName === null ? what : `${what} · ${roomName}`;
-  return `${where} · waiting ${formatMinutes(waiting)}`;
+  // Handed on, it is somebody's to take: who, before for how long.
+  const to = request.state !== "handed-over" ? ""
+    : handedTo(request, readerId) ? "handed to you, "
+      : `handed to ${request.handoverToName ?? "a colleague"}, `;
+  return `${where} · ${to}waiting ${formatMinutes(waiting)}`;
+}
+
+function handedTo(request: DayBoardSlotRequest, readerId: string | null): boolean {
+  return readerId !== null && request.handoverToUserId === readerId;
 }
 
 /** This hallkeeper's next action: an urgent request nobody owns first, then
  *  any unowned request, then the slot nearest its next moment, then quiet.
- *  A request carries its label ("URGENT" or "Take now") apart from its
- *  words, so the board can set the label in capitals of its own. */
+ *  One that waits for the colleague it was handed to comes after those of the
+ *  same urgency that the reader could take themselves, and never tells them
+ *  to take it: an urgent one stands first on everybody's board as "URGENT",
+ *  with whose it is to take.
+ *  A request carries its label ("URGENT", "Take now" or "Not taken yet")
+ *  apart from its words, so the board can set the label in capitals of its
+ *  own. */
 export function deriveNextAction(
   lanes: readonly DayBoardLane[],
   unownedRail: readonly UnownedRequest[],
   nowMs: number,
   timeZone: string = VENUE_TIME_ZONE,
 ): NextAction {
-  const first = unownedRail[0];
+  const pressing = unownedRail.filter((item) => item.urgency === "now");
+  const first = pressing.find((item) => item.forReader) ?? pressing[0]
+    ?? unownedRail.find((item) => item.forReader) ?? unownedRail[0];
   if (first !== undefined) {
     const urgent = first.urgency === "now";
-    const label = urgent ? "URGENT" : "Take now";
+    const label = urgent ? "URGENT" : first.forReader ? "Take now" : "Not taken yet";
     return {
       kind: "request", label, words: first.line, urgent, line: `${label}: ${first.line}`,
       bookingId: first.bookingId, requestId: first.id,
@@ -689,6 +735,9 @@ export function deriveDayBoard(
   /** The venue's day boundary hour (S8): a booking that runs for days counts
    *  its days on the board's day, as the heading does. Midnight by default. */
   dayBoundaryHour = 0,
+  /** Who reads the board, so a request handed to them says so. Null where it
+   *  is nobody in particular, as on the wall. */
+  readerId: string | null = null,
 ): DayBoard {
   const requestsByBooking = groupRequestsByBooking(requests);
   const observationsByBooking = groupObservationsByBooking(observations);
@@ -1007,8 +1056,9 @@ export function deriveDayBoard(
         quantity: request.quantity,
         urgency: request.urgency,
         state: request.state,
-        createdAtMs: Date.parse(request.createdAt),
-        line: unownedLine(request, roomName, nowMs),
+        waitingSinceMs: waitingSinceMs(request),
+        forReader: request.state !== "handed-over" || handedTo(request, readerId),
+        line: unownedLine(request, roomName, nowMs, readerId),
       };
     })
     // Urgent first, then the longest wait: the order the panel says it keeps
@@ -1017,7 +1067,7 @@ export function deriveDayBoard(
     // under one asked for "soon" at 13:40 while the sentence names its wait.
     .sort((a, b) => {
       const byUrgency = (a.urgency === "now" ? 0 : 1) - (b.urgency === "now" ? 0 : 1);
-      return byUrgency !== 0 ? byUrgency : a.createdAtMs - b.createdAtMs;
+      return byUrgency !== 0 ? byUrgency : a.waitingSinceMs - b.waitingSinceMs;
     });
 
   return { lanes, nextBoundaryMs, unowned: rail, nextAction: deriveNextAction(lanes, rail, nowMs, timeZone) };

@@ -320,7 +320,7 @@ export type ChimeMemory = ReadonlyMap<string, string | null>;
 export interface ChimeDecision {
   /** Requests that landed since the last snapshot, unowned, not this person's own ask. */
   readonly arrivals: readonly string[];
-  /** Requests escalated to this administrator since the last snapshot. */
+  /** Requests escalated to this person since the last snapshot. */
   readonly escalations: readonly string[];
 }
 
@@ -332,8 +332,11 @@ export function rememberForChime(requests: readonly VenueRequest[]): ChimeMemory
  * Pure: which of the requests in a fresh snapshot chime for this person. The
  * first snapshot after mount (no memory yet) chimes for nothing, so opening
  * the board on a busy afternoon is silent; a request already known chimes
- * only when it is newly escalated and this person is an administrator; a
- * request both new and escalated chimes once, as an arrival.
+ * only when it is newly escalated and this person is one of those it escalated
+ * to, as the server says (the duty administrators of that hour, or the
+ * managers of a venue with no administrator; an older server does not say, and
+ * then it is the administrators); a request both new and escalated chimes
+ * once, as an arrival.
  */
 export function chimeWorthy(
   previous: ChimeMemory | null,
@@ -348,7 +351,8 @@ export function chimeWorthy(
       if (isUnownedRequest(request) && request.requestedByUserId !== me.id) arrivals.push(request.id);
       continue;
     }
-    if (me.role === "admin" && request.escalatedAt !== null && previous.get(request.id) === null) {
+    const escalatedToMe = request.escalatedToYou ?? me.role === "admin";
+    if (escalatedToMe && request.escalatedAt !== null && previous.get(request.id) === null) {
       escalations.push(request.id);
     }
   }

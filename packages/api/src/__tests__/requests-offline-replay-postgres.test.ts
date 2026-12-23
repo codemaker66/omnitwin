@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { RequestTransition, VenueRequest } from "@omnitwin/types";
+import { STAFF_AUDIENCE_ROLES, type RequestTransition, type VenueRequest } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { requestRoutes } from "../routes/requests.js";
 import { insertBoundBookings } from "../services/event-binding.js";
@@ -306,6 +306,40 @@ describe.skipIf(target === undefined)("offline request steps replayed on migrate
       expect(heard).toEqual(["accepted"]);
     } finally {
       stop();
+    }
+  });
+
+  it("tells the floor's inbox once when a request is reopened, pressed now or kept and sent later, and of no other step (T-1034)", async () => {
+    const f = await fixture();
+    const told: { readonly title: string; readonly audienceRoles: readonly string[]; readonly recipientUserIds: readonly string[]; readonly notificationIds: readonly string[]; readonly severity: string }[] = [];
+    const unsubscribe = subscribe("notification.created", {
+      name: `t1034-reopened-${randomUUID()}`,
+      handle: ({ venueId, title, audienceRoles, recipientUserIds, notificationIds, severity }) => {
+        if (venueId === f.venueId) told.push({ title, audienceRoles, recipientUserIds, notificationIds, severity });
+      },
+    });
+    // The bus runs its subscribers after the reply; let it.
+    const heard = async (): Promise<number> => { await new Promise((settle) => { setTimeout(settle, 50); }); return told.length; };
+    try {
+      expect((await step(f.elaine, f.requestId, { to: "resolved", outcome: "done" }, null)).statusCode).toBe(200);
+      expect(await heard()).toBe(0);
+      expect((await step(f.fiona, f.requestId, { to: "reopened", note: "Two are broken." }, null)).statusCode).toBe(200);
+      expect(await heard()).toBe(1);
+      expect((await step(f.elaine, f.requestId, { to: "resolved", outcome: "done" }, randomUUID())).statusCode).toBe(200);
+      const key = randomUUID();
+      for (let sent = 0; sent < 2; sent += 1) {
+        expect((await step(f.fiona, f.requestId, { to: "reopened", note: "Still two." }, key)).statusCode).toBe(200);
+      }
+      expect(await heard()).toBe(2);
+      const inbox = await db.select({ id: schema.eventPlanNotifications.id, title: schema.eventPlanNotifications.title })
+        .from(schema.eventPlanNotifications).where(eq(schema.eventPlanNotifications.venueId, f.venueId));
+      const again = inbox.filter((notice) => notice.title.startsWith("Asked for again")).map((notice) => notice.id);
+      expect(told.flatMap((news) => news.notificationIds).sort()).toEqual([...again].sort());
+      for (const news of told) {
+        expect(news).toMatchObject({ title: "A request was reopened in Grand Hall", audienceRoles: STAFF_AUDIENCE_ROLES, recipientUserIds: [], severity: "urgent" });
+      }
+    } finally {
+      unsubscribe();
     }
   });
 

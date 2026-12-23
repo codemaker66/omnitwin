@@ -122,6 +122,12 @@ export interface QueuedRequestStep {
    *  pressed (null for nobody's): the replay is refused if it has changed
    *  hands since, which its state alone cannot show. */
   readonly expectedOwnerUserId: string | null;
+  /** Which round of the request the step was pressed in: when it was made or
+   *  last reopened, as this person saw it. Finished, reopened and taken by the
+   *  same person, a request reads as it did, and only this differs. Absent
+   *  when the page could not tell: from a server or a page one release behind,
+   *  or a step pressed on top of a reopening that waits itself. */
+  readonly expectedRoundStartedAt?: string;
   readonly commandId: string;
   readonly authorUserId: string;
   readonly authorName: string;

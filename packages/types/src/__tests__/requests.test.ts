@@ -10,8 +10,12 @@ import {
   describeRequestKind,
   describeRequestOutcome,
   describeRequestState,
+  RequestListQuerySchema,
   isOpenRequest,
+  isUnownedRequest,
   nextRequestState,
+  requestRoundStart,
+  requestWaitingSince,
 } from "../requests.js";
 
 // Goal 19 S4: the people a request can be handed to, as the picker reads
@@ -122,9 +126,57 @@ describe("what may be sent to move a request", () => {
     expect(RequestTransitionSchema.safeParse({ to: "accepted", expectedState: "lost" }).success).toBe(false);
   });
 
+  it("carries the round a step was pressed in, on every step, as an instant and nothing else", () => {
+    const round = "2026-10-10T12:00:00.000Z";
+    for (const step of [
+      { to: "acknowledged" }, { to: "accepted" }, { to: "underway" }, { to: "handed-over", toUserId: UUID },
+      { to: "resolved", outcome: "done" }, { to: "reopened" },
+    ]) {
+      expect(RequestTransitionSchema.parse({ ...step, expectedRoundStartedAt: round })).toMatchObject({ expectedRoundStartedAt: round });
+      expect(RequestTransitionSchema.safeParse({ ...step, expectedRoundStartedAt: "this morning" }).success).toBe(false);
+    }
+  });
+
   it("refuses to carry a time, a layout or an audience", () => {
     expect(RequestTransitionSchema.safeParse({ to: "accepted", startsAt: "2026-10-10T12:00:00Z" }).success).toBe(false);
     expect(RequestTransitionSchema.safeParse({ to: "accepted", audienceRoles: ["client"] }).success).toBe(false);
+  });
+});
+
+describe("how long a request has waited, and for whom", () => {
+  const asked = "2026-10-10T12:00:00.000Z";
+  const again = "2026-10-10T15:00:00.000Z";
+  const handedOn = "2026-10-10T16:00:00.000Z";
+
+  it("begins a round when it is made, and a new one each time it is reopened", () => {
+    expect(requestRoundStart({ createdAt: asked, reopenedAt: null })).toBe(asked);
+    expect(requestRoundStart({ createdAt: asked, reopenedAt: again })).toBe(again);
+  });
+
+  it("waits since it was asked for, reopened or handed on, whichever its wait began with", () => {
+    const once = { createdAt: asked, reopenedAt: null, handedOverAt: null };
+    expect(requestWaitingSince({ ...once, state: "sent" })).toBe(asked);
+    expect(requestWaitingSince({ ...once, state: "acknowledged" })).toBe(asked);
+    expect(requestWaitingSince({ ...once, state: "reopened", reopenedAt: again })).toBe(again);
+    expect(requestWaitingSince({ ...once, state: "handed-over", handedOverAt: handedOn })).toBe(handedOn);
+    // Handed on once, and since finished and reopened: that handover is history.
+    expect(requestWaitingSince({ state: "reopened", createdAt: asked, reopenedAt: handedOn, handedOverAt: again })).toBe(handedOn);
+  });
+
+  it("is nobody's until somebody takes it: seen is not taken, nor is one its relief has not taken", () => {
+    expect(isUnownedRequest({ state: "sent", ownerUserId: null })).toBe(true);
+    expect(isUnownedRequest({ state: "acknowledged", ownerUserId: null })).toBe(true);
+    expect(isUnownedRequest({ state: "reopened", ownerUserId: null })).toBe(true);
+    expect(isUnownedRequest({ state: "handed-over", ownerUserId: UUID })).toBe(true);
+    expect(isUnownedRequest({ state: "accepted", ownerUserId: UUID })).toBe(false);
+    expect(isUnownedRequest({ state: "underway", ownerUserId: UUID })).toBe(false);
+    expect(isUnownedRequest({ state: "resolved", ownerUserId: UUID })).toBe(false);
+  });
+
+  it("asks for the next page by the last request read", () => {
+    expect(RequestListQuerySchema.parse({ olderThan: UUID }).olderThan).toBe(UUID);
+    expect(RequestListQuerySchema.parse({}).olderThan).toBeUndefined();
+    expect(RequestListQuerySchema.safeParse({ olderThan: "the last one" }).success).toBe(false);
   });
 });
 

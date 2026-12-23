@@ -79,19 +79,34 @@ export function projectRequest(
   return { state, ownerUserId, mine: ownerUserId !== null && ownerUserId === meId };
 }
 
+/** Which round of the request a press belongs to, as this person saw it: when
+ *  it was made or last reopened. Null when it cannot be told: an older server
+ *  does not say (and would refuse a step that named one), and a round this
+ *  person's own waiting "Reopen" is to begin has no start yet. */
+export function roundSeen(
+  request: Pick<VenueRequest, "roundStartedAt">,
+  steps: readonly WaitingStep[],
+  meId: string | null,
+): string | null {
+  if (request.roundStartedAt === undefined) return null;
+  const reopens = steps.some((step) => step.authorUserId === meId && step.transition.to === "reopened");
+  return reopens ? null : request.roundStartedAt;
+}
+
 /** Whether this person may take a request now ("I’ll do it" on the slot,
  *  Take it on the Day Board): the ladder allows it from where it stands once
  *  their waiting steps land, and a handover in flight is for the person it
- *  was handed to, or an admin. The server decides again. */
+ *  was handed to, for the one who handed it on (their relief may never come),
+ *  or an admin. The server decides again. */
 export function mayTakeRequest(
-  request: Pick<VenueRequest, "handoverToUserId">,
+  request: Pick<VenueRequest, "handoverToUserId" | "ownerUserId">,
   state: RequestState,
   meId: string | null,
   admin: boolean,
 ): boolean {
   if (!nextRequestState(state, "accepted").ok) return false;
   if (state !== "handed-over") return true;
-  return admin || (request.handoverToUserId !== null && request.handoverToUserId === meId);
+  return admin || (meId !== null && (request.handoverToUserId === meId || request.ownerUserId === meId));
 }
 
 const OUTCOME_WORDS: Readonly<Record<RequestOutcome, string>> = {
@@ -136,6 +151,17 @@ export function mintRequestKey(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** What became of an ask: the request the house holds under its key, or none.
+ *  `unsure` when no clear answer came, so the house may have it; `why` is the
+ *  reason it was refused, in the server's words, and none otherwise. */
+export interface AskAnswer {
+  readonly made: VenueRequest | null;
+  readonly unsure: boolean;
+  readonly why: string | null;
+}
+
+export const ASK_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether your request was sent. It is kept here; send it again as it is, and it will not be asked for twice.";
+
 export interface SlotRequestsApi {
   readonly status: "loading" | "ready" | "error";
   /** The clock the slabs read. Refreshed whenever a snapshot lands, so an
@@ -148,9 +174,9 @@ export interface SlotRequestsApi {
   /** Ask for the venue's open requests again after a failed load. Resolves
    *  once the answer, or the failure, has landed. */
   readonly retry: () => Promise<void>;
-  /** Resolves true once the request is made; false when it could not be
-   *  sent, with the reason in `failure`, keyed to this ask. */
-  readonly ask: (slot: SlotRequestsProps, input: AskForSomething) => Promise<boolean>;
+  /** Resolves with what became of the ask; the reason it could not be sent is
+   *  in `failure`, keyed to this ask. */
+  readonly ask: (slot: SlotRequestsProps, input: AskForSomething) => Promise<AskAnswer>;
   readonly move: (request: VenueRequest, transition: RequestTransition) => void;
   /** The request currently being moved, so one slab shows work and the rest
    *  stay still. */
@@ -183,7 +209,7 @@ export const SLOT_REQUESTS_UNAVAILABLE: SlotRequestsApi = {
   requests: EMPTY,
   requestsFor: () => EMPTY,
   retry: () => Promise.resolve(),
-  ask: () => Promise.resolve(false),
+  ask: () => Promise.resolve({ made: null, unsure: false, why: null }),
   move: () => { /* no provider mounted — nothing to send */ },
   busyId: null,
   askingKeys: NONE_ASKING,
