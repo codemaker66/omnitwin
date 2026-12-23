@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   createQuote: vi.fn(),
   deleteQuote: vi.fn(),
   transitionProposal: vi.fn(),
+  updateProposalTitle: vi.fn(),
   changeProposalLayout: vi.fn(),
   listSpaces: vi.fn(),
   getVenue: vi.fn(),
@@ -66,6 +67,7 @@ vi.mock("../../../api/proposals.js", async (importOriginal) => ({
   deleteQuote: mocks.deleteQuote,
   transitionProposal: mocks.transitionProposal,
   archiveProposalUnsigned: mocks.archiveProposalUnsigned,
+  updateProposalTitle: mocks.updateProposalTitle,
   changeProposalLayout: mocks.changeProposalLayout,
 }));
 vi.mock("../../../api/spaces.js", () => ({ listSpaces: mocks.listSpaces, getVenue: mocks.getVenue }));
@@ -242,6 +244,8 @@ beforeEach(() => {
   mocks.getProposalComments.mockResolvedValue([]);
   mocks.listSpaces.mockResolvedValue([]);
   mocks.listPricingRules.mockResolvedValue([]);
+  // Before a first version the composer reads the event at once.
+  mocks.getProposalEvent.mockRejectedValue(new ApiError(404, "Not found", "NOT_FOUND"));
   mocks.postProposalComment.mockResolvedValue(clientComment({ id: "comment-staff", authorType: "staff", authorName: "Venue team" }));
   mocks.getProposalDeposit.mockResolvedValue({ availability: "off", requests: [] });
   mocks.getProposalContract.mockResolvedValue({ acceptedVersion: null, clientEmail: null, versions: [] });
@@ -740,7 +744,7 @@ describe("the next step", () => {
 
   it("says what is and is not true when a step fails", async () => {
     existing = [proposal({ status: "sent", currentVersion: 1 })];
-    mocks.transitionProposal.mockRejectedValue(new Error("offline"));
+    mocks.transitionProposal.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
     render(<ProposalsDesk />);
     const panel = within(await openProposal());
     fireEvent.click(panel.getByTestId("withdraw-button"));

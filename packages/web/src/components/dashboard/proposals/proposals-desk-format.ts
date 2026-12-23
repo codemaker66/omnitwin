@@ -1,9 +1,10 @@
 import { archivedUnsignedNote, archivedUnsignedVersionIn, occasionLabel, type AcceptedDue, type DepositDue, type PricingType, type ProposalNextVersion, type ProposalVersionPayload } from "@omnitwin/types";
 import type { DeskProposal, ProposalDeskGroup, ProposalHistoryEntry } from "../../../api/proposals.js";
-import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
+import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { documentFacts } from "../../proposal/proposal-document-format.js";
 import { proposalStatusWords } from "../clients/clients-desk-format.js";
 import { relativeAge, venueMoment, type SummaryPart } from "../enquiries/enquiry-desk-format.js";
+import { quoteTotal, readQuoteLines, type QuoteLineRead } from "./quote-lines.js";
 
 // ---------------------------------------------------------------------------
 // The Proposals desk's words (roadmap X1): the groups a booker works in, what
@@ -388,6 +389,76 @@ export function startedAgainWords(fromVersion: number | null): string {
   return fromVersion === null ? "You started the first version again." : `You started again from version ${String(fromVersion)}.`;
 }
 
+/** What went wrong on a proposal that is no longer the one open, for the
+ *  person to hear where they are: its name, and what did not happen or could
+ *  not be confirmed. Opened again, it says the rest in its place. */
+export function elsewhereWords(title: string, where: "step" | "version" | "reply" | "layout" | "title", unconfirmed: boolean): string {
+  const of = `“${title}”`;
+  if (unconfirmed) {
+    const what = {
+      step: `the last step on ${of} went through`, version: `the version of ${of} saved`, reply: `the reply on ${of} was posted`,
+      layout: `the layout on ${of} changed`, title: `the name of ${of} changed`,
+    }[where];
+    return `We could not confirm whether ${what}. Open it to see where it stands.`;
+  }
+  const what = {
+    step: `The last step on ${of} did not go through.`, version: `The version of ${of} did not save.`, reply: `The reply on ${of} was not posted.`,
+    layout: `The layout on ${of} did not change.`, title: `The name of ${of} did not change.`,
+  }[where];
+  return `${what} Open it to see why.`;
+}
+
+/** The client's answer as the desk can record it for them. */
+export type ClientAnswer = "accepted" | "declined" | "changes_requested";
+
+export const CLIENT_ANSWERS: readonly { readonly to: ClientAnswer; readonly label: string }[] = [
+  { to: "accepted", label: "They accept it" },
+  { to: "declined", label: "They decline it" },
+  { to: "changes_requested", label: "They want changes" },
+];
+
+/** What recording an answer does: to the proposal, to what the client's link
+ *  shows, and to its deal when it has one. */
+export function answerConsequence(answer: ClientAnswer, version: number, hasDeal: boolean): string {
+  const it = `Version ${String(version)}`;
+  switch (answer) {
+    case "accepted":
+      return `${it} is marked accepted, with no name against it, and their link shows it as accepted.${hasDeal ? " Its deal is marked won." : ""} You can then prepare the contract and ask for the deposit here.`;
+    case "declined":
+      return `${it} is marked declined, and their link says so.${hasDeal ? " Its deal is marked lost." : ""} It cannot be sent again.`;
+    case "changes_requested":
+      return `You can write the next version here. Until you send it, their link shows version ${String(version)}, on hold.${hasDeal ? " Its deal moves to Negotiation." : ""}`;
+  }
+}
+
+/** What making the link does, said before it is made. */
+export function sendConsequence(proposal: Pick<DeskProposal, "status" | "currentVersion"> & Partial<Pick<DeskProposal, "sentVersion">>): string {
+  const made = "Nothing is emailed; you send the link.";
+  const current = String(proposal.currentVersion);
+  const sentVersion = proposal.sentVersion ?? null;
+  if (proposal.status === "accepted") {
+    return `It opens the version the client accepted, with its contract and deposit. Links they already have keep working. ${made}`;
+  }
+  if (proposal.status === "sent") {
+    return sentVersion !== null && sentVersion !== proposal.currentVersion
+      ? `Links the client already has will show version ${current} too. ${made}`
+      : `Links the client already has keep working. ${made}`;
+  }
+  const marks = "Making the link marks the proposal Sent.";
+  if (proposal.status !== "changes_requested" || sentVersion === null) return `${marks} ${made}`;
+  // Asked for changes: the same version again answers nothing, so it is said.
+  return sentVersion === proposal.currentVersion
+    ? `No version has been saved since the one they asked you to change, so they will see version ${current} again. ${marks} ${made}`
+    : `${marks} Links the client already has will show version ${current} too. ${made}`;
+}
+
+/** Where the client reads a reply, by where their link stands. */
+export function replyReadWords(proposal: Pick<DeskProposal, "status"> & Partial<Pick<DeskProposal, "linkOpen">>): string {
+  if (proposal.status === "draft") return "The client reads it on their link, once the proposal is sent.";
+  if (proposal.linkOpen === false) return "Their link no longer opens, so the client will not see it.";
+  return "The client reads it on their link. Nothing is emailed.";
+}
+
 /** Whether two drafts say the same, as a version would keep them. */
 export function sameWords(a: ComposerDraft, b: ComposerDraft): boolean {
   const lines = (of: ComposerDraft): string => JSON.stringify(of.lines.map((line) => [line.description.trim(), line.quantity.trim(), line.pounds.trim()]));
@@ -415,24 +486,28 @@ export function draftFromVersion(payload: ProposalVersionPayload | null): Compos
   };
 }
 
-interface ReadLine { readonly description: string; readonly quantity: number; readonly unitMinor: number }
+type SaidLine = Pick<QuoteLineRead, "description" | "quantity" | "unitAmountMinor">;
 
-function readLines(lines: readonly QuoteLineDraft[]): readonly ReadLine[] | null {
-  const read: ReadLine[] = [];
-  for (const line of lines) {
-    const quantity = Number(line.quantity);
-    const unitMinor = parsePoundsToMinor(line.pounds);
-    if (line.description.trim() === "" || !Number.isInteger(quantity) || quantity < 1 || unitMinor === null) return null;
-    read.push({ description: line.description.trim(), quantity, unitMinor });
-  }
-  return read;
-}
-
-function sameLines(a: readonly ReadLine[], b: readonly ReadLine[]): boolean {
+function sameLines(a: readonly SaidLine[], b: readonly SaidLine[]): boolean {
   return a.length === b.length && a.every((line, index) => {
     const other = b[index];
-    return other !== undefined && other.description === line.description && other.quantity === line.quantity && other.unitMinor === line.unitMinor;
+    return other !== undefined && other.description === line.description && other.quantity === line.quantity && other.unitAmountMinor === line.unitAmountMinor;
   });
+}
+
+/** Whether a saved version says just what a save was to say: its words and
+ *  its quote's lines. A save whose answer was lost is known by it. */
+export function versionSays(saved: ProposalVersionPayload, sent: Pick<ProposalVersionPayload, "title" | "clientMessage" | "capacityNote">,
+  lines: readonly SaidLine[]): boolean {
+  return saved.title === sent.title && saved.clientMessage === sent.clientMessage && saved.capacityNote === sent.capacityNote
+    && sameLines(saved.quote?.lineItems ?? [], lines);
+}
+
+/** The proposal's name when the version it starts from was saved under
+ *  another, in the start line's words: the client's page shows the name a
+ *  version was saved under. */
+export function nameChange(from: ProposalVersionPayload | null, title: string): readonly string[] {
+  return from === null || from.title === title ? [] : [`the name from “${from.title}” to “${title}”`];
 }
 
 /** What the new version changes from the latest one: "the message", "the
@@ -443,15 +518,13 @@ export function draftChanges(from: ProposalVersionPayload | null, draft: Compose
   const changes: string[] = [];
   if ((from.clientMessage ?? "") !== draft.message.trim()) changes.push("the message");
   if ((from.capacityNote ?? "") !== draft.capacityNote.trim()) changes.push("the capacity note");
-  const before: readonly ReadLine[] = (from.quote?.lineItems ?? [])
-    .map((item) => ({ description: item.description, quantity: item.quantity, unitMinor: item.unitAmountMinor }));
-  const after = readLines(draft.lines);
-  if (after === null) {
+  const after = readQuoteLines(draft.lines);
+  if (!after.ok) {
     changes.push("the quote");
-  } else if (!sameLines(before, after)) {
+  } else if (!sameLines(from.quote?.lineItems ?? [], after.lines)) {
     const currency = from.quote?.currency ?? "GBP";
     const beforeTotal = from.quote?.totalMinor ?? 0;
-    const afterTotal = after.reduce((sum, line) => sum + line.quantity * line.unitMinor, 0);
+    const afterTotal = quoteTotal(after.lines);
     changes.push(beforeTotal === afterTotal ? "the quote" : `the quote from ${money(beforeTotal, currency)} to ${money(afterTotal, currency)}`);
   }
   return changes;
