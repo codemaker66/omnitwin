@@ -51,7 +51,8 @@ bookings: only the erased person's name leaves it.
 | `proposal_comments` | what the client wrote: author name, email, words | on their proposals; on someone else's, signed with an address only they hold, signed with their name (in any case: a field that is only a name), or under their name in the change feed | on their proposals: client comments deleted (one signed with an address another live person holds is that person's: kept, without the erased person's name), staff comments lose the name. On someone else's proposal: kept for that client, without their name and address |
 | `proposal_status_history` | notes, including the client's words when they asked for changes or accepted | on their proposals | client notes cleared; staff notes lose the name |
 | `event_plan_changes` | the client's name (`actor_label`) and words copied into the event's change feed | `source_kind` `proposal_comment` (the comment's id) or `proposal_response` (the proposal's id); a client change on someone else's proposal labelled with their name (an acceptance they typed it into); other changes on their events | the copies of their own proposals' answers deleted; the rest lose the name, a client's label included (a member of staff's label stays) |
-| `opportunities`, `opportunity_status_history`, `activities` | deal title ("Wedding — Morag Smith"), next action, the note written when the deal moved stage (closing one requires it), activity notes | by `primary_contact_id` or `source_enquiry_id` | name taken out |
+| `opportunities`, `opportunity_status_history` | deal title ("Wedding — Morag Smith"), next action, the note written when the deal moved stage (closing one requires it) | by `primary_contact_id` or `source_enquiry_id` | name taken out |
+| `activities` | the calls and notes the team kept (`body`), each on one or more of a person, an organisation or household, an enquiry, a deal, an event and a booking | by any of its links: `contact_id` (them and every record merged into them), `client_account_id` (their own household, and the organisations they lead), `enquiry_id`, `opportunity_id`, `event_id` and `booking_id` (the rows found above and below) | on them, an enquiry that is deleted or their own household, and on nothing else: deleted. On anything the venue keeps as well: stays, name taken out |
 | `bookings`, `booking_status_history`, `events`, `event_phases` | Diary titles, the note staff type on a Diary transition (a release), event name, client name, notes, phase notes | from their enquiries; on their deals', households' and organisations' events, and on events made from their proposal's layout (`event_configuration_links`) | name taken out; a client name that is only their full name, in any case and spacing, becomes "Erased" (a booking the venue keeps refuses the route) |
 | `booking_supplier_arrivals`, `booking_supplier_arrival_events` | who comes to the building for a booking: the supplier's name, times and door, who to ring on the day (`contact`) and the office's note (free text that can name the client or a supplier's person), and the door's marks, with the names of the staff who marked a supplier in and out (`arrived_by_name`, `left_by_name`, the history's `actor_name`) | by `booking_id`: the bookings above. A supplier's own contact who asks is not in the People Book: find their arrivals by the name or number in `contact` | contact and note: name taken out, the revision moved so a form opened before cannot save them back (the nightly clean-up clears both a year after the booking ends in any case). The supplier's name, times and door, and the staff names on the door's marks, are **kept** as the venue's record of who was in the building (Blake, 12 November 2026), after a member of staff's account is deleted too. A supplier's own contact: clear their `contact` and any `note` naming them **by hand**, or with the office's Change |
 | `threads`, `messages`, `requests`, `request_status_history`, `event_plan_change_acknowledgements`, `event_day_issues`, `task_completion_events`, `ops_status_updates`, `layout_variants` | the team's conversations and requests (with their resolve notes), acknowledgements, issues logged on the day (with their escalation notes), task notes, the day's status lines (a task's move quotes its title) and layout variants (name and notes) about those bookings and events | by booking, event or request | name taken out; a message's author that is only their full name, in any case and spacing, becomes "Erased" |
@@ -94,6 +95,9 @@ keeps the erased person past the privacy page's promise that backups lose them w
 - **Merge snapshots that mention them:**
   - in `person`, keep `id` and the timestamps, and set the other fields to null or `'Erased'`;
   - set `contactPoints` and `survivorFilled` to `[]`, and each membership's `roleLabel` to null.
+- **Calls and notes about them alone:** delete the `activities` rows that are on the person, on their enquiries that
+  go or on their own household, and on nothing else. Do this before the enquiries: a note has to be on something, so
+  the database refuses to delete an enquiry that is all a note is on (`activities_linked_check`).
 - **Unbooked enquiries:** delete them; their status history goes with them, and links from other tables are set
   to null. A booked enquiry is kept, with `guest_name`, `guest_email`, `guest_phone` and `message` set to null
   where the booking does not need them.
@@ -138,6 +142,9 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
 - their enquiries at the venue: linked to them, or linked to nobody and sent from an address only they hold. An
   address another live person at the venue holds finds nothing: the other person's enquiries, comments and lead
   stay. Each enquiry goes with its status history, the venue's email receipts for it and its in-app notice;
+- the calls and notes the team kept on them, on those enquiries or on their own household, and on nothing else. One
+  that is also on something the venue keeps (a deal, an event, a booking, an organisation, another person) stays
+  there, without their name;
 - the guest lead of each of their addresses, and of the addresses their enquiries came from, when no other
   enquiry uses it;
 - what the client wrote on their proposals (comments and answers, signed or not), every copy of those words in the
@@ -150,7 +157,7 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
 - a deal made from their enquiry that another live person leads stays that person's, with its proposals, comments,
   acceptance and share links: only their name leaves it;
 - their full name and addresses, wherever they appear as whole words in the text the venue keeps: deal titles, next
-  actions and stage notes, activity notes, Diary bookings and their events (name, client name, notes, phase notes),
+  actions and stage notes, the calls and notes kept on any of these or on an organisation they lead, Diary bookings and their events (name, client name, notes, phase notes),
   a supplier's contact and the office's note on those bookings (the supplier's name and the door's marks stay), proposal titles and the versions sent (title and message; another person's proposal with a contract or deposit
   keeps its versions), staff comments and status notes, change feed entries and notices. The reason given for a
   decision is erased on a booking pencilled from their enquiries, and on their other bookings and the nearby deal's
@@ -164,7 +171,8 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
   a comment (in any case), or by their full name on the client's change in the feed, so a client who is not in the
   People Book and has the same full name loses it there too.
 
-It answers with the counts and writes a `people.erased` row to `general_audit_log` with them (no names).
+It answers with the counts and writes a `people.erased` row to `general_audit_log` with them (no names). `notes` counts
+the calls and notes that were deleted; one that stayed without their name is among `reworded`.
 
 It refuses, changing nothing:
 - `PERSON_HAS_BOOKING`: a confirmed booking, or a live provisional one, from one of their enquiries or on an event
@@ -180,8 +188,10 @@ The erasure finds what is theirs with plain reads, then locks it in the house or
 same rows: decisions, bookings, proposals, enquiries, deals, events, layouts, the layouts' pieces and saved revisions
 whose text names them, sheets (as a decision's approval, a Diary transition, a proposal's send, save, acceptance,
 contract or deposit, a layout link, a phase freeze, a sheet's submission or approval, the handoff compile, a
-hallkeeper's sheet tick, the planner and the piece-note retention each take them). A layout's stored document is
-taken after its sheets; nothing takes one without its layout. A hallkeeper's update of an
+hallkeeper's sheet tick, the planner and the piece-note retention each take them), and last their households and the
+organisations they lead. A layout's stored document is
+taken after its sheets; nothing takes one without its layout. A call or a note holds what it is on while it is written,
+so the erasure finds it, or it finds them and their enquiry gone and is refused (404). A hallkeeper's update of an
 issue writes only what it changes, so one that waited on the erasure leaves its words reworded. A client's comment or acceptance that
 waited on the erasure finds their link revoked and is refused. Every announcement of a proposal's change (the change
 feed, the team's notices) is written in a transaction that first holds the proposal. One whose change committed a
@@ -221,7 +231,8 @@ Then erase by hand what the booking or the contract does not need (section 3).
 
 **Still by hand after the route:** an account (step 3's last item); email receipts sent to their address that are
 not about one of their enquiries (`email_sends` by recipient: a planner account's review emails, for example);
-`quotes` and `follow_up_tasks` text; a phone number of theirs typed into free text, such as a supplier arrival's
+`quotes` and `follow_up_tasks` text; a call or a note that names them but is on none of their things (on another
+person, or on an organisation they belong to and do not lead): search `activities.body`; a phone number of theirs typed into free text, such as a call or a note, or a supplier arrival's
 contact or note (the route takes out names and addresses, not numbers); their name typed into an arrival on their
 bookings as the supplier, what they do or the door (the bride's mother, who is the client, bringing the favours in
 herself, entered as "Morag Smith (bride's family)"): the route takes names out of an arrival's contact and note only.
@@ -266,14 +277,16 @@ repository variable, and its log says its own state.
 The nightly cleanup (`scripts/run-cleanup.ts`, `services/people-retention.ts`) runs the same erasure:
 - for every person we have not been in touch with for 24 calendar months (the run's time minus 24 months, counted
   by the database: 1 March 2028 reaches back to 1 March 2026, 731 days). "In touch" is any contact about anything of theirs: the People Book's last contact, and their
-  enquiries, deals, activity notes, proposals (made, changed or sent), client comments and answers, and Diary
+  enquiries, deals, the calls and notes kept on any of these, on their events and bookings, on them or on a household
+  or organisation of theirs, proposals (made, changed or sent), client comments and answers, and Diary
   bookings, and work on a deal another live person leads that was made from their enquiry. Their enquiries are those
   linked to them and those linked to nobody from an address only they hold. An edit to their record alone does not
   count;
-- for a person kept for a booking or a contract: their enquiries that never became one are deleted, and the person
-  is kept, never half-erased;
+- for a person kept for a booking or a contract: their enquiries that never became one are deleted, with the calls and
+  notes that were on nothing else, and the person is kept, never half-erased;
 - for every enquiry linked to nobody, sent from an address no live person at its venue holds, last touched more
-  than 24 months ago and never booked or contracted, with its receipts, notices and guest lead.
+  than 24 months ago (a call or a note kept on it or on a hold it had is a touch) and never booked or contracted, with
+  its receipts, notices, guest lead and the calls and notes that were on nothing else.
 
 Who is looked at is decided from their own records first: someone in touch through those, or kept for a booking or
 a contract with nothing left to remove, is never a candidate, so they cannot hold the queue up night after night.

@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { proposalVersionPayloadDigest, type RecordMergeSnapshot } from "@omnitwin/types";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { proposalVersionPayloadDigest, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
 import {
   accountMemberships,
   activities,
@@ -108,6 +109,12 @@ import { liveContact, type PeopleTx } from "./people-records.js";
 //     undone (ERASED). Their emails and phones are deleted, their membership
 //     role labels cleared, and the merge snapshots that copy them lose the
 //     copy;
+//   - what the team wrote down about them alone (a call or a note on them, on
+//     an enquiry of theirs that goes or on their own household, and on
+//     nothing else) is deleted, as the notes on their record and on that
+//     household are cleared. A note that is also on something the venue keeps
+//     (a deal, an event, a booking, another person, an organisation) stays
+//     there as part of its record, without their name;
 //   - their own household (they are its only live member) keeps its row and
 //     loses its name, address, notes and VAT number; a household they belong
 //     to with another live member stays that member's and loses only their
@@ -124,13 +131,14 @@ import { liveContact, type PeopleTx } from "./people-records.js";
 //     their name: an acceptance typed with it) is that client's record: it
 //     stays, with every copy in the change feed and notices, without their
 //     name and address;
-//   - the rows the venue keeps as its own record of the work (deals, their
-//     stage notes and activity notes, released holds and viewings in the
+//   - the rows the venue keeps as its own record of the work (deals and their
+//     stage notes, released holds and viewings in the
 //     Diary with their status notes, the requests and conversations about
 //     them and the reasons given for decisions on them, events, their phases,
 //     acknowledgements and BEOs, layouts and the sheets issued from them,
 //     proposals and every text of their versions, staff comments and status
-//     notes, change feed entries and notices, and the contact and the office's
+//     notes, the calls and notes on any of these or on an organisation they
+//     lead, change feed entries and notices, and the contact and the office's
 //     note on their bookings' supplier arrivals) keep their row and lose the person's
 //     full name and addresses from their text
 //     (services/people-erasure-text.ts). A first or family name alone is
@@ -165,11 +173,14 @@ export interface RemovedCounts {
   readonly comments: number;
   /** Copies of those words in the event's change feed. */
   readonly changeCopies: number;
+  /** Calls and notes the team kept about them, or an enquiry that goes, and
+   *  about nothing else. */
+  readonly notes: number;
   /** In-app notices about the enquiries and the proposals. */
   readonly notices: number;
   /** Proposals whose accepted name was cleared or whose title named them. */
   readonly proposals: number;
-  /** Kept rows whose text named them: deals, activity notes, Diary bookings,
+  /** Kept rows whose text named them: deals, calls and notes, Diary bookings,
    *  events, staff comments and notes, change feed entries, notices. */
   readonly reworded: number;
 }
@@ -529,7 +540,7 @@ export class ErasureMovedOn extends Error {
 async function lockRows(
   tx: PeopleTx,
   table: "decisions" | "bookings" | "proposals" | "enquiries" | "opportunities" | "events" | "configuration_sheet_snapshots" | "configurations"
-    | "placed_objects" | "configuration_layout_revisions",
+    | "placed_objects" | "configuration_layout_revisions" | "client_accounts",
   ids: readonly string[],
 ): Promise<void> {
   if (ids.length === 0) return;
@@ -643,7 +654,11 @@ async function findAnswersElsewhere(
  *     sheets (placed-objects, piece-note-retention.ts).
  * So: decisions, bookings, proposals (theirs, the nearby ones and those they
  * answered on), enquiries, deals, events, layouts, the layouts' pieces and
- * revisions whose text names them, sheets. A booking written
+ * revisions whose text names them, sheets, and last their households and the
+ * organisations they lead, as every writer takes an organisation after the
+ * rest (a note on one, services/notes.ts): a call or a note on any of these
+ * is therefore written before the erasure reads the notes, or finds what it
+ * is on gone. A booking written
  * meanwhile from one of their enquiries, or onto one of their events, waits
  * on those locks; one written between the reads and the locks would be
  * locked out of order, so the erasure answers RETRY (ErasureMovedOn).
@@ -766,6 +781,7 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
     await lockRows(tx, "placed_objects", named.pieceIds);
     await lockRows(tx, "configuration_layout_revisions", named.revisionIds);
     await lockRows(tx, "configuration_sheet_snapshots", sheetIds);
+    await lockRows(tx, "client_accounts", base.accountIds);
   } else {
     named = await findNamed();
   }
@@ -930,8 +946,49 @@ function later(...times: readonly (Date | null | undefined)[]): Date | null {
 }
 
 /**
+ * The calls and notes about anything of theirs, by whichever of the things
+ * they are on: the person and the records merged into them, their enquiries,
+ * their households and the organisations they lead, and the deals, events and
+ * bookings, theirs and the nearby ones. Every link a note can have is here
+ * (services/note-links.ts), so a new kind of note is not one the erasure
+ * misses.
+ */
+function theirNotes(records: ErasureRecords): SQL {
+  const { nearby } = records;
+  const by: Readonly<Record<NoteLinkKind, SQL>> = {
+    contact: among(activities.contactId, records.ids),
+    organisation: among(activities.clientAccountId, records.accountIds),
+    enquiry: among(activities.enquiryId, records.enquiries.map((row) => row.id)),
+    deal: among(activities.opportunityId, [...records.dealIds, ...nearby.dealIds]),
+    event: among(activities.eventId, [...records.eventIds, ...nearby.eventIds]),
+    booking: among(activities.bookingId, [...records.bookingIds, ...nearby.bookingIds]),
+  };
+  return or(...Object.values(by)) ?? sql`false`;
+}
+
+/**
+ * Of those, the ones about nothing the venue keeps: on them, on an enquiry
+ * that goes or on their own household (whose notes are cleared), and on
+ * nothing else. They go with what they were about, as the notes on the
+ * person's own record do; and a note has to be on something (migration
+ * activity_notes_anywhere), so the enquiry could not go before them.
+ */
+function notesOnlyAboutThem(records: ErasureRecords): SQL {
+  const leaving = (link: AnyPgColumn, ids: readonly string[]): SQL => or(isNull(link), among(link, ids)) ?? sql`false`;
+  return allOf(
+    isNull(activities.opportunityId),
+    isNull(activities.eventId),
+    isNull(activities.bookingId),
+    leaving(activities.contactId, records.ids),
+    leaving(activities.clientAccountId, records.householdIds),
+    leaving(activities.enquiryId, records.enquiries.map((row) => row.id)),
+    theirNotes(records),
+  );
+}
+
+/**
  * The last time we were in touch about anything of theirs: the People Book's
- * last contact (or the record's creation), and every enquiry, deal, activity
+ * last contact (or the record's creation), and every enquiry, deal, call or
  * note, proposal (made, changed or sent), client comment or answer, and Diary
  * booking of theirs, or of a deal made from their enquiry that another live
  * person now leads. A staff edit to the person's own record is not contact
@@ -950,8 +1007,7 @@ export async function lastInTouch(tx: PeopleTx, records: ErasureRecords): Promis
     .from(enquiries).where(inArray(enquiries.id, enquiryIds));
   const [deal] = dealIds.length === 0 ? [] : await tx.select({ made: max(opportunities.createdAt), changed: max(opportunities.updatedAt) })
     .from(opportunities).where(inArray(opportunities.id, dealIds));
-  const [note] = dealIds.length === 0 ? [] : await tx.select({ made: max(activities.createdAt) })
-    .from(activities).where(inArray(activities.opportunityId, dealIds));
+  const [note] = await tx.select({ made: max(activities.createdAt) }).from(activities).where(theirNotes(records));
   const [proposal] = proposalIds.length === 0 ? [] : await tx.select({
     made: max(proposals.createdAt), changed: max(proposals.updatedAt), sent: max(proposals.sentAt),
   }).from(proposals).where(inArray(proposals.id, proposalIds));
@@ -1110,6 +1166,10 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
     isNull(proposalShareTokens.revokedAt),
   ));
 
+  // What the team kept about them alone, before the names are taken out of
+  // the rest and before the enquiries it is on go.
+  const notes = await tx.delete(activities).where(notesOnlyAboutThem(records)).returning({ id: activities.id });
+
   const receipts = await tx.delete(emailSends).where(receiptsFor(enquiryIds)).returning({ id: emailSends.id });
   const enquiryNotices = await removeEnquiryNotices(tx, records);
 
@@ -1130,7 +1190,7 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   const kept: Reword[] = [
     { table: "opportunities", columns: { title: 200, next_action: 500 }, where: among(opportunities.id, dealIds) },
     { table: "opportunity_status_history", columns: { note: null }, where: among(opportunityStatusHistory.opportunityId, dealIds) },
-    { table: "activities", columns: { body: null }, where: among(activities.opportunityId, dealIds) },
+    { table: "activities", columns: { body: null }, where: theirNotes(records) },
     { table: "proposals", columns: { title: 200, accepted_name: 200 }, where: among(proposals.id, proposalIds) },
     { table: "proposal_comments", columns: { body: null },
       where: allOf(among(proposalComments.proposalId, workProposalIds), eq(proposalComments.authorType, "staff")) },
@@ -1239,6 +1299,7 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
     emailReceipts: receipts.length,
     comments: comments.length,
     changeCopies: changeCopies.length,
+    notes: notes.length,
     notices: proposalNotices.length + enquiryNotices,
     proposals: distinct([...accepted.map((row) => row.id), ...retitled, ...reversioned]).length,
     reworded,

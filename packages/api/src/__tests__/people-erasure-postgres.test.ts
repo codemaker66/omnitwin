@@ -7,6 +7,7 @@ import { Client, Pool } from "pg";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { eventRoutes } from "../routes/events.js";
+import { noteRoutes } from "../routes/notes.js";
 import { peopleRoutes } from "../routes/people.js";
 import { proposalRoutes, proposalShareRoutes } from "../routes/proposals.js";
 import { eventDayEventRoutes, eventDayOpsTaskRoutes } from "../routes/event-day-ops.js";
@@ -52,6 +53,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       await server.register(peopleRoutes, { db, prefix: "/people" });
       await server.register(proposalShareRoutes, { db, prefix: "/proposal-share" });
       await server.register(proposalRoutes, { db, prefix: "/proposals" });
+      await server.register(noteRoutes, { db, prefix: "/venues" });
       await server.register(eventRoutes, { db, prefix: "/events" });
       await server.register(eventDayEventRoutes, { db, prefix: "/events" });
       await server.register(eventPlanLifecycleRoutes, { db, prefix: "/events" });
@@ -75,7 +77,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
   afterAll(async () => {
     if (f !== undefined) {
       const venues = [f.venueId, f.otherVenueId];
-      for (const table of ["proposal_deposit_requests", "proposals", "event_plan_notifications", "bookings", "events", "configurations"]) {
+      for (const table of ["activities", "proposal_deposit_requests", "proposals", "event_plan_notifications", "bookings", "events", "configurations"]) {
         await f.pool.query(`DELETE FROM ${table} WHERE venue_id = ANY($1::uuid[])`, [venues]);
       }
       await f.pool.query("DELETE FROM email_sends WHERE idempotency_key = ANY($1::text[])", [receiptKeys]);
@@ -187,6 +189,22 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       ...(input.createdAt === undefined ? {} : { createdAt: input.createdAt }),
     }).returning({ id: schema.eventPlanNotifications.id });
     return only(rows, "notice").id;
+  }
+
+  /** What a call or a note can be on, by its column. */
+  interface NoteOn {
+    readonly contactId?: string;
+    readonly clientAccountId?: string;
+    readonly enquiryId?: string;
+    readonly opportunityId?: string;
+    readonly eventId?: string;
+    readonly bookingId?: string;
+  }
+
+  /** A call the team kept on these, as services/notes.ts writes one. */
+  async function noted(on: NoteOn, body: string, options: { venueId?: string; at?: Date } = {}): Promise<string> {
+    return only(await f.db.insert(schema.activities).values({ venueId: options.venueId ?? f.venueId, ...on, type: "call", direction: "in", body,
+      createdBy: f.users.staff, ...(options.at === undefined ? {} : { createdAt: options.at }) }).returning({ id: schema.activities.id }), "note").id;
   }
 
   async function count(sql: string, params: unknown[]): Promise<number> {
@@ -361,7 +379,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(erased.statusCode, erased.body).toBe(200);
     expect(erased.json<{ data: { counts: unknown } }>().data.counts).toEqual({
       people: 3, contactPoints: 5, mergeSnapshots: 2, households: 0,
-      enquiries: 1, guestLeads: 1, emailReceipts: 2, comments: 0, changeCopies: 0, notices: 0, proposals: 0, reworded: 0,
+      enquiries: 1, guestLeads: 1, emailReceipts: 2, comments: 0, notes: 0, changeCopies: 0, notices: 0, proposals: 0, reworded: 0,
     });
 
     const { rows: people } = await f.pool.query<Record<string, unknown>>(
@@ -480,6 +498,103 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       contact: "Erased", note: "Erased's sister brings the vases", supplier_name: "Thistle & Fern Flowers", arrived_by_name: "Jamie Floor", revision: 2,
     });
     expect(await value("SELECT actor_name AS value FROM booking_supplier_arrival_events WHERE arrival_id = $1", [arrivalId])).toBe("Jamie Floor");
+  });
+
+  it("reaches a call or a note by whatever it is on: about them alone it goes, and on what the venue keeps it stays without their name", async () => {
+    const tag = randomUUID().slice(0, 8);
+    const email = `morag.noted-${tag}@example.test`;
+    const household = await f.addOrganisation({ name: "TEST ONLY household", kind: "household" });
+    const guild = await f.addOrganisation({ name: "TEST ONLY Noted Guild", kind: "organisation" });
+    const club = await f.addOrganisation({ name: "TEST ONLY Noted Club", kind: "organisation" });
+    const person = await f.addPerson({ name: "Morag Noted", emails: [email], organisations: [household, guild, club] });
+    // She leads the guild; of the club she is only a member.
+    await f.pool.query("UPDATE client_accounts SET primary_contact_id = $1 WHERE id = $2", [person, guild]);
+    const other = await f.addPerson({ name: "Brodie Colleague", emails: [`brodie.colleague-${tag}@example.test`] });
+    const duplicate = await f.addPerson({ name: "M. Noted", emails: [`m.noted-${tag}@example.test`] });
+    peopleIds.push(person, other, duplicate);
+    const onDuplicate = await noted({ contactId: duplicate }, "Morag Noted rang from her work number");
+    await merge(duplicate, person);
+    const asked = await enquiry({ email, contactId: person });
+    const dealId = await deal({ primaryContactId: person, sourceEnquiryId: asked });
+    const hold = await bound({ enquiryId: asked, kind: "hold", title: "TEST ONLY released hold" });
+    await f.pool.query("UPDATE bookings SET status = 'released' WHERE id = $1", [hold.id]);
+
+    const said = "Morag Noted rang about the menus";
+    // About her and what goes with her, and nothing else.
+    const gone = [
+      onDuplicate,
+      await noted({ contactId: person }, said),
+      await noted({ enquiryId: asked }, said),
+      await noted({ clientAccountId: household }, said),
+      await noted({ contactId: person, enquiryId: asked, clientAccountId: household }, said),
+    ];
+    // On something the venue keeps, whatever else it is on.
+    const kept = {
+      deal: await noted({ opportunityId: dealId }, said),
+      event: await noted({ eventId: hold.eventId }, said),
+      booking: await noted({ bookingId: hold.id }, said),
+      guild: await noted({ clientAccountId: guild }, said),
+      herAndTheDeal: await noted({ contactId: person, enquiryId: asked, opportunityId: dealId }, said),
+      colleague: await noted({ contactId: other, enquiryId: asked }, said),
+    };
+    // On nothing of hers: what the venue wrote about somebody else, or at another venue.
+    const elsewhere = {
+      colleague: await noted({ contactId: other }, said),
+      club: await noted({ clientAccountId: club }, said),
+      otherVenue: await noted({ contactId: await f.addPerson({ name: "Morag Noted", venueId: f.otherVenueId }) }, said, { venueId: f.otherVenueId }),
+    };
+
+    const erased = await post(`/people/${person}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    expect(erased.json<{ data: { counts: unknown } }>().data.counts).toMatchObject({ people: 2, enquiries: 1, notes: gone.length, reworded: Object.keys(kept).length });
+    expect(await count("activities WHERE id = ANY($1::uuid[])", [gone])).toBe(0);
+    for (const [on, id] of Object.entries(kept)) {
+      expect(await value("SELECT body AS value FROM activities WHERE id = $1", [id]), on).toBe("Erased rang about the menus");
+    }
+    for (const [on, id] of Object.entries(elsewhere)) {
+      expect(await value("SELECT body AS value FROM activities WHERE id = $1", [id]), on).toBe(said);
+    }
+    // The enquiry went, and the notes that were also on something else are still on that.
+    expect(await count("enquiries WHERE id = $1", [asked])).toBe(0);
+    expect(await value("SELECT row_to_json(a) AS value FROM (SELECT contact_id, enquiry_id, opportunity_id FROM activities WHERE id = $1) a", [kept.herAndTheDeal]))
+      .toEqual({ contact_id: person, enquiry_id: null, opportunity_id: dealId });
+    expect(await value("SELECT row_to_json(a) AS value FROM (SELECT contact_id, enquiry_id FROM activities WHERE id = $1) a", [kept.colleague]))
+      .toEqual({ contact_id: other, enquiry_id: null });
+  });
+
+  it("keeps no call or note about them that was written while they were being erased", async () => {
+    const email = `morag.meanwhile-${randomUUID().slice(0, 8)}@example.test`;
+    const household = await f.addOrganisation({ name: "TEST ONLY household", kind: "household" });
+    const person = await f.addPerson({ name: "Morag Meanwhile", emails: [email], organisations: [household] });
+    peopleIds.push(person);
+    leadEmails.push(email);
+    const asked = await enquiry({ email, contactId: person });
+    if (PLATFORM_TARGET === undefined) throw new Error("No platform database");
+    const holder = new Client({ connectionString: PLATFORM_TARGET });
+    await holder.connect();
+    const inFlight: Promise<unknown>[] = [];
+    try {
+      // Her address's lead lock is held, so the erasure stops with everything
+      // of hers locked; the notes then wait for what they are on.
+      await holder.query("BEGIN");
+      await holder.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [guestLeadLockKey(email)]);
+      const erasing = kept(inFlight, post(`/people/${person}/erase`, "admin"));
+      await waitForStatement("%pg_advisory_xact_lock%", "the erasure at her address's lead lock");
+      const writing = [{ contact: person }, { enquiry: asked }, { organisation: household }]
+        .map((links) => kept(inFlight, post(`/venues/${f.venueId}/notes`, "staff", { kind: "note", words: "Morag Meanwhile rang", links })));
+      await waitForStatement("%", "the three notes, on what they are on, and the erasure", 4);
+      await holder.query("COMMIT");
+      expect((await erasing).statusCode).toBe(200);
+      const answers = await Promise.all(writing);
+      // She and her enquiry are gone. Her household keeps its row without her
+      // name, so a note written on it afterwards is a new one, on the household.
+      expect(answers.map((answer) => answer.statusCode), answers.map((answer) => answer.body).join("\n")).toEqual([404, 404, 201]);
+    } finally {
+      await holder.query("ROLLBACK").catch(() => undefined);
+      await Promise.allSettled(inFlight);
+      await holder.end();
+    }
+    expect(await count("activities WHERE contact_id = $1 OR enquiry_id = $2", [person, asked])).toBe(0);
   });
 
   it("refuses a person whose event was inked straight onto it after their enquiry's hold was released", async () => {
@@ -2059,7 +2174,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(erased.statusCode, erased.body).toBe(200);
     expect(erased.json<{ data: { counts: unknown } }>().data.counts).toEqual({
       people: 1, contactPoints: 2, mergeSnapshots: 0, households: 1,
-      enquiries: 1, guestLeads: 1, emailReceipts: 0, comments: 2, changeCopies: 2, notices: 2, proposals: 2, reworded: 43,
+      enquiries: 1, guestLeads: 1, emailReceipts: 0, comments: 2, notes: 0, changeCopies: 2, notices: 2, proposals: 2, reworded: 43,
     });
 
     // Her household keeps its row, without her.
@@ -2276,6 +2391,29 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     await f.pool.query("UPDATE bookings SET updated_at = $2 WHERE event_id = $1", [rebookedEvent, freshAt]);
     const dealt = await personWithEnquiry("Dealt", lapsedAt);
     await deal({ primaryContactId: dealt.person, at: freshAt });
+    // A call or a note kept last week, on any one thing of theirs.
+    const noteworthy: (typeof lapsed)[] = [];
+    for (const on of ["person", "enquiry", "event", "booking", "organisation"] as const) {
+      const rang = await personWithEnquiry(`Rang${on}`, lapsedAt);
+      noteworthy.push(rang);
+      if (on === "person") await noted({ contactId: rang.person }, "TEST ONLY rang", { at: freshAt });
+      else if (on === "enquiry") await noted({ enquiryId: rang.asked }, "TEST ONLY rang", { at: freshAt });
+      else if (on === "organisation") {
+        const led = await f.addOrganisation({ name: "TEST ONLY their society", kind: "organisation" });
+        await f.pool.query("UPDATE client_accounts SET primary_contact_id = $1 WHERE id = $2", [rang.person, led]);
+        await noted({ clientAccountId: led }, "TEST ONLY rang", { at: freshAt });
+      } else {
+        const eventId = await bookedEvent({ enquiryId: rang.asked, kind: "hold", status: "released" });
+        await agedBookings(eventId, lapsedAt);
+        const bookingId = String(await value("SELECT id AS value FROM bookings WHERE event_id = $1", [eventId]));
+        await noted(on === "event" ? { eventId } : { bookingId }, "TEST ONLY rang", { at: freshAt });
+      }
+    }
+    // Notes as old as everything else of theirs go with them.
+    const oldNotes = [
+      await noted({ contactId: lapsed.person }, "TEST ONLY rang once", { at: lapsedAt }),
+      await noted({ enquiryId: lapsed.asked }, "TEST ONLY rang once", { at: lapsedAt }),
+    ];
     // In touch only through a record merged into them: looked at, found in touch by the full check.
     const chained = await personWithEnquiry("Chained", lapsedAt);
     const chainedOld = await f.addPerson({ name: "Chained Old", emails: [`chained.old-${randomUUID().slice(0, 8)}@example.test`] });
@@ -2291,6 +2429,9 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     await agedBookings(await bookedEvent({ enquiryId: booked.asked }), lapsedAt);
     const bookedSpare = await enquiry({ email: booked.email, contactId: booked.person });
     await aged("enquiries", bookedSpare, lapsedAt);
+    // What the team wrote about that enquiry alone goes with it; about them too, it stays with them.
+    oldNotes.push(await noted({ enquiryId: bookedSpare }, "TEST ONLY asked for a second date", { at: lapsedAt }));
+    const bookedNote = await noted({ enquiryId: bookedSpare, contactId: booked.person }, "TEST ONLY prefers mornings", { at: lapsedAt });
     const bookedUnlinked = await enquiry({ email: secondEmail });
     await aged("enquiries", bookedUnlinked, lapsedAt);
     const spareOffer = await proposal({ enquiryId: bookedUnlinked, madeAt: lapsedAt });
@@ -2363,6 +2504,15 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     const loneBooked = await enquiry({ email: `lone-booked-${randomUUID().slice(0, 8)}@example.test` });
     await aged("enquiries", loneBooked, lapsedAt);
     await agedBookings(await bookedEvent({ enquiryId: loneBooked }), lapsedAt);
+    // A call kept last week on a lone enquiry, or on a hold it once had, is contact too.
+    const loneRang = await enquiry({ email: `lone-rang-${randomUUID().slice(0, 8)}@example.test` });
+    const loneHeld = await enquiry({ email: `lone-held-${randomUUID().slice(0, 8)}@example.test` });
+    for (const id of [loneRang, loneHeld]) await aged("enquiries", id, lapsedAt);
+    await noted({ enquiryId: loneRang }, "TEST ONLY rang", { at: freshAt });
+    const loneHold = await bookedEvent({ enquiryId: loneHeld, kind: "hold", status: "released" });
+    await agedBookings(loneHold, lapsedAt);
+    await noted({ bookingId: String(await value("SELECT id AS value FROM bookings WHERE event_id = $1", [loneHold])) }, "TEST ONLY rang", { at: freshAt });
+    oldNotes.push(await noted({ enquiryId: lone }, "TEST ONLY rang once", { at: lapsedAt }));
     // Lone enquiries the full check keeps: a deal made from one is still
     // being worked; another deal's event holds a booking the venue keeps.
     const loneWorked = await enquiry({ email: `lone-worked-${randomUUID().slice(0, 8)}@example.test` });
@@ -2416,6 +2566,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(await count("contact_points WHERE contact_id = $1", [lapsed.person])).toBe(1);
     const goes = [lapsed.asked, lapsedUnlinked, lone, bookedSpare, bookedUnlinked, keptUnlinkedSpare, pairEnquiry, dealtSpare, loneOfDeleted];
     expect(await count("enquiries WHERE id = ANY($1::uuid[])", [goes])).toBe(goes.length);
+    expect(await count("activities WHERE id = ANY($1::uuid[])", [oldNotes])).toBe(oldNotes.length);
     expect(await count("guest_leads WHERE email = $1", [loneEmail])).toBe(1);
     expect(await count("email_sends WHERE idempotency_key = $1", [loneReceipt])).toBe(1);
     expect(await count("general_audit_log WHERE target_id = $1", [lapsed.person])).toBe(0);
@@ -2447,18 +2598,21 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(await count("enquiries WHERE id = ANY($1::uuid[])", [goes])).toBe(0);
     expect(await count("guest_leads WHERE email = $1", [loneEmail])).toBe(0);
     expect(await count("email_sends WHERE idempotency_key = $1", [loneReceipt])).toBe(0);
+    expect(await count("activities WHERE id = ANY($1::uuid[])", [oldNotes])).toBe(0);
+    expect(await value("SELECT row_to_json(a) AS value FROM (SELECT contact_id, enquiry_id, body FROM activities WHERE id = $1) a", [bookedNote]))
+      .toEqual({ contact_id: booked.person, enquiry_id: null, body: "TEST ONLY prefers mornings" });
     // The booked person's words on the spare enquiry's proposal went with it;
     // the lead of the address they still hold stays.
     expect(await count("proposal_comments WHERE id = ANY($1::uuid[])", [[spareWords, dealerWords]])).toBe(0);
     expect(await count("guest_leads WHERE email = $1", [secondEmail])).toBe(1);
     // Inside the 24 months, in touch by any sign, or kept for a booking:
     // nothing of theirs goes beyond what never became a booking.
-    const stay = [boundary, working, proposed, newLinked, newUnlinked, answered, rebooked, dealt, chained, booked, keptUnlinked, keptDealer, layoutKept,
-      longKept, recent];
+    const stay = [boundary, working, proposed, newLinked, newUnlinked, answered, rebooked, dealt, ...noteworthy, chained, booked, keptUnlinked, keptDealer,
+      layoutKept, longKept, recent];
     expect(await count("contacts WHERE id = ANY($1::uuid[]) AND erased_at IS NULL",
       [[...stay.map((row) => row.person), tombstone, chainedOld]])).toBe(stay.length + 2);
     expect(await count("enquiries WHERE id = ANY($1::uuid[])",
-      [[...stay.map((row) => row.asked), loneRecent, loneBooked, loneWorked, loneDealBooked, loneLed, depositSpare]])).toBe(stay.length + 6);
+      [[...stay.map((row) => row.asked), loneRecent, loneBooked, loneWorked, loneRang, loneHeld, loneDealBooked, loneLed, depositSpare]])).toBe(stay.length + 8);
 
     // A second night finds nothing more of theirs: still one audit row. The
     // kept people, with nothing left to remove, are listed and not looked at.
