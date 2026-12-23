@@ -383,7 +383,7 @@ Verification workflows that night (each finding put to three skeptics) found mor
   passed and every one of 38 mutations was caught by a test.
 - The release lead's review of 33db2ba1 (18 November) found that gap wider than said:
   the API limits a path no route matches on the global limiter's budget
-  (`limitUnmatchedPaths`, `packages/api/src/index.ts`: 100 a minute from one address,
+  (`limitUnmatchedPaths`, `packages/api/src/middleware/rate-limits.ts`: 100 a minute from one address,
   shared with every route that has no limit of its own), so past it an unknown path is
   answered with a 429, a status the SDK does not drop, and an email-shaped segment or
   a phone number in that path would have been sent. No record of a request no route

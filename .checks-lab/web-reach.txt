@@ -18,5 +18,6 @@ src/lib/__tests__/rota-capabilities.test.ts
 src/pages/__tests__/DashboardPage.ai-drafts.test.tsx
 src/pages/__tests__/DashboardPage.clients-link.test.tsx
 src/pages/__tests__/DashboardPage.clients-search.test.tsx
+src/pages/__tests__/DashboardPage.enquiry-link.test.tsx
 src/pages/__tests__/DashboardPage.reply-venue.test.tsx
 src/pages/__tests__/DashboardPage.venue.test.tsx

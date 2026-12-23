@@ -322,6 +322,10 @@
   max-width: calc(100cqw - 24px);
 }
 
+.admin-panel-row-detail form + .admin-panel-inline-error {
+  margin-top: 14px;
+}
+
 .admin-panel-table th {
   color: #68d8d2;
   font-size: 0.75rem;

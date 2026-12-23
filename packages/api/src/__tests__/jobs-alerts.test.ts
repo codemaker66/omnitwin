@@ -109,6 +109,17 @@ describe("jobs: the Sentry reporter", () => {
     expect(sent[0]?.fingerprint).not.toEqual(sent[1]?.fingerprint);
   });
 
+  it("keeps the lost claims of two jobs of one kind apart, and one job's together", () => {
+    const { client, sent } = captureSentry();
+    const alerts = sentryJobAlerts(client, recordingLogger());
+    alerts.claimLost({ id: "j1", kind: "email.send", venueId: "v1", lostClaims: 1 });
+    alerts.claimLost({ id: "j2", kind: "email.send", venueId: "v1", lostClaims: 1 });
+    alerts.claimLost({ id: "j1", kind: "email.send", venueId: "v1", lostClaims: 2 });
+    expect(sent.map((alert) => alert.fingerprint)).toEqual([
+      ["job.claim-lost", "j1"], ["job.claim-lost", "j2"], ["job.claim-lost", "j1"],
+    ]);
+  });
+
   it("a lost claim is a warning with the job's fields and the count", () => {
     const { client, sent } = captureSentry();
     sentryJobAlerts(client, recordingLogger()).claimLost({ id: "j3", kind: "email.send", venueId: "v2", lostClaims: 1 });

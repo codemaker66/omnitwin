@@ -366,6 +366,66 @@ describe("RoomLayoutTimelineResponseSchema", () => {
     })).toBe(false);
   });
 
+  describe("a stack of stored chairs in a frozen layout", () => {
+    const objects = CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE.objects;
+    const chair = objects.find((object) => object.assetDefinition.category === "chair");
+    const table = objects.find((object) => object.assetDefinition.category === "table");
+    if (chair === undefined || table === undefined) throw new Error("The fixture has a chair and a table.");
+    type Piece = typeof chair;
+    const stackedId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+    /** Ten pieces on one spot as saving writes them: the base, and nine members that name it. */
+    const tenStacked = (piece: Piece, baseId = stackedId(0)): Piece[] => Array.from({ length: 10 }, (_, level) => ({
+      ...piece, objectId: stackedId(level),
+      metadata: level === 0 ? null : { stackBaseId: baseId, stackLevel: level },
+    }));
+    /** What the schema makes of a frame of this layout that states these seats: nothing, or why it is refused. */
+    const refusal = (layout: readonly Piece[], seatedCapacity: unknown): string | null => {
+      const read = RoomLayoutTimelineResponseSchema.safeParse({
+        ...baseResponse,
+        frames: [{
+          ...baseFrame,
+          figures: { ...baseFrame.figures, seatedCapacity },
+          keyframe: {
+            ...availableKeyframe, objectCount: layout.length,
+            payload: { ...availableKeyframe.payload, objects: layout },
+          },
+        }],
+      });
+      return read.success ? null : read.error.issues.map((issue) => issue.message).join("; ");
+    };
+    const seats = (value: number, basis: "chair_objects" | "table_seat_counts") => (
+      { state: "available", value, source: "frozen_snapshot", basis });
+    const incomplete = { state: "unavailable", reason: "capacity_evidence_incomplete" };
+
+    it("is no seat in the seated capacity, and a figure that counts it is refused", () => {
+      const layout = [table, chair, ...tenStacked(chair)];
+      expect(refusal(layout, seats(1, "chair_objects"))).toBeNull();
+      expect(refusal(layout, seats(11, "chair_objects")))
+        .toBe("Available capacity must match chair-first canonical seating evidence");
+      // The base alone counted: a base that has members is stored with them.
+      expect(refusal(layout, seats(2, "chair_objects")))
+        .toBe("Available capacity must match chair-first canonical seating evidence");
+    });
+
+    it("leaves a room whose only chairs are stored to its tables, and one with nothing else to no evidence", () => {
+      const seatless = { ...chair, assetDefinition: { ...chair.assetDefinition, seatCount: null } };
+      expect(refusal([table, ...tenStacked(chair)], seats(10, "table_seat_counts"))).toBeNull();
+      expect(refusal([table, ...tenStacked(chair)], seats(10, "chair_objects")))
+        .toBe("Available capacity must match chair-first canonical seating evidence");
+      expect(refusal(tenStacked(chair), incomplete)).toBeNull();
+      expect(refusal(tenStacked(chair), seats(10, "chair_objects")))
+        .toBe("Incomplete seating evidence must report capacity_evidence_incomplete");
+      expect(refusal(tenStacked(table), incomplete)).toBeNull();
+      // A stored chair whose seats nobody recorded says nothing of the chairs in use.
+      expect(refusal([table, chair, ...tenStacked(seatless)], seats(1, "chair_objects"))).toBeNull();
+    });
+
+    it("is one only where its key names another piece of the layout: otherwise every chair seats somebody, as before", () => {
+      expect(refusal([table, chair, ...tenStacked(chair, stackedId(99))], seats(11, "chair_objects"))).toBeNull();
+      expect(refusal([table, { ...chair, metadata: { stackBaseId: chair.objectId } }], seats(1, "chair_objects"))).toBeNull();
+    });
+  });
+
   it("keeps revenue guest counts and keyframe availability coherent", () => {
     const response = availableResponse();
     const availableRevenue = {

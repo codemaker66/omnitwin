@@ -85,7 +85,20 @@
 }
 
 .gp-alone__action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin: 26px 0 0;
+}
+
+.gp-alone__tried {
+  margin: 14px 0 0;
+  color: var(--reg-text-1);
+  font-size: 15px;
+}
+
+.gp-alone__tried:empty {
+  margin: 0;
 }
 
 .gp-desk {
@@ -372,9 +385,19 @@
   border: 0;
 }
 
-/* The version footer every printed page repeats: for paper only. */
+/* The room above the sheet and the version footer, which every printed page repeats: for paper only. */
+.gp-margin,
 .gp-running {
   display: none;
+}
+
+/* Guests who are on the list and not on this sheet. It is printed, so it is set as the sheet's text. */
+.gp-no-table {
+  max-width: 62ch;
+  margin: 14px 0 0;
+  color: var(--reg-text-1);
+  font-size: 15px;
+  font-weight: 500;
 }
 
 /* The table plan: names A to Z in columns, each letter heading its names. */
@@ -742,9 +765,9 @@
    --------------------------------------------------------------------------- */
 
 @media print {
-  /* The place cards' pages take narrower margins from the page itself, while
-     their sheet is shown (GuestPaperPage.tsx, CARDS_PAGE_STYLE). */
-  @page { size: A4; margin: 14mm; }
+  /* No margin: a browser prints its own header and footer there, with this
+     page's web address. Each sheet leaves its own 14 mm instead. */
+  @page { size: A4; margin: 0; }
 
   /* The body's ivory, on this page only. */
   html:has(.gp),
@@ -758,7 +781,7 @@
   .gp-desk,
   .gp-paper { display: block; max-width: none; }
   .gp-leaf,
-  .gp-leaf--small { max-width: none; padding: 0; background: none; box-shadow: none; }
+  .gp-leaf--small { max-width: none; padding: 0 14mm; background: none; box-shadow: none; }
 
   .gp-eyebrow { font-size: 10.5pt; }
   .gp-leaf__title { margin: 3mm 0 1mm; font-size: 26pt; }
@@ -772,9 +795,12 @@
   .gp-frame__body { display: table-row-group; }
   .gp-frame__row { display: table-row; }
   .gp-frame__cell { display: table-cell; padding: 0; vertical-align: top; }
+  .gp-margin { display: table-header-group; }
+  .gp-margin .gp-frame__cell { height: 14mm; }
   .gp-running { display: table-footer-group; }
-  .gp-running__line { margin: 6mm 0 0; padding-top: 2.5mm; border-top: 1px solid #8c8c8c; font-size: 10.5pt; font-variant-numeric: tabular-nums; }
+  .gp-running__line { margin: 6mm 0 14mm; padding-top: 2.5mm; border-top: 1px solid #8c8c8c; font-size: 10.5pt; font-variant-numeric: tabular-nums; }
   .gp-foot { display: none; }
+  .gp-no-table { max-width: none; margin-top: 5mm; font-size: 11pt; break-inside: avoid; }
 
   /* The table plan: three columns, names set to be read standing at the door. */
   .gp-az { columns: 3; column-gap: 8mm; margin-top: 7mm; font-size: 12pt; line-height: 1.35; }
@@ -794,7 +820,7 @@
   /* Place cards: ten to an A4 page, two columns of five, 90 by 55 mm, and no
      version line (the cards are cut apart). */
   .gp-cards { display: block; padding: 0; }
-  .gp-cards-page { display: grid; grid-template-columns: 90mm 90mm; grid-auto-rows: 55mm; gap: 0; justify-content: center; }
+  .gp-cards-page { display: grid; grid-template-columns: 90mm 90mm; grid-auto-rows: 55mm; gap: 0; justify-content: center; padding-top: 11mm; }
   .gp-cards-page:not(:last-child) { break-after: page; }
   .gp-card { width: 90mm; height: 55mm; aspect-ratio: auto; gap: 3mm; padding: 6mm; background: none; box-shadow: none; break-inside: avoid; }
   .gp-card__name { font-size: 20pt; }

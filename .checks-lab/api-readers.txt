@@ -43,6 +43,7 @@ src/__tests__/operator-script.test.ts
 src/__tests__/outer-column-guard.test.ts
 src/__tests__/people-book-migration.test.ts
 src/__tests__/phase-layout-snapshot-lineage-schema.test.ts
+src/__tests__/phase-layout-snapshot-service.test.ts
 src/__tests__/piece-note-retention.test.ts
 src/__tests__/plan-access.test.ts
 src/__tests__/plan-documents-migration.test.ts

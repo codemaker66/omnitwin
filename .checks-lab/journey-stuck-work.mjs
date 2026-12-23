@@ -2,7 +2,8 @@
 // 844 and at 1366 by 768: an answer that never comes, after which the list still holds the job, no longer holds it, or cannot
 // be read either; a second press after such an answer; the server's refusal for a job something else holds; the server too busy
 // for a database connection; and the page while the server works. The words under a job must stand whole in the window however
-// far the table is scrolled sideways, and a note that was typed must still be there. On the older build the same screens are
+// far the table is scrolled sideways, a note that was typed must still be there, and
+// the words must stand clear of the buttons above them. On the older build the same screens are
 // photographed as they are, and nothing is expected of their words.
 import { existsSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
@@ -100,10 +101,13 @@ async function look(page, line) {
     const box = node.getBoundingClientRect();
     const table = node.closest(".admin-panel-table-wrap");
     const inside = table?.getBoundingClientRect() ?? { left: 0, right: innerWidth };
+    // Under a note's form: how far below its buttons the words begin.
+    const form = node.previousElementSibling?.tagName === "FORM" ? node.previousElementSibling.getBoundingClientRect() : null;
     return {
       said: node.innerText.replace(/\s+/gu, " ").trim(),
       across: { from: Math.round(box.left), to: Math.round(box.right), shows: [Math.round(Math.max(0, inside.left)), Math.round(Math.min(innerWidth, inside.right))] },
       whole: box.left >= Math.max(0, inside.left) - 0.5 && box.right <= Math.min(innerWidth, inside.right) + 0.5 && box.top >= 0 && box.bottom <= innerHeight,
+      ...(form === null ? {} : { belowTheForm: Math.round(box.top - form.bottom) }),
       tableScrolledBy: Math.round(table?.scrollLeft ?? 0),
       pageSideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       focusOn: (document.activeElement?.textContent ?? "").trim().slice(0, 40) || document.activeElement?.tagName.toLowerCase() || "",
@@ -140,6 +144,7 @@ async function visit(session, device, { name, lists, presses, delayMs = 0, steps
         if (words !== null && facts.said !== words) throw new Error(`the page says "${facts.said}", not "${words}"`);
         if (!facts.whole) throw new Error(`the words are not whole in the window: ${JSON.stringify(facts.across)}`);
         if (facts.pageSideways) throw new Error("the page scrolls sideways");
+        if (note && !(facts.belowTheForm >= 8)) throw new Error(`the words begin ${String(facts.belowTheForm)} px below the form's buttons`);
         if (note && facts.note !== NOTE) throw new Error(`the note reads "${String(facts.note)}", not what was typed`);
       }
     }

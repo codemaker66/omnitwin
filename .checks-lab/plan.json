@@ -9,7 +9,7 @@
      "workers": 1,
      "expect": "fail",
      "old": {
-      "commit": "33aa97f37ad80200402726185521ea7755aeb5dc",
+      "commit": "5b3ac80d40d9f0ae134ed76e2c2ff8f79ebd0a6e",
       "paths": [
        "packages/api/src/routes/admin-jobs.ts",
        "packages/api/src/services/jobs/alerts.ts",
@@ -26,7 +26,7 @@
      "pkg": "web",
      "expect": "fail",
      "old": {
-      "commit": "33aa97f37ad80200402726185521ea7755aeb5dc",
+      "commit": "5b3ac80d40d9f0ae134ed76e2c2ff8f79ebd0a6e",
       "paths": [
        "packages/web/src/components/dashboard/StuckWork.tsx",
        "packages/web/src/components/dashboard/StuckJobRow.tsx"
@@ -201,7 +201,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh 33aa97f37ad80200402726185521ea7755aeb5dc \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build-frames.sh 5b3ac80d40d9f0ae134ed76e2c2ff8f79ebd0a6e \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "frames-before",
