@@ -25,8 +25,7 @@ tools/set-down-listening/out/
 emails-out/
 .email-export-test/
 
-# Real customer list for seed-customers.ts — contains PII (emails), never commit.
-# Template committed at packages/api/src/scripts/customers.example.json.
+# A customer list some machines still hold for a script that has left — contains PII (emails), never commit.
 packages/api/src/scripts/customers.json
 
 # Claude Code runtime state (locks/sessions are local; settings.json is committed).
