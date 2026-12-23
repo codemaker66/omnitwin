@@ -1,0 +1,140 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    },
+    {
+     "name": "the-eight-rules-part-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "the-limit-part-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "whole-web-suite-first-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "living-timetable-slot",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/living-timetable-slot.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "editor-mobile-shell",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/editor-mobile-shell.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "public-config-flow",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-config-flow.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-second-half",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    }
+   ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "the-kept-words",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "the-kept-words-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "web.txt",
+    "pkg": "web",
+    "names": [
+     "an-older-list-of-threads-wins",
+     "a-page-that-moves-no-further-is-read-for-ever",
+     "a-number-alone-does-not-hold-up-a-reload",
+     "a-reason-being-typed-does-not-hold-up-a-reload",
+     "a-changed-room-taken-for-the-request-the-house-holds",
+     "a-changed-kind-or-urgency-taken-for-what-the-house-holds",
+     "a-form-opened-again-suggests-by-its-first-opening"
+    ]
+   }
+  },
+  "b": {
+   "steps": [
+    {
+     "name": "the-limit",
+     "tests": "types.txt",
+     "pkg": "types"
+    }
+   ],
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "no-limit-on-the-places-of-one-task"
+    ]
+   }
+  }
+ }
+}

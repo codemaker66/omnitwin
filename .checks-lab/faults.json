@@ -1,0 +1,42 @@
+{
+ "an-older-list-of-threads-wins": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "      const rows = await listThreads(venueId, { bookingId });\n      if (mine !== latestList.current) return;",
+  "to": "      const rows = await listThreads(venueId, { bookingId });"
+ },
+ "a-page-that-moves-no-further-is-read-for-ever": {
+  "file": "packages/web/src/components/conversations/SlotConversation.tsx",
+  "from": "more = fresh.messages.length >= PAGE_LIMIT && fresh.cursor > after;",
+  "to": "more = fresh.messages.length >= PAGE_LIMIT;"
+ },
+ "a-number-alone-does-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "(draft.open && (draft.detail.trim() !== \"\" || draft.quantity !== \"\"))",
+  "to": "(draft.open && draft.detail.trim() !== \"\")"
+ },
+ "a-reason-being-typed-does-not-hold-up-a-reload": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "&& (draft.open || draft.unsure)));",
+  "to": "&& draft.unsure));"
+ },
+ "a-changed-room-taken-for-the-request-the-house-holds": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "  if (now.bookingId === made.bookingId && now.kind",
+  "to": "  if (now.kind"
+ },
+ "a-changed-kind-or-urgency-taken-for-what-the-house-holds": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "now.kind === made.kind && now.urgency === made.urgency && ",
+  "to": ""
+ },
+ "a-form-opened-again-suggests-by-its-first-opening": {
+  "file": "packages/web/src/components/events/ClientRequests.tsx",
+  "from": "{ ...current, open: true, openedAtMs: Date.now() }",
+  "to": "{ ...current, open: true }"
+ },
+ "no-limit-on-the-places-of-one-task": {
+  "file": "packages/types/src/event-mission-control.ts",
+  "from": "spatialAnchors: z.array(EventMissionSpatialAnchorSchema).max(5_000),",
+  "to": "spatialAnchors: z.array(EventMissionSpatialAnchorSchema),"
+ }
+}

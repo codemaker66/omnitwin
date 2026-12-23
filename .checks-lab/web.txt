@@ -1,0 +1,2 @@
+src/components/conversations/__tests__/SlotConversation.test.tsx
+src/components/events/__tests__/ClientRequests.test.tsx
