@@ -68,6 +68,15 @@ import {
  */
 const ANSWER_LIMIT_MS = 35_000;
 
+/**
+ * The number of the page's latest send, whichever opening of the form made it
+ * (the planner's form keeps its count beside it too). An earlier send's answer,
+ * come late, never gives back a form that a later one holds, nor turns it into
+ * the sent screen, which would hide what becomes of the later one; and its
+ * refusal is not said, because the guest has sent again since.
+ */
+const latestSend = { current: 0 };
+
 /** Said once that limit has passed. Sending again can make a second enquiry,
  *  so it says that too, in the planner's form's words. */
 const UNANSWERED_WORDS =
@@ -81,9 +90,8 @@ const ARRIVED_BEFORE_WORDS =
   "An enquiry you sent before has arrived, and the events team will reply to the address you gave. "
   + "Sending now sends another.";
 
-/** Said by the next form to open when a refusal came after the form that sent
- *  the enquiry was closed, with the reason that form would have shown. "An
- *  enquiry", because another one may have been sent since. */
+/** Said by the next form to open when the latest send was refused after the
+ *  form that made it was closed, with the reason that form would have shown. */
 function refusedBeforeWords(reason: string): string {
   return `An enquiry you sent before did not reach the events team: ${reason}`;
 }
@@ -156,10 +164,6 @@ export function TwinEnquiryModal({
   const successHeadingRef = useRef<HTMLHeadingElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
-  /** The number of the latest send: an earlier one's answer, come late, never
-   *  gives back a form that a later one holds, nor turns it into the sent
-   *  screen, which would hide what becomes of the later one. */
-  const latestSend = useRef(0);
   const onScreen = useRef(true);
   const trapRef = useFocusTrap<HTMLDivElement>();
   /** Where the press now on the overlay stands: begun on the dark margin, or

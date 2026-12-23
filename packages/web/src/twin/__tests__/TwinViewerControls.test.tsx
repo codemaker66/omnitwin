@@ -126,6 +126,10 @@ describe("TwinViewerControls — what the guest typed", () => {
     return screen.getByLabelText<HTMLInputElement>(/^email/i).value;
   }
 
+  function guests(): HTMLInputElement {
+    return screen.getByRole<HTMLInputElement>("spinbutton", { name: "Guests" });
+  }
+
   it("keeps it when the form is put away and opened again, and never writes it to storage", async () => {
     renderControls();
     const enquire = await openForm();
@@ -263,7 +267,6 @@ describe("TwinViewerControls — what the guest typed", () => {
     it("lets go of an earlier arrival with the form that said it, so nobody takes it for the later enquiry", async () => {
       renderControls();
       const enquire = await openForm();
-      const guests = (): HTMLInputElement => screen.getByRole<HTMLInputElement>("spinbutton", { name: "Guests" });
       fireEvent.change(guests(), { target: { value: "120" } });
       sendAndWait();
       const theFirstArrives = arrive;
@@ -312,6 +315,29 @@ describe("TwinViewerControls — what the guest typed", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
       expect(screen.queryByText(REFUSED)).toBeNull();
+    });
+
+    // The later one is in, and the form said so. Told of the earlier one's
+    // refusal next, the guest would send it all again.
+    it("says nothing of an earlier enquiry's refusal once a later one, sent from the form opened next, has arrived", async () => {
+      renderControls();
+      const enquire = await openForm();
+      fireEvent.change(guests(), { target: { value: "120" } });
+      sendAndWait();
+      const theFirstIsRefused = refuse;
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(enquire);
+      fireEvent.change(guests(), { target: { value: "140" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      await theAnswerComes();
+      expect(screen.getByRole("heading", { name: "Enquiry sent" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Back to the walkthrough" }));
+      await theAnswerComes(theFirstIsRefused);
+
+      fireEvent.click(enquire);
+      expect(guests().value).toBe("");
+      expect(screen.getByRole("status").textContent).toBe("");
+      expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBeNull();
     });
 
     // It goes with the words: whoever opens the form by then may be somebody else.
