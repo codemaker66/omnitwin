@@ -2023,6 +2023,25 @@ describe("the guest list page: deleting", () => {
 });
 
 describe("the guest list page: a browser that is not keeping the list", () => {
+  it("does not ask about a file the list has changed since, and asks about the next one", async () => {
+    const { store: inner } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:guest-list");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    open(PAGE, { ...inner, save: () => Promise.resolve({ kind: "not-kept" }) });
+    await desk();
+    fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor" } });
+    await flush();
+    fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
+    expect(screen.getByRole("button", { name: "I have the file" })).toBeTruthy();
+    // The file does not hold this change: having it would not keep what is on the page.
+    fireEvent.change(screen.getByLabelText("The event's name"), { target: { value: "Fraser and Okafor, again" } });
+    expect(screen.queryByRole("button", { name: "I have the file" })).toBeNull();
+    expect(screen.queryByText("Check that the file has been saved. This tab asks before it closes until you say so.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Download the list" }));
+    expect(screen.getByRole("button", { name: "I have the file" })).toBeTruthy();
+  });
+
   it("says that an earlier copy is still kept, when there is one, and still offers to delete it", async () => {
     const { store: inner } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser"), guest(2, "Chidi Okafor")] }));
     open(PAGE, { ...inner, save: () => Promise.resolve({ kind: "not-kept" }) });
