@@ -801,7 +801,9 @@ export const enquiries = pgTable("enquiries", {
   guestName: text("guest_name"),
   state: varchar("state", { length: 20 }).notNull().default("draft"),
   name: varchar("name", { length: 200 }).notNull(),
-  email: varchar("email", { length: 255 }).notNull(),
+  // Migration 0119: NULL for a caller who gave only a phone number. A guest's
+  // own form always gives one (GuestEnquirySchema).
+  email: varchar("email", { length: 255 }),
   preferredDate: date("preferred_date"),
   eventType: varchar("event_type", { length: 100 }),
   estimatedGuests: integer("estimated_guests"),
@@ -835,6 +837,11 @@ export const enquiries = pgTable("enquiries", {
   utmMedium: varchar("utm_medium", { length: 100 }),
   utmCampaign: varchar("utm_campaign", { length: 100 }),
   acquisitionChannel: varchar("acquisition_channel", { length: 20 }).$type<AcquisitionChannel>(),
+  // Migration 0119: the member of the venue's team who wrote the call down,
+  // NULL for what guests send themselves; and the press that logged it, so a
+  // second one after a lost answer finds the first (services/enquiry-intake.ts).
+  loggedByUserId: uuid("logged_by_user_id"),
+  idempotencyKey: uuid("idempotency_key"),
 }, (table) => [
   // Migration 0100: the key an engagement event pins itself to its venue by.
   unique("enquiries_id_venue_unique").on(table.id, table.venueId),
@@ -865,6 +872,14 @@ export const enquiries = pgTable("enquiries", {
     "enquiries_attribution_whole",
     sql`${table.acquisitionChannel} IS NOT NULL OR (${table.referrerHost} IS NULL AND ${table.utmSource} IS NULL AND ${table.utmMedium} IS NULL AND ${table.utmCampaign} IS NULL)`,
   ),
+  foreignKey({ columns: [table.loggedByUserId], foreignColumns: [users.id], name: "enquiries_logged_by_user_fk" })
+    .onDelete("set null"),
+  // Migration 0119: whoever asks can be answered. A blank counts as neither.
+  check(
+    "enquiries_reachable_check",
+    sql`btrim(coalesce(${table.email}, '')) <> '' OR btrim(coalesce(${table.guestPhone}, '')) <> ''`,
+  ),
+  uniqueIndex("enquiries_idempotency_idx").on(table.venueId, table.idempotencyKey),
   index("enquiries_venue_state_idx").on(table.venueId, table.state),
   index("enquiries_user_id_idx").on(table.userId),
   // Migration 0071: latest enquiry per configuration, and the FK check when

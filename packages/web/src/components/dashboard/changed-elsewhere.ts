@@ -8,8 +8,9 @@ import { venueCalendarDate, venueDate, venueSince } from "./enquiries/enquiry-de
 // typed is lost: what was saved stands beside it.
 // ---------------------------------------------------------------------------
 
-/** What was changed: a deal on the Pipeline desk, a venue in the set. */
-export type ChangedRecord = "deal" | "venue";
+/** What was changed: a deal on the Pipeline desk, a venue in the set, a
+ *  client's setup review or billing record. */
+export type ChangedRecord = "deal" | "venue" | "setup review" | "billing record";
 
 /** "at 15:32" when the change was on the venue's today, else
  *  "on Tue 22 Sep at 15:32"; empty when the moment cannot be read. */
@@ -108,6 +109,12 @@ export function moveWords(to: string, given: readonly string[]): string {
  *  in a notice that stays, naming the deal and what they were doing. */
 export function notDoneAwayWords(title: string, doing: string): string {
   return `${title}: ${doing} did not save. Open the deal to see how it stands.`;
+}
+
+/** The same when no answer came and the deal could not be read either: nobody
+ *  can tell here whether it was saved. */
+export function noAnswerAwayWords(title: string, doing: string): string {
+  return `${title}: no answer came about ${doing}. Open the deal to see whether it saved.`;
 }
 
 /** Under a field the person changed, what a colleague saved there. */

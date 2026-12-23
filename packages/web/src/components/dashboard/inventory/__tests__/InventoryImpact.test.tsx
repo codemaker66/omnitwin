@@ -67,7 +67,7 @@ describe("InventoryImpact", () => {
       <InventoryRemedyShortcut demand={demand} item={demandAssessment.items[0]} /></>);
     expect(screen.getByText(/Outdated assessment. Refresh required/u)).toBeTruthy();
     expect(screen.getByText(/Refresh the assessment for current shortages/u)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Prepare hire or inspection request" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Prepare inspection request" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("distinguishes a missing assessment item from an unrecorded stock count", () => {

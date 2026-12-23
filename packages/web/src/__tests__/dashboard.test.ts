@@ -689,7 +689,7 @@ describe("Client enquiry navigation (#34)", () => {
     // opened enquiry, which the detail view prefers over the list lookup.
     expect(codeOnly).toContain("openedEnquiry");
     expect(codeOnly).toMatch(
-      /enquiriesApi\.getEnquiry\(initialSelectedId,\s*controller\.signal\)[\s\S]{0,120}?setOpenedEnquiry\(enquiry\)/,
+      /enquiriesApi\.getEnquiry\(initialSelectedId,\s*controller\.signal\)[\s\S]{0,120}?setOpenedEnquiry\(fresher\(knownRef\.current\.get\(enquiry\.id\), enquiry\)\)/,
     );
     expect(codeOnly).toMatch(/openedEnquiry\.id === selectedId\)\s*\?\s*openedEnquiry/);
   });
