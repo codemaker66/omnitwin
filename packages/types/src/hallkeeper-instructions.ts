@@ -222,10 +222,9 @@ export function emptyEventInstructions(): EventInstructions {
  * True if the instructions block contains actual content. Used by
  * renderers to skip the "no instructions" empty state cleanly.
  *
- * The live sheet path casts raw configurations.metadata JSONB without
- * parsing it, so `protectedPremises` may be an absent key; that reads as
- * empty. A block holding only Martyn's Law entries still counts as
- * content, otherwise the live sheet would drop them.
+ * `protectedPremises` may be an absent key, which the schema leaves absent;
+ * that reads as empty. A block holding only Martyn's Law entries still counts
+ * as content, otherwise the live sheet would drop them.
  */
 export function hasInstructionContent(i: EventInstructions): boolean {
   if (i.specialInstructions.trim().length > 0) return true;

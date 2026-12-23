@@ -85,8 +85,8 @@ function filled(value: string | undefined): value is string {
 
 /**
  * True when an operator entered anything at all. Accepts null and an absent
- * key: the live sheet path reads configurations.metadata without parsing it,
- * so a layout saved before this field existed arrives with no key.
+ * key: a layout saved before this field existed holds none, and the schema
+ * gives it none.
  */
 export function hasProtectedPremisesContent(record: ProtectedPremises | null | undefined): boolean {
   if (record === null || record === undefined) return false;

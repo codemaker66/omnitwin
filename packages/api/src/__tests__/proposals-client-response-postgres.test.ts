@@ -174,6 +174,17 @@ describe.skipIf(testUrl === undefined)("client proposal responses on isolated Po
     }
   });
 
+  it.each(["accept", "request_changes"] as const)("marks a client's answer as needing attention on a proposal with an event too (%s)", async (action) => {
+    const event = randomUUID();
+    await pool.query("INSERT INTO events (id, venue_id, name, status) VALUES ($1, $2, 'Autumn gala', 'draft')", [event, VENUE]);
+    await pool.query("UPDATE proposals SET event_id = $2 WHERE id = $1", [PROPOSAL, event]);
+    await respond(action);
+    const rows = await notifications();
+    expect(rows.map((row) => row.audience_role)).toEqual(expect.arrayContaining(["admin", "staff"]));
+    expect(rows.filter((row) => row.event_id === event).length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.severity, row.audience_role).toBe("attention");
+  });
+
   it("names the version the client was sent, not a draft saved since", async () => {
     await pool.query("UPDATE proposals SET current_version = 2, sent_version = 1 WHERE id = $1", [PROPOSAL]);
     await respond("accept");

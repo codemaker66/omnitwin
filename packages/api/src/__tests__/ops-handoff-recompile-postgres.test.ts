@@ -8,7 +8,7 @@ import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { opsHandoffRoutes } from "../routes/ops-handoff.js";
 import { eventRoutes } from "../routes/events.js";
-import { loadProposalEventContext } from "../routes/proposals.js";
+import { proposalEventContext } from "../services/proposal-event.js";
 import { getEventDayOpsBoard, loadEventForOpsBoard, updateOpsTaskStatus } from "../services/event-day-ops.js";
 import { approveSnapshot, createSnapshot } from "../services/sheet-snapshot.js";
 import { latestEventHandoff, planChangedAfter } from "../services/supplier-passes.js";
@@ -470,12 +470,12 @@ describe.skipIf(target === undefined)("compiling an event's handoff pack again, 
     expect(newer.statusCode, newer.body).toBe(201);
     await db.update(schema.configurations).set({ deletedAt: new Date() }).where(eq(schema.configurations.id, other.configId));
     const [proposal] = await db.insert(schema.proposals)
-      .values({ venueId: f.venueId, configurationId: f.configId, title: "TEST ONLY proposal" }).returning();
+      .values({ venueId: f.venueId, configurationId: f.configId, eventId: f.eventId, title: "TEST ONLY proposal" }).returning();
     if (proposal === undefined) throw new Error("Proposal fixture missing");
 
     const shown = (await board(f)).handoffPack?.pack.id;
     expect(shown).toBe(first.json<PackBody>().data.pack.id);
-    expect((await loadProposalEventContext(db, proposal))?.handoffPackId).toBe(shown);
+    expect((await proposalEventContext(db, proposal.id))?.handoffPackId).toBe(shown);
   });
 
   // A compile that does make a new pack (the event's own plan changed, a new
