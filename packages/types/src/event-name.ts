@@ -39,15 +39,16 @@ const BARE_OCCASION_TITLE = /^[—–-]\s*(.*)$/su;
  *  under their email, and the hold made for them is titled by it ("<email> —
  *  Wedding"); a title holding an address says who asked, never what the event
  *  is, so it counts as no title. */
-const EMAIL_ADDRESS = /[^\s@<>()]+@[^\s@<>()]+\.[A-Za-z]{2,}/gu;
+const EMAIL_ADDRESS = /[^\s@<>()]+@[^\s@<>()]+\.[A-Za-z]{2,}/u;
+
+/** The address, or addresses, a title begins with: who asked, before what the
+ *  event is. */
+const LEADING_ADDRESSES = new RegExp(`^(?:${EMAIL_ADDRESS.source}\\s*)+`, "u");
 
 /** Whether a text holds an email address, by the rule an event's name is read
- *  by. A name holding one is nobody's name for the event, nor the client's.
- *  The expression is global (a title loses every address it holds), so it is
- *  asked through search(), which always starts at the beginning: test() on a
- *  global expression starts where its last match ended. */
+ *  by. A name holding one is nobody's name for the event, nor the client's. */
 export function holdsEmailAddress(text: string): boolean {
-  return text.search(EMAIL_ADDRESS) !== -1;
+  return EMAIL_ADDRESS.test(text);
 }
 
 const dayFormats = new Map<string, Intl.DateTimeFormat>();
@@ -85,19 +86,22 @@ interface TitleReading {
    *  the event is; null when it says nothing of it: blank, the bare
    *  " — <occasion>", or holding an email address. */
   readonly said: string | null;
-  /** The occasion a bare " — <occasion>" title names, else "". */
+  /** The occasion a bare " — <occasion>" title names, else ""; "" too when it
+   *  holds an email address. */
   readonly occasion: string;
 }
 
 function readTitle(title: string): TitleReading {
   const trimmed = title.trim();
-  // What the title says once any address is taken out of it.
-  const withoutAddresses = trimmed.replace(EMAIL_ADDRESS, "").trim();
-  const bare = BARE_OCCASION_TITLE.exec(withoutAddresses);
-  if (withoutAddresses === trimmed && trimmed !== "" && bare === null) {
+  // What the title says after the address of whoever asked.
+  const bare = BARE_OCCASION_TITLE.exec(trimmed.replace(LEADING_ADDRESSES, ""));
+  if (trimmed !== "" && bare === null && !holdsEmailAddress(trimmed)) {
     return { said: trimmed.slice(0, MAX_EVENT_NAME_LENGTH), occasion: "" };
   }
-  return { said: null, occasion: bare?.[1]?.trim() ?? "" };
+  // An occasion with an address in it is left out whole: what stood round the
+  // address ("Dinner for") is nobody's name for the event.
+  const occasion = bare?.[1]?.trim() ?? "";
+  return { said: null, occasion: holdsEmailAddress(occasion) ? "" : occasion };
 }
 
 /** The event's own occasion in words; null for none. One typed in free that

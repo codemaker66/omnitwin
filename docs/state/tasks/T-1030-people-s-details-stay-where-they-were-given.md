@@ -6,26 +6,23 @@
 
 ## What it does
 
-- **The team's private notes stay with the team.** The desk says that only the team sees a note, but an enquiry sent from
-  an account could read every note in its own history. It now reads each step and no note, but for the two it already has:
-  a note on declining it, which is emailed to it, and one its own account wrote.
-- **The desk says who learns that a review has started.** An enquiry sent from an account shows its stage there. The
-  sentence said that only the team sees it.
-- **A supplier's note is read whole before it goes.** The sheet that makes a pass cut each note to three lines, and
-  promised that the supplier sees no prices and nothing of the client. The note goes word for word, so a price or a
-  telephone number further down went out with nobody shown it. The whole note is on the sheet, and the sentence says so.
+- **The team's private notes stay with the team.** The desk says that only the team sees a note. An enquiry sent from an
+  account reads each step of its own history and no note, but for the two it already has: a note on declining it, which is
+  emailed to it, and one its own account wrote.
+- **The desk says who learns that a review has started.** An enquiry sent from an account shows its stage there,
+  and the sentence says so.
+- **A supplier's note is read whole before it goes.** A note goes on a pass word for word, whatever is written in it. The
+  sheet that makes the pass shows all of it, not its first three lines, and says that it goes as written.
 - **The address that serves every venue is not sent a guest's details.** Where a venue has nobody who is emailed about an
-  enquiry, one address set for all of them was sent the guest's name, email, telephone number and message. It is now told
-  which venue has an enquiry that nobody was emailed about.
-- **An email address typed as the occasion is not an event's name.** It showed on the diary, the event page and the
-  hallkeeper's sheet. A title that holds one already counted as no title.
-- **A guest's plan cannot be opened from a log line.** The warning about a removed room carried the plan's id, and whoever
-  holds that id can open and change the plan. It carries the room's instead.
-- **A read nobody used is gone.** `GET /supplier-coordination/packs/:id` answered a pass with the fingerprint of its link
-  and what every supplier had replied. No page asked for it.
-- **Venviewer's own pages are for Venviewer.** The draft price list, the sales deck and the made-up walkthrough opened for
-  any venue's administrator, who is the customer they are written about. They need a Venviewer administrator now; anyone
-  else reads at `/pricing` that subscriptions are not yet public.
+  enquiry, one address set for all of them is told which venue has an enquiry that nobody was emailed about, and nothing
+  of the guest.
+- **An email address typed as the occasion is not an event's name.** A title that holds one already counted as no
+  title. An occasion that holds one is left out whole, and the event is called "Event" and its day.
+- **A guest's plan cannot be opened from a log line.** The warning about a removed room names the room and the
+  venue, and no plan.
+- **A read nobody used is gone.** `GET /supplier-coordination/packs/:id` was a second way to read a pass, and no page asked for it.
+- **Venviewer's own pages are for Venviewer.** The draft price list, the sales deck and the made-up walkthrough need a
+  Venviewer administrator. Anyone else reads at `/pricing` that subscriptions are not yet public.
 
 ## Checks
 
