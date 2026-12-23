@@ -1,0 +1,60 @@
+useFocusTrap > keeps Shift+Tab inside from a heading that holds focus before the first stop
+DollhouseStage — node dots > holds the current dot still and lets the view come to rest for a visitor who asks for reduced motion
+DollhouseStage — node dots > settles a dot caught mid-breath when reduced motion is asked for, in one more frame
+DollhouseStage — node dots > asks the page for the preference once, not in every frame, and still follows it when it changes
+TravelControls keys > walks D and the right arrow to the viewpoint on the visitor's right, A and the left arrow to the left
+TravelControls keys > takes right and left from the way the visitor faces
+TravelControls keys > leaves a key held with Ctrl to the browser: no step, nothing cancelled
+TravelControls keys > leaves a key held with Cmd to the browser: no step, nothing cancelled
+TravelControls keys > leaves a key held with Alt to the browser: no step, nothing cancelled
+TravelControls keys > leaves a select its own keys: arrows and first letters choose, and the visitor stays put
+TravelControls keys > does not walk on a press made inside a dialog, or while a modal dialog is open
+TravelControls keys > does not also walk on an arrow the Walk / Dollhouse / Plan switch has used
+WalkControls keys > leaves plus, minus and the look keys held with Ctrl to the browser
+WalkControls keys > leaves plus, minus and the look keys held with Cmd to the browser
+WalkControls keys > leaves plus, minus and the look keys held with Alt to the browser
+WalkControls keys > leaves a select, and anything inside a dialog, their own keys
+WalkControls keys > does not also act on a press a control has already used
+MeasureLayer > keeps the measurement when Escape is pressed in an open dialog, such as the enquiry form
+MeasureLayer > keeps the measurement while a modal dialog is open, even when focus has fallen to the page
+MeasureLayer > leaves an Escape another control has already answered
+RoomSelector — dismissal and focus > keeps Shift+Tab from the heading inside the panel, on the last row
+planUsherRide > glides the corridor from where the visitor stands, at rest
+planUsherRide > takes the visitor to a room picked while a glide is in flight, riding on from where it lands
+planUsherRide > arrives wherever a pick made mid-glide is, across the whole hall
+planUsherRide > adds nothing when the room picked is where the glide in flight is going
+planUsherRide > arrives at once on a second pick mid-ride, as before
+planUsherRide > arrives at once for a visitor who asks for reduced motion, as before
+planUsherRide > arrives at once where no route reaches, or the route is longer than the Usher's cap, as before
+TwinEnquiryModal > sends the whole number its guest count field shows, 1e2 as 100
+TwinEnquiryModal > sends the whole number its guest count field shows, 2e1 as 20
+TwinEnquiryModal — putting it away > cannot be closed by any route while the enquiry is on its way
+TwinEnquiryModal — putting it away > closes on the dark margin only for a press that began and ended there
+TwinEnquiryModal — putting it away > keeps its key presses from the tour behind it, so the select keeps its own keys
+TwinEnquiryModal — putting it away > opens with what the guest typed before, and tells each change to the draft held above it
+TwinEnquiryModal — after a send > names the address the enquiry was sent to, not one edited while it was on its way
+TwinEnquiryModal — after a send > takes focus to the outcome, says it once in a region that was already there, and closes on Escape wherever focus is
+TwinEnquiryModal — a send with no answer > holds the form for 35 seconds, then gives it back, says that nobody can tell, and lets it close
+TwinEnquiryModal — a send with no answer > brings what a send came to into view, and gives Send back the keyboard it lost while it worked
+TwinEnquiryModal — a send with no answer > still shows the sent screen when the answer comes late
+TwinEnquiryModal — a send with no answer > keeps saying that nobody can tell when the connection then fails, and says a refusal when one comes
+TwinEnquiryModal — a send with no answer > does not let an earlier send's late answer give back the form a later one holds
+TwinEnquiryModal — a send with no answer > leaves the form to a later send when an earlier one arrives, and says what the later one came to
+TwinEnquiryModal — a send with no answer > names the later of two sends that both arrive, whichever answer comes last
+TwinEnquiryModal over a measurement > closes on Escape and leaves the measurement made behind it
+TwinViewerControls — what the guest typed > keeps it when the form is put away and opened again, and never writes it to storage
+TwinViewerControls — what the guest typed > keeps it for ten minutes after the form was put away, then starts empty
+TwinViewerControls — what the guest typed > starts empty again once a send has succeeded
+TwinViewerControls — what the guest typed > when the answer to a send comes late > says so at the next opening, which starts empty, when the form was closed before it came
+TwinViewerControls — what the guest typed > when the answer to a send comes late > says so over a form that was closed and opened again before it came
+TwinViewerControls — what the guest typed > when the answer to a send comes late > says a refusal at the next opening, over the words, when the form was closed before it came
+TwinViewerControls — what the guest typed > when the answer to a send comes late > says a refusal over a form opened again before it came, until that form sends
+TwinViewerControls — what the guest typed > when the answer to a send comes late > lets go of an earlier arrival with the form that said it, so nobody takes it for the later enquiry
+TwinViewerControls — what the guest typed > when the answer to a send comes late > calls an earlier enquiry one sent before the last when it arrives after the last, sent from 'the same form', was refused
+TwinViewerControls — what the guest typed > when the answer to a send comes late > calls an earlier enquiry one sent before the last when it arrives after the last, sent from 'the form opened next', was refused
+TwinViewerControls — what the guest typed > when the answer to a send comes late > says that the last enquiry has arrived when both came after the form was closed, 'the earlier one first'
+TwinViewerControls — what the guest typed > when the answer to a send comes late > says that the last enquiry has arrived when both came after the form was closed, 'the last one first'
+TwinViewerControls — what the guest typed > when the answer to a send comes late > says nothing of an earlier enquiry's refusal once a later one, sent from the form opened next, has arrived
+TwinViewerControls — what the guest typed > when the answer to a send comes late > says nothing of 'an arrival' once the ten minutes are up
+TwinViewerControls — what the guest typed > when the answer to a send comes late > says nothing of 'a refusal' once the ten minutes are up
+TwinViewerControls — what the guest typed > when the answer to a send comes late > keeps what was changed after the send, which has not been sent

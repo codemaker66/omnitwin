@@ -1,5 +1,5 @@
-import { cleanup, render } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { Euler, PerspectiveCamera } from "three";
 import type { TwinScanNode } from "@omnitwin/types";
 import { TravelControls } from "../TravelControls.js";
@@ -51,6 +51,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   canvas.remove();
+  // A select or a dialog a keyboard case left behind would hold focus for the next.
+  document.body.replaceChildren();
   vi.restoreAllMocks();
 });
 
@@ -119,5 +121,193 @@ describe("TravelControls readiness", () => {
       <TravelControls enabled={false} hopping={false} currentNode={HERE} neighbors={[AHEAD.id]} nodesById={NODES} onTravel={vi.fn()} />,
     );
     expect(canvas.hasAttribute("data-walk-ready")).toBe(false);
+  });
+});
+
+// The keys. A crossroads: one viewpoint on each side of where the visitor
+// stands, 2.5 m away. At three's default facing (−Z) the visitor's right is +X,
+// which is E57 +x; straight ahead is −Z, which is E57 +y.
+const CROSSING = node("scan_010", 0, 0);
+const RIGHT_HAND = node("scan_011", 2.5, 0);
+const LEFT_HAND = node("scan_012", -2.5, 0);
+const STRAIGHT_ON = node("scan_013", 0, 2.5);
+const BEHIND = node("scan_014", 0, -2.5);
+const CROSS_NODES = new Map<string, TwinScanNode>(
+  [CROSSING, RIGHT_HAND, LEFT_HAND, STRAIGHT_ON, BEHIND].map((each): [string, TwinScanNode] => [each.id, each]),
+);
+const CROSS_NEIGHBOURS = [RIGHT_HAND.id, LEFT_HAND.id, STRAIGHT_ON.id, BEHIND.id];
+
+function standAtCrossing(onTravel: (id: string) => void): void {
+  render(
+    <TravelControls
+      enabled
+      hopping={false}
+      currentNode={CROSSING}
+      neighbors={CROSS_NEIGHBOURS}
+      nodesById={CROSS_NODES}
+      onTravel={onTravel}
+    />,
+  );
+}
+
+/** One key press and its release, aimed where the browser would aim it. */
+function tap(init: KeyboardEventInit, target: EventTarget = window): KeyboardEvent {
+  const press = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+  target.dispatchEvent(press);
+  target.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: init.key ?? "" }));
+  return press;
+}
+
+/** Where each key walks to from the crossing: one id, or none. */
+function walksTo(keys: readonly string[], onTravel: Mock<(id: string) => void>): [string, string[]][] {
+  return keys.map((key) => {
+    onTravel.mockClear();
+    tap({ key });
+    return [key, onTravel.mock.calls.map(([id]) => id)];
+  });
+}
+
+describe("TravelControls keys", () => {
+  it("walks D and the right arrow to the viewpoint on the visitor's right, A and the left arrow to the left", () => {
+    const onTravel = vi.fn<(id: string) => void>();
+    standAtCrossing(onTravel);
+
+    expect(walksTo(["d", "D", "ArrowRight", "a", "A", "ArrowLeft"], onTravel)).toEqual([
+      ["d", [RIGHT_HAND.id]],
+      ["D", [RIGHT_HAND.id]],
+      ["ArrowRight", [RIGHT_HAND.id]],
+      ["a", [LEFT_HAND.id]],
+      ["A", [LEFT_HAND.id]],
+      ["ArrowLeft", [LEFT_HAND.id]],
+    ]);
+  });
+
+  it("takes right and left from the way the visitor faces", () => {
+    const onTravel = vi.fn<(id: string) => void>();
+    standAtCrossing(onTravel);
+    // Turned to face +X: the old right-hand viewpoint is now straight ahead,
+    // and the one that was behind is on the right.
+    camera.quaternion.setFromEuler(FACE_PLUS_X);
+    camera.updateMatrixWorld();
+
+    expect(walksTo(["d", "a", "w"], onTravel)).toEqual([
+      ["d", [BEHIND.id]],
+      ["a", [STRAIGHT_ON.id]],
+      ["w", [RIGHT_HAND.id]],
+    ]);
+  });
+
+  it("walks W and the up arrow straight on, S and the down arrow back, as before", () => {
+    const onTravel = vi.fn<(id: string) => void>();
+    standAtCrossing(onTravel);
+
+    expect(walksTo(["w", "ArrowUp", "s", "ArrowDown"], onTravel)).toEqual([
+      ["w", [STRAIGHT_ON.id]],
+      ["ArrowUp", [STRAIGHT_ON.id]],
+      ["s", [BEHIND.id]],
+      ["ArrowDown", [BEHIND.id]],
+    ]);
+  });
+
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+    ["Alt", { altKey: true }],
+  ] as const)("leaves a key held with %s to the browser: no step, nothing cancelled", (_name, modifier) => {
+    const onTravel = vi.fn<(id: string) => void>();
+    standAtCrossing(onTravel);
+
+    // Ctrl+D bookmarks, Ctrl+S saves, Alt+← goes back, Cmd+W closes the tab.
+    for (const key of ["d", "s", "a", "w", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]) {
+      const press = tap({ key, ...modifier });
+      expect([key, press.defaultPrevented]).toEqual([key, false]);
+    }
+    expect(onTravel).not.toHaveBeenCalled();
+  });
+
+  it("still walks a key held with Shift", () => {
+    const onTravel = vi.fn<(id: string) => void>();
+    standAtCrossing(onTravel);
+
+    const press = tap({ key: "W", shiftKey: true });
+    expect(press.defaultPrevented).toBe(true);
+    expect(onTravel).toHaveBeenCalledExactlyOnceWith(STRAIGHT_ON.id);
+  });
+
+  it("leaves a select its own keys: arrows and first letters choose, and the visitor stays put", () => {
+    const onTravel = vi.fn<(id: string) => void>();
+    standAtCrossing(onTravel);
+    const select = document.createElement("select");
+    document.body.appendChild(select);
+    select.focus();
+
+    // W and S choose "Wedding" and "Something else" by their first letters.
+    for (const key of ["ArrowDown", "ArrowUp", "w", "s"]) {
+      const press = tap({ key }, select);
+      expect([key, press.defaultPrevented]).toEqual([key, false]);
+    }
+    expect(onTravel).not.toHaveBeenCalled();
+    select.remove();
+  });
+
+  it("does not walk on a press made inside a dialog, or while a modal dialog is open", () => {
+    const onTravel = vi.fn<(id: string) => void>();
+    standAtCrossing(onTravel);
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    const close = document.createElement("button");
+    dialog.appendChild(close);
+    document.body.appendChild(dialog);
+
+    close.focus();
+    expect(tap({ key: "ArrowRight" }, close).defaultPrevented).toBe(false);
+    // Focus fallen to the page behind it: the dialog is still open.
+    close.blur();
+    expect(tap({ key: "w" }).defaultPrevented).toBe(false);
+    expect(onTravel).not.toHaveBeenCalled();
+
+    dialog.remove();
+    tap({ key: "w" });
+    expect(onTravel).toHaveBeenCalledExactlyOnceWith(STRAIGHT_ON.id);
+  });
+
+  it("does not also walk on an arrow the Walk / Dollhouse / Plan switch has used", () => {
+    const onTravel = vi.fn<(id: string) => void>();
+    // The switch moves between its options on the arrows and cancels them in
+    // its React handler, as TwinViewer's mode control does. React listens on
+    // its root container, below the window, so the switch answers first.
+    render(
+      <>
+        <div
+          role="radiogroup"
+          onKeyDown={(event) => {
+            if (event.key.startsWith("Arrow")) event.preventDefault();
+          }}
+        >
+          <button type="button" role="radio" aria-checked data-testid="walk-option">
+            Walk
+          </button>
+        </div>
+        <TravelControls
+          enabled
+          hopping={false}
+          currentNode={CROSSING}
+          neighbors={CROSS_NEIGHBOURS}
+          nodesById={CROSS_NODES}
+          onTravel={onTravel}
+        />
+      </>,
+    );
+    const option = screen.getByTestId("walk-option");
+    option.focus();
+
+    for (const key of ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp"]) {
+      tap({ key }, option);
+    }
+    expect(onTravel).not.toHaveBeenCalled();
+    // The switch takes no letter: W from the same place still walks.
+    tap({ key: "w" }, option);
+    expect(onTravel).toHaveBeenCalledExactlyOnceWith(STRAIGHT_ON.id);
   });
 });
