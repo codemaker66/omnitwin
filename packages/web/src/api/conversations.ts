@@ -11,6 +11,7 @@ import {
   type MarkReceipt,
   type Message,
   type MessageReceipt,
+  type RequestTransition,
   type SendMessage,
   type Thread,
   type ThreadAudience,
@@ -122,4 +123,15 @@ export async function createEventRequest(eventId: string, input: ClientCreateReq
 
 export async function listEventRequests(eventId: string, signal?: AbortSignal): Promise<readonly VenueRequest[]> {
   return api.get(`/events/${encodeURIComponent(eventId)}/requests`, RequestListSchema, signal);
+}
+
+/** Put a finished request of the caller's own back on the floor. A client's
+ *  account belongs to no venue, so the step carries no key: the state it was
+ *  read in keeps a second press from moving it twice. */
+export async function reopenEventRequest(requestId: string, note: string | null): Promise<VenueRequest> {
+  return api.patch(
+    `/requests/${encodeURIComponent(requestId)}`,
+    { to: "reopened", note, expectedState: "resolved" } satisfies RequestTransition,
+    VenueRequestSchema,
+  );
 }
