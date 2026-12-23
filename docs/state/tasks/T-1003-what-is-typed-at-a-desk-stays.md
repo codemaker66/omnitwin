@@ -37,8 +37,9 @@
 - **On the rota:** a shift is headed, and cancelled, by the person and day on record, not by what is being typed over it.
   A change of note or function says that nobody is told of it, because nobody is. A person no longer on the rota is
   called that, not "Nobody".
-- **On the enquiries desk** the list and its counts are read again when the desk is looked at after five minutes, and the
-  open enquiry moves on with its row.
+- **On the enquiries desk** the list and its counts are read again when the desk is looked at after five minutes, and
+  the open enquiry moves on with its row. A step taken with the plain button sends no note, so a note kept for it stays,
+  and the desk says that it was not saved.
 - **In stock** a hire is offered only where something is short, which is the only case the server takes.
 - **The keyboard** goes back to where the person was when a panel closes, a rate is saved or Find is put away.
 

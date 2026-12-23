@@ -698,7 +698,8 @@ export function EnquiriesView({
     // they have moved on by the time it fails, is shown to them alone.
     const person = viewerId;
     const keeper = viewerId ?? "";
-    const record = to === "submitted" ? null : noteRecord(enquiry.id, to);
+    // Pressed plain, it sends no note: one kept for this step stays the person's.
+    const record = to === "submitted" || !asked ? null : noteRecord(enquiry.id, to);
     const name = enquiryName(enquiry);
     setMoves((previous) => new Map(previous).set(enquiry.id, { to, from, asked }));
     setFailure(null);
