@@ -99,7 +99,7 @@ export function unstorableCharacter(text: string): "a NUL character" | "half of 
  *  detail or a task's note as the public-wording rule of an API from before
  *  staff's own words, and keeps the change waiting for one that takes them,
  *  while no API takes this. */
-function refuseUnstorable(text: string, ctx: z.RefinementCtx<string>): void {
+export function refuseUnstorable(text: string, ctx: z.RefinementCtx<string>): void {
   const problem = unstorableCharacter(text);
   if (problem !== null) ctx.addIssue({ code: "invalid_format", format: "storable_text", message: `Holds ${problem}, which cannot be stored.` });
 }

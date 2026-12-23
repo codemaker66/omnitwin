@@ -21,7 +21,7 @@ import { describe, expect, it } from "vitest";
 //   - a string or template text naming made_for_kind, made_for_id or
 //     event_link_joins (SQL text, or a name given to sql.identifier()).
 // And it fails when one of the readers listed below (erasure's finder, the
-// 24-month pass's reading, the pass's rename, an edit's carries, a proposal's
+// 24-month pass's two readings, the pass's rename, an edit's carries, a proposal's
 // edit) no longer calls the definition, itself or through a function of its own file. What it cannot
 // see: a name built from pieces at run time; a whole-row read (select() of
 // events, or SELECT *), which carries the columns without naming them; .tsx
@@ -43,6 +43,7 @@ const ALLOWED = [
 const READERS = [
   { file: "services/people-erasure.ts", within: "linkedEvents", what: "erasure's finder" },
   { file: "services/people-retention.ts", within: "lapsedPeople", what: "the 24-month pass's reading" },
+  { file: "services/people-retention.ts", within: "loneEnquiryDue", what: "the pass's reading of an enquiry with no person" },
   { file: "services/people-erasure.ts", within: "unnameLeftEvents", what: "the 24-month pass's rename" },
   { file: "services/people-erasure.ts", within: "followEnquiryName", what: "an edit's carry of an enquiry's name" },
   { file: "services/people-erasure.ts", within: "followRecordsEnquiry", what: "the carry when a deal or proposal changes enquiry" },

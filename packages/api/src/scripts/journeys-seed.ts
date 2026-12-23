@@ -206,7 +206,7 @@ async function seedTheClientsHistory(db: Database): Promise<void> {
     closedAt: new Date("2026-11-25T16:40:00Z"), ...madeAt("2026-10-15T09:10:00+01:00"),
   });
   await db.insert(activities).values({
-    id: HISTORY.call.id, opportunityId: HISTORY.deal.id, type: "call", body: "Rang about the ceilidh band: they finish at midnight",
+    id: HISTORY.call.id, venueId: VENUE_ID, opportunityId: HISTORY.deal.id, type: "call", body: "Rang about the ceilidh band: they finish at midnight",
     createdBy: PEOPLE.sales.id, createdAt: new Date("2026-10-21T14:00:00+01:00"),
   });
   await db.insert(followUpTasks).values({
