@@ -6,7 +6,8 @@
   position: fixed;
   left: 50%;
   bottom: calc(var(--toolbox-bottom, 0px) + max(16px, env(safe-area-inset-bottom)));
-  z-index: 40;
+  /* Over the review panel (60), which on a small phone reaches down to it: the panel's own words point here. */
+  z-index: 61;
   box-sizing: border-box;
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);

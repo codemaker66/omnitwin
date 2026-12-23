@@ -101,6 +101,13 @@ async function moveTable(page: Page, x: number, table = TABLE): Promise<void> {
   }, { tableId: table, to: x });
 }
 
+/** A layout its own planner may send for approval: the review panel is then open as the plan opens. */
+async function reviewPanelOpens(context: BrowserContext): Promise<void> {
+  const configurationId = "00000000-0000-4000-8000-000000007002";
+  await context.route(/\/review\/available-transitions/u, (route) => route.fulfill({ json: { data: { configurationId, currentStatus: "draft", availableTransitions: ["submitted"] } } }));
+  await context.route(/\/review\/history/u, (route) => route.fulfill({ json: { data: { configurationId, entries: [] } } }));
+}
+
 function storedTableX(server: PlannerSaveServer, table = TABLE): string | undefined {
   return server.layout(GRAND_HALL_LAYOUT)?.objects.find((object) => object.id === table)?.positionX;
 }
@@ -220,6 +227,7 @@ test("v2: a switch the save cannot make in time still opens the Saloon, and says
 test("v1 on a phone: a newer version saved from another page opens with this one an Undo away, and only Keep mine replaces it", async ({ browser }) => {
   const server = newServer();
   const phone = await signedInContext(browser, server, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await reviewPanelOpens(phone);
   const desk = await signedInContext(browser, server);
   const [page, other] = await Promise.all([phone.newPage(), desk.newPage()]);
   await Promise.all([openLayout(page, GRAND_HALL_LAYOUT, "v1"), openLayout(other, GRAND_HALL_LAYOUT, "v1")]);
@@ -234,6 +242,12 @@ test("v1 on a phone: a newer version saved from another page opens with this one
   const choice = page.locator(".save-clash");
   await expect(choice.getByRole("button", { name: "Keep mine" })).toBeVisible({ timeout: 15_000 });
   expect([await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([7.25, 9]);
+
+  // On a small phone the review panel, open, reaches down to the notice: every key of the choice is over it.
+  await expect(page.getByTestId("submit-for-review-button")).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const name of ["Show the newer version", "Keep mine", "Not now"]) await choice.getByRole("button", { name }).tap({ trial: true });
+  await page.setViewportSize({ width: 390, height: 844 });
 
   await choice.getByRole("button", { name: "Show the newer version" }).tap();
   await expect.poll(async () => [await tableX(page), await tableX(page, OTHER_TABLE)]).toEqual([5, 8]);
@@ -262,5 +276,10 @@ test("v1 on a phone: a newer version saved from another page opens with this one
   });
   expect(drawn, JSON.stringify(drawn)).toMatchObject({ margins: [16, 16], keysUnderTheWords: true });
   expect(drawn.smallestKey).toBeGreaterThanOrEqual(44);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect.poll(() => failure.locator(".save-error__words").evaluate((words) => {
+    const box = words.getBoundingClientRect();
+    return words.contains(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2));
+  })).toBe(true);
   await Promise.all([phone.close(), desk.close()]);
 });

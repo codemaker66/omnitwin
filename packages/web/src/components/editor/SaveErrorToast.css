@@ -50,6 +50,8 @@
     align-items: flex-start;
     width: min(480px, calc(100vw - 32px));
     max-width: none;
+    /* Over the review panel (60), which on a small phone reaches down to it. */
+    z-index: 61;
     /* Solid: on a phone it stands over the pale card above the bar, whose words would show through. */
     background: #141311;
   }
