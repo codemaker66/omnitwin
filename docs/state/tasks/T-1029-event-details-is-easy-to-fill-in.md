@@ -1,6 +1,6 @@
 # T-1029: Event details is easy to fill in, and a slip can be undone
 
-- Status: in progress.
+- Status: in review.
 - Impact: 4. Effort: a day. Dependencies: T-935, T-881 and T-1016, whose promises about saving and closing all stand.
 - Source: the planner's quality-of-life review (T-817), the sheet's own part. Web only, no migration.
 
@@ -47,7 +47,25 @@
 
 ## Proof
 
-PROOF
+Hosted run 51342556871 of 23 December 2026, on 984353809, joined with master 6038c470d. After it only this record and the
+list of browser cases were written.
+
+- The 7 test files with new or changed cases, 85 cases: all pass, and eight runs of them beside three busy processes had no
+  failure. The 63 web test files that reach a changed module, 1,198 cases: all pass. Lint and both web typechecks pass.
+- 24 planted faults, one changed decision each: every one is caught by a case.
+- The new browser case, `event-details-by-touch.spec.ts`, in Chromium at 390 by 844 with touch: it passes five times in five,
+  in 20.6 to 22.1 seconds. It measures every field and button of the sheet, brings a field to the top and looks for the
+  heading, takes a door off by a double press and puts it back, puts the accessibility section back by a double press and
+  looks at its box, and saves without the contact. It fails on the code before this change, and on this change without any
+  one of three of its rules: the sheet's place, the second press on an Undo that has just come, and the second press on what
+  an Undo has just brought back.
+- A second reader tried that last one apart from us: 126 double taps on a phone's screen in a browser, none of which
+  changed what had come back.
+- Pictures, each looked at, at 1366 by 641, 390 by 844, 320 by 568 and 844 by 390: the sheet open, the dietary counts, a
+  door taken off, the contact taken off, put back, and the whole sheet.
+
+Not checked: a real iPhone, whose zoom depends on the size that is measured here, and a real screen reader. The answers came
+from a stand-in for the API; what is sent to it has not changed.
 
 ## Open
 
