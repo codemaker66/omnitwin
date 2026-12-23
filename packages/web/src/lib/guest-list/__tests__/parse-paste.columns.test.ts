@@ -79,7 +79,7 @@ describe("a heading row with no name heading the reader knows", () => {
     expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ada Bell", "Jo Hall"]);
   });
 
-  it.each(["Allergies", "Dietary needs", "Meal choice", "Address", "Postcode", "Mobile number", "Telephone", "Email address", "Comments"])(
+  it.each(["Dietary needs", "Meal choice", "Address", "Postcode", "Mobile number", "Telephone", "Email address", "Comments"])(
     "knows that \"%s\" is not a name",
     (heading) => {
       const parsed = parsePaste(`${heading}\tInvitee\nx\tAda Bell`);
@@ -87,8 +87,8 @@ describe("a heading row with no name heading the reader knows", () => {
     },
   );
 
-  it("passes over \"Attending\" beside a heading it knows", () => {
-    const parsed = parsePaste("Attending\tInvitee\tDiet\nYes\tAda Bell\tNone");
+  it.each(["Attending", "Allergies", "Meal", "Household"])("passes over \"%s\" beside a heading it knows", (heading) => {
+    const parsed = parsePaste(`${heading}\tInvitee\tDiet\nYes\tAda Bell\tNone`);
     expect([parsed.hadHeader, parsed.nameColumn]).toEqual([true, 1]);
   });
 
@@ -113,6 +113,57 @@ describe("a sheet copied without its heading row", () => {
     const parsed = parsePaste([["Ailsa Fraser", "Attending"], ["Ian Smith", "Attending"], ["Morag Kerr", "Declined"]].map((row) => row.join(between)).join("\n"));
     expect(parsed.hadHeader).toBe(false);
     expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ailsa Fraser", "Ian Smith", "Morag Kerr"]);
+  });
+
+  it.each([
+    ["Family", "\t"], ["Family", ","], ["Guest", "\t"], ["Guest", ","], ["Guests", "\t"], ["Party", "\t"], ["Group", "\t"], ["Household", ","],
+    ["Meal", "\t"], ["Meal", ","], ["Menu", "\t"], ["Allergy", "\t"], ["Allergies", ","], ["Allergen", "\t"], ["Allergens", "\t"],
+  ])("keeps its first guest, beside whom \"%s\" stands", (word, between) => {
+    const parsed = parsePaste([["Ailsa Fraser", word], ["Ian Smith", "Friends"], ["Morag Kerr", "Speaker"]].map((row) => row.join(between)).join("\n"));
+    expect(parsed.hadHeader).toBe(false);
+    expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ailsa Fraser", "Ian Smith", "Morag Kerr"]);
+  });
+
+  it("keeps the first guest of three asked to the meal or to the evening", () => {
+    const parsed = parsePaste("Ailsa Fraser\tMeal\nIan Smith\tEvening\nMorag Kerr\tMeal");
+    expect(parsed.hadHeader).toBe(false);
+    expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ailsa Fraser", "Ian Smith", "Morag Kerr"]);
+  });
+
+  it("is one name a line where its commas are uneven, the answer in its first line and all", () => {
+    const parsed = parsePaste("Ailsa Fraser, family\nIan Smith\nMorag Kerr, friends");
+    expect([parsed.hadHeader, parsed.commas]).toEqual([false, "in-names"]);
+    expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ailsa Fraser, family", "Ian Smith", "Morag Kerr, friends"]);
+  });
+
+  it("never cuts \"Smith, Ian, friends\" to \"Smith\" for the answer in another line", () => {
+    const parsed = parsePaste("Ailsa Fraser, family\nMorag Kerr\nSmith, Ian, friends");
+    expect(takenAsGuessed(parsed).map((guest) => guest.name)).toEqual(["Ailsa Fraser, family", "Morag Kerr", "Smith, Ian, friends"]);
+  });
+
+  it.each(["Guest\tRelation", "Guests", "Family\tGuest", "Guest\tAttending", "Name\tFamily", "Family\tTable", "Household\tAllergies", "Meal\tEmail"])("still knows the heading \"%s\"", (heading) => {
+    expect(parsePaste(`${heading}\nAilsa Fraser\tFriends`).hadHeader).toBe(true);
+  });
+
+  it.each(["Guest,Relation", "Family,Guest"])("still divides uneven lines at their commas under the heading \"%s\"", (heading) => {
+    const parsed = parsePaste(`${heading}\nAda Bell,Choir\nJo Hall`);
+    expect([parsed.hadHeader, parsed.commas, parsed.columnCount]).toEqual([true, "divide", 2]);
+  });
+});
+
+describe("the line that was read as the heading", () => {
+  it.each([
+    ["its tabs", "\nName\tDiet\nAda Bell\tNone", "Name\tDiet"],
+    ["its commas, its quotes and the spaces after them", "\"Guest name\", Diet,\r\nAda Bell, None,", "\"Guest name\", Diet,"],
+    ["a cell on two lines", "\"Guest\nname\"\tDiet\nAda Bell\tNone", "\"Guest\nname\"\tDiet"],
+    ["no mark of the file it came from", "\uFEFFName,Diet\nAda Bell,None", "Name,Diet"],
+    ["a line of its own", "\n\nGuests\nAda Bell", "Guests"],
+  ])("is given as it was pasted, with %s", (_, text, line) => {
+    expect(parsePaste(text, { header: true }).headingLine).toBe(line);
+  });
+
+  it("is none where the planner says that the first line is a guest", () => {
+    expect(parsePaste("Name\nAda Bell", { header: false }).headingLine).toBeNull();
   });
 });
 

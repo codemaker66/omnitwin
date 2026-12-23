@@ -278,6 +278,9 @@ export function foundWords(found: number, droppedColumns: number, withSeats = fa
   return `${head} ${counted(droppedColumns, "other column is", "other columns are")} left on your computer.`;
 }
 
+/** The reader itself took the first line for the heading, so whoever is on it is not added. The line is shown beside the tick that changes it. */
+export const HEADING_READ = "The first line was read as the heading, so it is not added.";
+
 /** Under a heading, `lines` lines have more commas than it has: a comma inside a name moves the rest of its line one column along. */
 export function longLinesWords(lines: number): string {
   return `${counted(lines, "line has", "lines have")} more commas than the heading, so ${lines === 1 ? "its name or party" : "their names or parties"} may be wrong. If a comma is inside a name, write that name without it in the box above.`;

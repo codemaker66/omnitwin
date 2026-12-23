@@ -25,6 +25,11 @@ export interface ParsedPaste {
   readonly columnCount: number;
   readonly hadHeader: boolean;
   /**
+   * The line read as the heading, as it was pasted: its own tabs, commas and
+   * quotes. A cell written over two lines is in it whole. Null with no heading.
+   */
+  readonly headingLine: string | null;
+  /**
    * The reader's guess at the column holding the name. Null when every heading
    * is one that is known not to be a name (a diet, an email address): nothing
    * is taken until the planner has chosen.
@@ -132,15 +137,23 @@ function readOpeningQuote(text: string, open: number, delimiter: string): QuoteR
   }
 }
 
+/** One line of the paste: its raw cells, and the line itself as it was pasted. */
+interface PastedRow {
+  readonly cells: readonly string[];
+  readonly line: string;
+}
+
 /**
  * Splits text into records of raw cells. A quoted cell (a quote at the very
  * start of a cell) runs to its closing quote and may hold the delimiter and
  * line ends; "" inside it is one quote. A cell-start quote that is not a CSV
  * quote (see `readOpeningQuote`) is plain text. Line ends are \n, \r\n or \r.
  */
-function splitRecords(text: string, delimiter: string): string[][] {
-  const records: string[][] = [];
+function splitRecords(text: string, delimiter: string): PastedRow[] {
+  const records: PastedRow[] = [];
   let cells: string[] = [];
+  /** Where the record being read begins. */
+  let from = 0;
   let cell = "";
   let atCellStart = true;
   // An opening quote before this position has been found to be plain text;
@@ -167,11 +180,12 @@ function splitRecords(text: string, delimiter: string): string[][] {
       i += 1;
     } else if (c === "\n" || c === "\r") {
       cells.push(cell);
-      records.push(cells);
+      records.push({ cells, line: text.slice(from, i) });
       cells = [];
       cell = "";
       atCellStart = true;
       i += c === "\r" && text.charAt(i + 1) === "\n" ? 2 : 1;
+      from = i;
     } else {
       cell += c;
       atCellStart = false;
@@ -180,12 +194,12 @@ function splitRecords(text: string, delimiter: string): string[][] {
   }
   if (cell !== "" || cells.length > 0) {
     cells.push(cell);
-    records.push(cells);
+    records.push({ cells, line: text.slice(from) });
   }
   return records;
 }
 
-function isBlankRecord(cells: readonly string[]): boolean {
+function isBlankRecord({ cells }: PastedRow): boolean {
   return cells.every((cell) => cleanCell(cell) === "");
 }
 
@@ -197,17 +211,18 @@ function trimTrailingEmpty(cells: readonly string[]): string[] {
 }
 
 /** A quoted cell written over two or more lines: only a quoted cell can hold a line end once the text is split. */
-function runsOverLines(record: readonly string[]): boolean {
-  return record.some((cell) => /[\n\r]/u.test(cell));
+function runsOverLines({ cells }: PastedRow): boolean {
+  return cells.some((cell) => /[\n\r]/u.test(cell));
 }
 
 /**
  * Any tab in the text means tab-separated. Otherwise it is comma-separated
  * when every non-blank line has the same number (one or more) of commas
  * outside quotes, and when the first line, split at its commas, is a heading
- * row: a row with its last field missing (`Jo Hall` under `Name,Diet`) must not
- * turn every other guest's diet into part of a name. Otherwise it is one name a
- * line, unless `commasDivide` says the commas divide the columns.
+ * row (by `isHeaderRow`, as below): a row with its last field missing (`Jo Hall`
+ * under `Name,Diet`) must not turn every other guest's diet into part of a
+ * name. Otherwise it is one name a line, unless `commasDivide` says the commas
+ * divide the columns.
  *
  * One name a line is read as it was written, quotes and all, so a nickname
  * keeps its own; but where a quoted cell runs over two lines, the paste is a
@@ -220,23 +235,23 @@ function runsOverLines(record: readonly string[]): boolean {
 function readCells(
   pasted: string,
   commasDivide: boolean | undefined,
-): { readonly rows: string[][]; readonly cellCounts: readonly number[]; readonly written: boolean; readonly commas: ParsedPaste["commas"] } {
+): { readonly rows: string[][]; readonly cellCounts: readonly number[]; readonly firstLine: string; readonly written: boolean; readonly commas: ParsedPaste["commas"] } {
   // A file's own mark at its start would stand before the first cell's quote, which would then be read as text.
   const text = pasted.startsWith("\uFEFF") ? pasted.slice(1) : pasted;
-  let records: string[][];
+  let records: PastedRow[];
   let written = false;
   let commas: ParsedPaste["commas"] = null;
   if (text.includes("\t")) {
     records = splitRecords(text, "\t");
   } else {
     const byComma = splitRecords(text, ",").filter((r) => !isBlankRecord(r));
-    const first = byComma[0];
-    const width = first === undefined ? 0 : first.length;
-    if (width >= 2 && byComma.every((r) => r.length === width)) {
+    const first = byComma[0]?.cells ?? [];
+    const width = first.length;
+    if (width >= 2 && byComma.every((r) => r.cells.length === width)) {
       records = byComma;
-      written = width === 2 && byComma.every((r) => r[1]?.startsWith(" ") === true);
-    } else if (byComma.some((r) => r.length >= 2)) {
-      const headed = first !== undefined && width >= 2 && first.some((cell) => isHeaderCell(cleanCell(cell)));
+      written = width === 2 && byComma.every((r) => r.cells[1]?.startsWith(" ") === true);
+    } else if (byComma.some((r) => r.cells.length >= 2)) {
+      const headed = width >= 2 && isHeaderRow(first.map(cleanCell));
       commas = commasDivide ?? headed ? "divide" : "in-names";
       records = commas === "divide" ? byComma : linesOf(text);
     } else {
@@ -245,11 +260,17 @@ function readCells(
   }
   const filled = records.filter((r) => !isBlankRecord(r));
   // Counted before the empty cells at a row's end go: "Smith, Ian," has one more than "Name,Party".
-  return { rows: filled.map((r) => trimTrailingEmpty(r.map(cleanCell))), cellCounts: filled.map((r) => r.length), written, commas };
+  return {
+    rows: filled.map((r) => trimTrailingEmpty(r.cells.map(cleanCell))),
+    cellCounts: filled.map((r) => r.cells.length),
+    firstLine: filled[0]?.line ?? "",
+    written,
+    commas,
+  };
 }
 
-function linesOf(text: string): string[][] {
-  return text.split(/\r\n|\n|\r/).map((line) => [line]);
+function linesOf(text: string): PastedRow[] {
+  return text.split(/\r\n|\n|\r/).map((line) => ({ cells: [line], line }));
 }
 
 // ---------------------------------------------------------------------------
@@ -279,16 +300,31 @@ const HEADER_ONLY_HEADING = new RegExp(
   ].join("|")})$`,
   "i",
 );
+/** A heading that is as often an answer, and never the names. */
+const ATTENDING = /^attending$/i;
 /**
- * "Attending" heads a column, and is also the commonest answer in it. So it is
- * passed over when the names are looked for, but does not by itself make the
- * first row a heading: that would drop the first guest of a sheet copied
- * without one.
+ * Words that head a column and are also ordinary answers in one: a reply of
+ * "Attending", a party of "Family", a kind of guest, a meal, an allergy. Beside
+ * something that is no heading they do not make the first row one: that would
+ * drop the first guest of a sheet copied without its heading row.
  */
-const HEADING_OR_ANSWER = /^attending$/i;
+const HEADING_OR_ANSWER = /^(?:attending|guests?|family|party|group|household|meal|menu|allerg(?:y|ies)|allergens?)$/i;
 
 function isHeaderCell(cell: string): boolean {
   return NAME_HEADING.test(cell) || GUEST_HEADING.test(cell) || PARTY_HEADING.test(cell) || HEADER_ONLY_HEADING.test(cell);
+}
+
+/**
+ * Whether a row of clean cells is the heading: it holds a word that only heads
+ * a column, or nothing but words that can, or "Guest" where the names stand
+ * first.
+ */
+function isHeaderRow(row: readonly string[]): boolean {
+  const filled = row.filter((cell) => cell !== "");
+  const [firstCell = ""] = filled;
+  return filled.some((cell) => isHeaderCell(cell) && !HEADING_OR_ANSWER.test(cell))
+    || (filled.length > 0 && filled.every((cell) => isHeaderCell(cell) || HEADING_OR_ANSWER.test(cell)))
+    || GUEST_HEADING.test(firstCell);
 }
 
 function findColumn(header: readonly string[], test: (cell: string, at: number) => boolean): number | null {
@@ -330,7 +366,7 @@ function isTwoSingleWords(row: readonly string[]): boolean {
  */
 function guessColumns(headings: readonly string[], columnCount: number): Guess {
   const header = Array.from({ length: columnCount }, (_, at) => headings[at] ?? "");
-  const notAName = (cell: string): boolean => HEADER_ONLY_HEADING.test(cell) || HEADING_OR_ANSWER.test(cell) || PARTY_HEADING.test(cell);
+  const notAName = (cell: string): boolean => HEADER_ONLY_HEADING.test(cell) || ATTENDING.test(cell) || PARTY_HEADING.test(cell);
   const nameColumn =
     findColumn(header, (cell) => (NAME_HEADING.test(cell) && !SURNAME_HEADING.test(cell)) || GUEST_HEADING.test(cell)) ??
     findColumn(header, (cell) => NAME_HEADING.test(cell)) ??
@@ -358,17 +394,17 @@ function guessColumns(headings: readonly string[], columnCount: number): Guess {
  * a space between them ("Fraser, Ailsa"), read as column 2 then column 1. The
  * page shows the first guest as it will be added, whatever the guess.
  *
- * The first row is a header when one of its cells is a usual heading (see
- * `isHeaderCell`). `opts.header` overrules that test: true takes the first
- * row as the header, false takes it as a guest. `opts.commasDivide` settles
- * what commas mean where the text does not (see `ParsedPaste.commas`); it is
- * not looked at anywhere else.
+ * The first row is a header when its cells say so (see `isHeaderRow`), and the
+ * page says which line that was. `opts.header` overrules that test: true takes
+ * the first row as the header, false takes it as a guest. `opts.commasDivide`
+ * settles what commas mean where the text does not (see `ParsedPaste.commas`);
+ * it is not looked at anywhere else.
  */
 export function parsePaste(text: string, opts?: { readonly header?: boolean; readonly commasDivide?: boolean }): ParsedPaste {
-  const { rows: all, cellCounts, written, commas } = readCells(text, opts?.commasDivide);
+  const { rows: all, cellCounts, firstLine, written, commas } = readCells(text, opts?.commasDivide);
   const columnCount = all.reduce((widest, row) => Math.max(widest, row.length), 0);
   const first = all[0];
-  const isHeader = opts?.header ?? (first?.some(isHeaderCell) ?? false);
+  const isHeader = opts?.header ?? (first !== undefined && isHeaderRow(first));
   const header = isHeader && first !== undefined ? first : null;
   const rows = header === null ? all : all.slice(1);
   const [headingCells = 0, ...rowCells] = cellCounts;
@@ -377,7 +413,7 @@ export function parsePaste(text: string, opts?: { readonly header?: boolean; rea
   if (header !== null) guess = guessColumns(header, columnCount);
   else if (written && rows.every(isTwoSingleWords)) guess = SURNAME_FIRST_GUESS;
   else guess = NO_HEADER_GUESS;
-  return { rows, columnCount, hadHeader: header !== null, commas, longRows, ownFile: header !== null && isExportHeading(header), ...guess };
+  return { rows, columnCount, hadHeader: header !== null, headingLine: header === null ? null : firstLine, commas, longRows, ownFile: header !== null && isExportHeading(header), ...guess };
 }
 
 // ---------------------------------------------------------------------------

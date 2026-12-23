@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type ReactElement, type Ref } from "react";
 import { parsePaste, takeNames, type ColumnPick, type ParsedPaste, type TakenGuest } from "../../lib/guest-list/parse-paste.js";
-import { CHOOSE_NAMES, COLUMNS_READ_AGAIN, counted, foundWords, leftOutWords, longLinesWords } from "./words.js";
+import { CHOOSE_NAMES, COLUMNS_READ_AGAIN, counted, foundWords, HEADING_READ, leftOutWords, longLinesWords } from "./words.js";
 
 // ---------------------------------------------------------------------------
 // Adding guests by pasting a list. The planner pastes into the box (nothing is
@@ -29,10 +29,12 @@ export interface GuestPasteProps {
 
 /** How much of a cell a column's choice shows, in characters. */
 const SAMPLE_MAX = 28;
+/** How much of the line read as the heading is shown: enough to know a guest from a heading, however many columns the sheet has. */
+const HEADING_MAX = 200;
 
-function sample(cell: string): string {
-  const characters = Array.from(cell);
-  return characters.length > SAMPLE_MAX ? `${characters.slice(0, SAMPLE_MAX).join("")}…` : cell;
+function sample(text: string, max = SAMPLE_MAX): string {
+  const characters = Array.from(text);
+  return characters.length > max ? `${characters.slice(0, max).join("").trimEnd()}…` : text;
 }
 
 function columnNumber(value: string): number | null {
@@ -90,6 +92,8 @@ export function GuestPaste({ roomLeft, onAdd, onClose, boxRef }: GuestPasteProps
   const pasted = text.trim() !== "";
   /** The first guest exactly as Add will add it, shown under the column choices. */
   const firstGuest = parsed.columnCount >= 2 ? taken.guests[0] : undefined;
+  /** The first line as it was pasted, where the reader itself took it for the heading: the planner has not been asked. */
+  const headingRead = answers.heading === null ? parsed.headingLine : null;
   const twoNameColumns = chosen.nameColumn !== null && chosen.secondNameColumn !== null && chosen.secondNameColumn !== chosen.nameColumn;
   /** A line with a comma in it, as Add will add it: one name, where the commas do not divide the columns. */
   const commaName = parsed.commas === "in-names" ? taken.guests.find((guest) => guest.name.includes(",")) : undefined;
@@ -168,6 +172,7 @@ export function GuestPaste({ roomLeft, onAdd, onClose, boxRef }: GuestPasteProps
         {pasted && leftOut !== null && <p className="gl-paste__left-out">{leftOut}</p>}
         {parsed.longRows.length > 0 && <p className="gl-paste__left-out">{longLinesWords(parsed.longRows.length)}</p>}
         {pasted && readAgain && <p className="gl-paste__left-out">{COLUMNS_READ_AGAIN}</p>}
+        {headingRead !== null && <p className="gl-paste__left-out">{HEADING_READ}</p>}
       </div>
 
       {pasted && (
@@ -176,10 +181,14 @@ export function GuestPaste({ roomLeft, onAdd, onClose, boxRef }: GuestPasteProps
             <input
               type="checkbox"
               checked={parsed.hadHeader}
+              aria-describedby={headingRead === null ? undefined : `${id}-heading-line`}
               onChange={(event) => { answer({ heading: event.target.checked }); }}
             />
             <span>The first row is a heading</span>
           </label>
+          {headingRead !== null && (
+            <p className="gl-paste__example gl-paste__line" id={`${id}-heading-line`} translate="no">{`The first line, as it was pasted: ${sample(headingRead, HEADING_MAX)}`}</p>
+          )}
 
           {parsed.commas !== null && (
             <label className="gl-check">

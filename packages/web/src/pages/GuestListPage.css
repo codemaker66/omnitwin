@@ -828,6 +828,12 @@
   overflow-wrap: anywhere;
 }
 
+/* A line of the paste keeps its own tabs, which stand between its columns. */
+.gl-paste__line {
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+
 .gl-paste__columns {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
