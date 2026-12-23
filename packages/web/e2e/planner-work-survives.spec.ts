@@ -32,6 +32,8 @@ import {
 // Edits go through the planner's own store, by importing the module Vite
 // serves to the app (one module instance per URL): the very gesture calls a
 // drag ends in. The layouts live in an in-memory server the browsers share.
+// The other page of the T-883 case saves through the app's own API module, with
+// no room drawn on it: two rooms drawn at once in software take a runner a minute.
 // ---------------------------------------------------------------------------
 
 interface StoreApi<S> { getState(): S }
@@ -45,6 +47,12 @@ interface EditorStateLike {
 }
 interface EditorModule { readonly useEditorStore: StoreApi<EditorStateLike> }
 interface BridgeModule { setAutoSaveDelayOverride(delayMs: number | null): void }
+type StoredObject = Readonly<Record<"positionX" | "positionY" | "positionZ" | "rotationX" | "rotationY" | "rotationZ" | "scale", string>>
+  & { readonly id: string; readonly assetDefinitionId: string; readonly sortOrder: number; readonly metadata?: unknown };
+interface ConfigurationsModule {
+  getConfig(id: string): Promise<{ readonly revision: number; readonly objects?: readonly StoredObject[] }>;
+  authBatchSave(id: string, objects: readonly object[], expectedRevision: number): Promise<{ readonly revision: number }>;
+}
 
 const PLANNER: SeedUser = {
   id: "00000000-0000-4000-8000-000000007001",
@@ -106,6 +114,21 @@ async function reviewPanelOpens(context: BrowserContext): Promise<void> {
   const configurationId = "00000000-0000-4000-8000-000000007002";
   await context.route(/\/review\/available-transitions/u, (route) => route.fulfill({ json: { data: { configurationId, currentStatus: "draft", availableTransitions: ["submitted"] } } }));
   await context.route(/\/review\/history/u, (route) => route.fulfill({ json: { data: { configurationId, entries: [] } } }));
+}
+
+/** Another signed-in page reads the layout and saves it with one table moved, by the calls the planner itself makes. */
+async function savesElsewhere(page: Page, x: number, table: string): Promise<number> {
+  await page.goto("/robots.txt");
+  return page.evaluate(async ({ layout, tableId, to }) => {
+    const api = await import("/src/api/configurations.ts") as ConfigurationsModule;
+    const read = await api.getConfig(layout);
+    const objects = (read.objects ?? []).map((row) => ({
+      id: row.id, assetDefinitionId: row.assetDefinitionId, sortOrder: row.sortOrder, metadata: row.metadata,
+      positionX: row.id === tableId ? to : Number(row.positionX), positionY: Number(row.positionY), positionZ: Number(row.positionZ),
+      rotationX: Number(row.rotationX), rotationY: Number(row.rotationY), rotationZ: Number(row.rotationZ), scale: Number(row.scale),
+    }));
+    return (await api.authBatchSave(layout, objects, read.revision)).revision;
+  }, { layout: GRAND_HALL_LAYOUT, tableId: table, to: x });
 }
 
 function storedTableX(server: PlannerSaveServer, table = TABLE): string | undefined {
@@ -226,16 +249,21 @@ test("v2: a switch the save cannot make in time still opens the Saloon, and says
 
 test("v1 on a phone: a newer version saved from another page opens with this one an Undo away, and only Keep mine replaces it", async ({ browser }) => {
   const server = newServer();
-  const phone = await signedInContext(browser, server, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const phone = await signedInContext(browser, server, { viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true });
   await reviewPanelOpens(phone);
-  const desk = await signedInContext(browser, server);
-  const [page, other] = await Promise.all([phone.newPage(), desk.newPage()]);
-  await Promise.all([openLayout(page, GRAND_HALL_LAYOUT, "v1"), openLayout(other, GRAND_HALL_LAYOUT, "v1")]);
+  const page = await phone.newPage();
+  await openLayout(page, GRAND_HALL_LAYOUT, "v1");
+  // Nothing here is about how long the autosave waits.
+  await page.evaluate(async () => {
+    const bridge = await import("/src/components/editor/EditorBridge.tsx") as BridgeModule;
+    bridge.setAutoSaveDelayOverride(300);
+  });
 
-  // The other page moves its table and presses Save; then the phone, which has not seen that, moves another table.
-  await moveTable(other, 8, OTHER_TABLE);
-  await other.locator(".reference-save").click();
-  await expect.poll(() => storedTableX(server, OTHER_TABLE)).toBe("8.000");
+  // Somebody saves the layout elsewhere, with one table moved; then the phone, which has not seen that, moves another.
+  const elsewhere = await signedInContext(browser, server);
+  expect(await savesElsewhere(await elsewhere.newPage(), 8, OTHER_TABLE)).toBe(2);
+  await elsewhere.close();
+  expect(storedTableX(server, OTHER_TABLE)).toBe("8.000");
   await moveTable(page, 7.25);
 
   // The phone's own save meets the newer version, and the choice comes. Nothing has been let go of.
@@ -245,8 +273,7 @@ test("v1 on a phone: a newer version saved from another page opens with this one
 
   // On a small phone the review panel, open, reaches down to the notice: every key of the choice is over it.
   await expect(page.getByTestId("submit-for-review-button")).toBeVisible();
-  await page.setViewportSize({ width: 320, height: 568 });
-  for (const name of ["Show the newer version", "Keep mine", "Not now"]) await choice.getByRole("button", { name }).tap({ trial: true });
+  for (const name of ["Show the newer version", "Keep mine", "Not now"]) await choice.getByRole("button", { name }).tap({ trial: true, timeout: 10_000 });
   await page.setViewportSize({ width: 390, height: 844 });
 
   await choice.getByRole("button", { name: "Show the newer version" }).tap();
@@ -281,5 +308,5 @@ test("v1 on a phone: a newer version saved from another page opens with this one
     const box = words.getBoundingClientRect();
     return words.contains(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2));
   })).toBe(true);
-  await Promise.all([phone.close(), desk.close()]);
+  await phone.close();
 });
