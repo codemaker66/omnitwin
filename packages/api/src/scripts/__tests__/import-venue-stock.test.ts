@@ -1,20 +1,27 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { link, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, relative, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { getCanonicalAssetBySlug } from "@omnitwin/types";
 
 const writeVenueInventory = vi.hoisted(() => vi.fn());
-vi.mock("../../services/venue-inventory.js", () => ({ writeVenueInventory }));
+vi.mock("../../services/venue-inventory.js", async (original) => ({
+  ...await original<typeof import("../../services/venue-inventory.js")>(),
+  writeVenueInventory,
+}));
 
 const {
   EquipmentIntakeSchema,
   SOURCE_TO_CATALOGUE_SLUG,
   applyStockImport,
   deterministicUuid,
+  importStock,
   parseCliOptions,
   planStockImport,
   stockActor,
+  writePlan,
 } = await import("../import-venue-stock.js");
+const { VenueInventoryError } = await import("../../services/venue-inventory.js");
 type EquipmentIntake = Awaited<ReturnType<typeof import("../import-venue-stock.js").readIntake>>;
 
 const VENUE = "11111111-1111-4111-8111-111111111111";
@@ -66,6 +73,35 @@ describe("planStockImport", () => {
     );
     expect(plan.adjustments).toEqual([]);
     expect(plan.skipped[0]?.reason).toBe("no_confirmed_quantity");
+  });
+
+  it.each(["unresolved", "estimated"])("leaves a number the source calls %s for a person", (status) => {
+    const plan = planStockImport(
+      intake([{ ...chiavari, quantity_status: status }]),
+      { venueId: VENUE, actorUserId: ACTOR, reason: REASON },
+    );
+    expect(plan.adjustments).toEqual([]);
+    expect(plan.skipped[0]).toMatchObject({ reason: "no_confirmed_quantity" });
+    expect(plan.skipped[0]?.detail).toContain(`200 with status "${status}"`);
+  });
+
+  it("refuses an intake that counts one item twice, naming both records", () => {
+    const booster = { ...chiavari, source_record_id: "booster", name: "Booster seat" };
+    expect(() => planStockImport(intake([chiavari, booster, { ...chiavari, reported_quantity: 150 }]), { venueId: VENUE, actorUserId: ACTOR, reason: REASON }))
+      .toThrow(/Records 1 and 3 are both Chiavari wedding chair/u);
+    // A second line is a second count even when it says there is none.
+    expect(() => planStockImport(intake([chiavari, { ...chiavari, reported_quantity: null, quantity_status: "unresolved" }]), { venueId: VENUE, actorUserId: ACTOR, reason: REASON }))
+      .toThrow(/Records 1 and 2/u);
+  });
+
+  // The stock service would refuse these one by one, after the items before them were written.
+  it.each([
+    ["a storage place of 241 characters", { storage_location: "x".repeat(241) }, REASON, "storageLocation"],
+    ["a blank storage place", { storage_location: "   " }, REASON, "storageLocation"],
+    ["a reason of 1,001 characters", {}, "x".repeat(1001), "reason"],
+  ])("refuses %s before anything is written", (_what, record, reason, field) => {
+    expect(() => planStockImport(intake([{ ...chiavari, ...record }]), { venueId: VENUE, actorUserId: ACTOR, reason }))
+      .toThrow(new RegExp(`Record 1, Chiavari wedding chair: ${field}:`, "u"));
   });
 
   it("skips a record with no catalogue identity rather than guessing one", () => {
@@ -173,7 +209,8 @@ describe("stockActor", () => {
   // The import records whoever runs it as their account says, never a fixed role.
   it("is what the import records its receipts as", async () => {
     const source = await readFile(resolve("src/scripts/import-venue-stock.ts"), "utf-8");
-    expect(source).toContain("actor = await stockActor(connection.db, options.actorUserId, options.venueId);");
+    expect(source).toContain("const actorNow = (): Promise<InventoryActor> => stockActor(connection.db, options.actorUserId, options.venueId);");
+    expect(source).toContain("importStock(connection.db, actorNow, plan,");
     expect(source).not.toMatch(/role: "admin"/u);
   });
 
@@ -182,6 +219,29 @@ describe("stockActor", () => {
     await expect(stockActor(accounts([{ role: "manager", venueId: "33333333-3333-4333-8333-333333333333" }]), ACTOR, VENUE))
       .rejects.toThrow(/cannot change its stock/u);
     await expect(stockActor(accounts([]), ACTOR, VENUE)).rejects.toThrow(/No account/u);
+  });
+});
+
+describe("writePlan", () => {
+  it("keeps the plan beside the intake, and refuses to put it over the intake by any name", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "stock-plan-"));
+    try {
+      const source = join(dir, "intake.json");
+      const linked = join(dir, "linked.json");
+      const planOut = join(dir, "plan.json");
+      const plan = planStockImport(intake([chiavari]), { venueId: VENUE, actorUserId: ACTOR, reason: REASON });
+      await writeFile(source, "the intake");
+      await link(source, linked);
+      for (const name of [source, relative(process.cwd(), source), join(dir, ".", "x", "..", "intake.json"), linked]) {
+        await expect(writePlan(source, name, plan, null), name).rejects.toThrow(/is the intake itself/u);
+      }
+      expect(await readFile(source, "utf8")).toBe("the intake");
+      await writePlan(source, planOut, plan, "br-123");
+      await writePlan(source, planOut, plan, "br-123");
+      expect(JSON.parse(await readFile(planOut, "utf8"))).toMatchObject({ venueId: VENUE, backupBranch: "br-123" });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -204,12 +264,25 @@ describe("applyStockImport reporting", () => {
     return { data: { stock: { revision }, replayed } };
   }
 
+  const keeper = () => Promise.resolve({ userId: ACTOR, role: "admin", venueId: VENUE } as const);
+
+  it("asks who is importing before every item, and stops at one they may no longer record", async () => {
+    writeVenueInventory.mockReset();
+    writeVenueInventory.mockResolvedValue(receipt(1));
+    const asked = vi.fn(keeper).mockImplementationOnce(keeper).mockRejectedValueOnce(new Error("cannot change its stock"));
+    const seen: string[] = [];
+    await expect(applyStockImport({} as never, asked, twoItemPlan(), (outcome) => { seen.push(outcome.catalogueSlug); }))
+      .rejects.toThrow("cannot change its stock");
+    expect(seen).toEqual([chair?.slug]);
+    expect(writeVenueInventory).toHaveBeenCalledTimes(1);
+  });
+
   it("reports each receipt as it lands, not once at the end", async () => {
     writeVenueInventory.mockReset();
     writeVenueInventory.mockResolvedValueOnce(receipt(1)).mockResolvedValueOnce(receipt(1));
     const seen: string[] = [];
     const outcomes = await applyStockImport({} as never,
-      { userId: ACTOR, role: "admin", venueId: VENUE }, twoItemPlan(),
+      keeper, twoItemPlan(),
       (outcome) => { seen.push(outcome.catalogueSlug); });
     expect(outcomes).toHaveLength(2);
     expect(seen).toEqual([chair?.slug, table?.slug]);
@@ -224,7 +297,7 @@ describe("applyStockImport reporting", () => {
       .mockRejectedValueOnce(new Error("INVENTORY_REVISION_CONFLICT"));
     const seen: string[] = [];
     await expect(applyStockImport({} as never,
-      { userId: ACTOR, role: "admin", venueId: VENUE }, twoItemPlan(),
+      keeper, twoItemPlan(),
       (outcome) => { seen.push(outcome.catalogueSlug); })).rejects.toThrow(/REVISION_CONFLICT/u);
     expect(seen).toEqual([chair?.slug]);
   });
@@ -234,8 +307,49 @@ describe("applyStockImport reporting", () => {
     writeVenueInventory.mockResolvedValueOnce(receipt(3, true)).mockResolvedValueOnce(receipt(1));
     const replays: boolean[] = [];
     await applyStockImport({} as never,
-      { userId: ACTOR, role: "admin", venueId: VENUE }, twoItemPlan(),
+      keeper, twoItemPlan(),
       (outcome) => { replays.push(outcome.replayed); });
     expect(replays).toEqual([true, false]);
+  });
+
+  // A write and its receipt are one transaction, and an answer that never came
+  // says nothing about it: only a refusal, by the account's check or by the
+  // stock service itself, says the item under way was not recorded.
+  const lost = new Error("Connection terminated unexpectedly");
+  const conflict = new VenueInventoryError(409, "INVENTORY_REVISION_CONFLICT", "Inventory has changed");
+  const barred = () => Promise.reject(new Error("cannot change its stock"));
+  const none = "STOPPED before the first item: no stock was recorded.";
+  const one = "STOPPED after 1 of 2 item(s). Those receipts are written and a re-run replays them rather than counting twice.";
+  const again = "may have been recorded all the same: run the same command with the same reason, which replays it rather than counting it twice.";
+  it.each([
+    ["the first write gets no answer", [lost], [keeper], `STOPPED before any item was confirmed. The first ${again}`],
+    ["the second write gets no answer", [receipt(1), lost], [keeper, keeper], `${one} The next ${again}`],
+    ["the account may not record before the first", [], [barred], none],
+    ["the account may no longer record the second", [receipt(1)], [keeper, barred], one],
+    ["the stock service refuses the first", [conflict], [keeper], none],
+    ["the stock service refuses the second", [receipt(1), conflict], [keeper, keeper], one],
+  ])("says what stands, and no more than it knows, when %s", async (_what, answers, checks, words) => {
+    writeVenueInventory.mockReset();
+    for (const answer of answers) {
+      if (answer instanceof Error) writeVenueInventory.mockRejectedValueOnce(answer);
+      else writeVenueInventory.mockResolvedValueOnce(answer);
+    }
+    const remaining = [...checks];
+    const said: string[] = [];
+    await expect(importStock({} as never, () => (remaining.shift() ?? barred)(), twoItemPlan(), "br-123", (line) => { said.push(line); }))
+      .rejects.toThrow();
+    expect(said.at(-1)?.trim()).toBe(words);
+  });
+
+  it("says each receipt as it lands, and what the whole import recorded", async () => {
+    writeVenueInventory.mockReset();
+    writeVenueInventory.mockResolvedValueOnce(receipt(3, true)).mockResolvedValueOnce(receipt(1));
+    const said: string[] = [];
+    await importStock({} as never, keeper, twoItemPlan(), "br-123", (line) => { said.push(line.trim()); });
+    expect(said).toEqual([
+      `[1/2] recorded ${chair?.slug ?? ""} at revision 3 (replay)`,
+      `[2/2] recorded ${table?.slug ?? ""} at revision 1`,
+      "Recorded 2 item(s) against backup br-123.",
+    ]);
   });
 });

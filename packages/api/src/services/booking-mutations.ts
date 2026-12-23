@@ -132,6 +132,17 @@ export function pgErrorCode(error: unknown): string | null {
   return null;
 }
 
+/** The constraint such an error names, if any. */
+export function pgConstraintName(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const direct = (error as { constraint?: unknown }).constraint;
+  if (typeof direct === "string") return direct;
+  const cause = (error as { cause?: unknown }).cause;
+  if (typeof cause !== "object" || cause === null) return null;
+  const named = (cause as { constraint?: unknown }).constraint;
+  return typeof named === "string" ? named : null;
+}
+
 export const PG_EXCLUSION_VIOLATION = "23P01";
 export const PG_CHECK_VIOLATION = "23514";
 export const PG_UNIQUE_VIOLATION = "23505";

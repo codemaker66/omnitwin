@@ -3,12 +3,12 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { z } from "zod";
+import { startedWithThisFile } from "../lib/operator-script.js";
 import { parseShard, type Shard } from "./check-required-postgres-suites.js";
 
 const apiRoot = resolve(import.meta.dirname, "../..");
@@ -185,6 +185,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/trades-hall-floors-migration-postgres.test.ts",
   // The Truth Mode summary answers a layout's owner and venue floor only, and counts only their layouts.
   "src/__tests__/truth-mode-summary-tenancy-postgres.test.ts",
+  // A review gate is decided once, by somebody still on the team; its pack is made once, whatever the case of the id.
+  "src/__tests__/review-gate-decisions-postgres.test.ts",
   // A pricing rule's dates are real calendar dates a date column holds: an impossible one is a 400, not a 500.
   "src/__tests__/pricing-rule-dates-postgres.test.ts",
   // Migration 0107: a venue manager's Ops review is stored as venue_manager; other roles and venues stay refused.
@@ -199,6 +201,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/floor-long-names-postgres.test.ts",
   // A marked test venue beside an ordinary one: in no public list, its business in no platform admin's list or figure, its email to one address, its mark never changed.
   "src/__tests__/test-venue-postgres.test.ts",
+  // The Reception Room checks see every column, rule and safety trigger of the published packages' table, and miss one that is switched off.
+  "src/__tests__/reception-frontier-contract-postgres.test.ts",
 ] as const;
 
 /**
@@ -455,8 +459,7 @@ export async function runPlatformPostgresTests(shard: Shard | null = null): Prom
   }
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   void (async () => { await runPlatformPostgresTests(platformShardFromArguments(process.argv.slice(2))); })().catch((error: unknown) => {
     // eslint-disable-next-line no-console -- deliberate failure output for the required CI command
     console.error(error instanceof Error ? error.message : "Platform PostgreSQL gate failed");
