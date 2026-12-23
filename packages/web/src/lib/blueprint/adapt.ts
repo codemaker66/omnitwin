@@ -39,7 +39,8 @@ import type {
 //
 //   2. The catalogue's `CANONICAL_ASSETS` array is the source of truth
 //      for an asset's physical dimensions and shape. Placed-object
-//      rotation around Y is honoured as the blueprint item's rotation.
+//      rotation around Y is honoured as the blueprint item's rotation,
+//      which SVG turns the other way: see rotationDeg below.
 //
 //   3. Items without a meaningful floor footprint (single chairs, tabletop
 //      AV, decor, tablecloths) are filtered out. Freestanding floor equipment
@@ -161,7 +162,9 @@ export function editorObjectToBlueprintItem(
   const center = editorPositionToBlueprintPoint(o.positionX, o.positionZ, room);
   const cx = center.x;
   const cy = center.y;
-  const rotationDeg = radToDeg(o.rotationY);
+  // On this page +Z runs down, so a positive rotationY turns a piece
+  // anticlockwise, and an SVG rotate is clockwise. `0 -` keeps a plain 0.
+  const rotationDeg = radToDeg(0 - o.rotationY);
   const scale = normalizeFurnitureScale(o.scale);
 
   if (kind === "round-table") {
