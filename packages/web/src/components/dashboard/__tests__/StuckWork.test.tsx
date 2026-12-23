@@ -842,16 +842,140 @@ describe("StuckWork", () => {
     await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Try again" })); });
   });
 
+  // ---- An answer that never came, or does not say ------------------------------
+
+  /** Presses the row's own button for one action; Close opens its note, types one and sends it. */
+  async function press(action: "retry" | "close"): Promise<void> {
+    if (action === "retry") {
+      fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+      return;
+    }
+    fireEvent.click(await screen.findByRole("button", { name: "Close with a note" }));
+    fireEvent.change(noteBox(), { target: { value: "Sent by hand" } });
+    fireEvent.click(screen.getByRole("button", { name: "Close the job" }));
+  }
+  const ACTIONS = [
+    { action: "retry", mock: mocks.retryStuckJob, done: "put back on the list", working: "Putting it back on the list…" },
+    { action: "close", mock: mocks.closeStuckJob, done: "closed", working: "Closing it…" },
+  ] as const;
+  const lostConnection = (): ApiError => new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+  const alertTexts = (): readonly (string | null)[] => screen.queryAllByRole("alert").map((alert) => alert.textContent);
+
+  it.each(ACTIONS.flatMap((action) => ([
+    ["the connection drops", lostConnection()],
+    ["the server fails", new ApiError(500, "Internal server error.", "INTERNAL_ERROR")],
+    ["something between answers for the server", new ApiError(502, "Request failed (502)", "UNKNOWN")],
+    ["the answer has the wrong shape", new ApiError(0, "Server returned an unexpected response shape for POST /admin/jobs/x", "RESPONSE_VALIDATION_ERROR")],
+    ["the answer cannot be read", new SyntaxError("Unexpected end of JSON input")],
+  ] as const).map(([why, error]) => ({ ...action, why, error }))))(
+    "when $why, $action says the server did not say, and that the job was still stuck when the list was read",
+    async ({ action, mock, done, error }) => {
+      mocks.getStuckWork.mockResolvedValue(stuck({ jobs: [job(J1)] }));
+      mock.mockRejectedValue(error);
+      render(<StuckWork />);
+      await press(action);
+      await screen.findByText(`The server did not say whether this job was ${done}. It was still stuck when the list was read, so you can do it again.`);
+      expect(alertTexts()).toHaveLength(1);
+      expect(mocks.getStuckWork).toHaveBeenCalledTimes(2);
+      if (action === "close") expect(noteBox().value).toBe("Sent by hand");
+    },
+  );
+
+  it.each(ACTIONS)("a lost answer to $action whose job has left the list says it may have been done, once", async ({ action, mock, done }) => {
+    mocks.getStuckWork.mockResolvedValueOnce(stuck({ jobs: [job(J1)] })).mockResolvedValue(stuck());
+    mock.mockRejectedValue(lostConnection());
+    render(<StuckWork />);
+    await press(action);
+    expect(await screen.findByText("Nothing is stuck.")).toBeDefined();
+    expect(alertTexts()).toEqual([
+      `The server did not say whether this job was ${done}. It is no longer among the stuck jobs, so it may have been. (email.send)`,
+    ]);
+    // Nothing claims that it went through.
+    expect(newsRegion().textContent).toBe("");
+  });
+
+  it.each(ACTIONS)("a lost answer to $action with the connection still down sends the person to read the list, and then says what it shows", async ({ action, mock, done }) => {
+    mocks.getStuckWork
+      .mockResolvedValueOnce(stuck({ jobs: [job(J1)] }))
+      .mockRejectedValueOnce(lostConnection())
+      .mockResolvedValue(stuck({ jobs: [job(J1)] }));
+    mock.mockRejectedValue(lostConnection());
+    render(<StuckWork />);
+    await press(action);
+    expect(await screen.findByText(`The server did not say whether this job was ${done}. Read the list again to see.`)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Read the list again" }));
+    expect(await screen.findByText(`The server did not say whether this job was ${done}. It was still stuck when the list was read, so you can do it again.`)).toBeDefined();
+    expect(alertTexts()).toHaveLength(1);
+  });
+
+  it.each(ACTIONS)("a lost answer to $action says nothing until the list has been read again: the row is still at work", async ({ action, mock, working }) => {
+    const again = deferred<StuckWorkReading>();
+    mocks.getStuckWork.mockResolvedValueOnce(stuck({ jobs: [job(J1)] })).mockReturnValueOnce(again.promise);
+    mock.mockRejectedValue(lostConnection());
+    render(<StuckWork />);
+    await press(action);
+    await waitFor(() => { expect(mocks.getStuckWork).toHaveBeenCalledTimes(2); });
+    expect(screen.getByText(working)).toBeDefined();
+    expect(alertTexts()).toEqual([]);
+    await act(async () => { again.resolve(stuck({ jobs: [job(J1)] })); await again.promise; });
+    await waitFor(() => { expect(alertTexts()).toHaveLength(1); });
+    expect(screen.queryByText(working)).toBeNull();
+  });
+
+  it("keeps the words and the note form under a row in the cell that wraps, inside the part of the table that shows", async () => {
+    mocks.getStuckWork.mockResolvedValue(stuck({ jobs: [job(J1)] }));
+    mocks.closeStuckJob.mockRejectedValue(lostConnection());
+    render(<StuckWork />);
+    await press("close");
+    // Every other cell of the table keeps to one line; a sentence there ran off a phone's screen.
+    for (const inside of [await screen.findByRole("alert"), noteBox()]) {
+      expect(inside.closest("td")?.className).toBe("admin-panel-row-detail");
+      expect(inside.closest(".admin-panel-table-wrap--details")).not.toBeNull();
+    }
+  });
+
+  it("a second press after a lost answer is told by the server what the first one did", async () => {
+    mocks.getStuckWork
+      .mockResolvedValueOnce(stuck({ jobs: [job(J1)] }))
+      .mockResolvedValueOnce(stuck({ jobs: [job(J1)] }))
+      .mockResolvedValue(stuck());
+    mocks.closeStuckJob
+      .mockRejectedValueOnce(lostConnection())
+      .mockRejectedValueOnce(new ApiError(409, "This job has already been closed.", "JOB_NOT_STUCK"));
+    render(<StuckWork />);
+    await press("close");
+    await screen.findByText(/^The server did not say whether this job was closed\. It was still stuck/u);
+    // The note is still there, so the same press needs nothing typed again.
+    fireEvent.click(screen.getByRole("button", { name: "Close the job" }));
+    expect(await screen.findByText("Nothing is stuck.")).toBeDefined();
+    expect(mocks.closeStuckJob.mock.calls).toEqual([[J1, "Sent by hand"], [J1, "Sent by hand"]]);
+    expect(alertTexts()).toEqual(["This job has already been closed. (email.send)"]);
+  });
+
+  it.each(ACTIONS.flatMap((action) => ["DB_POOL_FULL", "DB_UNREACHABLE"].map((code) => ({ ...action, code }))))(
+    "$action refused for want of a database connection ($code) says nothing was changed, and never to 'try again'",
+    async ({ action, mock, code }) => {
+      mocks.getStuckWork.mockResolvedValue(stuck({ jobs: [job(J1)] }));
+      mock.mockRejectedValue(new ApiError(503, "Venviewer is too busy to do this just now. Try again in a moment.", code));
+      render(<StuckWork />);
+      await press(action);
+      // "Try again" is the button beside a refused Close, and it runs the job.
+      expect(await screen.findByText("Venviewer is too busy to do this just now, so nothing was changed. If the job is still listed in a moment, do it again.")).toBeDefined();
+      await waitFor(() => { expect(mocks.getStuckWork).toHaveBeenCalledTimes(2); });
+      expect(alertTexts()).toHaveLength(1);
+    },
+  );
+
   // ---- The review's page items ------------------------------------------------
 
   it("a job someone has already closed says so, in the server's words, and not that it is back on the list", async () => {
     mocks.getStuckWork.mockResolvedValueOnce(stuck({ jobs: [job(J1)] })).mockResolvedValueOnce(stuck({ jobs: [] }));
-    mocks.retryStuckJob.mockRejectedValue(new ApiError(409, "Someone has already closed this job.", "JOB_NOT_STUCK"));
+    mocks.retryStuckJob.mockRejectedValue(new ApiError(409, "This job has already been closed.", "JOB_NOT_STUCK"));
     render(<StuckWork />);
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Nothing is stuck.")).toBeDefined();
     const alert = screen.getByRole("alert");
-    expect([...alert.childNodes].map((node) => node.textContent)).toEqual(["Someone has already closed this job. (email.send)"]);
+    expect([...alert.childNodes].map((node) => node.textContent)).toEqual(["This job has already been closed. (email.send)"]);
     expect(screen.queryByText(/This job is already back on the list\./)).toBeNull();
   });
 

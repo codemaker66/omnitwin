@@ -171,9 +171,10 @@ Each rule is for the author of a kind. The reason follows it.
    so nobody cancels a job when plans change, and no personal data sits in the list.
    The table refuses a larger payload (`jobs_payload_small`).
 2. **Every handler is safe to repeat.** The list promises at least once (above). A
-   promise a handler starts and does not await needs its own catch: the API has no
-   handler for a stray rejection, so one ends the server, the job comes back as a lost
-   claim, and after two lost claims it is `dead`.
+   promise a handler starts and does not await needs its own catch: the worker does not
+   see it fail, so the job can be recorded `done` although that work was not. The API's
+   last resort for a stray rejection (`observability/unhandled-rejection.ts`) logs and
+   reports it and the server goes on, but it cannot say which job it came from.
 3. **A handler talks to the database and to a provider, nothing heavier, and its limit
    is 15 seconds or less.** A server works one job at a time, so a slow kind would
    crowd the API; `timeoutMs` above 15,000 throws at definition.
@@ -435,7 +436,28 @@ header, there from the first render. A refusal is shown in the server's own word
 listed, and, for a job that has left the list by the time the list is read again, above
 the table, as one run of text at the start of its alert: the words, a space, and the job's
 kind in brackets ("This job has already run. (jobs.selftest)"). A refusal with no row
-stands until the next Try again or Close begins.
+stands until the next Try again or Close begins. One refusal is worded by the page: when
+the server had no database connection to give (503 `DB_POOL_FULL` or `DB_UNREACHABLE`),
+its own words end "Try again in a moment.", which here is the name of a button that runs
+the job, so the page says "Venviewer is too busy to do this just now, so nothing was
+changed. If the job is still listed in a moment, do it again."
+
+When Try again or Close gets no answer that says whether it was done (the connection
+drops, the answer cannot be read, or the server fails with anything but
+`JOB_RETRY_PREPARATION_FAILED` and the two above), the row stays at work until the list
+has been read again, and the page then says, in the same place as a refusal, "The server
+did not say whether this job was put back on the list." (or "closed."), followed by one
+of:
+
+- the job is in the new list: "It was still stuck when the list was read, so you can do
+  it again.";
+- it is not: "It is no longer among the stuck jobs, so it may have been.";
+- the list could not be read again: "Read the list again to see.", until it is.
+
+A second press does no harm: while the first one stands (the job is queued, running, done
+or closed), the server refuses the second and says what became of the job (the
+`JOB_NOT_STUCK` rows below). After a Close the note is still in its box while the job is
+listed.
 
 A queued job of a kind or version no server reads is not on the page, which lists dead
 jobs only, and cannot be closed from it (Close answers 409 `JOB_NOT_STUCK`). Restore a
@@ -506,8 +528,10 @@ and the note box is named for its job ("Note for email.send, Test Hall").
 Known gaps of the page, not built in this stage: the note form's Cancel button is not
 described by its row, so two open note forms have two Cancel buttons that sound alike;
 "Run the self-test" has no line saying what it does (it adds one harmless job and says
-what became of it), unlike Try again and Close; and "Your note is kept with it." does not
-say for how long (an abandoned job and its note are deleted 90 days after it was closed).
+what became of it), unlike Try again and Close; a self-test whose answer is lost shows the
+connection's words, not that its job may be on the list (running it again adds a second);
+and "Your note is kept with it." does not say for how long (an abandoned job and its note
+are deleted 90 days after it was closed).
 When the heading takes focus it shows the browser's own focus ring, not the house's.
 
 The routes behind it are in `routes/admin-jobs.ts`, mounted at `/admin/jobs`. All four
@@ -524,11 +548,12 @@ are for platform administrators only, and none returns a job's payload.
 | --- | --- | --- |
 | 400 `VALIDATION_ERROR` | a malformed id; a Close note that is missing, empty, over 500 characters or holds a null character; a Try again body with any member but `confirmedSecondSend`, or one that is not true or false | "Invalid job id" or "Invalid body" |
 | 404 `JOB_NOT_FOUND` | no such job | "There is no such job." |
-| 409 `JOB_NOT_STUCK` | the job is queued or running: someone put it back first; or it went dead again in the moment between the refused change and the read that says why (the next press works) | "This job is already back on the list." |
+| 409 `JOB_NOT_STUCK` | the job is queued or running: it was put back first, by someone else or by this person's own press whose answer was lost | "This job is already back on the list." |
+| 409 `JOB_NOT_STUCK` | the job was put back, and went dead again in the moment between the refused change and the read that says why (the next press works) | "This job was tried again and gave up again." |
 | 409 `JOB_NOT_STUCK` | the job is done: it was put back and has run | "This job has already run." |
-| 409 `JOB_NOT_STUCK` | the job is abandoned: someone closed it | "Someone has already closed this job." |
+| 409 `JOB_NOT_STUCK` | the job is abandoned: someone closed it, perhaps this same person | "This job has already been closed." |
 | 409 `JOB_KIND_UNREADABLE` | Try again, and no server of this release reads the job's kind and version | "This server can no longer run this kind of job. Close it with a note." |
-| 409 `JOB_BUSY` | Try again or Close, and the server refused a lock wait (SQLSTATE 55P03), because something else holds the job or a row the kind's `onManualRetry` changes, or ended a statement that ran past the limit (57014), which can be a slow statement of the kind's own preparation with nothing holding the row (see above). The person sees the same words for both. The job is unchanged, and pressing again may work. Before the answer the route logs one warn line, "Try again or Close was refused: the job was busy", with ids and codes only: `jobId`, `action` (`retry` or `close`), `code`, and `preparation`, true when the code came from the kind's preparation, with its `kind` and `venueId` | "Something else is changing this job. Try again in a moment." |
+| 409 `JOB_BUSY` | Try again or Close, and the server refused a lock wait (SQLSTATE 55P03), because something else holds the job or a row the kind's `onManualRetry` changes, or ended a statement that ran past the limit (57014), which can be a slow statement of the kind's own preparation with nothing holding the row (see above). The person sees the same words for both. The job is unchanged, and pressing again may work. Before the answer the route logs one warn line, "Try again or Close was refused: the job was busy", with ids and codes only: `jobId`, `action` (`retry` or `close`), `code`, and `preparation`, true when the code came from the kind's preparation, with its `kind` and `venueId` | "The server could not finish this in time, so nothing was changed. If the job is still listed in a moment, do it again." |
 | 409, the kind's own code | Try again, and the kind's `onManualRetry` refused with `ManualRetryRefused`; the job stays dead | the kind's own words, with any email address replaced by "[email address]" |
 | 500 `JOB_RETRY_PREPARATION_FAILED` | the kind's `onManualRetry` threw any other error (not a lock or statement ended, which is `JOB_BUSY`) | "This job could not be made ready for another try. It is still stuck." |
 

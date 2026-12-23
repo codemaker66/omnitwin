@@ -352,7 +352,7 @@ export const RetryStuckJobSchema = z.object({ confirmedSecondSend: z.boolean().o
 
   The retry route reads its body (`request.body ?? {}`) with `RetryStuckJobSchema`, answering 400 as Close does
   for a bad one, and passes it on. Both routes answer 409
-  `{ error: "Something else is changing this job. Try again in a moment.", code: "JOB_BUSY" }` when the server's
+  `JOB_BUSY` (its words as built are in the note's table of refusals) when the server's
   code is `"55P03"` or `"57014"`, whether it came from the transaction's own statement (`serverCodeOf(error)`)
   or from the kind's preparation (`error.serverCode`). The retry route answers 409
   `{ error: refused.message, code: refused.code }` for a `ManualRetryRefused`. Any other failed preparation is

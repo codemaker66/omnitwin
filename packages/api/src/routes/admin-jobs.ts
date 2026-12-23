@@ -50,12 +50,14 @@ function isFinished(state: JobState): boolean {
 const JobIdParams = z.object({ id: z.uuid() });
 
 /**
- * Try again or Close found the job not dead: the 409 says what it is instead. Queued or running, someone put it
- * back first; dead only when it went dead again after the press found it back on the list.
+ * Try again or Close found the job not dead: the 409 says what it is instead. Queued or running, it was put back
+ * first; dead only when it went dead again after the press found it back on the list. Whoever put it back or closed
+ * it may be this same person, by a press whose answer never reached them, so the words name nobody.
  */
 function notStuck(state: JobState): { readonly error: string; readonly code: "JOB_NOT_STUCK" } {
-  if (state === "abandoned") return { error: "Someone has already closed this job.", code: "JOB_NOT_STUCK" };
+  if (state === "abandoned") return { error: "This job has already been closed.", code: "JOB_NOT_STUCK" };
   if (state === "done") return { error: "This job has already run.", code: "JOB_NOT_STUCK" };
+  if (state === "dead") return { error: "This job was tried again and gave up again.", code: "JOB_NOT_STUCK" };
   return { error: "This job is already back on the list.", code: "JOB_NOT_STUCK" };
 }
 
@@ -74,8 +76,13 @@ const KIND_UNREADABLE = {
   code: "JOB_KIND_UNREADABLE",
 } as const;
 
+/**
+ * Said under the job for Try again and for Close alike, so it must be true whichever was pressed, whether
+ * something held the job, or a row its kind's preparation needs, or a statement ran too long with nothing holding
+ * anything. It never says "try again": that is the name of the button beside a refused Close, and runs the job.
+ */
 const JOB_BUSY = {
-  error: "Something else is changing this job. Try again in a moment.",
+  error: "The server could not finish this in time, so nothing was changed. If the job is still listed in a moment, do it again.",
   code: "JOB_BUSY",
 } as const;
 

@@ -182,7 +182,10 @@ const addressRefusingKind = defineJobKind({
   onManualRetry: () => Promise.reject(new ManualRetryRefused("TEST_REFUSED", "Not like this: someone@example.org asked first.")),
 });
 
-const JOB_BUSY = { error: "Something else is changing this job. Try again in a moment.", code: "JOB_BUSY" };
+const JOB_BUSY = {
+  error: "The server could not finish this in time, so nothing was changed. If the job is still listed in a moment, do it again.",
+  code: "JOB_BUSY",
+};
 
 /** The words of the warn line the routes write before each 409 JOB_BUSY. */
 const BUSY_LINE = "Try again or Close was refused: the job was busy";
@@ -603,7 +606,7 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
     // The one refused is told what the other did: put back on the list, or closed.
     expect(retry.statusCode === 200 ? close.json() : retry.json()).toEqual(retry.statusCode === 200
       ? { error: "This job is already back on the list.", code: "JOB_NOT_STUCK" }
-      : { error: "Someone has already closed this job.", code: "JOB_NOT_STUCK" });
+      : { error: "This job has already been closed.", code: "JOB_NOT_STUCK" });
     // Only the winner is recorded, as what it did.
     expect((await auditOf(deadId)).map((row) => row.action)).toEqual([retry.statusCode === 200 ? "job.retried" : "job.closed"]);
   });
@@ -665,7 +668,7 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
     expect((await rowOf(deadId)).resolution).toBe(both[0]?.statusCode === 200 ? "First note" : "Second note");
     // The one refused is told the job was closed, not that it is back on the list.
     expect(both.find((response) => response.statusCode === 409)?.json())
-      .toEqual({ error: "Someone has already closed this job.", code: "JOB_NOT_STUCK" });
+      .toEqual({ error: "This job has already been closed.", code: "JOB_NOT_STUCK" });
     // Only the winner is recorded.
     expect(await auditOf(deadId)).toHaveLength(1);
   });
@@ -677,7 +680,7 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: Stuck work, the routes", () =>
       { state: "queued", words: "This job is already back on the list." },
       { state: "running", words: "This job is already back on the list." },
       { state: "done", words: "This job has already run." },
-      { state: "abandoned", words: "Someone has already closed this job." },
+      { state: "abandoned", words: "This job has already been closed." },
     ] as const;
     const ids = new Map<string, string>();
     for (const { state } of cases) ids.set(state, await seed({ state }));
