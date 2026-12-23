@@ -15,7 +15,7 @@
     {
      "name": "looked-at-the-email",
      "dir": ".",
-     "run": "cp .checks-lab/look-email.spec.ts packages/web/e2e/look-email.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-email.spec.ts --reporter=list --retries=0"
+     "run": "cp .checks-lab/look-email.spec.ts packages/web/e2e/look-email.spec.ts && cd packages/web && { E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-email.spec.ts --reporter=list --retries=0; came=$?; for one in test-results/*/*.png; do [ -e \"$one\" ] && cp \"$one\" \"$LAB_OUT/$(basename \"$(dirname \"$one\")\").png\"; done; exit $came; }"
     }
    ]
   },
@@ -23,12 +23,8 @@
    "steps": [
     {
      "name": "wording-and-the-forms-that-show-it",
-     "pkg": "packages/web",
-     "tests": [
-      "src/__tests__/activity-convention.test.ts",
-      "src/components/dashboard/__tests__/SetupKeptWords.test.tsx",
-      "src/components/dashboard/rota"
-     ]
+     "tests": "wording.txt",
+     "pkg": "web"
     }
    ]
   }

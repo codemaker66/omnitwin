@@ -44,7 +44,7 @@ function foremost(lanes: readonly DayBoardLane[]): DayBoardLane | undefined {
 /** A confirmed booking, or a room a hallkeeper has seen in use: these alone are
  *  said to be booked or in use. An option may never be taken up, so it, a
  *  viewing and the house's own block keep the words their card gives them. */
-function certain(slot: DayBoardSlot): boolean {
+export function certain(slot: DayBoardSlot): boolean {
   return slot.kind === "ink" || (slot.observed !== null && observationMeansInUse(slot.observed.kind));
 }
 

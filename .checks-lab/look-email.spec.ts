@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 const OUT = process.env.LAB_OUT ?? ".";
 const API = "http://localhost:3001";
 type Answer = { status?: number; json: unknown } | "none" | undefined;
@@ -51,12 +51,17 @@ for (const size of SIZES) {
       if (path.endsWith("/promotion-draft")) { reads += 1; return ok({ bookingId: HOLD, to: { name: "Jane MacLeod", email: "jane.macleod@look.test", source: "enquiry" }, subject: "Your date at Trades Hall: Saturday 15 June 2030, Grand Hall", body: `Dear Jane,\n\nYour provisional booking of the Grand Hall on Saturday 15 June 2030 is now 1st option.${reads > 1 ? "\n\nIt is held for you until 20 May." : ""}` }); }
       return undefined;
     });
-    const bell = async (): Promise<void> => { const more = page.getByRole("button", { name: /More/u }).first(); if (await more.isVisible()) await more.click(); const list = page.getByRole("button", { name: /^Notifications/u }).first(); if (await page.getByRole("button", { name: /Read the draft/u }).count() === 0) await list.click(); };
-    await bell();
+    const button = page.getByRole("button", { name: /^Notifications/u }).first();
+    const shown = async (want: boolean): Promise<void> => {
+      if (!(await button.isVisible())) await page.getByRole("button", { name: /More/u }).first().click();
+      if (((await button.getAttribute("aria-expanded")) === "true") !== want) await button.click();
+      await expect(button).toHaveAttribute("aria-expanded", String(want));
+    };
+    await shown(true);
     await page.getByRole("button", { name: /Read the draft/u }).click();
     await page.getByRole("textbox", { name: "Email", exact: true }).fill("Dear Jane,\n\nGood news: the Grand Hall is yours if you still want it. Shall we meet on Thursday and settle the menu?");
-    await page.mouse.click(20, 700); await page.waitForTimeout(300);
-    await bell();
+    await shown(false);
+    await shown(true);
     const read = page.getByRole("button", { name: /Read the draft/u }); if (await read.count() > 0) await read.click();
     await page.getByText("The draft has changed since you wrote this.", { exact: false }).waitFor();
     await shot(page, `email-kept-${size[0]}`, page.getByRole("textbox", { name: "Email", exact: true }));
@@ -64,8 +69,9 @@ for (const size of SIZES) {
     await shot(page, `email-mark-read-${size[0]}`, page.getByRole("button", { name: /^Keep it/u }));
     await page.getByRole("button", { name: /^Keep it/u }).click();
     await page.keyboard.press("Escape");
-    const out = page.getByRole("button", { name: "Sign out" }); if (await out.count() === 0 || !(await out.first().isVisible())) await page.getByRole("button", { name: /More|Account/u }).first().click();
+    await page.getByRole("button", { name: /^Account: /u }).first().click();
     await page.getByRole("button", { name: "Sign out" }).first().click();
+    await expect(page.getByRole("dialog").or(page.getByRole("alertdialog")).first()).toBeVisible();
     await shot(page, `sign-out-${size[0]}`);
   });
 }
