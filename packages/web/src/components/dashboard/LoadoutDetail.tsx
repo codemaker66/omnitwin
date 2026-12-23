@@ -177,7 +177,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   // change is saving, though: once the page is left, only a notice is read.
   const notifyFailure = (error: unknown, failed: string, person: string | null): void => {
     if (!(error instanceof InDoubt)) addToast(failed, "error");
-    else if (openOn.current !== loadoutId) addToast(error.afterLeaving, "error", { person });
+    else if (openOn.current !== loadoutId) addToast(error.afterLeaving, "error", { person, stay: true });
   };
 
   // Reads the loadout. "Loading" is for a page with nothing on it yet: after a

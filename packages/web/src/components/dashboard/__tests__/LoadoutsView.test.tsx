@@ -345,7 +345,7 @@ describe("LoadoutsView", () => {
       cleanup();
       fail(await clientFailure(bareAnswer(502), "POST"));
       await waitFor(() => {
-        expect(mocks.addToast.mock.calls).toEqual([["No clear answer came to say whether the loadout “Wedding reset” was made", "error", { person: authState.user?.id }]]);
+        expect(mocks.addToast.mock.calls).toEqual([["No clear answer came to say whether the loadout “Wedding reset” was made", "error", { person: authState.user?.id, stay: true }]]);
       });
     });
 
@@ -596,7 +596,7 @@ describe("LoadoutDetail looks before it says how a change without a clear answer
     it.each(LEFT)("tells the person who made it, by name, of %s with no clear answer", async (_change, call, method, change, _after, _said, notice) => {
       mocks.getLoadout.mockResolvedValue(before);
       await leaveThenFail(call, change, await clientFailure(bareAnswer(502), method));
-      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([[notice, "error", { person }]]); });
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([[notice, "error", { person, stay: true }]]); });
     });
 
     it("says nothing is in doubt when the loadout, read again, shows the change", async () => {

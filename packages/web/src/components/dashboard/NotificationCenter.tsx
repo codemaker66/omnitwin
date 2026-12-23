@@ -6,6 +6,7 @@ import { listNotifications, markNotificationRead } from "../../api/notifications
 import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/requests-live.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
+import { hasUnsavedWords, keepWords, recallWords } from "./desk-words.js";
 import { PromotionDraft } from "./PromotionDraft.js";
 import { PushAlertsToggle } from "../requests/PushAlertsToggle.js";
 import "./NotificationCenter.css";
@@ -34,6 +35,18 @@ const SEVERITY_WORDS: Readonly<Record<Notification["severity"], string>> = {
   attention: "Needs attention",
   info: "Update",
 };
+
+/** The person signed in, as desk-words.ts keeps their words. */
+function reader(): string {
+  return useAuthStore.getState().user?.id ?? "";
+}
+
+/** Whether this is a promoted hold's, whose drafted email holds words of the
+ *  reader's not yet sent from their own email, or copied. */
+function holdsUnsentEmail(notification: Notification): boolean {
+  const hold = promotedHoldFromActionPath(notification.actionPath);
+  return hold !== null && hasUnsavedWords(reader(), "email", hold);
+}
 
 export interface NotificationCenterProps {
   /**
@@ -72,6 +85,8 @@ export function NotificationCenter({
       return next;
     });
   };
+  // A notification whose email the person has changed and not sent, asked to be marked read.
+  const [askingId, setAskingId] = useState<string | null>(null);
   const listens = useAuthStore((store) => listensForFloorRequests(store.user));
   const venueId = useAuthStore((store) => store.user?.venueId ?? null);
   // Only the newest request may write the list: an older answer landing late
@@ -89,12 +104,16 @@ export function NotificationCenter({
     void listNotifications("unread", NOTIFICATION_PAGE)
       .then((notifications) => {
         if (request !== latestLoad.current) return;
-        setState({
+        const listed = notifications.filter((item) => !readIds.current.has(item.id));
+        setState((prev) => ({
           kind: "ready",
-          notifications: notifications.filter((item) => !readIds.current.has(item.id)),
+          // One read elsewhere meanwhile stays while its email holds words of
+          // this person's: it is the only way to them.
+          notifications: [...listed, ...(prev.kind === "ready" ? prev.notifications : []).filter((item) =>
+            !readIds.current.has(item.id) && listed.every((other) => other.id !== item.id) && holdsUnsentEmail(item))],
           refreshing: false,
           refreshFailed: false,
-        });
+        }));
       })
       .catch(() => {
         if (request !== latestLoad.current) return;
@@ -137,6 +156,12 @@ export function NotificationCenter({
 
   const markRead = (notification: Notification): void => {
     const { id } = notification;
+    // What its email holds now goes with it: sent from the person's own by
+    // now, or let go by this press. Words written while the answer is on its
+    // way are not this press's to take, and keep the notification with them.
+    const person = reader();
+    const hold = promotedHoldFromActionPath(notification.actionPath);
+    const letGo = hold === null ? null : recallWords(person, "email", hold);
     setBusyIds((prev) => new Set(prev).add(id));
     setFailedIds((prev) => {
       if (!prev.has(id)) return prev;
@@ -146,8 +171,11 @@ export function NotificationCenter({
     });
     void markNotificationRead(id)
       .then(() => {
-        readIds.current.add(id);
+        setAskingId((asking) => asking === id ? null : asking);
         onUnreadChanged();
+        if (hold !== null && recallWords(person, "email", hold) !== letGo) return;
+        if (hold !== null) keepWords(person, "email", hold, null);
+        readIds.current.add(id);
         setState((prev) => prev.kind === "ready"
           ? { ...prev, notifications: prev.notifications.filter((item) => item.id !== id) }
           : prev);
@@ -167,7 +195,8 @@ export function NotificationCenter({
   };
 
   const viewNotification = (notification: Notification): void => {
-    markRead(notification);
+    // Looking is not finishing: with words in its email not yet sent, it stays unread and keeps them.
+    if (!holdsUnsentEmail(notification)) markRead(notification);
     if (notification.actionPath !== null) {
       void navigate(notification.actionPath);
       onExpandedChange(false);
@@ -268,7 +297,10 @@ export function NotificationCenter({
                         aria-label={`Mark read: ${notification.title}`}
                         disabled={busy}
                         aria-busy={busy}
-                        onClick={() => { markRead(notification); }}
+                        onClick={() => {
+                          if (holdsUnsentEmail(notification)) setAskingId(notification.id);
+                          else markRead(notification);
+                        }}
                       >
                         {busy && <ActivityIndicator size={14} />}
                         Mark read
@@ -277,6 +309,22 @@ export function NotificationCenter({
                     {draftOpen && (
                       <div id={draftPanelId}>
                         <PromotionDraft bookingId={promotedHold} />
+                      </div>
+                    )}
+                    {askingId === notification.id && (
+                      <div className="vv-draft-asks">
+                        <p className="vv-notification-failed" role="alert">You have not sent what you wrote in its email. Marking it read lets it go.</p>
+                        <div className="vv-draft-actions">
+                          <button type="button" className="vv-notifications-button" disabled={busy} aria-busy={busy}
+                            aria-label={`Let it go and mark read: ${notification.title}`} onClick={() => { markRead(notification); }}>
+                            {busy && <ActivityIndicator size={14} />}
+                            Let it go and mark read
+                          </button>
+                          <button type="button" className="vv-notifications-button"
+                            aria-label={`Keep it: ${notification.title}`} onClick={() => { setAskingId(null); }}>
+                            Keep it
+                          </button>
+                        </div>
                       </div>
                     )}
                     {failedIds.has(notification.id) && (

@@ -5,6 +5,7 @@ import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enqu
 import type { VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
 import { bareAnswer, clientFailure, cutOffFailure, unreadableAnswer } from "../../../test/client-failure.js";
+import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 
 // ---------------------------------------------------------------------------
@@ -165,6 +166,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -542,7 +544,7 @@ describe("recording a reply made outside Venviewer", () => {
     await screen.findByRole("heading", { name: "Client 1", level: 2 });
     const unheard = await clientFailure(bareAnswer(502), "POST");
     await act(async () => { saving.reject(unheard); await saving.promise.catch(() => undefined); });
-    expect(mocks.addToast.mock.calls).toEqual([["No clear answer came to say whether the reply to Client 3 was recorded", "error", { person: "user-elaine" }]]);
+    expect(mocks.addToast.mock.calls).toEqual([["No clear answer came to say whether the reply to Client 3 was recorded", "error", { person: "user-elaine", stay: true }]]);
   });
 
   it("shows the reply being recorded, then what was recorded", async () => {
@@ -590,7 +592,7 @@ describe("recording a reply made outside Venviewer", () => {
     fireEvent.click(row("Client 1"));
     await screen.findByRole("heading", { name: "Client 1", level: 2 });
     await act(async () => { saving.reject(new ApiError(409, "The enquiry changed.", "ENQUIRY_CHANGED")); await saving.promise.catch(() => undefined); });
-    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("The reply to Client 3 could not be recorded", "error", { person: "user-elaine" }); });
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith("The reply to Client 3 could not be recorded", "error", { person: "user-elaine", stay: true }); });
   });
 
   it("gives the server's reason for a refusal, keeps the form, and Escape closes the form, not the enquiry", async () => {

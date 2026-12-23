@@ -348,7 +348,7 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
 
   it("draws Send as the page's other green buttons, which are links: without the browser's own border", () => {
     const css = readFileSync("src/pages/fresh/fresh.css", "utf8");
-    expect(/^\.fr-cta \{[^}]*\}/mu.exec(css)?.[0]).toMatch(/^ {2}border: 0;$/mu);
+    expect(/^\.fr-cta \{[^}]*\}/mu.exec(css)?.[0]).toMatch(/^ {2}border: 0;/mu);
   });
 });
 

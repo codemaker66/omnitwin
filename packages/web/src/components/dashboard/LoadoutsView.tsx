@@ -195,7 +195,7 @@ export function LoadoutsView(): React.ReactElement {
     setCreateError(null);
     const earlier = unheardCreate.current?.spaceId === selectedSpaceId && unheardCreate.current.name === name ? unheardCreate.current : null;
     const tellIfLeft = (): void => {
-      if (!onScreen.current) addToast(`No clear answer came to say whether the loadout “${name}” was made`, "error", { person });
+      if (!onScreen.current) addToast(`No clear answer came to say whether the loadout “${name}” was made`, "error", { person, stay: true });
     };
     /** Whether the list, and not an answer, said that it was made. */
     let onTheList = false;

@@ -2,6 +2,7 @@ import type { ReactElement } from "react";
 import type { Enquiry, EnquiryStageCounts } from "../../../api/enquiries.js";
 import { EnquiryNameText, enquiryDetails } from "./EnquiryLedger.js";
 import { countPhrase, eventDateParts, relativeAge, requestKind, type DeskFilter } from "./enquiry-desk-format.js";
+import { formatWallTime } from "../../../pages/diary/lib/board-time.js";
 import { RoomPhotoBand } from "./EnquiryPanel.js";
 import type { RoomLookup } from "./use-venue-rooms.js";
 
@@ -13,6 +14,8 @@ import type { RoomLookup } from "./use-venue-rooms.js";
 
 interface EnquiryOverviewProps {
   readonly counts: EnquiryStageCounts | null;
+  /** When the counts were read; null before they have been. */
+  readonly countedAtMs: number | null;
   readonly nowMs: number;
   /** Status changes made here since the desk opened. */
   readonly moved: number;
@@ -21,11 +24,11 @@ interface EnquiryOverviewProps {
   readonly onFilter: (filter: DeskFilter) => void;
 }
 
-export function EnquiryOverview({ counts, nowMs, moved, room, onOpen, onFilter }: EnquiryOverviewProps): ReactElement {
+export function EnquiryOverview({ counts, countedAtMs, nowMs, moved, room, onOpen, onFilter }: EnquiryOverviewProps): ReactElement {
   return (
     <aside className="enq-panel" aria-label="Desk overview">
       <div className="enq-panel__body enq-overview">
-        <NextMove counts={counts} nowMs={nowMs} room={room} onOpen={onOpen} onFilter={onFilter} />
+        <NextMove counts={counts} countedAtMs={countedAtMs} nowMs={nowMs} room={room} onOpen={onOpen} onFilter={onFilter} />
         {moved > 0 && (
           <p className="enq-overview__tally">
             <span>{moved.toLocaleString("en-GB")}</span>
@@ -37,7 +40,7 @@ export function EnquiryOverview({ counts, nowMs, moved, room, onOpen, onFilter }
   );
 }
 
-function NextMove({ counts, nowMs, room, onOpen, onFilter }: Omit<EnquiryOverviewProps, "moved">): ReactElement {
+function NextMove({ counts, countedAtMs, nowMs, room, onOpen, onFilter }: Omit<EnquiryOverviewProps, "moved">): ReactElement {
   if (counts === null) {
     return (
       <>
@@ -101,7 +104,7 @@ function NextMove({ counts, nowMs, room, onOpen, onFilter }: Omit<EnquiryOvervie
     <>
       <Seal />
       <h2>All caught up</h2>
-      <p>Nothing is waiting on you. New enquiries appear here as they arrive.</p>
+      <p>{countedAtMs === null ? "Nothing is waiting on you." : `Nothing was waiting on you at ${formatWallTime(countedAtMs)}.`} New enquiries show here when you come back to this page.</p>
     </>
   );
 }

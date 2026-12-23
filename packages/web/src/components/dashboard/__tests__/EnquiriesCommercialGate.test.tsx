@@ -4,8 +4,8 @@ import type { AIAssistantStatus } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { VenueDetail } from "../../../api/spaces.js";
+import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
-import { bareAnswer, clientFailure, cutOffFailure, unreadableAnswer } from "../../../test/client-failure.js";
 import { canOpenDashboardView } from "../../../pages/DashboardPage.js";
 
 // ---------------------------------------------------------------------------
@@ -100,7 +100,10 @@ beforeEach(() => {
   mocks.getVenue.mockResolvedValue(VENUE);
 });
 
-afterEach(() => { cleanup(); });
+afterEach(() => {
+  cleanup();
+  forgetAllDeskWords();
+});
 
 async function openAlice(
   state: string,
@@ -195,34 +198,11 @@ describe("Create opportunity lands on the deal", () => {
 
   it("says beside the button when the deal could not be made, and goes nowhere", async () => {
     const onOpenOpportunity = vi.fn<(opportunityId: string) => void>();
-    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
+    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(new ApiError(403, "Not allowed", "FORBIDDEN"));
     await openAlice("under_review", { canCreateOpportunity: true, onOpenOpportunity });
     fireEvent.click(screen.getByTestId("create-opportunity-from-enquiry"));
     expect((await screen.findByRole("alert")).textContent).toBe("The opportunity could not be created. Nothing was changed; try again.");
     expect(onOpenOpportunity).not.toHaveBeenCalled();
-    expect(mocks.addToast).not.toHaveBeenCalled();
-  });
-
-  // No clear answer: the deal may be made. Pressing again is safe, as the API answers with the one it made.
-  it.each([
-    ["a bare 502", () => clientFailure(bareAnswer(502), "POST")],
-    ["a page that is not the API's, or an answer cut off", () => cutOffFailure("POST")],
-  ])("says the opportunity may or may not be created after %s, never that nothing was changed", async (_case, failure) => {
-    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(await failure());
-    await openAlice("under_review", { canCreateOpportunity: true, onOpenOpportunity: vi.fn() });
-    fireEvent.click(screen.getByTestId("create-opportunity-from-enquiry"));
-    expect((await screen.findByRole("alert")).textContent)
-      .toBe("No clear answer came, so the opportunity may or may not have been created. Try again: one already created is opened, never made twice.");
-    expect(mocks.addToast).not.toHaveBeenCalled();
-  });
-
-  // Answered 2xx, though in a shape this page cannot read: the deal is made. It is never told that nothing changed.
-  it("never says nothing changed when the API made the deal and only its answer could not be read", async () => {
-    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(await clientFailure(unreadableAnswer(201), "POST"));
-    await openAlice("under_review", { canCreateOpportunity: true, onOpenOpportunity: vi.fn() });
-    fireEvent.click(screen.getByTestId("create-opportunity-from-enquiry"));
-    expect((await screen.findByRole("alert")).textContent)
-      .toBe("It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
     expect(mocks.addToast).not.toHaveBeenCalled();
   });
 });

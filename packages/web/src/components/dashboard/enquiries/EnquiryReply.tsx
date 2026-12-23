@@ -185,7 +185,7 @@ function ReplyForm({ enquiry, recordedAt, viewerId, onDone }: {
       if (!mounted.current) {
         if (!unread) {
           addToast(unheard ? `No clear answer came to say whether the reply to ${enquiryName(enquiry)} was recorded`
-            : `The reply to ${enquiryName(enquiry)} could not be recorded`, "error", { person });
+            : `The reply to ${enquiryName(enquiry)} could not be recorded`, "error", { person, stay: true });
         }
         return;
       }

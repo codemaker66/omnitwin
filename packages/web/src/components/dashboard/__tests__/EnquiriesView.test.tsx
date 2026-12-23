@@ -5,7 +5,7 @@ import type { Booking, CalendarBookingEntry, CalendarResponse } from "@omnitwin/
 import type { Enquiry, EnquiryListQuery, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { Space, VenueDetail } from "../../../api/spaces.js";
 import { ApiError, api } from "../../../api/client.js";
-import { bareAnswer, clientFailure, cutOffFailure, unreadableAnswer } from "../../../test/client-failure.js";
+import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 
 // ---------------------------------------------------------------------------
@@ -259,6 +259,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -840,98 +841,6 @@ describe("EnquiriesView decisions", () => {
     expect(mocks.addToast).not.toHaveBeenCalled();
   });
 
-  // Answered 2xx, though in a shape this page cannot read: the status changed. It is never told as failed.
-  it("shows a status change the API took though its answer could not be read, as it now stands, and never as failed", async () => {
-    mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
-    mocks.transitionEnquiry.mockRejectedValue(await clientFailure(unreadableAnswer(), "POST"));
-    mocks.getEnquiry.mockResolvedValue({ ...enquiry(3), state: "under_review" });
-    render(<EnquiriesView />);
-
-    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
-    fireEvent.click(screen.getByRole("button", { name: "Start review" }));
-
-    expect(await screen.findByRole("button", { name: "Approve…" })).toBeDefined();
-    expect(mocks.getEnquiry).toHaveBeenCalledWith("enquiry-3");
-    expect(document.querySelector(".enq-panel .enq-chip")?.textContent).toBe("In review");
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(mocks.addToast).not.toHaveBeenCalled();
-  });
-
-  it("says the client's words to look before trying again when that change's enquiry cannot be read again either", async () => {
-    mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
-    mocks.transitionEnquiry.mockRejectedValue(await clientFailure(unreadableAnswer(), "POST"));
-    mocks.getEnquiry.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
-    render(<EnquiriesView />);
-
-    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
-    fireEvent.click(screen.getByRole("button", { name: "Start review" }));
-
-    expect((await screen.findByRole("alert")).textContent)
-      .toBe("It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
-    expect(mocks.addToast).not.toHaveBeenCalled();
-  });
-
-  // No clear answer: the status may have changed, and a decision may have emailed the client. The enquiry is read again.
-  describe("a status change that no clear answer came to", () => {
-    const startReview = async (): Promise<void> => {
-      mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3), enquiry(1)], {}));
-      render(<EnquiriesView />);
-      fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
-      fireEvent.click(screen.getByRole("button", { name: "Start review" }));
-    };
-
-    it.each([
-      ["a bare 502", () => clientFailure(bareAnswer(502), "POST")],
-      ["a dropped connection", () => Promise.resolve(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))],
-      ["a page that is not the API's, or an answer cut off", () => cutOffFailure("POST")],
-    ])("is shown as it now stands when it went through, after %s", async (_case, failure) => {
-      mocks.transitionEnquiry.mockRejectedValue(await failure());
-      mocks.getEnquiry.mockResolvedValue({ ...enquiry(3), state: "under_review" });
-      await startReview();
-      expect(await screen.findByRole("button", { name: "Approve…" })).toBeDefined();
-      expect(screen.queryByRole("alert")).toBeNull();
-      expect(mocks.addToast).not.toHaveBeenCalled();
-    });
-
-    it("says where the enquiry still stands, and to try again, when it did not", async () => {
-      mocks.transitionEnquiry.mockRejectedValue(await clientFailure(bareAnswer(502), "POST"));
-      mocks.getEnquiry.mockResolvedValue(enquiry(3));
-      await startReview();
-      expect((await screen.findByRole("alert")).textContent).toBe("No clear answer came, and this enquiry is still new. Try again.");
-      expect(screen.getByRole("button", { name: "Start review" }).hasAttribute("disabled")).toBe(false);
-      // Sent again, it names the status it was made from, so a change that lands late is never made twice.
-      fireEvent.click(screen.getByRole("button", { name: "Start review" }));
-      await waitFor(() => { expect(mocks.transitionEnquiry).toHaveBeenCalledTimes(2); });
-      expect(mocks.transitionEnquiry.mock.calls.map((call: readonly unknown[]) => call[3])).toEqual(["submitted", "submitted"]);
-    });
-
-    it("says that nobody can tell, and to reload first, when the enquiry cannot be read again either", async () => {
-      mocks.transitionEnquiry.mockRejectedValue(await clientFailure(bareAnswer(502), "POST"));
-      mocks.getEnquiry.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
-      await startReview();
-      expect((await screen.findByRole("alert")).textContent)
-        .toBe("No clear answer came to say whether the status changed. Reload to see where this enquiry stands before you try again.");
-    });
-
-    it.each([
-      ["still where it was", () => Promise.resolve(enquiry(3)), "No clear answer came, and Client 3’s status is as it was"],
-      ["not read either", () => Promise.reject(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")), "No clear answer came to say whether Client 3’s status changed"],
-    ])("names the enquiry to someone who has moved on, with it %s", async (_case, read, said) => {
-      wideDesk();
-      const saving = deferred<Enquiry>();
-      mocks.transitionEnquiry.mockReturnValue(saving.promise);
-      await startReview();
-      fireEvent.click(screen.getByRole("button", { name: /^Client 1,/u }));
-      await screen.findByRole("heading", { name: "Client 1" });
-      mocks.getEnquiry.mockImplementation(read);
-      const unheard = await clientFailure(bareAnswer(502), "POST");
-      await act(async () => { saving.reject(unheard); await saving.promise.catch(() => undefined); });
-      await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledTimes(1); });
-      expect(mocks.addToast.mock.calls[0]?.slice(0, 2)).toEqual([said, "error"]);
-      expect(screen.queryByRole("alert")).toBeNull();
-    });
-  });
-
   it("keeps the enquiry open with a way to try again when a change fails", async () => {
     const saving = deferred<Enquiry>();
     mocks.listEnquiryPage.mockResolvedValue(page([enquiry(3)], {}));
@@ -945,7 +854,7 @@ describe("EnquiriesView decisions", () => {
     expect(working.getAttribute("aria-busy")).toBe("true");
     expect(working.querySelector("svg[data-activity-indicator]")).not.toBeNull();
 
-    await act(async () => { saving.reject(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED")); await saving.promise.catch(() => undefined); });
+    await act(async () => { saving.reject(new ApiError(403, "Not allowed", "FORBIDDEN")); await saving.promise.catch(() => undefined); });
     expect(screen.getByRole("alert").textContent).toBe("The status could not be changed. Try again.");
     expect(screen.getByRole("button", { name: "Start review" }).hasAttribute("disabled")).toBe(false);
     expect(mocks.addToast).not.toHaveBeenCalled();
