@@ -1,0 +1,4 @@
+src/__tests__/ProposalPage.test.tsx
+src/components/proposal/__tests__/ClientContract.test.tsx
+src/components/proposal/__tests__/ClientDeposit.test.tsx
+src/components/proposal/__tests__/ProposalLayoutVisual.test.tsx

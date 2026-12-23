@@ -1,0 +1,6 @@
+the payment routes refuse what startup would > is refused for a live key even with the flag while a live payment cannot be kept, and never builds a gateway for it
+buildProposalLayoutSnapshot > keeps the room's own corners, measured from the room's origin, so that a room that is not a box is drawn as it is
+buildProposalLayoutSnapshot > draws a room of more corners than a version holds as its box, rather than dropping the drawing
+buildProposalLayoutSnapshot > counts the pieces past the most a drawing holds, and only those that could have been drawn
+layoutChange > sees the room's corners moved, and does not take corners an older version never kept for a change
+layoutChange > sees pieces added past the most a drawing holds, where both versions counted them

@@ -1,0 +1,1 @@
+ProposalLayoutSnapshotSchema (T-427 phase 7) > keeps the room's corners and the count of pieces left out, and reads a version saved without either

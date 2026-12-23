@@ -1,0 +1,459 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/proposal-contract.spec.ts src/__tests__/ProposalPage.test.tsx src/api/proposals.ts src/components/dashboard/proposals/ContractPanel.tsx src/components/dashboard/proposals/DepositPanel.tsx src/components/dashboard/proposals/OutOfDate.tsx src/components/dashboard/proposals/__tests__/ContractPanel.test.tsx src/components/dashboard/proposals/__tests__/DepositPanel.test.tsx src/components/dashboard/proposals/__tests__/deposit-format.test.ts src/components/dashboard/proposals/deposit-format.ts src/components/proposal/ClientContract.tsx src/components/proposal/ClientDeposit.tsx src/components/proposal/ProposalDocument.tsx src/components/proposal/ProposalLayoutVisual.tsx src/components/proposal/__tests__/ClientContract.test.tsx src/components/proposal/__tests__/ClientDeposit.test.tsx src/components/proposal/__tests__/ProposalLayoutVisual.test.tsx src/components/proposal/proposal-document-format.ts src/lib/may-have-landed.ts src/lib/unheard-save.ts src/pages/ProposalPage.tsx"
+    },
+    {
+     "name": "types-on-old-code",
+     "tests": "types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/types/src/commercial-spine.ts",
+       "packages/types/src/proposal.ts",
+       "packages/types/src/deposits.ts",
+       "packages/types/src/index.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/types-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-types.txt"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "unit-on-old-code",
+     "tests": "unit.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/api/src/services/payments/deposit-gateway.ts",
+       "packages/api/src/services/proposal-layout-snapshot.ts",
+       "packages/api/src/services/proposal-taken.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/deposits.ts",
+       "packages/api/src/routes/contracts.ts",
+       "packages/api/src/services/deposits.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "unit-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/unit-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-unit.txt"
+    },
+    {
+     "name": "unit",
+     "tests": "unit.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "faults-without-a-database-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "platform",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "payments-on-old-code",
+     "tests": "payments.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/api/src/services/payments/deposit-gateway.ts",
+       "packages/api/src/services/proposal-layout-snapshot.ts",
+       "packages/api/src/services/proposal-taken.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/deposits.ts",
+       "packages/api/src/routes/contracts.ts",
+       "packages/api/src/services/deposits.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "payments-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/payments-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-payments.txt"
+    },
+    {
+     "name": "payments",
+     "tests": "payments.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "payments-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^payments exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "payments-under-load",
+     "tests": "payments.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "payments-beside",
+     "tests": "payments-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "faults-in-the-money-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    },
+    {
+     "name": "link-on-old-code",
+     "tests": "link.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/api/src/services/payments/deposit-gateway.ts",
+       "packages/api/src/services/proposal-layout-snapshot.ts",
+       "packages/api/src/services/proposal-taken.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/deposits.ts",
+       "packages/api/src/routes/contracts.ts",
+       "packages/api/src/services/deposits.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "link-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/link-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-link.txt"
+    },
+    {
+     "name": "link",
+     "tests": "link.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "link-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^link exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "link-under-load",
+     "tests": "link.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "link-beside",
+     "tests": "link-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "link-beside-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^link-beside exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "faults-on-the-link-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at-the-client-page",
+     "dir": ".",
+     "run": "cp .checks-lab/look-client.spec.ts packages/web/e2e/look-client.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-client.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "looked-at-the-desk",
+     "dir": ".",
+     "run": "cp .checks-lab/look-desk.spec.ts packages/web/e2e/look-desk.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-desk.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "the-proposal-specs",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposal-share-link.spec.ts --reporter=list --retries=0 --repeat-each=2"
+    },
+    {
+     "name": "the-desks-spec",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "every-route-by-keyboard-and-contrast",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "pdf-to-pictures-installed",
+     "dir": ".",
+     "run": "timeout --kill-after=10 200 sudo apt-get install -y poppler-utils"
+    },
+    {
+     "name": "the-printed-pages-as-pictures",
+     "dir": ".",
+     "run": "for f in \"$LAB_OUT\"/*.pdf; do pdftoppm -r 60 -png \"$f\" \"${f%.pdf}\"; echo \"$(basename \"$f\"): $(pdfinfo \"$f\" | grep Pages)\"; done"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "client-on-old-code",
+     "tests": "client.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/web/src/pages/ProposalPage.tsx",
+       "packages/web/src/api/proposals.ts",
+       "packages/web/src/components/proposal/ProposalLayoutVisual.tsx",
+       "packages/web/src/components/proposal/proposal-document-format.ts",
+       "packages/web/src/components/proposal/ProposalDocument.tsx",
+       "packages/web/src/components/proposal/ClientContract.tsx",
+       "packages/web/src/components/proposal/ClientDeposit.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "client-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/client-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-client.txt"
+    },
+    {
+     "name": "client",
+     "tests": "client.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "client-under-load",
+     "tests": "client.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "faults-on-the-client-page-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "faults-in-what-follows-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "desk-on-old-code",
+     "tests": "desk.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
+      "paths": [
+       "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+       "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+       "packages/web/src/components/dashboard/proposals/deposit-format.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "desk-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/desk-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-desk.txt"
+    },
+    {
+     "name": "desk",
+     "tests": "desk.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "desk-under-load",
+     "tests": "desk.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "faults-on-the-desk-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "unit.txt",
+    "pkg": "api",
+    "names": [
+     "a-live-key-with-the-flag-is-taken",
+     "a-gateway-is-built-for-a-live-key",
+     "corners-are-not-measured-from-the-room",
+     "too-many-corners-are-kept",
+     "pieces-left-out-are-not-counted",
+     "corners-never-kept-are-a-change",
+     "moved-corners-are-not-seen",
+     "pieces-added-past-the-most-are-not-seen"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "beside-on-the-platform-database",
+     "tests": "platform.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "beside-on-the-platform-database-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^beside-on-the-platform-database exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    }
+   ]
+  },
+  "b": {
+   "faults": {
+    "against": "payments.txt",
+    "pkg": "api",
+    "names": [
+     "the-team-is-always-said-to-know",
+     "a-page-not-on-record-stays-open",
+     "nothing-is-said-of-a-page-nobody-could-close",
+     "euros-are-shown-as-pounds",
+     "the-currency-asked-for-is-said-to-be-another",
+     "a-second-withdrawal-asks-nothing",
+     "the-same-contract-comes-back-unsigned"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "link.txt",
+    "pkg": "api",
+    "names": [
+     "a-repeat-is-judged-by-where-the-proposal-stands",
+     "two-at-once-are-not-the-same",
+     "other-words-under-the-id-are-this-message",
+     "another-proposals-message-is-this-one",
+     "messages-have-no-allowance-of-their-own",
+     "the-quote-carries-its-records-id"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "page.txt",
+    "pkg": "web",
+    "names": [
+     "a-lost-answer-is-a-refusal",
+     "every-try-has-another-id",
+     "the-count-is-taken-at-the-later-press",
+     "an-id-outlives-its-message",
+     "a-refused-id-is-used-again",
+     "an-earlier-request-is-taken-for-this-one",
+     "an-earlier-message-is-taken-for-this-one",
+     "the-venues-words-count-as-the-clients",
+     "no-connection-is-a-closed-link",
+     "a-link-copied-short-is-no-connection",
+     "the-hours-limit-is-not-said",
+     "pieces-turn-the-wrong-way",
+     "every-room-is-a-box",
+     "pieces-left-out-are-not-said",
+     "the-proposal-ends-after-the-contract"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "settle.txt",
+    "pkg": "web",
+    "names": [
+     "a-lost-signature-is-no-signature",
+     "a-signature-waits-for-the-next-read",
+     "the-tick-outlives-its-contract",
+     "paper-says-not-signed-when-nobody-knows",
+     "paper-gives-the-printing-moment",
+     "the-section-goes-in-silence",
+     "a-closed-link-says-try-again",
+     "a-page-brought-back-stays-stuck",
+     "a-page-brought-back-is-not-read",
+     "a-changed-deposit-is-still-payable",
+     "a-withdrawn-deposit-just-goes"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "desk.txt",
+    "pkg": "web",
+    "names": [
+     "an-unread-contract-looks-current",
+     "a-colleagues-version-is-taken-for-mine",
+     "a-second-press-forgets-the-first",
+     "the-same-terms-are-looked-for-from-the-last-press",
+     "a-version-found-is-not-said",
+     "a-form-opens-over-nothing-typed",
+     "a-lost-save-is-not-looked-for",
+     "an-unread-deposit-looks-current",
+     "the-warning-goes-with-the-request",
+     "the-warning-outlives-stripes-word",
+     "a-page-closed-is-said-to-be-open",
+     "the-new-request-waits-for-the-next-read",
+     "a-lost-request-is-unsaved",
+     "a-bank-payment-is-paid",
+     "no-amount-is-nought-pounds",
+     "a-page-stays-open-for-ever"
+    ]
+   }
+  }
+ }
+}

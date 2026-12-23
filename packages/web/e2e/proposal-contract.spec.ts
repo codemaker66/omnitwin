@@ -72,6 +72,23 @@ test.describe("the contract on an accepted proposal", () => {
     await expect(page.getByTestId("contract-signed")).toHaveText("Signed by Ada Client on 27 October 2026.");
     await expect(page.getByTestId("contract-signed")).toBeFocused();
     expect(sent).toEqual({ contractVersion: 1, documentHash: "c".repeat(64), signerName: "Ada Client", consent: true, consentStatement: STATEMENT });
+
+    // Printed, the contract is there whole with who signed it, and the proposal has ended before it.
+    await page.emulateMedia({ media: "print" });
+    await expect(contract.getByRole("heading", { level: 2, name: "Your contract" })).toBeVisible();
+    await expect(page.getByTestId("contract-document")).toContainText("3. The Grand Hall is available from 10:00 on the day.");
+    await expect(page.getByTestId("contract-signed")).toBeVisible();
+    const paper = await page.evaluate(() => {
+      const terms = document.querySelector<HTMLElement>(".pd-contract__terms");
+      const section = document.querySelector<HTMLElement>("[data-testid='client-contract']");
+      const endings = Array.from(document.querySelectorAll<HTMLElement>(".pd-foot")).filter((foot) => foot.offsetParent !== null);
+      if (terms === null || section === null) return null;
+      return {
+        hiddenTerms: terms.scrollHeight - terms.clientHeight, cut: getComputedStyle(terms).overflowY, startsItsOwnPage: getComputedStyle(section).breakBefore,
+        endings: endings.length, endsBefore: endings.every((foot) => foot.getBoundingClientRect().bottom <= section.getBoundingClientRect().top),
+      };
+    });
+    expect(paper).toEqual({ hiddenTerms: 0, cut: "visible", startsItsOwnPage: "page", endings: 1, endsBefore: true });
     expect(errors).toEqual([]);
   });
 
@@ -80,6 +97,12 @@ test.describe("the contract on an accepted proposal", () => {
     await serve(page, unsigned, changed, () => 409);
     await page.goto(`/proposal-share/${TOKEN}`);
     const contract = page.getByTestId("client-contract");
+    // Printed before it is signed, it says so, without the form.
+    await page.emulateMedia({ media: "print" });
+    await expect(page.getByText(/^Not signed when this page last read it, on /u)).toBeVisible();
+    await expect(page.getByTestId("contract-sign")).toBeHidden();
+    await page.emulateMedia({ media: null });
+    await expect(page.getByText(/^Not signed when this page last read it, on /u)).toBeHidden();
     await contract.getByLabel("Your full name").fill("Ada Client");
     await contract.getByRole("checkbox", { name: STATEMENT }).check();
     await contract.getByRole("button", { name: "Sign version 1" }).click();
