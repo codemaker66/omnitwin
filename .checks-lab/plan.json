@@ -1,0 +1,28 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at-new",
+     "dir": ".",
+     "run": "bash .checks-lab/look.sh new"
+    },
+    {
+     "name": "looked-at-old-must-fail",
+     "dir": ".",
+     "run": "! bash .checks-lab/look.sh old"
+    }
+   ]
+  }
+ }
+}
