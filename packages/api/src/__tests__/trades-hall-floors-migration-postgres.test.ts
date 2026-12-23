@@ -228,7 +228,7 @@ describe("the Trades Hall floors migration and its reverse, as written", () => {
         query(text: string) {
           statements.push(text);
           if (text.startsWith("SELECT to_regclass")) return Promise.resolve({ rows: [{ present: true }] });
-          if (text.startsWith("SELECT 1 FROM")) return Promise.resolve({ rows: [{ "?column?": 1 }] });
+          if (text.startsWith("SELECT hash FROM")) return forwardHash().then((hash) => ({ rows: [{ hash }] }));
           if (options.reverseFails !== undefined && text.includes("reverse_floors")) return Promise.reject(options.reverseFails);
           return Promise.resolve({ rows: [] });
         },

@@ -47,15 +47,15 @@ describe("the command's options", () => {
   });
 
   it.each([
-    ["no inputs", []],
-    ["inputs without a folder", ["--inputs"]],
-    ["one half of a site", ["--inputs", "grids", "--latitude", "56"]],
-    ["a blank half", ["--inputs", "grids", "--latitude", "", "--longitude", "-3"]],
-    ["a site that is not a number", ["--inputs", "grids", "--latitude", "56N", "--longitude", "3"]],
-    ["a misspelt option", ["--inputs", "grids", "--lattitude", "56"]],
-    ["a blank file name", ["--inputs", "grids", "--out", ""]],
-  ])("refuses %s", (_what, argv) => {
-    expect(() => parseSkyNormalsArguments(argv)).toThrow();
+    ["no inputs", [], /^Usage: sky:normals/u],
+    ["inputs without a folder", ["--inputs"], /'--inputs <value>' argument missing/u],
+    ["one half of a site", ["--inputs", "grids", "--latitude=56"], /must both be numbers/u],
+    ["a blank half", ["--inputs", "grids", "--latitude=", "--longitude=-3"], /must both be numbers/u],
+    ["a site that is not a number", ["--inputs", "grids", "--latitude=56N", "--longitude=-3"], /must both be numbers/u],
+    ["a misspelt option", ["--inputs", "grids", "--lattitude=56"], /Unknown option '--lattitude'/u],
+    ["a blank file name", ["--inputs", "grids", "--out="], /--out needs a file name/u],
+  ])("refuses %s, and says so", (_what, argv, says) => {
+    expect(() => parseSkyNormalsArguments(argv)).toThrow(says);
   });
 });
 

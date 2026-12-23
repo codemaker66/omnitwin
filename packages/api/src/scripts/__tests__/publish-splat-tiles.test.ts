@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
@@ -109,6 +109,20 @@ describe("collectPackage", () => {
     // A junction needs no privilege on Windows; elsewhere the type is ignored and this is a symlink.
     symlinkSync(join(pkg, "..", "elsewhere"), join(pkg, "scratch"), "junction");
     expect(collect).toThrow(/scratch: listed/u);
+  });
+
+  // Windows lets only an administrator make a link to a file, so this runs where CI does.
+  it.skipIf(process.platform === "win32")("refuses a listed file or a manifest that is a link to a file elsewhere, whatever its bytes", () => {
+    const pkg = stagePackage();
+    const elsewhere = join(pkg, "..", "elsewhere");
+    mkdirSync(elsewhere);
+    for (const name of ["height-5cm.i16", "floor-skin.json"]) renameSync(join(pkg, name), join(elsewhere, name));
+    symlinkSync(join(elsewhere, "floor-skin.json"), join(pkg, "floor-skin.json"));
+    expect(collect).toThrow(/has no floor-skin\.json/u);
+    rmSync(join(pkg, "floor-skin.json"));
+    renameSync(join(elsewhere, "floor-skin.json"), join(pkg, "floor-skin.json"));
+    symlinkSync(join(elsewhere, "height-5cm.i16"), join(pkg, "height-5cm.i16"));
+    expect(collect).toThrow(/height-5cm\.i16: listed in floor-skin\.json but not staged as a file of its own/u);
   });
 
   it.each([

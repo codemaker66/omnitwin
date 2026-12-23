@@ -546,7 +546,7 @@ export function parseSkyNormalsArguments(argv: readonly string[]): { readonly in
     options: { inputs: { type: "string" }, latitude: { type: "string" }, longitude: { type: "string" }, out: { type: "string" } },
   });
   const { inputs, latitude, longitude, out } = values;
-  if (inputs === undefined || inputs.trim() === "") fail("Usage: sky:normals -- --inputs <directory> [--latitude <deg> --longitude <deg>] [--out <file>]");
+  if (inputs === undefined || inputs.trim() === "") fail("Usage: sky:normals -- --inputs <directory> [--latitude=<deg> --longitude=<deg>] [--out <file>]");
   if (out?.trim() === "") fail("--out needs a file name");
   const degrees = (text: string | undefined): number => (text === undefined || text.trim() === "" ? Number.NaN : Number(text));
   const site: GeoPoint = latitude === undefined && longitude === undefined
