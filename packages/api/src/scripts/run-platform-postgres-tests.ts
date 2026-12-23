@@ -51,6 +51,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/db-client-local.test.ts",
   "src/__tests__/sheet-snapshot-retention-postgres.test.ts",
   "src/__tests__/dietary-retention-postgres.test.ts",
+  // The note-keeping pass and the plan it takes notes from: what it holds of the plan's own row, and a save that meets it.
+  "src/__tests__/piece-note-removals-postgres.test.ts",
+  // An erasure and the plans that name the person: a plan kept as one document beside a plan kept as rows, and what a save that meets it is told.
+  "src/__tests__/erasure-plan-document-postgres.test.ts",
   "src/__tests__/remembered-dietary-notes-postgres.test.ts",
   "src/__tests__/quote-permissions-postgres.test.ts",
   "src/__tests__/proposal-permissions-postgres.test.ts",
