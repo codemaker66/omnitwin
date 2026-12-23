@@ -9,6 +9,7 @@ import {
   enquiryAcknowledgement,
   enquiryApproved,
   enquiryRejected,
+  enquiryNobodyIsToldOf,
   hallkeeperNotified,
   holdDecisionReminder,
   newEnquiryNotification,
@@ -99,10 +100,12 @@ async function letterheadEmails(): Promise<readonly { readonly name: string; rea
       roleSummary: VENUE_TEAM_ROLE_SUMMARIES.hallkeeper, openUntil: "Tuesday 24 November 2026",
       signUpUrl: "https://example.test/register",
     }),
+    enquiryNobodyIsToldOf({ venueName: "Trades Hall Glasgow", dashboardUrl: "https://example.test/dashboard" }),
   ]);
   const names = [
     "new enquiry", "acknowledgement", "approved", "rejected", "config submitted", "config approved",
     "config rejected", "config changes requested", "hallkeeper notified", "request escalation", "team invitation",
+    "enquiry nobody is told of",
   ];
   return rendered.map((email, index) => ({ name: names[index] ?? String(index), html: email.html }));
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import type { SelfTestResult, StuckJob, StuckWork as StuckWorkReading } from "@omnitwin/types";
 import { closeStuckJob, getStuckWork, retryStuckJob, runSelfTest } from "../../api/jobs.js";
+import { ApiError } from "../../api/client.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { ActivityStatus } from "../shared/Activity.js";
 import { CLOSE_MEANS_ID, focusIsLost, StuckJobRow, TRY_AGAIN_MEANS_ID, type RefocusRequest, type RowWork } from "./StuckJobRow.js";
 import "./AdminPanel.css";
@@ -9,8 +11,10 @@ import "./AdminPanel.css";
 // Stuck work: the jobs that ran out of tries, for platform administrators.
 // The list is read when the page opens and after each action, never on a
 // timer, and the page says when it was read. A refusal is shown in the
-// server's own words. The self-test's verdict and each action that went
-// through are said in one polite live region, there from the first render.
+// server's own words; when no answer says whether an action was done, the page
+// says that, and what the list showed afterwards. The self-test's verdict and
+// each action that went through are said in one polite live region, there from
+// the first render.
 // ---------------------------------------------------------------------------
 
 interface Reading {
@@ -32,6 +36,42 @@ const READ_AT_FORMAT = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minut
 
 function words(error: unknown, fallback: string): string {
   return error instanceof Error && error.message.trim().length > 0 ? error.message : fallback;
+}
+
+/** Refused because the server had no database connection to give: nothing of the action ran. */
+const NO_CONNECTION: ReadonlySet<string> = new Set(["DB_POOL_FULL", "DB_UNREACHABLE"]);
+
+/** What a refused Try again or Close says: the server's words, except where they would name the wrong button. */
+function refusalWords(error: unknown): string {
+  // The server says "Try again in a moment" to every page. Here that is a button's name, and it runs the job.
+  if (error instanceof ApiError && NO_CONNECTION.has(error.code)) {
+    return "Venviewer is too busy to do this just now, so nothing was changed. If the job is still listed in a moment, do it again.";
+  }
+  return words(error, "This could not be done.");
+}
+
+/**
+ * Whether a Try again or Close that failed may have been done all the same: the rule for any save, except for the
+ * server's own failures that say it was not done.
+ */
+function mayHaveBeenDone(error: unknown): boolean {
+  if (error instanceof ApiError && (error.code === "JOB_RETRY_PREPARATION_FAILED" || NO_CONNECTION.has(error.code))) return false;
+  return saveMayHaveLanded(error);
+}
+
+/** Why the last action on a job did not end as done: refused, in words; or untold, with the reading there was then. */
+type Failure =
+  | { readonly kind: string; readonly refused: string }
+  | { readonly kind: string; readonly untold: RowWork; readonly before: Reading | null };
+
+/** What is said of a failure now: an untold one goes by whether the list has been read since, and holds the job. */
+function failureWords(failure: Failure, reading: Reading | null, listed: boolean): string {
+  if ("refused" in failure) return failure.refused;
+  const untold = `The server did not say whether this job was ${failure.untold === "retry" ? "put back on the list" : "closed"}.`;
+  if (reading === failure.before) return `${untold} Read the list again to see.`;
+  return listed
+    ? `${untold} It was still stuck when the list was read, so you can do it again.`
+    : `${untold} It is no longer among the stuck jobs, so it may have been.`;
 }
 
 function without<V>(map: ReadonlyMap<string, V>, key: string): Map<string, V> {
@@ -113,7 +153,7 @@ export function StuckWork(): ReactElement {
   const [readError, setReadError] = useState<string | null>(null);
   const [isReading, setIsReading] = useState(true);
   const [busy, setBusy] = useState<ReadonlyMap<string, RowWork>>(new Map());
-  const [failures, setFailures] = useState<ReadonlyMap<string, { readonly kind: string; readonly message: string }>>(new Map());
+  const [failures, setFailures] = useState<ReadonlyMap<string, Failure>>(new Map());
   const [selfTest, setSelfTest] = useState<SelfTest | null>(null);
   /** The newest verdict or outcome, said in the page's one polite live region. */
   const [news, setNews] = useState("");
@@ -215,21 +255,25 @@ export function StuckWork(): ReactElement {
     // A refusal for a job that has left the list has no row to stand in; it clears with the next action.
     setFailures((current) => new Map([...current].filter(([id]) => id !== job.id && jobIds.current.has(id))));
     let succeeded = false;
+    let untold: Failure | null = null;
     try {
       await run();
       succeeded = true;
     } catch (error) {
       if (!mounted()) return false;
-      setFailures((current) => new Map(current).set(job.id, {
-        kind: job.kind,
-        message: words(error, "This could not be done."),
-      }));
+      if (mayHaveBeenDone(error)) untold = { kind: job.kind, untold: work, before: latestReading.current };
+      else setFailures((current) => new Map(current).set(job.id, { kind: job.kind, refused: refusalWords(error) }));
     }
     if (!mounted()) return succeeded;
     const result = await read();
     busyIds.current.delete(job.id);
     if (!mounted()) return succeeded;
     setBusy((current) => without(current, job.id));
+    // Said once, after the read: what the list now shows is part of what is said.
+    if (untold !== null) {
+      const failure = untold;
+      setFailures((current) => new Map(current).set(job.id, failure));
+    }
     if (succeeded) setNews(work === "retry" ? `Put back on the list: ${jobLabel(job)}.` : `Closed: ${jobLabel(job)}.`);
     if (result.status === "read" && result.work.jobs.some((listed) => listed.id === job.id)) {
       setRefocus({ id: job.id, request: { target: work === "retry" ? "retry" : succeeded ? "close-button" : "note" } });
@@ -322,7 +366,7 @@ export function StuckWork(): ReactElement {
       {orphans.map(([id, failure]) => (
         <div key={id} className="admin-panel-inline-error" role="alert">
           {/* One run of text: the alert lays its children out apart, and a space between two of them is lost. */}
-          <span>{`${failure.message} (${failure.kind})`}</span>
+          <span>{`${failureWords(failure, reading, false)} (${failure.kind})`}</span>
         </div>
       ))}
 
@@ -333,7 +377,7 @@ export function StuckWork(): ReactElement {
         </p>
       )}
       {jobs.length > 0 && (
-        <div className="admin-panel-table-wrap">
+        <div className="admin-panel-table-wrap admin-panel-table-wrap--details">
           <table className="admin-panel-table">
             <caption className="vv-sr-only">Jobs that gave up, newest first</caption>
             <thead>
@@ -347,18 +391,21 @@ export function StuckWork(): ReactElement {
               </tr>
             </thead>
             <tbody>
-              {jobs.map((job) => (
-                <StuckJobRow
-                  key={job.id}
-                  job={job}
-                  working={busy.get(job.id)}
-                  failure={failures.get(job.id)?.message}
-                  refocus={refocus?.id === job.id ? refocus.request : undefined}
-                  onRefocusHandled={() => { setRefocus((current) => current?.id === job.id ? null : current); }}
-                  onTryAgain={() => { void runRowAction(job, "retry", () => retryStuckJob(job.id)); }}
-                  onClose={(note) => runRowAction(job, "close", () => closeStuckJob(job.id, note))}
-                />
-              ))}
+              {jobs.map((job) => {
+                const failure = failures.get(job.id);
+                return (
+                  <StuckJobRow
+                    key={job.id}
+                    job={job}
+                    working={busy.get(job.id)}
+                    failure={failure === undefined ? undefined : failureWords(failure, reading, true)}
+                    refocus={refocus?.id === job.id ? refocus.request : undefined}
+                    onRefocusHandled={() => { setRefocus((current) => current?.id === job.id ? null : current); }}
+                    onTryAgain={() => { void runRowAction(job, "retry", () => retryStuckJob(job.id)); }}
+                    onClose={(note) => runRowAction(job, "close", () => closeStuckJob(job.id, note))}
+                  />
+                );
+              })}
             </tbody>
           </table>
         </div>
