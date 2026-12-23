@@ -14,7 +14,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 // to the seeded staff identity (middleware/auth.ts getUserByClerkId).
 //
 // Prerequisites (runbook in docs/reports/slice-4-report.md):
-//   1. local Postgres + neon-ws-bridge up, migrations applied, db:seed run
+//   1. local Postgres up, migrations applied, db:seed run
 //   2. API on :3001 with DATABASE_URL → the dev DB
 //   3. Vite with the pk_test Clerk key (NOT pk_live_localbuildcheck)
 //   4. E2E_BASE_URL pointing at that Vite; E2E_START_SERVER=false

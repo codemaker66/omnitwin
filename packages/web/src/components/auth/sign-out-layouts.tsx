@@ -2,11 +2,16 @@ import { useCallback, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { ConfirmModal } from "../shared/ConfirmModal.js";
 import { countPlannerDraftsOf, purgePlannerDraftsOf } from "../../lib/planner-draft-storage.js";
+import { forgetEventLayoutStartsOf } from "../../lib/event-layout-starts.js";
 import { useActionLogStore } from "../../stores/action-log-store.js";
 
-/** The change record's entries set aside this session hold whole actions,
- *  which can hold a note this person wrote: they go with the person. */
-function forgetRecordedWork(): void {
+/** What this device keeps of the person's work goes with them: their unsaved
+ *  layouts; the starts of event layouts not settled yet, which name the event;
+ *  and the change record's entries set aside this session, which hold whole
+ *  actions and so can hold a note they wrote. */
+function forgetKeptWorkOf(person: string): void {
+  purgePlannerDraftsOf(person);
+  forgetEventLayoutStartsOf(person);
   useActionLogStore.getState().forgetSetAside();
 }
 
@@ -46,8 +51,7 @@ export function useSignOutLayouts(person: string | null, onStay: () => void): {
     }
     const layouts = countPlannerDraftsOf(person);
     if (layouts === 0) {
-      purgePlannerDraftsOf(person);
-      forgetRecordedWork();
+      forgetKeptWorkOf(person);
       signOut();
     } else {
       setAsking({ person, signOut, layouts });
@@ -61,10 +65,22 @@ export function useSignOutLayouts(person: string | null, onStay: () => void): {
       if (active === null || active === document.body || active.closest("[hidden]") !== null) onStay();
     });
   };
+  const discard = (now: Asking): void => {
+    // Layouts kept since the question was asked (in another tab of this
+    // person's) were not in it: ask again, with them counted, before any goes.
+    const layouts = countPlannerDraftsOf(now.person);
+    if (layouts > now.layouts) {
+      setAsking({ ...now, layouts });
+      return;
+    }
+    setAsking(null);
+    forgetKeptWorkOf(now.person);
+    now.signOut();
+  };
   const question = asking === null ? null : createPortal(
     <ConfirmModal title="Sign out with layout changes not saved?" message={unsavedLayouts(asking.layouts)} confirmLabel="Discard and sign out"
       onCancel={stay}
-      onConfirm={() => { setAsking(null); purgePlannerDraftsOf(asking.person); forgetRecordedWork(); asking.signOut(); }} />,
+      onConfirm={() => { discard(asking); }} />,
     document.body,
   );
   return { askFirst, question };

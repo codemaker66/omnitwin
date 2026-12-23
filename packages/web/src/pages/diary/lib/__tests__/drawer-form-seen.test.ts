@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Booking, CalendarBookingEntry } from "@omnitwin/types";
+import { bookingFieldsChangedSinceSeen, type Booking, type CalendarBookingEntry } from "@omnitwin/types";
 import {
   changedHoldDetails,
   combinedNote,
@@ -16,6 +16,7 @@ import {
   rebasePromotionForm,
   seenForChange,
   seenForSave,
+  shownFields,
   standingSeen,
 } from "../drawer-form.js";
 
@@ -135,6 +136,41 @@ describe("rebaseDrawerForm", () => {
     expect(rebased.form).toMatchObject({ notes: "Doors at 18:00, cake", title: "Guild reception", spaceId: OTHER_SPACE });
     // The title was changed to the same words elsewhere, the room only here.
     expect(rebased.contested).toEqual(["notes"]);
+  });
+
+  it("after a refusal over the hours shows both hours as they are saved, each in its field or beside the draft, for every way the two can differ (T-1000)", () => {
+    const at = (hour: number): string => `2026-09-19T${String(hour)}:00:00.000Z`;
+    const was = entry({ startsAt: at(17), endsAt: at(21) });
+    const filled = initialDrawerForm({ kind: "edit", booking: was });
+    const wall = (start: number, end: number): { startsAt: string; endsAt: string } => {
+      const { startsAt, endsAt } = initialDrawerForm({ kind: "edit", booking: entry({ startsAt: at(start), endsAt: at(end) }) });
+      return { startsAt, endsAt };
+    };
+    const refusedWithout: string[] = [];
+    let refused = 0;
+    let saved = 0;
+    for (const start of [16, 17, 18]) for (const end of [20, 21, 22]) for (const theirStart of [16, 17, 18]) for (const theirEnd of [20, 21, 22]) {
+      const form = { ...filled, ...wall(start, end) };
+      const result = formToUpdatePayload(form, was);
+      if (!result.ok) throw new Error("The hours of this case can be saved");
+      if (!result.changed) continue;
+      const now = entry({ startsAt: at(theirStart), endsAt: at(theirEnd) });
+      if (bookingFieldsChangedSinceSeen(shownFields(now), seenForSave(result.payload, was), result.payload).length === 0) {
+        saved += 1;
+        continue;
+      }
+      refused += 1;
+      const rebased = rebaseDrawerForm(form, was, now);
+      const stands = initialDrawerForm({ kind: "edit", booking: now });
+      for (const field of ["startsAt", "endsAt"] as const) {
+        const inField = rebased.form[field] === stands[field];
+        if (inField === rebased.contested.includes(field)) refusedWithout.push(`${String(start)}-${String(end)} over ${String(theirStart)}-${String(theirEnd)}: ${field}`);
+      }
+    }
+    expect(refusedWithout).toEqual([]);
+    // 8 drafts over 9 saved versions. A draft of one hour (4) is refused over the 3 versions that changed that hour to
+    // something else; a draft of both (4) over all but the version seen and the very same hours.
+    expect({ refused, saved }).toEqual({ refused: 40, saved: 32 });
   });
 
   it("takes what the booking now is, which the drawer never changes", () => {

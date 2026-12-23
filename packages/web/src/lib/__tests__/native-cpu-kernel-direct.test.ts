@@ -39,14 +39,38 @@ function generator(seed: number): () => number {
   return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 0x1_0000_0000; };
 }
 
-function expectPermutation(order: Uint32Array): void {
+/** Where two lists of numbers first differ, said in a sentence, or null when they are the same. Numbers are compared
+ *  as `toEqual` compares them (`Object.is`), by a plain loop. `toEqual` takes a typed array through its deep-equality
+ *  walk, and for the 196,611 positions and the 65,537 places of the large case below that walk was most of the
+ *  case's time. */
+function firstDifference(what: string, actual: ArrayLike<number>, expected: ArrayLike<number>): string | null {
+  if (actual.length !== expected.length) {
+    return `${what} has ${String(actual.length)} entries, expected ${String(expected.length)}`;
+  }
+  for (let index = 0; index < actual.length; index++) {
+    if (!Object.is(actual[index], expected[index])) {
+      return `${what} differs at entry ${String(index)}: ${String(actual[index])}, expected ${String(expected[index])}`;
+    }
+  }
+  return null;
+}
+
+/** Why `order` is not every splat exactly once, said in a sentence, or null when it is: each entry names a splat and
+ *  none is named twice, which with that many entries leaves none out. A plain loop, because two `expect` calls for
+ *  each of 65,537 entries cost more than the rest of the large case. */
+function whyNotAPermutation(order: Uint32Array): string | null {
   const seen = new Uint8Array(order.length);
-  for (const index of order) {
-    expect(index).toBeLessThan(order.length);
-    expect(seen[index]).toBe(0);
+  for (let place = 0; place < order.length; place++) {
+    const index = order[place] ?? order.length;
+    if (index >= order.length) return `place ${String(place)} names ${String(index)}, which is no splat`;
+    if (seen[index] === 1) return `splat ${String(index)} is named twice, again at place ${String(place)}`;
     seen[index] = 1;
   }
-  expect(seen.every((value) => value === 1)).toBe(true);
+  return null;
+}
+
+function expectPermutation(order: Uint32Array): void {
+  expect(whyNotAPermutation(order)).toBeNull();
 }
 
 describe("direct native CPU sort is equivalent to the pinned addon", () => {
@@ -57,6 +81,9 @@ describe("direct native CPU sort is equivalent to the pinned addon", () => {
     const kernel = new NativeCpuSortKernel(centers);
     let recycle = new Uint32Array(count);
     try {
+      // Five random cameras, each reusing the exchange order and the kernel's retained bins, counts and offsets left
+      // by the one before. The near depth alternates between 0.1 and -1600: the first puts every splat behind the
+      // camera in one tied bucket at the near end, the second spreads them, so the reuse is shown from both.
       for (let view = 0; view < 5; view++) {
         const camera = new Matrix4().compose(
           new Vector3((random() - .5) * 20, (random() - .5) * 20, (random() - .5) * 20),
@@ -66,8 +93,8 @@ describe("direct native CPU sort is equivalent to the pinned addon", () => {
         const parameters = request({ modelViewMatrix: camera.elements, nearDepth: view % 2 ? -1600 : .1, farDepth: 1700 });
         const actual = kernel.compute(parameters, recycle);
         expect(actual).toBe(recycle);
-        expect(actual).toEqual(reference(centers, parameters));
-        expect(centers).toEqual(source);
+        expect(firstDifference("the order", actual, reference(centers, parameters))).toBeNull();
+        expect(firstDifference("the positions", centers, source)).toBeNull();
         recycle = actual;
       }
       expectPermutation(recycle);

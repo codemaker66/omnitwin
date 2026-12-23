@@ -32,7 +32,7 @@ import {
   FRESH_ENQUIRY_EMAIL_INVALID,
   FRESH_ENQUIRY_EMAIL_LABEL,
   FRESH_ENQUIRY_EMAIL_REQUIRED,
-  FRESH_ENQUIRY_ERROR,
+  FRESH_ENQUIRY_EARLIER,
   FRESH_ENQUIRY_EVENT_LABEL,
   FRESH_ENQUIRY_GUESTS_LABEL,
   FRESH_ENQUIRY_GUESTS_PROMPT,
@@ -87,24 +87,24 @@ type EnquirySendState = "idle" | "sending" | "sent" | "error";
  *  one place in an hour: how long until it takes another. */
 const HourlyLimitSchema = z.object({ retryAfterSeconds: z.number().int().positive() });
 
+/** Whether the API refused an enquiry. It answers in the 400s only before it
+ *  stores one; a timeout (408), a server's failure, no answer and an answer
+ *  that cannot be read can each follow one that was stored. */
+function enquiryRefused(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
+}
+
 /** What the front door says when its Send did not go, in its own words and
  *  never the API's.
- *  - No answer from the API itself (nothing came back, a 2xx that is not the
- *    API's JSON, or a bare 5xx from what stands in front of it): the API
- *    stores an enquiry before it answers, so it may have reached the hall,
- *    and the guest is asked to call before sending it again.
- *  - The API's own failure (its 500, or its 503 when no database connection
- *    came: the enquiry was not stored) and a timeout: another go.
+ *  - Not refused: it may have reached the hall, and the guest is asked to
+ *    call before sending it again.
  *  - The hourly limit: when the next will be taken.
  *  - Any other refusal, which another Send would meet again: the telephone. */
 function sendFailureWords(error: unknown): string {
-  if (!(error instanceof ApiError) || error.status === 0) return FRESH_ENQUIRY_UNANSWERED;
-  if (error.status === 429) {
-    const limit = HourlyLimitSchema.safeParse(error.details);
-    return freshEnquiryTooMany(limit.success ? limit.data.retryAfterSeconds : null);
-  }
-  if (error.status >= 500) return error.code === "UNKNOWN" ? FRESH_ENQUIRY_UNANSWERED : FRESH_ENQUIRY_ERROR;
-  return error.status === 408 || error.status === 425 ? FRESH_ENQUIRY_ERROR : FRESH_ENQUIRY_REFUSED;
+  if (!enquiryRefused(error)) return FRESH_ENQUIRY_UNANSWERED;
+  if (error.status !== 429) return FRESH_ENQUIRY_REFUSED;
+  const limit = HourlyLimitSchema.safeParse(error.details);
+  return freshEnquiryTooMany(limit.success ? limit.data.retryAfterSeconds : null);
 }
 
 /** A Craft's name as the quiz sends it: words of letters joined by spaces,
@@ -184,7 +184,9 @@ export function FreshEnquiry(): ReactElement {
   const [emailTouched, setEmailTouched] = useState(false);
   const [sendState, setSendState] = useState<EnquirySendState>("idle");
   /** What the last Send that did not go is told, while sendState is "error". */
-  const [sendProblem, setSendProblem] = useState(FRESH_ENQUIRY_ERROR);
+  const [sendProblem, setSendProblem] = useState("");
+  /** Whether an earlier Send had no answer: a refusal after it is of the later one alone. */
+  const unanswered = useRef(false);
   /** Whether a Send is under way: set as it starts, before the page draws
    *  it, so a second Enter or press while it works sends nothing more. Send
    *  stays a button the keyboard holds meanwhile, only said to be busy. */
@@ -353,7 +355,9 @@ export function FreshEnquiry(): ReactElement {
             return;
           }
           sending.current = false;
-          setSendProblem(sendFailureWords(error));
+          const words = sendFailureWords(error);
+          if (!enquiryRefused(error)) unanswered.current = true;
+          setSendProblem(enquiryRefused(error) && unanswered.current ? `${words} ${FRESH_ENQUIRY_EARLIER}` : words);
           setSendState("error");
         });
     },

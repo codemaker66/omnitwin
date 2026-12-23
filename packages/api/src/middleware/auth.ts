@@ -384,17 +384,26 @@ function decodesAsToken(token: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// authenticate — verifies Clerk session token, attaches user to request
+// verifySignIn: who a request's Authorization header says is asking
+//
+// The one place a token is judged. `authenticate` below answers its refusals
+// as they are; a route that people also open without an account asks through
+// middleware/optional-sign-in.ts.
 // ---------------------------------------------------------------------------
 
-export async function authenticate(
-  request: FastifyRequest,
-  reply: FastifyReply,
-): Promise<void> {
+/** A sign-in that stands, or the answer that refuses it. */
+export type SignInOutcome =
+  | { readonly ok: true; readonly user: JwtUser }
+  | { readonly ok: false; readonly status: 401 | 403 | 500; readonly body: { readonly error: string; readonly code: string } };
+
+function refusedSignIn(status: 401 | 403 | 500, error: string, code: string): SignInOutcome {
+  return { ok: false, status, body: { error, code } };
+}
+
+export async function verifySignIn(request: Pick<FastifyRequest, "headers">): Promise<SignInOutcome> {
   const authHeader = request.headers.authorization;
   if (authHeader === undefined || !authHeader.startsWith("Bearer ")) {
-    await reply.status(401).send({ error: "Authentication required", code: "UNAUTHORIZED" });
-    return;
+    return refusedSignIn(401, "Authentication required", "UNAUTHORIZED");
   }
 
   const token = authHeader.slice(7);
@@ -409,10 +418,7 @@ export async function authenticate(
     try {
       const parsed: unknown = JSON.parse(token);
       const result = MockTokenSchema.safeParse(parsed);
-      if (result.success) {
-        request.user = result.data;
-        return;
-      }
+      if (result.success) return { ok: true, user: result.data };
       // Shape doesn't match — fall through to Clerk verification.
       // In practice this means the token was JSON but not a valid
       // mock user, so Clerk will also reject it (401).
@@ -428,20 +434,15 @@ export async function authenticate(
     // under any key, so it is answered 401, as a missing credential is; only
     // a decodable token, which a configured server would judge, answers 500.
     // Before T-794 this answered every bearer token 500, a malformed one too.
-    if (!decodesAsToken(token)) {
-      await reply.status(401).send({ error: "Invalid or expired token", code: "UNAUTHORIZED" });
-      return;
-    }
-    await reply.status(500).send({ error: "Clerk not configured", code: "SERVER_ERROR" });
-    return;
+    if (!decodesAsToken(token)) return refusedSignIn(401, "Invalid or expired token", "UNAUTHORIZED");
+    return refusedSignIn(500, "Clerk not configured", "SERVER_ERROR");
   }
 
   let payload: Awaited<ReturnType<typeof verifyToken>>;
   try {
     payload = await verifyToken(token, clerkTokenVerificationOptions(secretKey));
   } catch {
-    await reply.status(401).send({ error: "Invalid or expired token", code: "UNAUTHORIZED" });
-    return;
+    return refusedSignIn(401, "Invalid or expired token", "UNAUTHORIZED");
   }
 
   const clerkId = payload.sub;
@@ -452,27 +453,33 @@ export async function authenticate(
     payload as Record<string, unknown>,
     clerkId,
   );
-  if (!emailResolution.ok) {
-    await reply.status(403).send({ error: emailResolution.message, code: emailResolution.code });
-    return;
-  }
+  if (!emailResolution.ok) return refusedSignIn(403, emailResolution.message, emailResolution.code);
 
-  if (_db === null) {
-    await reply.status(500).send({ error: "Database not available", code: "SERVER_ERROR" });
-    return;
-  }
+  if (_db === null) return refusedSignIn(500, "Database not available", "SERVER_ERROR");
 
   // A failure to read the user (the database is down, or the account changed
   // under a first sign-in) is thrown on: the error handler logs it with its
   // cause, reports it and answers 500. Answering it here left a bare 500 that
   // no log line and no report explained.
   const user = await getUserByClerkId(_db, clerkId, emailResolution.email);
-  if (user === null) {
-    await reply.status(403).send({ error: "Invitation required", code: "INVITATION_REQUIRED" });
+  if (user === null) return refusedSignIn(403, "Invitation required", "INVITATION_REQUIRED");
+  return { ok: true, user };
+}
+
+// ---------------------------------------------------------------------------
+// authenticate — verifies Clerk session token, attaches user to request
+// ---------------------------------------------------------------------------
+
+export async function authenticate(
+  request: FastifyRequest,
+  reply: FastifyReply,
+): Promise<void> {
+  const signIn = await verifySignIn(request);
+  if (!signIn.ok) {
+    await reply.status(signIn.status).send(signIn.body);
     return;
   }
-
-  request.user = user;
+  request.user = signIn.user;
 }
 
 // ---------------------------------------------------------------------------

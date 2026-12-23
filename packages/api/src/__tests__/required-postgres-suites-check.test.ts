@@ -1,7 +1,6 @@
-import { access, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   REQUIRED_POSTGRES_TEST_FILES,
@@ -11,10 +10,9 @@ import {
   requiredSuiteShortfalls,
   requiredSuitesInShard,
   runFromArguments,
-  startedWithThisFile,
 } from "../scripts/check-required-postgres-suites.js";
 import { EVENT_ACCESS_POSTGRES_TEST_FILES } from "../scripts/run-event-access-postgres-tests.js";
-import { PLATFORM_POSTGRES_TEST_FILES } from "../scripts/run-platform-postgres-tests.js";
+import { PLATFORM_POSTGRES_TEST_FILES, POSTGRES_TEST_FILES_RUN_BY_HAND } from "../scripts/run-platform-postgres-tests.js";
 
 const apiRoot = resolve(import.meta.dirname, "../..");
 const required: readonly string[] = REQUIRED_POSTGRES_TEST_FILES;
@@ -53,6 +51,32 @@ describe("the PostgreSQL suites CI's API step must run", () => {
   it("leaves the platform and event-access suites to the gates that run them", () => {
     const gated = new Set<string>([...PLATFORM_POSTGRES_TEST_FILES, ...EVENT_ACCESS_POSTGRES_TEST_FILES]);
     expect(required.filter((file) => gated.has(file))).toEqual([]);
+  });
+
+  it("misses no suite that skips itself without its database", async () => {
+    const folder = resolve(apiRoot, "src/__tests__");
+    const suites = (await readdir(folder)).filter((name) => name.endsWith(".test.ts"));
+    const skipping = (await Promise.all(suites.map(async (name) => {
+      const source = await readFile(join(folder, name), "utf8");
+      // By the variable itself, or through the spine's fixtures, which read it for a suite.
+      return /VENVIEWER_[A-Z0-9_]+_TEST_DATABASE_URL|\bplatformTarget\(\)/u.test(source) && source.includes("skipIf(") ? [`src/__tests__/${name}`] : [];
+    }))).flat();
+    expect(skipping.length).toBeGreaterThan(required.length);
+    // The integration suite has a gate of its own (run-integration-postgres-tests.ts).
+    const run = new Set<string>([...required, ...PLATFORM_POSTGRES_TEST_FILES, ...EVENT_ACCESS_POSTGRES_TEST_FILES, "src/__tests__/integration.test.ts"]);
+    const byHand = POSTGRES_TEST_FILES_RUN_BY_HAND.map((suite) => suite.file);
+    expect(skipping.filter((file) => !run.has(file)).sort()).toEqual([...byHand].sort());
+  });
+
+  it("leaves a suite to be run by hand only while no later migration redefines what it tests", async () => {
+    const folder = resolve(apiRoot, "drizzle");
+    const migrations = await Promise.all((await readdir(folder)).filter((name) => name.endsWith(".sql"))
+      .map(async (name) => ({ name, sql: await readFile(join(folder, name), "utf8") })));
+    for (const { file, tests } of POSTGRES_TEST_FILES_RUN_BY_HAND) {
+      const defines = new RegExp(`\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:"?public"?\\.)?"?${tests.sqlFunction}"?\\s*\\(`, "iu");
+      const defining = migrations.filter(({ sql }) => defines.test(sql)).map(({ name }) => name.replace(/^\d+/u, ""));
+      expect(defining, `${file} must run in the gate again`).toEqual([`${tests.definedIn}.sql`]);
+    }
   });
 
   it("keeps the /health/ready refusal and the push suites on the list", () => {
@@ -266,42 +290,5 @@ describe("runFromArguments", () => {
       expect(await runFromArguments(argv), argv.join(" ")).toBe(2);
     }
     expect(stderr.mock.calls.every(([text]) => String(text).startsWith("Usage: "))).toBe(true);
-  });
-});
-
-describe("startedWithThisFile", () => {
-  let directory: string | undefined;
-  afterEach(async () => {
-    if (directory !== undefined) await rm(directory, { recursive: true, force: true });
-    directory = undefined;
-  });
-
-  it("knows its own file by the path it was started with, and by the real path behind a linked folder", async () => {
-    directory = await mkdtemp(join(tmpdir(), "required-postgres-entry-"));
-    const real = join(directory, "real");
-    await mkdir(real);
-    const script = join(real, "check.ts");
-    await writeFile(script, "");
-    // A junction needs no privilege on Windows; elsewhere the type is ignored and this is a symlink.
-    const linked = join(directory, "linked");
-    await symlink(real, linked, "junction");
-    const moduleUrl = pathToFileURL(script).href;
-
-    expect(startedWithThisFile(script, moduleUrl)).toBe(true);
-    // Node gives the module its real path and leaves the argument as it was typed.
-    expect(startedWithThisFile(join(linked, "check.ts"), moduleUrl)).toBe(true);
-  });
-
-  it("is not fooled by another file, a missing file or no file at all", async () => {
-    directory = await mkdtemp(join(tmpdir(), "required-postgres-entry-"));
-    const script = join(directory, "check.ts");
-    const other = join(directory, "other.ts");
-    await writeFile(script, "");
-    await writeFile(other, "");
-    const moduleUrl = pathToFileURL(script).href;
-
-    expect(startedWithThisFile(other, moduleUrl)).toBe(false);
-    expect(startedWithThisFile(join(directory, "absent.ts"), moduleUrl)).toBe(false);
-    expect(startedWithThisFile(undefined, moduleUrl)).toBe(false);
   });
 });

@@ -72,6 +72,9 @@ export const BOARD_COPY = {
   retry: "Try again",
   refresh: "Refresh",
   noVenue: "Your account has no venue assigned — ask an administrator to link one.",
+  /** The server refused this account the venue's diary: what the board had
+   *  read has gone with it. */
+  accessRefused: "Your account can no longer read this venue's diary, so nothing from it is shown — ask an administrator if it should.",
   readOnly: "Read-only · Sales team edits bookings.",
   emptyRange: "No bookings in this range.",
   showExited: "Show released & cancelled",
@@ -319,12 +322,23 @@ export const BOARD_COPY = {
     saved: (title: string): string => `Saved ${title}.`,
     converted: (title: string): string => `Held a provisional date for ${title}.`,
     viewingBooked: (title: string): string => `Booked a viewing: ${title}.`,
+    /** A viewing asked for that the enquiry already has in that room at that
+     *  start, with another end, host, title or note. Nothing is booked or
+     *  changed, and the drawer stays open with what was typed. `when`: the
+     *  viewing that stands, as the summary says a booking's day and hours. */
+    viewingExists: (when: string | null): string =>
+      `This enquiry already has a viewing in this room starting then${when === null ? "" : ` (${when})`}, so nothing was booked and nothing written here was saved. To change that viewing, open it on the board.`,
     transitioned: (title: string, action: string): string => `${action}: ${title}.`,
     /** The booking's next step, under its facts (roadmap N3). */
     transitionsTitle: "Next step",
     /** A live hold's decision moved on (roadmap N3's Extend). */
     extendTo: (day: string): string => `Extend to ${day}`,
     extended: (title: string, day: string): string => `${title} now decides by ${day}.`,
+    /** A next step pressed while the form holds changes nobody saved. A step
+     *  that lands closes the drawer, and the changes with it, so it waits and
+     *  names the fields, as their labels say them. */
+    stepWaits: (fields: readonly string[]): string =>
+      `Your changes to ${listNames(fields)} are not saved yet, so this step was not taken. Save or discard them first.`,
     planTitle: "Floor plan",
     planOpen: "Open the plan",
     /** Interest only has no event yet: making it provisional or confirmed

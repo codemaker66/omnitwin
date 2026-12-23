@@ -1,4 +1,5 @@
 import {
+  BOOKING_HOUR_FIELDS,
   BookViewingSchema,
   ConvertEnquirySchema,
   CreateBookingSchema,
@@ -316,6 +317,18 @@ export function formToCreatePayload(
   return { ok: true, payload: parsed.data, changed: true };
 }
 
+/** The edit form's fields a booking cannot be without once it has a value in
+ *  them (a change can set them, never empty them), and what each says when
+ *  emptied: the problem a booking made without it would show. */
+const CANNOT_BE_EMPTIED: readonly (readonly ["startsAt" | "endsAt" | "rank" | "decisionAt" | "nextAction" | "nextActionDueAt", string])[] = [
+  ["startsAt", BOARD_COPY.drawer.problems.startsMissing],
+  ["endsAt", BOARD_COPY.drawer.problems.endsMissing],
+  ["rank", BOARD_COPY.drawer.problems.option],
+  ["decisionAt", BOARD_COPY.drawer.problems.needsDecision],
+  ["nextAction", BOARD_COPY.drawer.problems.needsNextAction],
+  ["nextActionDueAt", BOARD_COPY.drawer.problems.needsNextActionDate],
+];
+
 export function formToUpdatePayload(
   form: DrawerForm,
   original: CalendarBookingEntry,
@@ -333,6 +346,14 @@ export function formToUpdatePayload(
   // What the form does not show is not sent: the hold's details show only for
   // a hold, the event type for anything but a viewing.
   const shows = (field: DrawerField): boolean => fieldShown(field, form.kind);
+  // A field the booking has a value in, emptied here, where a booking cannot
+  // be without one: said under the field, and nothing is sent. Left out of
+  // the change, it would keep its value while the save said "Saved".
+  const emptied: Record<string, string> = {};
+  for (const [field, problem] of CANNOT_BE_EMPTIED) {
+    if (shows(field) && form[field].trim() === "" && filled[field].trim() !== "") emptied[field] = problem;
+  }
+  if (Object.keys(emptied).length > 0) return { ok: false, fieldErrors: emptied };
   // A booking may change room without being dragged (T-619) — the same
   // cross-lane move the board makes, as a field. The server re-checks that
   // the room belongs to the venue and re-runs the exclusion constraint, so
@@ -513,6 +534,33 @@ export function fieldShown(field: DrawerField, kind: BookingKind): boolean {
   }
 }
 
+/** The edit form's fields, in the order the form reads. The owner is not
+ *  among them: the summary names them, and the form never changes them. */
+const EDIT_FORM_FIELDS = [
+  "spaceId",
+  "title",
+  "eventType",
+  "startsAt",
+  "endsAt",
+  "rank",
+  "jointFlag",
+  "decisionAt",
+  "nextAction",
+  "nextActionDueAt",
+  "notes",
+] as const satisfies readonly DrawerField[];
+export type EditFormField = (typeof EDIT_FORM_FIELDS)[number];
+
+/** The fields the edit form shows that no longer read as the booking has
+ *  them, in the form's order: what a save has still to send, and what closing
+ *  the drawer would lose. By the form's one rule, a field left as it was
+ *  filled is unchanged; a change counts whether or not a save would take it
+ *  as it stands, since it is the person's writing either way. */
+export function unsavedFields(form: DrawerForm, shown: CalendarBookingEntry): readonly EditFormField[] {
+  const filled = initialDrawerForm({ kind: "edit", booking: shown });
+  return EDIT_FORM_FIELDS.filter((field) => fieldShown(field, form.kind) && !sameFormValue(form[field], filled[field]));
+}
+
 /** A value as a form's field holds it. */
 type FormValue = string | boolean;
 
@@ -553,7 +601,10 @@ function stillBeside<Field extends string>(
 
 /** The edit form against a newer copy of its booking, by that rule. A field
  *  the form no longer shows (a hold's details on a booking confirmed
- *  elsewhere) keeps the draft, is never sent and is never contested. A field
+ *  elsewhere) keeps the draft, is never sent and is never contested. The two
+ *  hours are one thing, as the API judges them: where either was changed
+ *  elsewhere, each hour the person changed is contested unless it is the hour
+ *  now saved, so the evening as it stands is always on the form. A field
  *  already shown beside the draft (`beside`) stays contested while it still
  *  differs; `carried` names those that stay only for that. */
 export function rebaseDrawerForm(
@@ -566,10 +617,15 @@ export function rebaseDrawerForm(
   const newer = initialDrawerForm({ kind: "edit", booking: now });
   const taken: Partial<Record<StringDrawerField, string>> = {};
   const contested: DrawerField[] = [];
+  const hoursChanged = BOOKING_HOUR_FIELDS.some((hour) => !sameFormValue(filled[hour], newer[hour]));
   for (const field of STRING_DRAWER_FIELDS) {
     const outcome = fieldOnNewerCopy(form[field], filled[field], newer[field]);
-    if (outcome === "takes-newer") taken[field] = newer[field];
-    else if (outcome === "contested" && fieldShown(field, newer.kind)) contested.push(field);
+    if (outcome === "takes-newer") {
+      taken[field] = newer[field];
+      continue;
+    }
+    const hourOfTheTwo = hoursChanged && (field === "startsAt" || field === "endsAt") && !sameFormValue(form[field], newer[field]);
+    if ((outcome === "contested" || hourOfTheTwo) && fieldShown(field, newer.kind)) contested.push(field);
   }
   const joint = fieldOnNewerCopy(form.jointFlag, filled.jointFlag, newer.jointFlag);
   if (joint === "contested" && fieldShown("jointFlag", newer.kind)) contested.push("jointFlag");

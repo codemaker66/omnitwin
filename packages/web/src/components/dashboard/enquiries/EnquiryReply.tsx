@@ -4,6 +4,7 @@ import { recordFirstResponse, type Enquiry } from "../../../api/enquiries.js";
 import { ApiError, reachedButUnread } from "../../../api/client.js";
 import { ActivityIndicator } from "../../shared/Activity.js";
 import { useToastStore } from "../../../stores/toast-store.js";
+import { saveMayHaveLanded } from "../../../lib/unheard-save.js";
 import { msToWallInput, wallInputToMs } from "../../../pages/diary/lib/board-time.js";
 import { REPLY_CHANNEL_CHOICES, replyRecordLine, waitedFor } from "./reply-format.js";
 import { enquiryName } from "./EnquiryLedger.js";
@@ -90,7 +91,7 @@ export function EnquiryReply({ enquiry, canRecord, overdueSinceMs, thresholdHour
       {canRecord && !recording && !replied && (
         <p className="enq-next__hint">For a reply made outside Venviewer: a call, an email from your own mailbox, a meeting.</p>
       )}
-      {recording && <ReplyForm enquiry={enquiry} recordedAt={repliedAt} onDone={finish} />}
+      {recording && <ReplyForm enquiry={enquiry} recordedAt={repliedAt} viewerId={viewerId} onDone={finish} />}
     </section>
   );
 }
@@ -104,8 +105,11 @@ const NOT_EARLIER = "Choose a time earlier than the reply already recorded.";
 /** The refusals that are about the time box, which is then marked invalid. */
 const TIME_FAILURES: ReadonlySet<string> = new Set([NO_TIME, FUTURE_TIME, NOT_EARLIER]);
 
-function ReplyForm({ enquiry, recordedAt, onDone }: {
+function ReplyForm({ enquiry, recordedAt, viewerId, onDone }: {
   readonly enquiry: Enquiry;
+  /** The person recording the reply: a notice that it could not be recorded, said once
+   *  they have moved on, is shown to them alone. */
+  readonly viewerId: string | null;
   /** The reply already recorded, if any: only an earlier one can replace it,
    *  so "Just now" is not offered and the time is asked for, never assumed. */
   readonly recordedAt: string | null;
@@ -163,6 +167,8 @@ function ReplyForm({ enquiry, recordedAt, onDone }: {
       }
       respondedAt = new Date(ms).toISOString();
     }
+    // Taken now: they may have signed out, or another person signed in, when it answers.
+    const person = viewerId;
     setSaving(true);
     setFailure(null);
     try {
@@ -171,15 +177,22 @@ function ReplyForm({ enquiry, recordedAt, onDone }: {
     } catch (error) {
       // Answered 2xx, so the reply was recorded, though its answer could not
       // be read: never told as failed, nor that nothing was changed. The
-      // client's own words say to reload before recording it again.
+      // client's own words say to reload before recording it again. With no
+      // answer at all it may be recorded too, and recording it again is safe:
+      // the enquiry keeps the earliest reply it is given.
+      const unread = reachedButUnread(error);
+      const unheard = !unread && error instanceof ApiError && saveMayHaveLanded(error);
       if (!mounted.current) {
-        if (!reachedButUnread(error)) addToast(`The reply to ${enquiryName(enquiry)} could not be recorded`, "error");
+        if (!unread) {
+          addToast(unheard ? `No clear answer came to say whether the reply to ${enquiryName(enquiry)} was recorded`
+            : `The reply to ${enquiryName(enquiry)} could not be recorded`, "error", { person });
+        }
         return;
       }
       setSaving(false);
-      setFailure(reachedButUnread(error) || (error instanceof ApiError && SAID_AS_IS.has(error.code))
-        ? error.message
-        : "The reply could not be recorded. Nothing was changed; try again.");
+      setFailure(unread || (error instanceof ApiError && SAID_AS_IS.has(error.code)) ? error.message
+        : unheard ? "No clear answer came, so this reply may or may not be recorded. You can record it again: only the earliest is kept."
+          : "The reply could not be recorded. Nothing was changed; try again.");
     }
   };
 

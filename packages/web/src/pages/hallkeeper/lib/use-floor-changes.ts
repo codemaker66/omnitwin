@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import type { EventAwaitingAcknowledgement, FloorChange } from "@omnitwin/types";
-import { ApiError, reachedButUnread } from "../../../api/client.js";
+import { ApiError, reachedButUnread, saysItMayHaveGoneThrough } from "../../../api/client.js";
+import { saveMayHaveLanded } from "../../../lib/unheard-save.js";
 import { acknowledgeEventPlanChange } from "../../../api/notifications.js";
 import { getAwaitingAcknowledgement, type BoardDayWindow } from "../../../api/plan-changes.js";
 
@@ -88,15 +89,15 @@ function settledElsewhere(error: unknown): { readonly replacedBy: string | null 
 /** What the panel says when a Got it did not go: the failure in its own words,
  *  then Try again, unless those words already end by asking for it (the
  *  server's own lock conflict says "Please try again", and the client's own
- *  words for a failure with none "Try again in a moment"). */
-export function unsentWords(failure: string): string {
-  return /try again(?: in a moment)?$/iu.test(failure) ? `Couldn’t send that: ${failure}.` : `Couldn’t send that: ${failure}. Try again.`;
-}
-
-/** A Got it's failure in its own words, without its closing full stop: the
- *  sentence around it adds one. Empty when it brought none. */
-export function failureWords(error: unknown): string {
-  return error instanceof Error ? error.message.trim().replace(/[.\s]+$/u, "") : "";
+ *  words for a failure with none "Try again in a moment"). One that no clear
+ *  answer came to may have gone, and is not told as unsent; trying again is
+ *  safe, as the API marks a change as seen once. */
+export function unsentWords(error: unknown): string {
+  if (saysItMayHaveGoneThrough(error)) return `${error.message} Try again.`;
+  const words = error instanceof Error ? error.message.trim().replace(/[.\s]+$/u, "") : "";
+  const failure = words !== "" ? words : "the server did not take it";
+  const failed = error instanceof ApiError && saveMayHaveLanded(error) ? "That may not have gone through" : "Couldn’t send that";
+  return /try again(?: in a moment)?$/iu.test(failure) ? `${failed}: ${failure}.` : `${failed}: ${failure}. Try again.`;
 }
 
 export function useFloorChanges(eventIds: readonly string[], enabled: boolean, day: BoardDayWindow | null): FloorChangesApi {
@@ -220,8 +221,7 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
         }
         const elsewhere = settledElsewhere(err);
         if (elsewhere === null) {
-          const words = failureWords(err);
-          failure = words !== "" ? words : "the server did not take it";
+          failure = unsentWords(err);
           break;
         }
         // Replaced by a newer change, no longer needing it, or gone: settled
@@ -241,7 +241,7 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
       const stillUnsent = unsent.filter((id) => waitingNow.has(id));
       const newer = [...replacedBy].filter((id) => waitingNow.has(id));
       if (failure !== null) {
-        if (stillUnsent.length > 0) note = { text: unsentWords(failure), eventId, about: stillUnsent };
+        if (stillUnsent.length > 0) note = { text: failure, eventId, about: stillUnsent };
       } else if (newer.length > 0) {
         note = { text: CHANGED_AGAIN, eventId, about: newer };
       }
@@ -263,7 +263,7 @@ export function useFloorChanges(eventIds: readonly string[], enabled: boolean, d
           return next;
         });
       }
-      if (failure !== null && unsent.length > 0) note = { text: unsentWords(failure), eventId, about: unsent };
+      if (failure !== null && unsent.length > 0) note = { text: failure, eventId, about: unsent };
     }
     const said = note;
     if (said !== null) setKept((current) => new Map(current).set(surface, said));

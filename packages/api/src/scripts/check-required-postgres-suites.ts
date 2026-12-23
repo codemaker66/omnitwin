@@ -1,8 +1,7 @@
-import { realpathSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { z } from "zod";
+import { startedWithThisFile } from "../lib/operator-script.js";
 
 // ---------------------------------------------------------------------------
 // The PostgreSQL suites CI's API Vitest step must run, and the check that it did.
@@ -34,14 +33,17 @@ import { z } from "zod";
 
 export const REQUIRED_POSTGRES_TEST_FILES = [
   // VENVIEWER_ROUTE_TEST_DATABASE_URL (venviewer_route_atomicity_test)
+  "src/__tests__/cleanup-orphaned-files-postgres.test.ts",
   "src/__tests__/client-home-postgres.test.ts",
   "src/__tests__/competitor-watch-postgres.test.ts",
   "src/__tests__/crm-postgres.test.ts",
   "src/__tests__/deal-stage-from-proposal-postgres.test.ts",
   "src/__tests__/enquiries-acknowledgement-postgres.test.ts",
   "src/__tests__/enquiry-files-postgres.test.ts",
+  "src/__tests__/enquiry-intake-postgres.test.ts",
   "src/__tests__/enquiry-source-migration-postgres.test.ts",
   "src/__tests__/enquiry-summary-draft-postgres.test.ts",
+  "src/__tests__/event-details-concurrent-save-postgres.test.ts",
   "src/__tests__/opportunities-postgres.test.ts",
   "src/__tests__/people-book-migration-postgres.test.ts",
   "src/__tests__/preview-sweep-postgres.test.ts",
@@ -396,21 +398,6 @@ export async function runFromArguments(argv: readonly string[]): Promise<number>
     return 2;
   }
   return checkRequiredPostgresSuitesInShard(resolve(reportPath), shard, resolve(receiptPath));
-}
-
-/**
- * Whether node was started with this file. Node names the main module by its
- * real path, so a start through a linked folder is compared by real path too:
- * taken for an import, the file would check nothing and still exit 0.
- */
-export function startedWithThisFile(entry: string | undefined, moduleUrl: string): boolean {
-  if (entry === undefined) return false;
-  if (moduleUrl === pathToFileURL(resolve(entry)).href) return true;
-  try {
-    return moduleUrl === pathToFileURL(realpathSync(resolve(entry))).href;
-  } catch {
-    return false;
-  }
 }
 
 if (startedWithThisFile(process.argv[1], import.meta.url)) {

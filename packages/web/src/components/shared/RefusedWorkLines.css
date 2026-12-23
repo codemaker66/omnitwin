@@ -1,0 +1,5 @@
+.vv-refused-work { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.vv-refused-work-words { flex: 1 1 18rem; margin: 0; }
+.vv-refused-work-actions { display: flex; gap: 8px; }
+.vv-refused-work-actions button { min-height: 44px; min-width: 88px; }
+.vv-refused-work-copied { flex-basis: 100%; margin: 0; }

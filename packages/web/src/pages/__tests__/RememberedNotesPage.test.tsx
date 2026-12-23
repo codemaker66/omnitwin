@@ -68,13 +68,13 @@ describe("remembered allergy notes", () => {
     expect(screen.queryByText("Two guests: sesame, severe.")).toBeNull();
   });
 
-  it("keeps the note and offers a way forward when removal fails", async () => {
+  it("keeps the note, does not say that it was not removed, and offers a way forward when no answer comes", async () => {
     listMock.mockResolvedValue([note()]);
     removeMock.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Remove this note" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("The note was not removed. Network error — check your connection. Try again, or ask the venue's events team to remove it.");
+    expect(alert.textContent).toBe("The note may not have been removed. Network error — check your connection. Try again, or ask the venue's events team to remove it.");
     expect(screen.getByText("Two guests: sesame, severe.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove this note" })).toBeTruthy();
   });
@@ -84,20 +84,20 @@ describe("remembered allergy notes", () => {
   // proxy's bare status while the API restarts. Each asks for another go once, in the page's own words.
   it.each([
     ["the API's own failure", jsonAnswer({ error: "Internal server error.", code: "INTERNAL_ERROR" }, 500),
-      "That did not work (error 500). Try again, or ask the venue's events team to remove it."],
+      "The note may not have been removed. No clear answer came back (error 500). Try again, or ask the venue's events team to remove it."],
     ["the API's limit on requests", jsonAnswer({ error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: 42 } }, 429),
-      "That did not work (error 429). Try again, or ask the venue's events team to remove it."],
+      "The note was not removed. That did not work (error 429). Try again, or ask the venue's events team to remove it."],
     ["no database connection in time", jsonAnswer({ error: "Venviewer is too busy to do this just now. Try again in a moment.", code: "DB_POOL_FULL" }, 503),
-      "Venviewer is too busy to do this just now. Try again, or ask the venue's events team to remove it."],
+      "The note may not have been removed. Venviewer is too busy to do this just now. Try again, or ask the venue's events team to remove it."],
     ["a proxy's bare 502", bareAnswer(502),
-      "That did not work (error 502). Try again, or ask the venue's events team to remove it."],
+      "The note may not have been removed. No clear answer came back (error 502). Try again, or ask the venue's events team to remove it."],
   ])("asks for another go once after %s, in the page's own words", async (_case, answer, said) => {
     listMock.mockResolvedValue([note()]);
     removeMock.mockRejectedValue(await clientFailure(answer, "DELETE"));
     renderPage();
     fireEvent.click(await screen.findByRole("button", { name: "Remove this note" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe(`The note was not removed. ${said}`);
+    expect(alert.textContent).toBe(said);
   });
 
   it("asks only for the sign-in again when it has run out, which another go would meet the same", async () => {

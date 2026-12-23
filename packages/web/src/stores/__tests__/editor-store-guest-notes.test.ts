@@ -639,6 +639,28 @@ describe("a save refused for a held note, after keeping this version over a newe
   });
 });
 
+describe("a newer version that hides a note the person took off", () => {
+  const MINE = "TEST ONLY by the window";
+  const THEIRS = "TEST ONLY nut allergy, table by the door";
+
+  it("is not taken for the person's own save, so nothing says their note is gone while it stands", async () => {
+    const server: PlanOnServer = { revision: 4, notes: new Map() };
+    serveNotesAsTheApiDoes(server);
+    await open(plan([placed(A), placed(B)], false));
+    store().setObjectNotes(B, MINE);
+    expect(await store().saveToServer(false)).toBe(true);
+    // The maker rewrites B's note. This browser takes its own note off B, and nothing else, and its save meets that
+    // version, which says only that B holds a note: the same as no note, to a browser the notes are kept from.
+    server.notes.set(B, THEIRS);
+    server.revision += 1;
+    vi.mocked(configApi.getPublicConfig).mockResolvedValue({ ...plan([placed(A), placed(B, { noteHeld: true })], false), revision: server.revision });
+    store().setObjectNotes(B, "");
+    expect(await store().saveToServer(false)).toBe(false);
+    expect(store().saveConflict?.currentRevision).toBe(server.revision);
+    expect(server.notes.get(B)).toBe(THEIRS);
+  });
+});
+
 describe("a save refused for a held note the person wrote over", () => {
   it("keeps what this browser knows of its other notes, and does not send the save again", async () => {
     // A holds a note this browser is not shown. Work kept here wrote on A; B's note is this browser's own.
@@ -1197,6 +1219,20 @@ describe("Undo and Redo of a step that would take a piece which has come to hold
     store().undo();
     expect(notice()).toMatch(/^Nothing was undone: 2 \S.* have notes that cannot be shown here\.$/u);
   });
+
+  it("changes nothing under a carry in the hand, which stays open", async () => {
+    const server: PlanOnServer = { revision: 4, notes: new Map() };
+    const [placedPiece] = await placeThenTheyNoteThem(server, ["Table 3"]);
+    if (placedPiece === undefined) throw new Error("nothing placed");
+    store().undo();
+    const token = store().beginHistoryGesture();
+    if (token === null) throw new Error("Expected gesture");
+
+    store().undo();
+    expect(pieceIds()).toContain(placedPiece);
+    expect(notice()).toBe("Nothing was undone: Table 3 has a note that cannot be shown here.");
+    expect(store().isHistoryGestureCurrent(token)).toBe(true);
+  });
 });
 
 describe("Undo of a removal the server has not had", () => {
@@ -1263,6 +1299,25 @@ describe("Undo of a removal the server has not had", () => {
     expect(notice()).toBe("Nothing was redone: Table 5 has a note that cannot be shown here.");
     expect(store().history.past).toBe(past);
     expect(store().history.future).toBe(future);
+  });
+
+  it("leaves a carry in the hand open when Redo of that removal is refused", async () => {
+    const server: PlanOnServer = { revision: 4, notes: new Map() };
+    serveNotesAsTheApiDoes(server);
+    await open(plan([placed(A), placed(B, { displayLabel: "Table 5" })], false));
+    store().removeObject(B);
+    store().undo();
+    server.notes.set(B, THEIR_NOTE);
+    theyNowHave(server, [placed(A), placed(B, { noteHeld: true, displayLabel: "Table 5" })]);
+    expect(await store().saveToServer(false)).toBe(true);
+    expect(heldNoteIds(store()).has(B)).toBe(true);
+    const token = store().beginHistoryGesture();
+    if (token === null) throw new Error("Expected gesture");
+
+    store().redo();
+    expect(pieceIds()).toEqual([A, B]);
+    expect(notice()).toBe("Nothing was redone: Table 5 has a note that cannot be shown here.");
+    expect(store().isHistoryGestureCurrent(token)).toBe(true);
   });
 });
 
@@ -1767,6 +1822,8 @@ describe("Keep mine refused for notes the maker rewrote, among many notes of the
     // Every save after the first named that row, never a fresh one.
     for (let n = sentBefore + 2; n < savesSent(); n += 1) {
       expect(saveSent(n).batch.filter((piece) => piece.id === undefined)).toEqual([]);
+      // By its id alone: the API refuses a piece named by an identity too.
+      expect(saveSent(n).batch.filter((piece) => piece.newId !== undefined)).toEqual([]);
       expect(sentPiece(n, row ?? "").positionX).toBe(sentPiece(sentBefore + 2, row ?? "").positionX);
     }
     expect(store().objects.filter((object) => object.notes === PLACED_NOTE).map((object) => object.id)).toEqual([row]);

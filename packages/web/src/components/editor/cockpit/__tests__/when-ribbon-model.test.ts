@@ -9,6 +9,7 @@ import {
   CLIENT_DRAFT_SLOT_ID,
   deriveRibbonHandles,
   dropRibbonDrag,
+  eventBookingElsewhere,
   moveRibbonDrag,
   moveRibbonHandle,
   planRibbonPhases,
@@ -164,6 +165,7 @@ describe("buildRibbonDay", () => {
     const day = buildRibbonDay(
       response([selfBooking(NOON, NOON + 120 * MIN)], HOUSE_RULES),
       EVENT,
+      ROOM,
     );
     expect(day?.self.id).toBe(SELF);
     expect(day?.range.fromMs).toBeLessThanOrEqual(NOON);
@@ -181,6 +183,7 @@ describe("buildRibbonDay", () => {
         HOUSE_RULES,
       ),
       EVENT,
+      ROOM,
     );
     expect(day?.self.title).toBe("Chamber dinner");
     expect(day?.ghosts.map((ghost) => ghost.title)).toEqual(["Burns supper", "Untitled booking"]);
@@ -192,23 +195,56 @@ describe("buildRibbonDay", () => {
   });
 
   it("no booking carries the plan's eventId → null (the not-in-the-Diary state)", () => {
-    expect(buildRibbonDay(response([booking(GHOST, NOON, NOON + 60 * MIN)]), EVENT)).toBeNull();
+    expect(buildRibbonDay(response([booking(GHOST, NOON, NOON + 60 * MIN)]), EVENT, ROOM)).toBeNull();
   });
 
-  it("keeps the booking on the bar while it is live on the event, takes the event's first live booking only once that one is gone, and lists the event's other live bookings in every room", () => {
+  it("the bar is the event's booking in the plan's own room: the Saloon's booking of the same event, though it starts first, is never the Grand Hall's bar", () => {
     const SALOON_BOOKING = "00000000-0000-4000-8000-0000000000b2";
-    // The calendar lists by start, then id: the Saloon's booking comes first
-    // once the Hall's has been moved a quarter hour later.
+    // The calendar lists by start, then id: the Saloon's booking comes first.
     const saloon = booking(SALOON_BOOKING, NOON, NOON + 120 * MIN, { eventId: EVENT, spaceId: OTHER_ROOM });
     const both = response([saloon, selfBooking(NOON + 15 * MIN, NOON + 135 * MIN)]);
-    expect(buildRibbonDay(both, EVENT)?.self.id).toBe(SALOON_BOOKING);
-    const kept = buildRibbonDay(both, EVENT, SELF);
-    expect([kept?.self.id, kept?.spaceId, kept?.self.startMs]).toEqual([SELF, ROOM, NOON + 15 * MIN]);
-    expect(kept?.otherBookings).toEqual([{ spaceId: OTHER_ROOM, startMs: NOON, endMs: NOON + 120 * MIN }]);
-    const released = response([saloon, selfBooking(NOON + 15 * MIN, NOON + 135 * MIN, { status: "released" })]);
-    const fallen = buildRibbonDay(released, EVENT, SELF);
-    expect(fallen?.self.id).toBe(SALOON_BOOKING);
-    expect(fallen?.otherBookings).toEqual([]);
+    const hall = buildRibbonDay(both, EVENT, ROOM);
+    expect([hall?.self.id, hall?.spaceId, hall?.self.startMs]).toEqual([SELF, ROOM, NOON + 15 * MIN]);
+    const saloonPlan = buildRibbonDay(both, EVENT, OTHER_ROOM);
+    expect([saloonPlan?.self.id, saloonPlan?.spaceId]).toEqual([SALOON_BOOKING, OTHER_ROOM]);
+    // A booking kept from an earlier read stays on the bar only while it stands in this room.
+    expect(buildRibbonDay(both, EVENT, ROOM, SALOON_BOOKING)?.self.id).toBe(SELF);
+    // With none of the event's bookings in the plan's room the bar is empty, whatever another room holds.
+    expect(buildRibbonDay(response([saloon]), EVENT, ROOM)).toBeNull();
+    expect(eventBookingElsewhere(response([saloon]), EVENT, ROOM)).toEqual({ room: "Saloon", startMs: NOON, more: 0 });
+    expect(eventBookingElsewhere(response([saloon]), EVENT, OTHER_ROOM)).toBeNull();
+    expect(eventBookingElsewhere(response([{ ...saloon, status: "released" } as CalendarResponse["entries"][number]]), EVENT, ROOM)).toBeNull();
+    expect(eventBookingElsewhere(response([booking(GHOST, NOON, NOON + 60 * MIN, { spaceId: OTHER_ROOM })]), EVENT, ROOM)).toBeNull();
+  });
+
+  it("says where the event is booked when it is not in the plan's room: the soonest booking elsewhere, its room by name, and how many more", () => {
+    const THIRD_ROOM = "00000000-0000-4000-8000-0000000000a3";
+    const later = booking("00000000-0000-4000-8000-0000000000b4", NOON + 240 * MIN, NOON + 300 * MIN, { eventId: EVENT, spaceId: OTHER_ROOM });
+    const sooner = booking("00000000-0000-4000-8000-0000000000b5", NOON + 60 * MIN, NOON + 120 * MIN, { eventId: EVENT, spaceId: THIRD_ROOM });
+    // Listed later first; the room of the soonest is not among the rooms the read names.
+    expect(eventBookingElsewhere(response([later, sooner]), EVENT, ROOM)).toEqual({ room: null, startMs: NOON + 60 * MIN, more: 1 });
+    expect(eventBookingElsewhere(response([later]), EVENT, ROOM)).toEqual({ room: "Saloon", startMs: NOON + 240 * MIN, more: 0 });
+  });
+
+  it("keeps the booking on the bar while it is live on the event in this room, takes the event's first live booking here only once that one is gone, and lists the event's other live bookings in every room", () => {
+    const SALOON_BOOKING = "00000000-0000-4000-8000-0000000000b2";
+    const NEXT_DAY = "00000000-0000-4000-8000-0000000000b3";
+    const DAY_MS = 24 * 60 * MIN;
+    const saloon = booking(SALOON_BOOKING, NOON, NOON + 120 * MIN, { eventId: EVENT, spaceId: OTHER_ROOM });
+    const nextDay = (status: string): CalendarResponse["entries"][number] =>
+      booking(NEXT_DAY, NOON + DAY_MS, NOON + DAY_MS + 120 * MIN, { eventId: EVENT, status });
+    const all = response([saloon, selfBooking(NOON + 15 * MIN, NOON + 135 * MIN), nextDay("active")]);
+    expect(buildRibbonDay(all, EVENT, ROOM)?.self.id).toBe(SELF);
+    const kept = buildRibbonDay(all, EVENT, ROOM, NEXT_DAY);
+    expect([kept?.self.id, kept?.spaceId, kept?.self.startMs]).toEqual([NEXT_DAY, ROOM, NOON + DAY_MS]);
+    expect(kept?.otherBookings).toEqual([
+      { spaceId: OTHER_ROOM, startMs: NOON, endMs: NOON + 120 * MIN },
+      { spaceId: ROOM, startMs: NOON + 15 * MIN, endMs: NOON + 135 * MIN },
+    ]);
+    const released = response([saloon, selfBooking(NOON + 15 * MIN, NOON + 135 * MIN), nextDay("released")]);
+    const fallen = buildRibbonDay(released, EVENT, ROOM, NEXT_DAY);
+    expect(fallen?.self.id).toBe(SELF);
+    expect(fallen?.otherBookings).toEqual([{ spaceId: OTHER_ROOM, startMs: NOON, endMs: NOON + 120 * MIN }]);
   });
 
   it("ghosts are same-room, same-day bookings; other rooms and self are excluded", () => {
@@ -222,6 +258,7 @@ describe("buildRibbonDay", () => {
         HOUSE_RULES,
       ),
       EVENT,
+      ROOM,
     );
     expect(day?.ghosts.map((ghost) => ghost.id)).toEqual([GHOST]);
   });
@@ -231,6 +268,7 @@ describe("buildRibbonDay", () => {
     const asInk = buildRibbonDay(
       response([selfBooking(NOON, NOON + 60 * MIN), inkGhost], HOUSE_RULES),
       EVENT,
+      ROOM,
     );
     expect(asInk?.ghosts[0]?.exclusion).toBe("hard");
 
@@ -240,6 +278,7 @@ describe("buildRibbonDay", () => {
         HOUSE_RULES,
       ),
       EVENT,
+      ROOM,
     );
     expect(asPencil?.ghosts[0]?.exclusion).toBe("warning");
   });
@@ -254,6 +293,7 @@ describe("buildRibbonDay", () => {
         HOUSE_RULES,
       ),
       EVENT,
+      ROOM,
     );
     expect(day?.ghosts[0]?.exclusion).toBe("none");
   });
@@ -271,6 +311,7 @@ describe("buildRibbonDay", () => {
         HOUSE_RULES,
       ),
       EVENT,
+      ROOM,
     );
     const before = day?.buffers.find((buffer) => buffer.side === "before");
     const after = day?.buffers.find((buffer) => buffer.side === "after");
@@ -291,6 +332,7 @@ describe("buildRibbonDay", () => {
         HOUSE_RULES,
       ),
       EVENT,
+      ROOM,
     );
     expect(day?.buffers).toEqual([]);
   });
@@ -299,6 +341,7 @@ describe("buildRibbonDay", () => {
     const day = buildRibbonDay(
       response([selfBooking(NOON, NOON + 60 * MIN), booking(GHOST, NOON + 300 * MIN, NOON + 420 * MIN)]),
       EVENT,
+      ROOM,
     );
     expect(day?.buffers).toEqual([]);
     expect(day?.guidelinesAvailable).toBe(false);
@@ -325,6 +368,7 @@ describe("buildRibbonDay", () => {
         HOUSE_RULES,
       ),
       EVENT,
+      ROOM,
     );
     expect(day?.ghosts[0]?.occStartMs).toBe(NOON + 240 * MIN);
     expect(day?.ghosts[0]?.occEndMs).toBe(NOON + 420 * MIN);
@@ -343,6 +387,7 @@ function dayWithGhost(selfOverrides: Record<string, unknown> = {}) {
       HOUSE_RULES,
     ),
     EVENT,
+    ROOM,
   );
   if (day === null) throw new Error("fixture day did not build");
   return day;
@@ -380,6 +425,7 @@ describe("moveRibbonDrag", () => {
         HOUSE_RULES,
       ),
       EVENT,
+      ROOM,
     );
     if (day === null) throw new Error("fixture");
     const drag = moveRibbonDrag(beginRibbonDrag("move", day.self), day, -120 * MIN, false);

@@ -234,23 +234,19 @@ export const FRESH_ENQUIRY_DATE_NOT_A_DATE = "Choose a date from the calendar.";
 export const FRESH_ENQUIRY_SENT_TITLE = "Enquiry sent";
 export const FRESH_ENQUIRY_SENT_LINE =
   "The events team will reply by email.";
-/** T-616: this used to read "Try your email app or call the hall." The email
- *  app was the mailto the composer no longer offers, so half the instruction
- *  pointed nowhere. The phone number sits on screen beside this line and is
- *  the fallback that actually reaches a person. */
-export const FRESH_ENQUIRY_ERROR =
-  "Enquiry not sent. Try again, or call the hall.";
 /** Said when the API refused the enquiry in a way another Send would meet
- *  again (what it was sent, or the venue it names): another go cannot help,
- *  and the phone number beside it reaches a person. */
+ *  again (what it was sent, or the venue it names): another go cannot help.
+ *  The phone number sits on screen beside this line and is the fallback that
+ *  actually reaches a person. */
 export const FRESH_ENQUIRY_REFUSED = "Enquiry not sent. Please call the hall.";
-/** Said when no answer came from the API itself to say how the enquiry went
- *  (the connection dropped, what stands in front of the API answered for it
- *  while it restarted, or a page came back that is not the API's): the API
- *  stores an enquiry before it answers, so this one may have reached the hall,
- *  and a second Send could make it twice. */
+/** Said when no answer came to say how the enquiry went (the connection
+ *  dropped, the server or what stands in front of it failed, or a page came
+ *  back that is not the API's): the API stores an enquiry before it answers,
+ *  so this one may have reached the hall, and a second Send could make it twice. */
 export const FRESH_ENQUIRY_UNANSWERED =
   "No answer came back to say whether this enquiry reached the hall. Please call before you send it again.";
+/** Said after a refusal, of a Send before it that had no answer. */
+export const FRESH_ENQUIRY_EARLIER = "An earlier one you sent may have arrived.";
 /** Said when the form has taken all the enquiries it takes from one place in
  *  an hour: when the next will be taken, from the API's own count of seconds
  *  (its refusal's details), rounded up to the minute; "in an hour", which is
@@ -380,7 +376,7 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_DATE_NOT_A_DATE,
     FRESH_ENQUIRY_SENT_TITLE,
     FRESH_ENQUIRY_SENT_LINE,
-    FRESH_ENQUIRY_ERROR,
+    FRESH_ENQUIRY_EARLIER,
     FRESH_ENQUIRY_REFUSED,
     FRESH_ENQUIRY_UNANSWERED,
     freshEnquiryTooMany(720),

@@ -13,9 +13,11 @@ export class ApiError extends Error {
   /** The error answer's parsed body, untrusted, for a caller that reads a
    *  field this class does not lift out (the action log's stated limits). */
   readonly body: unknown;
-  /** The request whose answer could not be read ("GET /calendar"). No screen
-   *  shows it: the message is read by people and never names a request, so it
-   *  is kept here, beside the status, code and details, for a debugger or a test. */
+  /** The request the API or what stands in front of it answered with this
+   *  failure ("GET /calendar"). No screen shows it: the message is read by
+   *  people and never names a request. Kept beside the status, code and details
+   *  for a debugger, and to tell a change, which a lost answer leaves in doubt,
+   *  from a read, which it does not. */
   readonly request: string | undefined;
 
   constructor(status: number, message: string, code: string, details?: unknown, body?: unknown, request?: string) {
@@ -112,10 +114,14 @@ function readableString(value: unknown): string | undefined {
 
 // What a person reads when a failure brings no words of its own: every desk
 // shows an error's message as it comes, so it is never the request's own text,
-// and it asks for another go only where another go can help.
+// and it asks for another go only where another go can help and can do no harm.
 
 /** How these words ask for another go, where waiting can mend the failure. */
 const ANOTHER_GO = "Try again in a moment.";
+
+/** Said where the API may have made the change already. It names no next step:
+ *  one screen holds the work and retries it safely, another would make it twice. */
+const IN_DOUBT = "It may or may not have gone through.";
 
 /** An answer to a read that this page cannot read: nothing changed, so asking
  *  again is safe. */
@@ -128,36 +134,58 @@ const UNREADABLE_CHANGE = "It reached us, but the answer could not be read. Relo
 /** The methods that only read. Any other one asks the API to change something. */
 const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 
+/** Whether a failure answers a request that asked the API to change something. */
+function askedForAChange(error: ApiError): boolean {
+  const method = error.request?.split(" ")[0];
+  return method !== undefined && !READ_METHODS.has(method);
+}
+
 /** A failure that waiting can mend: a timeout, too early, too many at once, or
  *  the server's own failure. A refusal (403, 404, 413 and the like) stays one. */
 function waitingMayMend(status: number): boolean {
   return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
-/** The words for a failure that came with nothing but its status. */
-function bareStatusWords(status: number): string {
-  const failed = `That did not work (error ${String(status)}).`;
-  return waitingMayMend(status) ? `${failed} ${ANOTHER_GO}` : failed;
+/** The words for a failure that came with nothing but its status. A timeout or
+ *  a 5xx can come after the API made a change (a gateway gives up on an answer
+ *  that is still being written), so a change that met one is never said not to
+ *  have worked, nor asked for again blind. */
+function bareStatusWords(status: number, change: boolean): string {
+  const number = `(error ${String(status)}).`;
+  if (change && (status === 408 || status >= 500)) return `No clear answer came back ${number} ${IN_DOUBT}`;
+  return waitingMayMend(status) ? `That did not work ${number} ${ANOTHER_GO}` : `That did not work ${number}`;
 }
 
 /**
  * Whether the API took a change (it answered 2xx) and only its answer could
  * not be read. A screen then shows the error's own words alone: never its own
  * "Couldn't…" or "was not…" before them, and never its own next step after
- * them, as the change may well have gone through.
+ * them, as the change went through.
  */
 export function reachedButUnread(error: unknown): error is ApiError {
-  return error instanceof ApiError && error.code === "RESPONSE_VALIDATION_ERROR" && error.message === UNREADABLE_CHANGE;
+  return error instanceof ApiError && error.code === "RESPONSE_VALIDATION_ERROR" && askedForAChange(error);
 }
 
 /**
- * A failure's words for a screen that says its own next step after them
- * ("Save again to try once more"): without these words' own "Try again in a
- * moment.", so that nobody is asked twice. Any other words come back as they
- * are.
+ * Whether these are the client's own words for a change that may have gone
+ * through: its answer could not be read, or none came from the API itself. A
+ * screen with no next step of its own shows them alone, never after its own
+ * "Couldn't…".
+ */
+export function saysItMayHaveGoneThrough(error: unknown): error is ApiError {
+  return reachedButUnread(error) || (error instanceof ApiError && error.message.endsWith(IN_DOUBT));
+}
+
+/**
+ * A failure's words for a screen that says around them what is in doubt and
+ * what to do next ("The note may not have been removed. … Try again, or ask
+ * the venue's events team"): without the client's own last sentence, "Try
+ * again in a moment." or "It may or may not have gone through.", so that
+ * nothing is said twice. Any other words come back as they are.
  */
 export function withoutAnotherGo(words: string): string {
-  return words.endsWith(` ${ANOTHER_GO}`) ? words.slice(0, words.length - ANOTHER_GO.length - 1) : words;
+  const last = [ANOTHER_GO, IN_DOUBT].find((one) => words.endsWith(` ${one}`));
+  return last === undefined ? words : words.slice(0, words.length - last.length - 1);
 }
 
 /** The codes of the API's catch-alls: its own failure, and its limit on how
@@ -173,23 +201,24 @@ const CATCH_ALL_CODES: ReadonlySet<string> = new Set(["INTERNAL_ERROR", "RATE_LI
  * the client's for no answer or an answer it could not read).
  */
 export function plainFailureWords(error: unknown): string {
-  if (error instanceof ApiError && error.status > 0 && CATCH_ALL_CODES.has(error.code)) return bareStatusWords(error.status);
+  if (error instanceof ApiError && error.status > 0 && CATCH_ALL_CODES.has(error.code)) return bareStatusWords(error.status, askedForAChange(error));
   return error instanceof Error ? error.message : "";
 }
 
 /** Error bodies are untrusted too; never coerce an object into visible copy. */
-function responseError(status: number, body: unknown): ApiError {
+function responseError(status: number, body: unknown, method: string, path: string): ApiError {
   const error = objectField(body, "error");
-  const message = readableString(error)
-    ?? readableString(objectField(error, "message"))
-    ?? readableString(objectField(body, "message"))
-    ?? bareStatusWords(status);
   const code = readableString(objectField(body, "code"))
-    ?? readableString(objectField(error, "code"))
-    ?? "UNKNOWN";
+    ?? readableString(objectField(error, "code"));
+  // The API gives every failure of its own a code. A 5xx without one is the
+  // answer of what stands in front of it, whose words ("Application failed to
+  // respond") are not for the person reading.
+  const own = code === undefined && status >= 500 ? undefined : readableString(error)
+    ?? readableString(objectField(error, "message"))
+    ?? readableString(objectField(body, "message"));
   const details = objectField(body, "details");
-  return new ApiError(status, message, code,
-    details === undefined ? objectField(error, "details") : details, body);
+  return new ApiError(status, own ?? bareStatusWords(status, !READ_METHODS.has(method)), code ?? "UNKNOWN",
+    details === undefined ? objectField(error, "details") : details, body, `${method} ${path}`);
 }
 
 async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Promise<T> {
@@ -249,7 +278,7 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
     // A proxy may return nested errors, HTML, or an empty body. Preserve the
     // HTTP failure even when JSON parsing fails; do not expose raw body text.
     const body: unknown = await res.json().catch(() => undefined);
-    throw responseError(res.status, body);
+    throw responseError(res.status, body, opts.method, opts.path);
   }
 
   const json = (await res.json()) as { data?: unknown };

@@ -141,10 +141,10 @@ describe("overrun", () => {
     expect(slot.tone).toBe("red");
     expect(slot.icon).toBe("alert-triangle");
     expect(slot.motion).toBe("none");
-    expect(slot.countdown).toBe("Overrun · 5 min past 12:55");
+    expect(slot.countdown).toBe("Overrun · 5\u00a0min past 12:55");
     expect(slot.exceptionDetail).toBe("Live 12:00 · not marked done");
     expect(slot.nextBoundaryMs).toBeNull();
-    expect(board.nextAction).toMatchObject({ kind: "slot", bookingId: BOOKING, line: "Grand Hall · Overrun · 5 min past 12:55" });
+    expect(board.nextAction).toMatchObject({ kind: "slot", bookingId: BOOKING, line: "Grand Hall · Overrun · 5\u00a0min past 12:55" });
   });
 
   it("needs the room to have been seen in use: a room only set is not overrunning", () => {
@@ -189,8 +189,8 @@ describe("changeover at risk from what was seen", () => {
     const { slot } = nextSlotAt([fact(BOOKING, "done", -10)]);
     expect(slot.state).toBe("exception");
     expect(slot.exception).toBe("turnaround-at-risk");
-    expect(slot.exceptionDetail).toBe("Chamber dinner not yet cleared · 15 min until setup, 30 min needed");
-    expect(slot.countdown).toBe("Changeover at risk · Guests · 15 min");
+    expect(slot.exceptionDetail).toBe("Chamber dinner not yet cleared · 15\u00a0min until setup, 30\u00a0min needed");
+    expect(slot.countdown).toBe("Changeover at risk · Guests · 15\u00a0min");
     expect(slot.gapBefore).toEqual({ minutes: 25, neededMinutes: 30, short: true });
   });
 

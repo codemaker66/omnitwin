@@ -28,6 +28,7 @@ import {
 } from "../services/piece-note-retention.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { describeFailure, runScheduledCleanup } from "../scripts/run-cleanup.js";
+import type { UploadObjectStore } from "../services/cleanup.js";
 import {
   DEEPEST_LEVELS,
   GENERATED_SECRET,
@@ -70,6 +71,8 @@ if (target !== undefined) {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = new Date("2031-03-01T12:00:00.000Z");
 const NOTE = "Table 4: severe sesame allergy";
+// These nights hold no uploads; the job still has to be told where objects live.
+const noUploadObjects: UploadObjectStore = { remove: () => Promise.resolve(false) };
 
 function daysBefore(days: number): Date {
   return new Date(NOW.getTime() - days * DAY_MS);
@@ -836,7 +839,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const lines: string[] = [];
     const outcome: { failure: unknown } = { failure: null };
     try {
-      await runScheduledCleanup(db, (line) => { lines.push(line); });
+      await runScheduledCleanup(db, noUploadObjects, (line) => { lines.push(line); });
     } catch (error) {
       outcome.failure = error;
     } finally {
@@ -1311,12 +1314,19 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     return await removeLapsedDietaryNotes(db, { now: NOW });
   }
 
-  it("keeps only the refused copy of one layout's allergy note, says which, and still removes the rest and the piece notes", async () => {
+  // The piece notes' pass counts on the layout's own row that words were taken out, in the transaction that takes them
+  // (a save from a copy read before must be able to tell). So when it is that row the database refuses, the layout's
+  // piece notes wait a night with its allergy note; refused in a sheet or a logged change, they go as ever.
+  it("keeps only the refused copy of one layout's allergy note, says which, and removes the rest; its piece notes wait only when its own row is refused", async () => {
     for (const refused of ["layouts", "sheets", "logged changes"] as const) {
       const f = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
       const beside = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
       const copies = await pieceNotes(f, `SECRET-ONE-REFUSED ${refused} seat`);
       const allergyLogId = await loggedAllergyNote(f, `SECRET-ONE-REFUSED ${refused} allergy`);
+      /** How many of the layout's copies still hold its piece note. */
+      const noted = async (): Promise<number> => Object.values(await pieceCopies(f, copies)).filter((copy) => JSON.stringify(copy).includes(`SECRET-ONE-REFUSED ${refused} seat`)).length;
+      const notedBefore = await noted();
+      expect(notedBefore, refused).toBe(5);
       for (const id of [f.configId, f.sheetId, allergyLogId]) if (!/^[0-9a-f-]{36}$/u.test(id)) throw new Error("not an id");
       /** A night on which the database refuses that copy. */
       const refusedNight = async (): Promise<Awaited<ReturnType<typeof removeLapsedDietaryNotes>>> => {
@@ -1336,8 +1346,9 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
         ? { copy: "actionLog", layouts: null, failedStates: ["P0001"] }
         : { copy: refused, layouts: 1, failedStates: ["P0001"] }]);
       expect(JSON.stringify(result), refused).not.toMatch(/SECRET/u);
-      // The refused copy keeps its note; the other two copies and the piece notes went, and the layout beside
-      // it lost its note in every copy that night.
+      expect(result.pieceNotes, refused).toMatchObject(refused === "layouts" ? { failed: 1, failedStates: ["P0001"] } : { failed: 0, failedStates: [] });
+      // The refused copy keeps its note; the other two copies went, and the layout beside it lost its note in
+      // every copy that night.
       const { config, sheet } = await stored(f);
       const logged = JSON.stringify(await loggedRows([allergyLogId]));
       expect({
@@ -1347,14 +1358,20 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
       }, refused).toEqual({ layout: refused === "layouts", sheet: refused === "sheets", loggedChange: refused === "logged changes" });
       const near = await stored(beside);
       expect({ layout: near.config.metadata, sheet: near.sheet.payload }, refused).toEqual({ layout: metadataWith(""), sheet: metadataWith("") });
-      expect(JSON.stringify(await pieceCopies(f, copies)), refused).not.toContain("SECRET-ONE-REFUSED");
+      // Every piece note went, or, with the layout's own row refused, every one is still there: none is taken uncounted.
+      expect(await noted(), refused).toBe(refused === "layouts" ? notedBefore : 0);
       // The audit log names the layout and the copy, and nothing more.
       expect((await auditRows(f.configId)).filter((row) => row.action === "retention.allergy_note_failed").map((row) => row.metadata), refused)
         .toEqual(refused === "logged changes" ? [] : [{ copy: refused, sqlState: "P0001" }]);
+      expect((await auditRows(f.configId)).filter((row) => row.action === "retention.piece_notes_failed").map((row) => row.metadata), refused)
+        .toEqual(refused === "layouts" ? [{ sqlState: "P0001" }] : []);
       // Refused again the next night, when every other copy is blank, it is counted again and not kept in silence.
-      expect((await refusedNight()).allergyFailures, refused).toEqual(result.allergyFailures);
-      // The night after clears it.
-      expect((await nextNight()).allergyFailures, refused).toEqual([]);
+      const again = await refusedNight();
+      expect(again.allergyFailures, refused).toEqual(result.allergyFailures);
+      expect(again.pieceNotes, refused).toMatchObject({ failed: refused === "layouts" ? 1 : 0 });
+      // The night after clears it, and the piece notes that waited.
+      expect(await nextNight(), refused).toMatchObject({ allergyFailures: [], pieceNotes: { failed: 0, failedStates: [] } });
+      expect(JSON.stringify(await pieceCopies(f, copies)), refused).not.toContain("SECRET-ONE-REFUSED");
       expect(JSON.stringify(await stored(f)) + JSON.stringify(await loggedRows([allergyLogId])), refused).not.toContain("SECRET-ONE-REFUSED");
     }
   }, 30_000);
@@ -1396,10 +1413,17 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     for (const one of [first, last]) expect((await stored(one)).config.metadata).toEqual(metadataWith(""));
     expect((await stored(held)).config.metadata).toEqual(metadataWith(NOTE));
     for (const one of [first, held, last]) expect((await stored(one)).sheet.payload).toEqual(metadataWith(""));
-    expect((await auditRows(held.configId)).map((row) => [row.action, row.metadata]))
-      .toEqual([["retention.allergy_note_failed", { copy: "layouts", sqlState: "55P03" }]]);
+    // The piece notes' pass takes each layout's row as an update does, so it waits for the held one too, and
+    // that layout fails there as well: one row for each failure, and nothing else.
+    expect(result.pieceNotes).toMatchObject({ failed: 1, failedStates: ["55P03"] });
+    const recorded = (await auditRows(held.configId)).map((row) => [row.action, row.metadata]);
+    expect(recorded).toHaveLength(2);
+    expect(recorded).toEqual(expect.arrayContaining([
+      ["retention.allergy_note_failed", { copy: "layouts", sqlState: "55P03" }],
+      ["retention.piece_notes_failed", { sqlState: "55P03" }],
+    ]));
     // The next night clears it.
-    expect((await nextNight()).allergyFailures).toEqual([]);
+    expect(await nextNight()).toMatchObject({ allergyFailures: [], pieceNotes: { failed: 0 } });
     expect((await stored(held)).config.metadata).toEqual(metadataWith(""));
   }, 30_000);
 
@@ -1432,7 +1456,7 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const night: { failure: unknown } = { failure: null };
     const answered: { status: number; message: string; data: unknown } = { status: 0, message: "", data: null };
     try {
-      await runScheduledCleanup(db, (line) => { lines.push(line); }).catch((error: unknown) => { night.failure = error; });
+      await runScheduledCleanup(db, noUploadObjects, (line) => { lines.push(line); }).catch((error: unknown) => { night.failure = error; });
       const res = await app.inject({ method: "POST", url: "/admin/cleanup", headers: { authorization: `Bearer ${JSON.stringify({
         id: randomUUID(), email: "admin@example.test", role: "admin", platformRole: "admin", venueId: null })}` } });
       answered.status = res.statusCode;
@@ -1517,28 +1541,40 @@ describe.skipIf(target === undefined)("dietary note retention on migrated Postgr
     const held = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
     const beside = await layout({ events: [daysBefore(DIETARY_NOTE_DAYS_AFTER_EVENT + 1)] });
     const copies = await pieceNotes(beside, "SECRET-SECOND-TRY seat 1");
-    const gate = await pool.connect();
+    // Two holders, so the logged row can be let go while the layout's row stays held: the piece notes' pass
+    // takes each layout's row as an update does, and the lapsed layouts come in no set order, so it may reach
+    // the held layout before or after the one beside it. Held until the pass has returned, the held layout
+    // fails there either way.
+    const layoutGate = await pool.connect();
+    const logGate = await pool.connect();
     const passes: Promise<unknown>[] = [];
     try {
-      await gate.query("begin");
-      await gate.query("select id from configurations where id = $1 for no key update", [held.configId]);
-      await gate.query("select id from action_log where id = $1 for update", [copies.logId]);
+      await layoutGate.query("begin");
+      await layoutGate.query("select id from configurations where id = $1 for no key update", [held.configId]);
+      await logGate.query("begin");
+      await logGate.query("select id from action_log where id = $1 for update", [copies.logId]);
       const pass = removeLapsedDietaryNotes(db, { now: NOW, lockTimeoutMs: 1000 });
       passes.push(pass);
       // The layouts' statement waits for the held one, then that layout alone; after that a piece note is waited for.
       await lockWaits(1, 'from "action_log"');
       const near = await stored(beside);
       expect({ layout: near.config.metadata, sheet: near.sheet.payload }).toEqual({ layout: metadataWith(""), sheet: metadataWith("") });
-      await gate.query("commit");
-      expect(await pass).toMatchObject({ allergyFailures: [{ copy: "layouts", layouts: 1, failedStates: ["55P03"] }], pieceNotes: { failed: 0 } });
+      await logGate.query("commit");
+      expect(await pass).toMatchObject({ allergyFailures: [{ copy: "layouts", layouts: 1, failedStates: ["55P03"] }],
+        pieceNotes: { failed: 1, failedStates: ["55P03"] } });
     } finally {
-      await gate.query("rollback").catch(() => undefined);
-      gate.release();
+      await logGate.query("rollback").catch(() => undefined);
+      logGate.release();
+      await layoutGate.query("rollback").catch(() => undefined);
+      layoutGate.release();
       await Promise.allSettled(passes);
     }
-    expect((await nextNight()).allergyFailures).toEqual([]);
+    expect(await nextNight()).toMatchObject({ allergyFailures: [], pieceNotes: { failed: 0 } });
     expect((await stored(held)).config.metadata).toEqual(metadataWith(""));
-  });
+    expect(JSON.stringify(await pieceCopies(beside, copies))).not.toContain("SECRET-SECOND-TRY");
+    // Three one-second lock timeouts are waited out here (the layouts' statement, the held layout alone, and the
+    // held layout's row in the piece notes' pass) beside two more nights: little room in the default ten seconds.
+  }, 30_000);
 
   it("rewrites and counts a layout's revisions and sheets once when two passes first meet at its saved revisions", async () => {
     // No noted logged row or piece: the two passes meet first at the saved revisions.

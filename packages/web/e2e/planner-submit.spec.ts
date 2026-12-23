@@ -14,6 +14,7 @@ import { test, expect, type Page } from "@playwright/test";
 //   2. Clicking submit posts to /configurations/:id/review/submit.
 //   3. On success, the panel flips to the locked (submitted) state.
 //   4. A layout whose room is not known is not sent, and the panel says why.
+//   5. A layout the venue sent back opens with the venue's answer and note.
 //
 // The editor's 3D canvas isn't asserted on — we rely on the panel's
 // `data-testid` hooks (`submit-for-review-panel`, `submit-for-review-button`,
@@ -107,6 +108,23 @@ async function seedAuthenticatedPlanner(page: Page): Promise<void> {
  * auto-save WebSocket is left unmocked — the submit flow doesn't
  * depend on it resolving, just on the REST endpoints.
  */
+/** What the venue wrote when it sent the layout back. */
+const VENUE_NOTE = "Please move the top table back from the fire exit.";
+
+/** The layout's review history as the route answers it, oldest first: sent, read, and sent back with a note. */
+function historyFor(status: "draft" | "changes_requested" | "rejected"): readonly Record<string, string | null>[] {
+  if (status === "draft") return [];
+  const line = (n: number, fromStatus: string, toStatus: string, createdAt: string, note: string | null) => ({
+    id: `55555555-5555-4555-8555-00000000000${String(n)}`, configurationId: CONFIG_ID,
+    fromStatus, toStatus, changedByName: "Venue reviewer", note, createdAt,
+  });
+  return [
+    line(1, "draft", "submitted", "2026-04-15T09:00:00.000Z", null),
+    line(2, "submitted", "under_review", "2026-04-16T09:00:00.000Z", null),
+    line(3, "under_review", status, "2026-04-16T15:30:00.000Z", VENUE_NOTE),
+  ];
+}
+
 async function mockSubmitFlow(
   page: Page,
   opts: { initialStatus: "draft" | "changes_requested" | "rejected" },
@@ -180,6 +198,10 @@ async function mockSubmitFlow(
     });
   });
 
+  await page.route(`${API}/configurations/${CONFIG_ID}/review/history*`, (route) => {
+    void route.fulfill({ json: { data: { configurationId: CONFIG_ID, entries: historyFor(opts.initialStatus) } } });
+  });
+
   await page.route(`${API}/configurations/${CONFIG_ID}/review/submit`, (route) => {
     state.submitCalls += 1;
     state.currentStatus = "submitted";
@@ -206,12 +228,10 @@ async function mockSubmitFlow(
 // review disclosure. The existing visibility budget stays unchanged.
 const PANEL_VISIBLE_TIMEOUT = 20_000;
 
+// A layout its reader can send arrives with its review panel open: nothing to unfold before sending.
 async function openReview(page: Page, status: "Draft" | "Changes Requested"): Promise<void> {
   const disclosure = page.getByRole("button", { name: `Review saved plan: ${status}`, exact: true });
   await expect(disclosure).toBeVisible({ timeout: PANEL_VISIBLE_TIMEOUT });
-  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByTestId("submit-for-review-button")).toBeHidden();
-  await disclosure.click();
   await expect(disclosure).toHaveAttribute("aria-expanded", "true");
 }
 
@@ -274,6 +294,10 @@ test.describe("Planner submit for review", () => {
     await page.goto(`/plan/${CONFIG_ID}`);
     await openReview(page, "Changes Requested");
 
+    // The venue's answer and its note, read as the plan opens.
+    const answer = page.getByTestId("venue-answer");
+    await expect(answer).toContainText("The venue asked for changes");
+    await expect(answer).toContainText(VENUE_NOTE);
     const button = page.getByTestId("submit-for-review-button");
     await expect(button).toBeVisible({ timeout: PANEL_VISIBLE_TIMEOUT });
   });

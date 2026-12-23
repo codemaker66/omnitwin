@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
+import { PriceEstimateResponseSchema, VENUE_ACCESS_ENQUIRY_TYPE, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { publicEnquiryRoutes } from "../routes/public-enquiries.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
@@ -214,6 +214,14 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     schema.eventPlanNotifications, schema.emailSends, schema.pricingRules,
     // A booking enquiry finds or makes its person in the People Book (T-665).
     schema.clientAccounts, schema.contacts, schema.contactPoints, schema.accountMemberships,
+    // An approval works the enquiry, which gets its event (services/enquiry-event.ts): what of the
+    // enquiry's own reaches an event is read (its held dates, deals and proposals, its floor plan, and
+    // what its proposals with no event reach through their deposit requests and agreements), and a new
+    // event is made with its phases and linked; first, whether the join decides a deal of it before it (an open
+    // deal of its own with no event that no open question holds back: event_link_reviews).
+    schema.bookings, schema.opportunities, schema.proposals, schema.events, schema.eventPhases,
+    schema.eventConfigurationLinks, schema.proposalDepositRequests, schema.proposalContractVersions,
+    schema.eventLinkReviews,
   ];
   const savedTwinSlugs = process.env["TWIN_PUBLIC_VENUE_SLUGS"];
 
@@ -247,10 +255,13 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
 
   beforeEach(async () => {
     await pool.query(
-      "TRUNCATE venues, spaces, configurations, enquiries, enquiry_status_history, guest_leads, users, event_plan_notifications, email_sends, pricing_rules, client_accounts, contacts, contact_points, account_memberships",
+      `TRUNCATE venues, spaces, configurations, enquiries, enquiry_status_history, guest_leads, users, event_plan_notifications, email_sends, pricing_rules, client_accounts, contacts, contact_points, account_memberships,
+        bookings, opportunities, proposals, events, event_phases, event_configuration_links, proposal_deposit_requests,
+        proposal_contract_versions, event_link_reviews`,
     );
+    // The venue's clock, as the real column's default gives it (a new event is made on it).
     await pool.query(
-      "INSERT INTO venues (id, name, slug, address) VALUES ($1, 'Trades Hall Glasgow', $2, '85 Glassford Street')",
+      "INSERT INTO venues (id, name, slug, address, timezone) VALUES ($1, 'Trades Hall Glasgow', $2, '85 Glassford Street', 'Europe/London')",
       [VENUE, VENUE_SLUG],
     );
     await pool.query(
@@ -372,6 +383,11 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     // Saying yes to an enquiry holds no date, so what the route sends never
     // says "approved", which a guest reads as booked.
     expect(sent.subject).not.toMatch(/approv/iu);
+    // It works the enquiry, which gets its event: a draft at the venue.
+    const filed = await pool.query<{ status: string; venue_id: string }>(
+      "SELECT e.status, e.venue_id FROM enquiries q JOIN events e ON e.id = q.event_id WHERE q.id = $1", [enquiryId],
+    );
+    expect(filed.rows).toEqual([{ status: "draft", venue_id: VENUE }]);
   });
 
   it("acknowledges the organiser by email", async () => {
@@ -612,6 +628,31 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(sales.statusCode).toBe(200);
       expect(sales.headers["cache-control"]).toBe("private, no-store");
       expect(sales.json<{ data: { total: number } }>().data.total).toBe(3150);
+    });
+
+    // No screen saves a currency other than pounds, so a rate held in another
+    // one can only have been written straight into the table. The quote the
+    // desk shows for the enquiry stays a pound figure: for the enquiry's 120
+    // guests the price a head below would add 6,000 to it.
+    it("gives an enquiry's quote in pounds on a price list that holds a rate in another currency: that rate is never added, and is named", async () => {
+      const enquiryId = await submitEnquiry();
+      const rate = `INSERT INTO pricing_rules (venue_id, name, type, amount, currency, is_active)
+        VALUES ($1, $2, $3, $4, $5, true)`;
+      await pool.query(rate, [VENUE, "Grand Hall hire", "flat_rate", "3150.00", "GBP"]);
+      await pool.query(rate, [VENUE, "Dinner", "per_head", "50.00", "EUR"]);
+
+      const res = await server.inject({
+        method: "GET", url: `/enquiries/${enquiryId}/quote`,
+        headers: { authorization: `Bearer ${JSON.stringify({ ...staff, id: randomUUID(), role: "sales" })}` },
+      });
+      expect(res.statusCode, res.body).toBe(200);
+      const quote = PriceEstimateResponseSchema.safeParse(res.json<{ data: unknown }>().data);
+      if (!quote.success) throw new Error(quote.error.message);
+      expect(quote.data).toEqual({
+        lineItems: [{ ruleName: "Grand Hall hire", description: "Flat rate", amount: 3150 }],
+        subtotal: 3150, modifiers: [], total: 3150, currency: "GBP",
+        otherCurrencyRates: [{ ruleName: "Dinner", currency: "EUR" }],
+      });
     });
 
     // Owning an enquiry makes someone its customer, not the venue's team: a

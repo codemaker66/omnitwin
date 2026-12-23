@@ -6,6 +6,7 @@ import type {
 } from "../../api/enquiries.js";
 import { ApiError, reachedButUnread } from "../../api/client.js";
 import { createOpportunityFromEnquiry } from "../../api/crm.js";
+import { saveMayHaveLanded } from "../../lib/unheard-save.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
@@ -544,6 +545,9 @@ export function EnquiriesView({
   };
 
   const runTransition = async (enquiry: Enquiry, to: TransitionTarget, note: string | undefined, from: string = enquiry.state): Promise<void> => {
+    // The person making the move, taken now: a notice naming the enquiry, said if
+    // they have moved on by the time it fails, is shown to them alone.
+    const person = viewerId;
     setSaving(to);
     setFailure(null);
     const stillOpen = (): boolean => selectedIdRef.current === enquiry.id;
@@ -565,17 +569,24 @@ export function EnquiriesView({
         panelHeadingRef.current?.focus();
       }
     } catch (error) {
-      if (reachedButUnread(error)) {
-        // Answered 2xx, so the status changed, though its answer could not be
-        // read: never told as failed. The enquiry is read again and shown where
-        // it is now; should that read fail too, the client's own words say to
-        // reload before trying again.
+      if (error instanceof ApiError && saveMayHaveLanded(error)) {
+        // Answered 2xx, though its answer could not be read, or no answer came
+        // at all: the status may have changed, so it is not told as failed. The
+        // enquiry is read again and shown where it is now. Still where it was
+        // after no answer, it can be tried again: the change names the status
+        // it was made from, so one that went through is never made twice.
+        const unread = reachedButUnread(error);
         setCountsVersion((version) => version + 1);
         setHistoryVersion((version) => version + 1);
         setAlarmVersion((version) => version + 1);
         try {
           const current = await enquiriesApi.getEnquiry(enquiry.id);
           applyUpdated(current);
+          if (current.state === from && !unread) {
+            if (stillOpen()) setFailure(`No clear answer came, and this enquiry is still ${stageLabel(current.state, requestKind(current.eventType) !== null).toLowerCase()}. Try again.`);
+            else addToast(`No clear answer came, and ${enquiryName(enquiry)}’s status is as it was`, "error", { person });
+            return;
+          }
           if (current.state !== from) {
             setStamp((previous) => ({ id: current.id, key: (previous?.key ?? 0) + 1 }));
             setMoved((count) => count + 1);
@@ -586,7 +597,8 @@ export function EnquiriesView({
             panelHeadingRef.current?.focus();
           }
         } catch {
-          if (stillOpen()) setFailure(error.message);
+          if (stillOpen()) setFailure(unread ? error.message : "No clear answer came to say whether the status changed. Reload to see where this enquiry stands before you try again.");
+          else addToast(`No clear answer came to say whether ${enquiryName(enquiry)}’s status changed`, "error", { person });
         }
         return;
       }
@@ -613,7 +625,7 @@ export function EnquiriesView({
       } else if (stillOpen()) {
         setFailure("The status could not be changed. Try again.");
       }
-      if (!stillOpen()) addToast(`${enquiryName(enquiry)}’s status could not be changed`, "error");
+      if (!stillOpen()) addToast(`${enquiryName(enquiry)}’s status could not be changed`, "error", { person });
     } finally {
       setSaving(null);
     }
@@ -699,12 +711,18 @@ export function EnquiriesView({
       // lands on it, selected in the pipeline.
       if (onOpenOpportunity !== undefined) onOpenOpportunity(result.opportunity.id);
       else addToast(result.created ? "Opportunity created. It is in the pipeline." : "This enquiry's opportunity is already in the pipeline.", "success");
-    } catch (error) {
-      // Answered 2xx, though its answer could not be read: the deal is made,
-      // so never "Nothing was changed"; the client's words say to look first.
-      setOpportunityFailure({ enquiryId: enquiry.id, message: reachedButUnread(error)
+    } catch (error: unknown) {
+      // Answered 2xx, though its answer could not be read: the deal is made, and
+      // the client's words say to look first. No answer at all may follow one
+      // that was made, and pressing again is safe: it finds that deal. Its event
+      // already has an open deal: trying again never works, and the server's
+      // words say what does.
+      const message = reachedButUnread(error) || (error instanceof ApiError && error.code === "EVENT_HAS_OPEN_DEAL")
         ? error.message
-        : "The opportunity could not be created. Nothing was changed; try again." });
+        : error instanceof ApiError && saveMayHaveLanded(error)
+          ? "No clear answer came, so the opportunity may or may not have been created. Try again: one already created is opened, never made twice."
+          : "The opportunity could not be created. Nothing was changed; try again.";
+      setOpportunityFailure({ enquiryId: enquiry.id, message });
     } finally {
       setCreatingOpportunity(false);
     }

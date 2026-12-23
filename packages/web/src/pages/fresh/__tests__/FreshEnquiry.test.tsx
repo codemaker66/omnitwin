@@ -265,23 +265,13 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
       .toBe("Enquiry not sent: too many enquiries have come from here in the last hour. Send it again in an hour, or call the hall.");
   });
 
-  // The API's own failures come before the enquiry is stored, or undo it: its transaction refused, a throw inside it,
-  // or no database connection in time (the statement never ran).
+  // The API answers in the 400s only before it stores an enquiry. Anything else can come after: a server's failure, a
+  // proxy that gives up on it, a timeout, a page that is not the API's answer.
   it.each([
     ["the route's own failure (500)", () => json({ error: "Failed to create enquiry", code: "INTERNAL_ERROR" }, 500)],
     ["the API's own failure (500)", () => json({ error: "Internal server error.", code: "INTERNAL_ERROR" }, 500)],
     ["no database connection in time (503)", () => json({ error: "Venviewer is too busy to do this just now. Try again in a moment.", code: "DB_POOL_FULL" }, 503)],
-    ["no database at all in time (503)", () => json({ error: "Venviewer is too busy to do this just now. Try again in a moment.", code: "DB_UNREACHABLE" }, 503)],
     ["a timeout (408)", () => new Response(null, { status: 408 })],
-  ])("offers another go, or the telephone, after %s", async (_what, answer) => {
-    await answeredWith(answer());
-    render(<FreshEnquiry />);
-    send();
-    expect((await screen.findByRole("alert")).textContent).toBe("Enquiry not sent. Try again, or call the hall.");
-  });
-
-  // No answer from the API itself: the API answers 201 only once it has stored the enquiry, so it may have.
-  it.each([
     ["a bare 502 from the proxy in front of it", () => new Response(null, { status: 502 })],
     ["a bare 504 from the proxy in front of it", () => new Response(null, { status: 504 })],
     ["a 200 that is a page, not the API's answer", () => new Response("<!doctype html><title>Gateway</title>", { status: 200, headers: { "content-type": "text/html" } })],
@@ -292,6 +282,20 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
     expect(FRESH_ENQUIRY_UNANSWERED).toBe("No answer came back to say whether this enquiry reached the hall. Please call before you send it again.");
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
+  });
+
+  it("says that an earlier one may have arrived when a Send after one with no answer is refused", async () => {
+    render(<FreshEnquiry />);
+    await answeredWith(new Response(null, { status: 502 }));
+    send();
+    expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
+    await answeredWith(json({ error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: 720 } }, 429));
+    fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
+    // "Not sent" is true of this Send alone: the one before it may be with the hall.
+    await waitFor(() => {
+      expect(screen.getByRole("alert").textContent).toBe("Enquiry not sent: too many enquiries have come from here in the last hour. "
+        + "Send it again in 12 minutes, or call the hall. An earlier one you sent may have arrived.");
+    });
   });
 
   it("says no answer came to say whether the enquiry reached the hall when the connection drops", async () => {
@@ -322,7 +326,7 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(1);
     // It does not go: Send takes a press again, and the keyboard is still on it.
     refuse(new ApiError(500, "Internal server error.", "INTERNAL_ERROR"));
-    expect((await screen.findByRole("alert")).textContent).toBe("Enquiry not sent. Try again, or call the hall.");
+    expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
     expect(sendButton.getAttribute("aria-disabled")).toBeNull();
     expect(sendButton.getAttribute("aria-busy")).toBe("false");
     expect(document.activeElement).toBe(sendButton);

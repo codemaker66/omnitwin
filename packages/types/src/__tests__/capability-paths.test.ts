@@ -19,6 +19,8 @@ describe("templateCapabilityPaths", () => {
     ["/plan-view/tok_SECRET123", "/plan-view/:token"],
     ["/proposal/AB12CD", "/proposal/:token"],
     ["/plan/2b9f1c3e-5d8a-4c1b-9e7f-0a1b2c3d4e5f", "/plan/:token"],
+    ["/plans/2b9f1c3e-5d8a-4c1b-9e7f-0a1b2c3d4e5f", "/plans/:token"],
+    ["https://api.venviewer.com/plans/a7k3q9?[redacted]", "https://api.venviewer.com/plans/:token?[redacted]"],
     ["/public/plan-views/tok_SECRET123/plan.pdf", "/public/plan-views/:token/plan.pdf"],
     ["/public/proposals/AB12CD/respond", "/public/proposals/:token/respond"],
     ["/public/configurations/2b9f1c3e-5d8a-4c1b-9e7f-0a1b2c3d4e5f/objects/batch", "/public/configurations/:token/objects/batch"],
@@ -36,6 +38,7 @@ describe("templateCapabilityPaths", () => {
     "/floor-plan/7d3c",
     "/v/trades-hall/plan",
     "/plan",
+    "/plans",
     "/plan-views",
     "/venues/trades-hall/rooms/grand-hall",
   ])("leaves %s alone", (input) => {

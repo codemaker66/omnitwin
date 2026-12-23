@@ -29,10 +29,19 @@ import {
   type ResequenceResult,
 } from "./hold-hygiene.js";
 import { jointlyPromoted, writePromotionNotices, type HoldExit, type PromotionNotice } from "./hold-promotion.js";
-import { bindBookingToEvent, movePhasesWithBooking, syncEventStatus, syncEventStatuses, type BindTarget } from "./event-binding.js";
+import {
+  bindBookingToEvent,
+  followBookingToEvent,
+  lockEnquiryOfMovedBooking,
+  movePhasesWithBooking,
+  syncEventStatus,
+  syncEventStatuses,
+  type BindTarget,
+} from "./event-binding.js";
 import { lockLiveRoom } from "./room-liveness.js";
 import { recordBookingMove } from "./booking-move-feed.js";
 import { moveArrivalsWithBooking } from "./supplier-arrivals.js";
+import { keepWhoseItWas } from "./records-given-on.js";
 
 // ---------------------------------------------------------------------------
 // Booking mutation cores (T-537; Canon §9) — extracted VERBATIM from the
@@ -121,6 +130,17 @@ export function pgErrorCode(error: unknown): string | null {
     if (typeof causeCode === "string") return causeCode;
   }
   return null;
+}
+
+/** The constraint such an error names, if any. */
+export function pgConstraintName(error: unknown): string | null {
+  if (typeof error !== "object" || error === null) return null;
+  const direct = (error as { constraint?: unknown }).constraint;
+  if (typeof direct === "string") return direct;
+  const cause = (error as { cause?: unknown }).cause;
+  if (typeof cause !== "object" || cause === null) return null;
+  const named = (cause as { constraint?: unknown }).constraint;
+  return typeof named === "string" ? named : null;
 }
 
 export const PG_EXCLUSION_VIOLATION = "23P01";
@@ -239,9 +259,9 @@ const BOOKING_STATE_CHANGED: BookingMutationDeny = {
 /**
  * What the person saw, judged against the booking as it stands (the owner's
  * decision of 5 December 2026): a field stored as neither what they saw nor
- * what they are setting was changed by someone else since, and the whole
- * write is refused, naming the fields, with the booking as it stands so the
- * person is shown what was saved. Null when the write may go ahead. A write
+ * what they are setting was changed by someone else since (the two hours
+ * judged as one thing), and the whole write is refused, naming the fields,
+ * with the booking as it stands so the person is shown what was saved. Null when the write may go ahead. A write
  * goes ahead only on a judgement made with the booking read under its row
  * lock, so nothing can change between that judgement and the write: an
  * update is judged only there. A step is also judged once before its locks,
@@ -615,6 +635,12 @@ async function updateBookingLocked(
   // that a plain re-bind between the same two holds while it waits for the
   // higher (a deadlock, answered 500).
   if (next.eventId !== row.eventId) {
+    // Its enquiry before either event (lock order: bookings, the enquiry, the
+    // event), as every writer that takes an enquiry and then an event takes
+    // them: once the booking is written the move reads the enquiry's link
+    // (followBookingToEvent, below). Taken only then, the enquiry would be
+    // waited for with both events held, by a move such a writer waits for.
+    await lockEnquiryOfMovedBooking(conn, { enquiryId: row.enquiryId, fromEventId: row.eventId, toEventId: next.eventId });
     const touched = [row.eventId, next.eventId].filter((id): id is string => id !== null);
     await conn.select({ id: events.id }).from(events).where(inArray(events.id, touched)).orderBy(asc(events.id)).for("no key update");
   }
@@ -631,6 +657,18 @@ async function updateBookingLocked(
       code: "BOOKING_UPDATE_FAILED",
       error: "Failed to update booking",
     };
+  }
+  // A booking moved to the event its writer named takes its enquiry's link
+  // with it when it was the enquiry's last booking in the old event. The
+  // enquiry was locked above, after the booking and before the two events
+  // (lock order: bookings, the enquiry, the event); the link is read here
+  // under that lock, which this asks for again and already holds.
+  if (updated.eventId !== null && updated.eventId !== row.eventId) {
+    await followBookingToEvent(conn, { enquiryId: updated.enquiryId, fromEventId: row.eventId, toEventId: updated.eventId });
+  }
+  // Whose date the event it left held is kept, for an erasure to find it by.
+  if (row.eventId !== null && updated.eventId !== row.eventId) {
+    await keepWhoseItWas(conn, { venueId: row.venueId, kind: "event", id: row.eventId, from: { enquiryId: row.enquiryId }, actorUserId: actor.id });
   }
   // A move reaches its event (release audit events-diary-1/-3): the event's
   // phases on the booking's day follow it, and the event's dates follow its

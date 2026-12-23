@@ -8,6 +8,8 @@ import {
   selectOwnerlessDueReminders,
   runHoldReminderPassOnHolds,
   type ReminderHold,
+  type ReminderOwner,
+  type ReminderSend,
 } from "../../services/hold-reminders.js";
 import { decisionWhen, holdDecisionReminder, provisionalStatus } from "../../services/email-templates.js";
 import type { Database } from "../../db/client.js";
@@ -146,6 +148,23 @@ describe("runHoldReminderPassOnHolds", () => {
     expect(summary.reminders[0]?.outcome).toBe("sent");
   });
 
+  it("counts a reminder an earlier pass already sent apart from the ones it sent", async () => {
+    const settled = "00000000-0000-4000-8000-00000000000a";
+    const send = vi.fn((_payload: unknown, options: { readonly idempotencyKey: string; readonly onSettledBefore?: () => void }) => {
+      if (options.idempotencyKey.includes(settled)) options.onSettledBefore?.();
+      return Promise.resolve(true);
+    });
+    const summary = await runHoldReminderPassOnHolds(
+      [dueHold(settled), dueHold("00000000-0000-4000-8000-00000000000b")],
+      { db: DB, now: NOW, send },
+    );
+    expect(summary).toMatchObject({ due: 2, sent: 1, settledBefore: 1, failed: 0 });
+    expect(Object.fromEntries(summary.reminders.map((row) => [row.bookingId, row.outcome]))).toEqual({
+      [settled]: "settled_before",
+      "00000000-0000-4000-8000-00000000000b": "sent",
+    });
+  });
+
   it("dryRun reports what would send without calling the send layer", async () => {
     const send = vi.fn().mockResolvedValue(true);
     const summary = await runHoldReminderPassOnHolds(
@@ -189,6 +208,29 @@ describe("runHoldReminderPassOnHolds", () => {
       { db: DB, now: NOW, send },
     );
     expect(summary).toMatchObject({ scanned: 2, due: 2, sent: 1, failed: 1 });
+  });
+
+  it("does not tell the old owner of a hold given to somebody else between a failed send and its retry", async () => {
+    const kept = dueHold("00000000-0000-4000-8000-000000000012", "keeps@venue.example.test");
+    const handedOver = dueHold("00000000-0000-4000-8000-000000000013", "before@venue.example.test");
+    const owners = new Map<string, ReminderOwner>([
+      [kept.id, { email: "keeps@venue.example.test", name: "Fiona" }],
+      [handedOver.id, { email: "before@venue.example.test", name: "Callum" }],
+    ]);
+    // The mail provider is busy at each first try. During the pause one hold
+    // is given to somebody else; then the mailer asks, as it does before each
+    // retry, whether the reminder is still to go, and the retry gets through.
+    const told: string[] = [];
+    const send: ReminderSend = async (payload, options) => {
+      if (payload.to === "before@venue.example.test") owners.set(handedOver.id, { email: "after@venue.example.test", name: "Moira" });
+      if (options.stillWanted !== undefined && !(await options.stillWanted())) return false;
+      told.push(payload.to);
+      return true;
+    };
+    const summary = await runHoldReminderPassOnHolds([handedOver, kept], { db: DB, now: NOW, send },
+      (asked) => Promise.resolve(owners.get(asked.id) ?? null));
+    expect(told).toEqual(["keeps@venue.example.test"]);
+    expect(summary).toMatchObject({ due: 2, sent: 1, failed: 1 });
   });
 
   it("stamps the key with the decision's Europe/London day, not the UTC day", async () => {

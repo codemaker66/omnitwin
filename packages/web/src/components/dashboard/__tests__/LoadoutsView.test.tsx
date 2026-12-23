@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Loadout, LoadoutDetail as LoadoutDetailData, LoadoutDetailPhoto, LoadoutPhoto } from "../../../api/loadouts.js";
 import type { Space } from "../../../api/spaces.js";
+import { ApiError } from "../../../api/client.js";
 import { LoadoutDetail } from "../LoadoutDetail.js";
 import { LoadoutsView } from "../LoadoutsView.js";
-import { clientFailure, unreadableAnswer } from "../../../test/client-failure.js";
+import { bareAnswer, clientFailure, jsonAnswer, unreadableAnswer } from "../../../test/client-failure.js";
 
 const VENUE_ID = "00000000-0000-4000-8000-000000008001";
 const SPACE_ID = "00000000-0000-4000-8000-000000008002";
@@ -62,7 +63,7 @@ vi.mock("../../../api/spaces.js", () => ({
 }));
 
 vi.mock("../../../stores/auth-store.js", () => ({
-  useAuthStore: (selector: (state: typeof authState) => unknown): unknown => selector(authState),
+  useAuthStore: Object.assign((selector: (state: typeof authState) => unknown): unknown => selector(authState), { getState: () => authState }),
 }));
 
 vi.mock("../../../stores/toast-store.js", () => ({
@@ -71,10 +72,10 @@ vi.mock("../../../stores/toast-store.js", () => ({
 }));
 
 vi.mock("../../shared/FileUploader.js", () => ({
-  FileUploader: (props: { readonly onUploaded: (fileId: string, filename: string) => void }) => (
+  FileUploader: (props: { readonly onUploaded: (fileId: string, filename: string, person: string | null) => Promise<void> }) => (
     <button
       type="button"
-      onClick={() => { props.onUploaded("00000000-0000-4000-8000-000000008099", "uploaded.jpg"); }}
+      onClick={() => { void props.onUploaded("00000000-0000-4000-8000-000000008099", "uploaded.jpg", authState.user?.id ?? null); }}
     >
       Mock upload
     </button>
@@ -275,6 +276,75 @@ describe("LoadoutsView", () => {
     await waitFor(() => { expect(mocks.listLoadouts).toHaveBeenCalledTimes(2); });
   });
 
+  // No clear answer: the API may have made it before what stands in front of it gave up. The list says whether it did,
+  // so that a second press never makes it twice.
+  describe("a create that no clear answer came to", () => {
+    const MADE = loadoutFixture({ id: "00000000-0000-4000-8000-000000008030", name: "Wedding reset" });
+    const create = async (): Promise<void> => {
+      render(<LoadoutsView />);
+      await screen.findByRole("button", { name: "Open reference loadout Dinner reset reference" });
+      fireEvent.click(screen.getByRole("button", { name: "New loadout" }));
+      fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    };
+    const IN_DOUBT = "No clear answer came, so “Wedding reset” may or may not have been made. Try again: it is made only if the list does not show it.";
+
+    it.each([
+      ["a bare 502", () => clientFailure(bareAnswer(502), "POST")],
+      ["a dropped connection", () => Promise.resolve(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))],
+    ])("goes on as made when the list has it after %s", async (_case, failure) => {
+      mocks.createLoadout.mockRejectedValueOnce(await failure());
+      mocks.listLoadouts.mockResolvedValueOnce([loadoutFixture()]).mockResolvedValue([loadoutFixture(), MADE]);
+      await create();
+      await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New reference loadout" })).toBeNull(); });
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+      expect(mocks.addToast.mock.calls).toEqual([["“Wedding reset” is on the list", "success"]]);
+      expect(await screen.findByRole("button", { name: "Open reference loadout Wedding reset" })).toBeTruthy();
+    });
+
+    it("says it may or may not be made when the list does not have it, and looks again before a second press makes one", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      expect((await screen.findByTestId("loadout-create-error")).textContent).toContain(IN_DOUBT);
+      expect(mocks.addToast).not.toHaveBeenCalled();
+      // It landed late: the second press finds it, and makes no other.
+      mocks.listLoadouts.mockResolvedValue([loadoutFixture(), MADE]);
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(screen.queryByRole("dialog", { name: "New reference loadout" })).toBeNull(); });
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+    });
+
+    it("makes it on a second press when the list still does not have it", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      await screen.findByTestId("loadout-create-error");
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]); });
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(2);
+    });
+
+    it("makes nothing on a second press while the list cannot be read, and says so", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      await screen.findByTestId("loadout-create-error");
+      mocks.listLoadouts.mockRejectedValueOnce(new Error("loadouts offline"));
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => {
+        expect(screen.getByTestId("loadout-create-error").textContent)
+          .toContain("No clear answer came to say whether “Wedding reset” was made, and the list could not be read. Try again: it is made only if the list does not show it.");
+      });
+      expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
+    });
+
+    // The one of that name that stood there before is not the one sent.
+    it("does not take an older loadout of the same name for it", async () => {
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      mocks.listLoadouts.mockResolvedValue([loadoutFixture(), MADE]);
+      await create();
+      expect((await screen.findByTestId("loadout-create-error")).textContent).toContain(IN_DOUBT);
+    });
+  });
+
   it("keeps create-loadout failures inside the modal", async () => {
     mocks.createLoadout.mockRejectedValueOnce(new Error("create rejected"));
 
@@ -357,9 +427,6 @@ describe("LoadoutDetail never tells a change the API took as failed", () => {
       fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: "Keep main route clear" } });
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
     }],
-    ["a photo linked", "addPhoto", "POST", async () => {
-      fireEvent.click(await screen.findByRole("button", { name: "Mock upload" }));
-    }],
     ["a new order", "reorderPhotos", "POST", async () => {
       fireEvent.click(await screen.findByRole("button", { name: "Move main.jpg down" }));
     }],
@@ -381,6 +448,117 @@ describe("LoadoutDetail never tells a change the API took as failed", () => {
 // T-635 N5, item 15: leaving a caption field keeps what was typed, and the
 // delete says what it does (the loadout is only marked deleted).
 // ---------------------------------------------------------------------------
+// No clear answer came to a change: the loadout read again says whether it was made. It is never told as failed.
+describe("LoadoutDetail looks before it says how a change without a clear answer went", () => {
+  const SIDE_ID = "00000000-0000-4000-8000-000000008014";
+  const side = detailPhotoFixture({ id: SIDE_ID, filename: "side.jpg", caption: "Side door", sortOrder: 1 });
+  const before = detailFixture({ photos: [detailPhotoFixture(), side] });
+  const errorToasts = (): unknown[] => mocks.addToast.mock.calls.filter(([, kind]) => kind === "error");
+  const CHANGES = [
+    ["a new name", "updateLoadout", "PATCH", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Edit name" }));
+      fireEvent.change(screen.getByLabelText("Loadout name"), { target: { value: "Wedding reset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    }, detailFixture({ name: "Wedding reset", photos: [detailPhotoFixture(), side] }),
+    "No clear answer came, so this name may or may not be saved. You can save it again."],
+    ["a caption", "updatePhoto", "PATCH", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Main entrance" }));
+      fireEvent.change(screen.getByLabelText("Caption for main.jpg"), { target: { value: "Keep main route clear" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    }, detailFixture({ photos: [detailPhotoFixture({ caption: "Keep main route clear" }), side] }),
+    "No clear answer came, so this caption may or may not be saved. You can save it again."],
+    ["a new order", "reorderPhotos", "POST", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Move main.jpg down" }));
+    }, detailFixture({ photos: [side, detailPhotoFixture()] }),
+    "No clear answer came, so the new order may or may not be saved. You can move the photo again."],
+    ["a removed photo", "deletePhoto", "DELETE", async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Remove main.jpg" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+    }, detailFixture({ photos: [side] }),
+    "No clear answer came, so this photo may or may not be removed. You can remove it again."],
+  ] as const;
+  const open = (onDeleted: () => void = () => undefined): void => {
+    render(<LoadoutDetail venueId={VENUE_ID} spaceId={SPACE_ID} loadoutId={LOADOUT_ID} onBack={() => undefined} onDeleted={onDeleted} />);
+  };
+
+  it.each(CHANGES)("goes on with %s as done when the loadout shows it", async (_change, call, method, change, after) => {
+    mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(after);
+    mocks[call].mockRejectedValueOnce(await clientFailure(bareAnswer(502), method));
+    open();
+    await change();
+    await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Save" })).toBeNull(); });
+    expect(mocks[call]).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it.each(CHANGES)("says %s may or may not be made when the loadout does not show it", async (_change, call, method, change, _after, said) => {
+    mocks.getLoadout.mockResolvedValue(before);
+    mocks[call].mockRejectedValueOnce(await clientFailure(bareAnswer(502), method));
+    open();
+    await change();
+    expect((await screen.findByTestId("loadout-action-error")).textContent).toContain(said);
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it("says it may or may not be made when the loadout cannot be read again either", async () => {
+    const [, call, method, change, , said] = CHANGES[0];
+    mocks.getLoadout.mockResolvedValueOnce(before).mockRejectedValue(new Error("detail unavailable"));
+    mocks[call].mockRejectedValueOnce(await clientFailure(bareAnswer(502), method));
+    open();
+    await change();
+    expect((await screen.findByTestId("loadout-action-error")).textContent).toContain(said);
+    expect(errorToasts()).toEqual([]);
+  });
+
+  const deleteIt = async (): Promise<void> => {
+    fireEvent.click(await screen.findByRole("button", { name: "Delete Loadout" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
+  };
+  const GONE = (): Promise<ApiError> => clientFailure(jsonAnswer({ error: "Loadout not found", code: "NOT_FOUND" }, 404), "GET");
+
+  it("goes on as deleted when the API no longer has the loadout", async () => {
+    const onDeleted = vi.fn();
+    mocks.getLoadout.mockResolvedValueOnce(before).mockRejectedValueOnce(await GONE());
+    mocks.deleteLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "DELETE"));
+    open(onDeleted);
+    await deleteIt();
+    await waitFor(() => { expect(onDeleted).toHaveBeenCalledTimes(1); });
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it("goes on as deleted when a second delete finds it gone", async () => {
+    const onDeleted = vi.fn();
+    mocks.deleteLoadout.mockRejectedValueOnce(await GONE());
+    open(onDeleted);
+    await deleteIt();
+    await waitFor(() => { expect(onDeleted).toHaveBeenCalledTimes(1); });
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it("says a delete may or may not be made while the API still has the loadout", async () => {
+    const onDeleted = vi.fn();
+    mocks.deleteLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "DELETE"));
+    open(onDeleted);
+    await deleteIt();
+    expect((await screen.findByTestId("loadout-action-error")).textContent)
+      .toContain("No clear answer came, so this loadout may or may not be deleted. You can delete it again.");
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it("takes a photo the API no longer has as removed", async () => {
+    mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(detailFixture({ photos: [side] }));
+    mocks.deletePhoto.mockRejectedValueOnce(await clientFailure(jsonAnswer({ error: "Photo not found", code: "NOT_FOUND" }, 404), "DELETE"));
+    open();
+    await CHANGES[3][3]();
+    await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Photo removed", "success"]]); });
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
+  });
+});
+
 describe("LoadoutDetail keeps what is typed and says what a delete does", () => {
   function renderDetail(): void {
     render(
@@ -438,6 +616,14 @@ describe("LoadoutDetail keeps what is typed and says what a delete does", () => 
     await screen.findByRole("button", { name: "Main entrance" });
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getAllByText("main.jpg").length).toBeGreaterThan(0);
+  });
+
+  // The nightly clean-up deletes the file of a photo that is on no loadout (T-668).
+  it("says before a photo is removed that its file is then deleted for good", async () => {
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove main.jpg" }));
+    expect(within(screen.getByRole("dialog", { name: "Remove Photo" }))
+      .getByText("Remove this photo from the loadout? Its file is then deleted for good, within a few days.")).toBeTruthy();
   });
 
   // Master CI 43218818843 (12 Nov 2026): a photo's Remove stayed live while

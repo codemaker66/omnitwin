@@ -1,4 +1,5 @@
-import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   ConfigurationReviewStatusSchema,
   buildSheetPaperCheckUrl,
@@ -29,6 +30,58 @@ import type { Database } from "../db/client.js";
 // Versions are per configuration (one room's layout). The answer is about
 // "this room's sheet", not the whole event, until an event-level issue exists.
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// How a working copy names its layout.
+//
+// A copy printed before approval has no approved snapshot to name, so its
+// link names the layout. It never carries the layout's id: a visitor's plan
+// is read, and saved over, by whoever holds its id (routes/public-configs.ts),
+// and paper leaves the building. The link's `c` carries a handle instead: a
+// SHA-256 digest of the id under this service's own prefix, cut to a UUID's
+// length and marked version 8 (the standard's version for a maker's own
+// scheme), so the check page, its offline answer and the public query read it
+// exactly as they read `c` before. The id cannot be worked back from it, and
+// nothing but this check answers to it.
+//
+// The derivation is fixed for good: a copy printed today must still be
+// answered. Copies printed before the handle carry the layout's own id, and
+// are answered by it as they always were.
+//
+// The check finds a handle's layout by working out the same handle for each
+// layout inside PostgreSQL: a scan of the layouts table. Every function in
+// the expression is immutable, so it can be given an index of its own; that
+// is a migration, left until the table's size asks for it.
+// ---------------------------------------------------------------------------
+
+const WORKING_COPY_HANDLE_PREFIX = "venviewer:sheet-paper:working-copy:v1:";
+
+/** A handle among UUIDs: version 8, variant "a". No id the database makes has this shape. */
+const WORKING_COPY_HANDLE_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/u;
+
+/** The handle a working copy's link carries for a layout. */
+export function workingCopyHandle(configId: string): string {
+  const digest = createHash("sha256")
+    .update(WORKING_COPY_HANDLE_PREFIX, "utf8")
+    .update(Buffer.from(configId.replaceAll("-", ""), "hex"))
+    .digest("hex");
+  const hex = `${digest.slice(0, 12)}8${digest.slice(13, 16)}a${digest.slice(17, 32)}`;
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/** The same handle, worked out by PostgreSQL from a layout's row. */
+const handleOfLayout = sql`(overlay(overlay(encode(substring(sha256(${
+  sql.raw(`'\\x${Buffer.from(WORKING_COPY_HANDLE_PREFIX, "utf8").toString("hex")}'::bytea`)
+} || uuid_send(${configurations.id})) from 1 for 16), 'hex') placing '8' from 13 for 1) placing 'a' from 17 for 1))::uuid`;
+
+/** The layout a working copy's handle names, if any. */
+async function layoutOfHandle(db: Database, handle: string): Promise<string | null> {
+  const [row] = await db.select({ id: configurations.id })
+    .from(configurations)
+    .where(sql`${handleOfLayout} = ${handle}::uuid`)
+    .limit(1);
+  return row?.id ?? null;
+}
 
 /**
  * A layout's sheet is retired only in a state the review machine never
@@ -108,7 +161,8 @@ export function decideSheetPaperCheck(facts: SheetPaperFacts): SheetPaperCheckRe
     : { state: "not_approved" };
 }
 
-/** Read the facts for one scanned link and decide. Three indexed reads at most. */
+/** Read the facts for one scanned link and decide. Three reads at most, all
+ *  indexed but a working copy's handle (layoutOfHandle). */
 export async function resolveSheetPaperCheck(
   db: Database,
   query: SheetPaperCheckQuery,
@@ -132,7 +186,10 @@ export async function resolveSheetPaperCheck(
     named = { version: row.version, sourceHash: row.sourceHash, approvedAt: row.approvedAt };
     claim = { kind: "issued", snapshotId: query.s, version: query.v, fingerprint: query.h };
   } else {
-    configId = query.c;
+    // A handle names its layout. Anything else in `c` is read as a layout's
+    // own id, which a copy printed before the handle carries.
+    const onPaper = query.c.toLowerCase();
+    configId = (WORKING_COPY_HANDLE_SHAPE.test(onPaper) ? await layoutOfHandle(db, onPaper) : null) ?? query.c;
     claim = { kind: "working" };
   }
 
@@ -177,8 +234,10 @@ export interface SheetIssue {
 
 /**
  * The paper check a served sheet carries: its check link and that link as a
- * QR matrix for renderers without an encoder (the web print). Returns null
- * if the QR cannot be encoded; the sheet then prints its sign-in link as before.
+ * QR matrix for renderers without an encoder (the web print). A working copy
+ * is named by its layout's handle, never by the layout's id (workingCopyHandle).
+ * Returns null if the QR cannot be encoded; the sheet then prints no code at all
+ * (hallkeeper-pdf-v2.ts sheetQrTarget), never a code for its own address, which names the layout by its id.
  */
 export async function buildSheetPaperCheck(
   baseUrl: string,
@@ -186,7 +245,8 @@ export async function buildSheetPaperCheck(
   issue: SheetIssue | null,
 ): Promise<SheetPaperCheck | null> {
   const url = buildSheetPaperCheckUrl(baseUrl, issue === null
-    ? { kind: "working", configId }
+    // The link's `c` takes the handle in the place the layout's id once stood.
+    ? { kind: "working", configId: workingCopyHandle(configId) }
     : { kind: "issued", issue: { snapshotId: issue.snapshotId, version: issue.version, fingerprint: paperFingerprint(issue.sourceHash) } });
   try {
     const QRCode = await import("qrcode");

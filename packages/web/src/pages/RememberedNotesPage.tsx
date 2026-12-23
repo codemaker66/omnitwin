@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { DIETARY_MEMORY_CONSENT, DIETARY_NOTE_RETENTION, type RememberedDietaryNote } from "@omnitwin/types";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
-import { ApiError, plainFailureWords, withoutAnotherGo } from "../api/client.js";
+import { ApiError, plainFailureWords, reachedButUnread, withoutAnotherGo } from "../api/client.js";
+import { saveMayHaveLanded } from "../lib/unheard-save.js";
 import { listRememberedDietaryNotes, removeRememberedDietaryNote } from "../api/dietary-memory.js";
 import { longDate } from "../lib/dietary-memory.js";
 import "./RememberedNotesPage.css";
@@ -121,17 +122,21 @@ export function RememberedNotesPage(): React.ReactElement {
 /** The page's own next step after a removal that did not go. */
 const REMOVE_AGAIN = "Try again, or ask the venue's events team to remove it.";
 
-/** What a removal that did not go is told, after "The note was not removed.":
- *  why, as a sentence of its own, in plain words where the API gave only its
- *  catch-all and closed with a full stop where the words brought none, then
- *  one next step. The page's own, without the client's "Try again in a
- *  moment." before it; or, when the sign-in has run out, the client's own
- *  "please sign in again" alone, as another go would meet the same. */
-function whyNotRemoved(error: unknown): string {
-  const signInAgain = error instanceof ApiError && error.status === 401;
+/** What is said of a removal that failed: that the note was not removed, or,
+ *  where no clear answer came, that it may not have been; why, as a sentence
+ *  of its own, in plain words where the API gave only its catch-all and closed
+ *  with a full stop where the words brought none; then one next step. The
+ *  page's own, without the client's "Try again in a moment." before it; or,
+ *  when the sign-in has run out, the client's own "please sign in again"
+ *  alone, as another go would meet the same. A removal the API took, whose
+ *  answer could not be read, is said in the client's words alone. */
+function removalFailure(error: unknown): string {
+  if (reachedButUnread(error)) return error.message;
+  const verdict = saveMayHaveLanded(error) ? "The note may not have been removed." : "The note was not removed.";
   const words = withoutAnotherGo(plainFailureWords(error).trim());
   const why = words === "" ? "The request did not finish." : /[.!?]$/u.test(words) ? words : `${words}.`;
-  return signInAgain ? why : `${why} ${REMOVE_AGAIN}`;
+  const signInAgain = error instanceof ApiError && error.status === 401;
+  return signInAgain ? `${verdict} ${why}` : `${verdict} ${why} ${REMOVE_AGAIN}`;
 }
 
 function NoteCard({ note, onRemoved }: {
@@ -166,7 +171,7 @@ function NoteCard({ note, onRemoved }: {
         return;
       }
       removingRef.current = false;
-      setProblem(whyNotRemoved(error));
+      setProblem(removalFailure(error));
       setRemoving(false);
     }
   };
@@ -203,7 +208,7 @@ function NoteCard({ note, onRemoved }: {
         </p>
       </div>
       {problem !== null && (
-        <p className="rn-problem" role="alert">The note was not removed. {problem}</p>
+        <p className="rn-problem" role="alert">{problem}</p>
       )}
     </li>
   );

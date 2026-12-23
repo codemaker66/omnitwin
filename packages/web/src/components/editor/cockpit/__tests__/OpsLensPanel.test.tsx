@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // Mock only the network edges; stores + model stay real.
@@ -22,6 +22,7 @@ vi.mock("../../../../api/events.js", async (importOriginal) => {
 });
 
 import { OpsLensPanel } from "../OpsLensPanel.js";
+import { LINKED_EVENT_READ_WAIT_MS } from "../../../../hooks/use-linked-event.js";
 import { ApiError } from "../../../../api/client.js";
 import { usePlacementStore } from "../../../../stores/placement-store.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
@@ -435,5 +436,239 @@ describe("OpsLensPanel", () => {
     });
     expect(mocks.linkEventConfiguration).toHaveBeenCalledTimes(2);
     expect(mocks.compileOpsHandoffPack).toHaveBeenNthCalledWith(2, { configId: CONFIG_ID, eventId: EVENT_ID });
+  });
+});
+
+const EVENT_UNREAD_WORDS = "Event unavailable. The pack compiles without the event, so it won't reach the event day board.";
+
+describe("OpsLensPanel: the event the planner was opened from", () => {
+  function signInHallkeeper(): void {
+    useAuthStore.getState().setUser({ id: "u2", email: "", role: "hallkeeper", platformRole: "none", venueId: VENUE_ID, name: "Hallkeeper" });
+  }
+
+  /** The event as it is when this layout is already linked to it. */
+  function linkedGraph(): unknown {
+    const graph = eventGraph() as { readonly configurationLinks: unknown[] };
+    return { ...graph, configurationLinks: [{
+      id: "99999999-9999-4999-8999-999999999999", eventId: EVENT_ID, configurationId: CONFIG_ID,
+      layoutVariantId: null, linkType: "source_configuration", createdAt: "2026-09-15T09:00:00.000Z",
+    }] };
+  }
+
+  function held(): { readonly answer: (value: unknown) => void; readonly fail: (error: unknown) => void } {
+    let answer: (value: unknown) => void = () => undefined;
+    let fail: (error: unknown) => void = () => undefined;
+    mocks.getEventPhaseGraph.mockImplementationOnce(() => new Promise((resolve, reject) => { answer = resolve; fail = reject; }));
+    return { answer: (value) => { answer(value); }, fail: (error) => { fail(error); } };
+  }
+
+  beforeEach(() => {
+    useEditorStore.setState({ configId: CONFIG_ID, venueId: VENUE_ID });
+    usePlacementStore.setState({ placedItems: place(chair(), 20) });
+    mocks.compileOpsHandoffPack.mockResolvedValue(compiled({
+      pack: { id: "pk7", summary: "Setup plan compiled.", status: "compiled" },
+      opsTasks: [{}], loadInSequence: [{}],
+    }));
+  });
+
+  it("compiles a hallkeeper's pack against the event its layout is already linked to, asking the events route nothing", async () => {
+    signInHallkeeper();
+    // The events route refuses a hallkeeper: asked, it would have unbound the pack.
+    mocks.linkEventConfiguration.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
+    mocks.getEventPhaseGraph.mockResolvedValue(linkedGraph());
+
+    renderPanel(`?eventId=${EVENT_ID}`);
+    expect((await screen.findByTestId("ops-event-binding")).textContent)
+      .toBe("Attached to Baxter wedding, so this pack reaches the event day board.");
+    fireEvent.click(screen.getByTestId("ops-compile"));
+
+    await waitFor(() => { expect(screen.getByTestId("ops-pack-result")).toBeTruthy(); });
+    expect(mocks.linkEventConfiguration).not.toHaveBeenCalled();
+    expect(mocks.compileOpsHandoffPack).toHaveBeenCalledWith({ configId: CONFIG_ID, eventId: EVENT_ID });
+    expect(screen.getByTestId("ops-event-binding").textContent).toMatch(/^Attached to Baxter wedding/);
+  });
+
+  it("holds Compile while the event is still being read, then compiles the pack against it", async () => {
+    signInStaff();
+    const read = held();
+    renderPanel(`?eventId=${EVENT_ID}`);
+
+    const button = screen.getByTestId("ops-compile");
+    expect(button.textContent).toBe("Loading event…");
+    expect(button).toHaveProperty("disabled", true);
+    fireEvent.click(button);
+    expect(mocks.compileOpsHandoffPack).not.toHaveBeenCalled();
+    expect(mocks.linkEventConfiguration).not.toHaveBeenCalled();
+
+    read.answer(eventGraph());
+    await waitFor(() => { expect(screen.getByTestId("ops-compile").textContent).toBe("Compile ops handoff pack"); });
+    fireEvent.click(screen.getByTestId("ops-compile"));
+    await waitFor(() => { expect(screen.getByTestId("ops-pack-result")).toBeTruthy(); });
+    expect(mocks.compileOpsHandoffPack).toHaveBeenCalledTimes(1);
+    expect(mocks.compileOpsHandoffPack).toHaveBeenCalledWith({ configId: CONFIG_ID, eventId: EVENT_ID });
+  });
+
+  it("says, before any compile, that a pack would go without an event it could not read, and reads it again on request", async () => {
+    signInHallkeeper();
+    const read = held();
+    renderPanel(`?eventId=${EVENT_ID}`);
+    read.fail(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
+
+    const note = await screen.findByTestId("ops-event-unread");
+    expect(note.textContent).toBe(EVENT_UNREAD_WORDS);
+    expect(note.className).toMatch(/lens-panel__note--warn/);
+    expect(mocks.compileOpsHandoffPack).not.toHaveBeenCalled();
+
+    mocks.getEventPhaseGraph.mockResolvedValue(linkedGraph());
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect((await screen.findByTestId("ops-event-binding")).textContent)
+      .toBe("Attached to Baxter wedding, so this pack reaches the event day board.");
+    expect(screen.queryByTestId("ops-event-unread")).toBeNull();
+    fireEvent.click(screen.getByTestId("ops-compile"));
+    await waitFor(() => { expect(screen.getByTestId("ops-pack-result")).toBeTruthy(); });
+    expect(mocks.compileOpsHandoffPack).toHaveBeenCalledWith({ configId: CONFIG_ID, eventId: EVENT_ID });
+  });
+
+  // Compile goes from "Loading event…" to free as the read fails: a person
+  // who cannot see the panel hears why, before they compile.
+  it("says that the event could not be read as a status, heard as Compile comes free", async () => {
+    signInHallkeeper();
+    const read = held();
+    renderPanel(`?eventId=${EVENT_ID}`);
+    read.fail(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
+
+    const note = await screen.findByTestId("ops-event-unread");
+    expect(note.closest("[role=status]")).toBe(screen.getByTestId("ops-event-status"));
+    expect(screen.getByTestId("ops-compile")).toHaveProperty("disabled", false);
+  });
+
+  // A screen reader says what is put into a status region that is already on
+  // the page, and often nothing of one that arrives full. So the region is on
+  // the page, empty, before the read fails or runs out of time, the words go
+  // into that same element, and the button that reads again stays outside it
+  // (its name would be read with the words).
+  async function expectTheWordsPutIntoTheRegion(finishTheRead: () => Promise<void>): Promise<void> {
+    const region = screen.getByTestId("ops-event-status");
+    expect(region.getAttribute("role")).toBe("status");
+    expect(region.textContent).toBe("");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    await finishTheRead();
+    await waitFor(() => { expect(region.textContent).toBe(EVENT_UNREAD_WORDS); });
+    expect(screen.getByTestId("ops-event-status")).toBe(region);
+    expect(region.querySelector("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  }
+
+  it("keeps one status region on the page before its words, and puts them into it when the read fails", async () => {
+    signInHallkeeper();
+    const read = held();
+    renderPanel(`?eventId=${EVENT_ID}`);
+    await expectTheWordsPutIntoTheRegion(async () => {
+      read.fail(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
+      await Promise.resolve();
+    });
+  });
+
+  it("keeps one status region on the page before its words, and puts them into it when the read runs out of time", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      signInHallkeeper();
+      held();
+      renderPanel(`?eventId=${EVENT_ID}`);
+      await expectTheWordsPutIntoTheRegion(async () => {
+        await act(async () => { vi.advanceTimersByTime(LINKED_EVENT_READ_WAIT_MS); await Promise.resolve(); });
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("compiles without the event only once that has been said, when the event cannot be read", async () => {
+    signInStaff();
+    mocks.getEventPhaseGraph.mockRejectedValue(new ApiError(503, "Service unavailable", "UNAVAILABLE"));
+    renderPanel(`?eventId=${EVENT_ID}`);
+    await screen.findByTestId("ops-event-unread");
+
+    fireEvent.click(screen.getByTestId("ops-compile"));
+    await waitFor(() => { expect(screen.getByTestId("ops-pack-result")).toBeTruthy(); });
+    expect(mocks.compileOpsHandoffPack).toHaveBeenCalledWith({ configId: CONFIG_ID });
+    expect(mocks.linkEventConfiguration).not.toHaveBeenCalled();
+    expect(screen.getByTestId("ops-event-unread")).toBeTruthy();
+  });
+
+  // A guard: no route removes a link today, so the compiler's refusal for
+  // want of one is planted here as the answer to the first compile.
+  it("reads the event again when the compiler finds no link, and the next press does what the note then says", async () => {
+    signInStaff();
+    mocks.getEventPhaseGraph.mockResolvedValueOnce(linkedGraph()).mockResolvedValue(eventGraph());
+    mocks.compileOpsHandoffPack
+      .mockRejectedValueOnce(new ApiError(409, "Bind this approved configuration to the event before compiling its Ops handoff", "EVENT_CONFIGURATION_BINDING_REQUIRED"))
+      .mockResolvedValue(compiled({ pack: { id: "pk8", summary: "Setup plan compiled.", status: "compiled" }, opsTasks: [{}], loadInSequence: [{}] }));
+
+    renderPanel(`?eventId=${EVENT_ID}`);
+    expect((await screen.findByTestId("ops-event-binding")).textContent).toMatch(/^Attached to Baxter wedding/);
+    fireEvent.click(screen.getByTestId("ops-compile"));
+
+    // The compiler found no link: the event is read again and the note says what stands.
+    await waitFor(() => {
+      expect(screen.getByTestId("ops-event-binding").textContent).toMatch(/^Not attached to Baxter wedding yet/);
+    });
+    expect(mocks.getEventPhaseGraph).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByTestId("ops-compile"));
+    await waitFor(() => { expect(screen.getByTestId("ops-pack-result")).toBeTruthy(); });
+    expect(mocks.linkEventConfiguration).toHaveBeenCalledWith(EVENT_ID, { configurationId: CONFIG_ID, linkType: "source_configuration" });
+    expect(mocks.compileOpsHandoffPack).toHaveBeenNthCalledWith(2, { configId: CONFIG_ID, eventId: EVENT_ID });
+  });
+
+  it("stops waiting for a read of the event that never answers, and says so with Try again", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      signInHallkeeper();
+      held();
+      renderPanel(`?eventId=${EVENT_ID}`);
+      expect(screen.getByTestId("ops-compile").textContent).toBe("Loading event…");
+
+      await act(async () => { vi.advanceTimersByTime(LINKED_EVENT_READ_WAIT_MS); await Promise.resolve(); });
+      expect(screen.getByTestId("ops-event-unread").textContent).toBe(EVENT_UNREAD_WORDS);
+      expect(screen.getByTestId("ops-compile")).toHaveProperty("disabled", false);
+
+      mocks.getEventPhaseGraph.mockResolvedValue(linkedGraph());
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await waitFor(() => {
+        expect(screen.getByTestId("ops-event-binding").textContent).toMatch(/^Attached to Baxter wedding/);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never says a pack compiled without the event reaches its board when the event's answer comes late", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      signInHallkeeper();
+      const read = held();
+      renderPanel(`?eventId=${EVENT_ID}`);
+      await act(async () => { vi.advanceTimersByTime(LINKED_EVENT_READ_WAIT_MS); await Promise.resolve(); });
+      expect(screen.getByTestId("ops-event-unread")).toBeTruthy();
+
+      // The hallkeeper compiles on the warning: the pack goes without the event.
+      fireEvent.click(screen.getByTestId("ops-compile"));
+      await waitFor(() => { expect(screen.getByTestId("ops-pack-result")).toBeTruthy(); });
+      expect(mocks.compileOpsHandoffPack).toHaveBeenLastCalledWith({ configId: CONFIG_ID });
+
+      // The event's answer lands late: the layout is linked, but this pack is not on the board.
+      await act(async () => { read.answer(linkedGraph()); await Promise.resolve(); });
+      const note = await screen.findByTestId("ops-event-binding");
+      expect(note.textContent).not.toMatch(/this pack reaches the event day board/);
+      expect(note.textContent).toBe("Not attached to Baxter wedding yet — compiling attaches it so the pack reaches the event day board.");
+
+      fireEvent.click(screen.getByTestId("ops-compile"));
+      await waitFor(() => { expect(mocks.compileOpsHandoffPack).toHaveBeenLastCalledWith({ configId: CONFIG_ID, eventId: EVENT_ID }); });
+      await waitFor(() => { expect(screen.getByTestId("ops-event-binding").textContent).toMatch(/^Attached to Baxter wedding/); });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

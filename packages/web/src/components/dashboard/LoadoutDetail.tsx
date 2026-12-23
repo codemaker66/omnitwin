@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as loadoutsApi from "../../api/loadouts.js";
 import type { LoadoutDetail as LoadoutDetailData } from "../../api/loadouts.js";
-import { reachedButUnread } from "../../api/client.js";
 import { FileUploader } from "../shared/FileUploader.js";
 import { ConfirmModal } from "../shared/ConfirmModal.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
+import { ApiError, reachedButUnread, withoutAnotherGo } from "../../api/client.js";
+import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 
 // ---------------------------------------------------------------------------
@@ -76,6 +77,28 @@ function PreviewFallback({ filename }: { readonly filename: string }): React.Rea
 // linking, a reorder, a caption): the confirm waits instead of being dropped.
 const OTHER_CHANGE_SAVING = "Waiting for the other change to save";
 
+/** Whether a change that failed may have been made all the same: no answer came, or the server failed on the way to one. */
+function mayHaveLanded(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+}
+
+/** A change that no clear answer came to, and that the loadout read again does not show: it may land yet, or have been
+ *  made while the loadout could not be read. Every such change is only made once, however often it is sent, so what is
+ *  said of it can ask for another go. */
+class InDoubt extends Error {
+  constructor(what: string, again: string) {
+    super(`No clear answer came, so ${what} may or may not be ${again}`);
+    this.name = "InDoubt";
+  }
+}
+
+/** The API no longer has what was to be removed: a removal before this one landed unanswered, or a colleague's did. */
+function isGone(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404 && error.code === "NOT_FOUND";
+}
+
+const reasonOf = (error: unknown): string => (error instanceof Error ? withoutAnotherGo(error.message) : "It was refused.");
+
 export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }: LoadoutDetailProps): React.ReactElement {
   const [loadout, setLoadout] = useState<LoadoutDetailData | null>(null);
   const [loadState, setLoadState] = useState<DetailLoadState>("loading");
@@ -84,12 +107,22 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const [nameValue, setNameValue] = useState("");
   const [editingCaption, setEditingCaption] = useState<string | null>(null);
   const [captionValue, setCaptionValue] = useState("");
+  // The caption open now, for a save that ends after the person has moved on.
+  const captionOpen = useRef<string | null>(null);
+  useEffect(() => { captionOpen.current = editingCaption; }, [editingCaption]);
   const [showDelete, setShowDelete] = useState(false);
   const [showDeletePhoto, setShowDeletePhoto] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  // Uploaded photos being put on the loadout or waiting their turn for it.
+  // The ref is for the code that runs between two of them, before a render.
+  const [adding, setAdding] = useState(0);
+  const photosAdding = useRef(0);
+  const busy = busyAction !== null || adding > 0;
+  // The page was not read again after a change, so it may be behind it.
+  const [behind, setBehind] = useState(false);
   // Photos whose preview failed even with a fresh signed URL: they show the
   // filename instead.
   const [brokenPhotoIds, setBrokenPhotoIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -107,32 +140,81 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   // photo's current URL before React has committed the new one.
   const shownLoadout = useRef<LoadoutDetailData | null>(null);
 
-  const refresh = useCallback((): void => {
+  // The loadout this page is open on; none once it has been left.
+  const openOn = useRef<string | null>(null);
+  // Every change to the loadout waits for the one before it to end, and for
+  // the page to have been read again after it.
+  const lastChange = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = (change: () => Promise<void>): Promise<void> => {
+    const turn = lastChange.current.then(change);
+    lastChange.current = turn.catch(() => undefined);
+    return turn;
+  };
+
+  // Makes a change in its turn and reads the loadout again, which shows it. A
+  // change the API answered 2xx is made, though its answer could not be read.
+  // One that no clear answer came to may be made: it is looked for in that
+  // reading, and in doubt when it is not there.
+  const changeAndRead = (send: () => Promise<unknown>, isMade: (now: LoadoutDetailData) => boolean, inDoubt: InDoubt): Promise<void> => inTurn(async () => {
+    const unheard = await send().then(() => false, (error: unknown) => {
+      if (reachedButUnread(error)) return false;
+      if (error instanceof ApiError && mayHaveLanded(error)) return true;
+      throw error;
+    });
+    await refresh();
+    if (unheard && (shownLoadout.current === null || !isMade(shownLoadout.current))) throw inDoubt;
+  });
+
+  // Reads the loadout. "Loading" is for a page with nothing on it yet: after a
+  // change the page stays as it is until the answer is here, with its uploads,
+  // whatever is being typed and what was said of a change that failed.
+  const refresh = useCallback(async (): Promise<void> => {
+    if (openOn.current !== loadoutId) return;
     loadGeneration.current += 1;
     const generation = loadGeneration.current;
-    urlRefresh.current = "idle";
-    waitingPhotoUrls.current = new Map();
-    setBrokenPhotoIds(new Set());
-    setLoadState("loading");
-    setLoadErrorMessage(null);
-    setActionError(null);
-    void loadoutsApi.getLoadout(venueId, spaceId, loadoutId).then((data) => {
+    // A preview that fails while this read is out waits for its fresh URL.
+    urlRefresh.current = "refreshing";
+    if (shownLoadout.current === null) {
+      setLoadState("loading");
+      setLoadErrorMessage(null);
+      setActionError(null);
+    }
+    try {
+      const data = await loadoutsApi.getLoadout(venueId, spaceId, loadoutId);
       if (generation !== loadGeneration.current) return;
+      const sameUrl = data.photos.filter((photo) => photo.readUrl !== null && photo.readUrl === waitingPhotoUrls.current.get(photo.id));
+      urlRefresh.current = "idle";
+      waitingPhotoUrls.current = new Map();
       shownLoadout.current = data;
       setLoadout(data);
-      setNameValue(data.name);
+      setBrokenPhotoIds(new Set(sameUrl.map((photo) => photo.id)));
+      setBehind(false);
       setLoadState("loaded");
-    }).catch((error: unknown) => {
+    } catch (error: unknown) {
       if (generation !== loadGeneration.current) return;
-      shownLoadout.current = null;
+      if (shownLoadout.current !== null) {
+        const waiting = [...waitingPhotoUrls.current.keys()];
+        urlRefresh.current = "spent";
+        waitingPhotoUrls.current = new Map();
+        setBrokenPhotoIds((prev) => new Set([...prev, ...waiting]));
+        setBehind(true);
+        return;
+      }
       setLoadout(null);
       setLoadState("error");
       setLoadErrorMessage(error instanceof Error ? error.message : "Loadout unavailable.");
       addToast("Failed to load loadout", "error");
-    });
+    }
   }, [venueId, spaceId, loadoutId, addToast]);
 
-  useEffect(refresh, [refresh]);
+  useEffect(() => {
+    openOn.current = loadoutId;
+    shownLoadout.current = null;
+    waitingPhotoUrls.current = new Map();
+    setLoadout(null);
+    void refresh();
+    return () => { openOn.current = null; };
+  }, [refresh, loadoutId]);
 
   // A preview failed to load. The first failure of a detail load re-reads the
   // loadout quietly (the grid stays mounted) so fresh URLs replace expired
@@ -171,109 +253,139 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   };
 
   const saveName = async (): Promise<void> => {
-    if (nameValue.trim() === "" || loadout === null || busyAction !== null) return;
+    const name = nameValue.trim();
+    if (name === "" || loadout === null || busy) return;
     setBusyAction("name");
     setActionError(null);
-    const done = (): void => { setEditingName(false); refresh(); };
     try {
-      await loadoutsApi.updateLoadout(venueId, spaceId, loadoutId, { name: nameValue.trim() });
-      done();
+      await changeAndRead(() => loadoutsApi.updateLoadout(venueId, spaceId, loadoutId, { name }), (now) => now.name === name,
+        new InDoubt("this name", "saved. You can save it again."));
+      setEditingName(false);
     } catch (error: unknown) {
-      // Each change below that the API answered 2xx went through, though its
-      // answer could not be read: it goes on as done, and the loadout read
-      // again shows it, never told as failed.
-      if (reachedButUnread(error)) done();
-      else {
-        setActionError(error instanceof Error ? error.message : "Could not update this loadout name.");
-        addToast("Failed to update name", "error");
-      }
+      setActionError(error instanceof Error ? error.message : "Could not update this loadout name.");
+      if (!(error instanceof InDoubt)) addToast("Failed to update name", "error");
     } finally {
       setBusyAction(null);
     }
   };
 
-  const handlePhotoUploaded = async (fileId: string, _filename: string): Promise<void> => {
-    if (busyAction !== null) return;
-    setBusyAction("photo-link");
-    setActionError(null);
-    const done = (): void => { addToast("Photo added", "success"); refresh(); };
+  // Puts an uploaded photo on the loadout, in its turn. It ends once the photo
+  // is on it, and fails with what to tell the person when it is not, or when
+  // nobody can tell. The uploader keeps the function it was given as the photo
+  // was dropped, so nothing here may go by what the page showed then.
+  const handlePhotoUploaded = async (fileId: string, _filename: string, person: string | null): Promise<void> => {
+    photosAdding.current += 1;
+    setAdding(photosAdding.current);
     try {
-      await loadoutsApi.addPhoto(loadoutId, fileId);
-      done();
-    } catch (error: unknown) {
-      if (reachedButUnread(error)) done();
-      else {
-        setActionError(error instanceof Error ? error.message : "Uploaded file could not be linked to this loadout.");
-        addToast("Failed to link photo", "error");
-      }
+      await inTurn(async () => {
+        try {
+          if ((useAuthStore.getState().user?.id ?? null) !== person) {
+            throw new Error("Uploaded, but not on this loadout: the person who gave it is no longer signed in.");
+          }
+          await loadoutsApi.addPhoto(loadoutId, fileId).then(() => undefined, async (error: unknown) => {
+            const refused = new Error(`Uploaded, but not on this loadout. ${reasonOf(error)}`);
+            if (!mayHaveLanded(error)) throw refused;
+            const now = await loadoutsApi.getLoadout(venueId, spaceId, loadoutId).catch(() => null);
+            if (now === null) throw new Error("No answer came, so this photo may or may not be on this loadout. Trying again adds it only once.");
+            if (!now.photos.some((photo) => photo.fileId === fileId)) throw refused;
+          });
+          addToast("Photo added", "success");
+        } finally {
+          // The page is read once, after the last of those given together.
+          if (photosAdding.current === 1) await refresh();
+        }
+      });
     } finally {
-      setBusyAction(null);
+      photosAdding.current -= 1;
+      setAdding(photosAdding.current);
     }
   };
 
   const saveCaption = async (photoId: string): Promise<void> => {
-    if (busyAction !== null) return;
+    if (busy) return;
+    const words = captionValue;
     setBusyAction(`caption:${photoId}`);
     setActionError(null);
-    const done = (): void => { setEditingCaption(null); refresh(); };
     try {
-      await loadoutsApi.updatePhoto(loadoutId, photoId, { caption: captionValue });
-      done();
+      await changeAndRead(() => loadoutsApi.updatePhoto(loadoutId, photoId, { caption: words }),
+        (now) => now.photos.some((photo) => photo.id === photoId && (photo.caption ?? "") === words),
+        new InDoubt("this caption", "saved. You can save it again."));
+      // Another caption may have been opened meanwhile: that one stays open.
+      setEditingCaption((open) => (open === photoId ? null : open));
     } catch (error: unknown) {
-      if (reachedButUnread(error)) done();
-      else {
-        setActionError(error instanceof Error ? error.message : "Could not update this photo caption.");
-        addToast("Failed to update caption", "error");
-      }
+      const reason = error instanceof Error ? error.message : "Could not update this photo caption.";
+      const filename = shownLoadout.current?.photos.find((photo) => photo.id === photoId)?.filename ?? "a photo";
+      // Its field may be closed or another's by now, so its words are said too.
+      const inDoubt = error instanceof InDoubt;
+      setActionError(captionOpen.current === photoId ? reason
+        : inDoubt ? `No clear answer came, so the caption “${words}” for ${filename} may or may not be saved.`
+          : `The caption “${words}” for ${filename} is not saved. ${reason}`);
+      if (!inDoubt) addToast("Failed to update caption", "error");
     } finally {
       setBusyAction(null);
     }
   };
 
   const handleDeletePhoto = async (photoId: string): Promise<void> => {
-    if (busyAction !== null) return;
+    if (busy) return;
     setBusyAction(`delete-photo:${photoId}`);
     setActionError(null);
     try {
-      await loadoutsApi.deletePhoto(loadoutId, photoId);
-      addToast("Photo removed", "success");
-      setShowDeletePhoto(null);
-      refresh();
+      let said = false;
+      const removed = (): void => {
+        if (said) return;
+        said = true;
+        addToast("Photo removed", "success");
+        setShowDeletePhoto(null);
+      };
+      await changeAndRead(() => loadoutsApi.deletePhoto(loadoutId, photoId).then(removed, (error: unknown) => {
+        if (!isGone(error)) throw error;
+        removed();
+      }), (now) => !now.photos.some((photo) => photo.id === photoId), new InDoubt("this photo", "removed. You can remove it again."));
+      // No clear answer came, and the loadout read again no longer has it.
+      removed();
     } catch (error: unknown) {
       setActionError(error instanceof Error ? error.message : "Could not remove this photo from the loadout.");
-      addToast("Failed to delete photo", "error");
+      if (!(error instanceof InDoubt)) addToast("Failed to delete photo", "error");
     } finally {
       setBusyAction(null);
     }
   };
 
   const handleDeleteLoadout = async (): Promise<void> => {
-    if (busyAction !== null) return;
+    if (busy) return;
     setBusyAction("delete-loadout");
     setActionError(null);
     try {
-      await loadoutsApi.deleteLoadout(venueId, spaceId, loadoutId);
+      await inTurn(() => loadoutsApi.deleteLoadout(venueId, spaceId, loadoutId).catch(async (error: unknown) => {
+        if (isGone(error)) return;
+        if (!(error instanceof ApiError) || !mayHaveLanded(error)) throw error;
+        // No clear answer came: it is deleted if the API no longer has it.
+        if (!await loadoutsApi.getLoadout(venueId, spaceId, loadoutId).then(() => false, isGone)) {
+          throw new InDoubt("this loadout", "deleted. You can delete it again.");
+        }
+      }));
       addToast("Loadout deleted", "success");
       onDeleted();
     } catch (error: unknown) {
       setActionError(error instanceof Error ? error.message : "Could not delete this loadout.");
-      addToast("Failed to delete loadout", "error");
+      if (!(error instanceof InDoubt)) addToast("Failed to delete loadout", "error");
     } finally {
       setBusyAction(null);
     }
   };
 
-  /** Sends the photos' new order. An order the API answered 2xx is saved, though its answer could not be read. */
+  /** Sends the photos' new order. */
   const saveOrder = async (orderedIds: readonly string[]): Promise<void> => {
+    setBusyAction("reorder");
+    setActionError(null);
     try {
-      await loadoutsApi.reorderPhotos(loadoutId, orderedIds);
-      refresh();
+      await changeAndRead(() => loadoutsApi.reorderPhotos(loadoutId, orderedIds),
+        (now) => now.photos.length === orderedIds.length && now.photos.every((photo, index) => photo.id === orderedIds[index]),
+        new InDoubt("the new order", "saved. You can move the photo again."));
     } catch (error: unknown) {
-      if (reachedButUnread(error)) refresh();
-      else {
-        setActionError(error instanceof Error ? error.message : "Could not save the new photo order.");
-        addToast("Failed to reorder", "error");
-      }
+      setActionError(error instanceof Error ? error.message : "Could not save the new photo order.");
+      if (!(error instanceof InDoubt)) addToast("Failed to reorder", "error");
     } finally {
       setBusyAction(null);
     }
@@ -282,7 +394,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   // Punch list #26: native HTML5 drag-and-drop reorder. Dragging a photo card
   // onto another card swaps their positions and persists via reorderPhotos API.
   const handleDrop = (targetId: string): void => {
-    if (loadout === null || dragId === null || dragId === targetId || busyAction !== null) {
+    if (loadout === null || dragId === null || dragId === targetId || busy) {
       setDragId(null);
       setDragOverId(null);
       return;
@@ -295,8 +407,6 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     if (moved === undefined) return;
     photos.splice(toIdx, 0, moved);
     const orderedIds = photos.map((p) => p.id);
-    setBusyAction("reorder");
-    setActionError(null);
     void saveOrder(orderedIds);
     setDragId(null);
     setDragOverId(null);
@@ -305,7 +415,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   // Punch list #37: move a photo up or down in the sort order, then call
   // the reorderPhotos API with the new ordered array of IDs.
   const handleMove = (photoId: string, direction: "up" | "down"): void => {
-    if (loadout === null || busyAction !== null) return;
+    if (loadout === null || busy) return;
     const photos = [...loadout.photos];
     const idx = photos.findIndex((p) => p.id === photoId);
     if (idx < 0) return;
@@ -317,8 +427,6 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     photos[swapIdx] = current;
     photos[idx] = swapTarget;
     const orderedIds = photos.map((p) => p.id);
-    setBusyAction("reorder");
-    setActionError(null);
     void saveOrder(orderedIds);
   };
 
@@ -335,7 +443,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
             {loadErrorMessage ?? "Failed to load this reference setup pack."}
           </p>
         </section>
-        <button type="button" onClick={refresh}
+        <button type="button" onClick={() => { void refresh(); }}
           style={{ ...primaryButtonStyle, justifySelf: "start" }}>
           Retry
         </button>
@@ -347,7 +455,8 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   }
 
   return (
-    <div style={{ display: "grid", gap: 18, color: "#fff7e8" }}>
+    // minmax(0, …): one long file name must not make the page wider than a phone.
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 18, color: "#fff7e8" }}>
       <button type="button" onClick={onBack}
         style={{ ...linkButtonStyle, fontSize: 13, justifySelf: "start" }}>
         &larr; Back to loadouts
@@ -356,6 +465,12 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       {actionError !== null && (
         <div role="alert" data-testid="loadout-action-error" style={alertStyle}>
           {actionError}
+        </div>
+      )}
+      {behind && (
+        <div role="alert" style={alertStyle}>
+          This page could not be read again, so it may not show your last change.{" "}
+          <button type="button" onClick={() => { void refresh(); }} style={{ ...linkButtonStyle, fontSize: 13, textDecoration: "underline" }}>Read it again</button>
         </div>
       )}
 
@@ -380,7 +495,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
               onKeyDown={(e) => { if (e.key === "Enter") void saveName(); if (e.key === "Escape") setEditingName(false); }}
             />
             <button type="button" onClick={() => { void saveName(); }}
-              disabled={busyAction !== null || nameValue.trim() === ""}
+              disabled={busy || nameValue.trim() === ""}
               style={{ ...linkButtonStyle, fontSize: 12 }}>{busyAction === "name" && <ActivityIndicator size={16} />} {busyAction === "name" ? "Saving…" : "Save"}</button>
           </div>
         ) : (
@@ -390,7 +505,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
             </h2>
             <button
               type="button"
-              onClick={() => { setEditingName(true); }}
+              onClick={() => { setNameValue(loadout.name); setEditingName(true); }}
               style={{
                 fontSize: 12,
                 color: "#68d8d2",
@@ -412,12 +527,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
 
       {/* Upload */}
       <div style={{ ...panelStyle, padding: 18 }}>
-        <FileUploader context="loadout" contextId={loadoutId} onUploaded={(fileId, filename) => { void handlePhotoUploaded(fileId, filename); }} />
-        {busyAction === "photo-link" && (
-          <ActivityStatus style={{ margin: "10px 0 0", color: "rgba(246,241,232,0.66)", fontSize: 13 }}>
-            Adding photo…
-          </ActivityStatus>
-        )}
+        <FileUploader context="loadout" contextId={loadoutId} onUploaded={handlePhotoUploaded} />
       </div>
 
       {/* Photos grid */}
@@ -487,8 +597,8 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
                       }}
                     />
                     <button type="button" data-caption-save={p.id} onClick={() => { void saveCaption(p.id); }}
-                      disabled={busyAction !== null}
-                      style={{ ...linkButtonStyle, fontSize: 11 }}>{busyAction === `caption:${p.id}` && <ActivityIndicator size={16} />} {busyAction === `caption:${p.id}` ? "Saving…" : "Save"}</button>
+                      disabled={busy}
+                      style={{ ...linkButtonStyle, fontSize: 12 }}>{busyAction === `caption:${p.id}` && <ActivityIndicator size={16} />} {busyAction === `caption:${p.id}` ? "Saving…" : "Save"}</button>
                   </div>
                 ) : (
                   <button
@@ -510,23 +620,23 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
                 )}
                 {/* Punch list #37: move up/down buttons for reordering */}
                 <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
-                  <button type="button" disabled={idx === 0 || busyAction !== null}
+                  <button type="button" disabled={idx === 0 || busy}
                     aria-label={`Move ${p.filename} up`}
                     onClick={() => { handleMove(p.id, "up"); }}
-                    style={{ fontSize: 11, color: idx === 0 ? "rgba(246,241,232,0.34)" : "#68d8d2", background: "none", border: "none", cursor: idx === 0 || busyAction !== null ? "default" : "pointer", padding: 0 }}>
+                    style={{ fontSize: 12, color: idx === 0 ? "rgba(246,241,232,0.34)" : "#68d8d2", background: "none", border: "none", cursor: idx === 0 || busy ? "default" : "pointer", padding: 0 }}>
                     Move Up
                   </button>
-                  <button type="button" disabled={idx === loadout.photos.length - 1 || busyAction !== null}
+                  <button type="button" disabled={idx === loadout.photos.length - 1 || busy}
                     aria-label={`Move ${p.filename} down`}
                     onClick={() => { handleMove(p.id, "down"); }}
-                    style={{ fontSize: 11, color: idx === loadout.photos.length - 1 ? "rgba(246,241,232,0.34)" : "#68d8d2", background: "none", border: "none", cursor: idx === loadout.photos.length - 1 || busyAction !== null ? "default" : "pointer", padding: 0 }}>
+                    style={{ fontSize: 12, color: idx === loadout.photos.length - 1 ? "rgba(246,241,232,0.34)" : "#68d8d2", background: "none", border: "none", cursor: idx === loadout.photos.length - 1 || busy ? "default" : "pointer", padding: 0 }}>
                     Move Down
                   </button>
                   {/* Held while another change saves, like Move Up and Down:
                       handleDeletePhoto drops a confirm made mid-save. */}
-                  <button type="button" disabled={busyAction !== null}
+                  <button type="button" disabled={busy}
                     aria-label={`Remove ${p.filename}`} onClick={() => { setShowDeletePhoto(p.id); }}
-                    style={{ fontSize: 11, color: "#ff8a75", background: "none", border: "none", cursor: busyAction !== null ? "default" : "pointer", padding: 0, marginLeft: "auto" }}>
+                    style={{ fontSize: 12, color: "#ff8a75", background: "none", border: "none", cursor: busy ? "default" : "pointer", padding: 0, marginLeft: "auto" }}>
                     Remove
                   </button>
                 </div>
@@ -539,7 +649,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       {/* Delete loadout */}
       <div style={{ ...panelStyle, padding: 18 }}>
         <button type="button" onClick={() => { setShowDelete(true); }}
-          disabled={busyAction !== null}
+          disabled={busy}
           style={{ padding: "8px 16px", minHeight: 40, fontSize: 13, fontWeight: 700, background: "rgba(255,91,71,0.14)", color: "#ffd2bd", border: "1px solid rgba(255,125,91,0.42)", borderRadius: 8, cursor: "pointer" }}>
           Delete Loadout
         </button>
@@ -551,7 +661,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
           message={`Delete "${loadout.name}"? It stops showing among this room's loadouts. Its photos are kept, not erased.`}
           confirmLabel="Delete"
           inFlight={busyAction === "delete-loadout"}
-          waitingMessage={busyAction !== null && busyAction !== "delete-loadout" ? OTHER_CHANGE_SAVING : null}
+          waitingMessage={busy && busyAction !== "delete-loadout" ? OTHER_CHANGE_SAVING : null}
           errorMessage={actionError}
           onConfirm={() => { void handleDeleteLoadout(); }}
           onCancel={() => { setShowDelete(false); }}
@@ -561,10 +671,10 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       {showDeletePhoto !== null && (
         <ConfirmModal
           title="Remove Photo"
-          message="Remove this photo from the loadout? The file will not be deleted from storage."
+          message="Remove this photo from the loadout? Its file is then deleted for good, within a few days."
           confirmLabel="Remove"
           inFlight={busyAction?.startsWith("delete-photo:") === true}
-          waitingMessage={busyAction !== null && !busyAction.startsWith("delete-photo:") ? OTHER_CHANGE_SAVING : null}
+          waitingMessage={busy && busyAction?.startsWith("delete-photo:") !== true ? OTHER_CHANGE_SAVING : null}
           errorMessage={actionError}
           onConfirm={() => { void handleDeletePhoto(showDeletePhoto); }}
           onCancel={() => { setShowDeletePhoto(null); }}

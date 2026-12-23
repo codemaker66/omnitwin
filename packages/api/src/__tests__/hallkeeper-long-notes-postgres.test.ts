@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { Pool as PgPool } from "pg";
 import { drizzle as nodeDrizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
-import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types";
+import { HallkeeperSheetV2Schema, emptyDietarySummary, emptyEventInstructions, readEventInstructions, type HallkeeperSheetV2 } from "@omnitwin/types";
 import { createDbConnection, type Database, type DatabaseConnection } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
@@ -158,5 +158,64 @@ describe.skipIf(explicitUrl === undefined)("a setup row whose pieces' notes run 
     const [config] = await db.select({ reviewStatus: schema.configurations.reviewStatus }).from(schema.configurations)
       .where(eq(schema.configurations.id, layout.configId));
     expect(config?.reviewStatus).toBe("submitted");
+  });
+
+  // T-1016. Until T-993 a person's erasure could leave one field of a layout's Event details that no longer reads, and
+  // a save keeps such a field as it is stored. The whole sheet was refused for it: the page showed its error screen,
+  // the layout could not go for review, and a submission's hash held none of the details.
+  const ALLERGIES = "Table 5, seat 4: severe shellfish allergy.";
+  const filled = (text: string, length: number): string => `${text} ${"Seat her by the door. ".repeat(60)}`.slice(0, length);
+  const details = {
+    ...emptyEventInstructions(),
+    dayOfContact: { name: "TEST ONLY Anna Reid", role: "Planner", phone: "0141 496 0000", email: "anna@example.test" },
+    dietary: { ...emptyDietarySummary(), otherAllergies: ALLERGIES },
+  };
+  it.each([
+    { left: "an address with its middle gone", stored: { ...details, dayOfContact: { ...details.dayOfContact, email: "anna.Erased" } },
+      allergies: ALLERGIES, email: "", then: `${ALLERGIES} Table 9, seat 1: peanuts.` },
+    { left: "an allergy note a letter past its limit", stored: { ...details, dietary: { ...details.dietary, otherAllergies: filled(ALLERGIES, 1001) } },
+      allergies: `${filled(ALLERGIES, 967)}\u2026 [cut off here, ask the planner]`, email: "anna@example.test", then: "Table 9, seat 1: peanuts." },
+  ])("serves, prints and freezes the sheet of a layout whose Event details hold $left", async ({ stored, allergies, email: shown, then }) => {
+    const layout = await wedding();
+    await db.update(schema.configurations).set({ metadata: { instructions: stored } }).where(eq(schema.configurations.id, layout.configId));
+    /** A save as the Event details sheet sends it: what it read, what is typed over it, and the fields it was told do not read. */
+    const save = async (change: (read: ReturnType<typeof readEventInstructions>["instructions"]) => object): Promise<void> => {
+      const [row] = await db.select({ metadata: schema.configurations.metadata }).from(schema.configurations).where(eq(schema.configurations.id, layout.configId));
+      const { instructions: base, unread } = readEventInstructions((row?.metadata as { instructions?: unknown } | null)?.instructions);
+      const saved = await server.inject({ method: "PATCH", url: `/configurations/${layout.configId}`, headers: layout.headers,
+        payload: { metadata: { instructions: { ...base, ...change(base) } }, instructionsBase: base, instructionsToReplace: unread } });
+      expect(saved.statusCode, saved.body).toBe(200);
+    };
+    const versions = async () => (await db.select().from(schema.configurationSheetSnapshots).where(eq(schema.configurationSheetSnapshots.configurationId, layout.configId)))
+      .sort((a, b) => a.version - b.version);
+    const review = (step: "submit" | "withdraw") =>
+      server.inject({ method: "POST", url: `/configurations/${layout.configId}/review/${step}`, headers: layout.headers, payload: {} });
+
+    // Another field is saved: the one that does not read stays as it is stored.
+    await save(() => ({ accessNotes: "By the south door." }));
+    const [row] = await db.select({ metadata: schema.configurations.metadata }).from(schema.configurations).where(eq(schema.configurations.id, layout.configId));
+    expect(row?.metadata).toEqual({ instructions: { ...stored, accessNotes: "By the south door." } });
+
+    const page = await server.inject({ method: "GET", url: `/hallkeeper/${layout.configId}/v2`, headers: layout.headers });
+    const sheet = HallkeeperSheetV2Schema.parse(page.json<{ data: unknown }>().data);
+    expect(sheet.instructions).toMatchObject({ accessNotes: "By the south door.", dietary: { otherAllergies: allergies },
+      dayOfContact: { ...details.dayOfContact, email: shown } });
+    const paper = await server.inject({ method: "GET", url: `/hallkeeper/${layout.configId}/sheet`, headers: layout.headers });
+    expect(paper.statusCode).toBe(200);
+    const text = bodyText(paper.rawPayload);
+    expect(text).toContain("severe shellfish allergy.");
+    expect(text.includes("[cut off here, ask the planner]")).toBe(allergies !== ALLERGIES);
+
+    // It goes to the venue; sent again with nothing changed it is the same version, and with another allergy a new one.
+    const first = await review("submit");
+    expect(first.statusCode, first.body).toBe(200);
+    expect((await versions()).map((one) => HallkeeperSheetV2Schema.parse(one.payload).instructions)).toEqual([sheet.instructions]);
+    expect((await review("withdraw")).statusCode).toBe(200);
+    expect((await review("submit")).statusCode).toBe(200);
+    expect(await versions()).toHaveLength(1);
+    expect((await review("withdraw")).statusCode).toBe(200);
+    await save((read) => ({ dietary: { ...read.dietary, otherAllergies: then } }));
+    expect((await review("submit")).statusCode).toBe(200);
+    expect((await versions()).map((one) => HallkeeperSheetV2Schema.parse(one.payload).instructions?.dietary?.otherAllergies)).toEqual([allergies, then]);
   });
 });

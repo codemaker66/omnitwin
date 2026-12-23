@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, KeyboardEvent as ReactKeyboardEvent, ReactElement } from "react";
 import {
   BOOKING_LOST_REASONS,
@@ -20,6 +20,7 @@ import {
   createBooking,
   transitionBooking,
   updateBookingAsSeen,
+  viewingAlreadyBooked,
 } from "../../../api/diary.js";
 import { BOARD_COPY } from "../board-copy.js";
 import { ActivityStatus } from "../../../components/shared/Activity.js";
@@ -69,11 +70,13 @@ import {
   seenForChange,
   seenForSave,
   standingSeen,
+  unsavedFields,
   withConvertKind,
   type ConvertKind,
   type DrawerField,
   type DrawerForm,
   type DrawerMode,
+  type EditFormField,
   type FieldErrors,
   type HideableField,
   type NoteChoice,
@@ -99,8 +102,11 @@ export interface BookingDrawerProps {
   /** A change made: what to say, and for a change to a booking that was
    *  already there, the booking as the API gave it back. The board holds it
    *  until it has read the booking again, and drops an Undo of a move it
-   *  outdates. */
-  readonly onSaved: (message: string, saved?: Booking) => void;
+   *  outdates. `staysOpenOver`: the drawer stays open, over the booking as
+   *  saved, because a next step is still being asked in it (an ending, the
+   *  step to provisional) with what was typed there; absent, the drawer is
+   *  done and closes. */
+  readonly onSaved: (message: string, saved?: Booking, staysOpenOver?: CalendarBookingEntry) => void;
   /** The other active holds crossing an edited booking's room and time, as
    *  the board has them, so ending it can say who stands first after. */
   readonly contested?: readonly CalendarBookingEntry[];
@@ -161,6 +167,11 @@ function notSavedWords(line: NotSavedLine, nowMs: number): string {
   return BOARD_COPY.seen.notSavedDetail(BOARD_COPY.drawer.fields[line.field], writtenWords(line.field, line.written, nowMs));
 }
 
+/** A field of the edit form, as its label names it. */
+function fieldLabel(field: EditFormField): string {
+  return field === "spaceId" ? BOARD_COPY.drawer.fields.room : BOARD_COPY.drawer.fields[field];
+}
+
 /** What the person wrote in a field, as a "Not saved" line says it. */
 function writtenWords(field: DrawerField, value: string | boolean, nowMs: number): string {
   const words = BOARD_COPY.seen;
@@ -205,7 +216,7 @@ function savedValueWords(
 
 /** When a booking stands, for its facts: "Sat 19 Sept · 14:00–23:30", or
  *  both ends' days when it runs past midnight. */
-function bookingWhen(booking: CalendarBookingEntry, nowMs: number): string {
+function bookingWhen(booking: Pick<CalendarBookingEntry, "startsAt" | "endsAt">, nowMs: number): string {
   const startMs = Date.parse(booking.startsAt);
   const sameDay = msToWallInput(startMs).slice(0, 10) === msToWallInput(Date.parse(booking.endsAt)).slice(0, 10);
   return sameDay ? `${formatInlineDay(startMs, nowMs)} · ${bookingTimeLabel(booking)}` : bookingTimeLabel(booking);
@@ -370,7 +381,30 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     if (stepRefusalFocus === 0) return;
     stepRefusalRef.current?.focus();
   }, [stepRefusalFocus]);
+  // A next step pressed while the form held changes nobody saved: the form it
+  // was pressed over, and which press it was. Its line shows only while the
+  // form is still that one, so any change to the form withdraws it, and it is
+  // said afresh on each press.
+  const [stepWait, setStepWait] = useState<{ readonly over: DrawerForm; readonly press: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  // While a save or a step is on its way the form is held, and a browser
+  // takes focus from a field that is held. What had focus when the wait
+  // began gets it back when the wait ends with the drawer still open, unless
+  // focus has since been put somewhere else (a refusal's own line, the board).
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const focusBeforeWaitRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (busy) {
+      const active = document.activeElement;
+      focusBeforeWaitRef.current = active instanceof HTMLElement && drawerRef.current?.contains(active) === true ? active : null;
+      return;
+    }
+    const before = focusBeforeWaitRef.current;
+    focusBeforeWaitRef.current = null;
+    if (before === null || !before.isConnected) return;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === before) before.focus();
+  }, [busy]);
   // The create this form last sent, as asked, and its command id: kept while
   // its outcome is unknown, so Save again on the same booking is the same
   // command (hallkeeper-web-8).
@@ -629,6 +663,17 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     return true;
   }
 
+  /** No step is taken while the form holds changes nobody saved. A step that
+   *  lands closes the drawer, and the changes with it; a booking that has
+   *  ended takes no change afterwards, and a confirmed one none of a hold's
+   *  details. The step says which fields, and the person saves or discards
+   *  them first. */
+  function waitsForUnsavedChanges(): boolean {
+    if (mode.kind !== "edit" || unsavedFields(form, mode.booking).length === 0) return false;
+    setStepWait((previous) => ({ over: form, press: (previous?.press ?? 0) + 1 }));
+    return true;
+  }
+
   function submit(): void {
     if (!canWriteDiary) return;
     if (waitsForNoteChoice()) return;
@@ -671,7 +716,13 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
         .then((booking) => {
           onSaved(BOARD_COPY.drawer.viewingBooked(booking.title));
         })
-        .catch(failure)
+        .catch((caught: unknown) => {
+          // The enquiry already has a viewing in that room at that start, and
+          // this one differs: nothing was booked, what was typed stays.
+          const already = viewingAlreadyBooked(caught);
+          if (already === null) failure(caught);
+          else setSubmitError(BOARD_COPY.drawer.viewingExists(already.stands === null ? null : bookingWhen(already.stands, nowMs)));
+        })
         .finally(() => {
           setBusy(false);
         });
@@ -709,9 +760,26 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     // Each field it changes says what the drawer showed of it, and a change
     // of a hold's details that it saw a hold.
     const seen = seenForSave(result.payload, mode.booking);
-    updateBookingAsSeen(mode.booking.id, { ...result.payload, seen })
+    // A next step asked in the drawer and not yet taken (an ending with its
+    // reason, the step to provisional with its details) is not closed by the
+    // save: the drawer stays open over the booking as saved, the question as
+    // it was, so the step can be taken from it.
+    const was = mode.booking;
+    const stepAsked = ending !== null || promotion !== null;
+    updateBookingAsSeen(was.id, { ...result.payload, seen })
       .then((booking) => {
-        onSaved(BOARD_COPY.drawer.saved(booking.title), booking);
+        const said = BOARD_COPY.drawer.saved(booking.title);
+        if (!stepAsked) {
+          onSaved(said, booking);
+          return;
+        }
+        const current = entryAsItStands(was, booking);
+        setAsItStands(current);
+        setForm(initialDrawerForm({ kind: "edit", booking: namedFromBoard(current, boardCopy) }));
+        setChangedElsewhere(null);
+        setNoteChoice(null);
+        setNoteWaitSaid(false);
+        onSaved(said, booking, current);
       })
       .catch(async (caught: unknown) => {
         const refusal = await refusedOverChange(caught, seen, result.payload);
@@ -732,6 +800,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function runTransition(toState: BookingState): void {
     if (mode.kind !== "edit") return;
     if (waitsForNoteChoice()) return;
+    if (waitsForUnsavedChanges()) return;
     if (toState === "hold" && mode.booking.kind === "prospect") {
       const place = ladderPlace?.(mode.booking.spaceId, Date.parse(mode.booking.startsAt), Date.parse(mode.booking.endsAt));
       setSubmitError(null);
@@ -772,6 +841,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function extendDecision(): void {
     if (mode.kind !== "edit" || extendTo === null) return;
     if (waitsForNoteChoice()) return;
+    if (waitsForUnsavedChanges()) return;
     const day = formatInlineDay(extendTo, nowMs);
     setStepError(null);
     setBusy(true);
@@ -805,6 +875,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function confirmPromotion(): void {
     if (mode.kind !== "edit" || promotion === null) return;
     if (waitsForNoteChoice()) return;
+    if (waitsForUnsavedChanges()) return;
     const result = promotionPayload(promotion);
     if (!result.ok) {
       setPromotionErrors(result.fieldErrors);
@@ -864,6 +935,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
   function confirmEnding(): void {
     if (mode.kind !== "edit" || ending === null) return;
     if (waitsForNoteChoice()) return;
+    if (waitsForUnsavedChanges()) return;
     const toState = ending;
     const trimmed = endingNote.trim();
     const note = trimmed.length === 0 ? undefined : trimmed;
@@ -959,6 +1031,16 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
     </div>
   );
 
+  // A step that waits for unsaved changes says so where the step is: under the
+  // next step's buttons, or in the question it was pressed in. Worked out from
+  // the form as it is, so it never names a field that is no longer changed.
+  const waitsOver = stepWait !== null && stepWait.over === form && mode.kind === "edit" ? unsavedFields(form, mode.booking) : [];
+  const stepWaitLine = stepWait === null || waitsOver.length === 0 ? null : (
+    <p key={stepWait.press} className="diary-drawer-error" role="alert">
+      {BOARD_COPY.drawer.stepWaits(waitsOver.map(fieldLabel))}
+    </p>
+  );
+
   function fieldError(key: string): ReactElement | null {
     const message = fieldErrors[key];
     if (message === undefined) return null;
@@ -971,6 +1053,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
 
   return (
     <aside
+      ref={drawerRef}
       className="diary-drawer"
       role="dialog"
       aria-label={drawerTitle(mode, form.kind)}
@@ -1112,6 +1195,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
               </button>
             </div>
             {promotionErrors["form"] !== undefined ? <p className="diary-drawer-error" role="alert">{promotionErrors["form"]}</p> : null}
+            {stepWaitLine}
           </div>
         </div>
       ) : transitions.length > 0 && ending !== null && mode.kind === "edit" ? (
@@ -1166,6 +1250,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
               </button>
             </div>
             {endingError !== null ? <p className="diary-drawer-error" role="alert">{endingError}</p> : null}
+            {stepWaitLine}
           </div>
         </div>
       ) : transitions.length > 0 ? (
@@ -1197,6 +1282,7 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
             ))}
           </div>
           {stepRefusal}
+          {stepWaitLine}
         </div>
       ) : null}
       {/* A step refused over a booking ended elsewhere leaves it no next step
@@ -1214,7 +1300,9 @@ export function BookingDrawer(props: BookingDrawerProps): ReactElement {
           submit();
         }}
       >
-        <fieldset className="diary-form-fields" disabled={!canWriteDiary}>
+        {/* Held while a save or a step is on its way: what is typed then is
+            not in what was sent, and a landing closes the drawer over it. */}
+        <fieldset className="diary-form-fields" disabled={!canWriteDiary || busy}>
         {/* From an enquiry: hold its date, as always, or book it a viewing
             (migration 0100). One choice, above everything it changes. */}
         {mode.kind === "convert" ? (

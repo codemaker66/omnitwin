@@ -30,6 +30,23 @@ describe("ProposalLayoutVisual", () => {
     expect(container.querySelectorAll("rect").length).toBe(1 + 2);
   });
 
+  it("draws the room and each kind of piece in the client document's colours", () => {
+    const items: ProposalLayoutSnapshot["items"] = [
+      ...snapshot().items,
+      { shape: "rect", kind: "other", xM: 15, zM: 8, widthM: 2, depthM: 0.6, rotationDeg: 0 },
+    ];
+    const { container } = render(<ProposalLayoutVisual snapshot={snapshot({ items })} />);
+    const drawn = Array.from(container.querySelectorAll("rect, ellipse"))
+      .map((shape) => [shape.getAttribute("fill"), shape.getAttribute("stroke")]);
+    expect(drawn).toEqual([
+      ["#ffffff", "#55655c"], // the room
+      ["#f3dcc9", "#94491f"], // the table
+      ["#e5dec9", "#55655c"], // the chair
+      ["#e3e3db", "#545e59"], // the stage
+      ["#e3e3db", "#747f6f"], // anything else
+    ]);
+  });
+
   it("rotates rectangular footprints around their centre", () => {
     const { container } = render(
       <ProposalLayoutVisual snapshot={snapshot({

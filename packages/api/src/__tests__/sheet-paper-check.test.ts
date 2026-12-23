@@ -5,6 +5,7 @@ import {
   SheetPaperCheckQuerySchema,
   SheetPaperCheckResultSchema,
   SheetPaperQrSchema,
+  parseSheetPaperLink,
   type SheetPaperCheckQuery,
   type SheetPaperCheckResult,
 } from "@omnitwin/types";
@@ -116,9 +117,27 @@ describe("the paper check a served sheet carries", () => {
     expect(qr?.rows[0]?.endsWith("1111111")).toBe(true);
   });
 
-  it("encodes a draft copy's link by layout only", async () => {
+  // A layout's id opens a visitor's plan to anyone who holds it, so paper
+  // never carries it. The handle is fixed for good: a copy printed today is
+  // still answered years on.
+  it("names a draft copy's layout by a handle worked out from its id, never by the id", async () => {
     const check = await buildSheetPaperCheck("https://venviewer.com/", CONFIG, null);
-    expect(check?.url).toBe(`https://venviewer.com/sheet-check?c=${CONFIG}`);
+    expect(check?.url).toBe("https://venviewer.com/sheet-check?c=725eae4a-dd20-854d-aea6-8a4b76aacbcd");
+    expect(check?.url).not.toContain(CONFIG);
+    // The check page, its offline answer and the public route read it as they read any draft copy's link.
+    expect(parseSheetPaperLink(new URL(check?.url ?? "").searchParams)).toEqual({
+      query: { c: "725eae4a-dd20-854d-aea6-8a4b76aacbcd" },
+      claim: { kind: "working", version: null, printed: null },
+    });
+  });
+
+  it("gives each layout its own handle, and the same one however its id is written", async () => {
+    const neighbour = "9a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4e";
+    const [own, shouted, other] = await Promise.all([CONFIG, CONFIG.toUpperCase(), neighbour]
+      .map(async (id) => (await buildSheetPaperCheck("https://venviewer.com", id, null))?.url));
+    expect(shouted).toBe(own);
+    expect(other).not.toBe(own);
+    expect(other).toMatch(/\/sheet-check\?c=[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-a[0-9a-f]{3}-[0-9a-f]{12}$/u);
   });
 });
 

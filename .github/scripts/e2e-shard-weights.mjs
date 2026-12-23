@@ -14,9 +14,13 @@ import { BROWSER_POLICY } from '../gpu/reconcile-browser.mjs';
 // groups, that Playwright itself cuts into shards:
 //
 //   cd packages/web
+//   { cat ../../.github/gpu/gpu-tests.txt; echo; cat ../../.github/gpu/built-site-tests.txt; } > /tmp/not-cpu-tests.txt
 //   E2E_SHARD_RESULTS=<folder> pnpm exec playwright test --list \
-//     --test-list-invert=../../.github/gpu/gpu-tests.txt \
+//     --test-list-invert=/tmp/not-cpu-tests.txt \
 //     --reporter=../../.github/scripts/e2e-shard-weights.mjs
+//
+// The joined list leaves out what the shards leave out: the GPU worker's cases and the
+// built-site job's (T-965), as the E2E job joins them.
 //
 // <folder> holds the shard results of one CI run or of several, as
 // `gh run download <run> --pattern 'playwright-results-*' --dir <folder>/<run>` leaves them:

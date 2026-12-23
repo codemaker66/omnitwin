@@ -7,7 +7,7 @@ import {
   events,
   hallkeeperProgress,
 } from "../db/schema.js";
-import { assembleSheetDataV2, ApprovedSnapshotUnavailableError, linkedEventIds, type SheetDataV2Internal } from "../services/hallkeeper-sheet-v2-data.js";
+import { assembleSheetDataV2, ApprovedSnapshotUnavailableError, eventsGoingAhead, linkedEventIds, type SheetDataV2Internal } from "../services/hallkeeper-sheet-v2-data.js";
 import { generateSheetPdfV2 } from "../services/hallkeeper-pdf-v2.js";
 import { authenticate } from "../middleware/auth.js";
 import type { JwtUser } from "../middleware/auth.js";
@@ -117,10 +117,16 @@ async function progressEventOf(
   configId: string,
   query: unknown,
 ): Promise<{ readonly eventId: string | null; readonly linkedEvents: number }> {
-  const linked = await linkedEventIds(db, configId);
+  // Only events going ahead count, as for the sheet's times
+  // (eventsGoingAhead). A cancelled or lost event the layout still links is
+  // read as one it does not serve: opened for it, the ticks are those of the
+  // one live event beside it, or the layout's own eventless ticks when no
+  // event or several go ahead; and it never makes a layout with one live
+  // event read as serving two.
+  const served = await eventsGoingAhead(db, await linkedEventIds(db, configId));
   return {
-    eventId: progressEventFor({ linkedEventIds: linked, requestedEventId: requestedEventId(query) }),
-    linkedEvents: linked.length,
+    eventId: progressEventFor({ linkedEventIds: served, requestedEventId: requestedEventId(query) }),
+    linkedEvents: served.length,
   };
 }
 

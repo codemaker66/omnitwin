@@ -506,6 +506,100 @@ placedObjectsTest.describe("Editor with placed objects", () => {
     ).toBeVisible();
   });
 
+  // A table taken away by mistake, on a desk (T-906). The line that says what went carries a key, Undo, and a key
+  // takes a pointer: so the line reads where the command deck, the hall's view bar and the room's caption stand and
+  // stands clear above them, and in a narrow window between the side columns, which are drawn over the room. The
+  // browser lays the page out, so it is held here and not in a component case.
+  placedObjectsTest("a table removed on a desk is told of clear of the planner's bars and columns, in a narrow window too, and the Undo beside it puts the table back", async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await openPlacedLayout(page);
+    const pieces = (): Promise<number> => page.evaluate(async () => {
+      const editor = await import("/src/stores/editor-store.ts") as { readonly useEditorStore: { getState(): { readonly objects: readonly unknown[] } } };
+      return editor.useEditorStore.getState().objects.length;
+    });
+    const deck = page.getByRole("region", { name: "Planner command deck" });
+    // The table is chosen through the planner's own stores, as a click on it chooses it, and removed by the deck.
+    // Named first where a name is given, as the inspector names it: a long name makes a long line.
+    const removeTheTable = async (named?: string): Promise<void> => {
+      await page.evaluate(async (name) => {
+        const editor = await import("/src/stores/editor-store.ts") as { readonly useEditorStore: { getState(): { readonly objects: readonly { readonly id: string }[] } } };
+        const selection = await import("/src/stores/selection-store.ts") as { readonly useSelectionStore: { getState(): { select(id: string): void } } };
+        const placement = await import("/src/stores/placement-store.ts") as { readonly usePlacementStore: { getState(): { setItemLabel(id: string, label: string): void } } };
+        const table = editor.useEditorStore.getState().objects[0];
+        if (table === undefined) throw new Error("the layout holds no piece to choose");
+        if (name !== undefined) placement.usePlacementStore.getState().setItemLabel(table.id, name);
+        selection.useSelectionStore.getState().select(table.id);
+      }, named);
+      await deck.getByTestId("planner-command-action-delete").click();
+      expect(await pieces()).toBe(0);
+    };
+    const line = page.getByTestId("placement-notice");
+    const undo = line.getByRole("button", { name: "Undo", exact: true });
+    // Where the line stands, measured in one look.
+    const stands = (): Promise<Readonly<Record<string, boolean>>> => line.evaluate(async (said) => {
+      await Promise.allSettled(said.getAnimations().map((animation) => animation.finished));
+      const box = said.getBoundingClientRect();
+      const key = said.querySelector("button");
+      const keyBox = key?.getBoundingClientRect();
+      // Five points across the key: each must be the key itself.
+      const onTheKey = keyBox === undefined || key === null ? [] : [0.1, 0.3, 0.5, 0.7, 0.9].map((across) => {
+        const hit = document.elementFromPoint(keyBox.left + keyBox.width * across, keyBox.top + keyBox.height / 2);
+        return hit !== null && (hit === key || key.contains(hit));
+      });
+      // And five across the words: nothing may be drawn over them.
+      const words = said.querySelector("span");
+      const wordsBox = words?.getBoundingClientRect();
+      const wordsOnTop = wordsBox === undefined || words === null ? [] : [0.04, 0.27, 0.5, 0.73, 0.96].map((across) => {
+        const own = said.style.pointerEvents;
+        said.style.pointerEvents = "auto";
+        const hit = document.elementFromPoint(wordsBox.left + wordsBox.width * across, wordsBox.top + wordsBox.height / 2);
+        said.style.pointerEvents = own;
+        return hit !== null && said.contains(hit);
+      });
+      const meets = (selector: string): boolean => [...document.querySelectorAll(selector)].some((other) => {
+        const at = other.getBoundingClientRect();
+        return at.width > 0 && at.height > 0 && at.left < box.right && at.right > box.left && at.top < box.bottom && at.bottom > box.top;
+      });
+      return {
+        insideTheWindow: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+        keyTakesAPress: onTheKey.length === 5 && onTheKey.every(Boolean),
+        keyIsWhole: keyBox !== undefined && keyBox.width >= 44 && keyBox.height >= 44,
+        wordsAreOnTop: wordsOnTop.length === 5 && wordsOnTop.every(Boolean),
+        overTheDeck: meets(".planner-command-deck"),
+        overTheViewBar: meets(".reference-layer-controls"),
+        overTheCaption: meets(".room-resolve-caption[data-visible='true']"),
+        overAColumn: meets(".reference-left-dock, .reference-inspector-dock, .cockpit-panel, .lens-panel, .cockpit-truth, .reference-view-switch, [data-testid='save-send-panel']"),
+      };
+    });
+    const CLEAR = { insideTheWindow: true, keyTakesAPress: true, keyIsWhole: true, wordsAreOnTop: true, overTheDeck: false, overTheViewBar: false, overTheCaption: false, overAColumn: false };
+
+    await removeTheTable();
+    await expect(line.locator("span")).toHaveText(/^Removed \S/u);
+    // A pointer on the key holds the line for as long as it is looked at.
+    await undo.hover();
+    expect(await stands()).toEqual(CLEAR);
+    await expectClear(line, deck, 4);
+    // The key takes the removal back: the table is in the layout again, and the line has gone.
+    await undo.click();
+    await expect(line).toHaveCount(0);
+    expect(await pieces()).toBe(1);
+
+    // Half a small laptop's screen: the side columns reach over the middle of the room, and the line is longer than
+    // the room between them, so its words wrap.
+    await page.setViewportSize({ width: 700, height: 600 });
+    await removeTheTable("The top table by the tall windows");
+    await expect(line.locator("span")).toHaveText("Removed The top table by the tall windows");
+    await undo.hover();
+    expect(await stands()).toEqual(CLEAR);
+    // From the keyboard: the key takes Enter, and as it goes with its line the keyboard goes to the deck's own Undo
+    // or, with nothing left to undo, to Redo beside it, not to the bare page.
+    await undo.focus();
+    await page.keyboard.press("Enter");
+    await expect(line).toHaveCount(0);
+    expect(await pieces()).toBe(1);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? document.activeElement?.tagName ?? null)).toMatch(/^planner-command-action-(undo|redo)$/u);
+  });
+
   placedObjectsTest("SaveSendPanel clears the cockpit Truth Mode rail", async ({ page }) => {
     await openPlacedLayout(page);
     const sendPanel = page.getByTestId("save-send-panel");

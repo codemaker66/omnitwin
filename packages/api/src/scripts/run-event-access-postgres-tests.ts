@@ -3,18 +3,19 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { z } from "zod";
+import { startedWithThisFile } from "../lib/operator-script.js";
 
 const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
 export const EVENT_ACCESS_POSTGRES_TEST_FILES = [
   "src/__tests__/client-event-schedule-postgres.test.ts",
   "src/__tests__/event-capability-coherence-postgres.test.ts",
+  "src/__tests__/event-planning-context-postgres.test.ts",
 ] as const;
 
 export function requireEventAccessTestDatabaseUrl(raw: string | undefined): string {
@@ -183,8 +184,7 @@ export async function runEventAccessPostgresTests(): Promise<void> {
   }
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   void runEventAccessPostgresTests().catch((error: unknown) => {
     // eslint-disable-next-line no-console -- required CI command failure
     console.error(error instanceof Error ? error.message : "Event access PostgreSQL gate failed");

@@ -172,8 +172,11 @@ export function timelineScopedRequestRange(
 /**
  * The API reads the complete venue-local day. Its visual lens is deliberately
  * tighter: event envelope + operational breathing room, with an eight-hour
- * minimum so short events still have a useful scrub axis. The lens is not
- * clamped to midnight, allowing an event day to finish after 00:00.
+ * minimum so short events still have a useful scrub axis. The lens stays
+ * inside the day that was read (04:00 to 04:00, so an evening still runs past
+ * midnight): only that day's phases are known, and an hour shown beyond it
+ * would look free whatever stands in it. A phase running past either end is
+ * drawn clipped there.
  */
 export function timelineDisplayRange(
   queryRange: BoardRange,
@@ -187,11 +190,14 @@ export function timelineDisplayRange(
   const starts = frames.map((frame) => Date.parse(frame.startsAt)).filter(Number.isFinite);
   const ends = frames.map((frame) => Date.parse(frame.endsAt)).filter(Number.isFinite);
   if (starts.length === 0 || ends.length === 0) return queryRange;
-  const fromMs = Math.min(...starts) - DAY_DISPLAY_LEAD_MS;
-  let toMs = Math.max(...ends) + DAY_DISPLAY_TAIL_MS;
-  const span = toMs - fromMs;
-  if (span < DAY_DISPLAY_MINIMUM_MS) {
-    toMs += DAY_DISPLAY_MINIMUM_MS - span;
+  let fromMs = Math.max(queryRange.fromMs, Math.min(...starts) - DAY_DISPLAY_LEAD_MS);
+  let toMs = Math.max(fromMs, Math.min(queryRange.toMs, Math.max(...ends) + DAY_DISPLAY_TAIL_MS));
+  const minimumMs = Math.min(DAY_DISPLAY_MINIMUM_MS, queryRange.toMs - queryRange.fromMs);
+  if (toMs - fromMs < minimumMs) {
+    // Widen forward first, as before, and back from the day's end if the
+    // event sits late in it.
+    toMs = Math.min(queryRange.toMs, fromMs + minimumMs);
+    fromMs = Math.min(fromMs, toMs - minimumMs);
   }
   return { view: queryRange.view, fromMs, toMs };
 }
@@ -410,10 +416,21 @@ export function availableFrameCursorAtTime(
   if (!Number.isFinite(atMs) || atMs <= firstMs) return firstIndex;
   if (atMs >= lastMs) return lastIndex;
 
-  const previousIndex = [...availableIndices].reverse().find((index) => {
+  // The gap begins where the last phase to END before it ended. Frames are
+  // listed by start, so a phase nested in a longer one is listed after it yet
+  // ends first: taking the last listed would blend that nested layout while
+  // the long phase is the one the gap follows. Ties go to the later listed.
+  let previousIndex: number | undefined;
+  let previousEndMs = Number.NEGATIVE_INFINITY;
+  for (const index of availableIndices) {
     const frame = frames[index];
-    return frame !== undefined && Date.parse(frame.endsAt ?? frame.startsAt) <= atMs;
-  });
+    if (frame === undefined) continue;
+    const endMs = Date.parse(frame.endsAt ?? frame.startsAt);
+    if (endMs <= atMs && endMs >= previousEndMs) {
+      previousIndex = index;
+      previousEndMs = endMs;
+    }
+  }
   const nextIndex = availableIndices.find((index) => {
     const frame = frames[index];
     return frame !== undefined && Date.parse(frame.startsAt) > atMs;

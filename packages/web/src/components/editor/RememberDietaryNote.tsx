@@ -1,6 +1,7 @@
 import { useId } from "react";
-import { DIETARY_MEMORY_CONSENT, DIETARY_NOTE_RETENTION } from "@omnitwin/types";
+import { DIETARY_MEMORY_CONSENT } from "@omnitwin/types";
 import { ActivityStatus } from "../shared/Activity.js";
+import { KEPT_AFTER_THE_EVENT, KEPT_WITHOUT_AN_EVENT } from "../../lib/allergy-note-kept.js";
 import { REMEMBERED_NOTES_PATH, longDate, type DietaryMemoryState } from "../../lib/dietary-memory.js";
 import { BORDER, GOLD, TEXT_SEC } from "../../constants/ui-palette.js";
 
@@ -94,7 +95,7 @@ function SaveConsequence({ memory, note }: { readonly memory: DietaryMemoryState
     return (
       <>
         Saving removes the remembered note from your account. This layout keeps its note until{" "}
-        {DIETARY_NOTE_RETENTION.daysAfterEvent} days after the event.
+        {KEPT_AFTER_THE_EVENT} or, with no dated event, until {KEPT_WITHOUT_AN_EVENT}.
       </>
     );
   }

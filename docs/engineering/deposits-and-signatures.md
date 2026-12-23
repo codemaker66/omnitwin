@@ -27,7 +27,8 @@ at the merge slot, and in production since. Deposits stay off there until the St
   webhook answers 503. `deposit_payments.livemode` is CHECKed false, and live-mode webhook events are refused. Going
   live needs a migration, the flag, and Stripe Connect direct charges, because Venviewer never holds money.
 - **Off unless configured.** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_DEPOSIT_VENUE_SLUG` must be set
-  together. The slug names the one venue whose Stripe account the key belongs to; other venues offer no deposit.
+  together. The slug names the one venue whose Stripe account the key belongs to; other venues offer no deposit. Nor does a
+  marked [test venue](test-venue.md), even when the slug is its own.
 - **The accepted version, never a later one.** Deposits and contracts read `proposals.sent_version` and its
   `proposal_versions.source_hash`, never `current_version`. A version a platform admin saves on an accepted proposal
   (the bypass in `routes/proposals.ts`) changes neither. A deposit request is checked against the accepted version
@@ -58,7 +59,9 @@ at the merge slot, and in production since. Deposits stay off there until the St
   typed name, the email of record (named in the signed document), the time, the hash, the user agent, the statement
   word for word (the client sends back the statement it showed, and a changed one is refused), and the link's id
   and prefix. It keeps **no IP address**: the privacy page says so, and changing that needs the page changed first.
-  A trigger refuses UPDATE, DELETE and TRUNCATE of versions and signatures. A change makes a new version. The page
+  A trigger refuses UPDATE, DELETE and TRUNCATE of versions and signatures. A change makes a new version. A save may
+  say which version its terms were begun from (`basedOn`, 0 for none): when staff are shown a newer one it is refused
+  with 409 `NEWER_CONTRACT_VERSION`, asked under the proposal's hold, and nothing is stored. The page
   and the sign route ask the same question (`signable`), so the page never offers a signature the route refuses.
 - **Paying or signing confirms nothing.** Accepted price, payment, signature and a confirmed booking remain separate
   states (goal 06). Neither flow touches the Diary.

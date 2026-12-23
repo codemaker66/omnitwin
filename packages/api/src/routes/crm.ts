@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { and, asc, desc, eq, getTableColumns, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -22,6 +23,9 @@ import { OPEN_PIPELINE_STAGES, PIPELINE_VALUE_CURRENCY, loadPipelineValueMinor }
 import { ensureEnquiryPerson, ensurePrimaryAccount } from "../services/people-link.js";
 import { isCommercialMember } from "../services/people-records.js";
 import { clipped } from "../services/client-answer-notice.js";
+import { EVENT_HAS_OPEN_DEAL, EventHasOpenDeal, eventForNewDeal, openDealAnswer, openDealRefusedFor } from "../services/event-links.js";
+import { RETRY_ANSWER } from "../utils/sql-state.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 
 /** What opportunities.title holds (varchar(200)). */
 const OPPORTUNITY_TITLE_MAX = 200;
@@ -119,8 +123,14 @@ export async function crmRoutes(
     const clientEmail = enquiry.guestEmail ?? enquiry.email;
     const clientPhone = enquiry.guestPhone;
     const eventLabel = occasionLabel(enquiry.eventType) ?? "Event";
+    // opportunities.title holds 200 characters; the occasion (up to 100)
+    // and the guest's name (up to 200) together can be longer.
+    const title = clipped(`${eventLabel} — ${clientName}`, OPPORTUNITY_TITLE_MAX);
+    // The event the deal was to join, for naming an open deal the
+    // one-open-deal index met after the transaction has rolled back.
+    const joining: { eventId: string | null } = { eventId: null };
 
-    const created = await db.transaction(async (tx) => {
+    const press = () => db.transaction(async (tx) => {
       // One deal per enquiry. A second press, another tab or a colleague
       // pressing at the same moment waits here, then finds the deal the
       // first made and lands on it.
@@ -145,6 +155,21 @@ export async function crmRoutes(
         name: clientName,
         phone: clientPhone,
       }, ownerUserId);
+      // The deal's event (services/event-links.ts): its enquiry taken next,
+      // after the person and before the organisation the deal joins, as the
+      // order above has it. A refusal rolls the whole press back. The deal's
+      // id is chosen first: an event made for the deal records it.
+      const dealId = randomUUID();
+      const linked = await eventForNewDeal(tx, {
+        id: dealId,
+        venueId: enquiry.venueId,
+        sourceEnquiryId: enquiry.id,
+        title,
+        eventType: enquiry.eventType,
+        createdBy: request.user.id,
+      });
+      if (!linked.ok) throw new EventHasOpenDeal(linked.dealId);
+      joining.eventId = linked.eventId;
       const [named] = await tx.select({ name: contacts.name }).from(contacts)
         .where(and(eq(contacts.id, person.contactId), eq(contacts.venueId, enquiry.venueId)))
         .limit(1);
@@ -163,15 +188,15 @@ export async function crmRoutes(
       if (contact === undefined) throw new Error("The enquiry's person could not be updated");
 
       const [opportunity] = await tx.insert(opportunities).values({
+        id: dealId,
         venueId: enquiry.venueId,
         clientAccountId: account.id,
         primaryContactId: contact.id,
         sourceEnquiryId: enquiry.id,
         ownerUserId: request.user.id,
-        // opportunities.title holds 200 characters; the occasion (up to 100)
-        // and the guest's name (up to 200) together can be longer.
-        title: clipped(`${eventLabel} — ${clientName}`, OPPORTUNITY_TITLE_MAX),
+        title,
         stage: "new",
+        eventId: linked.eventId,
         eventType: enquiry.eventType,
         preferredDate: enquiry.preferredDate,
         guestCount: enquiry.estimatedGuests,
@@ -209,6 +234,17 @@ export async function crmRoutes(
       return { account, contact, opportunity, followUpTask };
     });
 
+    let created: Awaited<ReturnType<typeof press>>;
+    try {
+      created = await press();
+    } catch (error) {
+      // The deal's event already has an open deal: refused by the check, or,
+      // when another writer put one there at the same moment, by the index.
+      const openDeal = await openDealRefusedFor(db, error, joining.eventId);
+      if (openDeal === undefined) throw error;
+      return reply.status(409).send(openDeal === null ? RETRY_ANSWER : openDealAnswer(EVENT_HAS_OPEN_DEAL, openDeal));
+    }
+
     if ("existing" in created) {
       return {
         data: {
@@ -242,9 +278,10 @@ export async function crmRoutes(
       return reply.status(400).send({ error: "Invalid query", code: "VALIDATION_ERROR", details: query.error.issues });
     }
 
-    const where = scope.venueId === null
-      ? isNull(opportunities.deletedAt)
-      : and(eq(opportunities.venueId, scope.venueId), isNull(opportunities.deletedAt));
+    const where = and(
+      scope.venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, scope.venueId),
+      isNull(opportunities.deletedAt),
+    );
     const byDue = query.data.order === "due";
     const listed = and(
       where,
@@ -260,7 +297,8 @@ export async function crmRoutes(
     const stageRows = await db.select({
       stage: opportunities.stage,
       count: sql<number>`count(*)::int`,
-      value: sql<number>`coalesce(sum(${opportunities.estimatedValueMinor}), 0)`.mapWith(Number),
+      // Pounds only, as the board labels them; the count still has every deal.
+      value: sql<number>`coalesce(sum(${opportunities.estimatedValueMinor}) FILTER (WHERE ${opportunities.currency} = ${PIPELINE_VALUE_CURRENCY}), 0)`.mapWith(Number),
     })
       .from(opportunities)
       .where(where)
@@ -306,10 +344,7 @@ export async function crmRoutes(
     // the current page, so paging the board never hides a due task. They stay
     // in due-date order — this strip is the urgency queue, not a feed — with
     // createdAt/id as the tiebreak so its own paging is a total order too.
-    const taskScope = scope.venueId === null
-      ? isNull(opportunities.deletedAt)
-      : and(eq(opportunities.venueId, scope.venueId), isNull(opportunities.deletedAt));
-    const openVenueOpportunityIds = db.select({ id: opportunities.id }).from(opportunities).where(taskScope);
+    const openVenueOpportunityIds = db.select({ id: opportunities.id }).from(opportunities).where(where);
     const taskWhere = and(
       inArray(followUpTasks.opportunityId, openVenueOpportunityIds),
       eq(followUpTasks.status, "open"),

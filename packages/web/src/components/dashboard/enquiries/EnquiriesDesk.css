@@ -260,7 +260,7 @@
 .enq-row {
   position: relative;
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) auto;
+  grid-template-columns: 62px minmax(0, 1fr) auto;
   align-items: center;
   gap: 18px;
   width: 100%;
@@ -302,7 +302,9 @@
   color: var(--enq-ink);
   line-height: 1.1;
 }
-.enq-date__weekday, .enq-date__month { color: var(--enq-ink-3); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.enq-date__weekday, .enq-date__month { color: var(--enq-ink-3); font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+/* The widest month with a year is "Sept ’28": it keeps clear of the frame. */
+.enq-date__month { letter-spacing: 0.04em; }
 .enq-date__day { font: 400 26px/1 var(--enq-serif); }
 .enq-date--open { border-style: dashed; background: transparent; }
 .enq-date--past { background: transparent; color: var(--enq-ink-3); }
@@ -813,14 +815,14 @@
   .enq-stage:nth-child(3n + 1) { border-left: 0; padding-left: 0; }
   .enq-stage:nth-child(3n + 1)[aria-pressed="true"]::after { left: 0; }
   .enq-stage__count { font-size: 28px; }
-  .enq-row { grid-template-columns: 52px minmax(0, 1fr); gap: 14px; padding-right: 4px; }
+  .enq-row { grid-template-columns: 60px minmax(0, 1fr); gap: 12px; padding-right: 4px; }
   /* The status and its age share a line while they fit, and the age wraps
      beneath rather than running past the edge ("Version 2, changed …"). */
   .enq-row__side { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
   /* At the narrowest widths a long age ("Version 12, changed on 28 Sep 2025")
      is wider than the column even on its own line, so it breaks between words. */
   .enq-row__age { white-space: normal; }
-  .enq-date__month { letter-spacing: 0.04em; }
+  .enq-date__month { letter-spacing: 0.02em; }
   .enq-row__title { font-size: 17.5px; }
   /* A phone shows the whole facts line, wrapped, rather than an ellipsis. */
   .enq-row__meta { overflow: visible; white-space: normal; }

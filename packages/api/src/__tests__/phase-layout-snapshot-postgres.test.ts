@@ -2344,7 +2344,7 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
   it("persists explicit instruction clearing through actual PATCH and a new frozen revision", async () => {
     const plan = await createManualPlan();
     const app = requiredServer();
-    const authored = await app.inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: { instructions: { specialInstructions: "Old instruction to remove" } } } });
+    const authored = await app.inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: { instructions: { specialInstructions: "Old instruction to remove" } }, instructionsBase: {} } });
     expect(authored.statusCode, authored.body).toBe(200);
     const initial = await freezeManual(plan);
     expect(initial.statusCode, initial.body).toBe(201);
@@ -2614,7 +2614,7 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
 
   it("does not reuse evidence stating instructions since reworded without the layout being saved", async () => {
     const plan = await createManualPlan(await createRoom());
-    const authored = await requiredServer().inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: { instructions: { specialInstructions: "Ring the bride's father at the door" } } } });
+    const authored = await requiredServer().inject({ method: "PATCH", url: `/configurations/${plan.configurationId}`, headers: authHeaders(), payload: { metadata: { instructions: { specialInstructions: "Ring the bride's father at the door" } }, instructionsBase: {} } });
     expect(authored.statusCode, authored.body).toBe(200);
     const first = await freezeManual(plan);
     expect(first.statusCode, first.body).toBe(201);
@@ -2626,6 +2626,19 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
     const later = await freezeSecondPhase(plan);
     expect(later.canonicalSnapshotId).not.toBe(earlier.canonicalSnapshotId);
     expect((await frozenPhaseRow(later.snapshotId)).payload.eventMetadata.specialInstructions).toBe("Ring the family at the door");
+  });
+
+  it("freezes a layout one of whose event details does not read, and states its instructions (T-1016)", async () => {
+    const plan = await createManualPlan(await createRoom());
+    // As a person's erasure could leave an address until T-993: the layout could then be frozen for no phase.
+    await requiredDatabase().update(configurations).set({ metadata: { instructions: { specialInstructions: "Ring the family at the door", dayOfContact: { name: "TEST ONLY Anna", email: "anna.Erased" } } } })
+      .where(eq(configurations.id, plan.configurationId));
+    const first = await freezeManual(plan);
+    expect(first.statusCode, first.body).toBe(201);
+    const frozen = FreezeEnvelopeSchema.parse(first.json()).data;
+    expect((await frozenPhaseRow(frozen.snapshotId)).payload.eventMetadata.specialInstructions).toBe("Ring the family at the door");
+    // The evidence states today's instructions, so a later phase reuses it.
+    expect((await freezeSecondPhase(plan)).canonicalSnapshotId).toBe(frozen.canonicalSnapshotId);
   });
 
   it("does not reuse evidence naming a maker the layout no longer has", async () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CreateSupplierArrival, SupplierArrival, SupplierArrivalStep, UpdateSupplierArrival } from "@omnitwin/types";
-import { ApiError, reachedButUnread } from "../../../api/client.js";
+import { ApiError, saysItMayHaveGoneThrough } from "../../../api/client.js";
+import { saveMayHaveLanded } from "../../../lib/unheard-save.js";
 import {
   createSupplierArrival,
   listBookingSupplierArrivals,
@@ -299,13 +300,15 @@ export function useSupplierArrivals(
         note(newArrivalKey(about.bookingId), `Couldn’t ${verb}: ${about.name} is no longer on the board.`);
         return "gone";
       }
-      // Answered 2xx, though its answer could not be read: it may well have
-      // gone through, so it is said in the client's words alone, never "Couldn’t".
-      if (reachedButUnread(error)) {
+      // Only a refusal is said not to have been done. Where no clear answer
+      // came it may have gone through: the client's words say so where they
+      // are its own, and the board read again shows how it stands.
+      if (saysItMayHaveGoneThrough(error)) {
         note(id, error.message, about === null ? undefined : { bookingId: about.bookingId, words: `For ${about.name}: ${error.message}` });
       } else {
-        note(id, `Couldn’t ${verb}: ${reason(error)}.`,
-          about === null ? undefined : { bookingId: about.bookingId, words: `Couldn’t ${verb} for ${about.name}: ${reason(error)}.` });
+        const failed = error instanceof ApiError && saveMayHaveLanded(error) ? "That may not have gone through" : `Couldn’t ${verb}`;
+        note(id, `${failed}: ${reason(error)}.`,
+          about === null ? undefined : { bookingId: about.bookingId, words: `${failed} for ${about.name}: ${reason(error)}.` });
       }
       return error instanceof ApiError && error.status === 409 ? "stale" : "failed";
     } finally {

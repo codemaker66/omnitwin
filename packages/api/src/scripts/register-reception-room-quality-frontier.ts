@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import {
   RUNTIME_COMPOSITION_DECISION_V1_SCHEMA_VERSION,
   RuntimeCompositionDecisionV1Schema,
@@ -40,6 +40,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { createDb, type Database } from "../db/client.js";
 import { assetVersions, runtimePackages } from "../db/schema.js";
 import { runtimeAssetStorageKeySha256 } from "../lib/runtime-asset-receipt.js";
+import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
 import { computeRuntimePackageRevisionDigest } from "../services/runtime-package-revisions.js";
 
 const VENUE_SLUG = "trades-hall";
@@ -354,7 +355,10 @@ export interface ReceptionFrontierValidation {
 
 export interface ReceptionQualityFrontierReport {
   readonly schemaVersion: "venviewer.reception-quality-frontier-preflight.v1";
+  /** The payload's own fixed time, part of its digest. */
   readonly generatedAt: string;
+  /** When this check ran. */
+  readonly ranAt: string;
   readonly requestedMode: "dry_run" | "apply";
   readonly preflightStatus: "validated_payload" | "validation_failed";
   readonly payload: RegisterRuntimePackageInput;
@@ -384,6 +388,7 @@ interface PrepareReceptionQualityFrontierOptions {
   readonly inspectLocalFiles?: (
     assetDirectory?: string,
   ) => Promise<readonly ReceptionFrontierLocalInspection[]>;
+  readonly now?: () => Date;
 }
 
 interface RunReceptionQualityFrontierOptions extends PrepareReceptionQualityFrontierOptions {
@@ -392,7 +397,6 @@ interface RunReceptionQualityFrontierOptions extends PrepareReceptionQualityFron
     input: CreateRuntimePackageRevisionInput,
   ) => Promise<RuntimePackageRevisionCreateResponse>;
   readonly log?: (line: string) => void;
-  readonly now?: () => Date;
 }
 
 export interface ReceptionQualityFrontierDecisionBinding {
@@ -943,6 +947,7 @@ export async function prepareReceptionQualityFrontier(
   return {
     schemaVersion: "venviewer.reception-quality-frontier-preflight.v1",
     generatedAt: RECEPTION_QUALITY_FRONTIER_GENERATED_AT,
+    ranAt: (options.now?.() ?? new Date()).toISOString(),
     requestedMode: options.applyRequested === true ? "apply" : "dry_run",
     preflightStatus: resolvePreflightStatus(validations),
     payload,
@@ -1002,13 +1007,18 @@ export async function runReceptionQualityFrontier(
   options: RunReceptionQualityFrontierOptions,
 ): Promise<ReceptionQualityFrontierReport> {
   const cli = parseReceptionQualityFrontierArgs(options.args);
+  const log = options.log ?? ((line: string): void => {
+    process.stdout.write(`${line}\n`);
+  });
   let report = await prepareReceptionQualityFrontier({
     store: options.store,
     applyRequested: cli.applyRequested,
     assetDirectory: cli.assetDirectory ?? options.assetDirectory,
     inspectLocalFiles: options.inspectLocalFiles,
+    now: options.now,
   });
   if (report.preflightStatus === "validation_failed") {
+    log(JSON.stringify(report, null, 2));
     throw new Error("Reception Quality fine-frontier preflight failed. Read the failed validations above; no database write was attempted.");
   }
   if (cli.applyRequested) {
@@ -1040,9 +1050,6 @@ export async function runReceptionQualityFrontier(
     };
   }
 
-  const log = options.log ?? ((line: string): void => {
-    process.stdout.write(`${line}\n`);
-  });
   log(JSON.stringify(report, null, 2));
   return report;
 }
@@ -1107,11 +1114,14 @@ export function createReceptionQualityFrontierReadStore(
             'runtime_packages_venue_room_digest_unique'
           )
         UNION ALL
-        SELECT 'trigger'::text AS kind, trigger_name::text AS name
-        FROM information_schema.triggers
-        WHERE event_object_schema = 'public'
-          AND event_object_table = 'runtime_packages'
-          AND trigger_name IN (
+        -- pg_trigger, not information_schema.triggers, which never lists a TRUNCATE trigger
+        -- and shows a reader only the triggers of tables they could change.
+        SELECT 'trigger'::text AS kind, tgname::text AS name
+        FROM pg_catalog.pg_trigger
+        WHERE tgrelid = to_regclass('public.runtime_packages')
+          AND NOT tgisinternal
+          AND tgenabled IN ('O', 'A')
+          AND tgname IN (
             'runtime_packages_revision_monotonic',
             'runtime_packages_no_update',
             'runtime_packages_no_delete',
@@ -1219,16 +1229,11 @@ export function createReceptionQualityFrontierApiClient(
   };
 }
 
-function isDirectRun(): boolean {
-  const entry = process.argv[1];
-  return entry !== undefined && import.meta.url === pathToFileURL(entry).href;
-}
-
-if (isDirectRun()) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   const db = createDb(requiredDatabaseUrl(process.env));
-  const cli = parseReceptionQualityFrontierArgs(process.argv.slice(2));
+  const cli = parseReceptionQualityFrontierArgs(operatorArguments(process.argv));
   runReceptionQualityFrontier({
-    args: process.argv.slice(2),
+    args: operatorArguments(process.argv),
     store: createReceptionQualityFrontierReadStore(db),
     ...(cli.applyRequested
       ? { createRevision: createReceptionQualityFrontierApiClient(process.env) }

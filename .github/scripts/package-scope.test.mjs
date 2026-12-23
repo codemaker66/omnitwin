@@ -374,9 +374,9 @@ test('the command writes its decision for the workflow and never fails the job',
 // package name, as a path segment by itself, at the start of a quoted path, or at the end of a
 // relative path that climbs to it, whatever but more of a name follows it), names the packages
 // folder (in quotes by itself, at the end of a quoted path, or before a name that a glob or a
-// pattern cuts short or stands in for: one of `* ? [ { $ ( + @ !` straight after the slash or
+// pattern cuts short or stands in for: one of `* ? [ { $ ( + @ ! %` straight after the slash or
 // after the first letters of a name, as in `packages/a*`, `packages/.+` or `packages/\w+`),
-// globs upward out of its folder in the same way (with one of `* ? [ { + @ !`), names git as a
+// globs upward out of its folder in the same way (with one of `* ? [ { ( + @ ! %`), names git as a
 // program (the form below says after and before which characters), or asks git for its tracked
 // files or the top of the repository. The Dockerfile is searched with the API, whose image it
 // builds.
@@ -402,8 +402,16 @@ const SEARCHED = Object.freeze({ web: ['packages/web'], api: ['packages/api', 'D
 const QUOTES = '"\'`';
 const QUOTE = `[${QUOTES}]`;
 const AFTER_NAME = '([^A-Za-z0-9_-]|$)';
+// What stands for a name, or cuts one short, in a glob or a format string: under the packages
+// folder, and after a climb. The dollar of a template stands after a climb in bundled code that
+// reads nothing, deep in its string, so after a climb it is found only where the climb opens a
+// quoted string (the last named form). Each list is the inside of a bracket, for the search's
+// forms and for what a listed line may name alike: whether what is found could be a package's
+// name is `couldBeName`'s to say. Deeper in a path a name is cut short by these, or by a
+// backslash or a bar.
+const GLOB_UNDER_PACKAGES = '*{$([?+@!%', GLOB_AFTER_A_CLIMB = '*{([?+@!%', CUTS_A_NAME = `${GLOB_UNDER_PACKAGES}\\|`;
 const namedForms = (other) => [
-  String.raw`packages[\\/]+${other}${AFTER_NAME}`, // the other package, by its folder
+  String.raw`packages[\\/]+(\.[\\/]+)*${other}${AFTER_NAME}`, // the other package, by its folder, also through `./`
   `@omnitwin/${other}${AFTER_NAME}`, // the other package, by its name
   `${QUOTE}${other}${QUOTE}`, // its folder as a path segment by itself
   `${QUOTE}${other}[\\\\/]`, // its folder at the start of a quoted path
@@ -411,16 +419,20 @@ const namedForms = (other) => [
   `[\\\\/]packages[\\\\/]*${QUOTE}`, // a path that ends at the packages folder
   // a glob or a pattern under the packages folder: one of these characters straight after the slash, or after the
   // first letters of a name (the folder itself, not one whose name only ends in the word)
-  String.raw`(^|[^A-Za-z0-9_-])packages[\\/]+[A-Za-z0-9._-]*[*{$([?+@!]`,
-  String.raw`\.\.[\\/]+[A-Za-z0-9_-]*[*{[?+@!]`, // a glob that climbs out of its folder, in the same way
+  String.raw`(^|[^A-Za-z0-9_-])packages[\\/]+(\.[\\/]+)*[A-Za-z0-9._-]*[${GLOB_UNDER_PACKAGES}]`,
+  // a glob that climbs out of its folder, in the same way, also through `./`
+  String.raw`\.\.[\\/]+(\.[\\/]+)*[A-Za-z0-9_-]*[${GLOB_AFTER_A_CLIMB}]`,
+  // a template or shell hole after a climb that opens a quoted string
+  String.raw`${QUOTE}(\.{1,2}[\\/]+)*\.\.[\\/]+(\.[\\/]+)*[A-Za-z0-9_-]*\$`,
   // git named as a program, whatever is asked of it. Before it: the start of its line (also one
-  // written `\n` in a string), a space, one of `; & | ( [`, a quote or a slash. It is `git` or
-  // `git.exe`. After it: a space, a quote (escaped or not), one of `; ) > | & , ]`, or the end of
-  // the line. So prose that names git as a word is found too, and a person says that it is prose.
-  `(^|[[:space:];&|([]|\\\\n|${QUOTE}|[\\\\/])git(\\.exe)?\\\\?(${QUOTE}|[[:space:];)>|&,]|]|$)`,
+  // written `\n` in a string), a space, one of `; & | = ( [`, a quote or a slash. It is `git`,
+  // `git.exe` or `git.cmd`. After it: a space, a quote (escaped or not), one of `; ) > | & , ]`,
+  // or the end of the line. So prose that names git as a word is found too, and a person says
+  // that it is prose. (In the bracket below `=` must not follow `[`, which would open a class of its own.)
+  `(^|[[:space:];&|=([]|\\\\n|${QUOTE}|[\\\\/])git(\\.(exe|cmd))?\\\\?(${QUOTE}|[[:space:];)>|&,]|]|$)`,
   'ls-files|ls-tree|show-toplevel|show-cdup|git[^A-Za-z0-9]+grep', // git asked for its tracked files, or for the top of the repository
 ].join('|');
-const climbForm = (other) => String.raw`\.\.[\\/]+${other}([^A-Za-z0-9._-]|$)`; // a relative path that climbs to it, with nothing after it that continues its name
+const climbForm = (other) => String.raw`\.\.[\\/]+(\.[\\/]+)*${other}([^A-Za-z0-9._-]|$)`; // a relative path that climbs to it, also through `./`, with nothing after it that continues its name
 const KNOWN_READS = JSON.parse(readFileSync(join(HERE, 'package-scope.known-reads.json'), 'utf8')).files;
 
 const SCRIPT_FILE = /\.(?:[cm]?js|jsx|[cm]?ts|tsx)$/u;
@@ -508,10 +520,10 @@ const IMPORTER = /(?:\bfrom|\bimport|\bimport\s*\(|\brequire\s*\(|\bvi\.(?:mock|
  */
 function climbsOnlyInsideOwnPackage(side, other, { path, text }) {
   const own = `packages/${side}/`;
-  const climbs = [...text.matchAll(new RegExp(`([${QUOTES}])((?:\\.{1,2}[\\\\/]+)*\\.\\.[\\\\/]+${other}(?:[\\\\/][^${QUOTES}]*)?)\\1`, 'gu'))];
+  const climbs = [...text.matchAll(new RegExp(`([${QUOTES}])((?:\\.{1,2}[\\\\/]+)*\\.\\.[\\\\/]+(?:\\.[\\\\/]+)*${other}(?:[\\\\/][^${QUOTES}]*)?)\\1`, 'gu'))];
   if (climbs.length === 0 || !path.startsWith(own)) return false;
   // A climb the pattern above did not take whole (one with no closing quote on the line, say) is left for a person.
-  if (climbs.length !== [...text.matchAll(new RegExp(`\\.\\.[\\\\/]+${other}(?:[^A-Za-z0-9._-]|$)`, 'gu'))].length) return false;
+  if (climbs.length !== [...text.matchAll(new RegExp(`\\.\\.[\\\\/]+(?:\\.[\\\\/]+)*${other}(?:[^A-Za-z0-9._-]|$)`, 'gu'))].length) return false;
   return climbs.every((climb) => IMPORTER.test(text.slice(0, climb.index))
     && posix.normalize(posix.join(posix.dirname(path), climb[2].replaceAll('\\', '/'))).startsWith(own));
 }
@@ -623,28 +635,40 @@ test('the search finds the ways one package could read the other, and leaves out
       // Git after an opening bracket or a line end written out, and before the characters that end a word of a command.
       + 'const group = execSync("(git diff --name-only)");\nconst which = execSync("which git; true");\nconst found = execSync("command -v git>/dev/null");\n'
       + 'const inner = execSync("echo $(command -v git)");\nconst lines = execSync("cd ..\\ngit diff");\nconst piped2 = execSync("which git|head -1");\n'
-      + 'const back = execSync("which git&");\nconst no = "(legit)";\n',
+      + 'const back = execSync("which git&");\nconst no = "(legit)";\nconst cmd = execSync("git.cmd diff");\nconst hub = "x=github";\nconst tool = execFileSync("tools/git.cmd", ["diff"]);\n',
     // The same in a shell script and a YAML file, where a command stands without quotes.
     'packages/web/scripts/release.sh': '#!/bin/sh\ngit diff --name-only HEAD~1\nchanged=$(git status --porcelain)\n/usr/bin/git fetch\n# git log\necho digit\n'
-      + 'if true; then\n\tgit pull\nfi\ndiff <(git show HEAD:x) y\n',
+      + 'if true; then\n\tgit pull\nfi\ndiff <(git show HEAD:x) y\nGIT=git\n$GIT diff --name-only\nG=git; export G\n',
     'packages/web/config/hooks.yml': 'run: git diff --stat\n# git log\ncommand: [git, diff]\nargs: [diff, git]\n',
     // A glob after the first letters of a name, under the packages folder or climbing; a class with a repeat; and
     // beside them a folder that only ends in the word, and a glob in a folder of the file's own package.
     'packages/web/scripts/partial.mjs': 'const a = globSync("packages/a*/src/**/*.ts");\nconst b = globSync("packages/ap?/src");\nconst c = globSync("packages/a[p]i/src");\n'
       + 'const up = globSync("../a*/package.json");\nconst upq = globSync("../ap?/src/*.ts");\nconst far = globSync("../../packages/a*/src");\n'
-      + 'const letters = /^packages\\/\\p{L}+\\//u;\nconst other = "runtime-packages/latest?v=2";\nconst own = globSync("../components/x.tsx");\n',
+      + 'const letters = /^packages\\/\\p{L}+\\//u;\nconst other = "runtime-packages/latest?v=2";\nconst own = globSync("../components/x.tsx");\n'
+      // A hole of a format string where a name would stand, under the packages folder or climbing, and a climb through `./`.
+      + 'const fmt = util.format("packages/%s/src/index.ts", name);\nconst up2 = globSync("../../packages/%s/src");\nconst dot = globSync(".././*/src");\n'
+      + 'const pct = globSync("../%s/src");\nconst rate = "packages 50% done";\n'
+      // The same through `./`, twice over or on the way to a name, and an extended glob that opens with a bracket.
+      + 'const dots = globSync("../././*/src");\nconst paren = fg.sync("../(api|types)/src/**/*.schema.json");\nconst byName = readFileSync(".././api/src/server.ts", "utf8");\n'
+      + 'const spelt = readFileSync("../../packages/./api/src/server.ts", "utf8");\nconst under = globSync("../../packages/./*/src");\n'
+      // A template hole after a climb that opens its string is found. The dollar of bundled code stands deeper in its string.
+      + 'const manifest = readFileSync(`../${pkg}/package.json`, "utf8");\nconst joined = `${base}/../${r}`;\n'
+      // The hole may follow the first letters of a name.
+      + 'const pre = readFileSync(`../a${rest}/package.json`, "utf8");\n',
     // A climb to the other package that ends in anything but more of a name: a glob, a semicolon, a pipe, a comma, a colon.
     'packages/web/scripts/climbs.mjs': 'const all = globSync("../api*/src/**/*.ts");\nconst listed = execSync("cd ../api; ls src");\nconst count = execSync("ls ../api|wc -l");\n'
       + 'const file = readFileSync("../api.ts", "utf8");\nconst apiary = "../apiary/src";\n',
     'packages/web/config/paths.yml': 'paths: [../api, ../types]\n',
-    'packages/web/.env.search': 'SEARCH=../api:../types\n',
+    'packages/web/.env.search': 'SEARCH=../api:../types\nGIT_BIN=git\nDIGIT=digit\n',
     // An import of the web app's own folder beside a read that climbs to the same name: the line is kept.
-    'packages/web/src/pages/Mixed.tsx': 'vi.mock("../api/client.js"); const raw = readFileSync(here + "/../api/raw.ts", "utf8");\n',
+    'packages/web/src/pages/Mixed.tsx': 'vi.mock("../api/client.js"); const raw = readFileSync(here + "/../api/raw.ts", "utf8");\n'
+      + 'vi.mock("../api/client.js"); const dot = readFileSync(here + "/.././api/raw.ts", "utf8");\n',
     // Every kind of text file is searched: a browser case, a shell script, and (for the API) a YAML file.
     'packages/web/e2e/reader.spec.ts': 'const route = readFileSync("../api/src/routes/plans.ts", "utf8");\n',
     'packages/web/scripts/build.sh': '#!/bin/sh\ncat ../api/package.json\n# cat ../api/notes\n',
     'packages/api/config/services.yml': 'assets: ../web/public\n# ../web is the web app\n',
     'packages/api/scripts/stat.mjs': 'const stat = execSync("git diff --stat origin/master -- .");\n',
+    'packages/api/scripts/holes.mjs': 'const manifest = readFileSync(`../${name}/package.json`, "utf8");\nconst joined = `${base}/../${r}`;\n',
     // A comment is a comment only where no code follows it, and a star-led line only inside a block comment.
     'packages/web/src/lib/comments.ts': '/* eslint-disable-next-line */ const text = readFileSync("../api/src/a.ts", "utf8");\n/** @type {string} */ const typed = read("../api/src/b.ts");\n'
       + '/* packages/api/src/c.ts is the server\'s side */\n/**\n * See packages/api/src/d.ts.\n */\nconst note = `\n* read ../api/src/e.ts\n`;\n'
@@ -671,7 +695,7 @@ test('the search finds the ways one package could read the other, and leaves out
   }, 'files that do and do not read across the two packages');
   assert.deepEqual(linesOf(crossReadCandidates(repo.root, 'web')), {
     'packages/web/.env.example': [2],
-    'packages/web/.env.search': [1],
+    'packages/web/.env.search': [1, 2],
     'packages/web/config/hooks.yml': [1, 3, 4],
     'packages/web/config/paths.yml': [1],
     'packages/web/e2e/reader.spec.ts': [1],
@@ -680,20 +704,20 @@ test('the search finds the ways one package could read the other, and leaves out
     'packages/web/scripts/build.sh': [2],
     'packages/web/scripts/climbs.mjs': [1, 2, 3],
     'packages/web/scripts/joined.mjs': [1, 2, 3, 4, 5, 7],
-    'packages/web/scripts/partial.mjs': [1, 2, 3, 4, 5, 6, 7],
+    'packages/web/scripts/partial.mjs': [1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 22],
     'packages/web/scripts/patterns.mjs': [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-    'packages/web/scripts/release.sh': [2, 3, 4, 8, 10],
+    'packages/web/scripts/release.sh': [2, 3, 4, 8, 10, 11, 13],
     'packages/web/scripts/segments.mjs': [1],
     'packages/web/scripts/shell.mjs': [1, 2, 3, 4],
     'packages/web/scripts/walk.mjs': [1, 2, 3, 4, 5],
-    'packages/web/scripts/words.mjs': [1, 2, 3, 4, 5, 6, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21],
+    'packages/web/scripts/words.mjs': [1, 2, 3, 4, 5, 6, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 23, 25],
     'packages/web/scripts/wrapped.mjs': [1, 2, 3, 4, 5],
     'packages/web/src/__tests__/guard.test.ts': [1],
     'packages/web/src/lib/comments.ts': [1, 2, 8, 11, 13],
     'packages/web/src/lib/fields.ts': [2],
     'packages/web/src/lib/names.ts': [1, 2],
     'packages/web/src/pages/Loose.tsx': [1, 2],
-    'packages/web/src/pages/Mixed.tsx': [1],
+    'packages/web/src/pages/Mixed.tsx': [1, 2],
     'packages/web/src/pages/__tests__/far.test.ts': [1],
     'packages/web/src/pages/__tests__/sheet.test.tsx': [1],
     'packages/web/src/styles/logo.css': [1],
@@ -702,6 +726,7 @@ test('the search finds the ways one package could read the other, and leaves out
     'Dockerfile': [1],
     'packages/api/config/services.yml': [1],
     'packages/api/scripts/fonts.py': [1],
+    'packages/api/scripts/holes.mjs': [1],
     'packages/api/scripts/stat.mjs': [1],
     'packages/api/src/__tests__/tokens.test.ts': [1],
     'packages/api/src/scripts/assets.ts': [2, 3],
@@ -716,6 +741,7 @@ test('the search finds the ways one package could read the other, and leaves out
     'packages/api/scripts/fonts.py': { why: 'looked at before it changed', lines: ['"""Copies packages/web/src/styles."""'] },
   };
   assert.deepEqual(unreviewedCandidates(found, known), ['packages/api/config/services.yml:1: assets: ../web/public', 'packages/api/scripts/fonts.py:1: """Copies packages/web/src/fonts."""',
+    'packages/api/scripts/holes.mjs:1: const manifest = readFileSync(`../${name}/package.json`, "utf8");',
     'packages/api/scripts/stat.mjs:1: const stat = execSync("git diff --stat origin/master -- .");',
     'packages/api/src/__tests__/tokens.test.ts:1: const css = readFileSync("../web/src/styles/tokens.css", "utf8");', 'packages/api/src/scripts/assets.ts:2: "packages",']);
   assert.deepEqual(goneCandidates(found, known), ['packages/api/scripts/fonts.py: """Copies packages/web/src/styles."""']);
@@ -754,6 +780,72 @@ const JOINED_TO_ITS_FOLDER = /\b(?:resolve|join)\s*\(\s*import\.meta\.dirname\s*
 const URL_OF_ITS_FILE = Object.freeze({ before: /\bURL\s*\(\s*$/u, after: /^\s*,\s*import\.meta\.url\s*\)/u });
 
 /**
+ * Whether a name written with a glob, a set or a hole could be `name`. What is written is read as
+ * the glob it is, and the name is tried against it. A star is any letters and a question mark is
+ * one. A class in brackets is one letter it may hold. A list in braces, a group in parentheses
+ * and an extended glob (`@(..)`, `+(..)`, `*(..)`, `?(..)`) are each of their alternatives. A
+ * format or template hole (`%s`, `${..}`, `$(..)`, `$name`) and `!(..)` are anything. Every other
+ * character is a letter of the name as it stands: a plus, an at and a bang where no group
+ * follows, a dot, an equals sign. A class that opens with a bang is any one letter, since
+ * the libraries that read globs do not agree on it. What cannot be read could be anything: a
+ * set, a group or a class that does not close, one that closes without having opened, a bar
+ * outside a group, an escape, a class of anything but plain letters, and a plus after what
+ * closed or a question mark after a group, which may count it as a pattern does.
+ */
+function couldBeName(written, name) {
+  let at = 0;
+  const unread = () => { throw new RangeError('not read'); };
+  const closing = (close, from) => { const end = written.indexOf(close, from); return end === -1 ? unread() : end; };
+  const letter = (one) => (/[A-Za-z0-9_]/u.test(one) ? one : `\\u{${one.codePointAt(0).toString(16)}}`);
+  // The alternatives of a list or a group, from `at` to its `close`.
+  const alternatives = (between, close) => {
+    const each = [];
+    for (;;) {
+      each.push(run(between + close));
+      if (at >= written.length) unread();
+      if (written[at++] === close) return each.join('|');
+    }
+  };
+  // What may not follow what has just closed: a plus, or after a group a question mark.
+  const closed = (marks) => { if (marks.includes(written[at] ?? ' ')) unread(); };
+  // What stands from `at` up to one of `stops`, as the source of a pattern.
+  function run(stops) {
+    let source = '';
+    while (at < written.length && !stops.includes(written[at])) {
+      const here = written[at], group = written[at + 1] === '(';
+      if ('@+*?!'.includes(here) && group) {
+        at += 2;
+        const any = alternatives('|', ')');
+        source += here === '!' ? '.*' : `(?:${any})${here === '@' ? '' : here}`; closed('+?');
+      } else if (here === '(') {
+        at += 1; source += `(?:${alternatives('|', ')')})`; closed('+?');
+      } else if (here === '{') {
+        at += 1; source += `(?:${alternatives(',', '}')})`; closed('+');
+      } else if (here === '[') {
+        const end = closing(']', at + 2), not = '!^'.includes(written[at + 1]), inside = written.slice(at + (not ? 2 : 1), end);
+        if (!/^[A-Za-z0-9._-]+$/u.test(inside)) unread();
+        source += written[at + 1] === '!' ? '.' : `[${not ? '^' : ''}${inside}]`; at = end + 1; closed('+');
+      } else if (here === '$') {
+        at = written[at + 1] === '{' ? closing('}', at) + 1 : group ? closing(')', at) + 1 : at + 1 + /^[A-Za-z0-9_]*/u.exec(written.slice(at + 1))[0].length;
+        source += '.*';
+      } else if (here === '%') {
+        at += /^%[-+ #0-9.]*[A-Za-z]?/u.exec(written.slice(at))[0].length; source += '.*';
+      } else if (here === '*') {
+        at += 1; source += '.*';
+      } else if (here === '?') {
+        at += 1; source += '.';
+      } else if (')}]|\\'.includes(here)) {
+        unread();
+      } else {
+        at += 1; source += letter(here);
+      }
+    }
+    return source;
+  }
+  try { return new RegExp(`^(?:${run('')})$`, 'u').test(name); } catch { return true; }
+}
+
+/**
  * The paths of the other package that a line of `path` names outright.
  * - `climbed`: at the end of a quoted relative path that climbs to it. An import, and a path the
  *   line itself joins to its file's folder or makes a URL of its file, is read from that folder
@@ -761,39 +853,92 @@ const URL_OF_ITS_FILE = Object.freeze({ before: /\bURL\s*\(\s*$/u, after: /^\s*,
  *   run): a glob handed to the bundler is among those, since this test does not know where the
  *   bundler reads it from. A climb that lands inside the file's own package, such as the web
  *   app's own `api` folder, names nothing here.
- * - `spelt`: after `packages/<other>`, tidied of `.` and `..`. A name that a glob or a pattern
- *   cuts short names the folder it lies in. In the Dockerfile only what a COPY takes counts, not
- *   where it puts it.
+ * - `spelt`: after `packages/<other>`, tidied of `.` and `..`. A name that a glob or a format
+ *   hole cuts short names the folder it lies in. In the Dockerfile only what a COPY takes
+ *   counts, not where it puts it.
  * - `quoted`: of those, the ones that open a quoted string with no space in it: a path or a glob,
  *   not a sentence.
- * Nothing else names a path here: one put together from parts, one that stands unquoted or
- * inside a longer string (a command, a path reached through another folder), or a climb from a
- * folder held in a variable. Those are the search's stated limit, left to the file's reason.
+ * A glob or a hole where a package's name would stand names the whole of the other package
+ * wherever what it stands for could be that package's name (`couldBeName`): straight after
+ * `packages/` (spelt; quoted where it is, unless the string is written from the root, as the
+ * address of a route is), and at the end of a climb that is read in the packages folder or above
+ * it (climbed). One that could not be the name names nothing: `../*.json`, `../{src,test}`,
+ * `../@types`, the address of a query. A percent sign is read as a format hole, so an encoded
+ * address (`../%2e%2e`) fails closed and cannot be listed.
+ * Nothing else names a path here: one put together from parts or held deeper in a template; one that
+ * stands unquoted or inside a longer string (a command, a path reached through another folder);
+ * a climb from a folder held in a variable, or one written after a named folder that is not the
+ * other package; a regular expression. Those are the search's stated limit, left to the file's
+ * reason.
  */
 function namedTargets(path, text) {
   const side = sideOfFile(path), other = OTHER[side], inOther = (landed) => landed === `packages/${other}` || landed.startsWith(`packages/${other}/`);
   const tidy = (landed) => posix.normalize(landed).replace(/\/$/u, '');
   if (path === 'Dockerfile') return { climbed: [], quoted: [], spelt: dockerfileInstructions(text).contextSources.map((source) => tidy(`/${source}`).slice(1)).filter(inOther) };
   const climbed = new Set(), quoted = new Set(), spelt = new Set();
-  for (const climb of text.matchAll(new RegExp(`([${QUOTES}])((?:\\.{1,2}[\\\\/]+)*\\.\\.[\\\\/]+${other}(?:[\\\\/][^${QUOTES}]*)?)\\1`, 'gu'))) {
-    const before = text.slice(0, climb.index), after = text.slice(climb.index + climb[0].length);
+  // A climb, written with either slash, with `./` before, between or after its steps.
+  const UP = '(?:\\.{1,2}[\\\\/]+)*\\.\\.[\\\\/]+(?:\\.[\\\\/]+)*';
+  // The folders a quoted relative path is read from: its file's alone where the line says so, or
+  // that and its package's. `at` is where the opening quote stands.
+  const readFrom = (at) => {
+    const before = text.slice(0, at), close = text.indexOf(text[at], at + 1), after = close === -1 ? '' : text.slice(close + 1);
     const fromItsFile = IMPORTER.test(before) || JOINED_TO_ITS_FOLDER.test(before) || (URL_OF_ITS_FILE.before.test(before) && URL_OF_ITS_FILE.after.test(after));
-    for (const from of fromItsFile ? [posix.dirname(path)] : [posix.dirname(path), `packages/${side}`]) {
+    return fromItsFile ? [posix.dirname(path)] : [posix.dirname(path), `packages/${side}`];
+  };
+  // Whether a tidied path has a glob where a package's name would stand, one that could be the other package.
+  const overThePackages = (landed) => {
+    const over = new RegExp(`^packages/([A-Za-z0-9._-]*[${GLOB_UNDER_PACKAGES}][^/]*)`, 'u').exec(landed);
+    return over !== null && couldBeName(over[1], other);
+  };
+  // A climb to the other package by its name, ended by its quote, by the end of the line, or by
+  // anything that does not continue the name. One that climbs back out to a glob names it too.
+  for (const climb of text.matchAll(new RegExp(`([${QUOTES}])(${UP}${other}(?:[\\\\/][^${QUOTES}]*)?)(?=\\1|[^A-Za-z0-9._\\\\/-]|$)`, 'gu'))) {
+    for (const from of readFrom(climb.index)) {
       const landed = tidy(posix.join(from, climb[2].replaceAll('\\', '/')));
       if (inOther(landed)) climbed.add(landed);
+      else if (overThePackages(landed)) climbed.add(`packages/${other}`);
     }
   }
-  for (const found of text.matchAll(new RegExp(`packages/${other}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9_-])((?:/[A-Za-z0-9._-]+)*)`, 'gu'))) {
+  // A climb that ends in a glob or a hole: it stands for the names of the folder it is read in.
+  // Read in the packages folder it could be the other package; in the repository's own folder,
+  // the packages folder; and above that, where no name is known, anything but the address of a
+  // query. The climb opens its string, so a dollar counts here as well.
+  for (const climb of text.matchAll(new RegExp(`([${QUOTES}])(${UP})([A-Za-z0-9._-]*[${GLOB_AFTER_A_CLIMB}$][^\\\\/${QUOTES}]*)`, 'gu'))) {
+    for (const from of readFrom(climb.index)) {
+      const folder = tidy(posix.join(from, climb[2].replaceAll('\\', '/')));
+      const reaches = folder === 'packages' ? couldBeName(climb[3], other)
+        : folder === '.' ? couldBeName(climb[3], 'packages')
+          : folder.startsWith('..') && !/^[A-Za-z0-9._-]*\?[A-Za-z0-9._-]+=/u.test(climb[3]);
+      if (reaches) climbed.add(`packages/${other}`);
+    }
+  }
+  // Where what stands from `start` to `end` is: whether it opens a quoted string with no space in
+  // it, and whether that string is written from the root. The string may reach the packages
+  // folder from where it stands: `./`, `../../` or a slash before it.
+  const standing = (start, end) => {
+    const lead = /(?:\.{0,2}\/)*$/u.exec(text.slice(0, start))[0];
+    const open = text[start - lead.length - 1] ?? ' ', close = QUOTES.includes(open) ? text.indexOf(open, end) : -1;
+    return { byItself: close !== -1 && !/\s/u.test(text.slice(end, close)), fromTheRoot: lead.startsWith('/') };
+  };
+  for (const found of text.matchAll(new RegExp(`packages/+(?:\\./+)*${other}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9_-])((?:/+[A-Za-z0-9._-]+)*)`, 'gu'))) {
     const end = found.index + found[0].length;
-    // A name cut short by a glob or a pattern could be any name of its folder; the package's own name is kept whole.
-    const cutShort = found[1] !== '' && '*?[{$(+@!\\|'.includes(text[end] ?? ' ');
+    // A name cut short by a glob or a format hole could be any name of its folder; the package's own name is kept whole.
+    const cutShort = found[1] !== '' && CUTS_A_NAME.includes(text[end] ?? ' ');
     const landed = tidy(cutShort ? posix.dirname(found[0]) : found[0]);
-    if (!inOther(landed)) continue;
-    spelt.add(landed);
-    // The string may reach the packages folder from where it stands: `./`, `../../` or a slash before it.
-    const lead = /(?:\.{0,2}\/)*$/u.exec(text.slice(0, found.index))[0].length;
-    const open = text[found.index - lead - 1] ?? ' ', close = QUOTES.includes(open) ? text.indexOf(open, end) : -1;
-    if (close !== -1 && !/\s/u.test(text.slice(end, close))) quoted.add(landed);
+    if (inOther(landed)) { spelt.add(landed); if (standing(found.index, end).byItself) quoted.add(landed); continue; }
+    // It climbed back out of the package: to a glob where a package's name would stand, say.
+    const whole = /^[^"'`\s]*/u.exec(text.slice(found.index))[0];
+    if (!overThePackages(tidy(whole))) continue;
+    spelt.add(`packages/${other}`);
+    if (standing(found.index, found.index + whole.length).byItself) quoted.add(`packages/${other}`);
+  }
+  // A glob where the package's name would stand, straight after `packages/`. In a string written
+  // from the root it is spelt and not quoted: that is the address of a route far more often than a path.
+  for (const found of text.matchAll(new RegExp(`(?<![A-Za-z0-9_-])packages/+(?:\\./+)*([A-Za-z0-9._-]*[${GLOB_UNDER_PACKAGES}][^/${QUOTES}\\s]*)`, 'gu'))) {
+    if (!couldBeName(found[1], other)) continue;
+    spelt.add(`packages/${other}`);
+    const where = standing(found.index, found.index + found[0].length);
+    if (where.byItself && !where.fromTheRoot) quoted.add(`packages/${other}`);
   }
   return { climbed: [...climbed], quoted: [...quoted], spelt: [...spelt] };
 }
@@ -858,6 +1003,35 @@ function listAtOdds(known, left = LEFT_IN_FULL_SCOPE) {
   return odds;
 }
 
+test('a name written with a glob, a set or a hole is tried against what it stands for', () => {
+  // What could be the name: a star is any letters and a question mark one; a class is one letter it may hold; a
+  // list in braces, a group and an extended glob are each of their alternatives; a hole is anything.
+  for (const written of ['*', 'a*', '*i', 'a*i', 'api*', 'a?i', '???', '{api,types}', '{types,api}', 'ap{i,p}', '{a{p,q}i,x}', '{,x}api', '[a-c]pi', 'a[op]i', '[!x]pi', '[^x]pi',
+    '(api|types)', '@(api|types)', '+(a|p|i)', '*(api|types)', '*(x)api', '*(a|p|i)', '?(x)api', '!(types)', '!(api)', '%s', 'a%si', 'a%5.2fi', '${name}', 'a${x}i', '$name', 'a$b',
+    '$(basename "$PWD")'])
+    assert.equal(couldBeName(written, 'api'), true, written);
+  // A class that opens with a bang is any one letter: the libraries that read globs do not agree on it.
+  for (const written of ['[!a]pi', '[!x]pi', 'a[!p]i']) assert.equal(couldBeName(written, 'api'), true, written);
+  assert.equal(couldBeName('[!a]pix', 'api'), false);
+  // What could not: letters, an ending, a count of letters, a set or a class that are another name's; a plus, an
+  // at or a bang with no group after it, which is a letter; and the address of a query, by its equals sign.
+  for (const written of ['t*', '*.json', '*.config.{ts,js}', '*.{ts,tsx}', '{src,test}', '{types,ui}', '[st]*', '[^a]pi', '@types', '(marketing)', '@(web|types)', '+(w|e|b)', '?(x)web',
+    'a+i', 'a@i', 'a!i', 'a?', '????', 'a,i', 'a i', 'a=i', '?tab=tables', '%sx',
+    // an at before a group is one of its alternatives and no more; a dot is a dot
+    '@(a|p|i)', 'a.i', 'ap.'])
+    assert.equal(couldBeName(written, 'api'), false, written);
+  // What cannot be read could be anything: a set, a group or a class that does not close, one that closes
+  // without having opened, a bar outside a group, an escape, a class of anything but plain letters; and a plus
+  // after what closed, or a question mark after a group, which may count it as a pattern does.
+  for (const written of ['a{pi', 'a(pi', 'a[pi', '@(api', '${name', '$(name', 'x}', 'x)', 'x]', 'x|y', 'x\\wy', '[[:alpha:]]x', '[z-a]x', '[]x',
+    '(x)+', '@(x)+', '{x,y}+', '[xy]+', '(x)?', '?(x)?y', '[x|y]pi', '[x\\d]pi'])
+    assert.equal(couldBeName(written, 'api'), true, written);
+  // It is the name that is tried: the same words against another one.
+  assert.equal(couldBeName('{api,types}', 'web'), false);
+  assert.equal(couldBeName('p*', 'packages'), true);
+  assert.equal(couldBeName('*.txt', 'packages'), false);
+});
+
 test('a listed line that names a path of the other package outright is held to its file\'s reads', () => {
   const GUARD = 'packages/web/src/__tests__/guard.test.ts';
   const NOTHING = { climbed: [], quoted: [], spelt: [] };
@@ -902,8 +1076,127 @@ test('a listed line that names a path of the other package outright is held to i
   assert.deepEqual(namedTargets(ASSETS, '"packages/web/public/splats/reception/../grand-hall",').quoted, ['packages/web/public/splats/grand-hall']);
   assert.deepEqual(namedTargets(ASSETS, '"packages/web/public/splats/reception*/0_0.sog",').quoted, ['packages/web/public/splats']);
   assert.deepEqual(namedTargets(ASSETS, 'const all = globSync("packages/web*/src");').quoted, ['packages/web']);
+  // The package's own name is kept whole before what would only cut a longer name short: a bar, or the question mark of a query.
+  assert.deepEqual(namedTargets(ASSETS, 'run("grep", ["-E", "packages/web|tools", "changed.txt"]);').spelt, ['packages/web']);
+  assert.deepEqual(namedTargets(ASSETS, 'return fetch("/packages/web?limit=10");').spelt, ['packages/web']);
+  assert.deepEqual(namedTargets(GUARD, 'const both = "packages/api|packages/types";').spelt, ['packages/api']);
+  // A glob or a pattern where a package's name would stand could be any package, so it names the whole of the
+  // other one. Straight after `packages/`, in a quoted string by itself or reached by a climb:
+  for (const line of ['const all = globSync("packages/*/src/index.ts");', 'const w = globSync("packages/w*/src");', 'const q = globSync("packages/we?/src");',
+    'const set = globSync("packages/{web,types}/src");', 'const fmt = util.format("packages/%s/src/index.ts", name);'])
+    assert.deepEqual(namedTargets(ASSETS, line), { climbed: [], quoted: ['packages/web'], spelt: ['packages/web'] }, line);
+  // The same in a file of the web app, in each kind of quote, with a doubled slash or `./` on the way, and reached by a climb.
+  for (const line of ['const all = globSync("packages/*/src/index.ts");', 'const a = globSync("packages/a*/src/**/*.ts");', 'const q = globSync("packages/ap?/src");',
+    'const set = globSync("packages/{api,types}/src");', "const one = globSync('packages/*/src');", 'const tick = globSync(`packages/*/src`);', 'const twice = globSync("packages//*/src");',
+    'const dot = globSync("packages/./*/src");', 'const far = globSync("../../packages/*/src");'])
+    assert.deepEqual(namedTargets(GUARD, line).quoted, ['packages/api'], line);
+  assert.deepEqual(namedTargets(ASSETS, 'const far = globSync("../../packages/*/src");').quoted, ['packages/web']);
+  // A path that names the other package and climbs back out of it to a glob is such a glob too.
+  assert.deepEqual(namedTargets(ASSETS, 'const back = globSync("packages/web/../*/src");').quoted, ['packages/web']);
+  assert.deepEqual(namedTargets(ASSETS, 'const side = globSync("packages/web/../t*/src");'), NOTHING);
+  // Each character that stands for letters of a name under the packages folder does: a star, a question mark and
+  // a hole, and a set, a group or a class that does not close and so cannot be read. They are written out here,
+  // and below, so that a list which loses one fails. A plus, an at or a bang is a letter of a name unless a
+  // group follows it.
+  for (const cut of '*{$([?%') assert.deepEqual(namedTargets(ASSETS, `const all = globSync("packages/w${cut}b/src");`).spelt, ['packages/web'], cut);
+  for (const mark of '+@!') {
+    assert.deepEqual(namedTargets(ASSETS, `const all = globSync("packages/w${mark}b/src");`), NOTHING, mark);
+    assert.deepEqual(namedTargets(ASSETS, `const all = globSync("packages/w${mark}(e)b/src");`).spelt, ['packages/web'], mark);
+  }
+  // An address written from the root is, far more often than a path, the address of a route: a glob or a hole in it
+  // is spelt, and not quoted, so a file that names no reads may list it with its reason. A query string is no glob.
+  assert.deepEqual(namedTargets(ASSETS, 'return api.get(`/packages/${id}`);'), { ...NOTHING, spelt: ['packages/web'] });
+  assert.deepEqual(namedTargets(ASSETS, 'return fetch("/packages/?limit=10");'), NOTHING);
+  assert.deepEqual(namedTargets(ASSETS, 'const text = readFileSync(join(root, "/packages/web/src/data/rooms.ts"), "utf8");').quoted, ['packages/web/src/data/rooms.ts']);
+  // in a sentence it is spelt and not quoted; and first letters that are not the other package's name nothing.
+  assert.deepEqual(namedTargets(ASSETS, 'throw new Error("no file matches packages/*/src here");'), { ...NOTHING, spelt: ['packages/web'] });
+  for (const line of ['const t = globSync("packages/t*/src");', 'const hooks = globSync("packages/webhooks*/src");', 'const own = globSync("packages/api/src/*.ts");', 'const rate = "packages 50% done";',
+    'const eb = globSync("packages/eb*/src");', 'const other = globSync("runtime-packages/*/latest");',
+    // a question mark is one letter, and what follows it must be the name's own ending
+    'const wx = globSync("packages/w?x/src");'])
+    assert.deepEqual(namedTargets(ASSETS, line), NOTHING, line);
+  // And at the end of a climb to the packages folder, read as any other climb is: from the file's folder and
+  // from its package's folder, where its tests run.
+  const WHOLE = { ...NOTHING, climbed: ['packages/api'] };
+  for (const line of ['const all = globSync("../api*/src/**/*.ts");', 'const one = readFileSync("../api?/src/server.ts", "utf8");', 'const set = globSync("../{api,types}/src/**/*.json");',
+    'const any = globSync("../*/src/**/*.schema.json");', 'const a = globSync("../a*/src");', 'const dot = globSync(".././*/src");', 'const pct = globSync("../%s/src");',
+    'const found = import.meta.glob("../*/index.ts");', 'const list = "../api:../types";', 'const cmd = "../api;../types";',
+    // in the other quotes, with backslashes, doubled slashes and `./` on the way, and after a climb back out of the other package
+    "const one = globSync('../*/src');", 'const tick = globSync(`../*/src`);', 'const back = globSync("..\\\\*\\\\src");', 'const twice = globSync("..//*//src");', 'const lead = globSync("./../*/src");',
+    'const dots = globSync("../././*/src");', 'const paren = fg.sync("../(api|types)/src/**/*.schema.json");', 'const out = globSync("../api/../*/src/*.json");'])
+    assert.deepEqual(namedTargets(GUARD, line), WHOLE, line);
+  // Each character that stands for a name after a climb does, and each thing that can end a climb by name ends it.
+  for (const glob of '*{([?%') assert.deepEqual(namedTargets(GUARD, `const all = globSync("../a${glob}i/src");`), WHOLE, glob);
+  for (const mark of '+@!') {
+    assert.deepEqual(namedTargets(GUARD, `const all = globSync("../a${mark}i/src");`), NOTHING, mark);
+    assert.deepEqual(namedTargets(GUARD, `const all = globSync("../a${mark}(p)i/src");`), WHOLE, mark);
+  }
+  for (const ender of [',', '|', ')', '#', '=', '>', ' ', '*', '?']) assert.deepEqual(namedTargets(GUARD, `const list = "../api${ender}x";`), WHOLE, ender);
+  assert.deepEqual(namedTargets(GUARD, 'const cut = "../api'), WHOLE);
+  for (const line of ['const t = "../api-types/src";', 'const v = "../api_v2/src";', 'const d = "../api.d.ts";']) assert.deepEqual(namedTargets(GUARD, line), NOTHING, line);
+  // A climb to it by its name through `./`, as any other climb by name.
+  assert.deepEqual(namedTargets(GUARD, 'const byName = readFileSync(".././api/src/server.ts", "utf8");'), { ...NOTHING, climbed: ['packages/api/src/server.ts'] });
+  // The same from a file of the API, where the web app is the other package.
+  for (const line of ['const pub = globSync("../web*/public/**");', 'const w = globSync("../w*/src");', "const any = globSync('../*/src');", 'const set = globSync("../{web,types}/src");'])
+    assert.deepEqual(namedTargets(ASSETS, line), { ...NOTHING, climbed: ['packages/web'] }, line);
+  for (const line of ['const a = globSync("../a*/src");', 'const wx = globSync("../w?x/src");']) assert.deepEqual(namedTargets(ASSETS, line), NOTHING, line);
+  // A glob nothing ties to its file is read from the file's folder too, not from its package's alone.
+  assert.deepEqual(namedTargets('packages/web/src/x.ts', 'const found = import.meta.glob("../../a*/src/*.ts");'), WHOLE);
+  // From the repository's own folder a glob could be the packages folder itself; above it, anything.
+  assert.deepEqual(namedTargets(GUARD, 'const all = globSync("../../*/api/src");'), WHOLE);
+  assert.deepEqual(namedTargets(GUARD, 'const p = globSync("../../p*/api/src");'), WHOLE);
+  assert.deepEqual(namedTargets(GUARD, 'const whole = globSync("../../packages*/api/src");'), WHOLE);
+  assert.deepEqual(namedTargets(GUARD, 'const d = globSync("../../d*/state");'), NOTHING);
+  assert.deepEqual(namedTargets(GUARD, 'const out = globSync("../../../*/x");'), WHOLE);
+  assert.deepEqual(namedTargets(GUARD, 'const up = globSync(resolve(import.meta.dirname, "../../../../../*/x"));'), WHOLE);
+  assert.deepEqual(namedTargets(GUARD, 'const upper = globSync(resolve(import.meta.dirname, "../../../../../../*/x"));'), WHOLE);
+  // What cannot be the other package names nothing: a glob the line reads from its own file, which stays inside
+  // its package; one whose first letters, or whose ending, are not the other package's; the address of a query;
+  // and a file or a folder beside the packages that is only named after one.
+  for (const line of ['<Link to="../?tab=tables">Tables</Link>', 'const pages = import.meta.glob("../*.tsx");', 'const json = globSync("../*.json");', 'const txt = globSync("../../*.txt");',
+    'const four = globSync("../?pi-v2/src");', 'const two = globSync("../?i/src");', 'const px = globSync("../?px/src");', 'const under = globSync("packages/?px/src");'])
+    assert.deepEqual(namedTargets(GUARD, line), NOTHING, line);
+  assert.deepEqual(namedTargets(GUARD, 'const one = globSync("../?pi/src");'), WHOLE);
+  // A set, a class or a group is read as what it stands for, and a plus, an at or a bang with no group after it
+  // is a letter. None of these can be the other package, from a file of either one.
+  for (const line of ['const cfg = globSync("../*.config.{ts,js}");', 'const own = globSync("../{src,test}/**/*.ts");', 'const pages = import.meta.glob("../*.{ts,tsx}");',
+    'const some = globSync("../[st]*/**/*.ts");', 'const types = readFileSync("../@types/global.d.ts", "utf8");', 'const route = "../(marketing)/about";',
+    'const under = globSync("packages/{types,ui}/src");', 'const cls = globSync("packages/[tu]*/src");', 'const scoped = "packages/@types/x";', 'const ends = globSync("packages/*.{json,yml}");'])
+    for (const file of [GUARD, ASSETS]) assert.deepEqual(namedTargets(file, line), NOTHING, `${file}: ${line}`);
+  // These can: the other package is among what the set, the class or the group holds, or the group may hold anything.
+  for (const line of ['const ext = globSync("../*(api|types)/src/**/*.ts");', 'const set = globSync("../{api,types}/src");', 'const cls = globSync("../[a-c]pi/src");',
+    'const one = globSync("../@(api|web)/src");', 'const end = globSync("../ap{i,p}/src");', 'const nest = globSync("../{a{p,q}i,types}/src");', 'const opt = globSync("../?(x)api/src");',
+    'const not = globSync("../!(types)/src");', 'const emp = globSync("../{,x}api/src");'])
+    assert.deepEqual(namedTargets(GUARD, line), WHOLE, line);
+  assert.deepEqual(namedTargets(GUARD, 'const under = globSync("packages/*(api|types)/src/**/*.ts");').quoted, ['packages/api']);
+  for (const line of ['const opt = globSync("../?(web|types)/src");', 'const set = globSync("../{web,types}/src");', 'const cls = globSync("../[vw]eb/src");'])
+    assert.deepEqual(namedTargets(ASSETS, line), { ...NOTHING, climbed: ['packages/web'] }, line);
+  // The address of a query is no glob above the repository either; any other glob there could be anything.
+  const DEEP = 'packages/web/src/pages/a/b/Deep.tsx';
+  assert.deepEqual(namedTargets(DEEP, '<Link to="../../../?tab=tables">Tables</Link>'), NOTHING);
+  assert.deepEqual(namedTargets(DEEP, 'const up = globSync("../../../?ab/x");'), WHOLE);
+  // A percent sign is read as a format hole, so an encoded address fails closed: that is a stated limit.
+  assert.deepEqual(namedTargets('packages/api/src/__tests__/inject.test.ts', 'await app.inject({ url: "../%2e%2e/etc/passwd" });'), { ...NOTHING, climbed: ['packages/web'] });
+  // A template hole straight after a climb that opens its string could be any name, as a format hole is, unless
+  // what follows it could not. A hole deeper in its string is put together from parts, and names nothing.
+  assert.deepEqual(namedTargets(GUARD, 'const manifest = readFileSync(`../${pkg}/package.json`, "utf8");'), WHOLE);
+  assert.deepEqual(namedTargets(GUARD, 'const pre = readFileSync(`../a${rest}/package.json`, "utf8");'), WHOLE);
+  assert.deepEqual(namedTargets(GUARD, 'const pre = readFileSync(`../w${rest}/package.json`, "utf8");'), NOTHING);
+  assert.deepEqual(namedTargets(GUARD, 'const sh = execSync("cat ../$PKG/package.json");'), NOTHING);
+  assert.deepEqual(namedTargets(GUARD, 'const sh = "../$PKG/package.json";'), WHOLE);
+  assert.deepEqual(namedTargets(ASSETS, 'const src = readdirSync(`../${pkg}/src`);'), { ...NOTHING, climbed: ['packages/web'] });
+  for (const line of ['const own = readFileSync(`../${name}.json`, "utf8");', 'const joined = `${base}/../${r}`;'])
+    for (const file of [GUARD, ASSETS]) assert.deepEqual(namedTargets(file, line), NOTHING, `${file}: ${line}`);
+  // The package's name is reached through `./` and through a doubled slash, from a file of either package.
+  for (const way of ['packages/./', 'packages//', 'packages/.//']) {
+    assert.deepEqual(namedTargets(ASSETS, `const text = readFileSync(join(root, "${way}web/src/data/rooms.ts"), "utf8");`).quoted, ['packages/web/src/data/rooms.ts'], way);
+    assert.deepEqual(namedTargets(GUARD, `const text = readFileSync(join(root, "${way}api/src/server.ts"), "utf8");`).quoted, ['packages/api/src/server.ts'], way);
+  }
+  for (const line of ['const near = globSync(resolve(import.meta.dirname, "../*/index.ts"));', 'const t = globSync("../t*/src");', 'const types = globSync("../types*/src");',
+    'const file = readFileSync("../api.ts", "utf8");', 'const apiary = "../apiary/src";', 'const pi = globSync("../pi*/src");'])
+    assert.deepEqual(namedTargets(GUARD, line), NOTHING, line);
   // Every character a glob or a pattern cuts a name short with.
-  for (const cut of '*?[{$(+@!\\|') assert.deepEqual(namedTargets(ASSETS, `"packages/web/public/splats/reception${cut}x/0.sog",`).quoted, ['packages/web/public/splats'], cut);
+  for (const cut of '*{$([?+@!%\\|') assert.deepEqual(namedTargets(ASSETS, `"packages/web/public/splats/reception${cut}x/0.sog",`).quoted, ['packages/web/public/splats'], cut);
   assert.deepEqual(namedTargets(ASSETS, '"packages/web/../api/src",'), NOTHING);
   // The Dockerfile: what a COPY takes, not where it puts it.
   assert.deepEqual(namedTargets('Dockerfile', 'COPY packages/web/package.json ./packages/web/'), { ...NOTHING, spelt: ['packages/web/package.json'] });
@@ -920,6 +1213,13 @@ test('a listed line that names a path of the other package outright is held to i
   // A read listed under a reason, with no reads at all.
   assert.deepEqual(readsAtOdds(GUARD, { why: 'said to be only a message', lines: ['"../api/src/server.ts",'] }),
     ['a listed line names packages/api/src/server.ts, which is not among the file\'s reads']);
+  // A glob over the packages cannot be listed with a reason: it names the whole of the other package.
+  assert.deepEqual(readsAtOdds(GUARD, { why: 'said to check the web app\'s own schemas', lines: ['for (const f of globSync("../*/src/**/*.schema.json")) check(f);'] }),
+    ['a listed line names packages/api, which is not among the file\'s reads']);
+  assert.deepEqual(readsAtOdds(ASSETS, { why: 'said to be a script no job runs', lines: ['const all = globSync("packages/*/src/index.ts");'] }),
+    ['a listed line names packages/web, which is not among the file\'s reads']);
+  // The address of a route, in a file that reads nothing: listed with its reason.
+  assert.deepEqual(readsAtOdds('packages/web/src/api/offers.ts', { why: 'the address of a route of the API, not a path', lines: ['return api.get(`/packages/${id}`);'] }), []);
   // A message that spells a path out, in a file that reads nothing: its reason stands.
   assert.deepEqual(readsAtOdds('packages/api/scripts/fonts.py', { why: 'a script no job runs', lines: ['"""Copies packages/web/src/fonts."""'] }), []);
   // A read spelt out whole, in a file listed as reading nothing: the path is named whatever the reason says.
@@ -949,6 +1249,7 @@ test('the list of lines that have been looked at says why for every file, and ev
   assert.deepEqual(listAtOdds(KNOWN_READS), [], 'In .github/scripts/package-scope.known-reads.json. Where a listed line is said to name a path of the other package that it does not read:\n'
     + '- a path read from the file\'s own folder says so on its line: `resolve(import.meta.dirname, ...)` or `join(import.meta.dirname, ...)` of node:path, or `new URL(..., import.meta.url)`;\n'
     + '- a glob handed to the bundler is written with the bundler\'s alias or from its root, not as a climb;\n'
+    + '- a glob or a format hole where a package\'s name would stand (`../*/src`, `packages/a*/src`) names the whole of the other package and cannot be listed: write the folders it reads by their names, or, where the string is no path at all, put it together from its parts;\n'
     + '- a quoted path that is only data (a name in a message, a pattern to leave out) cannot be listed with a reason: say it in a sentence or put it together from its parts, which review then holds.');
 
   // The check itself, on a small list of its own that is wrong in each way it knows.

@@ -1,0 +1,258 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import {
+  CONFIGURATION_REVIEW_STATUSES,
+  documentFromRows,
+  isPlannerEditable,
+  type ConfigurationReviewStatus,
+  type PlanRow,
+  type PlanViewReason,
+} from "@omnitwin/types";
+import { describe, expect, it } from "vitest";
+import type { JwtUser } from "../middleware/auth.js";
+import {
+  SWITCHES_CLOSED,
+  openPlanFor,
+  planSaveVerdict,
+  rowPlanAdoptable,
+  storedPlanFormat,
+  withheldFor,
+  type PlanRecord,
+  type PlanSaveFacts,
+  type PlanSaveVerdict,
+  type PlanSwitches,
+  type Transaction,
+} from "../services/plan-access.js";
+
+// ---------------------------------------------------------------------------
+// Whether a save of a plan would be accepted, and why not (T-926). No database.
+//
+// One function answers for the load's `access`, the state read's `access` and
+// the save's refusal, in two orders the contract gives
+// (docs/engineering/studio-bridge.md): the refusal's code names what stops a
+// row plan being adopted before the review lock (4.3, step 5), and the reason
+// a reader is shown names the review first (3.4). Each row of the table below
+// is written out by hand, and a sweep over every combination holds what must
+// be true of all of them.
+// ---------------------------------------------------------------------------
+
+const PLAN = "5e4f0a2c-7b1d-4c3e-9f20-6a8b1c2d3e4f";
+const OTHER_PLAN = "0b7c4e21-6f3a-4d58-9e12-a4c7f0d3b601";
+const TABLE = "a1ef4d89-7786-5878-bee1-87b3fac28200";
+const CHAIR = "ea8b110e-b4a6-5185-8ee3-932d77508721";
+
+const switches = (saveRoute: PlanSwitches["saveRoute"], adoption: PlanSwitches["adoption"], named: readonly string[] = []): PlanSwitches =>
+  ({ saveRoute, adoption, adoptionPlanIds: new Set(named) });
+
+const OPEN = switches("open", "open");
+const TO_NONE = switches("open", "closed");
+const TO_THIS = switches("open", "named", [OTHER_PLAN, PLAN]);
+const TO_ANOTHER = switches("open", "named", [OTHER_PLAN]);
+
+/** A row plan in a furnished room that nothing holds, with every switch open: the one a save is accepted for. */
+const ACCEPTED: PlanSaveFacts = {
+  planId: PLAN, format: 1, switches: OPEN, furnished: true, adoptable: true, reviewStatus: "draft", reviewHolds: false,
+};
+const facts = (change: Partial<PlanSaveFacts>): PlanSaveFacts => ({ ...ACCEPTED, ...change });
+const SENT = { reviewStatus: "submitted", reviewHolds: true } as const;
+
+const refused = (code: "SAVING_NOT_OPEN" | "ROOM_NOT_FURNISHED" | "CONFIG_LOCKED", viewReason: PlanViewReason): PlanSaveVerdict =>
+  ({ accept: false, code, viewReason });
+
+type Row = readonly [string, PlanSaveFacts, PlanSaveVerdict];
+const TABLE_OF_FACTS: readonly Row[] = [
+  // The save route is closed: to every plan, whatever else is so. The reason shown is still the first that holds.
+  ["the route closed", facts({ switches: SWITCHES_CLOSED }), refused("SAVING_NOT_OPEN", "saving-not-open")],
+  ["the route closed, a document plan", facts({ switches: SWITCHES_CLOSED, format: 2, adoptable: false }), refused("SAVING_NOT_OPEN", "saving-not-open")],
+  ["the route closed, adoption open", facts({ switches: switches("closed", "open") }), refused("SAVING_NOT_OPEN", "saving-not-open")],
+  ["the route closed, the plan sent", facts({ switches: SWITCHES_CLOSED, ...SENT }), refused("SAVING_NOT_OPEN", "sent")],
+  ["the route closed, a room not furnished", facts({ switches: SWITCHES_CLOSED, furnished: false }), refused("SAVING_NOT_OPEN", "room-not-furnished")],
+  ["the route closed, a room not furnished, the plan sent", facts({ switches: SWITCHES_CLOSED, furnished: false, ...SENT }), refused("SAVING_NOT_OPEN", "sent")],
+  // A room Studio does not furnish: never adopted and never saved, whatever the adoption switch says.
+  ["a room not furnished", facts({ furnished: false }), refused("ROOM_NOT_FURNISHED", "room-not-furnished")],
+  ["a room not furnished, adoption closed", facts({ furnished: false, switches: TO_NONE }), refused("ROOM_NOT_FURNISHED", "room-not-furnished")],
+  ["a room not furnished, a document plan", facts({ furnished: false, format: 2, adoptable: false }), refused("ROOM_NOT_FURNISHED", "room-not-furnished")],
+  ["a room not furnished, the plan sent", facts({ furnished: false, ...SENT }), refused("ROOM_NOT_FURNISHED", "sent")],
+  // A row plan adoption is closed to. Named before the lock, so that nobody is offered a choice that cannot work.
+  ["a row plan, adoption closed", facts({ switches: TO_NONE }), refused("SAVING_NOT_OPEN", "saving-not-open")],
+  ["a row plan, adoption closed, the plan sent", facts({ switches: TO_NONE, ...SENT }), refused("SAVING_NOT_OPEN", "sent")],
+  ["a row plan, adoption open to other plans", facts({ switches: TO_ANOTHER }), refused("SAVING_NOT_OPEN", "saving-not-open")],
+  ["a row plan, adoption open to other plans, in review", facts({ switches: TO_ANOTHER, reviewStatus: "under_review", reviewHolds: true }), refused("SAVING_NOT_OPEN", "in-review")],
+  // A row plan that cannot be adopted as it stands.
+  ["a row plan that is not adoptable", facts({ adoptable: false }), refused("SAVING_NOT_OPEN", "saving-not-open")],
+  ["a row plan that is not adoptable, named", facts({ adoptable: false, switches: TO_THIS }), refused("SAVING_NOT_OPEN", "saving-not-open")],
+  ["a row plan that is not adoptable, approved", facts({ adoptable: false, reviewStatus: "approved", reviewHolds: true }), refused("SAVING_NOT_OPEN", "approved")],
+  // Only now the review lock.
+  ["a row plan that may be adopted, sent", facts(SENT), refused("CONFIG_LOCKED", "sent")],
+  ["a row plan named for adoption, archived", facts({ switches: TO_THIS, reviewStatus: "archived", reviewHolds: true }), refused("CONFIG_LOCKED", "archived")],
+  ["a document plan, in review", facts({ format: 2, adoptable: false, reviewStatus: "under_review", reviewHolds: true }), refused("CONFIG_LOCKED", "in-review")],
+  ["a document plan, approved, adoption closed", facts({ format: 2, adoptable: false, switches: TO_NONE, reviewStatus: "approved", reviewHolds: true }), refused("CONFIG_LOCKED", "approved")],
+  // And a save is accepted.
+  ["a row plan that may be adopted", ACCEPTED, { accept: true }],
+  ["a row plan named for adoption", facts({ switches: TO_THIS }), { accept: true }],
+  ["a row plan sent, for whoever the lock does not hold", facts({ reviewStatus: "submitted", reviewHolds: false }), { accept: true }],
+  ["a document plan", facts({ format: 2, adoptable: false }), { accept: true }],
+  ["a document plan, adoption closed", facts({ format: 2, adoptable: false, switches: TO_NONE }), { accept: true }],
+  ["a document plan, adoption open to other plans", facts({ format: 2, adoptable: false, switches: TO_ANOTHER }), { accept: true }],
+];
+
+const REVIEW_REASON: Readonly<Record<ConfigurationReviewStatus, PlanViewReason | null>> = {
+  draft: null, changes_requested: null, rejected: null, withdrawn: null,
+  submitted: "sent", under_review: "in-review", approved: "approved", archived: "archived",
+};
+
+interface Fixture { readonly plan: { readonly id?: string }; readonly rows: readonly PlanRow[] }
+function fixture(name: string): Fixture {
+  return JSON.parse(readFileSync(resolve("../types/src/__tests__/plan-fixtures", `${name}.json`), "utf8")) as Fixture;
+}
+
+/** A dining table as the older planner stores one, wearing a label or none. */
+function table(n: number, label: string | null): PlanRow {
+  return {
+    id: `0b7c4e21-6f3a-4d58-9e12-${n.toString(16).padStart(12, "0")}`, assetDefinitionId: TABLE,
+    positionX: `${String(n * 3)}.000`, positionY: "0.000", positionZ: "1.500", rotationX: "0.00000", rotationY: "0.00000", rotationZ: "0.00000",
+    scale: "1.000", sortOrder: n, metadata: { clothed: true, clothStyle: "white", tableSetting: "dinner", chairStyle: null, centerpiece: null, groupId: null, ...(label === null ? {} : { displayLabel: label }) },
+  };
+}
+const chair = (n: number, metadata: unknown = { clothed: false }): PlanRow => ({ ...table(n, null), assetDefinitionId: CHAIR, metadata });
+
+describe("whether a save of a plan would be accepted", () => {
+  it.each(TABLE_OF_FACTS)("the verdict, one case for each row of the table of facts: the code by 4.3 step 5, adoption before the lock, and the view reason by 3.4, the review first (%s)", (_what, given, verdict) => {
+    expect(planSaveVerdict(given)).toEqual(verdict);
+  });
+
+  it("holds for every combination of the facts what the table holds for its rows", () => {
+    const everySwitch = [SWITCHES_CLOSED, switches("closed", "named", [PLAN]), switches("closed", "open"), TO_NONE, TO_THIS, TO_ANOTHER, OPEN];
+    let accepted = 0;
+    let seen = 0;
+    for (const position of everySwitch) for (const format of [1, 2] as const) for (const furnished of [true, false]) for (const adoptable of [true, false]) {
+      for (const reviewStatus of CONFIGURATION_REVIEW_STATUSES) for (const reviewHolds of [true, false]) {
+        const given: PlanSaveFacts = { planId: PLAN, format, switches: position, furnished, adoptable, reviewStatus, reviewHolds };
+        const verdict = planSaveVerdict(given);
+        const where = JSON.stringify({ ...given, switches: [position.saveRoute, position.adoption, [...position.adoptionPlanIds]] });
+        seen += 1;
+        // The lock holds a planner only in a state a planner may not change; it has a reason exactly there.
+        const review = reviewHolds ? REVIEW_REASON[reviewStatus] : null;
+        expect(REVIEW_REASON[reviewStatus] === null, reviewStatus).toBe(isPlannerEditable(reviewStatus));
+        const adopted = format === 2 || (adoptable && (position.adoption === "open" || (position.adoption === "named" && position.adoptionPlanIds.has(PLAN))));
+        const open = position.saveRoute === "open" && furnished && adopted;
+        if (verdict.accept) {
+          accepted += 1;
+          expect(open && review === null, where).toBe(true);
+          continue;
+        }
+        expect(open && review === null, where).toBe(false);
+        // The reason shown: the review first, then the room, and last that saving is not open.
+        expect(verdict.viewReason, where).toBe(review ?? (furnished ? "saving-not-open" : "room-not-furnished"));
+        // The code: what stops the save whoever asks comes before the lock, and the lock is named only when nothing else stops it.
+        expect(verdict.code === "CONFIG_LOCKED", where).toBe(open);
+        if (position.saveRoute === "closed") expect(verdict.code, where).toBe("SAVING_NOT_OPEN");
+        else if (!furnished) expect(verdict.code, where).toBe("ROOM_NOT_FURNISHED");
+      }
+    }
+    expect(seen).toBe(7 * 2 * 2 * 2 * 8 * 2);
+    // Of 896 combinations a save is accepted in few, and in none while the route is closed.
+    expect(accepted).toBeGreaterThan(0);
+    for (const reviewStatus of CONFIGURATION_REVIEW_STATUSES) {
+      expect(planSaveVerdict(facts({ switches: SWITCHES_CLOSED, format: 2, reviewStatus })).accept, reviewStatus).toBe(false);
+    }
+  });
+
+  it("a row plan that is not adoptable is refused as one adoption is closed to", () => {
+    const closedTo = planSaveVerdict(facts({ switches: TO_NONE }));
+    expect(closedTo).toEqual({ accept: false, code: "SAVING_NOT_OPEN", viewReason: "saving-not-open" });
+    for (const position of [OPEN, TO_THIS]) expect(planSaveVerdict(facts({ adoptable: false, switches: position }))).toEqual(closedTo);
+    // With the review holding it too, the two are still one answer: there is no code of its own.
+    expect(planSaveVerdict(facts({ adoptable: false, ...SENT }))).toEqual(planSaveVerdict(facts({ switches: TO_NONE, ...SENT })));
+    expect(planSaveVerdict(facts({ adoptable: false, ...SENT }))).toEqual({ accept: false, code: "SAVING_NOT_OPEN", viewReason: "sent" });
+  });
+
+  it("a row plan whose rows gave a replaced number, and one whose tables would be renumbered, are not adoptable", () => {
+    // numbers-replaced: three stored numbers no writer makes, each replaced by the read, so the plan is not as stored.
+    const replaced = fixture("numbers-replaced");
+    expect(rowPlanAdoptable(replaced.rows, replaced.plan.id ?? PLAN)).toBe(false);
+
+    // older-table-2: Table 1 was deleted and the table that remains wears "Table 2". Studio numbers tables by their
+    // order and would call it Table 1, so a card or a guest bound by the number would move to another table.
+    const olderTable2 = [table(0, "Table 2"), chair(1), chair(2)];
+    expect(rowPlanAdoptable(olderTable2, PLAN)).toBe(false);
+    // The same room with the table wearing the number Studio gives it, or a name of its own, is adoptable.
+    expect(rowPlanAdoptable([table(0, "Table 1"), chair(1), chair(2)], PLAN)).toBe(true);
+    expect(rowPlanAdoptable([table(0, "Top table"), chair(1), chair(2)], PLAN)).toBe(true);
+    // Two tables whose numbers are the other way round from their order would each be renumbered.
+    expect(rowPlanAdoptable([table(0, "Table 2"), table(1, "Table 1")], PLAN)).toBe(false);
+    expect(rowPlanAdoptable([table(0, "Table 1"), table(1, "Table 2")], PLAN)).toBe(true);
+    // A replaced number alone is enough, on a plan whose tables agree.
+    expect(rowPlanAdoptable([table(0, "Table 1"), { ...chair(1), scale: "NaN" }], PLAN)).toBe(false);
+
+    // The plans written down that hold neither: a dinner whose tables wear the numbers Studio gives, a talk, an empty room.
+    for (const name of ["dinner", "theatre", "empty"]) expect(rowPlanAdoptable(fixture(name).rows, PLAN), name).toBe(true);
+    expect(rowPlanAdoptable([], PLAN)).toBe(true);
+  });
+
+  it("a row plan with a group under an opaque id is not adoptable, while no stored copy may hold such an id", () => {
+    // Contract section 10. The stored document would have to name the group, and the id is made from a person's words.
+    const odd = fixture("group-id-odd");
+    expect(rowPlanAdoptable(odd.rows, odd.plan.id ?? PLAN)).toBe(false);
+    expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { groupId: "top table" })], PLAN)).toBe(false);
+    expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { groupId: "north@set" })], PLAN)).toBe(false);
+    // A group both planners make, and a value kept on the server for any other reason, hold nothing back.
+    expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { groupId: "9f1c2a44-6d0b-4a8e-b0c7-2e5d7f3a1b6c" })], PLAN)).toBe(true);
+    expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { displayLabel: "x".repeat(200), notes: 42 })], PLAN)).toBe(true);
+  });
+
+  it("a row plan whose stored group is itself written as an opaque id is not adoptable, though its read reports nothing", () => {
+    // The document can hold the text, so it travels as it is and no decision names it; and no stored copy may hold it.
+    const rows = [table(0, "Table 1"), chair(1, { groupId: "g-0123456789abcdef0123456789abcdef" })];
+    expect(documentFromRows(rows, PLAN).decisions).toEqual([]);
+    expect(rowPlanAdoptable(rows, PLAN)).toBe(false);
+    // One letter short, or in capitals, it is a group id like any other.
+    for (const groupId of ["g-0123456789abcdef0123456789abcde", "g-0123456789ABCDEF0123456789ABCDEF"]) {
+      expect(rowPlanAdoptable([table(0, "Table 1"), chair(1, { groupId })], PLAN), groupId).toBe(true);
+    }
+  });
+});
+
+describe("finding a plan for a caller", () => {
+  const VENUE = "3c1d9b52-8e07-4f6a-b2d4-71a05c9e8f13";
+  const OTHER_VENUE = "9d8e7f60-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
+  const ROOM = "6b2f8a14-3d5c-4e79-a01b-c2d3e4f5a6b7";
+  const OWNER: JwtUser = { id: "user-owner", email: "owner@example.test", name: "Owner", role: "client", platformRole: "none", venueId: null };
+  const STRANGER: JwtUser = { ...OWNER, id: "user-stranger", email: "stranger@example.test" };
+  const OTHER_FLOOR: JwtUser = { ...OWNER, id: "user-floor", email: "floor@example.test", role: "staff", venueId: OTHER_VENUE };
+
+  const record = (roomsVenue: string): PlanRecord => ({
+    id: PLAN, code: "abc234", name: "A dinner", ownerId: OWNER.id, isPublicPreview: false, planFormat: 1,
+    revision: 7, removals: 1, notesRemovedAt: 1, guestCount: 10, reviewStatus: "draft", reviewNote: null, updatedAt: new Date("2026-12-01T10:00:00.000Z"),
+    venue: { id: VENUE, slug: "trades-hall-glasgow", name: "Trades Hall" },
+    space: { id: ROOM, venueId: roomsVenue, slug: "grand-hall", name: "Grand Hall", widthM: "21.140", lengthM: "10.590", heightM: "7.000", floorPlanOutline: [] },
+  });
+  /** A transaction in which one plan is found, whatever is asked for. */
+  function finding(plan: PlanRecord): Transaction {
+    const query = { from: () => query, innerJoin: () => query, where: () => query, limit: () => Promise.resolve([plan]) };
+    return { select: () => query } as never;
+  }
+  const openedTo = (roomsVenue: string, user: JwtUser | null) => openPlanFor(finding(record(roomsVenue)), { id: PLAN }, { user, claimSecret: null });
+
+  it("a plan whose room is not one of its venue's opens for nobody, and only who might have opened it meets the server's failure", async () => {
+    expect(await openedTo(VENUE, OWNER)).toEqual({ kind: "open", plan: record(VENUE), reader: "owner" });
+    await expect(openedTo(OTHER_VENUE, OWNER)).rejects.toThrow(`Room ${ROOM} is not one of venue ${VENUE}'s rooms`);
+    // Whoever may not open the plan is told that and no more, the floor of the room's own venue too.
+    for (const user of [STRANGER, OTHER_FLOOR]) expect(await openedTo(OTHER_VENUE, user), user.id).toEqual({ kind: "not-yours" });
+    expect(await openedTo(OTHER_VENUE, null)).toEqual({ kind: "not-found" });
+  });
+});
+
+describe("what is read of a plan's own row", () => {
+  it("a stored format that is neither 1 nor 2 is the server's failure", () => {
+    expect(storedPlanFormat(1)).toBe(1);
+    expect(storedPlanFormat(2)).toBe(2);
+    // Said without the plan's id: a public preview's id opens it, and the failure is written down.
+    for (const stored of [0, 3, -1, 1.5, Number.NaN]) expect(() => storedPlanFormat(stored), String(stored)).toThrow("A plan's format cannot be read");
+  });
+
+  it("a reader by link is told that the notes and the brief are withheld, and nobody else that anything is", () => {
+    expect(withheldFor("link")).toEqual(["notes", "brief"]);
+    for (const reader of ["maker", "owner", "venue", "platform"] as const) expect(withheldFor(reader), reader).toEqual([]);
+  });
+});

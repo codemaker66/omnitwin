@@ -2,10 +2,11 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
+import { getTableConfig } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import * as schema from "../db/schema.js";
 import { proposalRoutes } from "../routes/proposals.js";
+import { withEventWriterTables } from "./helpers/event-writer-tables.js";
 
 // ---------------------------------------------------------------------------
 // The Proposals desk's ledger (roadmap X1) on isolated PostgreSQL.
@@ -68,10 +69,10 @@ describe.skipIf(testUrl === undefined)("the Proposals desk's ledger on isolated 
   let pool: Pool;
   let server: FastifyInstance;
   const fixtureSchema = `proposals_desk_${randomUUID().replaceAll("-", "")}`;
-  const tables: PgTable[] = [
+  const tables = withEventWriterTables([
     schema.proposals, schema.proposalVersions, schema.opportunities, schema.contacts, schema.enquiries, schema.proposalShareTokens,
     schema.proposalStatusHistory, schema.configurations, schema.spaces,
-  ];
+  ]);
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: testUrl, application_name: fixtureSchema, max: 4, options: `-c search_path=${fixtureSchema}` });
@@ -94,7 +95,8 @@ describe.skipIf(testUrl === undefined)("the Proposals desk's ledger on isolated 
   }, 120_000);
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE proposals, proposal_versions, opportunities, contacts, enquiries, proposal_share_tokens, proposal_status_history, configurations, spaces");
+    await pool.query(`TRUNCATE ${tables.map((table) => `"${getTableConfig(table).name}"`).join(", ")}`);
+    await pool.query("INSERT INTO venues (id, name, slug) VALUES ($1, 'Trades Hall Glasgow', 'trades-hall-glasgow')", [VENUE]);
   });
 
   afterAll(async () => {
