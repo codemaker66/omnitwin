@@ -1,0 +1,27 @@
+{
+ "only-the-event-architect-finds-it": {
+  "file": "packages/api/src/services/saved-layout-evidence.ts",
+  "from": "eq(runtimePackages.venueSlug, assetSlugOfVenue(source.venue.slug))",
+  "to": "eq(runtimePackages.venueSlug, source.venue.slug)"
+ },
+ "only-the-freeze-finds-it": {
+  "file": "packages/api/src/services/event-architect.ts",
+  "from": "eq(runtimePackages.venueSlug, assetSlugOfVenue(source.venue.slug))",
+  "to": "eq(runtimePackages.venueSlug, source.venue.slug)"
+ },
+ "every-venue-gets-trades-halls": {
+  "file": "packages/api/src/lib/asset-venue-slug.ts",
+  "from": "? TRADES_HALL_ASSET_SLUG : venueSlug;",
+  "to": "? TRADES_HALL_ASSET_SLUG : TRADES_HALL_ASSET_SLUG;"
+ },
+ "the-freeze-keeps-the-filing-slug": {
+  "file": "packages/api/src/services/saved-layout-evidence.ts",
+  "from": "venueSlug: source.venue.slug,",
+  "to": "venueSlug: assetSlugOfVenue(source.venue.slug),"
+ },
+ "the-event-architect-keeps-the-filing-slug": {
+  "file": "packages/api/src/services/event-architect.ts",
+  "from": "      venueSlug: source.venue.slug,",
+  "to": "      venueSlug: assetSlugOfVenue(source.venue.slug),"
+ }
+}
