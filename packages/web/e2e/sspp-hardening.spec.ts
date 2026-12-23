@@ -76,6 +76,7 @@ async function seedAuthenticatedAdminUser(page: Page): Promise<void> {
         id: "00000000-0000-4000-8000-000000004097",
         email: "admin@e2e.test",
         role: "admin",
+        platformRole: "admin",
         venueId,
         name: "Admin User",
       },

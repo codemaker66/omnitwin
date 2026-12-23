@@ -63,13 +63,14 @@ export function SubscriptionsNotPublicPage({ signedIn }: { readonly signedIn: bo
 
 /**
  * Who sees what at /pricing: a Venviewer admin sees the draft subscription
- * page; everyone else, signed in or not, sees the plain notice. The admin page
- * arrives as an element so its code loads only when an admin is shown it.
+ * page; everyone else, signed in or not, sees the plain notice. A venue's own
+ * administrator is a customer, not a Venviewer admin. The admin page arrives
+ * as an element so its code loads only when an admin is shown it.
  */
 export function PricingRoute({ admin }: { readonly admin: ReactElement }): ReactElement {
   const isLoading = useAuthStore((state) => state.isLoading);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
-  const role = useAuthStore((state) => state.user?.role ?? null);
+  const platformRole = useAuthStore((state) => state.user?.platformRole ?? null);
   const hasUser = useAuthStore((state) => state.user !== null);
 
   if (!isAuthenticated && !hasUser && !hasLikelyClerkSession()) {
@@ -85,7 +86,7 @@ export function PricingRoute({ admin }: { readonly admin: ReactElement }): React
       </main>
     );
   }
-  if (isAuthenticated && role === "admin") return admin;
+  if (isAuthenticated && platformRole === "admin") return admin;
   return <SubscriptionsNotPublicPage signedIn={isAuthenticated} />;
 }
 

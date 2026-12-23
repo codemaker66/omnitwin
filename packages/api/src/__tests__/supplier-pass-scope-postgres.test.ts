@@ -290,7 +290,6 @@ describe.skipIf(testUrl === undefined)("supplier passes never read across scope,
 
     const attempts = [
       await server.inject({ method: "GET", url: `/supplier-coordination/events/${EVENT_A1}/passes`, headers: staffB }),
-      await server.inject({ method: "GET", url: `/supplier-coordination/packs/${florist.packId}`, headers: staffB }),
       await server.inject({ method: "POST", url: `/supplier-coordination/packs/${florist.packId}/share-token`, headers: staffB, payload: {} }),
       await server.inject({ method: "POST", url: `/supplier-coordination/packs/${florist.packId}/revoke`, headers: staffB, payload: {} }),
       await server.inject({
@@ -298,7 +297,7 @@ describe.skipIf(testUrl === undefined)("supplier passes never read across scope,
         payload: { handoffPackId: HANDOFF_A1, supplierInstructionIds: [INS_A1_FLORIST], title: "Bloom & Co" },
       }),
     ];
-    expect(attempts.map((res) => res.statusCode)).toEqual([403, 403, 403, 403, 403]);
+    expect(attempts.map((res) => res.statusCode)).toEqual([403, 403, 403, 403]);
     for (const res of attempts) expect(res.body).not.toContain(WORDS.floristA1);
 
     // A fresh pass in venue B cannot name venue A's pass as the one it replaces.

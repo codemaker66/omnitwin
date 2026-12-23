@@ -726,7 +726,7 @@ describe("EnquiriesView decisions", () => {
         render(<EnquiriesView />);
         fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
         expect(offered(), `${role} at ${venueId}, submitted`).toEqual([]);
-        expect(screen.queryByText("Only your team sees this stage. Nothing is sent to the client.")).toBeNull();
+        expect(screen.queryByText(/sees this stage|review has started/u)).toBeNull();
         fireEvent.click(screen.getByRole("button", { name: /^Client 5,/u }));
         expect(offered(), `${role} at ${venueId}, under review`).toEqual([]);
         fireEvent.click(screen.getByRole("button", { name: /^uninvited@example\.test,/u }));
@@ -742,6 +742,22 @@ describe("EnquiriesView decisions", () => {
     } finally {
       actAs("staff", "venue-1", "none");
     }
+  });
+
+  // An enquiry sent from an account shows its stage there (never the team's
+  // note), so "only your team sees this stage" was untrue of it.
+  it.each([
+    ["a guest with no account", null, "Only your team sees this stage. Nothing is sent to the client.",
+      "Only your team sees this stage and the note. Nothing is sent to the client."],
+    ["an account", "user-1", "The account that sent this enquiry sees that its review has started. Nothing is emailed to the client.",
+      "Only your team sees the note. The account that sent this enquiry sees that its review has started. Nothing is emailed to the client."],
+  ] as const)("says who learns that a review has started, for an enquiry from %s", async (_from, userId, hint, consequence) => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(3), userId }], {}));
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
+    expect(screen.getByText(hint)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Start review with a note" }));
+    expect(within(screen.getByRole("group", { name: "Start reviewing Client 3’s enquiry?" })).getByText(consequence)).toBeDefined();
   });
 
   // A read landing while the confirmation is open (a colleague declined it)
