@@ -37,7 +37,6 @@
 
 ## Not in this change
 
-- "That did not save. The deal has not moved." is also said when no answer came, which nobody can know. The next press
-  now puts it right, but the sentence claims too much.
+- "That did not save. The deal has not moved." was also said when no answer came, which nobody can know. Closed by T-1022.
 - A tab closed while a photo uploads loses it without a question.
 - A loadout deleted while photos are still uploading: each then says it could not be added.
