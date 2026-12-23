@@ -29,7 +29,7 @@ import { createHash } from "node:crypto";
 // The two hourly limits count only the enquiries they take. A post the route
 // cannot read, a plan or venue it cannot find, an enquiry either limit refuses,
 // and one taken but then not kept (the write failed) change no count, so one
-// guest pressing Send again and again uses up their own ten and never the
+// guest pressing Send again and again takes at most their own ten of the
 // network's sixty.
 //
 // So on one connection each guest sends up to ten, and everyone together sixty
