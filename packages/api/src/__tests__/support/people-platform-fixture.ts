@@ -120,7 +120,10 @@ export async function openPeopleFixture(
     // so the venues' events go after the deals and enquiries, whose keys to
     // an event refuse its removal, and before the spaces, people, users and
     // venues; their phases and other children go with them (ON DELETE CASCADE).
+    // What the audit log keeps of the users' acts (a deal given to another
+    // client) refuses the users' removal, so it goes first.
     for (const statement of [
+      "DELETE FROM general_audit_log WHERE actor_user_id IN (SELECT id FROM users WHERE venue_id = ANY($1::uuid[]))",
       "DELETE FROM record_merges WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM opportunities WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM enquiry_status_history WHERE enquiry_id IN (SELECT id FROM enquiries WHERE venue_id = ANY($1::uuid[]))",

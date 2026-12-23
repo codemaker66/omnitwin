@@ -18,6 +18,7 @@ import { eventsMadeFor } from "./events-made-for.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
 import { followRecordsEnquiry } from "./people-erasure.js";
 import type { PeopleTx } from "./people-records.js";
+import { keepWhoseItWas } from "./records-given-on.js";
 
 // ---------------------------------------------------------------------------
 // A proposal's event (the spine, part two). A proposal takes its event as it
@@ -361,17 +362,19 @@ async function eventOnceEdited(conn: BindConn, proposal: ProposalForEvent, byUse
 /**
  * Settles a proposal's event once an edit of its links is written
  * (eventOnceEdited), and the client name on the events made for it when the
- * edit took it from its enquiry. Call with both enquiries held
- * (holdProposalEnquiries), with the enquiry the proposal had and the proposal
+ * edit took it from its enquiry, and keeps whose it was when the edit gave it
+ * on (records-given-on.ts). Call with both enquiries held
+ * (holdProposalEnquiries), with the links the proposal had and the proposal
  * as written. Answers the event it is on, or null.
  */
 export async function settleEditedProposal(
   conn: PeopleTx,
   proposal: ProposalForEvent,
-  hadEnquiryId: string | null,
+  had: { readonly enquiryId: string | null; readonly opportunityId: string | null },
   byUserId: string | null,
 ): Promise<string | null> {
   const eventId = await eventOnceEdited(conn, proposal, byUserId);
+  const hadEnquiryId = had.enquiryId;
   if (hadEnquiryId !== null && hadEnquiryId !== proposal.enquiryId) {
     const held = await lockEnquiriesOfEdit(conn, [hadEnquiryId, proposal.enquiryId], proposal.venueId);
     const from = held.get(hadEnquiryId);
@@ -380,6 +383,13 @@ export async function settleEditedProposal(
       await followRecordsEnquiry(conn, { venueId: proposal.venueId, record: { kind: "proposal", id: proposal.id, eventId }, from, to });
     }
   }
+  await keepWhoseItWas(conn, {
+    venueId: proposal.venueId, kind: "proposal", id: proposal.id, actorUserId: byUserId,
+    from: {
+      enquiryId: hadEnquiryId === proposal.enquiryId ? null : hadEnquiryId,
+      dealId: had.opportunityId === proposal.opportunityId ? null : had.opportunityId,
+    },
+  });
   return eventId;
 }
 

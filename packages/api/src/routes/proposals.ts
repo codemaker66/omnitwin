@@ -474,10 +474,14 @@ async function announceProposalChange(
       return;
     }
 
+    // The team's bell rings when a client acts, never for the team's own
+    // changes: those are kept on the event, and ring only for the hallkeeper
+    // of a plan already handed over, who has to acknowledge them.
+    //
     // The event's notices are only ever shown to roles that read internal
     // events. A role that works the pipeline but does not (sales) is told of
-    // a client's answer below without the event, as on a proposal with none;
-    // the team's own changes are not repeated to it.
+    // a client's answer below without the event, as on a proposal with none.
+    const clientActed = input.sourceKind !== "proposal";
     const eventReaders = COMMERCIAL_AUDIENCE_ROLES.filter((role) => roleReadsInternalEvents(role));
     const outsideEvents = COMMERCIAL_AUDIENCE_ROLES.filter((role) => !roleReadsInternalEvents(role));
     const notifyHallkeeper = input.includeHallkeeperWhenHandoffExists && context.handoffPackId !== null;
@@ -496,13 +500,13 @@ async function announceProposalChange(
       title: input.title,
       summary: input.summary,
       affectedSurfaces: [...input.affectedSurfaces],
-      // The commercial audience that reads events (staff, venue admin,
-      // manager) always hears; the hallkeeper is added only when there is a
-      // handoff pack to disturb. Before this, only "staff" was notified, so a
-      // venue admin watching the same proposal saw nothing.
+      // Every change is for the commercial audience that reads events (staff,
+      // venue admin, manager); the hallkeeper is added only when there is a
+      // handoff pack to disturb.
       audienceRoles: notifyHallkeeper
         ? [...eventReaders, "hallkeeper"]
         : [...eventReaders],
+      ...(clientActed ? {} : { noticeRoles: notifyHallkeeper ? ["hallkeeper"] : [] }),
       // A client's answer is one the team acts on, with an event or without
       // one, and is marked the same (the notice above).
       riskLevel: notifyHallkeeper || input.sourceKind === "proposal_response" ? "attention" : "info",
@@ -512,7 +516,7 @@ async function announceProposalChange(
       actionPath: notifyHallkeeper ? `/ops/events/${context.eventId}` : proposalDeskPath(proposal.id),
     });
 
-    if (input.sourceKind !== "proposal" && outsideEvents.length > 0) {
+    if (clientActed && outsideEvents.length > 0) {
       writing = "only the copy for roles that do not read events; the event's change and notices were written";
       await db.transaction((notices) => notifyVenueRoles(notices, {
         venueId: proposal.venueId,
@@ -817,7 +821,7 @@ export async function proposalRoutes(
         .where(eq(proposals.id, held.id))
         .returning();
       if (row === undefined) throw new Error("proposal update returned no row");
-      return { held, row: { ...row, eventId: await settleEditedProposal(tx, row, held.enquiryId, request.user.id) } };
+      return { held, row: { ...row, eventId: await settleEditedProposal(tx, row, held, request.user.id) } };
     }).catch((error: unknown) => {
       if (error instanceof ProposalEventFixed) return "fixed" as const;
       return retryAfterLockConflict(error, request.log);

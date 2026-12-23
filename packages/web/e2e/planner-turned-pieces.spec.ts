@@ -12,6 +12,10 @@ import {
 // slanted table as its mirror image: both turned it the other way. Real keys
 // and a real drag here; every right answer is three.js's own.
 //
+// The same drag holds two more things (T-1028): the row shown while the hand is
+// down is the row that letting go sets down, and none of its chairs, side by
+// side and clear of each other, is then crossed out as being in the way.
+//
 // GPU e2e law: one file, serial with the others via the shared config.
 // ---------------------------------------------------------------------------
 
@@ -95,6 +99,18 @@ test("a row drawn with a turned chair runs under the pointer, and the 2D plan sh
   await page.keyboard.press("KeyQ");
   await page.mouse.down();
   await page.mouse.move(drag.to.x, drag.to.y, { steps: 3 });
+  // Where the room stands the chairs of the row it shows: read once the row has followed the last move.
+  const shownRow = (): Promise<readonly string[]> => page.evaluate(() => {
+    const preview = window.__venPerf?.scene.getObjectByName("chair-brush-preview");
+    return (preview?.children ?? []).map((chair) => `${chair.position.x.toFixed(3)}, ${chair.position.z.toFixed(3)}`);
+  });
+  await expect.poll(async () => {
+    const before = await shownRow();
+    await page.waitForTimeout(300);
+    const after = await shownRow();
+    return after.length > 6 && after.join("; ") === before.join("; ");
+  }, { timeout: 15_000, message: "waiting for the shown row to come to rest" }).toBe(true);
+  const shown = await shownRow();
   await testInfo.attach("row-under-the-pointer", { body: await page.screenshot({ path: testInfo.outputPath("row-under-the-pointer.png") }), contentType: "image/png" });
   await page.mouse.up();
 
@@ -106,6 +122,21 @@ test("a row drawn with a turned chair runs under the pointer, and the 2D plan sh
   expect(Math.max(...beside)).toBeLessThan(0.5);
   expect(Math.max(...along)).toBeGreaterThan(DRAG_M - 1);
   expect(Math.max(...along)).toBeLessThan(DRAG_M + 0.5);
+  // The row that was shown is the row that stands, chair by chair.
+  expect(chairs.map((chair) => `${chair.x.toFixed(3)}, ${chair.z.toFixed(3)}`)).toEqual(shown);
+  // The room has drawn those chairs, and crosses none of them out.
+  const drawnAndCrossed = (): Promise<{ readonly drawn: number; readonly crossed: number }> => page.evaluate((ids) => {
+    let drawn = 0;
+    let crossed = 0;
+    window.__venPerf?.scene.traverse((object) => {
+      if (ids.includes(object.name.replace(/^furniture-/u, ""))) drawn += 1;
+      if (object.name === "constraint-violation-skin") crossed += 1;
+    });
+    return { drawn, crossed };
+  }, chairs.map((chair) => chair.id));
+  await expect.poll(async () => (await drawnAndCrossed()).drawn, { timeout: 15_000 }).toBeGreaterThanOrEqual(chairs.length);
+  await testInfo.attach("the-row-as-it-stands", { body: await page.screenshot({ path: testInfo.outputPath("the-row-as-it-stands.png") }), contentType: "image/png" });
+  expect((await drawnAndCrossed()).crossed).toBe(0);
 
   // The same layout as a flat plan: the long side of the table on the page against its long side in the room.
   await page.getByRole("group", { name: "View mode", exact: true }).getByRole("button", { name: "2D", exact: true }).click();
