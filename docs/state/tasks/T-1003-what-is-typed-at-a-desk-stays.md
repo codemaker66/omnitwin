@@ -26,10 +26,15 @@
   A new shift that was added is opened as the shift it now is, never as a blank one to add again. An enquiry, and a
   client's setup, are read again and said as they stand. For a person, leave, a rate, a venue or a figure the desk says
   that nobody can tell, and where to look before doing it again.
-- **An answer that comes late does not move the person.** It is said by name, above the desk or in a notice that stays,
-  and never takes the panel, the note or the field they have turned to since. One enquiry's slow change no longer shows
-  as saving on the next. A rate, a venue or a figure still being saved is not listed as not saved, nor sent a second
-  time, on a desk that was left and come back to.
+- **An answer that comes late does not move the person**, and never takes the panel or the note they have turned to
+  since. One that failed, or that nobody can tell of, is said by name above the desk or, once the desk has been left, in
+  a notice that stays. One that succeeded is said above the desk, or in a notice that passes; at Enquiries it may show
+  only on the enquiry's row. A stock decision's end is shown at the stock desk when the person comes back to it. One
+  enquiry's slow change no longer shows as saving on the next.
+- **A desk left during a save and come back to knows of it.** On the rota, at Pricing and in a client's setup, what is
+  still being saved is not listed as not saved, nor sent a second time. When the answer comes, the desk on screen is
+  told (`dashboard/left-save.ts`) and reads its own list again. On the rota and at Pricing a form held for that save
+  goes on to what was added, and is never a blank one to add it again.
 - **Two administrators no longer overwrite each other's setup or billing record.** `PATCH
   /onboarding/projects/:projectId` and `PATCH /onboarding/entitlements/:entitlementId/provider-verification` take only
   what changed, with `seen`: what the page showed of those fields when Save was pressed. If one of them has been changed
