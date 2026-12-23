@@ -1,0 +1,4 @@
+QuoteSchema / QuoteWithLineItemsSchema > takes a valid-until date only when the calendar has it
+ProposalVersionContentSchema: a version as it is written > refuses an unsupported claim in a quote line or in what is included, naming the place
+ProposalVersionContentSchema: a version as it is written > still reads a version stored before those texts were checked, so its client can open, sign and pay
+commercial spine schemas > takes a deal's date only when the calendar has it

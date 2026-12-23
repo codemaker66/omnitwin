@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { eq, and, inArray, isNull, sql } from "drizzle-orm";
-import { CreateQuoteLineItemSchema, CreateQuoteSchema, MAX_MINOR_UNIT_AMOUNT } from "@omnitwin/types";
+import { CreateQuoteLineItemSchema, CreateQuoteSchema, isCalendarDate, MAX_MINOR_UNIT_AMOUNT } from "@omnitwin/types";
 import { quotes, quoteLineItems, proposals, opportunities, enquiries, pricingRules, spaces } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
@@ -32,7 +32,7 @@ const IdParam = z.object({ id: z.uuid() });
 const UpdateQuoteBody = z.object({
   name: z.string().trim().min(1).max(200).optional(),
   notes: z.string().max(2000).nullable().optional(),
-  validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  validUntil: z.string().refine(isCalendarDate, "Use a real date, written YYYY-MM-DD.").nullable().optional(),
 });
 
 const TransitionBody = z.object({

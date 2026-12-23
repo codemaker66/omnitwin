@@ -32,6 +32,20 @@
 .pr-facts__saved { flex-basis: 100%; color: var(--enq-forest-ink-2); font-size: 14.5px; }
 
 .pr-deal { margin-top: 14px; }
+.pr-rename { margin-top: 12px; }
+
+/* What failed on a proposal since left: across the top of the desk, and in
+   sight however far down the page it comes. */
+.pr-elsewhere { position: sticky; top: 88px; z-index: 2; display: grid; grid-column: 1 / -1; gap: 8px; }
+.pr-elsewhere .enq-notice { margin: 0; justify-content: space-between; }
+.pr-desk:has(> .pr-elsewhere) { grid-template-rows: auto 1fr; }
+
+/* The client's answer, recorded: the panel's field widths are not its radios'. */
+.pr-answer .enq-reply__choice input { width: 18px; min-height: 0; padding: 0; }
+.pr-answer .enq-reply__choice { min-height: 44px; }
+.pr-answer .enq-confirm__consequence:empty { margin: 0; }
+/* Words that would be left behind: said as firmly as the question. */
+.pr-unsaved { color: var(--enq-forest-ink); }
 .pr-deal .enq-quiet { gap: 6px; }
 
 /* The client's link, once made. */

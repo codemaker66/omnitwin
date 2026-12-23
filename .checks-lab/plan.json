@@ -1,0 +1,438 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/proposals-desk.spec.ts src/api/proposals.ts src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/__tests__/quote-lines.test.ts src/components/dashboard/proposals/__tests__/template-format.test.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/quote-lines.ts src/components/dashboard/proposals/template-format.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/commercial-spine.test.ts src/__tests__/proposal.test.ts src/__tests__/revenue-analytics.test.ts src/commercial-spine.ts src/index.ts src/proposal.ts src/revenue-analytics.ts"
+    },
+    {
+     "name": "types-on-old-code",
+     "tests": "types.txt",
+     "pkg": "types",
+     "old": {
+      "commit": "bac54ff0e82d446afafbd93e41782425f93f51a2",
+      "paths": [
+       "packages/types/src/commercial-spine.ts",
+       "packages/types/src/index.ts",
+       "packages/types/src/proposal.ts",
+       "packages/types/src/revenue-analytics.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "types-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/types-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-types.txt"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "faults-in-the-shared-rules-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "words-on-old-code",
+     "tests": "words-before.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bac54ff0e82d446afafbd93e41782425f93f51a2",
+      "paths": [
+       "packages/web/src/api/proposals.ts",
+       "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+       "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+       "packages/web/src/components/dashboard/proposals/ProposalsDesk.css",
+       "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+       "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+       "packages/web/src/components/dashboard/proposals/template-format.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "formats",
+     "tests": "formats.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-in-the-words-and-lines-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-on-old-code",
+     "tests": "route.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "bac54ff0e82d446afafbd93e41782425f93f51a2",
+      "paths": [
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/quotes.ts",
+       "packages/api/src/services/deal-next-action.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "route-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/route-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-route.txt"
+    },
+    {
+     "name": "route",
+     "tests": "route.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^route exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "route-under-load",
+     "tests": "route.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "route-beside",
+     "tests": "route-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-beside-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^route-beside exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "faults-in-the-routes-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "platform",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "faults-in-the-quotes-g",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at-the-desk",
+     "dir": ".",
+     "run": "cp .checks-lab/look-desk.spec.ts packages/web/e2e/look-desk.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-desk.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "the-desks-spec",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "the-two-cases-changed-in-it-again",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposals-desk.spec.ts -g \"a booker answers the client|on a phone the proposal replaces\" --reporter=list --retries=0 --repeat-each=5"
+    },
+    {
+     "name": "the-buttons-of-the-proposals",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts -g \"proposal\" --reporter=list --retries=0 --repeat-each=2"
+    },
+    {
+     "name": "the-proposal-specs",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/proposal-contract.spec.ts e2e/proposal-deposit.spec.ts e2e/proposal-share-link.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "every-route-by-keyboard-and-contrast",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "desk-on-old-code",
+     "tests": "steps.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "bac54ff0e82d446afafbd93e41782425f93f51a2",
+      "paths": [
+       "packages/web/src/api/proposals.ts",
+       "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+       "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+       "packages/web/src/components/dashboard/proposals/ProposalsDesk.css",
+       "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+       "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+       "packages/web/src/components/dashboard/proposals/template-format.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "desk-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/desk-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-desk.txt"
+    },
+    {
+     "name": "desk",
+     "tests": "desk.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "desk-under-load",
+     "tests": "steps.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "faults-in-a-lost-answer-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "faults-in-what-is-said-where-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "the-thirtieth-of-february-is-a-date-for-a-quote",
+     "the-thirtieth-of-february-is-a-date-for-a-deal",
+     "what-is-included-may-claim-anything",
+     "a-quote-line-may-claim-anything",
+     "the-figures-may-claim-anything"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "words.txt",
+    "pkg": "web",
+    "names": [
+     "half-a-penny-is-always-rounded-up",
+     "no-hours-are-hours",
+     "new-words-end-the-hours",
+     "other-words-keep-the-price",
+     "part-hours-name-the-price",
+     "failures-stay-after-signing-out",
+     "a-dear-line-is-sent",
+     "long-words-are-sent",
+     "too-many-lines-are-sent",
+     "a-dear-quote-is-sent",
+     "a-long-name-is-not-cut",
+     "what-is-not-known-did-not-happen",
+     "a-deal-is-always-won",
+     "the-same-version-again-is-not-said",
+     "a-closed-link-is-read",
+     "another-capacity-note-is-the-same-version",
+     "a-new-name-is-not-a-change",
+     "links-stay-after-signing-out",
+     "part-hours-go-from-a-template-unsaid"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "route.txt",
+    "pkg": "api",
+    "names": [
+     "an-answer-lands-on-another-version",
+     "a-send-makes-a-share-code",
+     "a-move-to-sent-makes-a-share-code",
+     "a-long-step-stops-the-deal",
+     "a-blank-step-is-kept",
+     "a-title-is-cut-through-a-word"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "platform-on-old-code",
+     "tests": "platform.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "bac54ff0e82d446afafbd93e41782425f93f51a2",
+      "paths": [
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/quotes.ts",
+       "packages/api/src/services/deal-next-action.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "platform-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/platform-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-platform.txt"
+    },
+    {
+     "name": "platform-cases",
+     "tests": "platform.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "platform-cases-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^platform-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "platform-beside",
+     "tests": "platform-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "platform-beside-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^platform-beside exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    }
+   ]
+  },
+  "g": {
+   "faults": {
+    "against": "platform.txt",
+    "pkg": "api",
+    "names": [
+     "a-stored-line-may-claim-anything",
+     "what-is-sent-may-claim-anything",
+     "a-quote-is-valid-until-any-day"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "steps.txt",
+    "pkg": "web",
+    "names": [
+     "a-lost-step-is-a-refusal",
+     "a-step-not-made-is-said-to-be",
+     "a-step-moved-elsewhere-can-be-pressed-again",
+     "a-servers-own-failure-is-a-refusal",
+     "a-second-send-is-not-seen",
+     "a-send-that-was-made-is-not-said",
+     "a-further-link-lost-is-a-send",
+     "a-name-is-not-looked-for",
+     "a-colleagues-name-is-the-one-it-had",
+     "a-proposal-sent-since-can-still-be-renamed",
+     "a-typed-name-is-lost-with-its-form",
+     "a-name-may-claim-anything",
+     "a-saved-version-is-not-recognised",
+     "a-colleagues-version-is-this-one",
+     "a-draft-that-was-started-is-not-found",
+     "a-colleagues-draft-is-opened"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "steps.txt",
+    "pkg": "web",
+    "names": [
+     "one-proposal-holds-another",
+     "a-failure-left-behind-is-silent",
+     "the-notice-outlives-its-proposal",
+     "closing-the-notice-loses-the-focus",
+     "the-proposal-left-takes-the-keyboards-mark",
+     "a-link-is-everybodys",
+     "the-link-goes-with-the-desk",
+     "a-link-that-is-closed-is-offered",
+     "words-not-saved-are-not-mentioned",
+     "an-answer-names-no-version",
+     "an-answer-goes-on-the-latest-version",
+     "an-answer-is-chosen-for-them",
+     "coming-back-reads-nothing",
+     "a-change-found-is-not-said",
+     "a-failed-read-empties-the-conversation",
+     "a-slower-read-takes-the-reply-away",
+     "a-price-that-went-refuses-the-line",
+     "a-line-may-claim-anything",
+     "a-room-is-picked-for-them",
+     "the-guidance-leaves-the-event-out",
+     "the-desk-left-says-nothing",
+     "the-notice-is-said-over-its-own-proposal",
+     "the-notice-goes-by-itself",
+     "the-notice-is-anybodys",
+     "what-ended-away-is-not-read",
+     "a-step-goes-with-its-desk",
+     "the-names-form-comes-back-closed",
+     "the-names-form-outlives-its-save",
+     "the-names-form-takes-the-keyboard",
+     "an-answer-is-kept-for-another-version",
+     "the-answers-question-takes-the-keyboard",
+     "a-long-list-comes-back-short"
+    ]
+   }
+  }
+ }
+}
