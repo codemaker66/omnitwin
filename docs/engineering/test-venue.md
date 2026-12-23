@@ -37,6 +37,20 @@ Two things to know when setting it up:
 - A platform admin finds the venue by its id or its workspace. The Admin page's list of venues is filled from `GET /venues`, so
   the venue is not in it: its rooms are added with `POST /venues/:id/spaces`. Its own team sees it as any team sees its venue.
 
+## Before a live check
+
+- **Sign in as someone of the test venue, not as a platform admin.** A platform admin's desks and bell leave the venue out, so
+  work that was done there looks lost.
+- **Open its planner by a layout's own id.** "Plan" in the menu opens the first venue of the public list, a real one, and a
+  layout begun there is written there.
+- **Do not reply to an email from it.** The sender's name and the reply address are the deployment's own, so a reply goes to the
+  real venue's inbox.
+
+## Going back
+
+Once a test venue exists, **delete it (`DELETE /venues/:id`) before the API goes back past this change.** Older code does not
+know the mark: it would put the venue on the public list, and its emails would go to whoever they are written to.
+
 ## What still works, on purpose
 
 A read that names the venue, or one record of its, goes on working: the venue by its id, a room, a proposal by its link, an

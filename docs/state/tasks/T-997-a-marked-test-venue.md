@@ -38,6 +38,11 @@ How to make one, and what a new list or a new kind of email has to do: [the note
   `test-venue-postgres.test.ts` and the new one in `deposits-postgres.test.ts`. They were read against the schema only. The
   hosted checks run them.
 
+## Going back
+
+Once a test venue exists, delete it (`DELETE /venues/:id`) before the API goes back past this change: older code does not know
+the mark, would list the venue publicly and would email whoever is typed in there.
+
 ## Open
 
 - No test venue exists yet. It is made once, after the release, by a platform admin's own sign-in, and its address is not
@@ -45,6 +50,6 @@ How to make one, and what a new list or a new kind of email has to do: [the note
 - Two lists of layouts that a platform admin reads across venues (`GET /configurations` and `GET /configurations/reviews/pending`)
   still show a test venue's layouts. Their files are being changed by other work, which has the two lines to add.
 - The planner's own start page finds a venue by its slug in the public list, so a test venue's planner does not open by that
-  address. A layout opened by its own id does.
+  address, and "Plan" in its own menu opens the first public venue, a real one. A layout opened by its own id does open.
 - The public enquiry form files enquiries only at venues named in `TWIN_PUBLIC_VENUE_SLUGS`: a test venue's slug has to be added
   there before that form can be checked in it.
