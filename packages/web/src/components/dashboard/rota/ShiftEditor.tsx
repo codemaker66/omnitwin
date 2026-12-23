@@ -61,6 +61,13 @@ function nothingKept(words: ShiftWords): boolean {
   return words.changes.length === 0 && words.reasons.every(({ reason }) => reason === "") && !words.sending && words.asked === null;
 }
 
+/** What a person has given to these words, to tell whether it is still the
+ *  same. The shift beside it is renewed by a week read again, which is no
+ *  change of theirs. */
+function typedIn(words: ShiftWords | null): string {
+  return JSON.stringify(words === null ? null : [words.changes, words.reasons, words.sending, words.asked]);
+}
+
 /**
  * Mounted afresh for each shift, and for each thing an action said about it
  * (the view keys it so). A shift read again does neither: focus and typing
@@ -180,6 +187,12 @@ export function ShiftEditor({
     if (kept === null) return;
     const made = { ...kept, sending: false, ...next };
     keepWords(person, "shift", record, nothingKept(made) ? null : made);
+  };
+
+  /** A shift removed or cancelled takes what was typed on it along, as the
+   *  question had said. What was typed since, in the panel opened again, stays. */
+  const letGoWithShift = (): void => {
+    if (typedIn(recallWords(person, "shift", record)) === typedIn(words)) keepWords(person, "shift", record, null);
   };
 
   const update = (change: Partial<ShiftDraft>, touchedTimes = timesTouched): void => {
@@ -315,8 +328,7 @@ export function ShiftEditor({
     setNotice(null);
     try {
       await removeRotaShift(venueId, shift);
-      // The person pressed Remove, knowing: what they had typed on it goes with it.
-      keepWords(person, "shift", record, null);
+      letGoWithShift();
       onRemoved("Removed the draft. Nobody had been told of it.");
     } catch (error) {
       setConfirming(null);
@@ -334,7 +346,7 @@ export function ShiftEditor({
       const cancelled = await cancelRotaShift(venueId, shift);
       const name = who(shift.staffMemberId);
       setConfirming(null);
-      keepWords(person, "shift", record, null);
+      letGoWithShift();
       onSaved(cancelled, {
         tone: "settled",
         text: shift.staffMemberId === null ? "Cancelled." : told(shift.staffMemberId)

@@ -22,7 +22,7 @@ import {
 const { mocks, media } = vi.hoisted(() => ({
   mocks: {
     week: vi.fn(), calendar: vi.fn(), create: vi.fn(), publish: vi.fn(), updatePerson: vi.fn(),
-    update: vi.fn(), remove: vi.fn(), keep: vi.fn(), addPerson: vi.fn(), addLeave: vi.fn(),
+    update: vi.fn(), remove: vi.fn(), cancel: vi.fn(), keep: vi.fn(), addPerson: vi.fn(), addLeave: vi.fn(),
   },
   media: { phone: false, turnTaking: false },
 }));
@@ -37,6 +37,7 @@ vi.mock("../../../../api/rota.js", async (importOriginal) => ({
   addUnavailability: mocks.addLeave,
   updateRotaShift: mocks.update,
   removeRotaShift: mocks.remove,
+  cancelRotaShift: mocks.cancel,
   keepRotaWarning: mocks.keep,
 }));
 
@@ -840,6 +841,68 @@ describe("RotaView says what became of a save, where it belongs", () => {
     press("Save changes");
     fireEvent.keyDown(within(panelNow()).getByLabelText("Why it stays as it is"), { key: "Escape" });
     expect(within(panelNow()).getByRole("button", { name: "Saving…" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  const MORAG_LINE = "Morag Sinclair, Saturday 10 October";
+  const reason = (): HTMLInputElement => within(panelNow()).getByLabelText<HTMLInputElement>("Why it stays as it is");
+  const typeReason = (words: string): void => { fireEvent.change(reason(), { target: { value: words } }); };
+
+  it("keeps what was typed on a draft that was opened again while it was being removed", async () => {
+    const sent = held<undefined>();
+    mocks.remove.mockReturnValueOnce(sent.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Keys at the side door");
+    press("Remove…");
+    press("Remove");
+    press("Close");
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    mocks.week.mockResolvedValue(rotaWeek({ shifts: [UNFILLED_BAR, CALLUM_FRIDAY] }));
+    await sent.answer(undefined);
+    expect(screen.getByText("Removed the draft. Nobody had been told of it.")).toBeDefined();
+    expect(notSaved()).toEqual([MORAG_LINE]);
+    fireEvent.click(screen.getByRole("button", { name: MORAG_LINE }));
+    expect(note().value).toBe("Nut allergy at table 4");
+  });
+
+  it("keeps what was typed on a shift that was opened again while it was being cancelled, and shows it there", async () => {
+    const published: RotaShift = { ...MORAG_SATURDAY, issues: [], status: "published", publishedAt: "2026-09-25T09:00:00.000Z", revision: 2 };
+    serverHas(published);
+    const sent = held<RotaShift>();
+    mocks.cancel.mockReturnValueOnce(sent.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    press("Cancel this shift…");
+    press("Cancel the shift");
+    press("Close");
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    const cancelled: RotaShift = { ...published, status: "cancelled", cancelledAt: "2026-09-28T12:00:00.000Z", cancellationNoticeHours: 283, revision: 3 };
+    serverHas(cancelled);
+    await sent.answer(cancelled);
+    expect(within(panelNow()).getByText("Cancelled. Morag Sinclair has been told in the app.")).toBeDefined();
+    expect(within(panelNow()).getByRole("region", { name: "What you had typed" }).textContent).toContain("Nut allergy at table 4");
+  });
+
+  it("lets go of what went with a removed draft, also when its week was read again meanwhile", async () => {
+    const [read, sent] = [held<RotaWeek>(), held<undefined>()];
+    mocks.keep.mockRejectedValueOnce(new ApiError(403, "Only administrators plan the rota.", "FORBIDDEN"));
+    mocks.remove.mockReturnValueOnce(sent.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    press("Keep as it is…");
+    typeReason("She asked for this swap");
+    mocks.week.mockReturnValueOnce(read.promise);
+    press("Keep, with this reason");
+    expect(await within(panelNow()).findByRole("alert")).toBeDefined();
+    press("Remove…");
+    press("Remove");
+    await read.answer(rotaWeek());
+    mocks.week.mockResolvedValue(rotaWeek({ shifts: [UNFILLED_BAR, CALLUM_FRIDAY] }));
+    await sent.answer(undefined);
+    expect(screen.getByText("Removed the draft. Nobody had been told of it.")).toBeDefined();
+    expect(notSaved()).toEqual([]);
   });
 
   it("says that a shift somebody removed is gone, and keeps the words typed on it", async () => {
