@@ -378,6 +378,8 @@ describe("a rate being saved", () => {
     press(row("Morning hire"));
     await save.fail(new ApiError(403, "Ask a manager to make this change.", "FORBIDDEN"));
     expect(screen.getByText("“Evening hire”: Ask a manager to make this change. What you typed is kept on the Pricing desk.")).toBeTruthy();
+    // Nothing was changed, so nothing is read again: a desk is not told of its own save, as it is of one that another sent.
+    expect(mocks.getPricingDesk).toHaveBeenCalledTimes(1);
     expect(within(screen.getByRole("complementary", { name: "Rate: Morning hire" })).queryByRole("alert")).toBeNull();
     press("Evening hire");
     expect(field("Price, £")).toBe("2950");
@@ -408,6 +410,66 @@ describe("a rate being saved", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("No answer came, so nobody can tell yet whether this was saved. The price list is being read again: look there before you save it again.");
     expect(field("Price, £")).toBe("1200");
     await waitFor(() => { expect(mocks.getPricingDesk).toHaveBeenCalledTimes(2); });
+  });
+});
+
+const notices = (): readonly unknown[] => useToastStore.getState().toasts.map(({ message, type: kind, stays }) => ({ message, kind, stays: stays === true }));
+
+describe("a rate whose desk was left before its answer, and come back to", () => {
+  const sunday = rule({ id: "new-rate", name: "Sunday lunch", amount: "1200.00" });
+
+  /** Sends a new rate, leaves the desk, and comes back while it is on its way. */
+  async function sendAndComeBack(): Promise<ReturnType<typeof later<DeskRule>>> {
+    const sent = later<DeskRule>();
+    mocks.createPricingRule.mockReturnValueOnce(sent.answer);
+    const left = await openDesk();
+    add("Add a rate");
+    type("Name, as the price list shows it", "Sunday lunch");
+    type("Price, £", "1200");
+    press("Save rate");
+    left.unmount();
+    await openDesk();
+    return sent;
+  }
+
+  it("is opened and on the list at once when it was saved, with no blank form left to add it again", async () => {
+    const sent = await sendAndComeBack();
+    add("Add a rate");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Saving…" }).disabled).toBe(true);
+    const reads = mocks.getPricingDesk.mock.calls.length;
+    const again = later<Desk>();
+    mocks.getPricingDesk.mockReturnValue(again.answer);
+    await sent.come(sunday);
+    expect(notices()).toEqual([{ message: "Saved “Sunday lunch”.", kind: "success", stays: false }]);
+    expect(await screen.findByRole("complementary", { name: "Rate: Sunday lunch" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save rate" })).toBeNull();
+    expect(screen.getByRole("button", { name: row("Sunday lunch") })).toBeTruthy();
+    expect(mocks.getPricingDesk).toHaveBeenCalledTimes(reads + 1);
+    await again.come(desk({ rules: [rule(), morning, sunday] }));
+    expect(screen.getByRole("button", { name: row("Sunday lunch") })).toBeTruthy();
+    expect(mocks.getPricingDesk).toHaveBeenCalledTimes(reads + 1);
+    expect(mocks.createPricingRule).toHaveBeenCalledTimes(1);
+  });
+
+  it("is on the list the person is sent to look at when the answer was lost", async () => {
+    const sent = await sendAndComeBack();
+    add("Add a rate");
+    const reads = mocks.getPricingDesk.mock.calls.length;
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(), morning, sunday] }));
+    await sent.fail(noAnswer());
+    expect(notices()).toEqual([{ kind: "error", stays: true, message: "“Sunday lunch”: No answer came, so nobody can tell yet whether this was saved. The price list is being read again: look there before you save it again. What you typed is kept on the Pricing desk." }]);
+    expect(await screen.findByRole("button", { name: row("Sunday lunch") })).toBeTruthy();
+    expect(mocks.getPricingDesk).toHaveBeenCalledTimes(reads + 1);
+    expect(field("Price, £")).toBe("1200");
+  });
+
+  it("does not move the person from the rate they have opened since", async () => {
+    const sent = await sendAndComeBack();
+    press(row("Morning hire"));
+    mocks.getPricingDesk.mockResolvedValue(desk({ rules: [rule(), morning, sunday] }));
+    await sent.come(sunday);
+    expect(await screen.findByRole("button", { name: row("Sunday lunch") })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Rate: Morning hire" })).toBeTruthy();
   });
 });
 
@@ -548,6 +610,79 @@ describe("the competitor watch's words", () => {
     expect(field("Price, £")).toBe("75");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save the figure" }).disabled).toBe(false);
     expect([mocks.addCompetitor, mocks.changeCompetitor, mocks.recordCapture].map((sent) => sent.mock.calls.length)).toEqual([1, 1, 1]);
+  });
+
+  const CORINTHIAN = competitor({ id: "aaaaaaaa-1111-4111-8111-000000000003", name: "The Corinthian", tier: "secondary", reason: "Weddings of 150." });
+  const dinners = { ...ART, reason: "Dinners of 60, in the gallery." };
+  const gallery = { ...ART, captures: [capture({ id: "bbbbbbbb-2222-4222-8222-000000000002", competitorId: ART_CLUB, packageName: "Dinner in the gallery", amountMinor: 7_500 })] };
+  const steps = [
+    {
+      form: "a venue added", sent: mocks.addCompetitor, about: "The Corinthian",
+      open: () => { add("Add a venue"); },
+      fill: () => { fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "The Corinthian" } }); type(WHY, "Weddings of 150."); },
+      save: "Add to the set", set: [competitor(), ART, CORINTHIAN], answer: { id: CORINTHIAN.id }, said: "Added The Corinthian to the set.", opens: "Competitor: The Corinthian",
+      shows: () => screen.findByRole("button", { name: /^The Corinthian\./u }),
+    },
+    {
+      form: "a venue changed", sent: mocks.changeCompetitor, about: "Glasgow Art Club",
+      open: () => { press(/^Glasgow Art Club\./u); press("Change"); },
+      fill: () => { type(WHY, "Dinners of 60, in the gallery."); },
+      save: "Save the change", set: [competitor(), dinners], answer: { checkReset: false }, said: "Saved Glasgow Art Club.", opens: "Competitor: Glasgow Art Club",
+      shows: null,
+    },
+    {
+      form: "a figure recorded", sent: mocks.recordCapture, about: "Dinner in the gallery at Glasgow Art Club",
+      open: () => { press(/^Glasgow Art Club\./u); press("Record a figure"); },
+      fill: () => {
+        type("The page's address", "https://www.glasgowartclub.co.uk/hire");
+        type("Package, as they name it", "Dinner in the gallery");
+        type("Price, £", "75");
+        fireEvent.click(screen.getByLabelText("The page gives no year"));
+        fireEvent.click(screen.getByLabelText("Plus VAT"));
+      },
+      save: "Save the figure", set: [competitor(), gallery], answer: { id: "c1" }, said: "Recorded Dinner in the gallery for Glasgow Art Club.", opens: "Competitor: Glasgow Art Club",
+      shows: null,
+    },
+  ] as const;
+
+  /** Sends one of the three, leaves the desk, comes back and opens the same form while it is on its way. */
+  async function sendAndComeBack(step: (typeof steps)[number]): Promise<ReturnType<typeof later<unknown>>> {
+    const sent = later<unknown>();
+    step.sent.mockReturnValueOnce(sent.answer);
+    const left = await openWatch();
+    step.open();
+    step.fill();
+    press(step.save);
+    await waitFor(() => { expect(step.sent).toHaveBeenCalledTimes(1); });
+    left.unmount();
+    await openWatch();
+    step.open();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Saving…" }).disabled).toBe(true);
+    return sent;
+  }
+
+  it.each(steps)("show the set as it now stands once $form is saved on the desk come back to, and leave no form open to send it again", async (step) => {
+    const sent = await sendAndComeBack(step);
+    const reads = mocks.getCompetitorWatch.mock.calls.length;
+    mocks.getCompetitorWatch.mockResolvedValue(watch({ competitors: [...step.set] }));
+    await sent.come({ ...step.answer, watch: watch({ competitors: [...step.set] }) });
+    expect(notices()).toEqual([{ message: step.said, kind: "success", stays: false }]);
+    expect(await screen.findByRole("complementary", { name: step.opens })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: step.save })).toBeNull();
+    expect(mocks.getCompetitorWatch).toHaveBeenCalledTimes(reads + 1);
+    expect(step.sent).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(steps)("have the set read again, on the desk come back to, when no answer came to $form", async (step) => {
+    const sent = await sendAndComeBack(step);
+    const reads = mocks.getCompetitorWatch.mock.calls.length;
+    mocks.getCompetitorWatch.mockResolvedValue(watch({ competitors: [...step.set] }));
+    await sent.fail(noAnswer());
+    expect(notices()).toEqual([{ kind: "error", stays: true,
+      message: `${step.about}: No answer came, so nobody can tell yet whether this was saved. The competitor set is being read again: look there before you save it again. What you typed is kept on the Pricing desk.` }]);
+    await waitFor(() => { expect(mocks.getCompetitorWatch).toHaveBeenCalledTimes(reads + 1); });
+    if (step.shows !== null) expect(await step.shows()).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: step.save }).disabled).toBe(false);
   });
 
   it("let a figure go by the press that says so", async () => {

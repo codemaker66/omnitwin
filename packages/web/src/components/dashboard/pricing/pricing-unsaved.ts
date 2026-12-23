@@ -1,4 +1,4 @@
-import type { CompetitorCapture } from "@omnitwin/types";
+import type { CompetitorCapture, CompetitorWatch } from "@omnitwin/types";
 import type { DeskRule, PricingDesk } from "../../../api/pricing-desk.js";
 import type { PricingRule } from "../../../api/pricing.js";
 import { LEFT_BLANK } from "../changed-elsewhere.js";
@@ -62,6 +62,12 @@ export interface CaptureWords {
   /** As for a rate. */
   readonly sending: boolean;
 }
+
+/** What became of a save whose desk was left before it ended (left-save.ts):
+ *  the list it is on, the form it was sent from, and what is on record now. */
+export type PricingEnd =
+  | { readonly list: "rates"; readonly from: string; readonly saved: PricingRule | null }
+  | { readonly list: "competitors"; readonly from: string; readonly saved: { readonly watch: CompetitorWatch; readonly id: string } | null };
 
 export function rateRecord(venueId: string, form: Pick<RateOpened, "mode" | "ruleId" | "adviceKey">): string {
   return [venueId, form.mode, form.ruleId ?? "new", form.adviceKey ?? ""].join("/");

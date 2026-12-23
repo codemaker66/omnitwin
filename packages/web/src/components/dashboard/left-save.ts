@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useAuthStore } from "../../stores/auth-store.js";
+import type { PricingEnd } from "./pricing/pricing-unsaved.js";
 import type { RotaEnd, StaffEnd } from "./rota/rota-unsaved.js";
 
 // ---------------------------------------------------------------------------
@@ -20,6 +21,7 @@ interface LeftSaves {
   readonly rota: RotaEnd;
   /** The staff drawer, which is closed and opened again over one rota too. */
   readonly staff: StaffEnd;
+  readonly pricing: PricingEnd;
 }
 type Desk = keyof LeftSaves;
 
@@ -30,7 +32,7 @@ interface Sender {
 }
 
 type Hear<D extends Desk> = (sender: Sender, end: LeftSaves[D]) => boolean;
-const HEARING: { readonly [D in Desk]: Set<Hear<D>> } = { rota: new Set(), staff: new Set() };
+const HEARING: { readonly [D in Desk]: Set<Hear<D>> } = { rota: new Set(), staff: new Set(), pricing: new Set() };
 
 /** Told by a desk that has gone. True when the desk on screen has said what
  *  came of it in the very place that the person is looking at. */

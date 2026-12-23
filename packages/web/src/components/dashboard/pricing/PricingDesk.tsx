@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
 import type { PricingAdvice, PricingAdviceItem } from "@omnitwin/types";
 import * as pricingApi from "../../../api/pricing.js";
-import type { CreatePricingRuleInput } from "../../../api/pricing.js";
+import type { CreatePricingRuleInput, PricingRule } from "../../../api/pricing.js";
 import {
   dismissPricingAdvice,
   getPricingAdvice,
@@ -21,6 +21,7 @@ import { ActivityStatus } from "../../shared/Activity.js";
 import { answerUnknown } from "../answer-unknown.js";
 import { amendWords, keepWords, recallWords, useUnsavedRecords } from "../desk-words.js";
 import { deskGreeting } from "../enquiries/enquiry-desk-format.js";
+import { tellDeskOnScreen, useLeftSave } from "../left-save.js";
 import { NotSavedYet, type NotSaved } from "../NotSavedYet.js";
 import { ruleSaveError } from "../pricing-rule-window.js";
 import { AdvicePanel, DeskOverview, PanelFrame, RatePanel } from "./PricingPanels.js";
@@ -31,7 +32,8 @@ import { MarketContextCard } from "./MarketContext.js";
 import { runWords } from "./competitor-watch-format.js";
 import { RateForm } from "./RateForm.js";
 import {
-  captureRecord, captureWordsTitle, competitorRecord, competitorWordsTitle, rateRecord, rateWordsTitle, withSavedRate, type RateOpened,
+  captureRecord, captureWordsTitle, competitorRecord, competitorWordsTitle, rateRecord, rateWordsTitle, withSavedRate,
+  type PricingEnd, type RateOpened,
 } from "./pricing-unsaved.js";
 import {
   adviceKindWords,
@@ -298,6 +300,35 @@ export function PricingDesk(): ReactElement {
     if (canSetPrices) setAdviceReloads((count) => count + 1);
   };
 
+  /** A rate just saved, on the list at once: the panel that opens on it has it to show. */
+  const showSaved = (saved: PricingRule): void => {
+    setRead((current) => current.status !== "ready" ? current
+      : { ...current, desk: withSavedRate(current.desk, saved, userName ?? "you", new Date().toISOString()) });
+  };
+
+  /** A save has ended. Once this desk has gone, the one on screen is told. */
+  const ended = (end: PricingEnd): void => {
+    if (placeNow.current === null) tellDeskOnScreen("pricing", { person, venueId }, end);
+  };
+  // Told of a save that an earlier desk sent, this one reads that list again,
+  // and its form goes on to what was saved, as if it had sent it itself.
+  useLeftSave("pricing", venueId, (end) => {
+    if (end.list === "rates") {
+      if (end.saved !== null) {
+        showSaved(end.saved);
+        goOn(end.from, { kind: "rate", id: end.saved.id });
+      }
+      reloadAll();
+    } else {
+      if (end.saved !== null) {
+        setWatchRead({ status: "ready", watch: end.saved.watch, refreshing: false });
+        goOn(end.from, { kind: "competitor", id: end.saved.id });
+      }
+      setWatchReloads((count) => count + 1);
+    }
+    return false;
+  });
+
   const ruleById = (id: string): DeskRule | undefined => live.find((rule) => rule.id === id) ?? retired.find((rule) => rule.id === id);
 
   // --- Writes -------------------------------------------------------------
@@ -324,13 +355,13 @@ export function PricingDesk(): ReactElement {
     const write = form.mode === "edit" && form.ruleId !== null
       ? pricingApi.updatePricingRule(venueId, form.ruleId, { ...changeOf(standing ?? form.initial, body, draft), ...followed })
       : pricingApi.createPricingRule(venueId, { ...body, ...followed });
+    let end: PricingEnd = { list: "rates", from, saved: null };
     write
       .then((saved) => {
+        end = { list: "rates", from, saved };
         keepWords(person, "rate", record, null);
         tell({ kind: "saved", name: saved.name }, `Saved “${saved.name}”.`);
-        // On the list at once, so the panel that opens on it has it to show.
-        setRead((current) => current.status !== "ready" ? current
-          : { ...current, desk: withSavedRate(current.desk, saved, userName ?? "you", new Date().toISOString()) });
+        showSaved(saved);
         goOn(from, { kind: "rate", id: saved.id });
         reloadAll();
       })
@@ -343,6 +374,7 @@ export function PricingDesk(): ReactElement {
       .finally(() => {
         markSending("rate", record, false);
         setBusy(null);
+        ended(end);
       });
   };
 
@@ -453,8 +485,10 @@ export function PricingDesk(): ReactElement {
     const from = place;
     startWatch(kind, from);
     if (typed !== null) markSending(typed.form, typed.record, true);
+    let end: PricingEnd = { list: "competitors", from, saved: null };
     write()
       .then(({ watch: next, said, then }) => {
+        if (then !== "keep" && then?.kind === "competitor") end = { list: "competitors", from, saved: { watch: next, id: then.id } };
         setWatchRead({ status: "ready", watch: next, refreshing: false });
         if (said !== null) tell({ kind: "said", text: said }, said);
         if (then !== "keep") goOn(from, then);
@@ -472,6 +506,7 @@ export function PricingDesk(): ReactElement {
         if (typed !== null) markSending(typed.form, typed.record, false);
         setWatchBusy(null);
         setUploadPercent(null);
+        ended(end);
       });
   };
 
@@ -511,8 +546,10 @@ export function PricingDesk(): ReactElement {
     const record = competitorRecord(venueId, id);
     startWatch("change", from);
     markSending("competitor", record, true);
+    let end: PricingEnd = { list: "competitors", from, saved: null };
     try {
       const changed = await watchApi.changeCompetitorAsSeen(venueId, id, body);
+      end = { list: "competitors", from, saved: { watch: changed.watch, id } };
       const name = changed.watch.competitors.find((competitor) => competitor.id === id)?.name ?? body.name ?? "the venue";
       keepWords(person, "competitor", record, null);
       setWatchRead({ status: "ready", watch: changed.watch, refreshing: false });
@@ -540,6 +577,7 @@ export function PricingDesk(): ReactElement {
     } finally {
       markSending("competitor", record, false);
       setWatchBusy(null);
+      ended(end);
     }
   };
 
