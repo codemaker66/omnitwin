@@ -122,9 +122,10 @@ registerPushWorker();
 // budget, e2e/twin-performance). Reading a draft checks its age too, so a
 // stale one is never restored in the meantime. Guest lists kept in this
 // browser past their removal day go the same way, from their own module,
-// which makes no database for a visitor who never kept one. Both are optional
-// code: one that does not load costs only that tidying, tried again on the next
-// visit, and never reloads the page somebody is working on.
+// which makes no database for a visitor who never kept one. So does a start of
+// an event's layout that nobody settled in its day (it names the event). All
+// are optional code: one that does not load costs only that tidying, tried
+// again on the next visit, and never reloads the page somebody is working on.
 const PLANNER_DRAFT_SWEEP_DELAY_MS = 30_000;
 window.setTimeout(() => {
   void loadOptional(async () => {
@@ -134,5 +135,9 @@ window.setTimeout(() => {
   void loadOptional(async () => {
     const { sweepGuestListsAtBoot } = await import("./lib/guest-list/boot-sweep.js");
     await sweepGuestListsAtBoot();
+  }).catch(() => { /* Tried again on the next visit. */ });
+  void loadOptional(async () => {
+    const { forgetOldEventLayoutStarts } = await import("./lib/event-layout-starts.js");
+    forgetOldEventLayoutStarts();
   }).catch(() => { /* Tried again on the next visit. */ });
 }, PLANNER_DRAFT_SWEEP_DELAY_MS);

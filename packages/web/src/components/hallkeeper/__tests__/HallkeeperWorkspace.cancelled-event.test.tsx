@@ -83,7 +83,7 @@ beforeEach(() => {
     changesSinceLastHandoff: { handoffPackId: null, summary: "No handoff", added: [], removed: [], changed: [], currentSnapshotHash: null, previousSnapshotHash: null },
     sourceStatus: "missing_handoff",
   }));
-  vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomName: null, unavailableCount: 0,
+  vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomId: null, roomName: null, unavailableCount: 0,
     layouts: [{ configurationId: CONFIG_ID, name: "North lunch", spaceName: "North Gallery" }] });
 });
 

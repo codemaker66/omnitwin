@@ -35,7 +35,7 @@ describe("web startup guardrails", () => {
 
   it("tidies this device through optional code, each part by itself, so a part that does not load never reloads the page", async () => {
     const source = await readFile(resolve("src/main.tsx"), "utf-8");
-    for (const module of ["./lib/planner-draft-storage.js", "./lib/guest-list/boot-sweep.js"]) {
+    for (const module of ["./lib/planner-draft-storage.js", "./lib/guest-list/boot-sweep.js", "./lib/event-layout-starts.js"]) {
       expect(source.split(`import("${module}")`), module).toHaveLength(2);
       const at = source.indexOf(`import("${module}")`);
       const from = source.lastIndexOf("void ", at);
