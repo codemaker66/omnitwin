@@ -1,10 +1,9 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { useBookmarkStore } from "../../stores/bookmark-store.js";
+import { useBookmarkStore } from "../bookmark-store.js";
 
 // ---------------------------------------------------------------------------
-// These tests verify the BookmarkPanel's integration with the store.
-// The component itself is an HTML overlay — we test the store interactions
-// that the component triggers, since WebGL mocking isn't needed.
+// Asking for a view and going to it, through the store alone: a control asks
+// (the toolbox's camera buttons), CameraRig answers and runs the glide.
 // ---------------------------------------------------------------------------
 
 const initialState = useBookmarkStore.getState();
@@ -13,7 +12,7 @@ beforeEach(() => {
   useBookmarkStore.setState(initialState, true);
 });
 
-describe("BookmarkPanel store integration", () => {
+describe("asking the bookmark store for a view", () => {
   const grandHall = { width: 21, length: 10.5, height: 7 };
 
   it("after initialize, store has 3 default bookmarks", () => {
@@ -27,9 +26,8 @@ describe("BookmarkPanel store integration", () => {
     expect(useBookmarkStore.getState().pendingNavigationId).toBe("default-overhead");
   });
 
-  it("number key logic — bookmark at index 0 maps to Digit1", () => {
+  it("the first bookmark of a room is its entrance", () => {
     useBookmarkStore.getState().initialize(grandHall);
-    // Simulate what BookmarkPanel's keydown handler does
     const bookmark = useBookmarkStore.getState().bookmarks[0];
     expect(bookmark).toBeDefined();
     if (bookmark !== undefined) {
@@ -38,7 +36,7 @@ describe("BookmarkPanel store integration", () => {
     expect(useBookmarkStore.getState().pendingNavigationId).toBe("default-entrance");
   });
 
-  it("number key logic — bookmark at index 2 maps to Digit3", () => {
+  it("the third bookmark of a room is its stage", () => {
     useBookmarkStore.getState().initialize(grandHall);
     const bookmark = useBookmarkStore.getState().bookmarks[2];
     expect(bookmark).toBeDefined();
