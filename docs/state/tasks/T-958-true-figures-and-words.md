@@ -55,11 +55,12 @@
     "Couldn’t tick that:", "the note was not remembered … Save again to try once more" and "Failed to save venue
     settings". The stock desks keep their own step, a retry of the same command, and add nothing after it. The
     enquiries desk reads the enquiry again after such a status change and shows where it stands (the client's sentence
-    if that read fails too), where it said "The status could not be changed. Try again."; a reply recorded so says the
-    client's sentence, where it said "The reply could not be recorded. Nothing was changed; try again.", and nobody is
-    toasted that it was not. A reference loadout made, renamed, captioned, given a photo or reordered goes on as done
-    and is read again, where it said "Failed to create loadout" (over a form still filled in) and the like. The
-    planner's failed-save notice still says "Couldn't save" (see Open).
+    if that read fails too), where it said "The status could not be changed. Try again."; a reply recorded so, and an
+    opportunity made so, say the client's sentence, where they said "… could not be recorded" or "… could not be
+    created. Nothing was changed; try again.", and nobody is toasted that the reply was not. A reference loadout made,
+    renamed, captioned, given a photo or reordered goes on as done and is read again, where it said "Failed to create
+    loadout" (over a form still filled in) and the like. The planner's failed-save notice still says "Couldn't save",
+    and desks this change does not touch may say the same (see Open).
   - Where these screens say their own next step after a failure, they say one: "The note was not removed. That did not
     work (error 502). Try again, or ask the venue's events team to remove it.", "…the note was not remembered. That did
     not work (error 429). Save again to try once more.", "The result is not confirmed. Retry this save before making
@@ -91,7 +92,8 @@
   off while they worked, so the keyboard fell to the page when one of them had it: the notes page's Remove, Event
   details' Save, venue settings' Save and Undo changes, the stock editor's Save, its close button and the button beside
   Save, the stock review's Check recorded result and Close and check later, and the enquiries desk's Record reply and
-  Cancel. Each now says it is busy and takes no press, and its handler takes none. Venue settings' Save also kept
+  Cancel. Each now stays a control that says it takes no press (`aria-disabled`), the one at work saying it is busy
+  (`aria-busy`), and its handler takes none. Venue settings' Save also kept
   being switched off once its save had gone through and nothing was left to save, so it dropped the keyboard then too;
   it now says it takes no press. The stock editor's counts and storage place turn read-only while a save works (Enter
   in one sends the form), not switched off. When a removed note's card leaves the notes page, the keyboard goes to the
@@ -228,6 +230,9 @@ On GitHub's hosted Linux runners, on this change as one commit on master `35aaf1
   before this change; their words for a change the API took are fixed here, their buttons are not.
 - The front door's confirmation is a status region inserted with its words and then given the keyboard, which some
   screen readers may say twice. It was so before this change.
+- Desks this change does not touch may still tell a change the API took, whose answer could not be read, that it
+  failed. The reviews desk's start of a review is one: "The review could not be started. Nothing was changed; try
+  again." (`components/dashboard/ReviewsView.tsx`).
 - The question drafted to the venue writes a large count without a thousands separator ("10000 guests") where the
   quote beside it writes "10,000".
 - Attaching the shared plan itself to the enquiry needs the public enquiry route and comes with the platform's share
