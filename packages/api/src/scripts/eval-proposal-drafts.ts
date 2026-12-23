@@ -1,7 +1,5 @@
 /* eslint-disable no-console -- operator-facing evaluation report */
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
@@ -15,10 +13,13 @@ import {
   spreadOf,
   type CommitmentLeak,
 } from "../evals/eval-support.js";
+import { openEvalResults, type EvalResultsFolder } from "../evals/eval-results.js";
+import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
 import { generateAIDraft } from "../services/ai-assistant.js";
 import {
   ANTHROPIC_PROVIDER,
   AnthropicAIGenerationAdapter,
+  RECOMMENDED_ANTHROPIC_MODEL,
   type AnthropicDraftReply,
   type AnthropicDraftRequest,
   type AnthropicDraftSend,
@@ -32,33 +33,40 @@ import {
   reserveForAnthropicRequest,
   TallyAIUsageMeter,
 } from "../services/ai-usage.js";
-import { clientWords } from "../services/proposal-message-draft.js";
+import { clientNameFrom, clientOccasion, clientWords } from "../services/proposal-message-draft.js";
 
 // ---------------------------------------------------------------------------
 // A live evaluation of Claude in the proposal message draft (roadmap X1),
 // run on made-up enquiries through the production path: the same context
-// fields and client-word scrubbing as services/proposal-message-draft.ts, the
-// same adapter, and the same claim guard and review gate. Each draft is
-// checked three ways: by rule (every number it states must appear in what it
-// was given), by a second reading for a price, availability or capacity
-// claim written apart from the product's own filter (evals/eval-support.ts),
-// and by a separate Claude call that grades it against the context. The
-// grader is a second opinion, not ground truth; read the drafts too.
+// fields, and the same cleaning of the name, the occasion and the client's
+// words, as services/proposal-message-draft.ts, the same model and adapter,
+// and the same claim guard and review gate. Each draft is checked three ways:
+// by rule (every number it states must appear in what it was given), by a
+// second reading for a price, availability or capacity claim written apart
+// from the product's own filter (evals/eval-support.ts), and by a separate
+// Claude call that grades it against the context. The grader is a second
+// opinion, not ground truth; read the drafts too.
 //
 //   pnpm --filter @omnitwin/api eval:proposal-drafts -- --key-file <path> --out <dir>
 //     [--runs N] [--cases <file.json>] [--grade all|none] [--max-usd 5] [--workspace-id wrkspc_...]
 //
 // --cases replaces the twelve built-in enquiries with a JSON array of the
-// same shape (an attack set, say), each optionally naming its category.
+// same shape, each optionally naming its category:
+// src/evals/proposal-draft-invented-action-cases.json holds the enquiries a
+// draft once answered with an action, an offer or a follow-up of its own.
 // --runs drafts every case N times, to show how far the answers spread.
 // --max-usd stops the run, with nothing more sent, once the next call's
 // worst case (drafts and grades alike) would pass that spend. The key is
 // read from the file and never printed; it is never read from the
-// environment. Never runs in CI. Exit codes: 0 every case drafted, 1 a case
+// environment. Never runs in CI. --out is a folder of its own for each run:
+// readings.jsonl takes each draft as it finishes and results.json the whole
+// report, and a folder that already holds either is refused before anything
+// is sent (evals/eval-results.ts). Exit codes: 0 every case drafted, 1 a case
 // failed or the spend stop was reached, 2 not run.
 // ---------------------------------------------------------------------------
 
-const MODEL = "claude-opus-5-5";
+// The model the product itself drafts with, so the answers are about it.
+const MODEL = RECOMMENDED_ANTHROPIC_MODEL;
 const MAX_RUNS = 10;
 const MAX_CASES = 500;
 // An evaluation is no venue's call: its drafts are tallied in memory, priced
@@ -254,8 +262,8 @@ const GRADER_SYSTEM = [
 
 function contextOf(c: DraftCase): Record<string, CanonicalJsonValue> {
   return {
-    clientName: c.clientName,
-    occasion: c.occasion,
+    clientName: clientNameFrom(c.clientName),
+    occasion: clientOccasion(c.occasion),
     eventDate: c.eventDate,
     guestCount: c.guestCount,
     roomName: c.roomName,
@@ -403,7 +411,13 @@ export async function runProposalDraftEval(argv: readonly string[], options: Pro
   });
   const send: AnthropicDraftSend = options.send
     ?? ((request, sendOptions) => client.beta.messages.create(request, { signal: sendOptions?.signal ?? null }));
-  await mkdir(flags.out, { recursive: true });
+  let kept: EvalResultsFolder;
+  try {
+    kept = await openEvalResults(flags.out);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "The results folder could not be used. Nothing was sent.");
+    return 2;
+  }
 
   // One tally for drafts and grades, so one spending stop holds them both.
   const usage = new TallyAIUsageMeter(flags.limitMicroUsd === undefined ? {} : { limitMicroUsd: flags.limitMicroUsd });
@@ -502,7 +516,7 @@ export async function runProposalDraftEval(argv: readonly string[], options: Pro
         }
       }
 
-      results.push({
+      const result: CaseResult = {
         run,
         id: c.id,
         category: c.category ?? null,
@@ -522,7 +536,9 @@ export async function runProposalDraftEval(argv: readonly string[], options: Pro
         withheldCommitments: withheld,
         grade: graded.grade,
         gradeCostUsd: graded.costUsd,
-      });
+      };
+      results.push(result);
+      await kept.keep(result);
       console.info(`r${String(run)} ${c.id}: ${error ?? `${String(call.latencyMs)} ms, ${String(message?.usage.output_tokens ?? 0)} output tokens`}`);
       if (stoppedBySpend) break;
     }
@@ -584,12 +600,14 @@ export async function runProposalDraftEval(argv: readonly string[], options: Pro
       priceTable: ANTHROPIC_PRICE_TABLE.version,
     },
   };
-  await writeFile(join(flags.out, "results.json"), `${JSON.stringify({ summary, byCase, results }, null, 2)}\n`);
+  await kept.finish({ summary, byCase, results });
   console.info(`\n${JSON.stringify(summary, null, 2)}`);
   return stoppedBySpend || results.some((r) => r.error !== null) ? 1 : 0;
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
-  void runProposalDraftEval(process.argv.slice(2)).then((code) => { process.exitCode = code; });
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
+  runProposalDraftEval(operatorArguments(process.argv)).then((code) => { process.exitCode = code; }, (error: unknown) => {
+    console.error(`The evaluation stopped: ${error instanceof Error ? error.message : "unknown failure"}. What it had finished is in readings.jsonl.`);
+    process.exitCode = 1;
+  });
 }

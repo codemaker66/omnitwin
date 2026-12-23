@@ -1,13 +1,19 @@
 import "dotenv/config";
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { eq } from "drizzle-orm";
-import { canAdjustVenueInventory, getCanonicalAssetBySlug, type InventoryActor } from "@omnitwin/types";
+import {
+  VenueInventoryWriteCommandSchema,
+  canAdjustVenueInventory,
+  getCanonicalAssetBySlug,
+  type InventoryActor,
+  type VenueInventoryWriteCommand,
+} from "@omnitwin/types";
 import { createDbConnection } from "../db/client.js";
 import { users } from "../db/schema.js";
+import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
 import { writeVenueInventory } from "../services/venue-inventory.js";
 
 // ---------------------------------------------------------------------------
@@ -31,7 +37,12 @@ import { writeVenueInventory } from "../services/venue-inventory.js";
 //      facts and appear nowhere in this file.
 //   3. A source record with no confirmed count, or with no catalogue identity
 //      to record it against, is SKIPPED and listed. Inventing an identity or
-//      adding overlapping groups together would manufacture a venue fact.
+//      adding overlapping groups together would manufacture a venue fact. A
+//      number is a count only when the intake says so (COUNTED_STATUSES).
+//
+// Whatever would stop an import halfway is refused before it starts, in the dry
+// run too: an item the intake lists twice, and a count, a place or a reason the
+// inventory would not take.
 //
 // Dry run is the default and needs no database. Applying requires --apply and
 // --backup-branch together: the backup identifier is recorded in the plan so
@@ -65,6 +76,13 @@ export const EquipmentIntakeSchema = z.object({
 }).loose();
 
 export type EquipmentIntake = z.infer<typeof EquipmentIntakeSchema>;
+
+/**
+ * What the intake's quantity_status says of a number somebody counted. Any
+ * other word ("unresolved", or one this script has not met) leaves the record
+ * on the list for a person, whatever number stands beside it.
+ */
+const COUNTED_STATUSES: ReadonlySet<string> = new Set(["founder_confirmed", "reported"]);
 
 /**
  * Source record to catalogue slug. Written out one line at a time rather than
@@ -155,16 +173,37 @@ export interface PlanOptions {
   readonly reason: string;
 }
 
+/** The inventory command for one planned item: what is checked in planning is what is sent. */
+function writeCommand(venueId: string, adjustment: PlannedAdjustment): VenueInventoryWriteCommand {
+  return {
+    commandId: adjustment.commandId,
+    venueId,
+    assetDefinitionId: adjustment.assetDefinitionId,
+    expectedRevision: null,
+    ownedQuantity: adjustment.ownedQuantity,
+    damagedQuantity: adjustment.damagedQuantity,
+    unavailableQuantity: adjustment.unavailableQuantity,
+    hires: [],
+    storageLocation: adjustment.storageLocation,
+    status: adjustment.status,
+    reason: adjustment.reason,
+  };
+}
+
 /**
  * Turn the intake into an adjustment plan. Pure: no database, no clock, no
  * network — the same intake always yields the same plan, including its command
- * ids, which is what makes a re-run replay instead of double-counting.
+ * ids, which is what makes a re-run replay instead of double-counting. Throws,
+ * naming every record at fault, when the plan could not be carried out whole.
  */
 export function planStockImport(intake: EquipmentIntake, options: PlanOptions): StockImportPlan {
   const adjustments: PlannedAdjustment[] = [];
   const skipped: SkippedRecord[] = [];
+  const problems: string[] = [];
+  const positions = new Map<string, number>();
 
-  for (const record of intake.equipment_records) {
+  for (const [index, record] of intake.equipment_records.entries()) {
+    const position = index + 1;
     const slug = SOURCE_TO_CATALOGUE_SLUG[record.source_record_id];
     if (slug === undefined) {
       skipped.push({
@@ -183,15 +222,23 @@ export function planStockImport(intake: EquipmentIntake, options: PlanOptions): 
       });
       continue;
     }
-    if (record.reported_quantity === null) {
+    const earlier = positions.get(slug);
+    if (earlier !== undefined) {
+      problems.push(`Records ${String(earlier)} and ${String(position)} are both ${record.name} (${slug}): the intake must say one count for it.`);
+      continue;
+    }
+    positions.set(slug, position);
+    if (record.reported_quantity === null || !COUNTED_STATUSES.has(record.quantity_status)) {
       skipped.push({
         sourceRecordId: record.source_record_id, sourceName: record.name,
         reason: "no_confirmed_quantity",
-        detail: `The source records status "${record.quantity_status}" with no quantity.`,
+        detail: record.reported_quantity === null
+          ? `The source records status "${record.quantity_status}" with no quantity.`
+          : `The source gives ${String(record.reported_quantity)} with status "${record.quantity_status}", which is not a count.`,
       });
       continue;
     }
-    adjustments.push({
+    const adjustment: PlannedAdjustment = {
       sourceRecordId: record.source_record_id,
       sourceName: record.name,
       catalogueSlug: slug,
@@ -205,8 +252,17 @@ export function planStockImport(intake: EquipmentIntake, options: PlanOptions): 
       storageLocation: record.storage_location ?? null,
       status: "active",
       reason: options.reason,
-    });
+    };
+    const command = VenueInventoryWriteCommandSchema.safeParse(writeCommand(options.venueId, adjustment));
+    if (!command.success) {
+      for (const issue of command.error.issues) {
+        problems.push(`Record ${String(position)}, ${record.name}: ${issue.path.join(".")}: ${issue.message}`);
+      }
+      continue;
+    }
+    adjustments.push(adjustment);
   }
+  if (problems.length > 0) throw new Error(`the intake cannot be imported as it stands.\n  ${problems.join("\n  ")}`);
 
   return {
     venueId: options.venueId,
@@ -254,10 +310,10 @@ export interface ApplyOutcome {
  */
 export async function stockActor(db: Parameters<typeof writeVenueInventory>[0], userId: string, venueId: string): Promise<InventoryActor> {
   const [account] = await db.select({ role: users.role, venueId: users.venueId }).from(users).where(eq(users.id, userId)).limit(1);
-  if (account === undefined) throw new Error(`No account ${userId}; nothing was written`);
+  if (account === undefined) throw new Error(`No account ${userId}`);
   const actor: InventoryActor = { userId, role: account.role, venueId: account.venueId };
   if (!canAdjustVenueInventory(actor, venueId)) {
-    throw new Error(`${userId} is not an administrator or manager of this venue, so cannot change its stock; nothing was written`);
+    throw new Error(`${userId} is not an administrator or manager of this venue, so cannot change its stock`);
   }
   return actor;
 }
@@ -276,28 +332,19 @@ export async function stockActor(db: Parameters<typeof writeVenueInventory>[0], 
  * nothing about the n-1 receipts already written — at Friday 16:30, against
  * production, that is the worst possible moment to have to reconstruct what
  * happened from the database.
+ *
+ * `actorNow` is asked before every write, so a receipt never records somebody
+ * as a manager who was taken off the venue's team while the import ran.
  */
 export async function applyStockImport(
   db: Parameters<typeof writeVenueInventory>[0],
-  actor: InventoryActor,
+  actorNow: () => Promise<InventoryActor>,
   plan: StockImportPlan,
   onOutcome: (outcome: ApplyOutcome) => void = () => undefined,
 ): Promise<ApplyOutcome[]> {
   const outcomes: ApplyOutcome[] = [];
   for (const adjustment of plan.adjustments) {
-    const response = await writeVenueInventory(db, actor, {
-      commandId: adjustment.commandId,
-      venueId: plan.venueId,
-      assetDefinitionId: adjustment.assetDefinitionId,
-      expectedRevision: null,
-      ownedQuantity: adjustment.ownedQuantity,
-      damagedQuantity: adjustment.damagedQuantity,
-      unavailableQuantity: adjustment.unavailableQuantity,
-      hires: [],
-      storageLocation: adjustment.storageLocation,
-      status: adjustment.status,
-      reason: adjustment.reason,
-    });
+    const response = await writeVenueInventory(db, await actorNow(), writeCommand(plan.venueId, adjustment));
     const outcome: ApplyOutcome = {
       assetDefinitionId: adjustment.assetDefinitionId,
       catalogueSlug: adjustment.catalogueSlug,
@@ -369,41 +416,46 @@ export async function readIntake(path: string): Promise<EquipmentIntake> {
   return EquipmentIntakeSchema.parse(raw);
 }
 
-function isDirectRun(): boolean {
-  const entrypoint = process.argv[1];
-  if (entrypoint === undefined) return false;
-  return resolve(entrypoint) === fileURLToPath(import.meta.url);
+/** Whether two paths lead to one file, however each is spelled or linked. */
+async function sameFile(a: string, b: string): Promise<boolean> {
+  try {
+    const [one, other] = await Promise.all([stat(resolve(a), { bigint: true }), stat(resolve(b), { bigint: true })]);
+    return one.dev === other.dev && one.ino === other.ino;
+  } catch {
+    return false;
+  }
+}
+
+/** Keeps the plan at `planOut`, never over the intake it was made from. */
+export async function writePlan(source: string, planOut: string, plan: StockImportPlan, backupBranch: string | null): Promise<void> {
+  if (await sameFile(source, planOut)) {
+    throw new Error("--plan-out is the intake itself, which the plan would replace. Name another file; the intake was not changed");
+  }
+  await writeFile(resolve(planOut), `${JSON.stringify({ ...plan, backupBranch }, null, 2)}\n`, "utf8");
 }
 
 async function main(): Promise<void> {
-  const options = parseCliOptions(process.argv.slice(2));
+  const options = parseCliOptions(operatorArguments(process.argv));
   const intake = await readIntake(options.source);
   const plan = planStockImport(intake, {
     venueId: options.venueId, actorUserId: options.actorUserId, reason: options.reason,
   });
   process.stdout.write(`${renderPlan(plan)}\n`);
   if (options.planOut !== null) {
-    await writeFile(resolve(options.planOut),
-      `${JSON.stringify({ ...plan, backupBranch: options.backupBranch }, null, 2)}\n`, "utf8");
+    await writePlan(options.source, options.planOut, plan, options.backupBranch);
     process.stdout.write(`\nPlan written to ${options.planOut}\n`);
   }
   if (!options.apply || options.databaseUrl === null) {
-    process.stdout.write("\nDRY RUN — nothing was written. Add --apply --backup-branch <id> to record it.\n");
+    process.stdout.write("\nDRY RUN — the database was not changed. Add --apply --backup-branch <id> to record it.\n");
     return;
   }
   const connection = createDbConnection(options.databaseUrl);
-  let actor: InventoryActor;
-  try {
-    actor = await stockActor(connection.db, options.actorUserId, options.venueId);
-  } catch (error) {
-    await connection.close();
-    throw error;
-  }
   let recorded = 0;
   try {
     // Print each receipt the moment it lands. If item n throws, the operator
     // still has the list of the n-1 already written, on screen, in order.
-    const outcomes = await applyStockImport(connection.db, actor, plan, (outcome) => {
+    const actorNow = (): Promise<InventoryActor> => stockActor(connection.db, options.actorUserId, options.venueId);
+    const outcomes = await applyStockImport(connection.db, actorNow, plan, (outcome) => {
       recorded += 1;
       process.stdout.write(
         `  [${String(recorded)}/${String(plan.adjustments.length)}] recorded ${outcome.catalogueSlug}`
@@ -413,16 +465,17 @@ async function main(): Promise<void> {
   } catch (error) {
     // Say what stands before the failure propagates, so the operator does not
     // have to reconstruct it from the database mid-window.
-    process.stdout.write(
-      `\nSTOPPED after ${String(recorded)} of ${String(plan.adjustments.length)} item(s).`
-      + ` Those receipts are written and a re-run replays them rather than counting twice.\n`);
+    process.stdout.write(recorded === 0
+      ? "\nSTOPPED before the first item: no stock was recorded.\n"
+      : `\nSTOPPED after ${String(recorded)} of ${String(plan.adjustments.length)} item(s).`
+        + ` Those receipts are written and a re-run replays them rather than counting twice.\n`);
     throw error;
   } finally {
     await connection.close();
   }
 }
 
-if (isDirectRun()) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   main().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`Stock import failed: ${message}\n`);

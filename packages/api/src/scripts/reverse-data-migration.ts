@@ -1,10 +1,12 @@
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { Pool as NeonPool } from "@neondatabase/serverless";
 import { Pool as PgPool } from "pg";
 import { z } from "zod";
 import { isLocalDatabaseUrl } from "../db/client.js";
+import { startedWithThisFile } from "../lib/operator-script.js";
 
 // ---------------------------------------------------------------------------
 // OPERATOR-RUN: reverse one data migration, in one transaction (T-773).
@@ -17,8 +19,9 @@ import { isLocalDatabaseUrl } from "../db/client.js";
 // one of them.
 //
 //   - It runs only a reverse whose forward migration is in this build's
-//     journal AND recorded in the database's ledger: there is nothing to
-//     reverse on a database the forward file never ran on.
+//     journal AND recorded in the database's ledger, with the forward file's
+//     own checksum: there is nothing to reverse on a database the forward file
+//     never ran on, and another file at that time is not this one's to undo.
 //   - With no --apply it is a dry run: the reverse runs inside a transaction
 //     that is rolled back, and the notices it raises say what it would do to
 //     each row. A dry run is still a write that is rolled back: it locks the
@@ -87,6 +90,17 @@ async function forwardWhen(tag: string, migrationsFolder: string): Promise<numbe
   return entry.when;
 }
 
+/** The checksums the migrator may have written for the forward file: of its bytes as they are here, or with plain line endings. */
+async function forwardHashes(tag: string, migrationsFolder: string): Promise<ReadonlySet<string>> {
+  let text: string;
+  try {
+    text = await readFile(resolve(migrationsFolder, `${tag}.sql`), "utf8");
+  } catch {
+    throw new ReverseRefused(`${tag} has no migration file in this build`);
+  }
+  return new Set([text, text.replace(/\r\n?/gu, "\n")].map((version) => createHash("sha256").update(version).digest("hex")));
+}
+
 async function reverseText(tag: string, reverseFolder: string): Promise<string> {
   try {
     return await readFile(resolve(reverseFolder, `${tag}.sql`), "utf8");
@@ -98,8 +112,9 @@ async function reverseText(tag: string, reverseFolder: string): Promise<string> 
 /**
  * Runs the reverse of `tag` on `client` in one transaction: committed with
  * `apply`, rolled back without. Refuses before writing anything when the tag is
- * unknown, has no reverse, or was never applied to this database. A reverse
- * that raises (a row it does not recognise) is rolled back and rethrown.
+ * unknown, has no reverse, or was never applied to this database, or when the
+ * ledger holds another file's checksum at its time. A reverse that raises (a row it
+ * does not recognise) is rolled back and rethrown.
  */
 export async function runReverse(
   client: ReverseClient,
@@ -115,15 +130,20 @@ export async function runReverse(
   if (!TAG_PATTERN.test(tag)) throw new ReverseRefused("A migration tag looks like 0110_trades_hall_drawn_floors");
   const ledger = options.ledger ?? DRIZZLE_LEDGER;
   if (!LEDGER_PATTERN.test(ledger)) throw new ReverseRefused("The ledger must be a schema-qualified table name");
-  const when = await forwardWhen(tag, options.migrationsFolder ?? MIGRATIONS_FOLDER);
+  const migrationsFolder = options.migrationsFolder ?? MIGRATIONS_FOLDER;
+  const when = await forwardWhen(tag, migrationsFolder);
+  const hashes = await forwardHashes(tag, migrationsFolder);
   const text = await reverseText(tag, options.reverseFolder ?? REVERSE_FOLDER);
   const found = await client.query("SELECT to_regclass($1) IS NOT NULL AS present", [ledger]);
   const present = (found.rows[0] as { readonly present?: unknown } | undefined)?.present === true;
   // The name is checked against LEDGER_PATTERN above; a table name cannot be a query parameter.
   const recorded = present
-    ? (await client.query(`SELECT 1 FROM ${ledger} WHERE created_at = $1`, [when])).rows.length > 0
-    : false;
-  if (!recorded) throw new ReverseRefused(`${tag} was never applied to this database; there is nothing to reverse`);
+    ? (await client.query(`SELECT hash FROM ${ledger} WHERE created_at = $1`, [when])).rows
+    : [];
+  if (recorded.length === 0) throw new ReverseRefused(`${tag} was never applied to this database; there is nothing to reverse`);
+  if (!recorded.every((row) => hashes.has(String((row as { readonly hash?: unknown }).hash)))) {
+    throw new ReverseRefused(`This database's ledger holds another file at ${tag}'s time; nothing was reversed`);
+  }
 
   const notices: string[] = [];
   const listen: NoticeListener = (notice) => { notices.push(notice.message ?? ""); };
@@ -272,8 +292,7 @@ async function connectPool(databaseUrl: string): Promise<OperatorConnection> {
   }
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   void runOperator(process.argv.slice(2), process.env, connectPool, {
     // eslint-disable-next-line no-console -- the operator's record of what was reversed, or would be
     log: (line) => { console.log(line); },

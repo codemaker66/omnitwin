@@ -1,0 +1,74 @@
+import { GetBucketCorsCommand, PutBucketCorsCommand, S3Client, type CORSRule } from "@aws-sdk/client-s3";
+import { describe, expect, it, vi } from "vitest";
+import { TILE_READING_RULES, configureTileReading, methodsLost } from "../configure-splat-cors.js";
+
+// The bucket that serves the tiles also takes what people upload in their
+// browser, and setting a policy replaces the whole of the old one.
+
+const UPLOADS: CORSRule = { AllowedOrigins: ["https://example.test"], AllowedMethods: ["PUT", "GET"] };
+
+/** A bucket whose policy is `rules`; null for one that has none, an error for one that cannot be read. */
+function bucket(rules: CORSRule[] | null | Error) {
+  let held = rules;
+  const puts: CORSRule[][] = [];
+  const send = vi.fn((command: unknown): Promise<unknown> => {
+    if (command instanceof PutBucketCorsCommand) {
+      held = command.input.CORSConfiguration?.CORSRules ?? [];
+      puts.push(held);
+      return Promise.resolve({});
+    }
+    if (!(command instanceof GetBucketCorsCommand)) return Promise.reject(new Error("unexpected command"));
+    if (held === null) return Promise.reject(Object.assign(new Error("none"), { name: "NoSuchCORSConfiguration" }));
+    return held instanceof Error ? Promise.reject(held) : Promise.resolve({ CORSRules: held });
+  });
+  return { client: Object.assign(new S3Client({ region: "auto" }), { send }), puts };
+}
+
+async function configure(store: ReturnType<typeof bucket>, options: { readonly apply: boolean; readonly replace?: boolean }) {
+  const said: string[] = [];
+  const code = await configureTileReading(store.client, "tiles", { apply: options.apply, replace: options.replace ?? false }, (words) => { said.push(words); });
+  return { code, said: said.join("\n") };
+}
+
+describe("methodsLost", () => {
+  it("names each method the new policy takes away, once", () => {
+    expect(methodsLost([UPLOADS, { AllowedOrigins: ["*"], AllowedMethods: ["PUT", "DELETE"] }], TILE_READING_RULES)).toEqual(["DELETE", "PUT"]);
+    expect(methodsLost([], TILE_READING_RULES)).toEqual([]);
+  });
+});
+
+describe("configureTileReading", () => {
+  it("shows both policies and changes nothing without --apply", async () => {
+    const store = bucket([UPLOADS]);
+    const { code, said } = await configure(store, { apply: false });
+    expect(code).toBe(0);
+    expect(said).toContain("This would take away PUT");
+    expect(said).toContain("Nothing was changed.");
+    expect(store.puts).toEqual([]);
+  });
+
+  it("refuses to take uploads away, unless that is said to be meant", async () => {
+    const store = bucket([UPLOADS]);
+    const refused = await configure(store, { apply: true });
+    expect(refused.code).toBe(1);
+    expect(refused.said).toContain("Add --replace if that is meant");
+    expect(store.puts).toEqual([]);
+    expect((await configure(store, { apply: true, replace: true })).code).toBe(0);
+    expect(store.puts).toEqual([TILE_READING_RULES]);
+  });
+
+  it("sets the policy on a bucket that has none, and reads it back", async () => {
+    const store = bucket(null);
+    const { code, said } = await configure(store, { apply: true });
+    expect(code).toBe(0);
+    expect(said).toContain("current CORS: none");
+    expect(said).toContain("applied. now:");
+    expect(store.puts).toEqual([TILE_READING_RULES]);
+  });
+
+  it("never takes a policy it could not read for no policy", async () => {
+    const store = bucket(new Error("access denied"));
+    await expect(configure(store, { apply: true, replace: true })).rejects.toThrow("access denied");
+    expect(store.puts).toEqual([]);
+  });
+});
