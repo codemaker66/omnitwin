@@ -1010,7 +1010,8 @@ function ReadyDesk({ planId, list, room, photoStore, onAskErase, onErase, afterE
                   filter={view}
                   moving={movingId}
                   onChoose={choose}
-                  onChange={(change) => { apply(change); }}
+                  // A guest renamed or removed here may be the one the status line spoke of.
+                  onChange={(change) => { apply(change); setSaid(""); }}
                   edits={edits}
                   onEdits={setEdits}
                   photoUrls={photos.urls}

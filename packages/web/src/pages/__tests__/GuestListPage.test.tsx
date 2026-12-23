@@ -1688,6 +1688,31 @@ describe("the guest list page: the next step and what is still needed", () => {
     expect(screen.queryByText("Ailsa Fraser is at table 1, seat 1.")).toBeNull();
   });
 
+  it.each(["renamed", "removed"] as const)("says no longer where a guest sits once that guest is %s in the rows", async (what) => {
+    const { store } = await storeHolding(listOf({ tables: [table(1)], guests: [guest(1, "Ailsa Fraser"), guest(2, "Chidi Okafor")] }));
+    open(PAGE, store);
+    await desk();
+    fireEvent.click(screen.getByRole("button", { name: "To seat 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fraser, Ailsa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Seat here at table 1" }));
+    expect(screen.getByText("Ailsa Fraser is at table 1, seat 1.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Guests 2" }));
+    if (what === "renamed") {
+      fireEvent.click(screen.getByRole("button", { name: "Edit Ailsa Fraser" }));
+      const form = screen.getByRole("form", { name: "Edit a guest" });
+      fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "Ailsa Lennox" } });
+      // Nothing has changed yet.
+      expect(screen.getByText("Ailsa Fraser is at table 1, seat 1.")).toBeTruthy();
+      fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+      expect(currentList().guests[0]?.name).toBe("Ailsa Lennox");
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: "Remove Ailsa Fraser" }));
+      expect(currentList().guests).toHaveLength(1);
+    }
+    expect(screen.queryByText("Ailsa Fraser is at table 1, seat 1.")).toBeNull();
+  });
+
   it("downloads the list as a file made in the browser", async () => {
     const { store } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser", null, null, "Fraser family")] }));
     const made: Blob[] = [];
