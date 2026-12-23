@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -153,7 +154,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
       preferredDate: "2027-06-05", guestCount: 110, createdAt: new Date("2026-11-02T09:00:00.000Z"),
     }).returning({ id: schema.opportunities.id }), "deal").id;
     ids["note"] = only(await db.insert(schema.activities).values({
-      opportunityId: id("deal"), type: "call", body: "Rang about the menu\nSecond line kept out", createdAt: new Date("2026-11-03T09:00:00.000Z"),
+      venueId, opportunityId: id("deal"), type: "call", body: "Rang about the menu\nSecond line kept out", createdAt: new Date("2026-11-03T09:00:00.000Z"),
     }).returning({ id: schema.activities.id }), "note").id;
     ids["followUp"] = only(await db.insert(schema.followUpTasks).values({
       opportunityId: id("deal"), title: "Send the tasting dates", createdAt: new Date("2026-11-04T09:00:00.000Z"),
@@ -676,7 +677,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     const withHer = only(await db.insert(schema.opportunities).values({
       venueId: otherVenueId, title: "Harbourside banquet", primaryContactId: ours.person,
     }).returning({ id: schema.opportunities.id }), "another venue's deal with her").id;
-    const note = only(await db.insert(schema.activities).values({ opportunityId: withHer, type: "call", body: "Harbourside rang about parking" })
+    const note = only(await db.insert(schema.activities).values({ venueId: otherVenueId, opportunityId: withHer, type: "call", body: "Harbourside rang about parking" })
       .returning({ id: schema.activities.id }), "its note").id;
     const followUp = only(await db.insert(schema.followUpTasks).values({ opportunityId: withHer, title: "Send the Harbourside menu" })
       .returning({ id: schema.followUpTasks.id }), "its follow-up").id;
@@ -689,6 +690,82 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     expect(opened.person.records).toEqual([{ kind: "contact", id: ours.person }]);
     expect(opened.entries.map((entry) => entry.id).sort()).toEqual([ours.enquiry, ours.deal].sort());
     for (const text of [withHer, note, followUp, fromHerEnquiry, "Harbourside"]) expect(body, text).not.toContain(text);
+  });
+
+  it("shows a call or a note kept on anything of hers, once, to whoever may read a thing of hers it is on, and opens it there", async () => {
+    const db = drizzle(pool, { schema });
+    const hers = await clientHere("Iona", "Fernbrae");
+    const another = await clientHere("Catriona", "Glenmoriston");
+    const account = randomUUID();
+    await db.insert(schema.users).values({ id: account, email: `iona-account-${venueId}@file.invalid`, name: "Iona Fernbrae", role: "client" });
+    await pool.query("UPDATE enquiries SET user_id = $1 WHERE id = $2", [account, hers.enquiry]);
+    const event = only(await db.insert(schema.events).values({ venueId, name: "Fernbrae supper", opportunityId: hers.deal })
+      .returning({ id: schema.events.id }), "her event").id;
+    const booking = only(await db.insert(schema.bookings).values({
+      venueId, spaceId: id("space"), eventId: event, enquiryId: hers.enquiry, kind: "ink", title: "Fernbrae supper",
+      startsAt: new Date("2027-04-09T18:00:00.000Z"), endsAt: new Date("2027-04-09T23:00:00.000Z"),
+    }).returning({ id: schema.bookings.id }), "her booking").id;
+    const kept = async (on: Partial<typeof schema.activities.$inferInsert>, body: string): Promise<string> =>
+      only(await db.insert(schema.activities).values({ venueId, type: "call", direction: "in", body, ...on }).returning({ id: schema.activities.id }), body).id;
+    const notes = {
+      person: await kept({ contactId: hers.person }, "Rang about parking\nand a second line"),
+      enquiry: await kept({ enquiryId: hers.enquiry }, "Rang about the date"),
+      deal: await kept({ opportunityId: hers.deal }, "Rang about the price"),
+      event: await kept({ eventId: event }, "Rang about the doors"),
+      booking: await kept({ bookingId: booking }, "Rang about the room"),
+      // On three things of hers, still one line; on another person's enquiry and her event, hers and theirs.
+      several: await kept({ contactId: hers.person, enquiryId: hers.enquiry, eventId: event }, "Rang about it all"),
+      both: await kept({ eventId: event, enquiryId: another.enquiry }, "Rang for both of them"),
+    };
+    await kept({ contactId: another.person }, "Someone else's call");
+
+    const linesFor = async (ref: string, role: string): Promise<Record<string, string>> => {
+      const entries = (await file(ref, role)).entries.filter((entry) => entry.kind === "deal-note");
+      expect(new Set(entries.map((entry) => entry.id)).size, `${role} ${ref}: each once`).toBe(entries.length);
+      return Object.fromEntries(entries.map((entry) => [entry.id, `${entry.summary} > ${entry.route}`]));
+    };
+    const inOffice = {
+      [notes.person]: `Call · Rang about parking > /people/${hers.person}`,
+      [notes.enquiry]: `Call · Rang about the date > /enquiries/${hers.enquiry}`,
+      [notes.deal]: `Call · Rang about the price > /opportunities/${hers.deal}`,
+      [notes.several]: `Call · Rang about it all > /enquiries/${hers.enquiry}`,
+    };
+    const onTheFloor = {
+      [notes.event]: `Call · Rang about the doors > /events/${event}`,
+      [notes.booking]: `Call · Rang about the room > /bookings/${booking}`,
+      [notes.both]: `Call · Rang for both of them > /events/${event}`,
+    };
+    for (const role of ["admin", "manager", "staff"]) {
+      expect(await linesFor(`contact/${hers.person}`, role), role).toEqual({ ...inOffice, ...onTheFloor });
+    }
+    // Sales reads what the office works, and nothing written on the event or the booking alone.
+    expect(await linesFor(`contact/${hers.person}`, "sales")).toEqual(inOffice);
+    // A hallkeeper reads the event's and the booking's, from her account, and is sent to them, not to her enquiry.
+    expect(await linesFor(`user/${account}`, "hallkeeper")).toEqual({ ...onTheFloor, [notes.several]: `Call · Rang about it all > /events/${event}` });
+    // The other person's file has the one written for both, opened from their own enquiry.
+    expect((await linesFor(`contact/${another.person}`, "staff"))[notes.both]).toBe(`Call · Rang for both of them > /enquiries/${another.enquiry}`);
+  });
+
+  it("shows an event that only her enquiry points at, with its booking and the notes on it, and not once somebody else's enquiry points at it too", async () => {
+    const db = drizzle(pool, { schema });
+    const hers = await clientHere("Senga", "Auchterlonie");
+    const his = await clientHere("Ruaridh", "Balquhidder");
+    const event = only(await db.insert(schema.events).values({ venueId, name: "Auchterlonie supper" }).returning({ id: schema.events.id }), "event").id;
+    const booking = only(await db.insert(schema.bookings).values({
+      venueId, spaceId: id("space"), eventId: event, kind: "ink", title: "Auchterlonie supper",
+      startsAt: new Date("2027-04-16T18:00:00.000Z"), endsAt: new Date("2027-04-16T23:00:00.000Z"),
+    }).returning({ id: schema.bookings.id }), "booking").id;
+    const note = only(await db.insert(schema.activities).values({ venueId, eventId: event, body: "They want the side door" })
+      .returning({ id: schema.activities.id }), "note").id;
+    const shown = async (person: string): Promise<string[]> =>
+      (await file(`contact/${person}`)).entries.map((entry) => entry.id).filter((entry) => [event, booking, note].includes(entry)).sort();
+    expect(await shown(hers.person)).toEqual([]);
+
+    await db.update(schema.enquiries).set({ eventId: event }).where(eq(schema.enquiries.id, hers.enquiry));
+    expect(await shown(hers.person)).toEqual([event, booking, note].sort());
+    expect(await shown(his.person)).toEqual([]);
+    await db.update(schema.enquiries).set({ eventId: event }).where(eq(schema.enquiries.id, his.enquiry));
+    expect([await shown(hers.person), await shown(his.person)]).toEqual([[], []]);
   });
 
   it("lists no proposal of another venue that names this venue's enquiry or deal, nor any version of it", async () => {
@@ -1126,7 +1203,7 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     const deal = only(await db.insert(schema.opportunities).values({
       venueId, title: "Strachan board dinner", primaryContactId: dana, sourceEnquiryId: asked,
     }).returning({ id: schema.opportunities.id }), "the deal").id;
-    const note = only(await db.insert(schema.activities).values({ opportunityId: deal, type: "call", body: "Dana confirmed the menu" })
+    const note = only(await db.insert(schema.activities).values({ venueId, opportunityId: deal, type: "call", body: "Dana confirmed the menu" })
       .returning({ id: schema.activities.id }), "note").id;
     const proposal = only(await db.insert(schema.proposals).values({
       venueId, opportunityId: deal, enquiryId: asked, title: "Strachan board dinner",

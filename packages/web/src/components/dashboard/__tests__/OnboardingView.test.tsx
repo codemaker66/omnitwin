@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { OnboardingView } from "../OnboardingView.js";
-import type { OnboardingSummary } from "@omnitwin/types";
+import { forgetAllDeskWords } from "../desk-words.js";
+import type { ChangeWorkspaceEntitlement, OnboardingSummary, UpdateOnboardingProject } from "@omnitwin/types";
 
 const mocks = vi.hoisted(() => ({
   createManagedOnboarding: vi.fn(),
@@ -15,7 +16,8 @@ const mocks = vi.hoisted(() => ({
   addToast: vi.fn(),
 }));
 
-vi.mock("../../../api/onboarding.js", () => ({
+vi.mock("../../../api/onboarding.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../api/onboarding.js")>(),
   createManagedOnboarding: mocks.createManagedOnboarding,
   getOnboardingSummary: mocks.getOnboardingSummary,
   inviteWorkspaceMembers: mocks.inviteWorkspaceMembers,
@@ -139,11 +141,13 @@ beforeEach(() => {
   mocks.createManagedOnboarding.mockResolvedValue({ organisation: data.organisations[0], workspace: data.workspaces[0], venue: data.venues[0],
     ownerMembership: data.memberships[0], staffMemberships: [], project: data.projects[0], entitlement: data.entitlements[0] });
   mocks.inviteWorkspaceMembers.mockResolvedValue({ memberships: [] });
-  mocks.updateOnboardingProject.mockResolvedValue({});
-  mocks.verifyWorkspaceEntitlement.mockResolvedValue({});
+  // Each answers with its record, changed as it was asked to be.
+  mocks.updateOnboardingProject.mockImplementation((_id: string, { seen: _seen, ...change }: UpdateOnboardingProject) => Promise.resolve({ ...data.projects[0], ...change }));
+  mocks.verifyWorkspaceEntitlement.mockImplementation((_record: unknown, { seen: _seen, ...change }: ChangeWorkspaceEntitlement) => Promise.resolve({ ...data.entitlements[0], ...change }));
 });
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
 });
 
 describe("OnboardingView", () => {
@@ -272,6 +276,12 @@ describe("OnboardingView", () => {
           operatorReviewState: "approved",
           currentStep: "Ready for staff handoff.",
           evidenceNote: "Owner accepted and staff invite list reviewed.",
+          seen: {
+            status: "admin_invite",
+            operatorReviewState: "pending_review",
+            currentStep: "Workspace owner invitation is pending acceptance.",
+            evidenceNote: "Operator review required.",
+          },
         },
       );
     });
@@ -290,14 +300,13 @@ describe("OnboardingView", () => {
 
     await waitFor(() => {
       expect(mocks.verifyWorkspaceEntitlement).toHaveBeenCalledWith(
-        "00000000-0000-4000-8000-000000000007",
+        populatedSummary().entitlements[0],
         {
           billingProvider: "manual_invoice",
           providerVerificationStatus: "provider_verified",
-          providerCustomerRef: null,
-          providerEntitlementRef: null,
           providerEvidenceRef: "invoice-2026-001",
           accessEnforced: true,
+          seen: { billingProvider: "none", providerVerificationStatus: "not_required", providerEvidenceRef: null, accessEnforced: false },
         },
       );
     });
@@ -363,7 +372,8 @@ describe("OnboardingView", () => {
     fireEvent.change(screen.getByLabelText("Venue role"), { target: { value: "staff" } });
     fireEvent.click(screen.getByRole("button", { name: "Save venue access" }));
     expect((await screen.findByRole("alert")).textContent).toBe(refusal);
-    expect(screen.queryByRole("status")).toBeNull();
+    // Nothing on the page says that it was done.
+    expect(screen.getAllByRole("status").map((region) => region.textContent).join("")).toBe("");
     expect(screen.getByRole("button", { name: "Save venue access" })).toBeTruthy();
   });
 

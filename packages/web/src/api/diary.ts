@@ -20,6 +20,7 @@ import {
   type DiaryCommandAck,
   type TransitionHoldInput,
 } from "@omnitwin/types";
+import { refusedSeenAsUnknownField } from "./as-seen.js";
 import { ApiError, api } from "./client.js";
 import { reportFailure } from "../observability/failure-reports.js";
 import { sendCommandViaChannelOrRest, sendViaChannelOrRest } from "../pages/diary/lib/diary-command-channel.js";
@@ -219,17 +220,6 @@ export async function getBooking(bookingId: string, signal?: AbortSignal): Promi
 // what its fields showed when the person made it, and the API refuses it when
 // someone else has changed one since, with the booking as it stands.
 // ---------------------------------------------------------------------------
-
-/** An API from before `seen` answers it with a 400 naming it as a key it does
- *  not know (its update schema is strict). Only that answer: any other 400 is
- *  a refusal like any other. */
-function refusedSeenAsUnknownField(caught: unknown): boolean {
-  if (!(caught instanceof ApiError) || caught.status !== 400 || caught.code !== "VALIDATION_ERROR") return false;
-  const issues: unknown = caught.details;
-  return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
-    && "code" in issue && issue.code === "unrecognized_keys"
-    && "keys" in issue && Array.isArray(issue.keys) && issue.keys.includes("seen"));
-}
 
 /**
  * Saves a change that says what the person saw (`patch.seen`). A bridge for a
