@@ -16,7 +16,7 @@ import { databasePersistence } from "../routes/webhooks.js";
 
 type Step =
   | "read email" | "begin" | "lock email" | "lock account" | "read row" | "unlink" | "layouts" | "enquiries"
-  | "invitations" | "memberships" | "recorded?" | "record" | "commit" | "rollback";
+  | "invitations" | "memberships" | "allergy notes" | "recorded?" | "record" | "commit" | "rollback";
 
 const STEPS: readonly (readonly [Step, RegExp])[] = [
   ["read email", /^select "email" from "users" where "users"\."clerk_id" = \$1/],
@@ -31,6 +31,7 @@ const STEPS: readonly (readonly [Step, RegExp])[] = [
   ["enquiries", /^update "enquiries" set /],
   ["invitations", /^update "user_invitations" set /],
   ["memberships", /^update "workspace_memberships" set /],
+  ["allergy notes", /^update "remembered_dietary_notes" set /],
   ["recorded?", /^select "id" from "general_audit_log"/],
   ["record", /^insert into "general_audit_log"/],
 ];
@@ -101,6 +102,8 @@ const MEMBERSHIPS_STATEMENT = 'update "workspace_memberships" set "status" = $1,
   + '(("workspace_memberships"."user_id" = $3 and "workspace_memberships"."status" in ($4, $5)) or '
   + '("workspace_memberships"."user_id" is null and "workspace_memberships"."email" = $6 and '
   + '"workspace_memberships"."status" = $7)) returning "id"';
+const NOTES_STATEMENT = 'update "remembered_dietary_notes" set "note" = $1, "removed_at" = $2, "removed_by" = $3 where '
+  + '("remembered_dietary_notes"."user_id" = $4 and "remembered_dietary_notes"."removed_at" is null)';
 
 function steps(sent: readonly Sent[]): Step[] {
   return sent.map((statement) => statement.step);
@@ -126,7 +129,7 @@ describe("the user.deleted persistence", () => {
     await databasePersistence(db).unlinkUser("user_clerk_1", WHEN);
 
     expect(steps(sent)).toEqual(["read email", "begin", "lock email", "lock account", "read row", "unlink", "layouts",
-      "enquiries", "invitations", "memberships", "recorded?", "record", "commit"]);
+      "enquiries", "invitations", "memberships", "allergy notes", "recorded?", "record", "commit"]);
     expect(only(sent, "lock email").params).toEqual([STAFF.email]);
     expect(only(sent, "lock account").params).toContain("clerk-account:user_clerk_1");
     expect(only(sent, "unlink").params).toEqual(expect.arrayContaining(["client", "none", STAFF.id]));
@@ -143,6 +146,9 @@ describe("the user.deleted persistence", () => {
     expect(only(sent, "memberships").text).toBe(MEMBERSHIPS_STATEMENT);
     expect(only(sent, "memberships").params).toEqual(["removed", WHEN.toISOString(), STAFF.id, "active", "invited",
       STAFF.email, "invited"]);
+    // The allergy notes the account asked us to remember: its own, and only those not ended already.
+    expect(only(sent, "allergy notes").text).toBe(NOTES_STATEMENT);
+    expect(only(sent, "allergy notes").params).toEqual([null, WHEN.toISOString(), "retention", STAFF.id]);
     expect(recordOf(sent)).toEqual({ userId: STAFF.id, role: "staff", venueId: "venue-1", platformRole: "none",
       layoutIds: ["layout-1"], enquiryIds: ["enquiry-1"], membershipIds: ["membership-1", "membership-2"],
       invitationIds: ["invitation-1"] });
@@ -158,6 +164,8 @@ describe("the user.deleted persistence", () => {
 
     expect(steps(sent)).not.toContain("layouts");
     expect(steps(sent)).not.toContain("enquiries");
+    // A customer is who has allergy notes remembered, and theirs end with the account too.
+    expect(only(sent, "allergy notes").params).toContain(client.id);
     expect(recordOf(sent)).toMatchObject({ layoutIds: [], enquiryIds: [], membershipIds: [], invitationIds: [] });
     expect(only(sent, "record").params).toContain("Clerk deleted this account; its user was unlinked and cannot be linked to it again.");
   });
@@ -182,7 +190,7 @@ describe("the user.deleted persistence", () => {
 
     expect(steps(sent)).toEqual(["read email", "begin", "lock email", "lock account", "read row", "commit",
       "read email", "begin", "lock email", "lock account", "read row", "unlink", "layouts", "enquiries", "invitations",
-      "memberships", "recorded?", "record", "commit"]);
+      "memberships", "allergy notes", "recorded?", "record", "commit"]);
     expect(sent.filter((statement) => statement.step === "lock email").map((statement) => statement.params)).toEqual([
       [STAFF.email], [renamed.email]]);
   });

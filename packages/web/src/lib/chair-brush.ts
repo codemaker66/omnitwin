@@ -27,12 +27,14 @@ interface LocalDelta {
   readonly z: number;
 }
 
+// Both functions turn as the room does: three.js takes a piece's own +X
+// towards -Z for a positive rotationY (T-1027).
 function worldDeltaToLocal(dx: number, dz: number, rotationY: number): LocalDelta {
   const cos = Math.cos(rotationY);
   const sin = Math.sin(rotationY);
   return {
-    x: dx * cos + dz * sin,
-    z: -dx * sin + dz * cos,
+    x: dx * cos - dz * sin,
+    z: dx * sin + dz * cos,
   };
 }
 
@@ -40,8 +42,8 @@ function localOffsetToWorld(localX: number, localZ: number, rotationY: number): 
   const cos = Math.cos(rotationY);
   const sin = Math.sin(rotationY);
   return {
-    x: localX * cos - localZ * sin,
-    z: localX * sin + localZ * cos,
+    x: localX * cos + localZ * sin,
+    z: -localX * sin + localZ * cos,
   };
 }
 

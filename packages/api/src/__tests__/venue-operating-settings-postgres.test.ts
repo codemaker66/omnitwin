@@ -82,6 +82,50 @@ describe.skipIf(testUrl === undefined)("operating settings (0092)", () => {
     expect((await readOperatingSettings(db, VENUE))?.quietHoursStart).toBe("21:30");
   });
 
+  /**
+   * A colleague's change is under way and not yet committed when `patch` is
+   * saved: the save has read what it reads and waits for the row, and then the
+   * colleague's change is committed.
+   */
+  async function saveDuring(colleague: string, patch: Parameters<typeof writeOperatingSettings>[2]) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(colleague, [VENUE]);
+      const { rows: [holder] } = await client.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      const saving = writeOperatingSettings(db, VENUE, patch);
+      await expect.poll(async () => (await pool.query(
+        "SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))", [holder?.pid])).rowCount, { timeout: 10_000 }).toBe(1);
+      await client.query("COMMIT");
+      return await saving;
+    } finally {
+      // Nothing to roll back once it is committed; a failed case must not leave the row held.
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  }
+
+  it("keeps what a colleague saved a moment before, when this change names another setting", async () => {
+    await writeOperatingSettings(db, VENUE, { escalationSoonSeconds: 200 });
+    const saved = await saveDuring(
+      "UPDATE venue_settings SET escalation_soon_seconds = 240, escalation_now_seconds = 75, request_escalation_seconds = 75 WHERE venue_id = $1",
+      { quietHoursStart: "21:30" });
+    const both = { ...OPERATING_SETTINGS_DEFAULTS, escalationSoonSeconds: 240, escalationNowSeconds: 75, quietHoursStart: "21:30" };
+    expect(saved).toEqual({ ok: true, settings: both });
+    expect(await readOperatingSettings(db, VENUE)).toEqual(both);
+    const { rows } = await pool.query("SELECT request_escalation_seconds FROM venue_settings WHERE venue_id = $1", [VENUE]);
+    expect(rows).toEqual([{ request_escalation_seconds: 75 }]);
+  });
+
+  it("keeps a colleague's setting when both are the venue's first", async () => {
+    const saved = await saveDuring(
+      "INSERT INTO venue_settings (venue_id, request_escalation_seconds, escalation_soon_seconds) VALUES ($1, 120, 240)",
+      { wallShowsGuestDetails: !OPERATING_SETTINGS_DEFAULTS.wallShowsGuestDetails });
+    const both = { ...OPERATING_SETTINGS_DEFAULTS, escalationSoonSeconds: 240, wallShowsGuestDetails: !OPERATING_SETTINGS_DEFAULTS.wallShowsGuestDetails };
+    expect(saved).toEqual({ ok: true, settings: both });
+    expect(await readOperatingSettings(db, VENUE)).toEqual(both);
+  });
+
   it("names a duty admin only from this venue's administrators or managers", async () => {
     expect(await writeOperatingSettings(db, VENUE, { dutyAdminUserId: OTHER_ADMIN })).toEqual({ ok: false, code: "DUTY_ADMIN_NOT_IN_VENUE" });
     expect(await writeOperatingSettings(db, VENUE, { dutyAdminUserId: HALLKEEPER })).toEqual({ ok: false, code: "DUTY_ADMIN_NOT_IN_VENUE" });

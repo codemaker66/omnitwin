@@ -188,6 +188,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/trades-hall-floors-migration-postgres.test.ts",
   // The Truth Mode summary answers a layout's owner and venue floor only, and counts only their layouts.
   "src/__tests__/truth-mode-summary-tenancy-postgres.test.ts",
+  // A review gate is decided once, by somebody still on the team; its pack is made once, whatever the case of the id.
+  "src/__tests__/review-gate-decisions-postgres.test.ts",
   // A pricing rule's dates are real calendar dates a date column holds: an impossible one is a 400, not a 500.
   "src/__tests__/pricing-rule-dates-postgres.test.ts",
   // Migration 0107: a venue manager's Ops review is stored as venue_manager; other roles and venues stay refused.
