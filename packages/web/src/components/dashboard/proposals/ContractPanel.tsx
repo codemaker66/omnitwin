@@ -25,7 +25,8 @@ import { OutOfDate } from "./OutOfDate.js";
 // acceptance, what is on record shows read only.
 //
 // A save whose answer was lost is never called unsaved: the contract is read
-// again, and the version it made, if it made one, takes the form's place.
+// again, and the version it made, if it made one, takes the form's place, or is
+// named when a newer one was prepared after it.
 // ---------------------------------------------------------------------------
 
 type Load =
@@ -125,14 +126,24 @@ function ContractBody({ proposal, view, stale, readOnly, onChanged, onOutOfDate 
   const latest = view.versions[0] ?? null;
   const earlier = view.versions.slice(1);
   const [unheard, setUnheard] = useState<Unheard | null>(null);
-  // The version an unanswered save made: read since, with the very terms sent.
-  const landed = unheard !== null && latest !== null && latest.version > unheard.shown && latest.document.terms === unheard.terms;
+  // The version an unanswered save made: read since, with the very terms sent,
+  // whether or not a newer one was prepared after it.
+  const landed = unheard === null ? null
+    : view.versions.find((version) => version.version > unheard.shown && version.document.terms === unheard.terms)?.version ?? null;
+  const landedLast = landed === latest?.version;
+  // Its number, when a newer one was: said until the next save, so the same terms are not saved over that one unknowing.
+  const [landedBefore, setLandedBefore] = useState<number | null>(null);
   useEffect(() => {
-    if (!landed) return;
-    rememberTerms(person, proposal.id, null);
+    if (unheard === null || landed === null) return;
+    // Words written on since the save are still the person's: only the ones sent go with the form.
+    const kept = recallTerms(person, proposal.id);
+    if (kept === null || kept.words.trim() === unheard.terms) {
+      rememberTerms(person, proposal.id, null);
+      setEditing(false);
+    }
     setUnheard(null);
-    setEditing(false);
-  }, [landed, person, proposal.id]);
+    setLandedBefore(landedLast ? null : landed);
+  }, [unheard, landed, landedLast, person, proposal.id]);
   // What is on record always shows; only preparing a version waits for an
   // accepted proposal and the client's email.
   const acceptedVersion = view.acceptedVersion;
@@ -153,16 +164,21 @@ function ContractBody({ proposal, view, stale, readOnly, onChanged, onOutOfDate 
           <VersionText version={latest} />
         </div>
       )}
+      {landedBefore !== null && latest !== null && (
+        <p className="enq-next__hint" role="alert">
+          No answer came back, but the terms you sent are on record as version {String(landedBefore)}. Version {String(latest.version)} was prepared after it.
+        </p>
+      )}
       {readOnly ? (
         // What is on record, and nothing to prepare or change.
         latest === null && <p className="enq-next__hint" data-testid="contract-none">No contract was prepared.</p>
       ) : blocked !== null || acceptedVersion === null ? (
         <p className="enq-next__hint" data-testid="contract-blocked">{blocked}</p>
       ) : latest === null || editing ? (
-        <PrepareContract proposal={proposal} person={person} acceptedVersion={acceptedVersion} latest={latest} stale={stale} unheard={unheard !== null}
+        <PrepareContract proposal={proposal} person={person} acceptedVersion={acceptedVersion} latest={latest} stale={stale} unheard={unheard !== null && landed === null}
           // The form stays open over what the read finds, until that is the version this save made.
           onUnheard={async (sent) => { setEditing(true); await onOutOfDate(); setUnheard(sent); }}
-          onPressed={() => { setUnheard(null); }}
+          onPressed={() => { setUnheard(null); setLandedBefore(null); }}
           onDone={(made) => { setEditing(false); onChanged(made); }}
           // The form stays open over the version found, a colleague's first one included.
           onNewer={() => { setEditing(true); void onOutOfDate(); }}

@@ -385,6 +385,47 @@ describe("a save whose answer was lost", () => {
     expect(screen.queryByTestId("contract-terms")).toBeNull();
     expect(alerts()).toEqual([]);
   });
+
+  const THEIRS: StaffContractVersion = { ...VERSION, id: "4c5d6e7f-8a9b-4c0d-9e1f-2a3b4c5d6e7f", version: 3, document: { ...VERSION.document, contractVersion: 3, terms: "1. Deposit 20%." } };
+
+  it("says which version it made when a colleague has prepared a newer one after it, and asks for no other save", async () => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(view([THEIRS, MADE, VERSION]));
+    mockPrepare.mockRejectedValue(new Error("offline"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await save("1. Deposit 30%.");
+    await waitFor(() => { expect(alerts()).toEqual([STALE, CANNOT_TELL]); });
+    // Everything the sentence beside the form says from here on, however briefly: an alert is read out as it changes.
+    const said: (string | null)[] = [];
+    const listening = new MutationObserver((changes) => { said.push(...changes.map((change) => change.target.textContent)); });
+    listening.observe(screen.getByTestId("contract-prepare"), { characterData: true, childList: true, subtree: true });
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    await waitFor(() => { expect(alerts()).toEqual(["No answer came back, but the terms you sent are on record as version 2. Version 3 was prepared after it."]); });
+    listening.disconnect();
+    expect(said.join(" ")).not.toContain("no version on record has these terms");
+    expect(screen.getByTestId("contract-version").textContent).toContain("Version 3, prepared");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    // The form opened again starts from the version in force, and the words sent are kept nowhere else.
+    fireEvent.click(screen.getByTestId("contract-change"));
+    const terms = screen.getByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 20%.");
+  });
+
+  it.each([
+    ["the latest", [MADE, VERSION]],
+    ["behind a colleague's newer one", [THEIRS, MADE, VERSION]],
+  ])("keeps words written on after the save when the version it made is found %s", async (_where, versions) => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(view(versions));
+    mockPrepare.mockRejectedValue(new Error("offline"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await save("1. Deposit 30%.");
+    await waitFor(() => { expect(alerts()).toEqual([STALE, CANNOT_TELL]); });
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%, due in 14 days." } });
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    await waitFor(() => { expect(screen.queryByTestId("out-of-date")).toBeNull(); });
+    const terms = screen.getByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%, due in 14 days.");
+    expect(alerts().join(" ")).not.toContain("no version on record has these terms");
+  });
 });
 
 describe("a version read whole", () => {

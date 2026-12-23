@@ -32,8 +32,8 @@ For the venue, on the Proposals desk:
   is not "£0.00"; one in another currency is not shown in pounds.
 - **Any contract version can be read whole**, the earlier signed ones and those of an archived proposal included.
 - **A record that could not be read again after a change says so**, and the answer to the change shows at once.
-- **A save whose answer was lost** is looked for, and shown if it is there. Preparing the same contract again shows the
-  signature the client has put on it since.
+- **A save whose answer was lost** is looked for, and shown if it is there, or named when a colleague has prepared a newer
+  version after it. Preparing the same contract again shows the signature the client has put on it since.
 
 At Stripe:
 
