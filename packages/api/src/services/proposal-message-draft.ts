@@ -179,12 +179,19 @@ export function scrubContactDetails(text: string): { readonly text: string; read
 
 /** The first name given that is a name: one holding an email address or a
  *  phone number is not. */
-function nameOf(...candidates: readonly (string | null | undefined)[]): string | null {
+export function clientNameFrom(...candidates: readonly (string | null | undefined)[]): string | null {
   for (const candidate of candidates) {
     const name = candidate?.trim() ?? "";
     if (name !== "" && !name.includes("@") && scrub(name) === plain(name).trim()) return name;
   }
   return null;
+}
+
+/** The occasion in words ("Drinks reception", not "reception"); one typed in
+ *  free on the public form is scrubbed like the client's other words. */
+export function clientOccasion(eventType: string | null | undefined): string | null {
+  const occasion = scrub(occasionLabel(eventType));
+  return occasion === "" ? null : occasion;
 }
 
 export async function messageDraftContext(db: Database, proposal: DraftFrom): Promise<MessageDraftContext> {
@@ -233,14 +240,11 @@ export async function messageDraftContext(db: Database, proposal: DraftFrom): Pr
 
   const clientNotes = clientWords(enquiry?.message);
   const clientLatestMessage = clientWords(latest?.body);
-  // The occasion in words ("Drinks reception", not "reception"); one typed in
-  // free on the public form is scrubbed like the client's other words.
-  const occasion = scrub(occasionLabel(facts.occasion));
   const event = facts.occasion !== null || facts.eventDate !== null || facts.guestCount !== null || facts.roomName !== null;
   return {
     context: {
-      clientName: nameOf(deal?.contactName, enquiry?.guestName, enquiry?.name),
-      occasion: occasion === "" ? null : occasion,
+      clientName: clientNameFrom(deal?.contactName, enquiry?.guestName, enquiry?.name),
+      occasion: clientOccasion(facts.occasion),
       eventDate: facts.eventDate,
       guestCount: facts.guestCount,
       roomName: facts.roomName,

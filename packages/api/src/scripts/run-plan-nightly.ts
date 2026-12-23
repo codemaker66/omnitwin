@@ -22,9 +22,8 @@
 // Exit codes: 0 = every plan is as its document says, 1 = one is not, or an error
 // ---------------------------------------------------------------------------
 
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { createDb, type Database } from "../db/client.js";
+import { startedWithThisFile } from "../lib/operator-script.js";
 import { pruneOldSaveRecords, verifyPlanProjections } from "../services/plan-verify.js";
 import { describeFailure } from "./run-cleanup.js";
 
@@ -95,8 +94,7 @@ async function main(): Promise<void> {
 }
 
 // Runs only as the script itself, so tests can import runPlanNightly.
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   main().catch((err: unknown) => {
     // Never the error itself: a database's message can quote what it was given.
     console.error(`[plans] Failed: ${describeFailure(err)}`);
