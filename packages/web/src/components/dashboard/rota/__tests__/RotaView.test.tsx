@@ -683,6 +683,23 @@ describe("RotaView says what became of a save, where it belongs", () => {
     expect(within(panelNow()).getByRole("button", { name: "Add shift" }).hasAttribute("disabled")).toBe(false);
   });
 
+  it("goes on to the shift that was added when the new one is opened again from another week, never to a blank one", async () => {
+    weeksHave([], []);
+    renderView();
+    await screen.findByText("Week of 5 October 2026");
+    mocks.week.mockRejectedValue(NO_ANSWER);
+    await addUnanswered("2026-10-07");
+    weeksHave([jamies("b9", "2026-10-07")], []);
+    fireEvent.click(screen.getByRole("button", { name: "Later week" }));
+    await screen.findByText("Week of 12 October 2026");
+    fireEvent.click(screen.getByRole("button", { name: NEW_SHIFT }));
+    await screen.findByText("Week of 5 October 2026");
+    expect(screen.getByText(`${NEW_SHIFT}: Added as a draft: the answer was lost, but the shift is on the rota.`)).toBeDefined();
+    expect(within(panelNow()).getByRole("heading", { name: "Draft shift" })).toBeDefined();
+    expect(within(panelNow()).queryByRole("button", { name: "Add shift" })).toBeNull();
+    expect(notSaved()).toEqual([]);
+  });
+
   it("reads the week again when a change has no answer, and says that it is there", async () => {
     mocks.update.mockRejectedValue(NO_ANSWER);
     renderView();

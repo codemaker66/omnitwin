@@ -177,7 +177,11 @@ export function RotaView(): ReactElement {
       const settled = settleShift(record, words, read);
       if (settled === null) continue;
       const { added, words: left, said: outcome } = settled;
-      if (added !== null) keepWords(userId, "shift", record, null);
+      if (added !== null) {
+        keepWords(userId, "shift", record, null);
+        // Its panel, held until this week was read, opens on the shift there is now, not on a new one.
+        setPanel((held) => held?.kind === "new" && held.record === record ? shiftPanel(added, read.weekStart) : held);
+      }
       keepWords(userId, "shift", added?.id ?? record, left);
       if (outcome !== null) say(record, words.title, outcome, added === null ? undefined : shiftPanel(added, read.weekStart));
     }
