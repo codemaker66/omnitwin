@@ -1111,6 +1111,22 @@ describe("EventDayOpsPage", () => {
     expect(await screen.findByText("Change acknowledged.")).toBeTruthy();
   });
 
+  for (const [what, error, said, reads] of [
+    ["got no answer", new ApiError(0, "Network error", "NETWORK_ERROR"), "No answer came, so that change may or may not be acknowledged. It leaves this list once it is.", 2],
+    ["was refused", new ApiError(403, "Forbidden", "FORBIDDEN"), "Change acknowledgement could not be saved.", 1],
+  ] as const) {
+    it(`says what is known of an acknowledgement that ${what}`, async () => {
+      mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+      mockGetChangesAwaitingAcknowledgement.mockResolvedValue([requiredChangeFixture()]);
+      mockAcknowledgeEventPlanChange.mockRejectedValue(error);
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: /Acknowledge change/i }));
+      expect(await screen.findByText(said)).toBeTruthy();
+      await waitFor(() => { expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(reads); });
+      expect(screen.getByRole("button", { name: /Acknowledge change/i })).toBeTruthy();
+    });
+  }
+
   // Release audit, contract-n-1. The board used to read the newest 25 changes
   // of every kind and pick out the ones needing acknowledgement. On a busy
   // set-up that page is all task moves, the change that mattered is older than
@@ -1361,10 +1377,10 @@ describe("EventDayOpsPage", () => {
     });
   });
 
-  // An ended session (401) on a change pressed now is not queued: the page
-  // says at once that it was not saved, and nothing waits to be sent later
-  // under whoever signs in next. A replay meeting a 401 keeps its row; a
-  // live press is judged by the stricter rule.
+  // An ended session (401) on a status pressed now is not queued: the page
+  // says at once that it was not saved, and why, and the status is one press
+  // away again. A replay meeting a 401 keeps its row. An issue is words
+  // somebody typed, and is kept (below).
   it("takes back a task status the server answers 401 when pressed, and queues nothing", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockUpdateOpsTaskStatus.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
@@ -1375,12 +1391,12 @@ describe("EventDayOpsPage", () => {
     await waitFor(() => { expect(screen.queryByText("Saving event-day changes…")).toBeNull(); });
 
     expect(mockEnqueueEventDayTaskStatus).not.toHaveBeenCalled();
-    expect(screen.getByText("Task update was rejected by the server.")).toBeTruthy();
+    expect(screen.getByText("Task not updated: your session has ended. Sign in again, then choose it once more.")).toBeTruthy();
     expect(document.querySelector(".event-day-task span")?.textContent).toBe("To do");
     expect(screen.getByText("Synced")).toBeTruthy();
   });
 
-  it("keeps an issue the server answers 401 when logged out of the queue, and keeps what was typed", async () => {
+  it("keeps an issue the server answers 401 on the device, and says that a sign-in sends it", async () => {
     mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
     mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
     renderPage();
@@ -1393,11 +1409,11 @@ describe("EventDayOpsPage", () => {
     await waitFor(() => { expect(submit.getAttribute("aria-busy")).toBe("false"); });
 
     expect(mockCreateEventDayIssue).toHaveBeenCalledTimes(1);
-    expect(mockEnqueueEventDayIssueCreate).not.toHaveBeenCalled();
+    expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledTimes(1);
+    expect(mockEnqueueEventDayIssueCreate).toHaveBeenCalledWith(EVENT_ID, expect.objectContaining({ title: "Supplier late" }), null);
+    expect(screen.getByText("Issue saved on this device. Sign in again to send it.")).toBeTruthy();
     expect(screen.queryByText("Issue saved on this device and will sync when the connection returns.")).toBeNull();
-    expect(screen.getByLabelText("Title")).toHaveProperty("value", "Supplier late");
-    expect(screen.getByLabelText("Detail")).toHaveProperty("value", "Ten minutes behind the planning window.");
-    expect(screen.getByText("Synced")).toBeTruthy();
+    expect(screen.getByLabelText("Title")).toHaveProperty("value", "");
   });
 
   // Who queued a change is read when it is pressed, not when its failure
@@ -2517,8 +2533,8 @@ describe("EventDayOpsPage", () => {
         expect(server.status()).toBe("blocked");
         expect(await queue.list()).toEqual([]);
         await waitFor(() => { expect(shownStatus()).toBe("Blocked"); });
-        // No new words: the notice is the one the press left.
-        expect(screen.getByText("Task saved on this device and will sync when the connection returns.")).toBeTruthy();
+        // The server has answered for it: it no longer waits for the connection.
+        expect(screen.queryByText("Task saved on this device and will sync when the connection returns.")).toBeNull();
       });
 
       // A page that has not read a write made elsewhere: the press made on
@@ -4168,6 +4184,21 @@ describe("EventDayOpsPage", () => {
     await waitFor(() => { expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(2); });
   });
 
+  for (const [what, error, said, reads] of [
+    ["got no answer", new ApiError(0, "Network error", "NETWORK_ERROR"), "No answer came, so that change may or may not have saved. The issue shows how it stands at the board's next reading.", 2],
+    ["was refused", new ApiError(403, "Forbidden", "FORBIDDEN"), "That issue change could not be saved. Try again.", 1],
+  ] as const) {
+    it(`says what is known of an issue change that ${what}`, async () => {
+      mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [openIssueFixture()] });
+      mockUpdateEventDayIssue.mockRejectedValue(error);
+      renderPage();
+      await screen.findByText("Chair delivery short");
+      fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+      expect(await screen.findByText(said)).toBeTruthy();
+      await waitFor(() => { expect(mockGetEventDayOpsBoard).toHaveBeenCalledTimes(reads); });
+    });
+  }
+
   // An issue change does not ask for staff's own words as written, so its
   // answer holds each refused phrase together for any page (no-break spaces),
   // and a change never touches the detail: the page keeps the words it read,
@@ -4214,6 +4245,27 @@ describe("EventDayOpsPage", () => {
     expect(Array.from(waiting?.querySelectorAll("h3") ?? [], (title) => title.textContent)).toEqual(["Cloakroom rail missing"]);
     expect(Array.from(waiting?.querySelectorAll("button") ?? [], (button) => button.textContent)).toEqual(["Close"]);
     expect(screen.queryByText("Door wedge lost")).toBeNull();
+  });
+
+  // A report kept on the device is an open issue that only this device knows:
+  // beside "Issue saved on this device" the page used to say "No open issues".
+  it("never says no issue is open while this event's report waits on the device, and counts no other event's", async () => {
+    const held = (eventId: string, queueKey: string) => ({
+      kind: "issue_create" as const, queueKey, eventId, queuedAt: NOW,
+      input: { title: "Fire door propped open", detail: "North stair.", severity: "urgent" as const },
+    });
+    mockCreateEventDayIssue.mockRejectedValue(new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED"));
+    mockListPendingEventDayOps.mockResolvedValue([held(EVENT_ID, "issue:here"), held("another-event", "issue:elsewhere")]);
+    mockGetEventDayOpsBoard.mockResolvedValue(boardFixture());
+    renderPage();
+    expect(await screen.findByText("1 on this device, not sent.")).toBeTruthy();
+    expect(screen.queryByText("No open issues.")).toBeNull();
+    expect(screen.queryByText("No open issues on this event.")).toBeNull();
+    cleanup();
+
+    mockGetEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [openIssueFixture()] });
+    renderPage();
+    expect(await screen.findByText("1 open issue. 1 more on this device, not sent.")).toBeTruthy();
   });
 
   it("says no issue is open once every one is resolved", async () => {

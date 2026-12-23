@@ -1,0 +1,317 @@
+{
+ "board-says-synced-before-the-device-answers": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "pending === null ? \"Checking this device…\"",
+  "to": "pending === null ? \"Synced\""
+ },
+ "board-takes-a-failed-read-for-nothing-waiting": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": ".catch(() => { setPending(\"unread\"); });",
+  "to": ".catch(() => { setPending(0); });"
+ },
+ "board-lets-an-ended-session-drop-an-issue": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        if (signedOut || isRetriableError(err)) {",
+  "to": "        if (isRetriableError(err)) {"
+ },
+ "board-says-a-signed-out-issue-waits-for-the-connection": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "              setNotice(signedOut\n                ?",
+  "to": "              setNotice(!signedOut && report.left\n                ?"
+ },
+ "board-waits-for-a-hung-send": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        const { answered } = await answeredWithin(sent, SEND_HOLDS_SYNC_MS);",
+  "to": "        await sent;\n        const answered = true as boolean;"
+ },
+ "board-sends-a-row-again-while-it-is-out": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        if (rowsOut.current.has(op.queueKey)) continue;\n",
+  "to": ""
+ },
+ "board-forgets-an-answer-that-came-late": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": ".then(answeredLate);",
+  "to": ";"
+ },
+ "board-says-it-to-no-screen-reader": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "<p className=\"event-day-said\" role=\"status\">",
+  "to": "<p className=\"event-day-said\">"
+ },
+ "board-says-a-tasks-failure-in-the-issue-form": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "          setNotice(\"Task could not be saved on this device. Please try again.\", task.id);\n        });\n      return;",
+  "to": "          setNotice(\"Task could not be saved on this device. Please try again.\", \"issue-form\");\n        });\n      return;"
+ },
+ "sheet-waits-for-a-hung-send": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      if (!(await answeredWithin(turn, SEND_HOLDS_SYNC_MS)).answered) stillOut.push(turn);",
+  "to": "      await turn;"
+ },
+ "sheet-sends-a-row-a-tap-holds-first": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "const replay = [...waits.filter((op) => !moving.has(op)), ...waits.filter((op) => moving.has(op))];",
+  "to": "const replay = [...waits.filter((op) => moving.has(op)), ...waits.filter((op) => !moving.has(op))];"
+ },
+ "sheet-forgets-an-answer-that-came-late": {
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "from": "      if (stillOut.length > 0) void Promise",
+  "to": "      if (stillOut.length > 99) void Promise"
+ },
+ "a-connection-is-left-open": {
+  "file": "packages/web/src/lib/idb-cache.ts",
+  "from": "    } finally {\n      db.close();\n    }",
+  "to": "    } finally {\n      void db;\n    }"
+ },
+ "board-goes-on-saying-it-will-sync": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        setNoticeAt((said) => (said?.waitsFor === row ? null : said));\n",
+  "to": "        void row;\n"
+ },
+ "board-stops-saying-it-will-sync-too-soon": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        if (ended === null) return;\n        const row",
+  "to": "        const row"
+ },
+ "a-caption-that-did-not-save-is-let-go": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (error instanceof NobodyCanTell) amendWords(",
+  "to": "keepWords(person, \"caption\", photoId, null); if (error instanceof NobodyCanTell) amendWords("
+ },
+ "a-caption-typed-since-goes-with-the-older-save": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (recallWords(person, \"caption\", photoId)?.words === words) keepWords(",
+  "to": "keepWords("
+ },
+ "a-caption-is-saved-for-the-next-person": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (signedIn() !== person) throw new Error(\"The person who wrote it is no longer signed in.\");",
+  "to": ""
+ },
+ "a-caption-is-sent-twice": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "    if (written.sending) return;\n",
+  "to": ""
+ },
+ "a-caption-that-landed-is-called-not-saved": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "          if (caption === words) return;\n",
+  "to": ""
+ },
+ "a-caption-nobody-can-tell-of-is-called-not-saved": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (now === null) throw new NobodyCanTell();",
+  "to": "if (now === null) throw error;"
+ },
+ "a-caption-of-a-photo-that-has-gone-is-not-said": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (gone.length === 0) return;",
+  "to": "if (gone.length >= 0) return;"
+ },
+ "a-loadout-read-is-waited-for-without-end": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (!read.answered) sayFailed(new Error(\"No answer has come yet.\"));",
+  "to": ""
+ },
+ "words-put-back-while-a-save-is-out-are-dropped": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "const same = words === onRecord && !captionsOut.current.has(photoId);",
+  "to": "const same = words === onRecord;"
+ },
+ "captions-not-saved-are-not-named-on-the-list": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "{captions.length > 0 && (",
+  "to": "{captions.length > 99 && ("
+ },
+ "a-deals-change-that-landed-is-called-failed": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "const said = now === null ? null : more.landed?.(now) ?? null;",
+  "to": "const said = null as string | null;"
+ },
+ "a-value-that-landed-is-called-failed": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (now !== null && opportunityFieldsChangedSinceSeen(now.opportunity, change, {}).length === 0) return saved();",
+  "to": ""
+ },
+ "a-deals-change-nobody-can-tell-of-is-called-failed": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "more.overtaken?.(now) ?? null;\n      const cannotTell = silent && now === null;",
+  "to": "more.overtaken?.(now) ?? null;\n      const cannotTell = false as boolean;"
+ },
+ "an-older-follow-up-is-taken-for-the-new-one": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "task.assignedTo === user?.id\n      && !(current?.tasks.some((shown) => shown.id === task.id) ?? false))",
+  "to": "task.assignedTo === user?.id)"
+ },
+ "a-draft-that-was-made-is-called-failed": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "landed: (now) => now.proposals.some((made) => made.createdBy === person && !current.proposals.some((shown) => shown.id === made.id)) ? DRAFT_MADE : null,",
+  "to": "landed: () => null,"
+ },
+ "a-drafts-move-that-landed-is-called-failed": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (now?.opportunity.stage === \"proposal_drafting\") {",
+  "to": "if (now === undefined) {"
+ },
+ "words-for-the-next-step-go-with-the-draft": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "if (outcome.standing === undefined) return { ...work, editor: unsaved === null ? null : editor, closing: null, closingOut: false, putAway: null };",
+  "to": ""
+ },
+ "a-refusal-is-read-again-to-tell": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "const silent = answerUnknown(error);\n      const now = silent ? await readToTell(id) : null;",
+  "to": "const silent = answerUnknown(error);\n      const now = await readToTell(id);"
+ },
+ "board-says-a-tasks-failure-after-its-send-in-the-issue-form": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        setNotice(\"Task could not be saved on this device. Please try again.\", task.id);\n      })\n      .finally(",
+  "to": "        setNotice(\"Task could not be saved on this device. Please try again.\", \"issue-form\");\n      })\n      .finally("
+ },
+ "board-counts-no-report-held-here": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "subtitle={openIssueCount(openIssues.length, heldIssues)}",
+  "to": "subtitle={openIssueCount(openIssues.length, 0)}"
+ },
+ "board-counts-another-events-report": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "op.kind === \"issue_create\" && op.eventId === eventId",
+  "to": "op.kind === \"issue_create\""
+ },
+ "a-colleagues-newer-value-is-called-as-it-was": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "const overtaken = now !== null && opportunityFieldsChangedSinceSeen(now.opportunity, seen, change).length > 0;",
+  "to": "const overtaken = false as boolean;"
+ },
+ "a-colleagues-newer-value-is-called-nothing-saved": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "where, message: overtaken ? noAnswerChangedWords(at, nowMs, typed) : typed ?",
+  "to": "where, message: typed ?"
+ },
+ "a-quotes-total-that-met-one-says-beside-yours": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "noAnswerChangedWords(at, nowMs, typed)",
+  "to": "noAnswerChangedWords(at, nowMs, true)"
+ },
+ "a-notice-calls-a-value-overtaken-not-saved": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "addToast(cannotTell || overtaken ? noAnswerAwayWords(title, typedChangeWords(away))",
+  "to": "addToast(cannotTell ? noAnswerAwayWords(title, typedChangeWords(away))"
+ },
+ "a-deal-moved-elsewhere-is-called-not-moved": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "overtaken: (now) => now.opportunity.stage === deal.stage ? null",
+  "to": "overtaken: (now) => now.opportunity.stage !== \"nowhere\" ? null"
+ },
+ "a-closing-form-does-not-say-the-words-are-kept": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "${closing === null ? \"\" : \" Your words are still here.\"}",
+  "to": ""
+ },
+ "a-notice-calls-a-move-overtaken-not-saved": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "addToast((cannotTell || overtaken !== null ? noAnswerAwayWords",
+  "to": "addToast((cannotTell ? noAnswerAwayWords"
+ },
+ "a-notice-keeps-the-comma-of-the-words-given": {
+  "file": "packages/web/src/components/dashboard/changed-elsewhere.ts",
+  "from": "about ${doing.replace(/,$/u, \"\")}.",
+  "to": "about ${doing}."
+ },
+ "a-drafts-move-overtaken-is-called-not-made": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": ": now !== null && now.opportunity.stage !== deal.stage\n",
+  "to": ": (now as unknown) === undefined && now !== null\n"
+ },
+ "a-colleagues-follow-up-is-taken-for-the-one-sent": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "task.title === title.trim() && sameMoment(task.dueAt, dueAt) &&",
+  "to": "task.title === title.trim() &&"
+ },
+ "a-follow-up-of-a-colleagues-own-is-taken-for-the-one-sent": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": " && task.assignedTo === user?.id\n",
+  "to": "\n"
+ },
+ "a-colleagues-note-is-taken-for-the-one-sent": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "note.createdBy === user?.id && ",
+  "to": ""
+ },
+ "a-colleagues-draft-is-taken-for-the-one-sent": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "made.createdBy === person && ",
+  "to": ""
+ },
+ "a-colleagues-newer-caption-is-not-said": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "throw standing === undefined || caption === before ? error : new WrittenElsewhere(caption);",
+  "to": "throw error;"
+ },
+ "a-colleagues-newer-caption-is-not-read": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (error instanceof WrittenElsewhere || openOn.current !== loadoutId) void refresh();",
+  "to": "if (openOn.current !== loadoutId) void refresh();"
+ },
+ "a-caption-on-its-way-is-shown-as-not-saved": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "keepWords(person, \"caption\", photoId, { ...written, sending: true });",
+  "to": ""
+ },
+ "a-caption-refused-is-shown-as-on-its-way": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "amendWords(person, \"caption\", photoId, (kept) => (kept.words === words ? { ...kept, sending: false } : kept));",
+  "to": ""
+ },
+ "a-caption-on-its-way-is-listed-as-not-saved": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "words.venueId === venueId && !words.sending",
+  "to": "words.venueId === venueId"
+ },
+ "a-page-left-tells-nobody": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "tellDeskOnScreen(\"loadout\", { person: shownTo.current, venueId }, { loadoutId, caption });",
+  "to": ""
+ },
+ "the-old-caption-comes-back-until-it-is-read": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "await refresh({ photoId, words });",
+  "to": "await refresh();"
+ },
+ "a-caption-waiting-is-sent-over-a-newer-one": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "        if (openOn.current !== loadoutId && recallWords(person, \"caption\", photoId)?.words !== words) return;\n",
+  "to": ""
+ },
+ "a-photo-is-called-gone-while-its-caption-is-out": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "&& !words.sending && !captionsOut",
+  "to": "&& !captionsOut"
+ },
+ "a-caption-refused-after-its-page-was-left-is-not-read": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (error instanceof WrittenElsewhere || openOn.current !== loadoutId) void refresh();",
+  "to": "if (error instanceof WrittenElsewhere) void refresh();"
+ },
+ "the-field-stays-open-on-a-caption-just-saved": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "      closeCaption(caption.photoId, caption.words);\n",
+  "to": ""
+ },
+ "board-calls-an-unanswered-acknowledgement-not-saved": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        const unknown = answerUnknown(error);\n        setNotice(unknown\n          ? \"No answer came, so that change may or may not be acknowledged.",
+  "to": "        const unknown = false as boolean;\n        setNotice(unknown\n          ? \"No answer came, so that change may or may not be acknowledged."
+ },
+ "board-calls-an-unanswered-issue-change-not-saved": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        const unknown = answerUnknown(error);\n        setNotice(unknown\n          ? \"No answer came, so that change may or may not have saved.",
+  "to": "        const unknown = false as boolean;\n        setNotice(unknown\n          ? \"No answer came, so that change may or may not have saved."
+ },
+ "board-calls-a-refused-issue-change-unknown": {
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "from": "        const unknown = answerUnknown(error);\n        setNotice(unknown\n          ? \"No answer came, so that change may or may not have saved.",
+  "to": "        const unknown = true as boolean;\n        setNotice(unknown\n          ? \"No answer came, so that change may or may not have saved."
+ }
+}

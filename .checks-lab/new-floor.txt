@@ -1,0 +1,20 @@
+EventDayOpsPage > says what is known of an acknowledgement that got no answer
+EventDayOpsPage > takes back a task status the server answers 401 when pressed, and queues nothing
+EventDayOpsPage > keeps an issue the server answers 401 on the device, and says that a sign-in sends it
+EventDayOpsPage > a queued task status and a later one > orders over a reload, another device and two pages > acks a replay the server refuses because the task moved on, and shows the task as the answer gives it
+EventDayOpsPage > says what is known of an issue change that got no answer
+EventDayOpsPage > never says no issue is open while this event's report waits on the device, and counts no other event's
+an issue is sent though the device never answers for it > says nothing of a press refused after another press of the same issue was saved on this device
+the board sends what waits when it opens > never says synced before the device has answered, nor of a device that could not be read
+a send that hangs does not hold up the changes behind it > sends the ones behind an issue whose answer does not come, and settles that one by its own answer
+an issue pressed after the session has ended is kept for the next sign-in > clears the form, counts it, asks for a sign-in, and sends it under the same id once the server takes it
+an issue pressed after the session has ended is kept for the next sign-in > gives the words back, and never says saved, on a device that keeps nothing
+what became of a press is said where it was pressed > says in the form that an issue is saved on this device
+what became of a press is said where it was pressed > says on the task that its status could not be saved
+what became of a press is said where it was pressed > says it on the task too of a press held back behind one still on its way
+what became of a press is said where it was pressed > stops saying that a change will sync when the connection returns once the server has answered for it
+what became of a press is said where it was pressed > says on the issue that its change could not be saved, and beside the list that it is closed
+a connection is closed with the one transaction it was opened for > whatever was asked, when its writes commit
+a connection is closed with the one transaction it was opened for > whatever was asked, when its writes abort
+a tick whose send hangs does not hold up the ticks behind it > sends the ones behind it, and settles the slow one by its own answer
+a tick whose send hangs does not hold up the ticks behind it > sends a tick nobody is writing before one a hung tap still holds, though the sheet was closed and opened again

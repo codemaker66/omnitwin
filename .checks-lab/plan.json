@@ -1,0 +1,252 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "floor-cases-on-old-code",
+     "tests": "floor.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "paths": [
+       "packages/web/src/pages/EventDayOpsPage.tsx",
+       "packages/web/src/pages/EventDayOpsPage.css",
+       "packages/web/src/pages/HallkeeperPage.tsx",
+       "packages/web/src/lib/idb-cache.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-floor-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/floor-cases-on-old-code.json\" \"$LAB_OUT/results-1.txt\" new-floor.txt"
+    },
+    {
+     "name": "floor-cases",
+     "tests": "floor.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "floor-cases-under-load",
+     "tests": "floor.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "floor.txt",
+    "pkg": "web",
+    "names": [
+     "board-says-synced-before-the-device-answers",
+     "board-takes-a-failed-read-for-nothing-waiting",
+     "board-lets-an-ended-session-drop-an-issue",
+     "board-says-a-signed-out-issue-waits-for-the-connection",
+     "board-waits-for-a-hung-send",
+     "board-sends-a-row-again-while-it-is-out",
+     "board-forgets-an-answer-that-came-late",
+     "board-says-it-to-no-screen-reader",
+     "board-says-a-tasks-failure-in-the-issue-form",
+     "sheet-waits-for-a-hung-send",
+     "sheet-sends-a-row-a-tap-holds-first",
+     "sheet-forgets-an-answer-that-came-late",
+     "a-connection-is-left-open",
+     "board-goes-on-saying-it-will-sync",
+     "board-stops-saying-it-will-sync-too-soon",
+     "board-says-a-tasks-failure-after-its-send-in-the-issue-form",
+     "board-counts-no-report-held-here",
+     "board-counts-another-events-report",
+     "board-calls-an-unanswered-acknowledgement-not-saved",
+     "board-calls-an-unanswered-issue-change-not-saved",
+     "board-calls-a-refused-issue-change-unknown"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "desk-cases-on-old-code",
+     "tests": "desks.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "paths": [
+       "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+       "packages/web/src/components/dashboard/LoadoutsView.tsx",
+       "packages/web/src/components/dashboard/PipelineDesk.tsx",
+       "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+       "packages/web/src/components/dashboard/pipeline/PipelineDesk.css"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-desk-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/desk-cases-on-old-code.json\" \"$LAB_OUT/results-2.txt\" new-desks.txt"
+    },
+    {
+     "name": "desk-cases",
+     "tests": "desks.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "desk-cases-under-load",
+     "tests": "desks.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "desks-beside",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/clients-desk.spec.ts e2e/enquiries-desk-truth.spec.ts e2e/staff-shell.spec.ts e2e/living-timetable-slot.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "every-button",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "keyboard-and-names",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/keyboard-focus-performance.spec.ts e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    }
+   ],
+   "faults": {
+    "against": "deals.txt",
+    "pkg": "web",
+    "names": [
+     "a-deals-change-that-landed-is-called-failed",
+     "a-value-that-landed-is-called-failed",
+     "a-deals-change-nobody-can-tell-of-is-called-failed",
+     "an-older-follow-up-is-taken-for-the-new-one",
+     "a-draft-that-was-made-is-called-failed",
+     "a-drafts-move-that-landed-is-called-failed",
+     "words-for-the-next-step-go-with-the-draft",
+     "a-refusal-is-read-again-to-tell",
+     "a-colleagues-newer-value-is-called-as-it-was",
+     "a-colleagues-newer-value-is-called-nothing-saved",
+     "a-quotes-total-that-met-one-says-beside-yours",
+     "a-notice-calls-a-value-overtaken-not-saved",
+     "a-deal-moved-elsewhere-is-called-not-moved",
+     "a-closing-form-does-not-say-the-words-are-kept",
+     "a-notice-calls-a-move-overtaken-not-saved",
+     "a-notice-keeps-the-comma-of-the-words-given",
+     "a-drafts-move-overtaken-is-called-not-made",
+     "a-colleagues-follow-up-is-taken-for-the-one-sent",
+     "a-follow-up-of-a-colleagues-own-is-taken-for-the-one-sent",
+     "a-colleagues-note-is-taken-for-the-one-sent",
+     "a-colleagues-draft-is-taken-for-the-one-sent"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-every-package",
+     "dir": ".",
+     "run": "pnpm -r --no-bail lint"
+    },
+    {
+     "name": "web-cases-around",
+     "tests": "around.txt",
+     "pkg": "web"
+    }
+   ],
+   "faults": {
+    "against": "loadouts.txt",
+    "pkg": "web",
+    "names": [
+     "a-caption-that-did-not-save-is-let-go",
+     "a-caption-typed-since-goes-with-the-older-save",
+     "a-caption-is-saved-for-the-next-person",
+     "a-caption-is-sent-twice",
+     "a-caption-that-landed-is-called-not-saved",
+     "a-caption-nobody-can-tell-of-is-called-not-saved",
+     "a-caption-of-a-photo-that-has-gone-is-not-said",
+     "a-loadout-read-is-waited-for-without-end",
+     "words-put-back-while-a-save-is-out-are-dropped",
+     "captions-not-saved-are-not-named-on-the-list",
+     "a-colleagues-newer-caption-is-not-said",
+     "a-colleagues-newer-caption-is-not-read",
+     "a-caption-on-its-way-is-shown-as-not-saved",
+     "a-caption-refused-is-shown-as-on-its-way",
+     "a-caption-on-its-way-is-listed-as-not-saved",
+     "a-page-left-tells-nobody",
+     "the-old-caption-comes-back-until-it-is-read",
+     "a-caption-waiting-is-sent-over-a-newer-one",
+     "a-photo-is-called-gone-while-its-caption-is-out",
+     "a-caption-refused-after-its-page-was-left-is-not-read",
+     "the-field-stays-open-on-a-caption-just-saved"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at-the-words",
+     "dir": ".",
+     "run": "cp .checks-lab/look-words.spec.ts packages/web/e2e/look-words.spec.ts && cd packages/web && { E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-words.spec.ts --reporter=list --retries=0; came=$?; for one in test-results/*/*.png; do [ -e \"$one\" ] && cp \"$one\" \"$LAB_OUT/$(basename \"$(dirname \"$one\")\").png\"; done; exit $came; }"
+    },
+    {
+     "name": "pages-changed",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/event-day-offline.spec.ts e2e/pipeline-desk.spec.ts e2e/ops-handoff-print.spec.ts e2e/mission-control.spec.ts e2e/hallkeeper.spec.ts e2e/sspp-hardening.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "two-stored-pictures-as-stored",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/dashboard-state-visual-performance.spec.ts e2e/operational-state-visual-performance.spec.ts -g 'loadout drawer caption-error state|event-day ops acknowledgement failure' --reporter=list --retries=0 --update-snapshots=none; came=$?; find test-results -name '*-actual.png' -o -name '*-diff.png' | while read -r one; do cp \"$one\" \"$LAB_OUT/$(basename \"$one\")\"; done; exit $came",
+     "expect": "fail"
+    },
+    {
+     "name": "two-stored-pictures-recorded",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/dashboard-state-visual-performance.spec.ts e2e/operational-state-visual-performance.spec.ts -g 'loadout drawer caption-error state|event-day ops acknowledgement failure' --reporter=list --retries=0 --update-snapshots=all; came=$?; cp e2e/dashboard-state-visual-performance.spec.ts-snapshots/desktop-loadout-caption-error-chromium-linux.png e2e/operational-state-visual-performance.spec.ts-snapshots/mobile-event-day-acknowledgement-error-chromium-linux.png \"$LAB_OUT/\"; exit $came"
+    },
+    {
+     "name": "the-other-stored-pictures",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/dashboard-state-visual-performance.spec.ts e2e/operational-state-visual-performance.spec.ts --grep-invert 'loadout drawer caption-error state|event-day ops acknowledgement failure' --reporter=list --retries=0 --update-snapshots=none"
+    }
+   ]
+  }
+ }
+}

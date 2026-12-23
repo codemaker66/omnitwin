@@ -1,0 +1,55 @@
+a caption written while something else saves > is saved in its turn, though the next one is opened and written meanwhile
+a caption written while something else saves > keeps what is typed in it after its save went, and saves that too
+a caption written while something else saves > saves the words put back while a changed caption was still going
+a caption that did not save > stays with its photo, marked, and opens again as it was written
+a caption that did not save > is asked about at Sign Out until it is saved or let go with Escape
+a caption that did not save > is saved when only the answer was lost and the loadout, read again, has it
+a caption that did not save > is not called unsaved when neither the answer nor the page came
+a caption that did not save > is said beside a colleague's newer caption when that is what the loadout, read again, has
+a caption that did not save > is said, and let go, when its photo is no longer on the loadout
+a loadout left while a change to it is on its way, and opened again > shows the caption being saved, sends it once, and shows it as saved without the old one coming back
+a loadout left while a change to it is on its way, and opened again > marks the caption not saved once it is refused, and it can be sent again
+a loadout left while a change to it is on its way, and opened again > does not send a caption still waiting its turn there over the one written since
+a loadout left while a change to it is on its way, and opened again > shows a photo that was still being put on it
+a loadout left while a change to it is on its way, and opened again > does not say that a photo has gone while the caption written for it is on its way
+a loadout whose read never answers > does not hold the next change for ever, and says that the page may be behind
+a loadout whose read never answers > offers another try when nothing is on the page yet, and still opens if the answer comes
+LoadoutsView > names a caption that did not save, and opens its loadout again
+LoadoutsView > does not name a caption that is still being saved, and names it once it has failed
+a colleague's change to the same deal > when a move would replace a step or date a colleague changed since > when a closing's answer never came and the deal, read again, holds that closing, says nothing of a move not made
+a colleague's change to the same deal > when a move would replace a step or date a colleague changed since > when a closing's answer never came and the deal, read again, holds another reason, says the one given here is not saved
+a colleague's change to the same deal > when a move would replace a step or date a colleague changed since > when a closing's answer never came and the deal, read again, holds another figure, says what was given here is not saved
+a colleague's change to the same deal > when a move would replace a step or date a colleague changed since > when a closing's answer never came and the deal, read again, holds another venue, says what was given here is not saved
+a colleague's change to the same deal > when a move would replace a step or date a colleague changed since > when a closing's answer never came and the deal, read again, holds no winner, says what was given here is not saved
+a change whose answer never came > a value: is saved when the deal, read again, has it
+a change whose answer never came > a value: is not saved when the deal, read again, does not have it
+a change whose answer never came > a value: is called neither when the deal cannot be read
+a change whose answer never came > a next step: is saved when the deal, read again, has it
+a change whose answer never came > a next step: is not saved when the deal, read again, does not have it
+a change whose answer never came > a next step: is called neither when the deal cannot be read
+a change whose answer never came > a move: is saved when the deal, read again, has it
+a change whose answer never came > a move: is not saved when the deal, read again, does not have it
+a change whose answer never came > a move: is called neither when the deal cannot be read
+a change whose answer never came > a follow-up: is saved when the deal, read again, has it
+a change whose answer never came > a follow-up: is not saved when the deal, read again, does not have it
+a change whose answer never came > a follow-up: is called neither when the deal cannot be read
+a change whose answer never came > a follow-up marked done: is saved when the deal, read again, has it
+a change whose answer never came > a follow-up marked done: is not saved when the deal, read again, does not have it
+a change whose answer never came > a follow-up marked done: is called neither when the deal cannot be read
+a change whose answer never came > a note: is saved when the deal, read again, has it
+a change whose answer never came > a note: is not saved when the deal, read again, does not have it
+a change whose answer never came > a note: is called neither when the deal cannot be read
+a change whose answer never came > is said of a draft's move too: the proposal is made, and the deal is read to tell whether it moved
+a change whose answer never came > is said of the draft itself: found on the deal it is made, once, and the words typed for the next step stay
+a change whose answer never came > says that nobody can tell whether a draft's move was made when the deal cannot be read
+a change whose answer never came > shows a colleague's newer value beside the one typed, and does not say that the value is as it was
+a change whose answer never came > shows a colleague's newer next step beside the words typed
+a change whose answer never came > says that a quote's total met a colleague's newer value, which is the one shown
+a change whose answer never came > says where a deal is that a colleague has moved to another stage, and does not say that it has not moved
+a change whose answer never came > says the same of a draft's move, with the draft that is made
+a change whose answer never came > keeps the form of a deal being closed, and says where a colleague has moved it
+a change whose answer never came > a value: is called neither in the notice shown once the person has gone to another deal
+a change whose answer never came > a note: is called neither in the notice shown once the person has gone to another deal
+a change whose answer never came > a value: is called neither in that notice when a colleague has changed the deal since
+a change whose answer never came > a move: is called neither in that notice when a colleague has changed the deal since
+a change whose answer never came > is not called unsaved, once the person has gone to another deal, when the deal is found closed as they closed it

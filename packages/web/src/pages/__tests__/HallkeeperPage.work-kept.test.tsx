@@ -962,6 +962,61 @@ describe("clearing a tick from the device never clears a newer one", () => {
   });
 });
 
+// A request can hang for minutes on a hall's connection. The ticks behind it
+// wait for nobody, and used to wait for it all the same.
+describe("a tick whose send hangs does not hold up the ticks behind it", () => {
+  const other = { rowKey: OTHER_ROW_KEY, checked: true };
+
+  it("sends the ones behind it, and settles the slow one by its own answer", async () => {
+    await enqueueProgress(CONFIG_A, ROW_KEY, true, null);
+    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null);
+    const hung = deferred<Answer>();
+    const server = serve((write) => (write.rowKey === ROW_KEY ? hung.promise : "take"));
+    runWaitsByHand();
+    await openAgain();
+    for (let tries = 0; tries < 50 && server.writes.length === 0; tries += 1) await pass(0);
+    expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }]);
+
+    await pass(10_500);
+    expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }, other]);
+    expect(server.ticked(OTHER_ROW_KEY)).toBe(true);
+    expect((await listPendingProgress()).map((op) => op.rowKey)).toEqual([ROW_KEY]);
+    expect(screen.getByRole("status", { name: ONE_PENDING })).toBeTruthy();
+
+    await act(async () => { hung.resolve("take"); await Promise.resolve(); });
+    await pass(0);
+    expect(server.ticked()).toBe(true);
+    expect(await listPendingProgress()).toEqual([]);
+    expect(screen.queryByRole("status", { name: ONE_PENDING })).toBeNull();
+    expect(rowNow().getAttribute("aria-checked")).toBe("true");
+    // Each was sent once.
+    expect(server.writes).toHaveLength(2);
+  });
+
+  it("sends a tick nobody is writing before one a hung tap still holds, though the sheet was closed and opened again", async () => {
+    const hung = deferred<Answer>();
+    const server = serve((write) => (write.rowKey === ROW_KEY ? hung.promise : "take"));
+    await openSheet();
+    fireEvent.click(rowNow());
+    await pass(0);
+    expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }]);
+    // Another tab of this tablet leaves a tick of another row, and the connection comes back.
+    await enqueueProgress(CONFIG_A, OTHER_ROW_KEY, true, null);
+    act(() => { window.dispatchEvent(new Event("online")); });
+    await pass(0);
+    expect(server.writes).toEqual([{ rowKey: ROW_KEY, checked: true }, other]);
+    expect(server.ticked(OTHER_ROW_KEY)).toBe(true);
+
+    // The sheet opened afresh finds the hung tap waiting on the device, its row still held by the send on its
+    // way: a third row's tick is sent at once, not once that has been waited for.
+    cleanup();
+    await enqueueProgress(CONFIG_A, "a row further down", true, null);
+    await openAgain();
+    for (let tries = 0; tries < 20 && server.writes.length < 3; tries += 1) await pass(0);
+    expect(server.writes.slice(2)).toEqual([{ rowKey: "a row further down", checked: true }]);
+  });
+});
+
 // The owner's rule (5 December 2026): nothing a person did is discarded
 // without their press. A queued tick the server refuses for good used to be
 // cleared from the device without a word.
