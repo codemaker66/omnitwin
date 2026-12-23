@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { CANONICAL_ASSETS } from "@omnitwin/types";
-import { API, CONFIG_ID, PLAN_CONFIG, settleCockpit, stubPlannerBootstrap, waitForCurtainGone } from "./support/plan-bootstrap.js";
+import {
+  API, CONFIG_ID, GRAND_HALL_SPACE, PLAN_CONFIG, RECEPTION_ROOM_SPACE, VENUE, settleCockpit, stubPlannerBootstrap, waitForCurtainGone,
+} from "./support/plan-bootstrap.js";
 
 // ---------------------------------------------------------------------------
 // A piece that stands at a slant (T-1027).
@@ -24,10 +26,18 @@ test("a row drawn with a turned chair runs under the pointer, and the 2D plan sh
   test.setTimeout(180_000);
   if (TRESTLE === undefined) throw new Error("The catalogue has no 6ft trestle");
   await stubPlannerBootstrap(page, true);
+  // The uncaptured room, its walls centred on the point the planner opens on (registered later, so these answers win).
+  const room = {
+    ...RECEPTION_ROOM_SPACE, name: "Uncaptured room", slug: "uncaptured-room",
+    floorPlanOutline: [{ x: -6.7, y: -5.6 }, { x: 6.7, y: -5.6 }, { x: 6.7, y: 5.6 }, { x: -6.7, y: 5.6 }],
+  };
+  await page.route(`${API}/venues/${VENUE.id}`, (route) => route.fulfill({ json: { data: { ...VENUE, spaces: [GRAND_HALL_SPACE, room] } } }));
+  await page.route(`${API}/venues/${VENUE.id}/spaces`, (route) => route.fulfill({ json: { data: [GRAND_HALL_SPACE, room] } }));
+  await page.route(`${API}/venues/${VENUE.id}/spaces/${RECEPTION_ROOM_SPACE.id}`, (route) => route.fulfill({ json: { data: room } }));
   // One long table stands in the layout already, turned 30 degrees.
   const table = {
     id: "e2e-turned-table", configurationId: CONFIG_ID, assetDefinitionId: TRESTLE.id,
-    positionX: "-4", positionY: "0", positionZ: "-3", rotationX: "0", rotationY: String(TURN), rotationZ: "0",
+    positionX: "-4.5", positionY: "0", positionZ: "-3.5", rotationX: "0", rotationY: String(TURN), rotationZ: "0",
     scale: "1", sortOrder: 0, metadata: null,
   };
   const layout = { ...PLAN_CONFIG, objects: [table] };
@@ -64,8 +74,9 @@ test("a row drawn with a turned chair runs under the pointer, and the 2D plan sh
     };
     const open = (point: { x: number; y: number }): boolean => document.elementFromPoint(point.x, point.y) === canvas;
     let best: { from: { x: number; y: number }; to: { x: number; y: number }; floor: { x: number; z: number }; side: { x: number; z: number }; off: number } | null = null;
-    for (let x = -3; x <= 3; x += 0.5) {
-      for (let z = -3; z <= 3; z += 0.5) {
+    // Rows that lie wholly on the floor, clear of the table.
+    for (let x = -2; x <= 2; x += 0.5) {
+      for (let z = -1.5; z <= 4; z += 0.5) {
         const from = screen(x, z);
         const to = screen(x + side.x * length, z + side.z * length);
         const middle = screen(x + side.x * length / 2, z + side.z * length / 2);

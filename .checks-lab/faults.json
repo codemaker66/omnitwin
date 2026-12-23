@@ -38,5 +38,15 @@
   "file": "packages/web/src/components/editor/cockpit/LayoutPlanThumbnail.tsx",
   "from": "context.rotate(-object.rotation.y);",
   "to": "context.rotate(0);"
+ },
+ "older-sheet-points-to-the-other-side": {
+  "file": "packages/web/src/components/hallkeeper/InteractiveFloorPlan.tsx",
+  "from": "x2={cx - Math.sin(m.rotationY) * r * 1.6}",
+  "to": "x2={cx + Math.sin(m.rotationY) * r * 1.6}"
+ },
+ "older-sheet-forgets-the-turn": {
+  "file": "packages/web/src/components/hallkeeper/InteractiveFloorPlan.tsx",
+  "from": "x2={cx - Math.sin(m.rotationY) * r * 1.6}",
+  "to": "x2={cx}"
  }
 }

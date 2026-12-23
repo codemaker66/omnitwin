@@ -137,6 +137,8 @@ src/components/editor/cockpit/__tests__/banned-verdicts.test.tsx
 src/components/editor/cockpit/__tests__/v1-copy-guard.test.tsx
 src/components/events/ClientEventSchedule.test.tsx
 src/components/grand-hall/__tests__/hall-sun-redraw.test.tsx
+src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx
+src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx
 src/components/meshes/crafted/__tests__/crafted-turn.test.ts
 src/components/planner-chrome/__tests__/caption.test.tsx
 src/components/planner-chrome/__tests__/catalogue.test.tsx
@@ -193,6 +195,12 @@ src/lib/layout-live/__tests__/live-client.test.ts
 src/lib/layout-live/__tests__/piece-identity-sessions.test.ts
 src/lib/layout-live/__tests__/piece-identity.test.ts
 src/lib/layout-live/__tests__/put-back-with-own-work.test.ts
+src/pages/__tests__/HallkeeperPage.away-tablet.test.tsx
+src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx
+src/pages/__tests__/HallkeeperPage.release.test.tsx
+src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx
+src/pages/__tests__/HallkeeperPage.test.tsx
+src/pages/__tests__/HallkeeperPage.work-kept.test.tsx
 src/stores/__tests__/chair-dialog-store.test.ts
 src/stores/__tests__/editor-store-guest-notes.test.ts
 src/stores/__tests__/fill-over.test.ts

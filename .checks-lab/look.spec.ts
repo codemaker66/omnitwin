@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { CANONICAL_ASSETS, CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE } from "@omnitwin/types";
-import { API, CONFIG_ID, PLAN_CONFIG, stubPlannerBootstrap } from "./support/plan-bootstrap.js";
+import { API, CONFIG_ID, GRAND_HALL_SPACE, PLAN_CONFIG, RECEPTION_ROOM_SPACE, VENUE, stubPlannerBootstrap } from "./support/plan-bootstrap.js";
 
 // Pictures only, for the lab: three tables and a stage at a slant, on the 2D plan at two sizes and on the small plan.
 const TURN = Math.PI / 6;
@@ -18,6 +18,13 @@ for (const [name, width, height] of [["desktop", 1440, 900], ["phone", 390, 844]
     test.setTimeout(180_000);
     await page.setViewportSize({ width, height });
     await stubPlannerBootstrap(page, true);
+    const room = {
+      ...RECEPTION_ROOM_SPACE, name: "Uncaptured room", slug: "uncaptured-room",
+      floorPlanOutline: [{ x: -6.7, y: -5.6 }, { x: 6.7, y: -5.6 }, { x: 6.7, y: 5.6 }, { x: -6.7, y: 5.6 }],
+    };
+    await page.route(`${API}/venues/${VENUE.id}`, (route) => route.fulfill({ json: { data: { ...VENUE, spaces: [GRAND_HALL_SPACE, room] } } }));
+    await page.route(`${API}/venues/${VENUE.id}/spaces`, (route) => route.fulfill({ json: { data: [GRAND_HALL_SPACE, room] } }));
+    await page.route(`${API}/venues/${VENUE.id}/spaces/${RECEPTION_ROOM_SPACE.id}`, (route) => route.fulfill({ json: { data: room } }));
     const objects = [
       piece("look-1", "trestle-6ft", -3.5, -2.5, TURN), piece("look-2", "trestle-6ft", -1, -1, TURN), piece("look-3", "trestle-6ft", 1.5, 0.5, TURN),
       piece("look-4", "trestle-6ft", 3.5, -3, -Math.PI / 4), piece("look-5", "round-table-6ft", -3.5, 3, 0),
@@ -35,6 +42,29 @@ for (const [name, width, height] of [["desktop", 1440, 900], ["phone", 390, 844]
     await page.screenshot({ path: testInfo.outputPath(`plan-2d-${name}.png`) });
   });
 }
+test("older setup sheet", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await page.goto("/legal/privacy", { waitUntil: "domcontentloaded" });
+  const chair = (n: number, x: number, z: number, turn: number) => ({ objectId: `00000000-0000-4000-8000-00000000000${String(n)}`, x, z, rotationY: turn });
+  // A ring of six chairs round a table, each turned to it as the planner turns them, and two turned by themselves.
+  const ring = Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3; return chair(i + 1, Math.cos(a) * 1.3, Math.sin(a) * 1.3, Math.PI / 2 - a); });
+  const row = (key: string, name: string, category: string, positions: unknown[]) => ({ key, name, category, qty: positions.length, afterDepth: 0, isAccessory: false, notes: "", positions });
+  const phases = [{ phase: "furniture", zones: [{ zone: "Centre", rows: [row("t", "Round table", "table", [chair(9, 0, 0, 0)]), row("c", "Chair", "chair", ring)] }] }];
+  await page.evaluate(async (given) => {
+    const load = (path: string): Promise<Record<string, unknown>> => import(/* @vite-ignore */ path) as Promise<Record<string, unknown>>;
+    const { InteractiveFloorPlan } = await load("/src/components/hallkeeper/InteractiveFloorPlan.tsx");
+    const main = await (await fetch("/src/main.tsx")).text();
+    const url = (name: string): string => { const hit = new RegExp(`"(/[^"]*deps/${name}\\.js[^"]*)"`).exec(main); if (hit?.[1] === undefined) throw new Error(name); return hit[1]; };
+    const client = (await load(url("react-dom_client"))) as { default: { createRoot: (el: Element) => { render: (node: unknown) => void } } };
+    const react = (await load(url("react"))) as { default: { createElement: (type: unknown, props: unknown) => unknown } };
+    const holder = document.createElement("div");
+    holder.id = "look"; holder.style.cssText = "position:fixed;inset:0 auto auto 0;z-index:99999;background:#fff;width:700px";
+    document.body.append(holder);
+    client.default.createRoot(holder).render(react.default.createElement(InteractiveFloorPlan, { room: { widthM: 6, lengthM: 5 }, phases: given, highlightedRowKey: null, onMarkerClick: () => undefined }));
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+  }, phases as unknown as Record<string, unknown>[]);
+  await page.locator("#look").screenshot({ path: testInfo.outputPath("older-sheet.png") });
+});
 test("small plan of the layout strip", async ({ page }, testInfo) => {
   test.setTimeout(120_000);
   await page.goto("/legal/privacy", { waitUntil: "domcontentloaded" });
