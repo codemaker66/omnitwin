@@ -111,6 +111,26 @@ describe("a booking let go over no room", () => {
     expect(onOutside).toHaveBeenCalledTimes(1);
   });
 
+  // The times along the top, the page's own header and a notice are no
+  // dialogs, and hide the lanes all the same.
+  it.each(["the times along the top", "the page's header", "a notice"])("does not land in the room hidden under %s", (what) => {
+    const cover = document.createElement("div"); cover.textContent = what;
+    const { button, onCommit, onOutside } = carried(() => { under(cover, lane()); });
+    fireEvent.pointerMove(button, { pointerId: 1, clientX: 60, clientY: 20 });
+    expect(screen.getByRole("status").textContent).toBe("outside");
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 60, clientY: 20 });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onOutside).toHaveBeenCalledTimes(1);
+  });
+
+  it("lands on whatever the room itself shows there, a booking or a changeover", () => {
+    const room = lane(); const chip = room.appendChild(document.createElement("span"));
+    const { button, onCommit, onOutside } = carried(() => { under(chip, room); });
+    fireEvent.pointerUp(button, { pointerId: 1, clientX: 44, clientY: 20 });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onOutside).not.toHaveBeenCalled();
+  });
+
   it("asks nothing about a confirmed booking there", () => {
     const { button, onOutside } = carried(() => { under(); }, { isInk: true });
     fireEvent.pointerUp(button, { pointerId: 1, clientX: 44, clientY: 900 });

@@ -105,16 +105,14 @@ interface PointerSession {
   scrollHold: ScrollHold | null;
 }
 
-/** The room's lane under a point; null over the rest of the page, and over
- *  a panel that covers the lanes. */
+/** The room's lane under a point, by what lies on top there; null over the
+ *  rest of the page, and over whatever covers the lanes: a panel, a notice,
+ *  the page's header, the times along the top, the rooms' names. What the
+ *  lane itself shows, a booking or a changeover, is the lane. */
 export function laneAt(clientX: number, clientY: number): { readonly spaceId: string; readonly element: HTMLElement } | null {
-  for (const element of document.elementsFromPoint(clientX, clientY)) {
-    if (!(element instanceof HTMLElement)) continue;
-    if (element.getAttribute("role") === "dialog") return null;
-    const spaceId = element.dataset["diaryLane"];
-    if (spaceId !== undefined) return { spaceId, element };
-  }
-  return null;
+  const element = document.elementsFromPoint(clientX, clientY)[0]?.closest<HTMLElement>("[data-diary-lane]");
+  const spaceId = element?.dataset["diaryLane"];
+  return element === null || element === undefined || spaceId === undefined ? null : { spaceId, element };
 }
 
 export function useBoardDrag(args: BoardDragArgs): BoardDrag {
