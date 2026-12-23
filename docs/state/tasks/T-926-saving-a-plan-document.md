@@ -172,6 +172,15 @@ approval at the same time has to be prepared afresh too: the page then says "Fac
 before approval." Any freeze does that today; new is that nobody changed the layout. A layout nobody freezes again is left
 as it is.
 
+**The room's 3D package, in the same change.** What is kept with a frozen layout says which 3D package of the room stood
+at the time. For Trades Hall it said that there was none: its packages are filed under another slug than its venue's
+(`packages/api/src/lib/asset-venue-slug.ts`), and both the freeze and the Event Architect looked under the venue's. Both
+now find it, together, so that an option the Event Architect made is not written a second time when it is frozen
+unchanged. It is in this change because a phase frozen before gets its new entry for this as well: one entry, and one
+approval, for all of it. What follows is an older rule that now holds for Trades Hall too: when a newer 3D package of a
+room is made ready, the next freeze of an unchanged phase adds an entry, and an approval of the stock is asked for again.
+Nobody is told anything before that press.
+
 **How it is built.**
 
 - One function, `layoutStackedObjectIds` (`packages/types/src/canonical-layout-snapshot.ts`), names the pieces of a
@@ -214,6 +223,9 @@ as it is.
   whose layouts hold stacks opens and says the seats the check counted; a proof made before this change is made again and
   not refused; an unchanged layout gains one frozen row, once, for the three rules together, and its event's stock is
   approved once more and then stays approved.
+- The same file, with two venues that each have a room of one slug and a package of its own: what a freeze keeps and what
+  the Event Architect makes name that venue's package, Trades Hall's under the slug it is filed by, and an option frozen
+  as it was made keeps the one row it had.
 - `room-layout-timeline-ui.test.ts`: the planner's reading counts a stack among the pieces and not among the seats.
 
 **Left as it is, for whoever owns it.**

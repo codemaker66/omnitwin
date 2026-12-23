@@ -630,24 +630,22 @@ describe.skipIf(target === undefined)("the layout check at a phase freeze, on di
     expect(await db.select().from(schema.eventArchitectRuns).where(eq(schema.eventArchitectRuns.id, run.runId))).toHaveLength(0);
   });
 
-  it("a frozen layout and the Event Architect's options name Trades Hall's room package, filed under another slug than its venue", async () => {
+  it("a frozen layout and the Event Architect's options name the room's own 3D package: Trades Hall's, filed under another slug than its venue, and another venue's", async () => {
     const stored = storedBefore("event-architect-run");
     const { brief, room } = EventArchitectRequestSchema.parse(stored["request"]);
     const run = EventArchitectRunSchema.parse(stored["run"]);
-    const venueId = randomUUID(); const spaceId = randomUUID(); const staffId = randomUUID(); const eventId = randomUUID(); const phaseId = randomUUID();
-    const configurationId = randomUUID(); const roomSlug = `hall-${spaceId}`;
-    const staff: JwtUser = { id: staffId, email: `${staffId}@seat-check.invalid`, name: "TEST ONLY staff", role: "staff", platformRole: "none", venueId };
+    // Two venues with a room of the same slug, and each room's package filed for it.
+    const roomSlug = `hall-${randomUUID()}`;
+    const elsewhere = `elsewhere-${randomUUID()}`;
+    const halls = [
+      { venueSlug: TRADES_HALL_ENQUIRY_VENUE_SLUG, filedUnder: TRADES_HALL_ASSET_SLUG, revision: 2 },
+      { venueSlug: elsewhere, filedUnder: elsewhere, revision: 1 },
+    ].map((one) => ({ ...one, venueId: randomUUID(), spaceId: randomUUID(), staffId: randomUUID(), eventId: randomUUID(), drawnPhaseId: randomUUID(), generatedPhaseId: randomUUID(), configurationId: randomUUID() }));
     // The hall's slug is one of a kind, and another file may hold it on a fixture of its own: all of this is taken back at the end.
     const undo = new Error("take it all back");
     try {
       await db.transaction(async (tx) => {
         await tx.update(schema.venues).set({ slug: `not-the-hall-${randomUUID()}` }).where(eq(schema.venues.slug, TRADES_HALL_ENQUIRY_VENUE_SLUG));
-        await tx.insert(schema.venues).values({ id: venueId, name: "TEST ONLY hall", slug: TRADES_HALL_ENQUIRY_VENUE_SLUG, address: "Disposable fixture" });
-        await tx.insert(schema.spaces).values({
-          id: spaceId, venueId, name: room.spaceName, slug: roomSlug, floorPlanOutline: room.floorPlanOutline,
-          widthM: String(room.spaceDimensions.width), lengthM: String(room.spaceDimensions.length), heightM: String(room.spaceDimensions.height),
-        });
-        await tx.insert(schema.users).values({ id: staffId, venueId, name: "TEST ONLY staff", email: staff.email, role: "staff", platformRole: "none" });
         const assets = new Map(run.candidates.flatMap((candidate) => candidate.snapshot.objects.map((object) => [object.assetDefinition.assetDefinitionId, object.assetDefinition])));
         await tx.insert(schema.assetDefinitions).values([...assets].map(([id, asset]) => ({
           id, name: `TEST ONLY ${asset.category}`, category: asset.category, widthM: String(asset.widthM), depthM: String(asset.depthM), heightM: String(asset.heightM),
@@ -655,53 +653,83 @@ describe.skipIf(target === undefined)("the layout check at a phase freeze, on di
         }))).onConflictDoNothing();
         const [asset] = assets.keys();
         if (asset === undefined) throw new Error("the stored run places nothing");
-        await tx.insert(schema.events).values({ id: eventId, venueId, createdBy: staffId, name: "TEST ONLY dinner" });
-        await tx.insert(schema.eventPhases).values({ id: phaseId, eventId, spaceId, name: "TEST ONLY dinner", sortOrder: 1, startsAt: new Date(`${DAY}T18:00:00.000Z`), durationMinutes: 120 });
-        await tx.insert(schema.configurations).values({ id: configurationId, venueId, spaceId, userId: staffId, name: "TEST ONLY dinner layout", slug: `seat-check-${configurationId}`, layoutStyle: "dinner-rounds", visibility: "private", guestCount: 7 });
-        await tx.insert(schema.placedObjects).values({
-          id: randomUUID(), configurationId, assetDefinitionId: asset, positionX: "4.500", positionY: "0.000", positionZ: "4.500", rotationY: "0", sortOrder: 0,
-          coordinateSpace: "real_m_v1" as const, coordinateWriteToken: randomUUID(),
-        });
-        const [visual] = await tx.insert(schema.assetVersions).values({
-          venueSlug: TRADES_HALL_ASSET_SLUG, roomSlug, assetKind: "splat", sourceType: "manual", fileName: "room.spz", fileExt: ".spz",
-          r2Key: `test-only/${roomSlug}/room.spz`, runtimeStatus: "usable",
-        }).returning({ id: schema.assetVersions.id });
-        if (visual === undefined) throw new Error("the visual was not written");
-        const [filed] = await tx.insert(schema.runtimePackages).values({
-          venueSlug: TRADES_HALL_ASSET_SLUG, roomSlug, revision: 1, identityKind: "content_sha256", contentDigest: sha256Hex(roomSlug),
-          primaryVisualAssetVersionId: visual.id, runtimeStatus: "internal_ready",
-          manifestJson: {
-            schemaVersion: "venviewer.runtime-package.v1", venueSlug: TRADES_HALL_ASSET_SLUG, roomSlug, packageType: "room-runtime",
-            assets: { primaryVisualAssetVersionId: visual.id, semanticMeshAssetVersionId: null, collisionAssetVersionId: null, pointCloudAssetVersionId: null },
-          },
-        }).returning({ id: schema.runtimePackages.id, manifest: schema.runtimePackages.manifestJson });
-        if (filed === undefined) throw new Error("the package was not written");
-        // The venue keeps its own slug in what is stored; the package is the one filed for its room.
-        const named = {
-          venueId, venueSlug: TRADES_HALL_ENQUIRY_VENUE_SLUG, spaceSlug: roomSlug, runtimePackageId: filed.id,
-          runtimeVenueManifestDigest: sha256Hex(stableCanonicalJson(CanonicalJsonValueSchema.parse(filed.manifest))),
-        };
+
+        const packages = new Map<string, LayoutSnapshotVenueRuntimeReference["runtimePackageId"]>();
+        const digests = new Map<string, string>();
+        for (const h of halls) {
+          await tx.insert(schema.venues).values({ id: h.venueId, name: "TEST ONLY hall", slug: h.venueSlug, address: "Disposable fixture" });
+          await tx.insert(schema.spaces).values({
+            id: h.spaceId, venueId: h.venueId, name: room.spaceName, slug: roomSlug, floorPlanOutline: room.floorPlanOutline,
+            widthM: String(room.spaceDimensions.width), lengthM: String(room.spaceDimensions.length), heightM: String(room.spaceDimensions.height),
+          });
+          await tx.insert(schema.users).values({ id: h.staffId, venueId: h.venueId, name: "TEST ONLY staff", email: `${h.staffId}@seat-check.invalid`, role: "staff", platformRole: "none" });
+          await tx.insert(schema.events).values({ id: h.eventId, venueId: h.venueId, createdBy: h.staffId, name: "TEST ONLY dinner" });
+          await tx.insert(schema.eventPhases).values([h.drawnPhaseId, h.generatedPhaseId].map((id, index) => ({
+            id, eventId: h.eventId, spaceId: h.spaceId, name: "TEST ONLY dinner", sortOrder: index + 1, startsAt: new Date(`${DAY}T${String(18 + index)}:00:00.000Z`), durationMinutes: 60,
+          })));
+          await tx.insert(schema.configurations).values({ id: h.configurationId, venueId: h.venueId, spaceId: h.spaceId, userId: h.staffId, name: "TEST ONLY dinner layout", slug: `seat-check-${h.configurationId}`, layoutStyle: "dinner-rounds", visibility: "private", guestCount: 7 });
+          await tx.insert(schema.placedObjects).values({
+            id: randomUUID(), configurationId: h.configurationId, assetDefinitionId: asset, positionX: "4.500", positionY: "0.000", positionZ: "4.500", rotationY: "0", sortOrder: 0,
+            coordinateSpace: "real_m_v1" as const, coordinateWriteToken: randomUUID(),
+          });
+          const [visual] = await tx.insert(schema.assetVersions).values({
+            venueSlug: h.filedUnder, roomSlug, assetKind: "splat", sourceType: "manual", fileName: "room.spz", fileExt: ".spz",
+            r2Key: `test-only/${h.filedUnder}/${roomSlug}/room.spz`, runtimeStatus: "usable",
+          }).returning({ id: schema.assetVersions.id });
+          if (visual === undefined) throw new Error("the visual was not written");
+          const [filed] = await tx.insert(schema.runtimePackages).values({
+            venueSlug: h.filedUnder, roomSlug, revision: h.revision, identityKind: "content_sha256", contentDigest: sha256Hex(`${h.filedUnder}/${roomSlug}`),
+            primaryVisualAssetVersionId: visual.id, runtimeStatus: "internal_ready",
+            manifestJson: {
+              schemaVersion: "venviewer.runtime-package.v1", venueSlug: h.filedUnder, roomSlug, packageType: "room-runtime",
+              assets: { primaryVisualAssetVersionId: visual.id, semanticMeshAssetVersionId: null, collisionAssetVersionId: null, pointCloudAssetVersionId: null },
+            },
+          }).returning({ id: schema.runtimePackages.id, manifest: schema.runtimePackages.manifestJson });
+          if (filed === undefined) throw new Error("the package was not written");
+          packages.set(h.venueSlug, filed.id);
+          digests.set(h.venueSlug, sha256Hex(stableCanonicalJson(CanonicalJsonValueSchema.parse(filed.manifest))));
+        }
+        expect(new Set(packages.values()).size).toBe(2);
 
         const app = Fastify();
         try {
           await app.register(eventArchitectRoutes, { db: tx, prefix: "/event-architect" });
           await app.register(phaseLayoutSnapshotRoutes, { db: tx, prefix: "/events" });
-          const headers = { authorization: `Bearer ${JSON.stringify(staff)}` };
-          const froze = await app.inject({ method: "POST", url: `/events/${eventId}/phases/${phaseId}/layout-snapshots`, headers, payload: { configurationId } });
-          expect(froze.statusCode, froze.body.slice(0, 800)).toBe(201);
-          const { canonicalSnapshotId } = FreezeEnvelopeSchema.parse(froze.json()).data;
-          const [evidence] = await tx.select().from(schema.canonicalLayoutSnapshots).where(eq(schema.canonicalLayoutSnapshots.id, canonicalSnapshotId));
-          expect(CanonicalLayoutSnapshotV0Schema.parse(evidence?.payload).venueRuntime).toMatchObject(named);
+          for (const h of halls) {
+            const staff: JwtUser = { id: h.staffId, email: `${h.staffId}@seat-check.invalid`, name: "TEST ONLY staff", role: "staff", platformRole: "none", venueId: h.venueId };
+            const send = async (url: string, status: number, payload: Record<string, unknown>): Promise<unknown> => {
+              const response = await app.inject({ method: "POST", url, headers: { authorization: `Bearer ${JSON.stringify(staff)}` }, payload });
+              expect(response.statusCode, `${h.venueSlug} ${url}: ${response.body.slice(0, 800)}`).toBe(status);
+              return response.json();
+            };
+            const freezeIn = async (phaseId: string, configurationId: string): Promise<FreezePhaseLayoutSnapshotResponse> =>
+              FreezeEnvelopeSchema.parse(await send(`/events/${h.eventId}/phases/${phaseId}/layout-snapshots`, 201, { configurationId })).data;
+            const evidenceFor = (configurationId: string) => tx.select().from(schema.canonicalLayoutSnapshots).where(eq(schema.canonicalLayoutSnapshots.configurationId, configurationId));
+            // The venue keeps its own slug in what is stored; the package is the one filed for its room.
+            const named = { venueId: h.venueId, venueSlug: h.venueSlug, spaceSlug: roomSlug, runtimePackageId: packages.get(h.venueSlug), runtimeVenueManifestDigest: digests.get(h.venueSlug) };
 
-          const made = await app.inject({ method: "POST", url: "/event-architect/runs", headers, payload: { venueId, spaceId, idempotencyKey: "names-the-package", brief } });
-          expect(made.statusCode, made.body.slice(0, 800)).toBe(201);
-          const { candidates } = RunEnvelopeSchema.parse(made.json()).data.run;
-          expect(candidates.length).toBeGreaterThan(0);
-          for (const candidate of candidates) expect(candidate.snapshot.venueRuntime).toMatchObject(named);
+            await freezeIn(h.drawnPhaseId, h.configurationId);
+            const drawn = await evidenceFor(h.configurationId);
+            expect(drawn).toHaveLength(1);
+            expect(CanonicalLayoutSnapshotV0Schema.parse(drawn[0]?.payload).venueRuntime, h.venueSlug).toMatchObject(named);
+
+            const made = RunEnvelopeSchema.parse(await send("/event-architect/runs", 201, { venueId: h.venueId, spaceId: h.spaceId, idempotencyKey: "names-the-package", brief })).data.run;
+            expect(made.candidates.length).toBeGreaterThan(0);
+            for (const candidate of made.candidates) expect(candidate.snapshot.venueRuntime, h.venueSlug).toMatchObject(named);
+
+            // The generator and the freeze see one room: an option frozen straight away keeps the evidence it was made with.
+            const [option] = made.candidates;
+            if (option === undefined) throw new Error("no option was made");
+            await send(`/event-architect/candidates/${option.candidateId}/select`, 200, { idempotencyKey: "choose-it", expectedRequestDigest: made.requestDigest });
+            const frozen = await freezeIn(h.generatedPhaseId, option.snapshot.configurationId);
+            const kept = await evidenceFor(option.snapshot.configurationId);
+            expect(kept.map((row) => row.id), h.venueSlug).toEqual([frozen.canonicalSnapshotId]);
+            expect(kept[0]?.snapshotDigest).toBe(option.snapshotDigest);
+          }
         } finally { await app.close(); }
         throw undo;
       });
     } catch (error) { if (error !== undo) throw error; }
-    expect(await db.select().from(schema.venues).where(eq(schema.venues.id, venueId))).toHaveLength(0);
+    for (const h of halls) expect(await db.select().from(schema.venues).where(eq(schema.venues.id, h.venueId))).toHaveLength(0);
   });
 });
