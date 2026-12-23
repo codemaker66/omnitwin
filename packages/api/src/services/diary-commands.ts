@@ -1,7 +1,10 @@
 import { eq } from "drizzle-orm";
+import type { FastifyBaseLogger } from "fastify";
 import type { Booking, DiaryCommand, DiaryCommandAck } from "@omnitwin/types";
 import { bookings, diaryCommands } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { canManageVenue } from "../utils/query.js";
 import {
   createBookingCore,
@@ -93,6 +96,16 @@ export interface DiaryCommandDeps {
   transitionBooking: typeof transitionBookingCore;
   serialize: (row: BookingRow) => Booking;
   loadBookingById: (db: Database, bookingId: string) => Promise<BookingRow | null>;
+  /** Told of a command that broke on the server. Its answer is calm, so the
+   *  error handler never sees it. Must not throw. */
+  reportFailure: (error: unknown, command: FailedCommand) => void;
+}
+
+/** The command that broke, by its ids: never a name, a title or a note. */
+export interface FailedCommand {
+  readonly commandId: string;
+  readonly kind: RecordedKind;
+  readonly venueId: string;
 }
 
 /** A refusal asked about again: why it was refused was said the first time,
@@ -307,6 +320,7 @@ export async function executeRecorded(
         };
       }
     }
+    deps.reportFailure(error, { commandId: command.commandId, kind: command.kind, venueId });
     return {
       ack: rejectedAck(
         command,
@@ -372,7 +386,7 @@ export function ackToHttpReply(
 
 // --- the real (non-test) dependency wiring --------------------------------
 
-export function realDiaryCommandDeps(db: Database): DiaryCommandDeps {
+export function realDiaryCommandDeps(db: Database, logger?: FastifyBaseLogger): DiaryCommandDeps {
   return {
     runInTransaction: (work) => db.transaction((tx) => work(tx)),
     recordCommand: async (tx, record) => {
@@ -425,6 +439,12 @@ export function realDiaryCommandDeps(db: Database): DiaryCommandDeps {
         .where(eq(bookings.id, bookingId))
         .limit(1);
       return row ?? null;
+    },
+    reportFailure: (error, command) => {
+      // A connection the pool refused has its own line, one for each stretch.
+      if (connectionWaitRefusalIn(error) !== null) return;
+      captureBackgroundError(error, { "diary.event": "diary.command_failed", "diary.command": command.kind });
+      logger?.error({ event: "diary.command_failed", ...command, err: error }, "a Diary command broke and was answered as failed");
     },
   };
 }

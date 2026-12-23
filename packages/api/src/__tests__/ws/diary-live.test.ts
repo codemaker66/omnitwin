@@ -420,6 +420,11 @@ describe("registerDiaryLive — source contract", () => {
     expect(source).toContain("clearInterval");
   });
 
+  it("gives a command the server's log, where one that breaks is told of", async () => {
+    const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
+    expect(source).toContain("realDiaryCommandDeps(db, server.log)");
+  });
+
   it("heartbeats every 20 seconds per Canon §15 and never holds the process open", async () => {
     const source = await readFile(resolve("src/ws/diary-live.ts"), "utf-8");
     expect(source).toContain("20_000");

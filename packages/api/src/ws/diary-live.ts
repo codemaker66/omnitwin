@@ -910,7 +910,7 @@ export async function registerDiaryLive(
             commandActor,
             commandVenueId,
             command,
-            realDiaryCommandDeps(db),
+            realDiaryCommandDeps(db, server.log),
           );
           send(execution.ack);
           // Commit → broadcast, on the SAME bus path REST mutations use, so

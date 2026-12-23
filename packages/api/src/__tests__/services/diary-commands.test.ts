@@ -86,6 +86,7 @@ function deps(overrides: Partial<DiaryCommandDeps> = {}): DiaryCommandDeps {
     }),
     serialize: vi.fn().mockReturnValue({ id: BOOKING_ROW.id } as never),
     loadBookingById: vi.fn().mockResolvedValue(BOOKING_ROW),
+    reportFailure: vi.fn(),
     ...overrides,
   };
 }
@@ -289,9 +290,10 @@ describe("executeDiaryCommand", () => {
     expect(result.changed).toEqual({ kind: "booking.updated", bookingId: elsewhere.id, venueId: OTHER_VENUE });
   });
 
-  it("an unexpected throw becomes a calm rejected ack, never an unhandled rejection", async () => {
+  it("an unexpected throw becomes a calm rejected ack, never an unhandled rejection, and is reported once", async () => {
+    const lost = new Error("connection lost");
     const d = deps({
-      runInTransaction: vi.fn().mockRejectedValue(new Error("connection lost")),
+      runInTransaction: vi.fn().mockRejectedValue(lost),
     });
     const result = await executeDiaryCommand(DB, ACTOR, VENUE, CREATE_COMMAND, d);
     expect(result.ack).toMatchObject({
@@ -301,6 +303,25 @@ describe("executeDiaryCommand", () => {
       replay: false,
     });
     expect(result.changed).toBeNull();
+    // The answer is calm, so nothing else would ever tell of it.
+    expect(d.reportFailure).toHaveBeenCalledExactlyOnceWith(lost,
+      { commandId: CREATE_COMMAND.commandId, kind: "booking.create", venueId: VENUE });
+  });
+
+  it("reports neither a refusal nor a command asked for again: both were answered", async () => {
+    const refused = deps({
+      createBooking: vi.fn().mockResolvedValue({ ok: false, status: 409, code: "INK_SLOT_TAKEN", error: "Taken" }),
+    });
+    await executeDiaryCommand(DB, ACTOR, VENUE, CREATE_COMMAND, refused);
+    const again = deps({
+      recordCommand: vi.fn().mockResolvedValue("duplicate"),
+      readRecordedCommand: vi.fn().mockResolvedValue({
+        commandId: CREATE_COMMAND.commandId, venueId: VENUE, userId: ACTOR.id, outcome: "applied", statusCode: 201, errorCode: null, bookingId: BOOKING_ROW.id,
+      }),
+    });
+    expect((await executeDiaryCommand(DB, ACTOR, VENUE, CREATE_COMMAND, again)).ack.replay).toBe(true);
+    expect(refused.reportFailure).not.toHaveBeenCalled();
+    expect(again.reportFailure).not.toHaveBeenCalled();
   });
 });
 

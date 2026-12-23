@@ -157,7 +157,7 @@ async function runKeyedCommand(
     request.user,
     actorVenueId,
     command,
-    realDiaryCommandDeps(db),
+    realDiaryCommandDeps(db, request.log),
   );
   if (execution.changed !== null) {
     // Fresh commit → broadcast, exactly like the keyless adapters (the
@@ -350,7 +350,7 @@ export async function bookingRoutes(
         asked.venueId,
         { commandId: key.commandId, kind: "enquiry.convert" },
         (tx) => holdFromEnquiryCore(tx, request.user, input),
-        realDiaryCommandDeps(db),
+        realDiaryCommandDeps(db, request.log),
       );
       if (execution.changed !== null) {
         publishDiaryChanged(request, execution.changed.venueId, execution.changed.kind, execution.changed.bookingId);
