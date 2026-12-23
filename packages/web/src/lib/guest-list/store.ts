@@ -527,7 +527,14 @@ export interface GuestListStore {
    * the same moment by two tabs can still share one: see the paper page.
    */
   save(list: GuestList, loaded: Stamp | null, opts?: SaveOptions): Promise<Saved>;
-  erase(planId: string): Promise<void>;
+  /**
+   * Removes a plan's list and its portraits. With `asked`, the stamp of the copy
+   * the person was asked about (null: they were shown none that is stored), it
+   * removes that copy and no other: what is stored is compared in the same turn
+   * of the cross-tab lock as it is removed, so a list another tab kept while
+   * this one waited for its turn stays, with its portraits.
+   */
+  erase(planId: string, asked?: Stamp | null): Promise<void>;
   /**
    * Removes what is stored for a plan only while it still cannot be read as a
    * list, compared and deleted in one step of the store. A list is never
@@ -782,8 +789,13 @@ export function createGuestListStore(
     }
   }
 
-  async function erase(planId: string): Promise<void> {
+  async function erase(planId: string, asked: Stamp | null | undefined): Promise<void> {
     try {
+      if (asked !== undefined) {
+        const stored = await handle.get(planId);
+        const parsed = stored === null ? null : GuestListSchema.safeParse(stored.value);
+        if (parsed !== null && !(parsed.success && asked !== null && sameStamp(stampOf(parsed.data), asked))) return;
+      }
       // The portraits first. When the store refuses them, the list stays too, and the page reads it
       // back and says it was not deleted: a list never goes while its pictures stay behind.
       if (photos !== undefined && !(await photos.clearPlan(planId))) return;
@@ -872,8 +884,8 @@ export function createGuestListStore(
       const alone = await exclusive((guarded) => save(list, loaded, opts, guarded));
       return alone.ran ? alone.value : { kind: "busy" };
     },
-    erase: async (planId) => {
-      await exclusive(() => erase(planId));
+    erase: async (planId, asked) => {
+      await exclusive(() => erase(planId, asked));
     },
     eraseUnreadable: async (planId) => {
       await exclusive(() => eraseUnreadable(planId));
