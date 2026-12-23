@@ -3,12 +3,13 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { z } from "zod";
+import { startedWithThisFile } from "../lib/operator-script.js";
 
 // ---------------------------------------------------------------------------
 // The API's integration suite as a required gate (T-794). CI's Test job runs
@@ -324,8 +325,7 @@ export async function runIntegrationPostgresTests(): Promise<void> {
   }
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   void runIntegrationPostgresTests().catch((error: unknown) => {
     // eslint-disable-next-line no-console -- deliberate failure output for the required CI command
     console.error(error instanceof Error ? error.message : "Integration suite gate failed");

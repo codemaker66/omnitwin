@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { S3Client, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { parseArgs } from "node:util";
+import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { z } from "zod";
+import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
 
 // ---------------------------------------------------------------------------
 // Publish staged Gaussian-splat tiles, or one versioned room package, to R2.
@@ -11,15 +13,17 @@ import { S3Client, HeadObjectCommand, PutObjectCommand } from "@aws-sdk/client-s
 // the eight Trades Hall rooms), so production reads them from R2 under the same
 // path shape the dev middleware serves: splats/<venue>/<room>/<tile>.
 //
-// Idempotent and safe to re-run: a tile already present at the same byte length
-// is skipped, so a partial or interrupted run resumes rather than re-uploading a
-// gigabyte. It only reads the staging root and writes objects; it never deletes,
-// and never touches a capture root.
+// What is published stays as it is: browsers keep every object for a year. A
+// file already there with the same bytes is skipped, so an interrupted run is
+// simply run again; one there with other bytes is reported and left alone. It
+// reads the staging root and writes objects; it never deletes, and never
+// touches a capture root.
 //
 // A room package (--package <room>/<package>/v<number>, e.g. the Grand Hall's
-// photographic floor skin) is checksummed and immutable per version: a rebuilt
-// package is staged and published as the next version (v2) rather than
-// overwriting v1, because objects are cached as immutable for a year.
+// photographic floor skin) is published whole or not at all: its manifest,
+// <package>.json, names every file with its SHA-256 (tools/floor-skin), only
+// those go up, and nothing does while one is missing or different. A rebuilt
+// package is staged and published as the next version (v2).
 //
 // Credentials come from packages/api/.env and are never printed.
 //
@@ -118,12 +122,16 @@ export function collectTiles(stagedRoot: string, venue: string): Tile[] {
   return tiles.sort((a, b) => a.room.localeCompare(b.room) || a.file.localeCompare(b.file));
 }
 
-export interface PackageFile {
+/** One staged file and where it goes. */
+export interface StagedFile {
   readonly key: string;
   readonly path: string;
   readonly bytes: number;
   readonly contentType: string;
-  readonly sha256: string;
+  /** The checksum its package's manifest gives it; null for a tile, which has none written down. */
+  readonly expectedSha256: string | null;
+  /** The manifest: held back while any file before it has not gone up, so a reader never finds one whose files are absent. */
+  readonly last: boolean;
 }
 
 /** Package files keep their real content type; splat tiles never need one. */
@@ -142,292 +150,254 @@ export function packageContentType(name: string): string {
   return PACKAGE_CONTENT_TYPES[ext] ?? CONTENT_TYPE;
 }
 
-const PACKAGE_PATH_SEGMENT = /^[a-z0-9][a-z0-9-]*$/;
-const PACKAGE_PATH_VERSION = /^v[0-9]+$/;
+const PATH_SEGMENT = /^[a-z0-9][a-z0-9-]*$/u;
+const PACKAGE_VERSION = /^v[0-9]+$/u;
+
+const PackageManifestSchema = z.object({
+  // Names beside the manifest only: no folder, no hidden file, never the manifest itself.
+  files: z.record(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u), z.string().regex(/^[0-9a-f]{64}$/u)),
+}).loose();
+
+export interface StagedPackage {
+  readonly files: readonly StagedFile[];
+  /** What else stands in the folder: said, never published. */
+  readonly leftOut: readonly string[];
+}
+
+const sha256Of = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+/** A file of its own: a link could lead anywhere on this computer. */
+function isPlainFile(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true;
+}
 
 /**
- * A room package (T-639) is a small, versioned bundle staged beside a room's
- * splat tiles — e.g. the Grand Hall's photographic floor skin. Every file
- * directly inside the version directory is collected (no recursion, so a
- * `scratch/` working folder beside the package is never published); the
- * manifest (the one file ending in `.json`) sorts last so a reader never
- * finds a manifest whose other files are absent.
+ * One staged room package (T-639), checked against its own manifest: every file
+ * the manifest names must be there with the bytes it names. Null when nothing is
+ * staged at that path; throws, naming every file at fault, when it is not whole.
  */
-export function collectPackage(stagedRoot: string, venue: string, packagePath: string): PackageFile[] {
-  const segments = packagePath.split("/");
-  const validPackagePath = segments.length === 3 && segments.every((segment, index) => (
-    index === 2 ? PACKAGE_PATH_VERSION.test(segment) : PACKAGE_PATH_SEGMENT.test(segment)
-  ));
-  if (!validPackagePath) {
+export function collectPackage(stagedRoot: string, venue: string, packagePath: string): StagedPackage | null {
+  const [room, name, version, ...more] = packagePath.split("/");
+  if (room === undefined || name === undefined || version === undefined || more.length > 0
+    || !PATH_SEGMENT.test(room) || !PATH_SEGMENT.test(name) || !PACKAGE_VERSION.test(version)) {
     throw new Error(`Invalid package path "${packagePath}": expected <room>/<package>/v<number>`);
   }
+  const dir = join(stagedRoot, venue, room, name, version);
+  if (!existsSync(dir)) return null;
 
-  const dir = join(stagedRoot, venue, packagePath);
-  if (!existsSync(dir)) return [];
-
-  const names = readdirSync(dir).filter((name) => statSync(join(dir, name)).isFile());
-  names.sort((a, b) => {
-    const aJson = a.toLowerCase().endsWith(".json");
-    const bJson = b.toLowerCase().endsWith(".json");
-    if (aJson !== bJson) return aJson ? 1 : -1;
-    return a.localeCompare(b);
-  });
-
-  return names.map((name) => {
-    const path = join(dir, name);
-    const bytes = readFileSync(path);
-    return {
-      key: `splats/${venue}/${packagePath}/${name}`,
-      path,
-      bytes: bytes.byteLength,
-      contentType: packageContentType(name),
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-    };
-  });
-}
-
-export type PackageUploadAction = "put" | "skip" | "conflict";
-
-/**
- * A published package version is immutable: the same bytes may be re-sent (a
- * resumed or repeated run skips them), but different or unverifiable bytes at
- * an already-published key are a conflict rather than a silent overwrite —
- * unlike tile mode's byte-length-only check, which cannot tell a rebuilt
- * fixed-size `.i16`/`.u8` file from the one already on the bucket.
- */
-export function packageUploadAction(
-  localSha256: string,
-  remote: { readonly sha256: string | undefined } | null,
-): PackageUploadAction {
-  if (remote === null) return "put";
-  if (remote.sha256 === localSha256) return "skip";
-  return "conflict";
-}
-
-/** A HEAD miss surfaces as this error shape; any other HEAD failure is real. */
-function isNotFound(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const value = error as Error & { name: string; $metadata?: { httpStatusCode?: number } };
-  return value.name === "NotFound" || value.$metadata?.httpStatusCode === 404;
-}
-
-/**
- * Publishes one staged room package version. Every object is checksummed
- * (see `packageUploadAction`): a matching key is skipped so a resumed or
- * repeated run is safe, but a key already published with different bytes is
- * a failure rather than a silent overwrite. The manifest — the collected
- * order's final `.json` file — is withheld if any earlier file in this run
- * failed, so a reader never finds a manifest whose files are absent.
- */
-async function runPackageMode(
-  stagedRoot: string,
-  venue: string,
-  packagePath: string,
-  config: R2Config,
-  dryRun: boolean,
-): Promise<void> {
-  let files: PackageFile[];
+  const manifestName = `${name}.json`;
+  const manifestPath = join(dir, manifestName);
+  if (!isPlainFile(manifestPath)) throw new Error(`${dir} has no ${manifestName}, which names the package's files.`);
+  const manifestBytes = readFileSync(manifestPath);
+  let manifest: z.infer<typeof PackageManifestSchema>;
   try {
-    files = collectPackage(stagedRoot, venue, packagePath);
-  } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-    process.exitCode = 1;
-    return;
+    manifest = PackageManifestSchema.parse(JSON.parse(manifestBytes.toString("utf8")));
+  } catch {
+    throw new Error(`${manifestPath} does not list the package's files with their SHA-256 checksums.`);
   }
+  const listed = Object.entries(manifest.files).sort(([a], [b]) => a.localeCompare(b));
+  if (listed.length === 0) throw new Error(`${manifestPath} lists no files.`);
 
-  if (files.length === 0) {
-    process.stderr.write(`No package files under ${join(stagedRoot, venue, packagePath)}.\n`);
-    process.exitCode = 1;
-    return;
-  }
-
-  const totalBytes = files.reduce((sum, file) => sum + file.bytes, 0);
-  process.stdout.write(
-    `${String(files.length)} files, ${(totalBytes / 1024 / 1024).toFixed(0)} MB -> ` +
-    `bucket ${config.bucket} as splats/${venue}/${packagePath}/<file>\n`,
-  );
-  process.stdout.write(`Public base: ${config.publicUrl}\n\n`);
-
-  if (dryRun) {
-    for (const file of files) {
-      process.stdout.write(`  would put ${file.key} (${file.contentType}, sha256 ${file.sha256.slice(0, 12)})\n`);
-    }
-    return;
-  }
-
-  const s3 = new S3Client({
-    region: "auto",
-    endpoint: `https://${config.accountId}.r2.cloudflarestorage.com`,
-    credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
+  const problems: string[] = [];
+  const staged = (file: string, path: string, bytes: Uint8Array, last: boolean): StagedFile => ({
+    key: `splats/${venue}/${packagePath}/${file}`,
+    path,
+    bytes: bytes.byteLength,
+    contentType: packageContentType(file),
+    expectedSha256: sha256Of(bytes),
+    last,
   });
+  const files = listed.flatMap(([file, sha256]) => {
+    const path = join(dir, file);
+    if (file === manifestName) {
+      problems.push(`${file}: a manifest cannot list itself`);
+      return [];
+    }
+    if (!isPlainFile(path)) {
+      problems.push(`${file}: listed in ${manifestName} but not staged as a file of its own`);
+      return [];
+    }
+    const bytes = readFileSync(path);
+    if (sha256Of(bytes) !== sha256) {
+      problems.push(`${file}: not the bytes ${manifestName} lists`);
+      return [];
+    }
+    return [staged(file, path, bytes, false)];
+  });
+  if (problems.length > 0) throw new Error(`The package in ${dir} is not whole, so nothing was published.\n  ${problems.join("\n  ")}`);
 
+  const published = new Set([manifestName, ...listed.map(([file]) => file)]);
+  return {
+    files: [...files, staged(manifestName, manifestPath, manifestBytes, true)],
+    leftOut: readdirSync(dir).filter((entry) => !published.has(entry)).sort(),
+  };
+}
+
+export type UploadAction = "put" | "skip" | "conflict";
+
+/**
+ * What is published is never written over: the same bytes are skipped, and
+ * different bytes, or bytes nobody can check, are a conflict.
+ */
+export function uploadAction(localSha256: string, remote: { readonly sha256: string | undefined } | null): UploadAction {
+  if (remote === null) return "put";
+  return remote.sha256 === localSha256 ? "skip" : "conflict";
+}
+
+function statusOf(error: unknown): number | undefined {
+  return error instanceof Error && "$metadata" in error
+    ? (error.$metadata as { readonly httpStatusCode?: number } | undefined)?.httpStatusCode
+    : undefined;
+}
+
+export type ObjectClient = Pick<S3Client, "send">;
+
+/** The published object's checksum, or null when there is none at that key. Only a 404 says so: any other failure is thrown. */
+async function publishedSha256(s3: ObjectClient, bucket: string, key: string, bytes: number): Promise<{ readonly sha256: string | undefined } | null> {
+  let head;
+  try {
+    head = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+  } catch (error) {
+    if (statusOf(error) === 404) return null;
+    throw error;
+  }
+  const recorded = head.Metadata?.["sha256"];
+  if (recorded !== undefined) return { sha256: recorded };
+  // Published before checksums were kept: another size settles it, and the same size is read back and compared.
+  if (head.ContentLength !== bytes) return { sha256: undefined };
+  const body = await (await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }))).Body?.transformToByteArray();
+  return { sha256: body === undefined ? undefined : sha256Of(body) };
+}
+
+/** Publishes one file: true when it went up, false when the same bytes were there already. Throws when it could not. */
+async function publishFile(s3: ObjectClient, bucket: string, file: StagedFile): Promise<boolean> {
+  // One reading of the file gives what is sent and both checksums, so they cannot disagree.
+  const body = readFileSync(file.path);
+  const sha256 = sha256Of(body);
+  if (file.expectedSha256 !== null && sha256 !== file.expectedSha256) throw new Error("changed on this computer while the package was being published");
+  const conflict = "already published with other bytes, which browsers keep for a year; publish the new ones under a new name or version";
+  const action = uploadAction(sha256, await publishedSha256(s3, bucket, file.key, body.byteLength));
+  if (action === "conflict") throw new Error(conflict);
+  if (action === "skip") return false;
+  try {
+    await s3.send(new PutObjectCommand({
+      Bucket: bucket,
+      Key: file.key,
+      Body: body,
+      ContentType: file.contentType,
+      CacheControl: CACHE_CONTROL,
+      ChecksumSHA256: createHash("sha256").update(body).digest("base64"),
+      Metadata: { sha256 },
+      // Only where nothing stands yet: somebody else may be publishing the same thing.
+      IfNoneMatch: "*",
+    }));
+    return true;
+  } catch (error) {
+    if (statusOf(error) !== 412) throw error;
+    if (uploadAction(sha256, await publishedSha256(s3, bucket, file.key, body.byteLength)) !== "skip") throw new Error(conflict, { cause: error });
+    return false;
+  }
+}
+
+const megabytes = (bytes: number, digits: number): string => `${(bytes / 1024 / 1024).toFixed(digits)} MB`;
+
+/** Publishes the files in order and says what became of each; the exit code. */
+export async function publishFiles(s3: ObjectClient, bucket: string, files: readonly StagedFile[], say: (words: string) => void): Promise<number> {
   let uploaded = 0;
   let skipped = 0;
   let uploadedBytes = 0;
   const failures: string[] = [];
-
   for (const [index, file] of files.entries()) {
-    const isManifest = file.key.toLowerCase().endsWith(".json");
-    if (isManifest && failures.length > 0) {
-      failures.push(`${file.key}: manifest withheld because ${String(failures.length)} package file(s) failed`);
+    if (file.last && failures.length > 0) {
+      failures.push(`${file.key}: held back, because ${String(failures.length)} of its files did not go up`);
       continue;
     }
-
     try {
-      let remote: { readonly sha256: string | undefined } | null;
-      try {
-        const head = await s3.send(new HeadObjectCommand({ Bucket: config.bucket, Key: file.key }));
-        remote = { sha256: head.Metadata?.["sha256"] };
-      } catch (headError) {
-        if (!isNotFound(headError)) throw headError;
-        remote = null;
-      }
-
-      const action = packageUploadAction(file.sha256, remote);
-      if (action === "skip") {
+      if (!await publishFile(s3, bucket, file)) {
         skipped += 1;
         continue;
       }
-      if (action === "conflict") {
-        failures.push(
-          `${file.key}: already published with different bytes; stage and publish a new version directory instead`,
-        );
-        continue;
-      }
-
-      const body = readFileSync(file.path);
-      await s3.send(new PutObjectCommand({
-        Bucket: config.bucket,
-        Key: file.key,
-        Body: body,
-        ContentType: file.contentType,
-        CacheControl: CACHE_CONTROL,
-        ChecksumSHA256: createHash("sha256").update(body).digest("base64"),
-        Metadata: { sha256: file.sha256 },
-      }));
       uploaded += 1;
       uploadedBytes += file.bytes;
-      process.stdout.write(
-        `[${String(index + 1).padStart(3)}/${String(files.length)}] ${file.key} ` +
-        `(${(file.bytes / 1024 / 1024).toFixed(1)} MB)\n`,
-      );
+      say(`[${String(index + 1).padStart(3)}/${String(files.length)}] ${file.key} (${megabytes(file.bytes, 1)})`);
     } catch (error) {
-      failures.push(`${file.key}: ${String(error)}`);
+      failures.push(`${file.key}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
-
-  process.stdout.write(
-    `\nuploaded ${String(uploaded)} (${(uploadedBytes / 1024 / 1024).toFixed(0)} MB), ` +
-    `skipped ${String(skipped)} already present, failed ${String(failures.length)}\n`,
-  );
-  for (const failure of failures) process.stdout.write(`  FAILED ${failure}\n`);
-  if (failures.length > 0) process.exitCode = 1;
+  say(`\nuploaded ${String(uploaded)} (${megabytes(uploadedBytes, 0)}), skipped ${String(skipped)} already there, failed ${String(failures.length)}`);
+  for (const failure of failures) say(`  FAILED ${failure}`);
+  return failures.length === 0 ? 0 : 1;
 }
 
-async function main(): Promise<void> {
-  const argv = process.argv.slice(2);
-  const flag = (name: string): string | null => {
-    const i = argv.indexOf(`--${name}`);
-    return i === -1 ? null : argv[i + 1] ?? null;
-  };
-  const stagedRoot = flag("staged");
-  const venue = flag("venue") ?? "trades-hall";
-  const dryRun = argv.includes("--dry-run");
-  const packagePath = flag("package");
+export interface PublishRequest {
+  readonly stagedRoot: string;
+  readonly venue: string;
+  readonly packagePath: string | null;
+  readonly dryRun: boolean;
+}
 
-  if (stagedRoot === null) {
-    process.stderr.write("Provide --staged <staging root>.\n");
-    process.exitCode = 1;
-    return;
-  }
+/** The command's options. An option it does not know, or one without its value, is refused: a lost --package would publish every tile. */
+export function parsePublishArguments(argv: readonly string[]): PublishRequest {
+  const { values } = parseArgs({
+    args: [...argv],
+    options: { staged: { type: "string" }, venue: { type: "string" }, package: { type: "string" }, "dry-run": { type: "boolean" } },
+  });
+  const stagedRoot = values.staged?.trim() ?? "";
+  if (stagedRoot === "") throw new Error("Provide --staged <staging root>.");
+  const venue = values.venue ?? "trades-hall";
+  if (!PATH_SEGMENT.test(venue)) throw new Error(`"${venue}" is not a venue's folder name.`);
+  if (values.package?.trim() === "") throw new Error("--package needs <room>/<package>/v<number>.");
+  return { stagedRoot, venue, packagePath: values.package ?? null, dryRun: values["dry-run"] === true };
+}
 
-  const config = readR2Config(join(process.cwd(), ".env"));
-  if (typeof config === "string") {
-    process.stderr.write(`${config}\n`);
-    process.exitCode = 1;
-    return;
-  }
-
+/** What the request publishes, in order; throws in plain words when there is nothing to publish or a package is not whole. */
+function filesOf(request: PublishRequest, say: (words: string) => void): readonly StagedFile[] {
+  const { stagedRoot, venue, packagePath } = request;
   if (packagePath !== null) {
-    await runPackageMode(stagedRoot, venue, packagePath, config, dryRun);
-    return;
+    const staged = collectPackage(stagedRoot, venue, packagePath);
+    if (staged === null) throw new Error(`No package under ${join(stagedRoot, venue, packagePath)}.`);
+    if (staged.leftOut.length > 0) say(`Not in the manifest, so not published: ${staged.leftOut.join(", ")}`);
+    return staged.files;
   }
-
   const tiles = collectTiles(stagedRoot, venue);
-  if (tiles.length === 0) {
-    process.stderr.write(`No tiles found under ${join(stagedRoot, venue)}.\n`);
-    process.exitCode = 1;
-    return;
+  if (tiles.length === 0) throw new Error(`No tiles found under ${join(stagedRoot, venue)}.`);
+  return tiles.map((tile) => ({
+    key: `splats/${venue}/${tile.room}/${tile.file}`,
+    path: tile.path,
+    bytes: tile.bytes,
+    contentType: CONTENT_TYPE,
+    expectedSha256: null,
+    last: false,
+  }));
+}
+
+const SHOWN_IN_A_DRY_RUN = 20;
+
+async function main(argv: readonly string[]): Promise<number> {
+  const say = (words: string): void => { process.stdout.write(`${words}\n`); };
+  const request = parsePublishArguments(argv);
+  const files = filesOf(request, say);
+  const config = readR2Config(join(process.cwd(), ".env"));
+  if (typeof config === "string") throw new Error(config);
+  say(`${String(files.length)} files, ${megabytes(files.reduce((sum, file) => sum + file.bytes, 0), 0)} -> bucket ${config.bucket}`);
+  say(`Public base: ${config.publicUrl}\n`);
+  if (request.dryRun) {
+    for (const file of files.slice(0, SHOWN_IN_A_DRY_RUN)) say(`  would publish ${file.key} (${file.contentType})`);
+    if (files.length > SHOWN_IN_A_DRY_RUN) say(`  ... and ${String(files.length - SHOWN_IN_A_DRY_RUN)} more`);
+    say("\nDry run: nothing was published.");
+    return 0;
   }
-
-  const totalBytes = tiles.reduce((sum, tile) => sum + tile.bytes, 0);
-  process.stdout.write(
-    `${String(tiles.length)} tiles, ${(totalBytes / 1024 / 1024).toFixed(0)} MB -> ` +
-    `bucket ${config.bucket} as splats/${venue}/<room>/<tile>\n`,
-  );
-  process.stdout.write(`Public base: ${config.publicUrl}\n\n`);
-
-  if (dryRun) {
-    for (const tile of tiles.slice(0, 5)) {
-      process.stdout.write(`  would put splats/${venue}/${tile.room}/${tile.file}\n`);
-    }
-    process.stdout.write(`  ... and ${String(Math.max(0, tiles.length - 5))} more (dry run)\n`);
-    return;
-  }
-
   const s3 = new S3Client({
     region: "auto",
     endpoint: `https://${config.accountId}.r2.cloudflarestorage.com`,
     credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
   });
-
-  let uploaded = 0;
-  let skipped = 0;
-  let uploadedBytes = 0;
-  const failures: string[] = [];
-
-  for (const [index, tile] of tiles.entries()) {
-    const key = `splats/${venue}/${tile.room}/${tile.file}`;
-    try {
-      // Already present at the same length: skip, so an interrupted run resumes.
-      const head = await s3
-        .send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }))
-        .catch(() => null);
-      if (head !== null && head.ContentLength === tile.bytes) {
-        skipped += 1;
-        continue;
-      }
-
-      const body = readFileSync(tile.path);
-      await s3.send(new PutObjectCommand({
-        Bucket: config.bucket,
-        Key: key,
-        Body: body,
-        ContentType: CONTENT_TYPE,
-        CacheControl: CACHE_CONTROL,
-        ChecksumSHA256: createHash("sha256").update(body).digest("base64"),
-      }));
-      uploaded += 1;
-      uploadedBytes += tile.bytes;
-      process.stdout.write(
-        `[${String(index + 1).padStart(3)}/${String(tiles.length)}] ${key} ` +
-        `(${(tile.bytes / 1024 / 1024).toFixed(1)} MB)\n`,
-      );
-    } catch (error) {
-      failures.push(`${key}: ${String(error)}`);
-    }
-  }
-
-  process.stdout.write(
-    `\nuploaded ${String(uploaded)} (${(uploadedBytes / 1024 / 1024).toFixed(0)} MB), ` +
-    `skipped ${String(skipped)} already present, failed ${String(failures.length)}\n`,
-  );
-  for (const failure of failures) process.stdout.write(`  FAILED ${failure}\n`);
-  if (failures.length > 0) process.exitCode = 1;
+  return publishFiles(s3, config.bucket, files, say);
 }
 
-// Run only when invoked directly; importing the module (as its test does)
-// must not start an upload or touch the exit code.
-const invokedDirectly = process.argv[1] !== undefined
-  && import.meta.url === pathToFileURL(process.argv[1]).href;
-if (invokedDirectly) void main();
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
+  main(operatorArguments(process.argv)).then((code) => { process.exitCode = code; }, (error: unknown) => {
+    process.stderr.write(`${error instanceof Error ? error.message : "The files could not be published"}\n`);
+    process.exitCode = 1;
+  });
+}
