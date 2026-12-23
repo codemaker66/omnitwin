@@ -1,0 +1,307 @@
+{
+ "a-live-key-with-the-flag-is-taken": {
+  "file": "packages/api/src/services/payments/deposit-gateway.ts",
+  "from": "export const LIVE_DEPOSITS_CAN_BE_KEPT: boolean = false;",
+  "to": "export const LIVE_DEPOSITS_CAN_BE_KEPT: boolean = true;"
+ },
+ "a-gateway-is-built-for-a-live-key": {
+  "file": "packages/api/src/services/payments/deposit-gateway.ts",
+  "from": "  if (!isStripeTestSecretKey(secretKey) && !liveCanBeKept) return { status: \"refused\", reason: LIVE_NOT_KEPT };\n",
+  "to": ""
+ },
+ "corners-are-not-measured-from-the-room": {
+  "file": "packages/api/src/services/proposal-layout-snapshot.ts",
+  "from": "outline.map((p) => ({ xM: p.x - minX, zM: p.y - minZ }))",
+  "to": "outline.map((p) => ({ xM: p.x, zM: p.y }))"
+ },
+ "too-many-corners-are-kept": {
+  "file": "packages/api/src/services/proposal-layout-snapshot.ts",
+  "from": "...(outline.length <= MAX_PROPOSAL_ROOM_OUTLINE_POINTS ?",
+  "to": "...(outline.length > 0 ?"
+ },
+ "pieces-left-out-are-not-counted": {
+  "file": "packages/api/src/services/proposal-layout-snapshot.ts",
+  "from": "{ itemsOmitted += 1; continue; }",
+  "to": "continue;"
+ },
+ "corners-never-kept-are-a-change": {
+  "file": "packages/api/src/services/proposal-taken.ts",
+  "from": "return a === null || b === null || same(a, b);",
+  "to": "return a === null ? b === null : b !== null && same(a, b);"
+ },
+ "moved-corners-are-not-seen": {
+  "file": "packages/api/src/services/proposal-taken.ts",
+  "from": "x.length === y.length && x.every((corner, index) => corner === y[index])",
+  "to": "x.length === y.length"
+ },
+ "pieces-added-past-the-most-are-not-seen": {
+  "file": "packages/api/src/services/proposal-taken.ts",
+  "from": "    && sameWhereKept(a.omitted, b.omitted, (x, y) => x === y);",
+  "to": "    ;"
+ },
+ "the-team-is-always-said-to-know": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "return reply.status(409).send(amountMismatch(told));",
+  "to": "return reply.status(409).send(amountMismatch(true));"
+ },
+ "a-page-not-on-record-stays-open": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "      await closeUnneeded();\n      throw error;",
+  "to": "      throw error;"
+ },
+ "nothing-is-said-of-a-page-nobody-could-close": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "} else if (outcome.open.length > 0) {",
+  "to": "} else if (outcome.open.length < 0) {"
+ },
+ "euros-are-shown-as-pounds": {
+  "file": "packages/api/src/services/deposits.ts",
+  "from": "    ...(row.currencyReceived === null || row.currencyReceived.toUpperCase() === row.currency.toUpperCase() ? {} : { currencyReceived: row.currencyReceived.toUpperCase() }),\n",
+  "to": ""
+ },
+ "the-currency-asked-for-is-said-to-be-another": {
+  "file": "packages/api/src/services/deposits.ts",
+  "from": "row.currencyReceived === null || row.currencyReceived.toUpperCase() === row.currency.toUpperCase() ?",
+  "to": "row.currencyReceived === null ?"
+ },
+ "a-second-withdrawal-asks-nothing": {
+  "file": "packages/api/src/routes/deposits.ts",
+  "from": "if (held.cancelledAt !== null) return { row: held, attempts, open };",
+  "to": "if (held.cancelledAt !== null) return { row: held, attempts, open: [] as string[] };"
+ },
+ "the-same-contract-comes-back-unsigned": {
+  "file": "packages/api/src/routes/contracts.ts",
+  "from": "        signature: outcome.signature,",
+  "to": "        signature: null,"
+ },
+ "a-repeat-is-judged-by-where-the-proposal-stands": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "      if (held.is === \"this message\") return reply.status(200).send({ data: sentMessage(held.comment) });\n",
+  "to": ""
+ },
+ "two-at-once-are-not-the-same": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        if (now.is === \"this message\") return { again: now.comment };\n",
+  "to": ""
+ },
+ "other-words-under-the-id-are-this-message": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "&& comment.kind === sent.kind && comment.body === sent.body",
+  "to": "&& comment.kind === sent.kind"
+ },
+ "another-proposals-message-is-this-one": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "return comment.proposalId === sent.proposalId && comment.shareTokenId === sent.shareTokenId && comment.authorType",
+  "to": "return comment.authorType"
+ },
+ "messages-have-no-allowance-of-their-own": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "    config: { rateLimit: { max: 60, timeWindow: \"1 hour\" } },",
+  "to": "    config: {},"
+ },
+ "the-quote-carries-its-records-id": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "return quote === null ? null : { ...quote, quoteId: null };",
+  "to": "return quote;"
+ },
+ "a-lost-answer-is-a-refusal": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "  if (saveMayHaveLanded(error)) return \"unheard\";\n",
+  "to": ""
+ },
+ "every-try-has-another-id": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "if (current.current?.words !== words)",
+  "to": "if (current.current?.id !== words)"
+ },
+ "the-count-is-taken-at-the-later-press": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "    return current.current;\n",
+  "to": "    return { ...current.current, saidBefore: saidNow };\n"
+ },
+ "an-id-outlives-its-message": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "const spent = useCallback((): void => { current.current = null; }, []);",
+  "to": "const spent = useCallback((): void => undefined, []);"
+ },
+ "a-refused-id-is-used-again": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "error.code === \"MESSAGE_ID_TAKEN\"",
+  "to": "error.code === \"\""
+ },
+ "an-earlier-request-is-taken-for-this-one": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "timesSaid(shown, \"request_changes\", asked) > askedBefore",
+  "to": "timesSaid(shown, \"request_changes\", asked) >= askedBefore"
+ },
+ "an-earlier-message-is-taken-for-this-one": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "timesSaid(shown, \"comment\", tracking.words) > saidBefore",
+  "to": "timesSaid(shown, \"comment\", tracking.words) >= saidBefore"
+ },
+ "the-venues-words-count-as-the-clients": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "comment.from === \"client\" && comment.kind === kind",
+  "to": "comment.kind === kind"
+ },
+ "no-connection-is-a-closed-link": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "current.kind === \"ready\" ? current : { kind: \"unreachable\" }",
+  "to": "current.kind === \"ready\" ? current : { kind: \"closed\" }"
+ },
+ "a-link-copied-short-is-no-connection": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": " || error.status === 400);",
+  "to": ");"
+ },
+ "the-hours-limit-is-not-said": {
+  "file": "packages/web/src/pages/ProposalPage.tsx",
+  "from": "  if (error.code === \"RATE_LIMITED\") return \"busy\";\n",
+  "to": ""
+ },
+ "pieces-turn-the-wrong-way": {
+  "file": "packages/web/src/components/proposal/ProposalLayoutVisual.tsx",
+  "from": "rotate(${String(-item.rotationDeg)}",
+  "to": "rotate(${String(item.rotationDeg)}"
+ },
+ "every-room-is-a-box": {
+  "file": "packages/web/src/components/proposal/ProposalLayoutVisual.tsx",
+  "from": "{snapshot.outline === undefined",
+  "to": "{snapshot.outline !== null"
+ },
+ "pieces-left-out-are-not-said": {
+  "file": "packages/web/src/components/proposal/proposal-document-format.ts",
+  "from": "  return snapshot.itemsOmitted === 0 ? null",
+  "to": "  return snapshot.itemsOmitted >= 0 ? null"
+ },
+ "the-proposal-ends-after-the-contract": {
+  "file": "packages/web/src/components/proposal/ProposalDocument.tsx",
+  "from": "        {settles && <div className=\"pd-foot pd-foot--paper\">{ending}</div>}\n",
+  "to": ""
+ },
+ "a-lost-signature-is-no-signature": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "        if (saveMayHaveLanded(error)) { heardFrom(await read()); return; }\n",
+  "to": ""
+ },
+ "a-signature-waits-for-the-next-read": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": ".then((kept) => { showSigned(kept); return read(); })",
+  "to": ".then(() => read())"
+ },
+ "the-tick-outlives-its-contract": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "    if (changed !== null) setConsent(false);\n",
+  "to": ""
+ },
+ "paper-says-not-signed-when-nobody-knows": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "{unheard ? PRINTED_UNHEARD : printedUnsigned(load.readAt)}",
+  "to": "{printedUnsigned(load.readAt)}"
+ },
+ "paper-gives-the-printing-moment": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "printedUnsigned(load.readAt)",
+  "to": "printedUnsigned(Date.now())"
+ },
+ "the-section-goes-in-silence": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "    if (failure === null) return null;\n",
+  "to": "    if (failure !== \"\") return null;\n"
+ },
+ "a-closed-link-says-try-again": {
+  "file": "packages/web/src/components/proposal/ClientContract.tsx",
+  "from": "const code = closed ? \"CONTRACT_NOT_SIGNABLE\" : error",
+  "to": "const code = error"
+ },
+ "a-page-brought-back-stays-stuck": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "      setOpening(false);\n      void read();\n",
+  "to": "      void read();\n"
+ },
+ "a-page-brought-back-is-not-read": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "      setOpening(false);\n      void read();\n",
+  "to": "      setOpening(false);\n"
+ },
+ "a-changed-deposit-is-still-payable": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "        if (why !== null) setOutdated(why);\n",
+  "to": ""
+ },
+ "a-withdrawn-deposit-just-goes": {
+  "file": "packages/web/src/components/proposal/ClientDeposit.tsx",
+  "from": "    if (failure === null) return null;\n",
+  "to": "    if (failure !== undefined) return null;\n"
+ },
+ "an-unread-contract-looks-current": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "current.kind === \"ready\" ? { ...current, stale: true } : { kind: \"error\" }",
+  "to": "current.kind === \"ready\" ? current : { kind: \"error\" }"
+ },
+ "a-colleagues-version-is-taken-for-mine": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "version.version > sent.shown && version.document.terms === sent.terms",
+  "to": "version.version > sent.shown"
+ },
+ "a-second-press-forgets-the-first": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "setUnheard((current) => [...current.filter((earlier) => earlier.terms !== sent.terms), sent]);",
+  "to": "setUnheard([sent]);"
+ },
+ "a-version-found-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "setLanded(standsForThem && version === latestVersion ? null : version);",
+  "to": "setLanded(null);"
+ },
+ "a-lost-save-is-not-looked-for": {
+  "file": "packages/web/src/components/dashboard/proposals/ContractPanel.tsx",
+  "from": "if (saveMayHaveLanded(error)) {",
+  "to": "if (error === null) {"
+ },
+ "an-unread-deposit-looks-current": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "current.kind === \"ready\" ? { ...current, stale: true } : { kind: \"error\" }",
+  "to": "current.kind === \"ready\" ? current : { kind: \"error\" }"
+ },
+ "the-warning-goes-with-the-request": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "          onWithdrawn({ requestId: request.id, words: error.message });\n",
+  "to": ""
+ },
+ "the-warning-outlives-stripes-word": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "request.state === \"cancelled\" && pageUnreported(request)",
+  "to": "request.state !== \"requested\""
+ },
+ "a-page-closed-is-said-to-be-open": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "const page = request.id === withdrawn?.requestId ? null : pageLeftOpen(request, at);",
+  "to": "const page = pageLeftOpen(request, at);"
+ },
+ "the-new-request-waits-for-the-next-read": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "{ ...current, view: withRequest(current.view, made) }",
+  "to": "current"
+ },
+ "a-lost-request-is-unsaved": {
+  "file": "packages/web/src/components/dashboard/proposals/DepositPanel.tsx",
+  "from": "if (saveMayHaveLanded(error)) { await onUnheard(); setUnheard(true); } else setFailure(refusalWords(error));",
+  "to": "setFailure(refusalWords(error));"
+ },
+ "a-bank-payment-is-paid": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "Not paid yet: a bank payment is on its way.",
+  "to": "Paid by a bank payment."
+ },
+ "no-amount-is-nought-pounds": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": "if (payment === null || payment.amountReceivedMinor === null) return",
+  "to": "if (payment === null) return"
+ },
+ "a-page-stays-open-for-ever": {
+  "file": "packages/web/src/components/dashboard/proposals/deposit-format.ts",
+  "from": " && Date.parse(payment.createdAt) + DEPOSIT_PAGE_LIFETIME_MS > at) ?? null;",
+  "to": ") ?? null;"
+ }
+}

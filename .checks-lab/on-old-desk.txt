@@ -1,0 +1,21 @@
+a save whose answer was lost > shows the version it made, closes the form and forgets the words, when the contract read again has it
+a save whose answer was lost > says it cannot tell while the contract cannot be read, and settles once it can
+a save whose answer was lost > does not take a colleague's newer version for the one it sent
+a save whose answer was lost > keeps a first version's form and words, and says they are not on record, when a colleague prepared one meanwhile
+a save whose answer was lost > closes a first version's form when the version found is the one it made
+a save whose answer was lost > says which version it made when a colleague has prepared a newer one after it, and asks for no other save
+a save whose answer was lost > keeps words written on after the save when the version it made is found the latest
+a save whose answer was lost > keeps words written on after the save when the version it made is found behind a colleague's newer one
+a save whose answer was lost > is still looked for after a second press: refused for a colleague's newer version, the one it made is named
+a save whose answer was lost > is still looked for after other words were sent and refused, which stay in the form
+a save whose answer was lost > is no longer spoken of once the person keeps the version on record
+a version read whole > gives an earlier signed version's own words, parties, event and price beside the newer one
+a version read whole > can be read on an archived proposal too, where nothing can be changed
+what a press on the deposit leaves said > keeps saying a payment page may still be open after the request has moved to the earlier ones, until Stripe says
+what a press on the deposit leaves said > keeps saying the client paid as it was withdrawn until the payment itself shows, in sight
+what a press on the deposit leaves said > says a page may still be open to whoever reads the deposit later, and not where Stripe answered that it was closed
+what a press on the deposit leaves said > shows the request it made, and the one it withdrew, when the deposit cannot be read again after it
+what a press on the deposit leaves said > reads the deposit again for a request nobody answered, and says which it was
+what a press on the deposit leaves said > reads the deposit again for a withdrawal nobody answered, and says which it was
+the deposit on the desk, in the booker's words > never calls money paid that has not settled, nor gives an amount Stripe did not
+the deposit on the desk, in the booker's words > knows the page a withdrawn request may have left open, for the hour a page lasts

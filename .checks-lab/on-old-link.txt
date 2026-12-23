@@ -1,0 +1,6 @@
+the client's proposal page on isolated PostgreSQL > keeps a message sent again under its id once, tells the team once, and answers it as the first time, even once accepted
+the client's proposal page on isolated PostgreSQL > does not move a proposal sent again since when an earlier request for changes is repeated
+the client's proposal page on isolated PostgreSQL > keeps one of two of the same message sent at once
+the client's proposal page on isolated PostgreSQL > refuses an id that any other message holds, keeps nothing under it, and says nothing of what it holds
+the client's proposal page on isolated PostgreSQL > gives a connection its own hourly allowance for messages and for accepting
+the client's proposal page on isolated PostgreSQL > sends the client the quote without the id the venue's own record has

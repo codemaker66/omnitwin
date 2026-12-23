@@ -1,0 +1,6 @@
+the contract's electronic signature on migrated PostgreSQL > answers the same contract prepared again with the signature the client has put on it since
+deposits through the routes on migrated PostgreSQL > the client pays > is not told that the venue team knows of it when their notice could not be written
+deposits through the routes on migrated PostgreSQL > the client pays > cannot be paid on a page that could not be put on record: it is closed at Stripe, and the next press opens one that is
+deposits through the routes on migrated PostgreSQL > a payment Stripe reported in another currency > is told to the venue in that currency's name, and one in the currency asked for is not
+deposits through the routes on migrated PostgreSQL > when Stripe and our record disagree for a moment (the webhook lags) > asks Stripe about the page again when a withdrawn request is withdrawn again, and says so while it cannot be closed
+deposits through the routes on migrated PostgreSQL > with payments refused (a live key without the live flag) > says so when a request is withdrawn whose payment page it cannot close, and nothing when there is no page
