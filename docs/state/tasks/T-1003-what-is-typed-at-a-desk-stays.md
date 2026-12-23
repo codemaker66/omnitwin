@@ -18,13 +18,13 @@
 - **What is kept is what changed, not a copy of the form** (`record-changes.ts`). A colleague's newer value shows in every
   field the person left alone. Where both changed the same field, both are shown whole, and theirs is replaced only by a
   press made knowing it.
-- **A save that nobody answered is called neither saved nor failed.** On the rota the week, read again, says whether the
-  shift was added or the change was made, and until then the same shift cannot be added a second time. One just like it
-  that may be another, a colleague's or an older one in a week that was not on screen, is not taken for it: the desk
-  says that it is there, and to look before adding it again. A new shift that was added is opened as the shift it now
-  is, never as a blank one to add again. An enquiry, and a client's setup, are read again and said as they stand. For a
-  person, leave, a rate, a venue or a figure the desk says that nobody can tell, and where to look before doing it
-  again.
+- **A save that nobody answered is called neither saved nor failed.** On the rota the shift's own week, read again, says
+  whether it was added or the change was made. Until then it cannot be added a second time, whichever week is on screen,
+  and the form says why. One just like it that may be another, a colleague's or an older one in a week that was not on
+  screen, is not taken for it: the desk says that it is there, and to look before adding it again. A new shift that was
+  added is opened as the shift it now is, never as a blank one to add again. An enquiry, and a client's setup, are read
+  again and said as they stand. For a person, leave, a rate, a venue or a figure the desk says that nobody can tell, and
+  where to look before doing it again.
 - **An answer that comes late does not move the person.** It is said by name, above the desk or in a notice that stays, and
   never takes the panel, the note or the field they have turned to since. One enquiry's slow change no longer shows as
   saving on the next.
@@ -45,6 +45,7 @@
 ## Not in this change
 
 - The words live in the page. Closing the browser, after its question, loses them.
-- Adding a person, leave, a rate or a figure twice after a lost answer is warned of, not prevented.
+- Adding a person, leave, a rate or a figure twice after a lost answer is warned of, not prevented. So is a shift whose
+  own week, read again, holds one just like it that may be another.
 - A client email changed on one device, whose notification is then read on another, cannot be reached from a page that
   never listed that notification.

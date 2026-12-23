@@ -700,6 +700,31 @@ describe("RotaView says what became of a save, where it belongs", () => {
     expect(notSaved()).toEqual([]);
   });
 
+  it("cannot add a shift again whose answer was lost, for another week either, until its own week has been read", async () => {
+    weeksHave([], []);
+    renderView();
+    await addUnanswered("2026-10-14");
+    const adds = (): HTMLElement => within(panelNow()).getByRole("button", { name: "Add shift" });
+    // This week has been read again since, and says nothing of the other one.
+    await waitFor(() => { expect(mocks.week).toHaveBeenCalledTimes(2); });
+    expect(adds().hasAttribute("disabled")).toBe(true);
+    const why = within(panelNow()).getByText("This shift cannot be added again until you have opened the week of 12 October: nobody can tell yet whether it was added.");
+    expect(adds().getAttribute("aria-describedby")).toBe(why.id);
+    type("Bring the long cable");
+    const form = adds().closest("form");
+    if (form === null) throw new Error("the button has no form");
+    fireEvent.submit(form);
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Later week" }));
+    await screen.findByText("Week of 12 October 2026");
+    expect(screen.getByText(`${NEW_SHIFT}: No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed.`)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: NEW_SHIFT }));
+    await screen.findByText("Week of 5 October 2026");
+    expect(note().value).toBe("Bring the long cable");
+    expect(adds().hasAttribute("disabled")).toBe(false);
+    expect(within(panelNow()).queryByText(/cannot be added again/u)).toBeNull();
+  });
+
   it("reads the week again when a change has no answer, and says that it is there", async () => {
     mocks.update.mockRejectedValue(NO_ANSWER);
     renderView();

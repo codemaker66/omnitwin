@@ -7,6 +7,8 @@ import {
   rotaDayMonth,
   rotaDurationWords,
   rotaIsUnder18On,
+  rotaLocalDate,
+  rotaMondayOf,
   rotaWeekdayName,
   type RotaIssue,
   type RotaShift,
@@ -153,8 +155,9 @@ export function ShiftEditor({
   const body = shiftBody(draft, tz);
   const breakValid = minutes !== null && draft.breakMinutes >= 0 && draft.breakMinutes < minutes;
   const unsaved = savedPart(changes).length > 0;
-  // Added again before anybody knows, a shift could stand on the rota twice.
-  const unknown = shift === null && words !== null && words.asked !== null && startsInWeek(week, words.asked.body);
+  // Added again before its own week has been read, a shift could stand on the rota twice.
+  const waiting = shift === null ? words?.asked?.body ?? null : null;
+  const unknown = waiting !== null;
   const canSave = canManage && !unknown && body !== null && breakValid && (shift === null || unsaved) && busy === null && !gone && shift?.status !== "cancelled";
   const published = shift?.status === "published";
 
@@ -557,7 +560,8 @@ export function ShiftEditor({
           </div>
 
           <div className="rota-actions">
-            <button type="submit" className="rota-button rota-button--primary" disabled={!canSave} aria-busy={busy === "save"}>
+            <button type="submit" className="rota-button rota-button--primary" disabled={!canSave} aria-busy={busy === "save"}
+              aria-describedby={unknown ? `${formId}-unknown` : undefined}>
               {busy === "save" && <ActivityIndicator size={16} />}
               {busy === "save" ? "Saving…" : shift === null ? "Add shift" : "Save changes"}
             </button>
@@ -571,6 +575,12 @@ export function ShiftEditor({
               <button type="button" className="rota-button" ref={cancelRef} data-tone="alert" disabled={busy !== null} onClick={() => { setConfirming("cancel"); }}>Cancel this shift…</button>
             )}
           </div>
+          {waiting !== null && (
+            <p className="rota-field__hint" id={`${formId}-unknown`}>
+              This shift cannot be added again until {startsInWeek(week, waiting) ? "this week has been read again"
+                : `you have opened the week of ${rotaDayMonth(rotaMondayOf(rotaLocalDate(Date.parse(waiting.startsAt), tz)))}`}: nobody can tell yet whether it was added.
+            </p>
+          )}
           {undone !== null && !unsaved && (
             <p className="rota-notice" role="status">
               <span>Your changes are undone.</span>
