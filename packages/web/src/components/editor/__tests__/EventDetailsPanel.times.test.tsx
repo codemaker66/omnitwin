@@ -65,7 +65,8 @@ const lastTime = (name: string): HTMLInputElement => {
 };
 const give = (field: HTMLElement, value: string): void => { fireEvent.change(field, { target: { value } }); };
 const saidOf = (field: HTMLElement): string => (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ").trim();
-const add = (name: string): void => { fireEvent.click(screen.getByRole("button", { name })); };
+// A row's own Add button goes on to say which door it adds to.
+const add = (name: string): void => { fireEvent.click(screen.getByRole("button", { name: (called) => called.startsWith(name) })); };
 
 async function openSheet(): Promise<void> {
   render(<EventDetailsPanel open onClose={() => undefined} />);

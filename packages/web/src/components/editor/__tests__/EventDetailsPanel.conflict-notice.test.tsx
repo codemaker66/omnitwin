@@ -440,7 +440,7 @@ describe("using what is saved (T-935)", () => {
     expect(sent(2)).toEqual({ mine: { ...held, accessNotes: "Side door only" }, base: held, over: undefined });
     await within(footer()).findByText(/^Saved at /u);
     expect(instructions()).toHaveProperty("value", "Their third text");
-    expect(said()).toBe("");
+    expect(said()).toBe("Event details saved.");
   });
 
   it("asks again only about the field changed in between, when the person has typed in that one too", async () => {

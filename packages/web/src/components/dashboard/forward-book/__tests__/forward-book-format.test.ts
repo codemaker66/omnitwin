@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ForwardBookCheck, RoomForwardBook } from "@omnitwin/types";
-import { clearConsequence, recordConsequence, refusalWords, roomWords } from "../forward-book-format.js";
+import { clearConsequence, recordConsequence, refusalWords, roomWords, sectionWords } from "../forward-book-format.js";
 
 // ---------------------------------------------------------------------------
 // The words of the forward-book section: who said so and when, and what a
@@ -43,6 +43,15 @@ describe("forward-book words", () => {
     expect(recordConsequence("Grand Hall")).toContain("wherever it is kept, is on the Diary here");
     expect(clearConsequence("Saloon")).toContain("will stop saying whether the Saloon has bookings on a date, within a minute");
     expect(clearConsequence("Saloon")).toContain("tell people to ask the team instead");
+  });
+
+  it("promises nothing where assistants and the website do not answer for the venue", () => {
+    expect(roomWords(room(check()), false)).toMatchObject({ state: "hidden", label: "Checked, not shown" });
+    for (const words of [recordConsequence("Grand Hall", false), clearConsequence("Grand Hall", false), sectionWords(false)]) {
+      expect(words).not.toContain("within a minute");
+      expect(words).toMatch(/do not answer for this venue|came to answer for this venue/u);
+    }
+    expect(sectionWords(true)).toContain("only once someone has checked");
   });
 
   it("says what a colleague did a moment ago", () => {

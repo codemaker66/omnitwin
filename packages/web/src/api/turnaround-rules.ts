@@ -35,8 +35,11 @@ export function updateTurnaroundRule(
     { minutes, expectedUpdatedAt: rule.updatedAt }, TurnaroundRuleSettingSchema);
 }
 
-export function retireTurnaroundRule(venueId: string, id: string): Promise<void> {
-  return api.delete(`${rulesPath(venueId)}/${encodeURIComponent(id)}`);
+/** Removes the time as it was last seen here: one set since stays, and comes
+ *  back in the refusal (ruleFromRefusal). */
+export function retireTurnaroundRule(venueId: string, rule: Pick<TurnaroundRuleSetting, "id" | "updatedAt">): Promise<void> {
+  const seen = new URLSearchParams({ expectedUpdatedAt: rule.updatedAt });
+  return api.delete(`${rulesPath(venueId)}/${encodeURIComponent(rule.id)}?${seen.toString()}`);
 }
 
 /** Who sets the changeover times, said when the API refuses someone else. */
