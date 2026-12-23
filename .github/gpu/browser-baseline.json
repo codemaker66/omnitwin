@@ -1202,6 +1202,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one desk size, 1440 by 900, as a visitor against a stand-in API, in an uncaptured room: the chair is put in hand through the development bridge, turned 30 degrees by two presses of Q and dragged 4 m along its own side, and the 2D plan is then opened on a table turned by the same angle. It does not cover other angles, a block of chairs, a phone, the small plans of the layout strip or an older setup sheet, which component cases hold. The listing covers this one spec file; its bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires execution in the hosted browser gate."
+    },
+    {
+      "date": "2026-12-23",
+      "reason": "On a phone the rows of the Event details sheet ran past its edge, the words in a field were small enough that an iPhone zooms the page at every tap, and one tap on a small cross took a door away with all its times and no way back. How large a thing is, what lies under a thumb, and whether a sheet stays in its place while its fields scroll are the browser's to show, so one browser case holds them (T-1029).",
+      "sourceCommit": "984353809ea5ac027f003e09242a72ff3eee366a",
+      "sourceFile": "packages/web/e2e/event-details-by-touch.spec.ts",
+      "sourceFileGitBlobSha256": "d4a4fc2c3341c5488f448bd3051f45156ba980c69b7a053b0d11da1ded44d2dd",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/event-details-by-touch.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "6cbe041ce3da562f0442afd85a725a46f9c2ae93e4c40016a701a87a43ebd095",
+      "caseIds": [
+        "1f9acf1391062a4800ce-c7bac5f8b53f6f7452ae"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one phone size, 390 by 844 with touch, as a member of staff against a stand-in API held in memory: every field and button of the sheet is measured, the sheet's heading stays in view while a field is brought to the top, one of two doors is taken off by a double press and put back by a tap, the accessibility section comes back whole from a double press on its Undo, and the contact is taken off and saved. Keyboard and screen reader behaviour, the other sections, and a save that fails are covered by the component tests; an iPhone's own zoom is not run, only the size it depends on. Every current case still requires execution in the hosted CPU shards."
     }
   ],
   "cases": [
@@ -6222,6 +6236,16 @@
       "title": "a row drawn with a turned chair runs under the pointer, and the 2D plan shows a slanted table as it stands",
       "suitePath": [
         "planner-turned-pieces.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1f9acf1391062a4800ce-c7bac5f8b53f6f7452ae",
+      "file": "event-details-by-touch.spec.ts",
+      "title": "on a phone every field of Event details can be read and tapped, and a door taken off by a tap comes back with its times",
+      "suitePath": [
+        "event-details-by-touch.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
