@@ -90,6 +90,8 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
     // for a reason that has nothing to do with announcements, and the suite
     // would have "passed" its own premise while proving nothing.
     schema.spaces, schema.placedObjects, schema.assetDefinitions,
+    // A proposal sent is answered as its row on the desk, with its client's name.
+    schema.contacts,
   ]);
 
   beforeAll(async () => {
@@ -210,20 +212,43 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
     expect(await changeCount()).toBe(1);
   });
 
-  it("takes the team to the proposal, and a change the hallkeeper must see to the event it disturbs", async () => {
-    const paths = async (): Promise<readonly (string | null)[]> => {
-      const rows = await pool.query<{ action_path: string | null }>("SELECT DISTINCT action_path FROM event_plan_notifications");
-      return rows.rows.map((row) => row.action_path);
-    };
-    expect((await createVersion()).statusCode).toBe(201);
-    expect(await paths()).toEqual([`/dashboard?view=proposals&proposal=${PROPOSAL}`]);
+  /** Whose bell rang, and where each notice takes them. */
+  async function rung(): Promise<readonly { audience_role: string; action_path: string | null }[]> {
+    return (await pool.query<{ audience_role: string; action_path: string | null }>(
+      "SELECT audience_role, action_path FROM event_plan_notifications ORDER BY audience_role")).rows;
+  }
 
-    // A new layout on an event with a handoff pack reaches the hallkeeper too.
-    await pool.query("TRUNCATE event_plan_notifications");
+  /** The event's change list: what was kept, for whom, and whether the hallkeeper must acknowledge it. */
+  async function kept(): Promise<readonly { title: string; audience: readonly string[]; acknowledge: boolean }[]> {
+    const { rows } = await pool.query<{ title: string; audience: string[]; acknowledge: boolean }>(`
+      SELECT title, audience_roles AS audience, requires_hallkeeper_acknowledgement AS acknowledge FROM event_plan_changes ORDER BY title`);
+    return rows.map((row) => ({ ...row, audience: [...row.audience].sort() }));
+  }
+
+  it("keeps what the team does to a proposal on its event, and rings nobody", async () => {
+    const team = ["admin", "manager", "staff"];
+    expect((await createVersion()).statusCode).toBe(201);
+    const retitled = await server.inject({ method: "PATCH", url: `/proposals/${PROPOSAL}`, headers: headers(), payload: { title: "Winter gala" } });
+    expect(retitled.statusCode, retitled.body).toBe(200);
+    const sent = await server.inject({ method: "POST", url: `/proposals/${PROPOSAL}/transition`, headers: headers(), payload: { status: "sent" } });
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(await kept()).toEqual([
+      { title: "Proposal status changed", audience: team, acknowledge: false },
+      { title: "Proposal updated", audience: team, acknowledge: false },
+      { title: "Proposal version created", audience: team, acknowledge: false },
+    ]);
+    expect(await rung()).toEqual([]);
+  });
+
+  it("rings for the hallkeeper alone, at the event, when the team changes a plan already handed over", async () => {
     await seedHandoffPack();
+    // A new version leaves the plan as it was: nothing to acknowledge, and nobody rung.
+    expect((await createVersion()).statusCode).toBe(201);
+    expect(await rung()).toEqual([]);
     const relaid = await server.inject({ method: "PATCH", url: `/proposals/${PROPOSAL}`, headers: headers(), payload: { configurationId: CONFIG } });
     expect(relaid.statusCode, relaid.body).toBe(200);
-    expect(await paths()).toEqual([`/ops/events/${EVENT}`]);
+    expect(await rung()).toEqual([{ audience_role: "hallkeeper", action_path: `/ops/events/${EVENT}` }]);
+    expect(await kept()).toContainEqual({ title: "Proposal updated", audience: ["admin", "hallkeeper", "manager", "staff"], acknowledge: true });
   });
 
   it("tells the hallkeeper when a deal named by PATCH brings the client's layout with it", async () => {
@@ -239,8 +264,7 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
       const linked = await server.inject({ method: "PATCH", url: `/proposals/${PROPOSAL}`, headers: headers(), payload: { opportunityId: deal } });
       expect(linked.statusCode, linked.body).toBe(200);
       expect(linked.json()).toMatchObject({ data: { opportunityId: deal, enquiryId: enquiry, configurationId: CONFIG } });
-      const rows = await pool.query<{ action_path: string | null }>("SELECT DISTINCT action_path FROM event_plan_notifications");
-      expect(rows.rows.map((row) => row.action_path)).toEqual([`/ops/events/${EVENT}`]);
+      expect(await rung()).toEqual([{ audience_role: "hallkeeper", action_path: `/ops/events/${EVENT}` }]);
     } finally {
       await pool.query("UPDATE proposals SET opportunity_id = NULL, enquiry_id = NULL, configuration_id = $2 WHERE id = $1", [PROPOSAL, CONFIG]);
     }
@@ -280,11 +304,6 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
   }
 
   it("tells sales of a client's answer on a proposal with an event, which the event's own notices never show them", async () => {
-    // The team's own changes are not repeated to sales, as on a proposal with no event.
-    expect((await createVersion()).statusCode).toBe(201);
-    expect(await shown("sales")).toEqual([]);
-
-    await pool.query("TRUNCATE event_plan_changes, event_plan_notifications");
     const token = await sentWithLink();
     const accepted = await server.inject({ method: "POST", url: `/proposal-share/${token}/approve`, payload: { authorName: "Elaine Crawford", version: 1 } });
     expect(accepted.statusCode, accepted.body).toBe(200);

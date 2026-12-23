@@ -4,8 +4,9 @@ import { sql, type SQL } from "drizzle-orm";
 // The events made for a record (the spine): one definition, for every rule
 // that follows the name an event was given from the record it was made for.
 //
-// Two makers name an event from a record. A live writer (makeEnquiryEvent
-// and eventOfItsOwn, through createEventFor) records it on the event itself:
+// Two makers name an event from a record. A live writer (makeEnquiryEvent,
+// eventOfItsOwn, ensureProposalEvent, and the bind for a booking of an
+// enquiry, through createEventFor) records it on the event itself:
 // made_for_kind and made_for_id, written in the INSERT that makes it, ids
 // only and with no key, so the record outlives an enquiry that goes. The join
 // of old records (spine_join_old_records) records it in event_link_joins: a
