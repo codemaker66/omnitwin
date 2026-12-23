@@ -8,23 +8,24 @@
 
 ## What has changed
 
-- **Words typed in a desk's form stay the person's until they are saved or let go by a press.** Closing a panel, opening
-  another row, changing the week, a late answer or a fresh read each used to take a half-written form with them. Now a
-  form keeps its words under the person, the form and the record (`dashboard/desk-words.ts`), a line on the desk names
-  what is not saved yet and opens it again, the browser asks before a reload, and Sign Out asks once and names them all.
-  The next person signed in never sees them. The desks: the rota (shifts, staff records, leave), enquiries (the note for
-  a decision), prices and the competitor set (rates, venues, figures with their screenshot), stock (reservation decisions
-  and requests), a client's setup review and billing record, and the drafted email for a hold that is now 1st option.
+- **Words typed in the forms named here stay the person's until they are saved or let go by a press.** Closing a panel,
+  opening another row, changing the week, a late answer or a fresh read each used to take a half-written form with them.
+  Now a form keeps its words under the person, the form and the record (`dashboard/desk-words.ts`), a line on the desk
+  names what is not saved yet and opens it again, the browser asks before a reload, and Sign Out asks once and names
+  them all. The next person signed in never sees them. The forms: the rota (shifts, staff records, leave), enquiries
+  (the note for a decision), prices and the competitor set (rates, venues, figures with their screenshot), stock
+  (reservation decisions and requests), a client's setup review and billing record, and the drafted email for a hold
+  that is now 1st option. The email has no line on a desk: it is found in its notification, under "Read the draft".
 - **What is kept is what changed, not a copy of the form** (`record-changes.ts`). A colleague's newer value shows in
   every field the person left alone. Where both changed the same field, both are shown whole, and theirs is replaced
   only by a press made knowing it. For a rate this holds once the price list has been read again.
-- **A save that nobody answered is called neither saved nor failed.** On the rota the shift's own week, read again, says
-  whether it was added or the change was made. Until then it cannot be added a second time, whichever week is on screen,
-  and the form says why. One just like it that may be another, a colleague's or an older one in a week that was not on
-  screen, is not taken for it: the desk says that it is there, and to look before adding it again. A new shift that was
-  added is opened as the shift it now is, never as a blank one to add again. An enquiry, and a client's setup, are read
-  again and said as they stand. For a person, leave, a rate, a venue or a figure the desk says that nobody can tell, and
-  where to look before doing it again.
+- **A save of one of them that nobody answered is called neither saved nor failed.** On the rota the shift's own week,
+  read again, says whether it was added or the change was made. Until then it cannot be added a second time, whichever
+  week is on screen, and the form says why. One just like it that may be another, a colleague's or an older one in a
+  week that was not on screen, is not taken for it: the desk says that it is there, and to look before adding it again.
+  A new shift that was added is opened as the shift it now is, never as a blank one to add again. An enquiry, and a
+  client's setup, are read again and said as they stand. For a person, leave, a rate, a venue or a figure the desk says
+  that nobody can tell, and where to look before doing it again.
 - **An answer that comes late does not move the person.** It is said by name, above the desk or in a notice that stays,
   and never takes the panel, the note or the field they have turned to since. One enquiry's slow change no longer shows
   as saving on the next. A rate, a venue or a figure still being saved is not listed as not saved, nor sent a second
@@ -50,5 +51,7 @@
 - Adding a person, leave, a rate or a figure twice after a lost answer is warned of, not prevented. So is a shift whose
   own week, read again, holds one just like it that may be another.
 - A rate that a colleague has changed since the price list was last read is still replaced unseen, as before.
+- Three forms at these desks still keep nothing when they are closed: a new client, "Give someone access" and "Record a
+  reply". "Record a reply" also still says that nothing was changed when no answer came.
 - A client email changed on one device, whose notification is then read on another, cannot be reached from a page that
   never listed that notification.
