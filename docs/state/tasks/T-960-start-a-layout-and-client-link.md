@@ -64,7 +64,8 @@ The Share lens (`components/editor/cockpit/ShareLensPanel.tsx`):
   may wait, in Proposals, "Open Proposals" leads and the button reads "Make a new proposal".
 - The link being made, and why the last one stopped, are kept with the layout (`stores/share-store.ts`), beside the last
   link made. Someone who opens another lens meanwhile and comes back finds the button still at work, or what the press
-  came to. Another layout opened in the tab clears both.
+  came to. Another layout opened in the tab clears both. A press that ends after its layout was opened again changes
+  nothing while a newer one is being made; with none being made, the lens says how it ended.
 - When the browser refuses a copy, the link is selected in its box and the panel says so.
 
 There is no change to the API or the shared types, and no migration.
@@ -90,7 +91,9 @@ There is no change to the API or the shared types, and no migration.
 
 ## Checked
 
-The tests ran on `c196e4886`, which stands on master `579ce1d61`; the commits after it change this record only. Hosted runs:
+The hosted tests ran on `c196e4886`, which stands on master `579ce1d61`. One commit of code came after it, `e51e195ab`: an
+earlier press changes nothing while a newer one is being made. It was checked on our own computer only, as the last point
+says, and the hosted tests are owed on it. The other commits after `c196e4886` change this record only. Hosted runs:
 51223048009 for the tests and four pictures, 51216926861 for the other pictures, on `a641f8879`. Only #753, the
 hallkeeper's sheet, came between the two commits.
 
@@ -108,8 +111,8 @@ hallkeeper's sheet, came between the two commits.
 - On our own computer: each of the six files alone, and all but the store's again with React's scheduler held back by
   15 ms, so that a case that looks too early fails. On `a641f8879`, `scripts/check.sh`: its lint and typechecks pass, and
   its related tests ran out of the time it gives them and are left to CI (the hosted run above has them); and every web
-  test that reads source files: one, which hashes the hall's published pictures, ran past its time limit on a slow disk
-  and passes in the hosted run.
+  test that reads source files: 4,504 pass, 45 are skipped and one fails. `hall-detail.test.ts`, which hashes the hall's
+  462 published pictures, took 62 seconds on a slow disk where a case has 20. It passes in the hosted run.
 - Pictures from a production build in Chromium, against a stand-in API held in memory, by made-up people: the event link
   at 1366 by 641 and on a phone of 390 by 844, with eight of the ten ways a start can stop (two of them at 1366 only), and
   the Share lens at 1366 and 980 wide. In them the keyboard is where the screen says to go on, a browser signed out of
@@ -117,6 +120,10 @@ hallkeeper's sheet, came between the two commits.
   counts the planner's screens as not in order, because the stand-in did not know the review panel's history route; the
   pictures show nothing wrong. A save that fails, the lens left and come back to, and a client's next step were taken in
   the second run, which is in order.
+- `e51e195ab`, on our own computer: the three files it reaches first, `ShareLensPanel.client-link.test.tsx` (61 cases, 3 of
+  them new), `share-store.test.ts` (7, 3 of them new) and `ShareLensPanel.test.tsx` (32), pass, the two of the lens also
+  with React's scheduler held back; lint of the four changed files and both web typechecks are clean. Four of the
+  six new cases fail on the code before it, two hold what was right there already, and ten planted faults are each caught.
 
 ## Open
 
@@ -135,6 +142,9 @@ hallkeeper's sheet, came between the two commits.
   before this change.
 - While a start is under way, Check again is marked unavailable but looks as it did, and the Share lens's button still
   brightens under the pointer. Both presses are held.
+- Another layout opened in the tab while a client link is being made still hides it. Back on the first layout, the button
+  is offered afresh, and another press makes a second proposal. A link that ends while the other layout is open is said
+  nowhere; its proposal, if one was made, is in Proposals. Both were so before this change.
 - A client link whose request gets no answer at all reads "Creating link…" until the browser gives the request up, also
   after the lens was left. Reloading the page clears it; the proposal, if one was made, is in Proposals.
 - A session that runs out while a client link is made is told to sign in again, with no link on the lens to do it.
