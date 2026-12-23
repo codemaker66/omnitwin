@@ -1,7 +1,9 @@
 # T-1023: a call or a note, kept from anywhere
 
-- Status: built, in review, in the pull request that adds this file. Nothing on screen changes yet: writing one from a
-  person, an enquiry, an event or a booking, and reading them there, is the next step.
+- Status: built, in review, in the pull request that adds this file. Nothing on screen changes yet, except that a
+  client's file can show more lines from the first day: an event that the person's own enquiry, deal or proposal points
+  at, with its bookings and what is kept on it. Writing a note from a person, an enquiry, an event or a booking, and
+  reading them there, is the next step.
 - Impact: 4. Effort: 2 days. Dependencies: T-942 (a client's file, whose reading of what is theirs this uses).
 - Source: the venue office's job "log a call or a note". A note could be kept only on a deal. Somebody who rings about
   their enquiry, their event or nothing yet had nowhere for it to go but a colleague's memory, a paper pad, or a deal
