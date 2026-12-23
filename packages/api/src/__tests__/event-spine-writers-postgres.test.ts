@@ -1878,11 +1878,20 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       expect(await madeForOf(known(fromDraft.eventId))).toEqual({ made_for_kind: "opportunity", made_for_id: fromDraft.id });
     });
 
-    it("an event the bind makes for a hold (from an enquiry, or on its own), one staff make, and one the join makes record nothing", async () => {
+    it("an event the bind makes for a hold from an enquiry records the enquiry, whether or not the enquiry takes it", async () => {
+      const v = await venue("made for, the bind");
+      const takes = await enquiry(v);
+      // A draft enquiry's hold has an event the enquiry does not take.
+      const leaves = await enquiry(v, { state: "draft" });
+      const taken = known((await holdFromEnquiry(v, takes)).eventId);
+      const left = known((await holdFromEnquiry(v, leaves)).eventId);
+      expect([await enquiryEvent(takes), await enquiryEvent(leaves)]).toEqual([taken, null]);
+      expect(await madeForOf(taken)).toEqual({ made_for_kind: "enquiry", made_for_id: takes });
+      expect(await madeForOf(left)).toEqual({ made_for_kind: "enquiry", made_for_id: leaves });
+    });
+
+    it("an event the bind makes for a hold of no enquiry, one staff make, and one the join makes record nothing", async () => {
       const v = await venue("made for nothing");
-      const held = await holdFromEnquiry(v, await enquiry(v, { eventType: null }));
-      const bound = held.eventId;
-      if (bound === null) throw new Error("The hold has no event");
       const staffs = await post(v.admin, "/events", { venueId: v.venueId, name: "TEST ONLY staff event" });
       expect(staffs.statusCode, staffs.body).toBe(201);
       const [staffEvent] = (await pool.query<{ id: string }>("SELECT id FROM events WHERE venue_id = $1 AND name = 'TEST ONLY staff event'",
@@ -1902,7 +1911,7 @@ describe.skipIf(target === undefined)("the spine's writers: an enquiry gets its 
       const aloneEvent = BookingSchema.parse(alone.json<{ data: unknown }>().data).eventId;
       if (aloneEvent === null) throw new Error("The hold of no enquiry has no event");
 
-      for (const eventId of [bound, staffEvent?.id ?? "", joinsEvent, aloneEvent]) {
+      for (const eventId of [staffEvent?.id ?? "", joinsEvent, aloneEvent]) {
         expect(await madeForOf(eventId), eventId).toEqual({ made_for_kind: null, made_for_id: null });
       }
     });

@@ -1,8 +1,9 @@
-import { Pool, neonConfig } from "@neondatabase/serverless";
-import { drizzle } from "drizzle-orm/neon-serverless";
+import { parseArgs } from "node:util";
 import { eq } from "drizzle-orm";
 import { crowdedDayOpenRequests } from "@omnitwin/types";
+import { createDbConnection } from "../db/client.js";
 import * as schema from "../db/schema.js";
+import { operatorArguments } from "../lib/operator-script.js";
 import { seedCrowdedDay } from "../test-support/crowded-day-seed.js";
 
 // ---------------------------------------------------------------------------
@@ -16,8 +17,8 @@ import { seedCrowdedDay } from "../test-support/crowded-day-seed.js";
 // fixture's people have no sign-in; to see the day signed in, --attach-email
 // points ONE existing local account at the new venue (its venue only; its
 // role stays as it is, and must be a floor role to see the board). Refused
-// for any target but the named local database on 127.0.0.1:54329, reached
-// through the local neon bridge on 54331. Never point it at production.
+// for any target but the named local database on 127.0.0.1:54329. Never point
+// it at production.
 // ---------------------------------------------------------------------------
 
 const ALLOWED_DATABASES = new Set(["/omnitwin_dev", "/venviewer_crowded_day"]);
@@ -31,22 +32,23 @@ if (target.hostname !== "127.0.0.1" || target.port !== "54329" || !ALLOWED_DATAB
   throw new Error("Seed refused: the crowded day is written only to omnitwin_dev or venviewer_crowded_day on 127.0.0.1:54329");
 }
 
-const args = process.argv.slice(2);
-const attachAt = args.indexOf("--attach-email");
-const attachEmail = attachAt === -1 ? null : args[attachAt + 1] ?? null;
-if (attachAt !== -1 && attachEmail === null) throw new Error("--attach-email needs an address");
-const dateArg = args.find((arg, index) => /^\d{4}-\d{2}-\d{2}$/u.test(arg) && index !== attachAt + 1);
+const { values, positionals } = parseArgs({
+  args: operatorArguments(process.argv),
+  allowPositionals: true,
+  options: { "attach-email": { type: "string" } },
+});
+const attachEmail = values["attach-email"] ?? null;
+const [dateArg, ...more] = positionals;
+if (more.length > 0 || (dateArg !== undefined && !/^\d{4}-\d{2}-\d{2}$/u.test(dateArg))) {
+  throw new Error("Give one date at most, as YYYY-MM-DD; without one it is today in London");
+}
 const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" })
   .format(new Date());
 const date = dateArg ?? today;
 
-neonConfig.wsProxy = (host) => `${host}:54331/v1`;
-neonConfig.useSecureWebSocket = false;
-neonConfig.pipelineTLS = false;
-neonConfig.pipelineConnect = false;
-const pool = new Pool({ connectionString: databaseUrl });
+const connection = createDbConnection(databaseUrl);
 try {
-  const db = drizzle(pool, { schema });
+  const { db } = connection;
   const seeded = await seedCrowdedDay(db, date);
   if (attachEmail !== null) {
     const moved = await db.update(schema.users)
@@ -68,5 +70,5 @@ try {
     people: seeded.day.people.map((person) => ({ name: person.name, role: person.role, id: seeded.personId(person.name) })),
   }, null, 2)}\n`);
 } finally {
-  await pool.end();
+  await connection.close();
 }
