@@ -31,6 +31,13 @@ export function isAddress(value: string): boolean {
   return value.includes("@");
 }
 
+/** Whether a name field holds a phone number and nothing else: a caller who
+ *  gave no name is filed under the number they rang from (T-1024). */
+export function isNumberForAName(value: string): boolean {
+  const digits = value.replace(/\D/gu, "").length;
+  return digits >= 6 && digits <= 15 && /^\+?[\d\s().-]+$/u.test(value);
+}
+
 /**
  * The names and addresses to take out of text, longest first.
  *   - A name is a full name: two words or more, each of two letters or more
@@ -41,6 +48,8 @@ export function isAddress(value: string): boolean {
  *     only matches as written: "isla erasable" typed into an enquiry is
  *     reworded where it was copied, beside "Isla Erasable" on the record.
  *   - Addresses are matched in any case, so one lower-cased copy each.
+ *   - A phone number somebody is filed under is their name: a deal or a hold
+ *     made for them is titled by it, as it was written there.
  */
 export function namesToErase(values: readonly (string | null | undefined)[]): readonly string[] {
   const letters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -53,7 +62,7 @@ export function namesToErase(values: readonly (string | null | undefined)[]): re
       continue;
     }
     const words = name.split(" ");
-    if (words.length >= 2 && words.every(long)) seen.add(name);
+    if (isNumberForAName(name) || (words.length >= 2 && words.every(long))) seen.add(name);
   }
   return [...seen].sort((a, b) => b.length - a.length || (a < b ? -1 : a > b ? 1 : 0));
 }

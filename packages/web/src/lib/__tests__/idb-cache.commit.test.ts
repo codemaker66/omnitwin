@@ -29,9 +29,12 @@ function fakeIndexedDb(writes: "commit" | "abort"): {
   readonly rows: Map<string, unknown>;
   /** What happened, in order. */
   readonly events: string[];
+  /** Connections opened, and how many of them have been closed. */
+  readonly connections: { opened: number; closed: number };
 } {
   const rows = new Map<string, unknown>();
   const events: string[] = [];
+  const connections = { opened: 0, closed: 0 };
   const later = (run: () => void): void => { setTimeout(run, 0); };
 
   const transaction = (_storeName: string, mode: string): unknown => {
@@ -67,13 +70,13 @@ function fakeIndexedDb(writes: "commit" | "abort"): {
     return tx;
   };
 
-  const db = { objectStoreNames: { contains: (): boolean => true }, createObjectStore: (): void => undefined, transaction };
+  const db = { objectStoreNames: { contains: (): boolean => true }, createObjectStore: (): void => undefined, transaction, close: (): void => { connections.closed += 1; } };
   const open = (): FakeRequest => {
     const req: FakeRequest = { result: db, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
-    later(() => { req.onsuccess?.(); });
+    later(() => { connections.opened += 1; req.onsuccess?.(); });
     return req;
   };
-  return { indexedDB: { open }, rows, events };
+  return { indexedDB: { open }, rows, events, connections };
 }
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -131,6 +134,21 @@ describe("a write is kept when its transaction commits", () => {
     const handle = openCache<number>({ dbName: "kept", storeName: "rows" });
 
     expect((await handle.get("k"))?.value).toBe(7);
+  });
+});
+
+// A connection left open would hold up any later upgrade of the database.
+describe("a connection is closed with the one transaction it was opened for", () => {
+  it.each(["commit", "abort"] as const)("whatever was asked, when its writes %s", async (writes) => {
+    const fake = fakeIndexedDb(writes);
+    vi.stubGlobal("indexedDB", fake.indexedDB);
+    const handle = openCache<number>({ dbName: "kept", storeName: "rows" });
+
+    await handle.put("k", 1).catch(() => undefined);
+    await handle.get("k");
+    await handle.delete("k").catch(() => undefined);
+
+    expect(fake.connections).toEqual({ opened: 3, closed: 3 });
   });
 });
 

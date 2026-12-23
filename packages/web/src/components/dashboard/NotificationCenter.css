@@ -120,6 +120,7 @@
   overflow-wrap: anywhere;
 }
 .vv-notification-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-left: -10px; }
+.vv-draft-asks { display: grid; gap: 4px; }
 .vv-notification-failed { margin: 0 0 6px; color: var(--reg-alert); font-size: 0.84rem; }
 
 /* A promoted hold's drafted email, open in place under its notification

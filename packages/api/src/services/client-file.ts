@@ -731,10 +731,12 @@ function distinctBy(values: readonly (string | null)[], keyOf: (value: string) =
  *  person's (`othersAddress`: a household's, a planner's) is that account's,
  *  and is left out. */
 export function givenOnEnquiries(
-  rows: readonly { readonly email: string; readonly phone: string | null; readonly othersAddress: string | null }[],
+  rows: readonly { readonly email: string | null; readonly phone: string | null; readonly othersAddress: string | null }[],
 ): { emails: string[]; phones: string[] } {
   return {
-    emails: rows.flatMap((row) => (row.othersAddress !== null && normaliseEmail(row.email) === normaliseEmail(row.othersAddress) ? [] : [row.email])),
+    emails: rows.flatMap((row) => (
+      row.email === null || (row.othersAddress !== null && normaliseEmail(row.email) === normaliseEmail(row.othersAddress)) ? [] : [row.email]
+    )),
     phones: rows.flatMap((row) => row.phone ?? []),
   };
 }

@@ -1,11 +1,18 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import {
+  BILLING_RECORD_INCOMPLETE,
+  ChangeWorkspaceEntitlementSchema,
   CreateManagedOnboardingSchema,
   InviteWorkspaceMembersSchema,
+  ONBOARDING_CHANGED_SINCE_SEEN,
+  ONBOARDING_REVIEW_FIELDS,
   UpdateOnboardingProjectSchema,
   VerifyWorkspaceEntitlementSchema,
+  WORKSPACE_BILLING_FIELDS,
+  setupFieldsChangedSinceSeen,
+  type ChangeWorkspaceEntitlement,
   type ProviderVerificationStatus,
   type WorkspaceEntitlementInput,
   type WorkspaceEntitlementStatus,
@@ -43,6 +50,50 @@ function entitlementStatusFor(input: WorkspaceEntitlementInput): WorkspaceEntitl
 
 function providerVerifiedAtFor(status: ProviderVerificationStatus, now: Date): Date | null {
   return status === "provider_verified" ? now : null;
+}
+
+/** A change refused with nothing written, and the record it was judged against. */
+interface SetupRefusal {
+  readonly code: string;
+  readonly error: string;
+  readonly details: Readonly<Record<string, unknown>>;
+}
+
+type WorkspaceEntitlementRow = typeof workspaceEntitlements.$inferSelect;
+
+/** Why a change cannot be made to the record as it stands, or null. */
+function judgeEntitlementChange(current: WorkspaceEntitlementRow, { seen, ...change }: ChangeWorkspaceEntitlement): SetupRefusal | null {
+  const fields = setupFieldsChangedSinceSeen(WORKSPACE_BILLING_FIELDS, current, seen, change);
+  if (fields.length > 0) {
+    return {
+      code: ONBOARDING_CHANGED_SINCE_SEEN,
+      error: "This billing record was changed elsewhere after it was opened here, so nothing was saved.",
+      details: { fields, changedAt: current.updatedAt, entitlement: current },
+    };
+  }
+  // Each half can be right on its own and the two together not: a provider
+  // marked verified as someone else took the last reference away.
+  const made = VerifyWorkspaceEntitlementSchema.safeParse({
+    billingProvider: current.billingProvider,
+    providerVerificationStatus: current.providerVerificationStatus,
+    providerCustomerRef: current.providerCustomerRef,
+    providerEntitlementRef: current.providerEntitlementRef,
+    providerEvidenceRef: current.providerEvidenceRef,
+    accessEnforced: current.accessEnforced,
+    ...change,
+  });
+  if (made.success) return null;
+  return {
+    code: BILLING_RECORD_INCOMPLETE,
+    error: `${made.error.issues[0]?.message ?? "This billing record cannot take the change"}. Nothing was saved.`,
+    details: { entitlement: current },
+  };
+}
+
+/** Whether a billing body says what its sender saw: a change to some fields.
+ *  A page from before that sends the whole record, and is judged as it was. */
+function saysWhatWasSeen(body: unknown): boolean {
+  return typeof body === "object" && body !== null && "seen" in body;
 }
 
 export async function onboardingRoutes(
@@ -337,7 +388,8 @@ export async function onboardingRoutes(
     if (!parsed.success) {
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
-    if (Object.keys(parsed.data).length === 0) {
+    const { seen, ...change } = parsed.data;
+    if (Object.keys(change).length === 0) {
       return reply.status(400).send({ error: "No changes supplied", code: "VALIDATION_ERROR" });
     }
 
@@ -347,11 +399,27 @@ export async function onboardingRoutes(
     // could be refused in a full pool: the change stood without its row, and
     // the administrator was told 503.
     const updated = await db.transaction(async (tx) => {
+      // What the person saw is judged against the row as it stands, locked
+      // until the change is in, so no other change can come between.
+      if (seen !== undefined) {
+        const [current] = await tx.select().from(onboardingProjects)
+          .where(eq(onboardingProjects.id, params.data.projectId)).limit(1).for("no key update");
+        if (current === undefined) return null;
+        const fields = setupFieldsChangedSinceSeen(ONBOARDING_REVIEW_FIELDS, current, seen, change);
+        if (fields.length > 0) {
+          return { refused: {
+            code: ONBOARDING_CHANGED_SINCE_SEEN,
+            error: "This setup review was changed elsewhere after it was opened here, so nothing was saved.",
+            details: { fields, changedAt: current.updatedAt, project: current },
+          } satisfies SetupRefusal };
+        }
+      }
+
       const [project] = await tx.update(onboardingProjects).set({
-        ...parsed.data,
+        ...change,
         updatedAt: now,
         // When it became ready: a later edit of a ready project keeps the time.
-        completedAt: parsed.data.status === "ready"
+        completedAt: change.status === "ready"
           ? sql`case when ${onboardingProjects.status} = 'ready' then coalesce(${onboardingProjects.completedAt}, ${now.toISOString()}::timestamptz) else ${now.toISOString()}::timestamptz end`
           : undefined,
       }).where(eq(onboardingProjects.id, params.data.projectId)).returning();
@@ -364,21 +432,74 @@ export async function onboardingRoutes(
         summary: `Operator review ${project.operatorReviewState}; project status ${project.status}`,
         actorUserId: request.user.id,
       });
-      return project;
+      return { project };
     });
 
     if (updated === null) {
       return reply.status(404).send({ error: "Onboarding project not found", code: "NOT_FOUND" });
     }
+    if ("refused" in updated) return reply.status(409).send(updated.refused);
 
-    return { data: updated };
+    return { data: updated.project };
   });
+
+  /** Changes the fields a person changed of a billing record, and no other. */
+  async function changeEntitlement(entitlementId: string, request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+    const parsed = ChangeWorkspaceEntitlementSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
+    }
+
+    const now = new Date();
+    const updated = await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(workspaceEntitlements)
+        .where(eq(workspaceEntitlements.id, entitlementId)).limit(1).for("no key update");
+      if (current === undefined) return null;
+      const judged = judgeEntitlementChange(current, parsed.data);
+      if (judged !== null) return { refused: judged };
+
+      const { seen: _judged, ...change } = parsed.data;
+      const status = change.providerVerificationStatus;
+      const moved = status !== undefined && status !== current.providerVerificationStatus;
+      const [entitlement] = await tx.update(workspaceEntitlements).set({
+        ...change,
+        // When it was verified, and whether it is active, go with the
+        // provider's state: a reference corrected later leaves both.
+        ...(moved ? {
+          providerVerifiedAt: providerVerifiedAtFor(status, now),
+          status: status === "provider_verified" ? "active" as const : "pending_provider_verification" as const,
+        } : {}),
+        updatedAt: now,
+      }).where(eq(workspaceEntitlements.id, entitlementId)).returning();
+      if (entitlement === undefined) return null;
+
+      await tx.insert(onboardingAuditEvents).values({
+        workspaceId: entitlement.workspaceId,
+        projectId: null,
+        eventType: "provider_verification_updated",
+        summary: moved
+          ? `Provider verification state set to ${entitlement.providerVerificationStatus}`
+          : `Billing record changed; provider verification state ${entitlement.providerVerificationStatus}`,
+        actorUserId: request.user.id,
+      });
+      return { entitlement };
+    });
+
+    if (updated === null) {
+      return reply.status(404).send({ error: "Workspace entitlement not found", code: "NOT_FOUND" });
+    }
+    if ("refused" in updated) return reply.status(409).send(updated.refused);
+
+    return { data: updated.entitlement };
+  }
 
   server.patch("/entitlements/:entitlementId/provider-verification", { preHandler: platformAdminPreHandler }, async (request, reply) => {
     const params = EntitlementIdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid entitlement ID", code: "VALIDATION_ERROR", details: params.error.issues });
     }
+
+    if (saysWhatWasSeen(request.body)) return changeEntitlement(params.data.entitlementId, request, reply);
 
     const parsed = VerifyWorkspaceEntitlementSchema.safeParse(request.body);
     if (!parsed.success) {

@@ -8,8 +8,10 @@ import {
   eraseFoundPerson,
   findEnquiryRecords,
   findPersonRecords,
+  holdsNoAddress,
   keptRecord,
   lastInTouch,
+  phoneTailOf,
   removeEnquiryRecords,
 } from "./people-erasure.js";
 import type { PeopleTx } from "./people-records.js";
@@ -29,7 +31,8 @@ import type { PeopleTx } from "./people-records.js";
 //   - keeps a person with a booking or a contract the venue must keep, never
 //     half-erased, but deletes their enquiries that never became one; the
 //     result lists who was kept (ids only), for the six-year rule by hand;
-//   - deletes each enquiry linked to nobody, sent from an address no live
+//   - deletes each enquiry linked to nobody, sent from an address (or, for a
+//     caller who gave none, a phone number) no live
 //     person at its venue holds, last in touch 24 months ago and never
 //     booked, with what hangs off it (its guest lead included).
 // The 24 months are calendar months: the run's time (the app's clock, or
@@ -237,7 +240,8 @@ interface LapsedRow extends Record<string, unknown> {
  * contact, whether a booking or a contract keeps them, and whether an
  * enquiry of theirs that never became one is left to remove. "Theirs" is
  * findPersonRecords' rule (people-erasure.ts), from the person's own row:
- *   - their addresses that no other live person at the venue holds;
+ *   - their addresses that no other live person at the venue holds, and their
+ *     phone numbers likewise, for an enquiry that holds no address;
  *   - their enquiries: linked to them, or linked to nobody from one of those;
  *   - their deals: led by them, or made from their enquiries and led by no
  *     other live person. A deal made from their enquiries that another live
@@ -276,6 +280,12 @@ function lapsedPeople(cutoff: Date): SQL {
         select u."id" from "enquiries" as u
         where cardinality(addr."list") > 0 and u."venue_id" = c."venue_id" and u."contact_id" is null
           and (lower(u."email") = any(addr."list") or lower(u."guest_email") = any(addr."list"))
+        union
+        select n."id" from "enquiries" as n
+        where n."venue_id" = c."venue_id" and n."contact_id" is null
+          and ${holdsNoAddress(sql`n."email"`, sql`n."guest_email"`)}
+          and ${phoneHeld(sql`n."guest_phone"`, sql`c."venue_id"`, sql`nh."id" = c."id"`)}
+          and not ${phoneHeld(sql`n."guest_phone"`, sql`c."venue_id"`, sql`nh."id" <> c."id" and ${livePerson("nh")}`)}
       ) as "ids"
     ) as linked
     cross join lateral (
@@ -410,9 +420,24 @@ function personDue(cutoff: Date): SQL {
   ) ?? sql`false`;
 }
 
+/** Whether one of the people `who` picks (`nh`, a person at the venue) holds
+ *  the phone number, on their record or among their points: compared as the
+ *  erasure compares two numbers (phoneTailOf). Few enquiries ask: only those
+ *  linked to nobody that hold no address. */
+function phoneHeld(phone: SQL, venueId: SQL, who: SQL): SQL {
+  return sql`exists (
+    select 1 from "contacts" as nh
+    where nh."venue_id" = ${venueId} and ${who}
+      and (${phoneTailOf(sql`nh."phone"`)} = ${phoneTailOf(phone)}
+        or exists (select 1 from "contact_points" as np
+          where np."contact_id" = nh."id" and np."kind" = 'phone' and ${phoneTailOf(sql`np."value"`)} = ${phoneTailOf(phone)}))
+  )`;
+}
+
 /** An enquiry linked to nobody, untouched since the cutoff (nor its bookings,
  *  proposals or the client's answers on them), never booked or contracted,
- *  from an address no live person at its venue holds (such an enquiry goes
+ *  from an address no live person at its venue holds, nor, when it holds no
+ *  address, the phone number it gave (such an enquiry goes
  *  with that person). */
 function loneEnquiryDue(cutoff: Date): SQL {
   const id = outerColumn(enquiries.id);
@@ -443,6 +468,8 @@ function loneEnquiryDue(cutoff: Date): SQL {
       where point."venue_id" = ${outerColumn(enquiries.venueId)} and point."kind" = 'email'
         and ${livePerson("holder")} and lower(point."value") in ${asked}
     )`,
+    sql`not (${holdsNoAddress(outerColumn(enquiries.email), outerColumn(enquiries.guestEmail))}
+      and ${phoneHeld(outerColumn(enquiries.guestPhone), outerColumn(enquiries.venueId), livePerson("nh"))})`,
   ) ?? sql`false`;
 }
 
