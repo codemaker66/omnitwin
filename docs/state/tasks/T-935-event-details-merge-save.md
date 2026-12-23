@@ -81,7 +81,7 @@ venue's staff had saved meanwhile.
   the foot of a notice taller than the footer into view and take the sentence out of it. The first field it is about
   scrolls into view above it. Somebody who has gone back to typing is left where they are, and the same sentence is
   said by the footer's status line instead. Once answered, the keyboard goes to Save, or to Close when nothing is left
-  to save.
+  to save. While Save is held for something still wanted, it takes no keyboard (T-1016, Open).
 - Save keeps the keyboard while it works, through any check of an earlier save before it: it says it is busy
   (aria-busy) and takes no press (aria-disabled), and is not switched off, which drops the keyboard to the page.
 - A save refused for any other reason is said in the sheet's own words, from the route's code, and never in the API's
@@ -124,7 +124,8 @@ venue's staff had saved meanwhile.
   gave up on that save, saying "Checking your last save first…" beside Save's working indicator, and reads the layout
   again. A reading begun before then is not trusted, however late it answers: it may be older than the landing. Nor is
   part of that save found on the layout: a colleague may have saved the same words, while the rest of it is still on its
-  way. A save pressed again with the same words is sent at once: landing late, the lost one would write the same.
+  way. A save pressed again with the same words is sent at once: landing late, the lost one would write the same. Since
+  T-1016 that is not so where a field may have been put back meanwhile: the sheet waits and reads again there too.
 - Where the layout holds neither, somebody has changed the field since, and whether the lost save came first cannot be
   known, nor whether the colleague's words were built on the person's. Whichever of the person's two values the sheet
   shows is sent as their change from the other, so the API refuses it and the notice asks. That holds whatever the

@@ -38,11 +38,20 @@ opened such a layout empty and offered Save, and the API then wrote over all of 
 - Both now read them field by field (`readEventInstructions` in the shared types). What reads is shown and merged as
   before. A field that does not is kept as it is stored, and named in its section: "What is saved under Notes can't be
   shown. It stays saved as it is, unless you put something in its place."
-- Something typed there, or the section taken off, is saved over it, and the sheet says so before Save: "Saving replaces
-  what is saved under Notes, which can't be shown." The save then carries what the sheet was told is stored there, as an
-  answer to T-935's notice does, and is refused where that has changed since. No save of another field is refused for it.
+- Something typed there, or the section taken off where it holds something else too, is saved over it, and the sheet says
+  so before Save: "Saving replaces what is saved under Notes, which can't be shown." The save then carries what the sheet
+  was told is stored there, as an answer to T-935's notice does, and is refused where that has changed since. No save of
+  another field is refused for it.
 - What such a field holds is not shown anywhere on the sheet, and the API's answer names it only by its place and value,
   to the same people who could read the layout before.
+- One such field stopped the other readers of a layout's details as well, which take them as one set by the schema. The
+  hallkeeper's page showed its error screen in place of the whole sheet, the layout could not be sent for review or frozen
+  for a phase of its event, and a longer allergy note counted as no change since the last submission. Before this change
+  that lasted until a save wrote over everything. A save now keeps the field, so those readers are given a set that reads
+  (`stored-event-details.ts` in the API).
+- On the setup sheet a text past its limit is cut to it and says so at its end: "… [cut off here, ask the planner]", or "…"
+  in a line of a few words. Left out whole, an allergy note would read "None recorded". An address that does not read is
+  left out. Nothing is written back to the layout, and one whose details all read has the sheet and the version it had.
 
 **Times are by the venue's clock, and a new one starts empty.** A phase deadline, a door's time and the team's briefing
 time were read and stored by the clock of the device: somebody abroad saw other hours, and what they typed was stored
@@ -95,8 +104,9 @@ pass, its periods and the wording a client agrees to (which is recorded with the
   works with the other's version from before. One with a field that does not read is safe once the API is live, and with the
   new sheet on an API from before this change its next save still writes over what is stored, as it did.
 - The longest texts are the shared schema's own limits. A case holds the sheet's numbers to it.
-- The five one-line fields and notes with shorter limits still stop taking letters at their limit, as an ordinary field
-  does.
+- The twelve one-line fields and shorter notes still stop taking letters at their limit, as an ordinary field does (Open).
+- The setup sheet cuts a text that is past its limit rather than take a longer one: the page checks what it is given by
+  the shared schema, and an open page from before a change to that would refuse the sheet.
 
 ## Checked
 
@@ -151,10 +161,21 @@ change the records; that case ran on our own computer.
   put back in that time, after another lost save, is asked about only where the rest of that save is on the layout.
 - Between opening the sheet and the answer that names the venue's zone, times go by UK time, the first venue's own. It
   matters only for a venue in another zone.
-- A time in the hour the clocks going back give twice, cleared first and typed again, is taken as the first of the two.
-- Elsewhere a stored set that does not read is still read as one: the hallkeeper's sheet shows no event details for it,
-  and a review's saved copy takes none. The Event details sheet is where it can be put right.
+- A time in the hour the clocks going back give twice, cleared first and typed again, is taken as the second of the two.
+- An address that does not read is left off the setup sheet without a word; the contact's name, number and role are on it.
+  So is anything else that only a write from outside the API could leave there, such as a list that is too long.
+- The hallkeeper's page shows the validator's own text as its heading for a sheet it cannot read. It is given none for
+  these details any more, but the fault is the page's own.
+- In a browser with a twelve-hour clock the time fields are too narrow to show AM or PM: a stored 16:30 reads "04:30",
+  and a new time with everything typed but that half is asked for a time while it looks whole.
+- A section whose only content is the field that can't be shown cannot be taken off: after Remove and Save it is still
+  stored, as the words beside it say.
+- After the notice is answered the keyboard goes to Save, and where Save is held for something else it drops to the page.
+- A stored briefing time of the team that is half taken out is dropped by the next save; a deadline's or a door's holds it.
+- Two unfinished times in one door: the rows go by their place, so after the first is removed what was half typed in it can
+  show in the one that moves up.
 - A door added where a stored one was taken off stands in that one's place in the list, so it is asked for its label even
   while nothing else is on it, and holds Save until it has one or is removed.
-- One-line fields still stop at their limit without a word.
+- Twelve one-line fields and shorter notes still stop at their limit without a word, a deadline's reason (200) and the
+  notes on a Martyn's Law procedure (300) among them, which people do paste into.
 - Changing a deadline's phase draws its row again, so the keyboard leaves it. It is among the points above.
