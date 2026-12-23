@@ -242,6 +242,31 @@ export async function compileWithin<Target, Outputs>(
   }
 }
 
+/**
+ * Runs `start`, the synchronous start of one compileAsync, with the renderer
+ * handing out the render context of a render `callDepth` renders deep.
+ *
+ * r186 keeps one context for each set of attachments, outputs AND call depth,
+ * and a context's id is part of the key a built shader is kept under
+ * (RenderObject.getMaterialCacheKey). render() asks for its own depth, but
+ * compileAsync always asks for the outermost, 0. The planner's scene pass is
+ * drawn from inside its post chain's render, one or two renders deep: compiled
+ * at 0, every shader of the room was built twice over, the second time in one
+ * block on the first frame that drew it. Without r186's contexts it compiles
+ * as three does.
+ */
+function startAtCallDepth<T>(renderer: object, callDepth: number, start: () => T): T {
+  const contexts: unknown = Reflect.get(renderer, "_renderContexts");
+  const get: unknown = typeof contexts === "object" && contexts !== null ? Reflect.get(contexts, "get") : undefined;
+  if (callDepth === 0 || typeof contexts !== "object" || contexts === null || typeof get !== "function") return start();
+  Reflect.set(contexts, "get", (target: unknown, outputs: unknown, depth: unknown = callDepth): unknown => Reflect.apply(get, contexts, [target, outputs, depth]) as unknown);
+  try {
+    return start();
+  } finally {
+    Reflect.set(contexts, "get", get);
+  }
+}
+
 function isRenderable(object: Object3D): boolean {
   const kind = object as { readonly isMesh?: boolean; readonly isLine?: boolean; readonly isPoints?: boolean; readonly isSprite?: boolean };
   return kind.isMesh === true || kind.isLine === true || kind.isPoints === true || kind.isSprite === true;
@@ -257,12 +282,17 @@ function isRenderable(object: Object3D): boolean {
  * call starts), so it compiles wherever the camera looks. `targetScene` is
  * the scene it is drawn in: its lights and its cache. Call `issued` once all
  * the calls have started (before any is awaited), to undo what had to hold
- * for their projection.
+ * for their projection. `callDepth` is how many renders deep the objects will
+ * be drawn: 0 for a render of their own, 1 for a pass drawn within another
+ * render (startAtCallDepth). A wrong one compiles shaders no frame draws.
+ * Give each mesh one material and no mesh beneath it: three starts a second
+ * one later, when a job past its limit may have put the renderer's own target
+ * back.
  */
 export async function compileEach(
   renderer: CompilingRenderer, root: Object3D, camera: Camera, targetScene: Scene,
   signal: AbortSignal | null = null, issued: (() => void) | null = null,
-  sliceBudgetMs = Number.POSITIVE_INFINITY,
+  sliceBudgetMs = Number.POSITIVE_INFINITY, callDepth = 0,
 ): Promise<void> {
   const objects: Object3D[] = [];
   root.traverseVisible((object) => { if (isRenderable(object)) objects.push(object); });
@@ -283,7 +313,7 @@ export async function compileEach(
       const culled = object.frustumCulled;
       object.frustumCulled = false;
       try {
-        compiles.push(renderer.compileAsync(object, camera, targetScene).catch(() => undefined));
+        compiles.push(startAtCallDepth(renderer, callDepth, () => renderer.compileAsync(object, camera, targetScene)).catch(() => undefined));
       } finally {
         object.frustumCulled = culled;
       }
