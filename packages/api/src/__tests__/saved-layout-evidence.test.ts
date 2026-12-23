@@ -82,6 +82,14 @@ describe("persisted manual layout evidence", () => {
     expect(buildSavedLayoutSnapshot({ ...input(), previous, configuration: { ...input().configuration, metadata: { instructions: { specialInstructions: "" } } } }).eventMetadata.specialInstructions).toBe("");
   });
 
+  // One stored field that no longer reads (T-1016) refused every freeze of the layout for a phase, for ever.
+  it("states the layout's instructions when another of its details does not read, and what fits of instructions that are too long", () => {
+    const stated = (instructions: object): string | null =>
+      buildSavedLayoutSnapshot({ ...input(), configuration: { ...input().configuration, metadata: { instructions } } }).eventMetadata.specialInstructions;
+    expect(stated({ specialInstructions: "Keep the aisle open", dayOfContact: { name: "Anna Reid", role: "", phone: "", email: "anna.Erased" } })).toBe("Keep the aisle open");
+    expect(stated({ specialInstructions: `Keep the aisle open ${"x".repeat(3981)}` })).toMatch(/^Keep the aisle open x+\u2026 \[cut off here, ask the planner\]$/u);
+  });
+
   it("keeps the exact existing Event Architect policy definition digest", () => {
     expect(PLANNING_POLICY_DIGEST).toBe(sha256Hex(stableCanonicalJson({
       policyBundleId: "venviewer.internal-planning-policy.v0", policyBundleVersion: "0.1.0",

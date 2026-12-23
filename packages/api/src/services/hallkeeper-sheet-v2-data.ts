@@ -15,6 +15,7 @@ import {
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { REAL_METRE_COORDINATE_SPACE, type LayoutCoordinateSpace } from "../db/coordinate-space.js";
+import { detailsToRead } from "../lib/stored-event-details.js";
 import { generateManifestV2, type ManifestObjectV2, type AccessoryRule } from "./manifest-generator-v2.js";
 import { roomFrameOf } from "./spatial-classifier-v2.js";
 import { parseHallkeeperSnapshotPayload } from "./layout-coordinate-space.js";
@@ -378,16 +379,16 @@ export function parseStoredSnapshotPayload(
 }
 
 /**
- * Pull EventInstructions out of configurations.metadata. The PATCH
- * route validates the shape on write (ConfigurationMetadataSchema), so
- * here we just cast and gate on `hasInstructionContent` to avoid
- * rendering an empty callout.
+ * The layout's event details (configurations.metadata.instructions), for the
+ * sheet and its frozen snapshots: null when there is nothing in them, so that
+ * no empty callout is drawn. The PATCH route checks the shape on write, but a
+ * stored field can stop reading afterwards, and the page reads the whole sheet
+ * by its schema: they are made to read here (stored-event-details.ts).
  */
-function resolveInstructions(raw: unknown): EventInstructions | null {
-  const metadata = raw as { instructions?: EventInstructions } | null;
-  const instructions = metadata?.instructions;
-  if (instructions === undefined || !hasInstructionContent(instructions)) return null;
-  return instructions;
+export function resolveInstructions(raw: unknown): EventInstructions | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const instructions = detailsToRead((raw as Record<string, unknown>)["instructions"]);
+  return hasInstructionContent(instructions) ? instructions : null;
 }
 
 /**

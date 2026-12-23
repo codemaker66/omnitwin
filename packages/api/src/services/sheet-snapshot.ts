@@ -18,6 +18,7 @@ import {
   assetAccessories,
   spaces,
 } from "../db/schema.js";
+import { withDetailsToRead } from "../lib/stored-event-details.js";
 import { extractEventSheet, type ExtractionInput } from "./event-sheet-extractor.js";
 import { roomFrameOf } from "./spatial-classifier-v2.js";
 import { assembleSheetDataV2 } from "./hallkeeper-sheet-v2-data.js";
@@ -234,7 +235,9 @@ export async function loadExtractionInputs(
 
   const metadata: ConfigurationMetadata | null = (() => {
     if (config.metadata === null) return null;
-    const parsed = ConfigurationMetadataSchema.safeParse(config.metadata);
+    // One stored field that does not read must not take the rest out of the hash: an allergy note changed then
+    // would count as no change, and the submission would keep the version without it (T-1016).
+    const parsed = ConfigurationMetadataSchema.safeParse(withDetailsToRead(config.metadata));
     return parsed.success ? parsed.data : null;
   })();
 
