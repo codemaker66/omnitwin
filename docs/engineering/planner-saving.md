@@ -14,7 +14,10 @@ guarantee.
   work is kept in localStorage under the person's own key (a guest's under the
   layout's), with the server revision and objects it was edited from. The
   store's `keptOnDevice` is true only when this device really holds the
-  current work (not over 1,000 pieces, storage allowed, not mid-gesture).
+  current work (not over 1,000 pieces, storage allowed, not mid-gesture). A copy
+  is forgotten 30 days after it was last written (`keptAtMs`), and each opening
+  of its layout writes it again. When the person changed the work is its own
+  time (`updatedAtMs`), which only the receipt says.
 - **The batch save** (`stores/editor-store.ts` `saveDocument`): a full sync
   with the revision's compare-and-swap; a save sent as the page goes travels as
   `keepalive` when its body is at most 60,000 bytes (`api/client.ts`;
@@ -32,7 +35,7 @@ guarantee.
 | `beforeunload` | The browser is asked to hold the page only for unsaved work this device does **not** keep. | `editor-bridge-leave.test.tsx` |
 | The planner's route unmounts | The waiting autosave is flushed, not cancelled. | `editor-bridge-leave.test.tsx` |
 | Another layout opens in this page | `loadConfiguration` runs `saveBeforeLayoutChange` beside its read: the outgoing work gets up to `LAYOUT_CHANGE_SAVE_MS` (2 s), a save already in flight first. What does not arrive stays on this device and `leftBehind` says so on the next layout. | `editor-store-leaving.test.ts` |
-| The slate switches room or layout | The slate awaits the same call before navigating (its line says "Saving · N changes"). Work this device cannot keep holds the switch, with Try again and "Open … without them". The room switch names the layout it leaves in the navigation state (`lib/planner-room-switch.ts`) so `EditorPage` closes exactly that one and the bootstrap opens the room. | `slate-leaving.test.tsx`, `EditorPage.room-switch.test.tsx`, e2e |
+| The slate switches room or layout | The slate awaits the same call before navigating (its line says "Saving · N changes"). Work this device cannot keep holds the switch, with Try again and "Open … without them". What the held notice says is read from the store as it stands and goes once leaving would lose nothing; a Try again that saved asks the same question once more before it goes. Where only a version set aside waits, no save can send it: the notice says the way back to it instead. The room switch names the layout it leaves in the navigation state (`lib/planner-room-switch.ts`) so `EditorPage` closes exactly that one and the bootstrap opens the room. | `slate-leaving.test.tsx`, `EditorPage.room-switch.test.tsx`, e2e |
 | The layout opens with a device copy | The copy restores as one undo step ("Restore changes kept on this device") with `restoredFromDevice` for the receipt, unless the server already holds it (`lib/saved-layout-content.ts`: every piece there under its own id or the identity it was sent under, as kept, compared at the database's precision, and nothing else) or it changes nothing; then it is forgotten and the layout opens clean, with no conflict. The load's request for a save waits for the bridge (the page shows its loading screen during the load, so the bridge mounts after it): `requestAutosave` hands a request made with no bridge listening to the next one registered. | `editor-store-leaving.test.ts`, `restored-work-autosave.test.tsx` (without StrictMode: in development its remount flushes the work and hides a missing save) |
 | A save meets a newer revision | Before raising the conflict, the save reads the newer copy; when it is nothing but a save of this page's whose answer never came (every piece that save sent there under its id or identity, as sent, and nothing else) it is taken as that save's answer, and nobody is asked (`answerUnheardSave`). | `editor-store-leaving.test.ts`, `piece-identity.test.ts` |
 | The room switch closes the layout | `closeLayout` seals the open gesture and sends the action log's unsent tail, as a load does, then resets. Only the slate's own navigation is approved to close at once (`lib/planner-room-switch.ts`); reaching that history entry another way gives the work its chance first, and work that can be neither saved nor kept keeps the layout open. | `EditorPage.room-switch.test.tsx`, `editor-store-leaving.test.ts` |
@@ -102,15 +105,24 @@ notice that arrives with its words is not reliably announced.
   was opened. The device has room for one copy and keeps the person's own, so
   `keptOnDevice` is false (`inOneCopy`) and the page says so and asks before it
   closes. Before another layout opens the newer version's work is saved first.
-  A copy that stands is not written again (`waitingCopyStands`): a write that
-  finds no room would leave nothing in its place. Where one is written and
+  A copy that stands is not written again for a change (`waitingCopyStands`). As
+  the page goes it is, for its thirty days (`keptAtMs`) count from when the
+  layout was last open here; with no room for that it stands as it was. Where one is written and
   finds none, an earlier copy of the same version stays
   (`plannerDraftKeptFrom`), and one of the newer version goes. Any copy says
   when its pieces came to stand as they do (`openKept`, `editedAtMs`), not when
   it was written again. Left with only the newer version's work not kept, the
   slate's held switch and the next layout's note say which version is safe
-  (`ownVersionKept`, `noteOwnVersionStays`); while a choice between versions
-  stands, that notice says to choose first (`switchWaits`).
+  (`ownVersionKept`, `noteOwnVersionStays`), also where the last save landed
+  while the next layout was being read; while a choice between versions
+  stands, that notice says to choose first (`switchWaits`). Another tab's copy
+  in its place is told to every reader of the store, though `keptOnDevice` was
+  false already. Where all that is unsaved lies beneath the open version, the
+  notice brings it back in one press (`bringOwnVersionBack`): each Undo on the
+  way is a change that would save by itself. More than one can lie there
+  (`newerOnesWaiting`): the one changed last comes back first, for it stands
+  over the others, and the notice names them all and says so. Where nothing can
+  be saved, it says why (`CannotSave`) and offers neither.
 - **A Keep mine that did not go through** has chosen nothing. The page has put
   the work over the newer version by then, but while the choice stands the
   device copy names the version the choice is asked from
@@ -128,7 +140,7 @@ The cases: `editor-store-conflict-choice.test.ts`,
 `save-clash-walk.test.ts` (made-up sessions against a judge that keeps its own
 record of what the person did), `save-clash-live-walk.test.ts` (the same in the
 live room, where the colleague goes on saving, the connection goes, and another
-room is opened), and e2e `planner-work-survives.spec.ts`.
+room is opened; once more with answers lost after the save was stored), and e2e `planner-work-survives.spec.ts`.
 
 A save the review lock refuses (409 `CONFIG_LOCKED`) is not a clash: the
 planner says that the layout has gone to the venue and is locked, and where the
