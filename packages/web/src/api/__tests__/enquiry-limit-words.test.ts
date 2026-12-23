@@ -82,10 +82,13 @@ describe("what a form says of an enquiry the route refused for its limits", () =
     expect(enquiryFailureWords(await refusedWith(429, { ...body, error: "Too many requests — please slow down." }), FORM)).toBe(words);
   });
 
-  it("says the number the details give", async () => {
-    const twelve = await refusedWith(429, { error: "-", code: "RATE_LIMITED", details: { limit: "email", max: 12, retryAfterSeconds: 61 } });
-    expect(enquiryFailureWords(twelve, FORM))
-      .toBe("This enquiry was not sent. This email address has sent 12 enquiries in the last hour. You can send it again in 2 minutes.");
+  it.each([
+    ["email", "This email address has sent 12 enquiries in the last hour.", "The email address it gave had sent 12 enquiries in an hour."],
+    ["plan", "The team already has this plan: it has been sent 12 times in the last hour.", "The team already has this plan: it had been sent 12 times in an hour."],
+  ] as const)("says the number the details give, for the %s limit, now and later", async (limit, now, later) => {
+    const twelve = await refusedWith(429, { error: "-", code: "RATE_LIMITED", details: { limit, max: 12, retryAfterSeconds: 61 } });
+    expect(enquiryFailureWords(twelve, FORM)).toBe(`This enquiry was not sent. ${now} You can send it again in 2 minutes.`);
+    expect(enquiryLimitMet({ limit, max: 12, clearsAt: NOW }, "before")).toBe(later);
   });
 
   it("reads the limit and when it clears by this browser's clock, for a form that says it later", async () => {
