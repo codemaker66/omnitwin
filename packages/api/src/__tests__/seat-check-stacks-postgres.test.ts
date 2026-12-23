@@ -24,6 +24,7 @@ import {
   RoomLayoutTimelineResponseSchema,
   canonicalLayoutSnapshotDigest,
   deterministicEventArchitectUuid,
+  normalizeCanonicalLayoutSnapshot,
   runLayoutValidator,
   sha256Hex,
   stableCanonicalJson,
@@ -592,10 +593,13 @@ describe.skipIf(target === undefined)("the layout check at a phase freeze, on di
             idempotencyKey: "review-the-stored-one", expectedRequestDigest: run.requestDigest, expectedSnapshotDigest: chosen.snapshotDigest,
             expectedProofDigest: validation.proofDigest, expectedGuestFlowArtifactHash: chosen.guestFlowEvidence.artifactHash, decision: "approved",
             note: "TEST ONLY doors and routes walked", validUntil: new Date(Date.now() + 7 * 86_400_000).toISOString(),
-            witnesses: EVENT_ARCHITECT_OPS_EVIDENCE_KINDS.map((kind) => ({ kind, sourceReference: "TEST ONLY walk", contentDigest: sha256Hex(kind), observedAt: at.toISOString() })),
+            witnesses: EVENT_ARCHITECT_OPS_EVIDENCE_KINDS.map((kind) => ({
+              kind, sourceLabel: "TEST ONLY walk", sourceReference: `fixture://seat-check/${kind}`, contentDigest: sha256Hex(kind), observedAt: at.toISOString(),
+            })),
           })).data).toMatchObject(reviewed);
 
-          // Its freeze makes the evidence again, once, over the pieces as they were stored.
+          // Its freeze makes the evidence again, once, over the pieces as they were stored: their rows keep
+          // a place to the millimetre, and the evidence lists them by their ids.
           const freezeIt = async (status: number) => FreezeEnvelopeSchema.parse(await send("POST", `/events/${eventId}/phases/${phaseId}/layout-snapshots`, status, { configurationId: snapshot.configurationId })).data;
           const frozen = await freezeIt(201);
           expect(frozen.outcome).toBe("created");
@@ -606,7 +610,7 @@ describe.skipIf(target === undefined)("the layout check at a phase freeze, on di
           expect(checked.witnesses.map((witness) => [witness.ruleId, witness.status])).toEqual(validation.witnesses.map((witness) => [witness.ruleId, witness.status]));
           const [evidence] = await tx.select().from(schema.canonicalLayoutSnapshots).where(eq(schema.canonicalLayoutSnapshots.id, frozen.canonicalSnapshotId));
           expect(CanonicalLayoutSnapshotV0Schema.parse(evidence?.payload).objects.map(({ objectId, position, rotation }) => ({ objectId, position, rotation })))
-            .toEqual(snapshot.objects.map(({ objectId, position, rotation }) => ({ objectId, position, rotation })));
+            .toEqual(normalizeCanonicalLayoutSnapshot(snapshot).objects.map(({ objectId, position, rotation }) => ({ objectId, position, rotation })));
           expect(await freezeIt(200)).toMatchObject({ outcome: "already_current", snapshotId: frozen.snapshotId, canonicalSnapshotId: frozen.canonicalSnapshotId });
           // The review stands, and the stored run reads as before but for the choice.
           expect(ReviewEnvelopeSchema.parse(await send("GET", `/event-architect/candidates/${chosen.candidateId}/ops-review`, 200)).data).toMatchObject(reviewed);
