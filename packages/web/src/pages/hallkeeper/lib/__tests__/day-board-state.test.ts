@@ -528,18 +528,33 @@ describe("the request signal on a slot", () => {
   });
 
   it("counts what is waiting and says so in words", () => {
-    const signal = deriveSlotRequestSignal([request({ id: "a" }), request({ id: "b", state: "accepted" })], NOW + 60_000);
+    const taken = { state: "accepted", ownerUserId: "u1", ownerName: "Elaine" } as const;
+    const signal = deriveSlotRequestSignal([request({ id: "a" }), request({ id: "b", ...taken })], NOW + 60_000);
     expect(signal?.openCount).toBe(2);
     expect(signal?.waitingCount).toBe(1);
     expect(signal?.label).toBe("2 requests · 1 waiting");
     expect(deriveSlotRequestSignal([request()], NOW)?.label).toBe("One request waiting");
-    expect(deriveSlotRequestSignal([request({ state: "accepted" })], NOW)?.label).toBe("One request in hand");
+    expect(deriveSlotRequestSignal([request(taken)], NOW)?.label).toBe("One request in hand");
   });
 
   it("is urgent only while an urgent request is still unanswered", () => {
     expect(deriveSlotRequestSignal([request({ urgency: "now" })], NOW)?.urgent).toBe(true);
     expect(deriveSlotRequestSignal([request({ urgency: "routine" })], NOW)?.urgent).toBe(false);
-    expect(deriveSlotRequestSignal([request({ urgency: "now", state: "acknowledged" })], NOW)?.urgent).toBe(false);
+    expect(deriveSlotRequestSignal([request({ urgency: "now", state: "accepted", ownerUserId: "u1", ownerName: "Elaine" })], NOW)?.urgent).toBe(false);
+  });
+
+  it("goes on waiting once it is seen, and while it is handed on: neither is taken", () => {
+    const seen = deriveSlotRequestSignal([request({ state: "acknowledged" })], NOW);
+    expect([seen?.waitingCount, seen?.urgent, seen?.label]).toEqual([1, true, "One request waiting"]);
+    const handed = deriveSlotRequestSignal([request({ state: "handed-over", ownerUserId: "u1", ownerName: "Fiona" })], NOW);
+    expect([handed?.waitingCount, handed?.label]).toEqual([1, "One request waiting"]);
+  });
+
+  it("arrives again, with its one pulse, when it is opened again", () => {
+    const old = request({ id: "old", createdAt: new Date(NOW - 180 * MIN).toISOString(), reopenedAt: new Date(NOW - 5_000).toISOString(), state: "reopened" });
+    const signal = deriveSlotRequestSignal([old, request({ id: "newer", createdAt: new Date(NOW - 60 * MIN).toISOString() })], NOW);
+    expect(signal).toMatchObject({ newestId: "old", newestAtMs: NOW - 5_000, motion: "pulse-once" });
+    expect(deriveSlotAttention([old], NOW)).toMatchObject({ arrived: true, waitingSinceMs: NOW - 5_000 });
   });
 });
 
@@ -605,6 +620,49 @@ describe("the UNOWNED rail and the next action", () => {
     ]).nextAction;
     expect(routine).toMatchObject({ kind: "request", label: "Take now", urgent: false, requestId: "routine-old" });
     expect(routine.line).toBe(`Take now: ${routine.words}`);
+  });
+
+  it("counts the wait since a request was opened again or handed on, not since it was first asked", () => {
+    const response = baseResponse();
+    response.entries = [booking(60, 240)];
+    const board = deriveDayBoard(response, NOW, "Europe/London", [
+      request({ id: "again", urgency: "soon", state: "reopened", createdAt: new Date(NOW - 200 * MIN).toISOString(), reopenedAt: new Date(NOW - 4 * MIN).toISOString() }),
+      request({ id: "first-ask", urgency: "soon", createdAt: new Date(NOW - 30 * MIN).toISOString() }),
+      request({
+        id: "handed", urgency: "soon", state: "handed-over", ownerUserId: "u-fiona", ownerName: "Fiona", handoverToUserId: "u-callum", handoverToName: "Callum",
+        createdAt: new Date(NOW - 150 * MIN).toISOString(), handedOverAt: new Date(NOW - 12 * MIN).toISOString(),
+      }),
+    ]);
+    expect(board.unowned.map((item) => [item.id, item.waitingSinceMs, item.line])).toEqual([
+      ["first-ask", NOW - 30 * MIN, "Refreshments × 6 · Grand Hall · waiting 30\u00a0min"],
+      ["handed", NOW - 12 * MIN, "Refreshments × 6 · Grand Hall · handed to Callum, waiting 12\u00a0min"],
+      ["again", NOW - 4 * MIN, "Refreshments × 6 · Grand Hall · waiting 4\u00a0min"],
+    ]);
+  });
+
+  it("tells nobody but the colleague it was handed to to take a request, and names it to the others after what they could take", () => {
+    const response = baseResponse();
+    response.entries = [booking(60, 240)];
+    const handed = request({
+      id: "handed", urgency: "soon", state: "handed-over", ownerUserId: "u-fiona", ownerName: "Fiona", handoverToUserId: "u-callum", handoverToName: "Callum",
+      createdAt: new Date(NOW - 90 * MIN).toISOString(), handedOverAt: new Date(NOW - 40 * MIN).toISOString(),
+    });
+    const free = request({ id: "free", urgency: "routine", createdAt: new Date(NOW - 3 * MIN).toISOString() });
+    const next = (requests: readonly DayBoardSlotRequest[], reader: string | null): readonly [string | null, string, string | null] => {
+      const { nextAction } = deriveDayBoard(response, NOW, "Europe/London", requests, [], 0, reader);
+      return [nextAction.label, nextAction.words, nextAction.requestId];
+    };
+    const line = (to: string): string => `Refreshments × 6 · Grand Hall · handed to ${to}, waiting 40\u00a0min`;
+    // Callum is told to take it; Morag, Fiona who handed it on, and the wall are told whose it is to take.
+    expect(next([handed], "u-callum")).toEqual(["Take now", line("you"), "handed"]);
+    for (const reader of ["u-morag", "u-fiona", null]) expect(next([handed], reader)).toEqual(["Not taken yet", line("Callum"), "handed"]);
+    // What a reader can take comes first, though it has waited less; for Callum his own has waited longest.
+    expect(next([handed, free], "u-morag")[2]).toBe("free");
+    expect(next([handed, free], "u-callum")[2]).toBe("handed");
+    // An urgent one nobody has taken is everybody's to know of, before anything else.
+    const urgent: DayBoardSlotRequest = { ...handed, urgency: "now" };
+    expect(next([urgent, free], "u-morag")).toEqual(["URGENT", line("Callum"), "handed"]);
+    expect(next([urgent, { ...free, urgency: "now" }], "u-morag")[2]).toBe("free");
   });
 
   it("keeps no tier for a request asked for soon: after the urgent, the longest wait leads, as the day's sentence counts it", () => {
