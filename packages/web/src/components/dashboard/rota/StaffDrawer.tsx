@@ -19,6 +19,7 @@ import { useAuthStore } from "../../../stores/auth-store.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { answerUnknown } from "../answer-unknown.js";
 import { amendWords, keepWords, useDeskWords } from "../desk-words.js";
+import { keyboardInUse } from "../enquiries/keyboard-in-use.js";
 import { tellDeskOnScreen, useLeftSave } from "../left-save.js";
 import { changeRecord, changedByBoth, unsavedChanges, withChanges } from "../record-changes.js";
 import { AlsoChanged } from "./AlsoChanged.js";
@@ -67,6 +68,13 @@ function Notice({ message, noticeRef }: {
   );
 }
 
+/** What an action said takes the focus, to be read next. An answer can come
+ *  late, though: somebody typing by then, in the other form of the record or
+ *  anywhere else, keeps the keyboard, and hears it as a status. */
+function focusNotice(notice: HTMLElement | null): void {
+  if (notice !== null && !keyboardInUse(notice.closest<HTMLElement>(".rota-panel"))) notice.focus();
+}
+
 function PersonForm({ venueId, week, record, message, onSaved, onFailed, onBack }: {
   readonly venueId: string;
   readonly week: RotaWeek;
@@ -105,7 +113,10 @@ function PersonForm({ venueId, week, record, message, onSaved, onFailed, onBack 
   const wasConfirming = useRef(false);
   // In the commit, before paint: a passive effect let the new form paint, and
   // be read, with focus still on the page behind it (CI caught the gap).
-  useLayoutEffect(() => { (noticeRef.current ?? titleRef.current)?.focus(); }, []);
+  useLayoutEffect(() => {
+    if (message === null) titleRef.current?.focus();
+    else focusNotice(noticeRef.current);
+  }, []);
   useEffect(() => {
     if (confirmingRemoval) questionRef.current?.focus();
     else if (wasConfirming.current) takeOffRef.current?.focus();
@@ -374,7 +385,7 @@ function LeaveSection({ venueId, week, record, message, recorded, onChanged, onF
   // press would record leave that nobody asked for.
   const justRecorded = recorded && message !== past;
   const noticeRef = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => { if (message !== null) noticeRef.current?.focus(); }, [message]);
+  useLayoutEffect(() => { if (message !== null) focusNotice(noticeRef.current); }, [message]);
   const fromRef = useRef<HTMLInputElement>(null);
   const title = `Leave for ${record.displayName}`;
   const update = (change: Partial<LeaveDraft>): void => {

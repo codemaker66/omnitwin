@@ -295,6 +295,37 @@ describe("StaffDrawer", () => {
     expect(within(leave).getByRole("button", { name: "Record" }).getAttribute("aria-disabled")).not.toBe("true");
   });
 
+  it("leaves the keyboard with somebody typing leave when the answer for the record comes", async () => {
+    let answer: (saved: StaffRecord) => void = () => undefined;
+    mocks.update.mockImplementation(() => new Promise<StaffRecord>((resolve) => { answer = resolve; }));
+    render(<Drawer openPersonId={CALLUM} />);
+    const drawer = screen.getByRole("region", { name: "Staff" });
+    fireEvent.change(within(drawer).getByLabelText("Phone"), { target: { value: "07700 900123" } });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Save" }));
+    const note = within(drawer).getByLabelText<HTMLInputElement>("Note");
+    note.focus();
+    fireEvent.change(note, { target: { value: "Hospital, back on" } });
+    answer({ ...callum, phone: "07700 900123", revision: 2 });
+    expect(await within(drawer).findByText("Saved.")).toBeDefined();
+    expect(document.activeElement).toBe(note);
+    expect(note.value).toBe("Hospital, back on");
+  });
+
+  it("leaves the keyboard with somebody typing on the record when the answer for the leave comes", async () => {
+    let answer: () => void = () => undefined;
+    mocks.addLeave.mockImplementation(() => new Promise<void>((resolve) => { answer = resolve; }));
+    render(<Drawer openPersonId={CALLUM} />);
+    const drawer = screen.getByRole("region", { name: "Staff" });
+    fireEvent.click(within(drawer).getByRole("button", { name: "Record" }));
+    const phone = within(drawer).getByLabelText<HTMLInputElement>("Phone");
+    phone.focus();
+    fireEvent.change(phone, { target: { value: "07700 9" } });
+    answer();
+    expect(await within(drawer).findByText("On leave recorded for Callum Reid. Shifts on those days now say so.")).toBeDefined();
+    expect(document.activeElement).toBe(phone);
+    expect(phone.value).toBe("07700 9");
+  });
+
   it("asks before taking someone off the rota, and says their shifts stay", async () => {
     mocks.update.mockResolvedValue({ ...callum, isActive: false, revision: 2 });
     render(<Drawer openPersonId={CALLUM} />);
