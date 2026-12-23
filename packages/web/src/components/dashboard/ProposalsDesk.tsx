@@ -349,7 +349,9 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   }, [person]);
   const panelHeadingRef = useRef<HTMLHeadingElement>(null);
   const deskHeadingRef = useRef<HTMLHeadingElement>(null);
-  const focusPanelRef = useRef(false);
+  // The proposal the reader pressed, until its page has taken the focus. By
+  // name: what is still on screen from the one before must not use it up.
+  const focusPanelRef = useRef<string | null>(null);
   const returnFocusRef = useRef<string | null>(null);
   const reportedRef = useRef<string | null>(null);
   const onShownRef = useRef(onProposalShown);
@@ -503,7 +505,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   }, [targetId]);
 
   const openProposal = useCallback((id: string, byReader: boolean): void => {
-    if (byReader) focusPanelRef.current = true;
+    if (byReader) focusPanelRef.current = id;
     // What failed on the proposal being left has been read there; what failed
     // on this one while it was away is said in its place, now it is back.
     const leaving = openIdRef.current;
@@ -615,8 +617,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // Focus follows the reader into a proposal they opened, and back to its row
   // once it is closed and the ledger is on screen again.
   useEffect(() => {
-    if (detail.status === "ready" && focusPanelRef.current) {
-      focusPanelRef.current = false;
+    if (detail.status === "ready" && focusPanelRef.current === detail.proposal.id) {
+      focusPanelRef.current = null;
       panelHeadingRef.current?.focus();
     }
     if (detail.status === "idle" && returnFocusRef.current !== null) {
