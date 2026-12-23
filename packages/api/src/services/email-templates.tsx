@@ -382,6 +382,49 @@ export async function newEnquiryNotification(
 }
 
 // ---------------------------------------------------------------------------
+// enquiryNobodyIsToldOf — sent to the deployment's one fallback address
+//
+// A venue whose team has no sales, manager or hallkeeper account has nobody
+// newEnquiryNotification goes to. The fallback address serves every venue, so
+// whoever reads it may work for another one: it is told which venue needs an
+// account, and nothing of the guest, their event or their words.
+// ---------------------------------------------------------------------------
+
+export interface EnquiryNobodyIsToldOfData {
+  readonly venueName: string;
+  readonly dashboardUrl: string;
+}
+
+export function EnquiryNobodyIsToldOfEmail({ venueName, dashboardUrl }: EnquiryNobodyIsToldOfData): ReactElement {
+  return (
+    <Layout label="New Enquiry" preview={`${venueName} has an enquiry nobody there is emailed about`}>
+      <Heading style={h2Style()}>{`An enquiry is waiting at ${venueName}`}</Heading>
+      <Text style={paragraphStyle}>
+        {`Nobody at ${venueName} has an account that is emailed about new enquiries, so this came to you instead. The guest has been told that their enquiry was sent to the events team.`}
+      </Text>
+      <Text style={paragraphStyle}>
+        Their details are kept with the enquiry and left out of this email, because this address is not the venue’s own.
+      </Text>
+      <Text style={paragraphStyle}>
+        {`To have it answered, give someone at ${venueName} a sales, manager or hallkeeper account. New enquiries are then emailed to them.`}
+      </Text>
+      <Section style={{ marginTop: 20 }}>
+        <Button href={dashboardUrl} style={buttonStyle}>
+          Open Venviewer
+        </Button>
+      </Section>
+    </Layout>
+  );
+}
+
+export async function enquiryNobodyIsToldOf(
+  data: EnquiryNobodyIsToldOfData,
+): Promise<{ subject: string; html: string }> {
+  const html = await render(<EnquiryNobodyIsToldOfEmail {...data} />);
+  return { subject: `An enquiry is waiting at ${data.venueName}, and nobody there is emailed about it`, html };
+}
+
+// ---------------------------------------------------------------------------
 // enquiryAcknowledgement — sent to the ORGANISER, the moment they enquire
 //
 // Until this template existed, a guest who sent an enquiry through the public

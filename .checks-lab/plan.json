@@ -1,0 +1,134 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "own",
+          "tests": "own.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "beside",
+          "tests": "beside.txt",
+          "pkg": "web"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-every-package",
+          "dir": ".",
+          "run": "pnpm -r typecheck"
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts e2e/public-acquisition-visual-performance.spec.ts e2e/sspp-hardening.spec.ts src/components/auth/__tests__/GuardedPagePreload.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/supplier-passes/__tests__/SupplierPassesSection.test.tsx src/components/supplier-passes/__tests__/supplier-pass-words.test.ts src/components/supplier-passes/supplier-pass-words.ts src/pages/SubscriptionsNotPublicPage.tsx src/router.tsx"
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/email-palette.test.ts src/__tests__/email.test.ts src/__tests__/enquiries-acknowledgement-postgres.test.ts src/__tests__/enquiry-email-failure-postgres.test.ts src/__tests__/public-enquiry-intake-postgres.test.ts src/__tests__/public-enquiry-trap-postgres.test.ts src/__tests__/supplier-coordination-routes.test.ts src/__tests__/supplier-pass-scope-postgres.test.ts src/routes/enquiries.ts src/routes/public-enquiries.ts src/routes/supplier-coordination.ts src/services/email-templates.tsx"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/event-name.test.ts src/event-name.ts"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "browser-installed",
+          "dir": "packages/web",
+          "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+        },
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "email-rendered",
+          "dir": "packages/api",
+          "run": "cp ../../.checks-lab/render-email.mts render-email.mts && pnpm exec tsx render-email.mts"
+        },
+        {
+          "name": "looked-at",
+          "dir": ".",
+          "run": "cp .checks-lab/look-people.spec.ts packages/web/e2e/look-people.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-people.spec.ts --reporter=list --retries=0"
+        },
+        {
+          "name": "the-buttons",
+          "dir": "packages/web",
+          "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts -g \"pricing has no|event day ops has no|enquir\" --reporter=list --retries=0"
+        },
+        {
+          "name": "the-price-page",
+          "dir": "packages/web",
+          "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/public-acquisition-visual-performance.spec.ts e2e/sspp-hardening.spec.ts e2e/accessibility-route-audit.spec.ts -g \"pricing\" --reporter=list --retries=0"
+        }
+      ]
+    },
+    "4": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs p"
+        }
+      ]
+    },
+    "p": {
+      "steps": [
+        {
+          "name": "own-platform",
+          "tests": "platform.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform-beside",
+          "tests": "platform-beside.txt",
+          "pkg": "api"
+        }
+      ]
+    }
+  }
+}

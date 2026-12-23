@@ -1872,8 +1872,8 @@ async function setupRouteMocks(page: Page, routeName: string): Promise<void> {
     return;
   }
   if (routeName === "pricing") {
-    // Admin-only until billing exists (Blake, 26 September 2026).
-    await seedAuthenticatedUser(page, "admin");
+    // Venviewer's own admins only until billing exists (Blake, 26 September 2026).
+    await seedAuthenticatedUser(page, "platform-admin");
     return;
   }
   if (routeName === "proposal") {

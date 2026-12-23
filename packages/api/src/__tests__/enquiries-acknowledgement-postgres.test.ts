@@ -630,6 +630,47 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(sales.json<{ data: { total: number } }>().data.total).toBe(3150);
     });
 
+    // The desk tells the team that only they see a note, and the enquiry's
+    // own account read it with the stage. They keep the moves themselves, and
+    // the two notes they already have: the one emailed to them when it was
+    // declined, and any they wrote.
+    it("shows the enquiry's own account every move and none of the team's notes", async () => {
+      const enquirer = { id: randomUUID(), email: ORGANISER, role: "client", venueId: null };
+      async function move(enquiryId: string, actor: Record<string, string | null>, status: string, note: string): Promise<void> {
+        const res = await server.inject({
+          method: "POST", url: `/enquiries/${enquiryId}/transition`,
+          headers: { authorization: `Bearer ${JSON.stringify(actor)}` }, payload: { status, note },
+        });
+        expect(res.statusCode, res.body).toBe(200);
+      }
+      async function notesFor(enquiryId: string, reader: Record<string, string | null>): Promise<(string | null)[][]> {
+        const res = await server.inject({ method: "GET", url: `/enquiries/${enquiryId}/history`, headers: { authorization: `Bearer ${JSON.stringify(reader)}` } });
+        expect(res.statusCode, res.body).toBe(200);
+        return res.json<{ data: { toStatus: string; note: string | null }[] }>().data.map((entry) => [entry.toStatus, entry.note]);
+      }
+      const theTeam = [
+        staff, { ...staff, id: randomUUID(), role: "sales" }, { ...staff, id: randomUUID(), role: "hallkeeper" },
+        { ...staff, id: randomUUID(), venueId: null, platformRole: "admin" },
+      ];
+
+      const declined = await submitEnquiry();
+      await pool.query("UPDATE enquiries SET user_id = $1 WHERE id = $2", [enquirer.id, declined]);
+      await move(declined, staff, "under_review", "Third time they have asked. Budget is tight.");
+      await move(declined, staff, "rejected", "The hall is taken that day.");
+      expect(await notesFor(declined, enquirer)).toEqual([["submitted", null], ["under_review", null], ["rejected", "The hall is taken that day."]]);
+      for (const reader of theTeam) {
+        expect(await notesFor(declined, reader), JSON.stringify(reader)).toEqual([
+          ["submitted", null], ["under_review", "Third time they have asked. Budget is tight."], ["rejected", "The hall is taken that day."],
+        ]);
+      }
+
+      const withdrawn = await submitEnquiry();
+      await pool.query("UPDATE enquiries SET user_id = $1 WHERE id = $2", [enquirer.id, withdrawn]);
+      await move(withdrawn, staff, "under_review", "Ring before Friday.");
+      await move(withdrawn, enquirer, "withdrawn", "We found another date.");
+      expect(await notesFor(withdrawn, enquirer)).toEqual([["submitted", null], ["under_review", null], ["withdrawn", "We found another date."]]);
+    });
+
     // No screen saves a currency other than pounds, so a rate held in another
     // one can only have been written straight into the table. The quote the
     // desk shows for the enquiry stays a pound figure: for the enquiry's 120

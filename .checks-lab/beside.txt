@@ -1,0 +1,12 @@
+src/__tests__/house-tokens.test.ts
+src/__tests__/page-text-contrast.test.ts
+src/__tests__/bundle-splitting.test.ts
+src/__tests__/EventDayOpsPage.test.tsx
+src/__tests__/EventDayOpsPage.work-kept.test.tsx
+src/__tests__/front-door-routes.test.tsx
+src/__tests__/SupplierPortalPage.test.tsx
+src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx
+src/components/dashboard/__tests__/DashboardLayout.test.tsx
+src/lib/__tests__/route-documents.test.tsx
+src/pages/demo/DemoShowcasePage.test.tsx
+src/pages/hallkeeper/__tests__/HallkeeperWalkthroughPage.test.tsx

@@ -477,15 +477,16 @@ const routeSpecs: readonly RouteSpec[] = [
     mockRoutes: mockNoRoutes,
   },
   {
-    // Admin-only until billing exists (Blake, 26 September 2026), so the
-    // audit reads it as an admin does. The name is kept: it names the page.
+    // Venviewer's own admins only until billing exists (Blake, 26 September
+    // 2026), so the audit reads it as one does. The name is kept: it names
+    // the page.
     routeName: "public pricing",
     path: "/pricing",
     // The trial CTA is gone by design (no billing exists to honour it); the
     // page's own heading is what says it is ready.
     readyText: "Pricing",
     readyRole: "heading",
-    seedRole: "admin",
+    seedRole: "platform-admin",
     mockRoutes: mockNoRoutes,
   },
   {
