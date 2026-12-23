@@ -2513,10 +2513,16 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     const loneRang = await enquiry({ email: `lone-rang-${randomUUID().slice(0, 8)}@example.test` });
     const loneHeld = await enquiry({ email: `lone-held-${randomUUID().slice(0, 8)}@example.test` });
     for (const id of [loneRang, loneHeld]) await aged("enquiries", id, lapsedAt);
-    await noted({ enquiryId: loneRang }, "TEST ONLY rang", { at: freshAt });
     const loneHold = await bookedEvent({ enquiryId: loneHeld, kind: "hold", status: "released" });
     await agedBookings(loneHold, lapsedAt);
+    // Each call takes its enquiry off the night's list. Asked of the list itself: the step looks again before it
+    // deletes, so it would keep the enquiry though the list had missed the call.
+    const listed = async (): Promise<number> =>
+      (await eraseLapsedPeople(f.db, { now, dryRun: true, limits: { people: 0, enquiries: 0 } })).deferred.enquiries;
+    const listedBefore = await listed();
+    await noted({ enquiryId: loneRang }, "TEST ONLY rang", { at: freshAt });
     await noted({ bookingId: String(await value("SELECT id AS value FROM bookings WHERE event_id = $1", [loneHold])) }, "TEST ONLY rang", { at: freshAt });
+    expect(await listed()).toBe(listedBefore - 2);
     oldNotes.push(await noted({ enquiryId: lone }, "TEST ONLY rang once", { at: lapsedAt }));
     // Lone enquiries the full check keeps: a deal made from one is still
     // being worked; another deal's event holds a booking the venue keeps.
