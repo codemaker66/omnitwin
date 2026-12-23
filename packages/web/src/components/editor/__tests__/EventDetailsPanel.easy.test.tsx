@@ -170,7 +170,7 @@ describe("the dietary counts beside the guests expected", () => {
   });
 
   it.each([
-    ["nobody has said", { status: "none", graph: null }, " How many guests are expected is not recorded."],
+    ["there is no event here to read", { status: "none", graph: null }, ""],
     ["the event has none yet", event(0), " How many guests are expected is not recorded."],
     ["the event is being read", { status: "loading", graph: null }, ""],
     ["the event could not be read", { status: "error", graph: null }, " The event's guest count couldn't be read."],

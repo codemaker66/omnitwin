@@ -8,7 +8,7 @@ const _ahead = new Vector3();
 const _ndc = new Vector2();
 
 import { useCatalogueStore } from "../stores/catalogue-store.js";
-import { chairBrushOnRoomFloor, usePlacementStore } from "../stores/placement-store.js";
+import { chairBrushInRoom, usePlacementStore } from "../stores/placement-store.js";
 import { useSelectionStore } from "../stores/selection-store.js";
 import { useTouchGestureStore } from "../stores/touch-gesture-store.js";
 import { getCatalogueItem, type CatalogueItem } from "../lib/catalogue.js";
@@ -35,7 +35,7 @@ import {
   tableGroupedChairCount,
   tableSettingForCatalogueItem,
 } from "../lib/table-dressing.js";
-import { computeChairBrushSummary, type ChairBrushPoint } from "../lib/chair-brush.js";
+import type { ChairBrushPoint } from "../lib/chair-brush.js";
 import { placementFloorPoint } from "../lib/planner-interaction-floor.js";
 import { capReachedLine } from "../lib/placement-cap.js";
 import { placePieceInHand } from "../lib/place-in-hand.js";
@@ -254,27 +254,16 @@ export function PlacementGhost(): React.ReactElement | null {
       }
       const start = chairBrushStartRef.current;
       const rotation = usePlacementStore.getState().ghostRotation;
-      // On a room's own floor the preview is the chairs the release will set, by the store's own answer
-      // (chairBrushOnRoomFloor): the brush's ends on the grid while it is on, no chair through a wall, and
-      // none at all once the drag is back to a single chair.
-      const onFloor = chairBrushOnRoomFloor(item, start.x, start.z, hit.x, hit.z, rotation);
-      if (onFloor !== null) {
-        if (onFloor.brushing) {
-          chairBrushActiveRef.current = true;
-          chairBrushEndRef.current = hit;
-          setChairBrushPreview(onFloor.chairs);
-        } else {
-          setChairBrushPreview(chairBrushActiveRef.current ? NO_CHAIRS : null);
-        }
-        return;
-      }
-      const summary = computeChairBrushSummary(item, start.x, start.z, hit.x, hit.z, rotation);
-      if (summary.points.length > 1) {
+      // The preview is the chairs the release will set, by the store's own answer (chairBrushInRoom): the
+      // brush's ends on the grid while it is on, no chair through a wall or before a door, and none at all
+      // once the drag is back to a single chair.
+      const brush = chairBrushInRoom(item, start.x, start.z, hit.x, hit.z, rotation);
+      if (brush.brushing) {
         chairBrushActiveRef.current = true;
         chairBrushEndRef.current = hit;
-        setChairBrushPreview(summary.points);
-      } else if (!chairBrushActiveRef.current) {
-        setChairBrushPreview(null);
+        setChairBrushPreview(brush.chairs);
+      } else {
+        setChairBrushPreview(chairBrushActiveRef.current ? NO_CHAIRS : null);
       }
     }
 

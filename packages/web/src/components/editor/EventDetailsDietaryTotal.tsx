@@ -20,17 +20,18 @@ export interface EventDetailsDietaryTotalProps {
 
 export function EventDetailsDietaryTotal(props: EventDetailsDietaryTotalProps): ReactElement {
   const planned = useCockpitStore((state) => state.plannedGuestCount);
-  // The event is named in the page's address, so there is one to read only on a page.
+  // The event is named in the page's address, and only staff may read it (use-linked-event). A client who comes from their
+  // own event, and staff who open the layout from a list, have none to read here: then only the sum is said.
   const onAPage = useInRouterContext();
   if (planned !== null) return <Total {...props} guests={planned} />;
-  return onAPage ? <BesideTheEvent {...props} /> : <Total {...props} guests="not recorded" />;
+  return onAPage ? <BesideTheEvent {...props} /> : <Total {...props} guests="unknown" />;
 }
 
 function BesideTheEvent(props: EventDetailsDietaryTotalProps): ReactElement {
   const { status, graph } = useLinkedEvent(useEditorStore((state) => state.venueId));
+  if (graph === null) return <Total {...props} guests={status === "error" ? "not read" : "unknown"} />;
   // An event is made with 0 guests until somebody says how many.
-  const recorded = graph !== null && graph.event.guestCount > 0 ? graph.event.guestCount : "not recorded";
-  return <Total {...props} guests={status === "loading" ? "being read" : status === "error" ? "not read" : recorded} />;
+  return <Total {...props} guests={graph.event.guestCount > 0 ? graph.event.guestCount : "not recorded"} />;
 }
 
 function Total({ id, counts, guests }: EventDetailsDietaryTotalProps & { readonly guests: GuestsExpected }): ReactElement {

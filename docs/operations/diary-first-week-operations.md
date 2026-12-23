@@ -109,26 +109,19 @@ anything is sent.**
      never names a hold, client, room, date or person.
   3. Blake reviews that summary beside the Diary's Decisions due list, which
      names every hold whose decision falls in the next seven days, with its
-     owner, behind sign-in. For the per-reminder detail, use the direct
-     operator path below (`--dry-run`), which prints on the operator's own
-     machine.
+     owner, behind sign-in. For the per-reminder detail, a signed-in
+     platform administrator asks the API itself (below).
   4. Only then enable the schedule: uncomment the `schedule:` block (GitHub
      runs schedules only from the default branch).
   The job fails, with a named reason, when the secret is missing, the API
   refuses the token, any send fails, or a real pass is asked of an API with
   no email delivery.
-- **Direct (operator):**
-
-  ```
-  DATABASE_URL=<production-url> RESEND_API_KEY=<key> FRONTEND_URL=https://venviewer.com \
-  pnpm --filter @omnitwin/api exec tsx src/scripts/run-hold-reminders.ts --dry-run
-  ```
-
-  Exit 0 = clean (including "nothing due"); exit 1 = at least one send
-  failed; exit 2 = setup error. Drop `--dry-run` for a real pass.
 - **Manual (signed-in platform admin):** `POST /admin/diary/hold-reminders`
   with body `{"dryRun": true}` for the preview. Same service, same summary
-  shape.
+  shape. Any other field in the body is refused, so a misspelt `dryRun` is
+  never a real pass. (A script that ran the pass from a laptop, without the
+  API's check that email can be sent, left the repository on 23 December
+  2026.)
 
 **Safety properties (rehearsed 2026-07-18):**
 - Idempotent at the database: keys are
@@ -143,8 +136,7 @@ anything is sent.**
 - Without `RESEND_API_KEY` the service records `dev_mode` rows instead of
   sending, and those keys then block the real send. The API route
   therefore refuses a real pass (503 `EMAIL_NOT_CONFIGURED`) until the key
-  is set; the direct script does not, so never run it for real without the
-  key. Seeing `dev_mode` rows in `email_sends` after go-live means the key
+  is set. Seeing `dev_mode` rows in `email_sends` after go-live means the key
   was missing.
 - A due reminder on a hold with no owner is listed as `no_owner` and sent
   to no one. (A hold made in the Diary is owned by whoever makes it; the

@@ -26,12 +26,15 @@ export interface DietaryTotal {
   readonly look: string | null;
 }
 
-/** How many guests are expected, or why no number can be given. */
-export type GuestsExpected = number | "not recorded" | "being read" | "not read";
+/**
+ * How many guests are expected, or why no number can be given. "not recorded" is for an event that was read and has none.
+ * "unknown" is said of nothing: the event is still being read, or this page has none it may read, whoever recorded what.
+ */
+export type GuestsExpected = number | "not recorded" | "unknown" | "not read";
 
 const WITHOUT_A_NUMBER: Readonly<Record<Exclude<GuestsExpected, number>, string>> = {
   "not recorded": " How many guests are expected is not recorded.",
-  "being read": "",
+  "unknown": "",
   "not read": " The event's guest count couldn't be read.",
 };
 

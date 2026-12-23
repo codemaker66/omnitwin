@@ -10,7 +10,7 @@
     {
      "name": "lint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsPanel.tsx src/components/editor/EventDetailsFieldNotes.tsx src/components/editor/EventDetailsTimeField.tsx src/components/editor/EventDetailsTakenOff.tsx src/components/editor/EventDetailsDietaryTotal.tsx src/lib/event-details-undo.ts src/lib/event-details-names.ts src/lib/event-details-dietary-total.ts src/lib/row-keys.ts src/components/editor/__tests__/EventDetailsPanel.*.test.tsx src/lib/__tests__/event-details-undo.test.ts src/lib/__tests__/row-keys.test.ts src/lib/__tests__/event-details-names.test.ts src/lib/__tests__/event-details-dietary-total.test.ts && node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/event-details-by-touch.spec.ts"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/editor/EventDetailsPanel.tsx src/components/editor/EventDetailsFieldNotes.tsx src/components/editor/EventDetailsTimeField.tsx src/components/editor/EventDetailsTakenOff.tsx src/components/editor/EventDetailsDietaryTotal.tsx src/lib/event-details-undo.ts src/lib/event-details-names.ts src/lib/event-details-dietary-total.ts src/lib/row-keys.ts src/components/editor/__tests__/EventDetailsPanel.*.test.tsx src/components/editor/__tests__/EventDetailsDietaryTotal.test.tsx src/lib/__tests__/event-details-undo.test.ts src/lib/__tests__/row-keys.test.ts src/lib/__tests__/event-details-names.test.ts src/lib/__tests__/event-details-dietary-total.test.ts && node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/event-details-by-touch.spec.ts"
     },
     {
      "name": "typecheck-web-src",
@@ -35,9 +35,13 @@
     "pkg": "web",
     "names": [
      "a-sheet-opened-again-still-offers-undo",
-     "an-undo-stands-after-a-save",
      "the-keyboard-is-dropped-when-a-thing-goes",
-     "rows-are-known-by-their-number"
+     "the-keyboard-is-dropped-when-it-comes-back",
+     "a-client-is-told-nobody-recorded-the-guests",
+     "a-double-press-brings-it-straight-back",
+     "a-double-press-on-undo-takes-it-off-again",
+     "the-keyboard-is-dropped-when-a-save-lands",
+     "the-keyboard-leaves-an-undo-that-still-stands"
     ]
    }
   },
@@ -67,8 +71,13 @@
      "expect": "fail"
     },
     {
-     "name": "browser-case-where-the-sheet-can-slide",
-     "run": "PART=3 SPECS=\"event-details-by-touch\" bash .checks-lab/slides.sh bash .checks-lab/e2e.sh browser-case-where-the-sheet-can-slide",
+     "name": "browser-case-without-place",
+     "run": "PART=3 SPECS=\"event-details-by-touch\" bash .checks-lab/without.sh place bash .checks-lab/e2e.sh browser-case-without-place",
+     "expect": "fail"
+    },
+    {
+     "name": "browser-case-without-double-press",
+     "run": "PART=3 SPECS=\"event-details-by-touch\" bash .checks-lab/without.sh double-press bash .checks-lab/e2e.sh browser-case-without-double-press",
      "expect": "fail"
     }
    ]

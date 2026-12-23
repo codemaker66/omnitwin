@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { emptyAccessibilityRequirements, emptyDietarySummary, type EventInstructions } from "@omnitwin/types";
+import { emptyAccessibilityRequirements, emptyDietarySummary, emptyEventInstructions, type EventInstructions } from "@omnitwin/types";
 import { EventDetailsPanel } from "../EventDetailsPanel.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useActionLogStore } from "../../../stores/action-log-store.js";
@@ -30,8 +30,11 @@ const HELD: Partial<EventInstructions> = {
 };
 
 let layout: LayoutStandIn;
+// The page's clock: each press comes a second after the one before, but for the second of a double press.
+let clock = 0;
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
   layout = layoutStandIn(HELD);
   getConfigMock.mockReset().mockImplementation(() => layout.read());
   patchMock.mockReset().mockImplementation((...save: Parameters<LayoutStandIn["lands"]>) => layout.lands(...save));
@@ -41,10 +44,13 @@ beforeEach(() => {
   useActionLogStore.getState().reset();
   useActionLogStore.getState().beginLog("cfg-evt");
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 const footer = (): HTMLElement => screen.getByRole("contentinfo");
-const press = (name: string): void => { fireEvent.click(screen.getByRole("button", { name })); };
+const press = (name: string, after = 1000): void => {
+  clock += after;
+  fireEvent.click(screen.getByRole("button", { name }));
+};
 const save = (): void => { fireEvent.click(within(footer()).getByRole("button", { name: "Save" })); };
 const saved = async (): Promise<void> => { await within(footer()).findByText(/^Saved at /u); };
 const unchanged = (): boolean => within(footer()).queryByText("No unsaved changes") !== null;
@@ -90,6 +96,46 @@ describe("what was taken off the event details", () => {
     expect(unchanged()).toBe(true);
     const on = document.activeElement;
     expect(on?.getAttribute("aria-label") ?? on?.textContent).toBe(backOn);
+  });
+
+  it("stays off after a double press, whose second press lands on Undo; and stays back after a double press on Undo", async () => {
+    await openSheet();
+    press("Remove Door 1, Front door");
+    press("Undo Door removed: Front door.", 120);
+    expect(undos()).toEqual(["Door removed: Front door."]);
+    press("Undo Door removed: Front door.", 500);
+    expect(undos()).toEqual([]);
+    press("Remove Door 1, Front door", 120);
+    expect(undos()).toEqual([]);
+    expect(unchanged()).toBe(true);
+    press("Remove Door 1, Front door", 500);
+    expect(undos()).toEqual(["Door removed: Front door."]);
+  });
+
+  it("leaves the keyboard on its section when a save lands and takes the Undo it was on", async () => {
+    await openSheet();
+    press("Remove Door 1, Front door");
+    save();
+    await saved();
+    expect(undos()).toEqual([]);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Door schedule" }));
+  });
+
+  it("leaves the keyboard on the Undo of what went while the save was on its way", async () => {
+    await openSheet();
+    let answer: () => void = () => undefined;
+    patchMock.mockImplementationOnce(async (...sent: Parameters<LayoutStandIn["lands"]>) => {
+      await new Promise<void>((resolve) => { answer = resolve; });
+      return layout.lands(...sent);
+    });
+    press("Remove Door 1, Front door");
+    save();
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    press("Remove Door 1, Side door");
+    await act(async () => { answer(); await Promise.resolve(); });
+    await within(footer()).findByText("Unsaved changes");
+    expect(undos()).toEqual(["Door removed: Side door."]);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo Door removed: Side door." }));
   });
 
   it("goes for good when a save lands, and no Undo offers what is saved as gone", async () => {
@@ -145,6 +191,68 @@ describe("what was taken off the event details", () => {
     save();
     await saved();
     expect(layout.details()).toMatchObject({ specialInstructions: "New text", phaseDeadlines: [HELD.phaseDeadlines?.[0], { ...HELD.phaseDeadlines?.[1], reason: "Florist" }] });
+  });
+
+  it.each([
+    ["Remove contact", "Undo Day-of contact removed."],
+    ["Remove Door 1, Front door", "Undo Door removed: Front door."],
+    ["Remove Door 1, Front door, time 1", "Undo Time removed from Front door."],
+    ["Remove dietary block", "Undo Dietary removed."],
+  ])("%s, put back and then saved: the layout holds it as it did, beside what else was typed", async (button, undo) => {
+    await openSheet();
+    press(button);
+    press(undo);
+    type("New text");
+    save();
+    await saved();
+    expect(layout.details()).toEqual({ ...emptyEventInstructions(), ...HELD, specialInstructions: "New text" });
+  });
+
+  it("is no change of this person's once it is put back: what a colleague saved there meanwhile stays", async () => {
+    await openSheet();
+    press("Remove contact");
+    press("Remove Door 1, Front door");
+    const theirs: Partial<EventInstructions> = {
+      dayOfContact: { name: "Sarah Reid", role: "Planner", phone: "0141 496 0111", email: "" },
+      doorSchedule: { entries: [{ label: "Service door", events: [] }] },
+    };
+    layout.colleague(theirs);
+    press("Undo Door removed: Front door.");
+    press("Undo Day-of contact removed.");
+    type("New text");
+    save();
+    await saved();
+    expect(layout.details()).toMatchObject({ ...theirs, specialInstructions: "New text" });
+  });
+
+  it("asks, and writes over nothing, where it was put back and then changed after a colleague had saved there", async () => {
+    await openSheet();
+    press("Remove Door 1, Front door");
+    layout.colleague({ doorSchedule: { entries: [{ label: "Service door", events: [] }] } });
+    press("Undo Door removed: Front door.");
+    fireEvent.change(screen.getByLabelText("Door 1, Front door, time 1, note"), { target: { value: "Florist" } });
+    save();
+    await within(footer()).findByRole("button", { name: "Use what is saved" });
+    expect(layout.details().doorSchedule?.entries.map(({ label }) => label)).toEqual(["Service door"]);
+  });
+
+  // Where the lost save never arrived there is nothing left to write once all is put back: nothing is sent, or called saved.
+  it.each([["storedButLost", 2, /Saved at /u], ["neverArrives", 1, /No unsaved changes/u]] as const)("is on the layout when it is put back after a save with no answer, which %s", async (how, sends, says) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    await openSheet();
+    press("Remove contact");
+    press("Remove Door 1, Front door");
+    patchMock.mockImplementationOnce((...sent: Parameters<LayoutStandIn["lands"]>) => layout[how](...sent));
+    save();
+    await within(footer()).findByRole("alert");
+    expect(layout.details().dayOfContact === null).toBe(how === "storedButLost");
+    press("Undo Day-of contact removed.");
+    press("Undo Door removed: Front door.");
+    save();
+    await act(async () => { await vi.advanceTimersByTimeAsync(12_500); });
+    await waitFor(() => { expect(footer().textContent).toMatch(says); });
+    expect(patchMock).toHaveBeenCalledTimes(sends);
+    expect(layout.details()).toMatchObject({ dayOfContact: HELD.dayOfContact, doorSchedule: HELD.doorSchedule });
   });
 
   it("comes back one press at a time, the last first", async () => {

@@ -90,11 +90,13 @@ test("on a phone every field of Event details can be read and tapped, and a door
   // However far down the browser brings a field, the sheet's own heading and the way out of it stay in view.
   await note.evaluate((element) => { element.scrollIntoView({ block: "start" }); });
   await expect(sheet.locator("header").getByRole("button", { name: "Close", exact: true })).toBeInViewport({ ratio: 1 });
-  await sheet.getByRole("button", { name: "Remove Door 1, Side door", exact: true }).tap();
+  // Pressed twice, as a hand does when nothing seems to happen: the second press falls where Undo stands by then.
+  await sheet.getByRole("button", { name: "Remove Door 1, Side door", exact: true }).dblclick();
   await expect(note).toHaveCount(0);
   const undo = sheet.getByRole("button", { name: "Undo Door removed: Side door." });
   await expect(undo).toBeInViewport({ ratio: 1 });
   expect(await underAThumb(undo)).toBe(true);
+  await page.waitForTimeout(600);
   await undo.tap();
   await expect(note).toHaveValue("TEST ONLY caterers");
   await expect(undo).toHaveCount(0);

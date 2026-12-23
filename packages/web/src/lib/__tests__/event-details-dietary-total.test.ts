@@ -17,7 +17,7 @@ describe("what the dietary counts add up to", () => {
 
   it("says why there is no number of guests, and compares with nothing", () => {
     expect(dietaryTotal(counts({ vegan: 900 }), "not recorded")).toEqual({ words: "The counts add up to 900. How many guests are expected is not recorded.", look: null });
-    expect(dietaryTotal(counts({ vegan: 900 }), "being read")).toEqual({ words: "The counts add up to 900.", look: null });
+    expect(dietaryTotal(counts({ vegan: 900 }), "unknown")).toEqual({ words: "The counts add up to 900.", look: null });
     expect(dietaryTotal(counts({ vegan: 900 }), "not read")).toEqual({ words: "The counts add up to 900. The event's guest count couldn't be read.", look: null });
   });
 

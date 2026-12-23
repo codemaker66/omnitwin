@@ -21,12 +21,12 @@
  },
  "the-keyboard-is-dropped-when-a-thing-goes": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    goToRef.current = `[data-part=\"${section}\"] ${removal === null ? \"[data-adds]\" : \"[data-puts-back]\"}`;",
+  "from": "    goToRef.current = [`[data-part=\"${section}\"] ${removal === null ? \"[data-adds]\" : \"[data-puts-back]\"}`];",
   "to": "    void section;"
  },
  "the-keyboard-is-dropped-when-it-comes-back": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "    goToRef.current = removal.what.kind === \"section\" ? `[data-part=\"${removal.section}\"] [data-title]` : `[data-takes-off=\"${removalMark(removal.what)}\"]`;",
+  "from": "    goToRef.current = [removal.what.kind === \"section\" ? `[data-part=\"${removal.section}\"] [data-title]` : `[data-takes-off=\"${removalMark(removal.what)}\"]`];",
   "to": "    void removalMark;"
  },
  "a-row-comes-back-at-the-foot": {
@@ -68,5 +68,30 @@
   "file": "packages/web/src/components/editor/EventDetailsPanel.css",
   "from": "::placeholder { color: #9a9690;",
   "to": "::placeholder { color: #6a6660;"
+ },
+ "a-client-is-told-nobody-recorded-the-guests": {
+  "file": "packages/web/src/components/editor/EventDetailsDietaryTotal.tsx",
+  "from": "guests={status === \"error\" ? \"not read\" : \"unknown\"}",
+  "to": "guests={status === \"error\" ? \"not read\" : \"not recorded\"}"
+ },
+ "a-double-press-brings-it-straight-back": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "state === null || isASecondPress(\"takeOff\") ? null",
+  "to": "state === null ? null"
+ },
+ "a-double-press-on-undo-takes-it-off-again": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "state === null || isASecondPress(\"putBack\") ? null",
+  "to": "state === null ? null"
+ },
+ "the-keyboard-is-dropped-when-a-save-lands": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      if (part !== undefined) goToRef.current =",
+  "to": "      if (part === \"\") goToRef.current ="
+ },
+ "the-keyboard-leaves-an-undo-that-still-stands": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "goToRef.current = [`[data-part=\"${part}\"] [data-puts-back]`, ",
+  "to": "goToRef.current = ["
  }
 }

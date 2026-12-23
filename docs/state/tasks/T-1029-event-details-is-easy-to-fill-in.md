@@ -20,8 +20,9 @@
 ## What has changed
 
 - **Undo, where the thing stood.** What was taken off is said there ("Door removed: Side door.") with one button that puts
-  it back exactly as it was, in its place, whatever has been typed since. The keyboard goes to that button, and back to the
-  row once it stands again. It is offered until a save lands, the sheet is closed, or "Use what is saved" brings in a
+  it back as it was, in its place, whatever has been typed since; only a time half typed in it comes back empty, with its
+  note. The keyboard goes to that button, back to the row once it stands again, and to the section's heading when a save
+  takes the button away. The second press of a double press does nothing: it falls on what the first one brought there. It is offered until a save lands, the sheet is closed, or "Use what is saved" brings in a
   colleague's list. A save that failed carries nothing off, and neither does a save already on its way when the thing went.
   An undo never writes over something new begun in the same place.
 - **Names.** Every field and button says what it belongs to: "Door 2, Side door, time 1, note". Sections are regions with
@@ -31,10 +32,13 @@
 - **A landed save is announced once.** With something typed while it was on its way it says so: "Saved. What you have typed
   since is not saved yet."
 - **By touch, or on a narrow window** (`EventDetailsPanel.css`): 16 px in every field, 44 px for everything pressed, rows in
-  two lines, or three on a narrow phone. With a mouse it is the dense sheet it was.
+  two lines, or three on a narrow phone. With a mouse it is the dense sheet it was, with room for AM or PM after a time.
+- **The sheet stays where it is.** Its two scrolling parts hold what is hidden for the eye alone, which is placed
+  absolutely: left loose, it stretched the layer behind, and the whole sheet, its heading too, could scroll away.
 - **Contrast.** Labels, hints and examples are at least 4.5 to 1, a field's edge 3 to 1.
 - **The dietary counts add up on the sheet**, beside the guests expected: the planner's own count first, then the event's.
-  Where nobody has recorded how many, it says that. A single count above the guests is pointed out; nothing is refused,
+  Where the event was read and nobody has recorded how many, it says that; where this page has no event it may read (a
+  client's, or a layout opened from a list), it gives the sum alone. A single count above the guests is pointed out; nothing is refused,
   since one guest may need more than one of these.
 
 ## Proof
