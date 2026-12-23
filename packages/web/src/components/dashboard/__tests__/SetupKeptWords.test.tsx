@@ -107,7 +107,7 @@ describe("a setup review two people have open", () => {
     expect(field("Evidence note").value).toBe("Mine.");
     const hint = document.getElementById(field("Evidence note").getAttribute("aria-describedby") ?? "");
     expect(hint?.textContent).toBe(`Saved elsewhere: ${theirs}`);
-    expect(screen.getByText("This was changed elsewhere too. Saving puts yours in place of what was saved there.")).toBeTruthy();
+    expect(screen.getByText("This was changed elsewhere too. If you save, yours takes the place of what was saved there.")).toBeTruthy();
     press(SAVE_REVIEW);
     await screen.findByText("Setup review saved.");
     expect(mocks.updateOnboardingProject).toHaveBeenCalledWith(id("16"), { evidenceNote: "Mine.", seen: { evidenceNote: theirs } });

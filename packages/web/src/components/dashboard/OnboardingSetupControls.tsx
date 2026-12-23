@@ -79,7 +79,7 @@ function FormActions({ form, workspace, busy, disabled, unsaved, both, onSave, o
   const what = form === "review" ? "setup review" : "billing verification";
   return <>
     <div role="status">
-      {both ? <p className="onboarding-note">This was changed elsewhere too. Saving puts yours in place of what was saved there.</p>
+      {both ? <p className="onboarding-note">This was changed elsewhere too. If you save, yours takes the place of what was saved there.</p>
         : unsaved ? <p className="onboarding-note">Not saved yet. It stays here until you save or discard it.</p> : null}
     </div>
     <div className="onboarding-form-actions">
