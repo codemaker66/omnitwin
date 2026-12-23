@@ -382,7 +382,7 @@ const type = (words: string): void => { fireEvent.change(note(), { target: { val
 const press = (name: string): void => { fireEvent.click(within(panelNow()).getByRole("button", { name })); };
 const notSaved = (): readonly string[] => {
   const line = screen.queryByText("Not saved yet:")?.parentElement ?? null;
-  return line === null ? [] : within(line).getAllByRole("button").map((button) => button.textContent);
+  return line === null ? [] : within(line).getAllByRole("button").map((button) => button.textContent ?? "");
 };
 /** The week as the server has it once somebody has changed these shifts. */
 function serverHas(...shifts: readonly RotaShift[]): void {

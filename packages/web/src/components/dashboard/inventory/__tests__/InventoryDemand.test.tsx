@@ -21,9 +21,6 @@ beforeEach(() => { vi.clearAllMocks(); mocks.assess.mockReset().mockRejectedValu
   writeInventoryAction(inventoryActionKey(actorId, venueId), null);
 });
 afterEach(() => { cleanup(); forgetAllDeskWords(); });
-/** The same period with 20 chairs short: what a hire can be asked for. */
-const shortAssessment = { ...demandAssessment, items: demandAssessment.items.map((item) => ({ ...item, availability: item.availability === null ? null : {
-  ...item.availability, minimumRemainingQuantity: -20, maximumShortageQuantity: 20 } })) };
 
 describe("InventoryDemand", () => {
   it("gates new choices until replay reconciliation refreshes the changed assessment digest", async () => {

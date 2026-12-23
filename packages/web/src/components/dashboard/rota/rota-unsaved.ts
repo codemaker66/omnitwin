@@ -153,7 +153,7 @@ export function leftUnsaved(shift: RotaShift, changes: Changes<ShiftDraft>, time
 export function isShiftAskedFor(shift: RotaShift, body: CreateRotaShift): boolean {
   return shift.staffMemberId === (body.staffMemberId ?? null) && shift.role === body.role
     && Date.parse(shift.startsAt) === Date.parse(body.startsAt) && Date.parse(shift.endsAt) === Date.parse(body.endsAt)
-    && shift.breakMinutes === (body.breakMinutes ?? 0) && shift.eventId === (body.eventId ?? null)
+    && shift.breakMinutes === body.breakMinutes && shift.eventId === (body.eventId ?? null)
     && shift.spaceId === (body.spaceId ?? null) && shift.note === (body.note ?? null);
 }
 

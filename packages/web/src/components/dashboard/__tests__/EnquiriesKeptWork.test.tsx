@@ -125,7 +125,7 @@ const type = (words: string): void => { fireEvent.change(note(), { target: { val
 const chip = (): string | null | undefined => document.querySelector(".enq-panel .enq-chip")?.textContent;
 const waiting = (): readonly string[] => {
   const line = screen.queryByText("You have a note not saved yet for:")?.parentElement ?? null;
-  return line === null ? [] : within(line).getAllByRole("button").map((button) => button.textContent);
+  return line === null ? [] : within(line).getAllByRole("button").map((button) => button.textContent ?? "");
 };
 const FULL = "We are full that night, but the Saloon is free the week after.";
 
@@ -330,7 +330,7 @@ describe("a decision pressed again after another enquiry was looked at", () => {
     mocks.transitionEnquiry.mockResolvedValue(moved(1, "rejected"));
     press("Decline and email");
     await waitFor(() => { expect(chip()).toBe("Declined"); });
-    expect(mocks.transitionEnquiry.mock.calls.map((call) => call[3])).toEqual(["under_review", "under_review"]);
+    expect(mocks.transitionEnquiry.mock.calls.map((call: readonly unknown[]) => call[3])).toEqual(["under_review", "under_review"]);
   });
 });
 
