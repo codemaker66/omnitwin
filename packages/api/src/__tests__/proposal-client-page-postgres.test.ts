@@ -2,11 +2,12 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
+import { getTableConfig } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
 import { proposalRoutes, proposalShareRoutes, publicProposalRoutes } from "../routes/proposals.js";
+import { withEventWriterTables } from "./helpers/event-writer-tables.js";
 
 // ---------------------------------------------------------------------------
 // The client's proposal page (roadmap X1) on isolated PostgreSQL.
@@ -71,12 +72,12 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
   let pool: Pool;
   let server: FastifyInstance;
   const fixtureSchema = `client_page_${randomUUID().replaceAll("-", "")}`;
-  const tables: PgTable[] = [
+  const tables = withEventWriterTables([
     schema.proposals, schema.proposalVersions, schema.proposalStatusHistory, schema.proposalComments,
     schema.proposalShareTokens, schema.packageSelections, schema.venues, schema.configurations, schema.spaces,
     schema.enquiries, schema.opportunities, schema.opportunityStatusHistory, schema.events, schema.eventConfigurationLinks,
     schema.handoffPacks, schema.eventPlanChanges, schema.eventPlanNotifications, schema.contacts,
-  ];
+  ]);
 
   // The older share-code path retires on a date; these tests read it as it
   // stands until then.
