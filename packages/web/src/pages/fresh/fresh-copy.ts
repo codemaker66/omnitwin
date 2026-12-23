@@ -240,6 +240,11 @@ export const FRESH_ENQUIRY_SENT_LINE =
  *  the fallback that actually reaches a person. */
 export const FRESH_ENQUIRY_ERROR =
   "Enquiry not sent. Try again, or call the hall.";
+/** Said when no answer came back to say how the enquiry went: the API stores
+ *  one before it answers, so this one may have reached the hall, and a second
+ *  Send would make another. */
+export const FRESH_ENQUIRY_UNANSWERED =
+  "No answer came back to say whether this enquiry reached the hall. Please call before you send it again.";
 
 /** Prefix for the Craft the Discover Your Craft quiz drew, carried into the
  *  message so an introduction request does not reach the team looking like an
@@ -361,6 +366,7 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_SENT_TITLE,
     FRESH_ENQUIRY_SENT_LINE,
     FRESH_ENQUIRY_ERROR,
+    FRESH_ENQUIRY_UNANSWERED,
     FRESH_ENQUIRY_CRAFT_PREFIX,
     FRESH_ENQUIRY_PRIVACY_NOTE,
     FRESH_ENQUIRY_PRIVACY_LINK,

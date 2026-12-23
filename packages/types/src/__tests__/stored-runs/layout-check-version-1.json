@@ -1,0 +1,445 @@
+{
+ "context": {
+  "policyBundleId": "trades-hall-planning-draft-v0",
+  "policyBundleDigest": null,
+  "policyBundleVersion": "0.0.0",
+  "minPrimaryFurnitureClearanceM": 0.6,
+  "clearanceWarningMarginM": 0.1,
+  "pricing": null
+ },
+ "snapshot": {
+  "schemaVersion": "layout_snapshot.v0",
+  "configurationId": "443f5927-fab7-4c96-8ef0-093dd96efd66",
+  "venueId": "aaf20121-2840-4d4f-8402-0fc7dbb612b9",
+  "spaceId": "ba6c7608-68e0-40cb-8217-949a5f683b3d",
+  "layoutName": "TEST ONLY slanted trestles",
+  "layoutStyle": "theatre",
+  "visibility": "private",
+  "guestCount": 3,
+  "createdFromConfigurationUpdatedAt": "2026-12-21T10:00:00.000Z",
+  "createdBy": "b8c47420-7405-4cae-8313-68b531b654a7",
+  "snapshotCreatedAt": "2026-12-21T10:05:00.000Z",
+  "sourceState": "saved_configuration",
+  "units": {
+   "lengthUnit": "metre",
+   "angleUnit": "radian",
+   "timeUnit": "iso8601_utc_timestamp",
+   "currency": "GBP"
+  },
+  "tolerancePolicy": {
+   "positionPrecisionM": 0.001,
+   "rotationPrecisionRad": 0.00001,
+   "scalePrecision": 0.001,
+   "floorContainmentToleranceM": 0.01,
+   "clearanceToleranceM": 0.01,
+   "currencyPrecisionMinorUnit": 1
+  },
+  "eventMetadata": {
+   "eventType": "dinner",
+   "guestCount": 3,
+   "preferredDate": null,
+   "startTime": null,
+   "endTime": null,
+   "specialInstructions": null
+  },
+  "scenarioAssumptions": [],
+  "venueRuntime": {
+   "venueId": "aaf20121-2840-4d4f-8402-0fc7dbb612b9",
+   "venueSlug": "test-only-stored-before",
+   "spaceId": "ba6c7608-68e0-40cb-8217-949a5f683b3d",
+   "spaceSlug": "test-only-hall",
+   "spaceName": "TEST ONLY hall with a cut corner",
+   "floorPlanOutline": [
+    {
+     "x": 3,
+     "y": 0
+    },
+    {
+     "x": 21,
+     "y": 0
+    },
+    {
+     "x": 21,
+     "y": 10.5
+    },
+    {
+     "x": 0,
+     "y": 10.5
+    },
+    {
+     "x": 0,
+     "y": 3
+    }
+   ],
+   "floorPlanOutlineDigest": null,
+   "spaceDimensions": {
+    "width": 21,
+    "length": 10.5,
+    "height": 7
+   },
+   "roomGeometrySource": "space_floor_plan_outline",
+   "runtimeVenueManifestDigest": null,
+   "runtimePackageId": null
+  },
+  "policyBundle": {
+   "policyBundleId": "trades-hall-planning-draft-v0",
+   "policyBundleDigest": null,
+   "policyBundleVersion": "0.0.0",
+   "effectiveFrom": null,
+   "effectiveTo": null,
+   "jurisdiction": "Scotland planning evidence draft",
+   "venueRuleSet": "trades-hall-draft",
+   "humanReviewRequiredFor": [
+    "egress_planning",
+    "accessibility_planning"
+   ]
+  },
+  "generatorProvenance": {
+   "generatorType": "human",
+   "generatorName": null,
+   "generatorVersion": null,
+   "promptDigest": null,
+   "sourceTemplateId": null,
+   "humanEditedAfterGeneration": false,
+   "generatedAt": null
+  },
+  "objects": [
+   {
+    "objectId": "17aa59de-4657-4abe-8822-b7e386704d76",
+    "assetDefinition": {
+     "assetDefinitionId": "913aeb4f-993f-4668-8661-22252c9e762c",
+     "category": "table",
+     "widthM": 1.83,
+     "depthM": 0.76,
+     "heightM": 0.75,
+     "seatCount": 6,
+     "collisionType": "box"
+    },
+    "position": {
+     "x": 6,
+     "y": 0,
+     "z": 5
+    },
+    "rotation": {
+     "x": 0,
+     "y": 0.7854,
+     "z": 0
+    },
+    "scale": 1,
+    "sortOrder": 1,
+    "groupId": null,
+    "metadata": null
+   },
+   {
+    "objectId": "55e2fa7c-0395-465e-8cef-9dd798df3c62",
+    "assetDefinition": {
+     "assetDefinitionId": "913aeb4f-993f-4668-8661-22252c9e762c",
+     "category": "table",
+     "widthM": 1.83,
+     "depthM": 0.76,
+     "heightM": 0.75,
+     "seatCount": 6,
+     "collisionType": "box"
+    },
+    "position": {
+     "x": 1.924,
+     "y": 0,
+     "z": 1.924
+    },
+    "rotation": {
+     "x": 0,
+     "y": -0.7854,
+     "z": 0
+    },
+    "scale": 1,
+    "sortOrder": 3,
+    "groupId": null,
+    "metadata": null
+   },
+   {
+    "objectId": "9c1366bc-0860-4c58-8fc2-d921bfee3131",
+    "assetDefinition": {
+     "assetDefinitionId": "5deec741-22db-47c3-8092-2179ac0b7dcd",
+     "category": "chair",
+     "widthM": 0.45,
+     "depthM": 0.5,
+     "heightM": 0.75,
+     "seatCount": 1,
+     "collisionType": "box"
+    },
+    "position": {
+     "x": 15,
+     "y": 0,
+     "z": 6
+    },
+    "rotation": {
+     "x": 0,
+     "y": 0.2618,
+     "z": 0
+    },
+    "scale": 1,
+    "sortOrder": 5,
+    "groupId": null,
+    "metadata": null
+   },
+   {
+    "objectId": "ab1b11e2-c438-4823-84bc-561171556a09",
+    "assetDefinition": {
+     "assetDefinitionId": "5deec741-22db-47c3-8092-2179ac0b7dcd",
+     "category": "chair",
+     "widthM": 0.45,
+     "depthM": 0.5,
+     "heightM": 0.75,
+     "seatCount": 1,
+     "collisionType": "box"
+    },
+    "position": {
+     "x": 16,
+     "y": 0,
+     "z": 6
+    },
+    "rotation": {
+     "x": 0,
+     "y": 0.5236,
+     "z": 0
+    },
+    "scale": 1,
+    "sortOrder": 6,
+    "groupId": null,
+    "metadata": null
+   },
+   {
+    "objectId": "b1bd6ca8-45af-454a-883a-83bd151992a7",
+    "assetDefinition": {
+     "assetDefinitionId": "5deec741-22db-47c3-8092-2179ac0b7dcd",
+     "category": "chair",
+     "widthM": 0.45,
+     "depthM": 0.5,
+     "heightM": 0.75,
+     "seatCount": 1,
+     "collisionType": "box"
+    },
+    "position": {
+     "x": 14,
+     "y": 0,
+     "z": 6
+    },
+    "rotation": {
+     "x": 0,
+     "y": 0,
+     "z": 0
+    },
+    "scale": 1,
+    "sortOrder": 4,
+    "groupId": null,
+    "metadata": null
+   },
+   {
+    "objectId": "e5548c38-9667-4206-8086-f14e227fd370",
+    "assetDefinition": {
+     "assetDefinitionId": "913aeb4f-993f-4668-8661-22252c9e762c",
+     "category": "table",
+     "widthM": 1.83,
+     "depthM": 0.76,
+     "heightM": 0.75,
+     "seatCount": 6,
+     "collisionType": "box"
+    },
+    "position": {
+     "x": 7.3,
+     "y": 0,
+     "z": 3.7
+    },
+    "rotation": {
+     "x": 0,
+     "y": 0.7854,
+     "z": 0
+    },
+    "scale": 1,
+    "sortOrder": 2,
+    "groupId": null,
+    "metadata": null
+   }
+  ]
+ },
+ "run": {
+  "schemaVersion": "venviewer.layout-validator.v0",
+  "validatorVersion": "0.1.0",
+  "validatorDigest": "6788018575372b584b2b72f6b3da9c2ac0d901e10414192f63d35d783fb4a5a2",
+  "snapshotDigest": "b264669b1e350d33a7e365aed4ddcda812aae136b69d6082762ce328b3e048ef",
+  "contextDigest": "c68f39686ce68f49a9a7db3657594723327647250042f0cabe9b4dccdd094ba3",
+  "witnesses": [
+   {
+    "witnessId": "705d4cb35b72cc905031f4f8555f8308340eae06e0bc1abb21632cec506b50ec",
+    "ruleId": "layout.budget",
+    "ruleVersion": "1",
+    "claimFamily": "budget",
+    "status": "not_checked",
+    "messageKey": "layout_budget_not_checked",
+    "messageArgs": {},
+    "facts": {
+     "pricingAvailable": false
+    },
+    "derivation": "layout.money.minor_units",
+    "policyRefs": [
+     "trades-hall-planning-draft-v0@0.0.0"
+    ],
+    "snapshotRefs": [
+     "b264669b1e350d33a7e365aed4ddcda812aae136b69d6082762ce328b3e048ef"
+    ],
+    "affectedObjectIds": [],
+    "dataSufficiency": {
+     "outcome": "not_checked",
+     "surface": "validator_kernel",
+     "requiredInputCategories": [
+      "venue_data",
+      "provenance"
+     ],
+     "messageKey": "data_sufficiency_not_checked"
+    },
+    "reviewGate": {
+     "reason": "missing_required_data",
+     "reviewerRole": "venue_events_team",
+     "blockingMode": "blocks_export_only",
+     "requiredDataCategories": [
+      "venue_data_request_field"
+     ],
+     "messageKey": "review_gate_missing_data"
+    }
+   },
+   {
+    "witnessId": "d56ddbdc3e0df83047eb3ac1266dc82781c7b7f5ee9cd6a2a71d3702ca235405",
+    "ruleId": "layout.footprint_containment",
+    "ruleVersion": "1",
+    "claimFamily": "operational_setup",
+    "status": "pass",
+    "messageKey": "layout_footprints_inside_room",
+    "messageArgs": {
+     "outsideCount": 0
+    },
+    "facts": {
+     "checkedObjectCount": 6,
+     "outsideObjectCount": 0,
+     "outsideObjectIds": [],
+     "containmentToleranceM": 0.01,
+     "footprintMethod": "oriented_bounding_box"
+    },
+    "derivation": "layout.geometry.obb_polygon",
+    "policyRefs": [
+     "trades-hall-planning-draft-v0@0.0.0"
+    ],
+    "snapshotRefs": [
+     "b264669b1e350d33a7e365aed4ddcda812aae136b69d6082762ce328b3e048ef"
+    ],
+    "affectedObjectIds": [],
+    "dataSufficiency": null,
+    "reviewGate": null
+   },
+   {
+    "witnessId": "1ca9b6032a8878308de40ed28704786aaf6de7d43c91e88005f61551f812faef",
+    "ruleId": "layout.primary_furniture_clearance",
+    "ruleVersion": "1",
+    "claimFamily": "operational_setup",
+    "status": "pass",
+    "messageKey": "layout_primary_clearance_met",
+    "messageArgs": {
+     "measuredM": 1.078478,
+     "requiredM": 0.6
+    },
+    "facts": {
+     "primaryObjectCount": 3,
+     "checkedPairCount": 3,
+     "measuredM": 1.078478,
+     "requiredM": 0.6,
+     "warningBoundaryM": 0.7,
+     "shortfallM": 0,
+     "closestObjectIds": [
+      "17aa59de-4657-4abe-8822-b7e386704d76",
+      "e5548c38-9667-4206-8086-f14e227fd370"
+     ]
+    },
+    "derivation": "layout.geometry.convex_distance",
+    "policyRefs": [
+     "trades-hall-planning-draft-v0@0.0.0"
+    ],
+    "snapshotRefs": [
+     "b264669b1e350d33a7e365aed4ddcda812aae136b69d6082762ce328b3e048ef"
+    ],
+    "affectedObjectIds": [
+     "17aa59de-4657-4abe-8822-b7e386704d76",
+     "e5548c38-9667-4206-8086-f14e227fd370"
+    ],
+    "dataSufficiency": null,
+    "reviewGate": null
+   },
+   {
+    "witnessId": "f09cb98132cea4a2864c6a732bcf028985a322a0386bc142b242095222115f1f",
+    "ruleId": "layout.seating_provision",
+    "ruleVersion": "1",
+    "claimFamily": "capacity",
+    "status": "pass",
+    "messageKey": "layout_seating_provision_met",
+    "messageArgs": {
+     "guestCount": 3,
+     "seatsProvided": 3,
+     "deficit": 0
+    },
+    "facts": {
+     "guestCount": 3,
+     "seatsProvided": 3,
+     "deficit": 0,
+     "basis": "chair_objects",
+     "basisObjectCount": 3
+    },
+    "derivation": "layout.seating.chair_first_sum",
+    "policyRefs": [
+     "trades-hall-planning-draft-v0@0.0.0"
+    ],
+    "snapshotRefs": [
+     "b264669b1e350d33a7e365aed4ddcda812aae136b69d6082762ce328b3e048ef"
+    ],
+    "affectedObjectIds": [],
+    "dataSufficiency": null,
+    "reviewGate": null
+   },
+   {
+    "witnessId": "66dc53d3b3a7d291de5d5341ebd518cd85999743c8b305d9644a54ea6054928a",
+    "ruleId": "layout.snapshot_identity",
+    "ruleVersion": "1",
+    "claimFamily": "venue_specific",
+    "status": "pass",
+    "messageKey": "layout_snapshot_identity_match",
+    "messageArgs": {
+     "policyMatches": true
+    },
+    "facts": {
+     "objectCount": 6,
+     "policyMatches": true,
+     "snapshotPolicyBundleId": "trades-hall-planning-draft-v0",
+     "snapshotPolicyBundleVersion": "0.0.0",
+     "contextPolicyBundleId": "trades-hall-planning-draft-v0",
+     "contextPolicyBundleVersion": "0.0.0"
+    },
+    "derivation": "layout.snapshot.digest",
+    "policyRefs": [
+     "trades-hall-planning-draft-v0@0.0.0"
+    ],
+    "snapshotRefs": [
+     "b264669b1e350d33a7e365aed4ddcda812aae136b69d6082762ce328b3e048ef"
+    ],
+    "affectedObjectIds": [],
+    "dataSufficiency": null,
+    "reviewGate": null
+   }
+  ],
+  "summary": {
+   "pass": 4,
+   "warn": 0,
+   "fail": 0,
+   "notChecked": 1,
+   "inapplicable": 0,
+   "requiresHumanReview": 0
+  },
+  "proofDigest": "7a22fbc12b5abc88bc22f2fc165eb542342effdbab2c86130be2ae20bf489100"
+ }
+}

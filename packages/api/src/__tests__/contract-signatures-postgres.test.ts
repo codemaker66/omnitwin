@@ -220,6 +220,19 @@ describe.skipIf(paymentsTestUrl === undefined)("the contract's electronic signat
     expect(await kept(f)).toHaveLength(2);
   });
 
+  it("answers the same contract prepared again with the signature the client has put on it since", async () => {
+    const f = await seedAcceptedProposal(pool);
+    const made = (await prepare(f)).body.data;
+    if (made === undefined) throw new Error("no contract was prepared");
+    expect((await prepare(f)).body.data?.signature).toBeNull();
+    expect((await sign(f, made)).status).toBe(201);
+    const again = await prepare(f);
+    expect([again.status, again.body.data?.id]).toEqual([200, made.id]);
+    const desk = (await call<StaffContractView>("GET", `/proposals/${f.proposalId}/contract`, f.staff)).body.data?.versions[0];
+    expect(again.body.data?.signature).toMatchObject({ signerName: "Ada Client", documentHash: made.documentHash });
+    expect(again.body.data).toEqual(desk);
+  });
+
   it("stores one of two saves begun from the same version and pressed at once, and refuses the other", async () => {
     const f = await seedAcceptedProposal(pool);
     await prepareFrom(f, 0, "1. Deposit 25%.");

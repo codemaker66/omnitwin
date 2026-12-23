@@ -378,6 +378,68 @@ describe("authoritative account access", () => {
     expect(screen.queryByRole("button", { name: "Send request" })).toBeNull();
   });
 
+  it("says which limit was met and when an access request can be sent again, in its own words, when the route refuses it for its limits (T-963)", async () => {
+    const words = "That request did not send. This email address has sent 10 enquiries in the last hour. You can send it again in 12 minutes.";
+    mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    // The route's refusal: its details name the limit and the wait; its message is never shown.
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "email", max: 10, retryAfterSeconds: 12 * 60 }));
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    fireEvent.change(screen.getByLabelText("A note with your request (optional)"),
+      { target: { value: "I run the Saturday ceilidh." } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    expect(await screen.findByText(words)).toBeDefined();
+    expect(screen.getByLabelText<HTMLTextAreaElement>("A note with your request (optional)").value).toBe("I run the Saturday ceilidh.");
+  });
+
+  it("says beside a refusal that the request before it, which had no answer, may have arrived, also when the card has asked again (T-963)", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(400, "Validation failed", "VALIDATION_ERROR", []));
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    await screen.findByText("We could not confirm that this request arrived. Sending it again may record it twice.");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    const words = "That request did not send. Please try again. An earlier one you sent may have arrived.";
+    expect((await screen.findByText(/did not send/)).textContent).toBe(words);
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    await waitFor(() => { expect(screen.queryByText(/did not send/)).toBeNull(); });
+    expect((await screen.findByText(/did not send/)).textContent).toBe(words);
+  });
+
+  it("says a kept refusal's wait as it stands when the card asks again later, and that it can be sent now once it has run out (T-963)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const at = Date.parse("2026-12-22T19:30:00Z");
+      vi.setSystemTime(at);
+      mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+      mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+        { limit: "network", max: 60, retryAfterSeconds: 12 * 60 }));
+      render(<Flow />);
+      await screen.findByRole("heading", { name: "Venue access pending" });
+      fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+      await screen.findByText("That request did not send. Many enquiries have been sent from this network in the last hour. You can send it again in 12 minutes.");
+      // The card checks access again, and the form it kept is drawn anew.
+      const checkedAgain = async (minutes: number): Promise<string> => {
+        vi.setSystemTime(at + minutes * 60_000);
+        fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+        await waitFor(() => { expect(screen.queryByText(/did not send/)).toBeNull(); });
+        return (await screen.findByText(/did not send/)).textContent ?? "";
+      };
+      expect(await checkedAgain(5))
+        .toBe("That request did not send. Many enquiries had been sent from the same network in an hour. You can send it again in 7 minutes.");
+      expect(await checkedAgain(13))
+        .toBe("That request did not send. Many enquiries had been sent from the same network in an hour. You can send it again now.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps a failed access request retryable", async () => {
     mocks.getCurrentAuthUser.mockRejectedValueOnce(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
     mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests", "RATE_LIMITED"));
