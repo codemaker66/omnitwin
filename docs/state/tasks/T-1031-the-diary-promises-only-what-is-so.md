@@ -14,8 +14,8 @@
 - **An option another hold already has is refused.** Two people could each promise a client 1st option for one evening. The
   API judges it where the hold is written, says who has it and which is the next free one. A hold marked as joint still
   shares its place.
-- **A date is held only for an enquiry that is still open.** One declined, withdrawn or closed while the drawer was open is
-  refused, in words that say which.
+- **A hold made from an enquiry is made only while the enquiry is still open.** One declined, withdrawn or closed while the
+  drawer was open is refused, in words that say which.
 - **An enquiry that asks for no date opens with none.** It opened on a made-up evening. An occasion longer than a booking
   can hold is cut to what fits and shown so, where the save used to be refused for it.
 
@@ -31,14 +31,21 @@
 
 - Adding, changing, confirming or ending a booking says when nobody can tell whether it was saved. What was written stays,
   and "Ask again" asks for the same change under the same id: it is answered with what was done, and nothing is made twice.
-  A hold made from an enquiry has such an id too. A drawer that has been left says it on the page.
+  A hold made from an enquiry has such an id too; a viewing is known by its enquiry, room and start. A drawer that has been
+  left says it on the page.
 - When the answer to a move on the board is lost, the page asks for that same move once more by itself. If nobody can tell
-  even then, it says so, puts the booking back where it was and reads the board again to show where it stands.
+  even then, it says so, puts the booking back where it was and reads the board again to show where it stands. What it says
+  stays until it is dismissed.
 - A request to change a booking is given up after thirty seconds.
+- A changeover time that was saved without the page hearing of it is said to be saved when it is saved again. It was called
+  someone else's change.
+- A change to a booking that breaks on the server is logged and reported there. It was answered, and nobody else was told.
 
 **Moving a booking**
 
-- One let go outside the rooms, or over a panel, stays where it is and says so. It used to move in time on its own row.
+- One let go outside the rooms, or over anything that covers them (the times along the top, the page's header, a panel, a
+  notice), stays where it is and says so. It used to move in time on its own row, or into the room hidden beneath.
+- One that leaves the board while it is being moved, because a colleague ended it, is not moved, and the page says so.
 - The question about a confirmed booking names it, and where it stands and would go: the room, the day and the hours.
 
 **Changeovers**
@@ -46,8 +53,9 @@
 - The gaps between bookings are measured by the API's own rule, from one piece of code. A provisional booking between
   two confirmed ones no longer hides a changeover that is too short, also when it stands across the whole of it, and a set-up
   on another day of the same event no longer counts as part of the booking.
-- A gap too narrow for its words is drawn as a small chip, with a mark when the time is too short, so that it is seen on
-  the week and the fortnight. An open changeover sheet follows the board, and says when the gap has changed or gone.
+- A gap too narrow for its words is drawn as a small chip, on the week and the fortnight too. One that is too short for the
+  room has a mark wherever there is no place to say what the room needs, the day included. Where two such chips would lie
+  over one another only one is drawn. An open changeover sheet follows the board, and says when the gap has changed or gone.
 
 **Dates, times and rooms**
 
@@ -59,22 +67,23 @@
 
 **What the board says**
 
-- A booking that has ended opens as a record, with nothing offered that would be refused. One that ends while it is open
-  says so, with everything written for it that was not saved.
-- A refusal because the room is taken names the booking that has it.
+- A booking that has ended opens as a record, with nothing to press but Close, and "Open the plan" for those who may. One
+  that ends while it is open says so, with everything written for it that was not saved.
+- When the drawer is refused because the room is taken, it names the booking that has it, where the Diary has read it.
 - "Live" is said once colleagues' changes reach the page, "Connecting" before that, and nobody is shown as here while the
   line is down.
 - The tray of open enquiries reads past requests that ask for no room, so it says there are none only when there are none.
-- Changes that come together are read once. Focus returns to the booking after a save, and pressing a conflict
-  finds whichever of its two parts is on the board.
+- Changes that come together are read once. After a save the keyboard is on the booking that was changed, or back where a new
+  one was asked for, and pressing a conflict finds whichever of its two parts is on the board.
+- On a phone the View menu opens on the screen. It opened off its left side, where nothing in it could be pressed.
 
 ## How it is built
 
 - `packages/types/src/room-occupancy.ts` holds who has a room and which changeovers are measured. The API's conflict check
   and the Diary's gaps both call it. It moved there from `services/calendar-conflicts.ts` unchanged but for one parameter:
   what else may stand between two parts of one event.
-- `services/hold-option.ts` judges an option under a lock on the room's options, taken before any row, so two holds made at
-  once wait for one another. Only a new hold, or interest made provisional, is judged: two holds swap places one after the
+- `services/hold-option.ts` judges an option under a lock on the room's options, taken before any row, so two holds made in
+  the Diary at once wait for one another. Only a new hold, or interest made provisional, is judged: two holds swap places one after the
   other, and for a moment both have the same one.
 - `services/enquiry-hold.ts` is the hold from an enquiry, out of the route. With an `Idempotency-Key` it is recorded like
   the Diary's other changes. A caller that sends none has nothing recorded.
@@ -89,6 +98,8 @@
 ## Open
 
 - A change to a hold's option is not judged, nor is a hold that moves to a date where its option is taken.
+- A time that a client proposes takes the next option without that lock, and so does the renumbering when a hold goes: at the
+  same moment as a new hold, two can end with the same one.
 - Several Diary rules on the server change how bookings are locked and go in a change of their own: a decision date after the
   booking itself, a confirmed booking set back to interest, a hold moved out of a ladder, a booking over a closure.
 - The Diary reads and writes times in the United Kingdom's zone. A venue elsewhere needs its own clock on this page.
