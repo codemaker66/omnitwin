@@ -19,6 +19,7 @@ import { ActivityIndicator } from "../components/shared/Activity.js";
 import { useFullscreen } from "./useFullscreen.js";
 import {
   EMPTY_TWIN_ENQUIRY_DRAFT,
+  TWIN_ENQUIRY_DRAFT_KEPT_MS,
   sameTwinEnquiryDraft,
   type TwinEnquiryDraft,
 } from "./enquiry-draft.js";
@@ -106,8 +107,10 @@ export function TwinViewerControls({
   const [EnquiryForm, setEnquiryForm] = useState<EnquiryModal | null>(null);
   const [enquiryLoading, setEnquiryLoading] = useState(false);
   // What the guest has typed, held here so closing the form keeps it until a
-  // send succeeds. Memory only, never storage (enquiry-draft.ts).
+  // send succeeds, for ten minutes. Memory only, never storage (enquiry-draft.ts).
   const [enquiryDraft, setEnquiryDraft] = useState<TwinEnquiryDraft>(EMPTY_TWIN_ENQUIRY_DRAFT);
+  /** When the form was put away; null while it is open, and before the first time. */
+  const enquiryPutAwayAt = useRef<number | null>(null);
   /** An enquiry arrived that no form has said, so the form open now, or the
    *  next one, says it. */
   const [arrivedUnsaid, setArrivedUnsaid] = useState(false);
@@ -134,6 +137,11 @@ export function TwinViewerControls({
 
   const onEnquire = useCallback((): void => {
     if (EnquiryForm !== null) {
+      const putAwayAt = enquiryPutAwayAt.current;
+      if (putAwayAt !== null && Date.now() - putAwayAt >= TWIN_ENQUIRY_DRAFT_KEPT_MS) {
+        setEnquiryDraft(EMPTY_TWIN_ENQUIRY_DRAFT);
+      }
+      enquiryPutAwayAt.current = null;
       setEnquireOpen(true);
       return;
     }
@@ -176,6 +184,7 @@ export function TwinViewerControls({
             if (!saidHere) setArrivedUnsaid(true);
           }}
           onClose={() => {
+            enquiryPutAwayAt.current = Date.now();
             setEnquireOpen(false);
           }}
         />

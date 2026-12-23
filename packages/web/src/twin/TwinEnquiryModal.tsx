@@ -54,9 +54,10 @@ import {
 // twin does not have. It keeps that form's rules: focus-trapped, email
 // required, Escape closes it wherever focus is, and nothing closes it while a
 // send is on its way, for ANSWER_LIMIT_MS at most. What the guest typed is held
-// above it (enquiry-draft.ts) until a send succeeds. The dark margin closes it
-// only for a press that began and ended there, because a drag that starts in
-// the message and is let go outside the panel is still writing.
+// above it (enquiry-draft.ts) until a send succeeds, for ten minutes at most
+// once the form is put away. The dark margin closes it only for a press that
+// began and ended there, because a drag that starts in the message and is let
+// go outside the panel is still writing.
 // -----------------------------------------------------------------------------
 
 /**

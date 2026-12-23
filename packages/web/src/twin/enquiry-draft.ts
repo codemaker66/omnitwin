@@ -3,7 +3,9 @@
 //
 // Held above the form (TwinViewerControls), so closing it, on purpose or by a
 // stray press, keeps every word until a send succeeds; the next opening starts
-// from it. Memory only: never written to storage, so nothing outlives the page.
+// from it, for ten minutes. After that the next opening starts empty, because
+// one open page can serve several people (a tablet in the hall). Memory only:
+// never written to storage, so nothing outlives the page.
 // A module of its own so the rail can hold the draft without loading the form,
 // which arrives only when a visitor reaches for Enquire.
 // -----------------------------------------------------------------------------
@@ -27,6 +29,9 @@ export const EMPTY_TWIN_ENQUIRY_DRAFT: TwinEnquiryDraft = {
   guestCount: "",
   message: "",
 };
+
+/** How long what was typed is kept once the form has been put away. */
+export const TWIN_ENQUIRY_DRAFT_KEPT_MS = 10 * 60 * 1000;
 
 const DRAFT_FIELDS = [
   "email",

@@ -106,6 +106,7 @@ describe("TwinViewerControls — what the guest typed", () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
   });
 
   async function openForm(): Promise<HTMLElement> {
@@ -150,6 +151,30 @@ describe("TwinViewerControls — what the guest typed", () => {
     // Memory only.
     expect(storedText()).not.toContain(MESSAGE);
     expect(storedText()).not.toContain("guest@example.com");
+  });
+
+  // One open page can serve several people: a tablet in the hall, a shared
+  // computer. The next one must not read this one's address and telephone.
+  it("keeps it for ten minutes after the form was put away, then starts empty", async () => {
+    renderControls();
+    const enquire = await openForm();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: MESSAGE } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const tenMinutes = 10 * 60 * 1000;
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    vi.setSystemTime(Date.now() + tenMinutes - 1);
+    fireEvent.click(enquire);
+    expect(typedMessage(), "a moment before the ten minutes are up").toBe(MESSAGE);
+    expect(typedEmail()).toBe("guest@example.com");
+
+    // Counted from the last time it was put away.
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    vi.setSystemTime(Date.now() + tenMinutes);
+    fireEvent.click(enquire);
+    expect(typedMessage(), "once the ten minutes are up").toBe("");
+    expect(typedEmail()).toBe("");
   });
 
   it("starts empty again once a send has succeeded", async () => {
