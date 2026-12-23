@@ -36,8 +36,14 @@ desk; the proposal page's test names the table's outline):
 - 22 December, by reading: every file, export, style class, test id and custom property taken out was searched for in all the
   repository's text, and the web app's imports were followed from its one page, before and after. 1,358 source files were
   reached before and 1,356 after: the two are the layout summary and its arithmetic. No other file stopped being reached.
-- Not yet run when this was written: the web app's tests, types and lint, and a build of the site before and after. Whether
-  the built site is the same is for that build to show. The pull request says what has run since.
+- 23 December, on hosted runners: types and lint of every package, the whole web suite and 28 browser suites of the
+  planner, the proposals, the tour and the desks pass. The new cases ran eight times under load without a failure. Of twelve
+  planted faults ten were caught; the other two are in behaviour this change leaves as it was, which had no test before it either.
+- The site was built before and after and compared file by file. No file came or went: 2,554 are the same, 132 differ only in
+  the names of the files they load, and 12 changed. Four of those are smaller: the planner's script and its styles, which lose
+  the layout summary, the arithmetic behind it, and the proposal drawing's dark colours. The other eight are the same size and
+  differ only in the short names the build tool gives, compared word by word.
+- On the code as it was, on a narrow and a wide screen, with a mouse and with touch: the layout summary was never drawn.
 
 ## Not in this change
 
