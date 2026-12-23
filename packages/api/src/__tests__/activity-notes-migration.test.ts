@@ -5,7 +5,7 @@ import { activities } from "../db/schema.js";
 import { migrationText, sqlWithoutComments } from "./migration-text.js";
 
 // ---------------------------------------------------------------------------
-// A call or a note kept where it belongs (T-NNN): the migration as written.
+// A call or a note kept where it belongs (T-1023): the migration as written.
 //
 // It widens the deals' notes, on a table that has rows. It must add what the
 // Drizzle schema declares and no more, touch nothing in today's rows but the

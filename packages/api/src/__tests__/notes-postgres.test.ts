@@ -15,7 +15,7 @@ import {
 } from "./support/people-platform-fixture.js";
 
 // ---------------------------------------------------------------------------
-// A call or a note kept from anywhere (T-NNN), on the migrated disposable
+// A call or a note kept from anywhere (T-1023), on the migrated disposable
 // platform database:
 //   - it goes on a person, an organisation, an enquiry, a deal, an event or a
 //     booking, or on several at once, and is read back from each;

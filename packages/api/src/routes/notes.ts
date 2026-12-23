@@ -8,7 +8,7 @@ import type { RequestActor } from "../services/requests.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 
 // ---------------------------------------------------------------------------
-// /venues/:venueId/notes (T-NNN): a call or a note, kept on whatever it is
+// /venues/:venueId/notes (T-1023): a call or a note, kept on whatever it is
 // about.
 //
 //   POST /                    keeps one on everything it names; with the house

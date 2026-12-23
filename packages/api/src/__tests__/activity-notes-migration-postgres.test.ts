@@ -6,7 +6,7 @@ import { activities } from "../db/schema.js";
 import { migrationText } from "./migration-text.js";
 
 // ---------------------------------------------------------------------------
-// Migration activity_notes_anywhere on isolated PostgreSQL (T-NNN).
+// Migration activity_notes_anywhere on isolated PostgreSQL (T-1023).
 //
 // The table it widens has rows on the live system: every note and call the
 // office has typed on a deal. Here it runs on a table with rows, at two

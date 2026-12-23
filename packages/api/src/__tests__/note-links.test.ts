@@ -4,7 +4,7 @@ import { NOTE_LINK_KINDS, USER_ROLES, type NoteLinkKind } from "@omnitwin/types"
 import { NOTE_ON, notesOnAny, type NoteReader } from "../services/note-links.js";
 
 // ---------------------------------------------------------------------------
-// Who may write a note on what, and read what was written there (T-NNN):
+// Who may write a note on what, and read what was written there (T-1023):
 // every kind of thing against every role, and the read's own condition, which
 // must never reach a note through a thing its reader may not open.
 // ---------------------------------------------------------------------------

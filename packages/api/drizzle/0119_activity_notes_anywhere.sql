@@ -1,4 +1,4 @@
--- A call or a note kept where it belongs (T-NNN, 23 December 2026).
+-- A call or a note kept where it belongs (T-1023, 23 December 2026).
 -- 0119 at journal idx 116, after 0118 (what an event was made for). A
 -- renumber changes this file's name, this line, and the journal entry's tag,
 -- idx and `when`. Its `when` must be strictly later than the entry before it:

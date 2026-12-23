@@ -675,7 +675,7 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(venueObservationRoutes, { db, prefix: "/venues" });
   // Supplier arrivals on the Day Board: the office enters them, the floor marks the door (T-692).
   await server.register(supplierArrivalRoutes, { db, prefix: "/venues" });
-  // A call or a note, kept on whatever it is about (T-NNN).
+  // A call or a note, kept on whatever it is about (T-1023).
   await server.register(noteRoutes, { db, prefix: "/venues" });
   // Opening and lock-up: the venue's own checks, ticked each day on the Day Board (T-693).
   await server.register(buildingCheckRoutes, { db, prefix: "/venues" });

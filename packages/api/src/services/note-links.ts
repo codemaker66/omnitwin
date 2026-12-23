@@ -6,7 +6,7 @@ import { canManageCommercial, canManageVenue } from "../utils/query.js";
 import { liveAccount, liveContact } from "./people-records.js";
 
 // ---------------------------------------------------------------------------
-// What a note can be on, and who may read and write one there (T-NNN).
+// What a note can be on, and who may read and write one there (T-1023).
 //
 // The one table of both. Whoever may work the thing may write on it and read
 // what was written: the commercial team a person, an organisation, an enquiry

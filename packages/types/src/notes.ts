@@ -3,7 +3,7 @@ import { ACTIVITY_TYPES } from "./commercial-spine.js";
 import { refuseUnstorable } from "./event-day-ops.js";
 
 // ---------------------------------------------------------------------------
-// A call or a note, kept where it belongs (T-NNN).
+// A call or a note, kept where it belongs (T-1023).
 //
 // One record for what the venue's people write down about somebody or
 // something: on a person, an organisation, an enquiry, a deal, an event or a

@@ -1145,7 +1145,7 @@ export const opportunityStatusHistory = pgTable("opportunity_status_history", {
   index("opportunity_status_history_opportunity_idx").on(table.opportunityId),
 ]);
 
-// The venue's calls and notes (T-NNN): on a deal, as they have been since
+// The venue's calls and notes (T-1023): on a deal, as they have been since
 // 0034, or on a person, an organisation, an enquiry, an event or a booking,
 // or on several of them. What somebody writes goes in through
 // services/notes.ts. Every row names its venue and at least one thing it is on,

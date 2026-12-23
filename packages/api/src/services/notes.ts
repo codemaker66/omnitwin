@@ -24,7 +24,7 @@ import { holdPerson, liveContact, readPersonState, type PeopleConn, type PeopleT
 import type { RequestActor } from "./requests.js";
 
 // ---------------------------------------------------------------------------
-// Calls and notes (T-NNN): the one writer and the one reader of what the
+// Calls and notes (T-1023): the one writer and the one reader of what the
 // venue's people write down, on whatever it belongs to.
 //
 // Writing one sends nothing, tells nobody and changes nothing else, except
