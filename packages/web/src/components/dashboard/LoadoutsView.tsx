@@ -174,6 +174,12 @@ export function LoadoutsView(): React.ReactElement {
 
   useEffect(() => { loadSelectedLoadouts(); }, [loadSelectedLoadouts]);
 
+  /** Whether the desk is still on screen: once it has been left, only a notice can say how a create went. */
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
   /** The last create no answer came to, so that another press looks for it before it makes one more. */
   const unheardCreate = useRef<UnheardCreate | null>(null);
   /** Whether that create is on its room's list now; null when the list cannot be read. */
@@ -184,9 +190,13 @@ export function LoadoutsView(): React.ReactElement {
   const handleCreate = async (): Promise<void> => {
     const name = createName.trim();
     if (selectedSpaceId === null || name === "" || createBusy) return;
+    const person = useAuthStore.getState().user?.id ?? null;
     setCreateBusy(true);
     setCreateError(null);
     const earlier = unheardCreate.current?.spaceId === selectedSpaceId && unheardCreate.current.name === name ? unheardCreate.current : null;
+    const tellIfLeft = (): void => {
+      if (!onScreen.current) addToast(`No clear answer came to say whether the loadout “${name}” was made`, "error", { person });
+    };
     /** Whether the list, and not an answer, said that it was made. */
     let onTheList = false;
     const sending = earlier ?? { spaceId: selectedSpaceId, name, before: new Set(loadouts.map((loadout) => loadout.id)) };
@@ -194,6 +204,7 @@ export function LoadoutsView(): React.ReactElement {
       const found = earlier === null ? false : await foundSince(earlier);
       if (found === null) {
         setCreateError(`No clear answer came to say whether “${name}” was made, and the list could not be read. Try again: it is made only if the list does not show it.`);
+        tellIfLeft();
         return;
       }
       onTheList = found;
@@ -210,7 +221,8 @@ export function LoadoutsView(): React.ReactElement {
           if (unheard) unheardCreate.current = sending;
           setCreateError(unheard ? `No clear answer came, so “${name}” may or may not have been made. Try again: it is made only if the list does not show it.`
             : error instanceof Error ? error.message : "Could not create this loadout.");
-          if (!unheard) addToast("Failed to create loadout", "error");
+          if (unheard) tellIfLeft();
+          else addToast("Failed to create loadout", "error");
           return;
         }
       }

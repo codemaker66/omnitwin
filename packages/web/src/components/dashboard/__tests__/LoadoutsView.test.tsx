@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Loadout, LoadoutDetail as LoadoutDetailData, LoadoutDetailPhoto, LoadoutPhoto } from "../../../api/loadouts.js";
 import type { Space } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
@@ -337,6 +337,18 @@ describe("LoadoutsView", () => {
       expect(mocks.createLoadout).toHaveBeenCalledTimes(1);
     });
 
+    it("tells the person who made it, by name, once the desk has been left", async () => {
+      let fail: (error: Error) => void = () => undefined;
+      mocks.createLoadout.mockImplementationOnce(() => new Promise((_resolve, reject: (error: Error) => void) => { fail = reject; }));
+      await create();
+      await waitFor(() => { expect(mocks.createLoadout).toHaveBeenCalledTimes(1); });
+      cleanup();
+      fail(await clientFailure(bareAnswer(502), "POST"));
+      await waitFor(() => {
+        expect(mocks.addToast.mock.calls).toEqual([["No clear answer came to say whether the loadout “Wedding reset” was made", "error", { person: authState.user?.id }]]);
+      });
+    });
+
     // The one of that name that stood there before is not the one sent.
     it("does not take an older loadout of the same name for it", async () => {
       mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
@@ -559,6 +571,49 @@ describe("LoadoutDetail looks before it says how a change without a clear answer
       .toContain("No clear answer came, so this loadout may or may not be deleted. You can delete it again.");
     expect(onDeleted).not.toHaveBeenCalled();
     expect(errorToasts()).toEqual([]);
+  });
+
+  // Back works while a change is saving, and what the page would have said is then read by nobody.
+  describe("once the page has been left while the change was on its way", () => {
+    const person = authState.user?.id;
+    const LEFT = [
+      [...CHANGES[0], "No clear answer came to say whether “Dinner reset reference” was renamed “Wedding reset”"],
+      [...CHANGES[1], "No clear answer came to say whether the caption “Keep main route clear” for main.jpg was saved"],
+      [...CHANGES[2], "No clear answer came to say whether the new photo order of “Dinner reset reference” was saved"],
+      [...CHANGES[3], "No clear answer came to say whether main.jpg was removed from “Dinner reset reference”"],
+      ["a deleted loadout", "deleteLoadout", "DELETE", () => deleteIt(), null, "", "No clear answer came to say whether “Dinner reset reference” was deleted"],
+    ] as const;
+    const leaveThenFail = async (call: (typeof LEFT)[number][1], change: () => Promise<void>, failure: Error): Promise<void> => {
+      let fail: (error: Error) => void = () => undefined;
+      mocks[call].mockImplementationOnce(() => new Promise((_resolve, reject: (error: Error) => void) => { fail = reject; }));
+      const page = render(<LoadoutDetail venueId={VENUE_ID} spaceId={SPACE_ID} loadoutId={LOADOUT_ID} onBack={() => undefined} onDeleted={() => undefined} />);
+      await change();
+      await waitFor(() => { expect(mocks[call]).toHaveBeenCalledTimes(1); });
+      page.unmount();
+      fail(failure);
+    };
+
+    it.each(LEFT)("tells the person who made it, by name, of %s with no clear answer", async (_change, call, method, change, _after, _said, notice) => {
+      mocks.getLoadout.mockResolvedValue(before);
+      await leaveThenFail(call, change, await clientFailure(bareAnswer(502), method));
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([[notice, "error", { person }]]); });
+    });
+
+    it("says nothing is in doubt when the loadout, read again, shows the change", async () => {
+      const [, call, method, change, after] = CHANGES[0];
+      mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(after);
+      await leaveThenFail(call, change, await clientFailure(bareAnswer(502), method));
+      await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+      await act(async () => { await Promise.resolve(); });
+      expect(mocks.addToast).not.toHaveBeenCalled();
+    });
+
+    it("still says that a change was refused", async () => {
+      const [, call, method, change] = CHANGES[0];
+      mocks.getLoadout.mockResolvedValue(before);
+      await leaveThenFail(call, change, await clientFailure(jsonAnswer({ error: "Not yours", code: "FORBIDDEN" }, 403), method));
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Failed to update name", "error"]]); });
+    });
   });
 
   it("takes a photo the API no longer has as removed", async () => {

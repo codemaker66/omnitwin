@@ -282,7 +282,7 @@ describe("a failure in plain words", () => {
   it("leaves a change that its own page stopped as it was, whatever part of the answer had come", async () => {
     const stopped = new AbortController();
     const cause = new DOMException("The user aborted a request.", "AbortError");
-    fetchMock.mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: () => { stopped.abort(); return Promise.reject(cause); } } as unknown as Response);
+    fetchMock.mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: () => { stopped.abort(); return Promise.reject(cause); } } as Response);
     await expect(api.post("/test", {}, false, undefined, { signal: stopped.signal })).rejects.toBe(cause);
   });
 

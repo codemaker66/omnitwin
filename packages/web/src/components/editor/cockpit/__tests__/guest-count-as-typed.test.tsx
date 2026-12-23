@@ -19,7 +19,6 @@ vi.mock("../../../../hooks/use-trades-hall-venue.js", () => ({
 
 const { GuestsLensPanel } = await import("../GuestsLensPanel.js");
 const { FlowLensPanel } = await import("../FlowLensPanel.js");
-const { HudSheets } = await import("../../../planner-hud/HudSheets.js");
 const { CostsLensPanel } = await import("../CostsLensPanel.js");
 const { useCockpitReplay, __resetCockpitReplayCache } = await import("../../../../hooks/use-cockpit-replay.js");
 const { usePlacementStore } = await import("../../../../stores/placement-store.js");

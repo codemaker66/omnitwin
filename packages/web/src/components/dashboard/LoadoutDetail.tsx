@@ -82,9 +82,12 @@ const OTHER_CHANGE_SAVING = "Waiting for the other change to save";
  *  made while the loadout could not be read. Every such change is only made once, however often it is sent, so what is
  *  said of it can ask for another go. */
 class InDoubt extends Error {
-  constructor(what: string, again: string) {
+  /** The same as a notice, naming the loadout, for when the page that would have said it has been left. */
+  readonly afterLeaving: string;
+  constructor(what: string, again: string, whether: string) {
     super(`No clear answer came, so ${what} may or may not be ${again}`);
     this.name = "InDoubt";
+    this.afterLeaving = `No clear answer came to say whether ${whether}`;
   }
 }
 
@@ -158,8 +161,24 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       throw error;
     });
     await refresh();
-    if (unheard && (shownLoadout.current === null || !isMade(shownLoadout.current))) throw inDoubt;
+    if (!unheard) return;
+    // A page that has been left does not read itself again: the loadout is read for this alone.
+    const now = openOn.current === loadoutId ? shownLoadout.current : await loadoutsApi.getLoadout(venueId, spaceId, loadoutId).catch(() => null);
+    if (now === null || !isMade(now)) throw inDoubt;
   });
+
+  /** The person signed in as a change starts: a notice that names their work is for them alone. */
+  const personNow = (): string | null => useAuthStore.getState().user?.id ?? null;
+  // The loadout and a photo of it by name, as a change starts, for such a notice.
+  const named = `“${loadout?.name ?? "this loadout"}”`;
+  const fileOf = (photoId: string): string => shownLoadout.current?.photos.find((photo) => photo.id === photoId)?.filename ?? "a photo";
+  // The notice of a change that failed, beside what the page says of it. One
+  // in doubt has none while the page is open to say so. Back works while a
+  // change is saving, though: once the page is left, only a notice is read.
+  const notifyFailure = (error: unknown, failed: string, person: string | null): void => {
+    if (!(error instanceof InDoubt)) addToast(failed, "error");
+    else if (openOn.current !== loadoutId) addToast(error.afterLeaving, "error", { person });
+  };
 
   // Reads the loadout. "Loading" is for a page with nothing on it yet: after a
   // change the page stays as it is until the answer is here, with its uploads,
@@ -251,15 +270,16 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const saveName = async (): Promise<void> => {
     const name = nameValue.trim();
     if (name === "" || loadout === null || busy) return;
+    const person = personNow();
     setBusyAction("name");
     setActionError(null);
     try {
       await changeAndRead(() => loadoutsApi.updateLoadout(venueId, spaceId, loadoutId, { name }), (now) => now.name === name,
-        new InDoubt("this name", "saved. You can save it again."));
+        new InDoubt("this name", "saved. You can save it again.", `${named} was renamed “${name}”`));
       setEditingName(false);
     } catch (error: unknown) {
       setActionError(error instanceof Error ? error.message : "Could not update this loadout name.");
-      if (!(error instanceof InDoubt)) addToast("Failed to update name", "error");
+      notifyFailure(error, "Failed to update name", person);
     } finally {
       setBusyAction(null);
     }
@@ -300,23 +320,24 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const saveCaption = async (photoId: string): Promise<void> => {
     if (busy) return;
     const words = captionValue;
+    const filename = fileOf(photoId);
+    const person = personNow();
     setBusyAction(`caption:${photoId}`);
     setActionError(null);
     try {
       await changeAndRead(() => loadoutsApi.updatePhoto(loadoutId, photoId, { caption: words }),
         (now) => now.photos.some((photo) => photo.id === photoId && (photo.caption ?? "") === words),
-        new InDoubt("this caption", "saved. You can save it again."));
+        new InDoubt("this caption", "saved. You can save it again.", `the caption “${words}” for ${filename} was saved`));
       // Another caption may have been opened meanwhile: that one stays open.
       setEditingCaption((open) => (open === photoId ? null : open));
     } catch (error: unknown) {
       const reason = error instanceof Error ? error.message : "Could not update this photo caption.";
-      const filename = shownLoadout.current?.photos.find((photo) => photo.id === photoId)?.filename ?? "a photo";
       // Its field may be closed or another's by now, so its words are said too.
       const inDoubt = error instanceof InDoubt;
       setActionError(captionOpen.current === photoId ? reason
         : inDoubt ? `No clear answer came, so the caption “${words}” for ${filename} may or may not be saved.`
           : `The caption “${words}” for ${filename} is not saved. ${reason}`);
-      if (!inDoubt) addToast("Failed to update caption", "error");
+      notifyFailure(error, "Failed to update caption", person);
     } finally {
       setBusyAction(null);
     }
@@ -324,6 +345,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
 
   const handleDeletePhoto = async (photoId: string): Promise<void> => {
     if (busy) return;
+    const person = personNow();
     setBusyAction(`delete-photo:${photoId}`);
     setActionError(null);
     try {
@@ -337,12 +359,13 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       await changeAndRead(() => loadoutsApi.deletePhoto(loadoutId, photoId).then(removed, (error: unknown) => {
         if (!isGone(error)) throw error;
         removed();
-      }), (now) => !now.photos.some((photo) => photo.id === photoId), new InDoubt("this photo", "removed. You can remove it again."));
+      }), (now) => !now.photos.some((photo) => photo.id === photoId),
+      new InDoubt("this photo", "removed. You can remove it again.", `${fileOf(photoId)} was removed from ${named}`));
       // No clear answer came, and the loadout read again no longer has it.
       removed();
     } catch (error: unknown) {
       setActionError(error instanceof Error ? error.message : "Could not remove this photo from the loadout.");
-      if (!(error instanceof InDoubt)) addToast("Failed to delete photo", "error");
+      notifyFailure(error, "Failed to delete photo", person);
     } finally {
       setBusyAction(null);
     }
@@ -350,6 +373,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
 
   const handleDeleteLoadout = async (): Promise<void> => {
     if (busy) return;
+    const person = personNow();
     setBusyAction("delete-loadout");
     setActionError(null);
     try {
@@ -358,14 +382,14 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
         if (!saveMayHaveLanded(error)) throw error;
         // No clear answer came: it is deleted if the API no longer has it.
         if (!await loadoutsApi.getLoadout(venueId, spaceId, loadoutId).then(() => false, isGone)) {
-          throw new InDoubt("this loadout", "deleted. You can delete it again.");
+          throw new InDoubt("this loadout", "deleted. You can delete it again.", `${named} was deleted`);
         }
       }));
       addToast("Loadout deleted", "success");
       onDeleted();
     } catch (error: unknown) {
       setActionError(error instanceof Error ? error.message : "Could not delete this loadout.");
-      if (!(error instanceof InDoubt)) addToast("Failed to delete loadout", "error");
+      notifyFailure(error, "Failed to delete loadout", person);
     } finally {
       setBusyAction(null);
     }
@@ -373,15 +397,16 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
 
   /** Sends the photos' new order. */
   const saveOrder = async (orderedIds: readonly string[]): Promise<void> => {
+    const person = personNow();
     setBusyAction("reorder");
     setActionError(null);
     try {
       await changeAndRead(() => loadoutsApi.reorderPhotos(loadoutId, orderedIds),
         (now) => now.photos.length === orderedIds.length && now.photos.every((photo, index) => photo.id === orderedIds[index]),
-        new InDoubt("the new order", "saved. You can move the photo again."));
+        new InDoubt("the new order", "saved. You can move the photo again.", `the new photo order of ${named} was saved`));
     } catch (error: unknown) {
       setActionError(error instanceof Error ? error.message : "Could not save the new photo order.");
-      if (!(error instanceof InDoubt)) addToast("Failed to reorder", "error");
+      notifyFailure(error, "Failed to reorder", person);
     } finally {
       setBusyAction(null);
     }
