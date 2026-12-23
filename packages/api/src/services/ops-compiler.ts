@@ -1575,8 +1575,9 @@ export async function compileOpsHandoffPackFromConfiguration(
     // UPDATE on the sheet holds up no row that only references it (a new pack
     // among them) and lets one compile of it run at a time, whichever event
     // it is for, as the version below is counted per sheet. A writer of the
-    // sheet that holds the layout only FOR KEY SHARE (the piece-note
-    // retention) is waited on here, and READ COMMITTED then returns the row
+    // sheet that this compile's KEY SHARE on the layout does not wait for
+    // (the piece-note retention, which holds the layout FOR NO KEY UPDATE)
+    // is waited on here, and READ COMMITTED then returns the row
     // as that writer left it: the pack copies the event, the layout and the
     // sheet as they now read, never text an erasure or a retention took out
     // while this waited. Always taken after the event and the layout, so none
