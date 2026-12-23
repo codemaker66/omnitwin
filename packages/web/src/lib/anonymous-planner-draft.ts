@@ -119,6 +119,8 @@ export interface PersistAnonymousPlannerDraftInput {
   readonly identities?: ReadonlyMap<string, string>;
   /** The pieces put back whose marks are still to be stored, by id. */
   readonly putBacks?: ReadonlyMap<string, PutBack>;
+  /** When the person last changed this work, where that is not now: work kept again as it was says its own time. */
+  readonly editedAtMs?: number;
 }
 
 export interface ReadPlannerDraftExpectation {
@@ -261,7 +263,7 @@ export function persistAnonymousPlannerDraft(
     spaceId: input.spaceId,
     venueId: input.venueId,
     baseRevision: input.configRevision,
-    updatedAtMs: Date.now(),
+    updatedAtMs: input.editedAtMs ?? Date.now(),
     hasUnsavedLocalChanges: true,
     ownerUserId: owner,
     ...(writer === undefined ? {} : { writerPageId: writer }),

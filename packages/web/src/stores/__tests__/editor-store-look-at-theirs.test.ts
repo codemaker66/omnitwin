@@ -426,6 +426,22 @@ describe("while the newer version is only looked at, my own is still what this d
     expect(store().objects).toEqual(MINE);
   });
 
+  it("writes it again with the next change on the page, where another tab has put its own copy in that place", async () => {
+    open(MINE, true);
+    await meet();
+    const kept = localStorage.getItem(DRAFT_KEY);
+    await show();
+    localStorage.setItem(DRAFT_KEY, "TEST ONLY another tab's copy");
+    window.dispatchEvent(new StorageEvent("storage", { key: DRAFT_KEY, oldValue: kept, newValue: "TEST ONLY another tab's copy" }));
+    expect(leaveLosesWork(store())).toBe(true);
+
+    expect(store().adoptServerConfiguration(onServer(4, [wire(T1, 1), wire(T2, 25), wire(T4, 4)])).status).toBe("adopted");
+
+    expect(store().keptOnDevice).toBe(true);
+    await openAgain(onServer(4, [wire(T1, 1), wire(T2, 25), wire(T4, 4)]));
+    expect(store().objects).toEqual(MINE);
+  });
+
   it("says it stays on this device, and that nothing of it saves by itself, when another layout is opened", async () => {
     open(MINE, true);
     await meet();
@@ -608,25 +624,26 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
 
   // A second finger lands, or the browser takes the touch away, and the lifted table goes back: x + (origin - x), which
   // can miss the origin by the last bits of a number.
-  it.each<readonly [string, number, () => Promise<void> | void]>([
-    ["a table lifted, moved and returned to its place", 3, () => { carry(4.2, 4.5, 4); }],
-    ["a table returned to its place but for the last bits of a number", 3, () => { carry(4.2, 4.5, 4 + 8e-16); }],
-    ["a table lifted and returned, and that saved", 4, async () => { carry(4.2, 4.5, 4); await saved(4); }],
-    ["a move undone", 3, () => { step(9); store().undo(); }],
-    ["a move walked back with the keys", 3, () => { step(4.5); step(4); }],
-    ["a move saved, and undone", 4, async () => { step(9); await saved(4); store().undo(); }],
-    ["a move saved, undone, and that saved too", 5, async () => { step(9); await saved(4); store().undo(); await saved(5); }],
-    ["a table taken away, that saved, and the table brought back", 4, async () => { store().removeObject(T4); await saved(4); store().undo(); }],
-    ["a table taken away, brought back, and the save of that", 4, async () => { store().removeObject(T4); store().undo(); await saved(4); }],
-  ])("mine waits again, here and on this device, after %s", async (_what, revision, act) => {
+  // What was taken back after a save is unsaved on this page alone: the page says so, and the browser asks before it goes.
+  it.each<readonly [string, number, boolean, () => Promise<void> | void]>([
+    ["a table lifted, moved and returned to its place", 3, true, () => { carry(4.2, 4.5, 4); }],
+    ["a table returned to its place but for the last bits of a number", 3, true, () => { carry(4.2, 4.5, 4 + 8e-16); }],
+    ["a table lifted and returned, and that saved", 4, true, async () => { carry(4.2, 4.5, 4); await saved(4); }],
+    ["a move undone", 3, true, () => { step(9); store().undo(); }],
+    ["a move walked back with the keys", 3, true, () => { step(4.5); step(4); }],
+    ["a move saved, and undone", 4, false, async () => { step(9); await saved(4); store().undo(); }],
+    ["a move saved, undone, and that saved too", 5, true, async () => { step(9); await saved(4); store().undo(); await saved(5); }],
+    ["a table taken away, that saved, and the table brought back", 4, false, async () => { store().removeObject(T4); await saved(4); store().undo(); }],
+    ["a table taken away, brought back, and the save of that", 4, true, async () => { store().removeObject(T4); store().undo(); await saved(4); }],
+  ])("mine waits again, here and on this device, after %s", async (_what, revision, allKept, act) => {
     open(MINE, true);
     await meet();
     await show();
     await act();
 
     expect(hasUnsavedWork(store())).toBe(true);
-    expect(leaveLosesWork(store())).toBe(false);
-    expect(store().keptOnDevice).toBe(true);
+    expect(leaveLosesWork(store())).toBe(!allKept);
+    expect(store().keptOnDevice).toBe(allKept);
     requestedSaves.mockClear();
     const last = vi.mocked(configApi.authBatchSave).mock.calls.length - 1;
     await openAgain(onServer(revision, revision === 3 ? THEIRS : rowsOf(sent(last))));
@@ -702,6 +719,286 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
     expect(store()).toMatchObject({ isDirty: true, saveConflict: null });
   });
 
+  /** I look at revision 3, and the colleague saves it again. This page takes that in, as the live room has it do. */
+  async function lookingAsTheyGoOn(rows: readonly PlacedObject[] = FOURTH): Promise<void> {
+    open(MINE, true);
+    await meet();
+    await show();
+    theySave(rows, 4, "adopted");
+  }
+  function theySave(rows: readonly PlacedObject[], revision: number, how: "adopted" | "rebased"): void {
+    expect(store().adoptServerConfiguration(onServer(revision, rows)).status).toBe(how);
+  }
+  const T5 = "00000000-0000-4000-8000-000000000015";
+  const stored = (): readonly PlacedObject[] => rowsOf(sent(vi.mocked(configApi.authBatchSave).mock.calls.length - 1));
+
+  it.each<readonly [string, number, () => Promise<readonly PlacedObject[]> | readonly PlacedObject[]]>([
+    ["a table is returned to its place but for the last bits of a number", 4, () => { carry(4.2, 4.5, 4 + 8e-16); return FOURTH; }],
+    ["that is saved too", 5, async () => { carry(4.2, 4.5, 4 + 8e-16); await saved(5); return stored(); }],
+    ["a move is walked back with the keys", 4, () => { step(4.5); step(4); return FOURTH; }],
+    ["a move is undone", 4, () => { step(9); store().undo(); return FOURTH; }],
+    ["they save once more between a step there and the step back", 5, () => {
+      step(4.5);
+      const rows = [wire(T1, 1), wire(T2, 30), wire(T4, 4)];
+      theySave(rows, 5, "rebased");
+      step(4);
+      return rows;
+    }],
+    ["they take away the table I had moved", 5, () => {
+      step(9);
+      const rows = [wire(T1, 1), wire(T2, 25)];
+      theySave(rows, 5, "rebased");
+      return rows;
+    }],
+    ["they move the table I had moved and saved", 6, async () => {
+      step(9);
+      await saved(5);
+      const rows = [wire(T1, 1), wire(T2, 25), wire(T4, 12)];
+      theySave(rows, 6, "adopted");
+      return rows;
+    }],
+    ["they save something else, and I undo a move that had saved", 6, async () => {
+      step(9);
+      await saved(5);
+      const rows = [wire(T1, 1), wire(T2, 30), wire(T4, 9)];
+      theySave(rows, 6, "adopted");
+      store().undo();
+      return rows;
+    }],
+    ["they move a table I had taken away and brought back, both saved", 7, async () => {
+      store().bumpHistoryEpoch();
+      store().removeObject(T4);
+      await saved(5);
+      store().undo();
+      await saved(6);
+      const rows = stored().map((row) => (row.positionX === "4" ? { ...row, positionX: "14" } : row));
+      theySave(rows, 7, "adopted");
+      return rows;
+    }],
+    ["they bring back a table I had taken away and saved", 6, async () => {
+      store().bumpHistoryEpoch();
+      store().removeObject(T4);
+      await saved(5);
+      theySave(FOURTH, 6, "adopted");
+      return FOURTH;
+    }],
+    ["all I did there is undone, one Undo of it saved over their move of the same table", 7, async () => {
+      step(9);
+      await saved(5);
+      store().undo();
+      theySave([wire(T1, 1), wire(T2, 30), wire(T4, 12)], 6, "rebased");
+      store().bumpHistoryEpoch();
+      store().updateObject(T2, { positionX: 40 });
+      await saved(7);
+      store().undo();
+      return stored();
+    }],
+  ])("mine waits again when they have saved while I looked, and %s", async (_what, revision, act) => {
+    await lookingAsTheyGoOn();
+    const rows = await act();
+    requestedSaves.mockClear();
+
+    await openAgain(onServer(revision, rows));
+
+    mineIsBack(revision);
+  });
+
+  it("the browser asks where a table I took away there is back, and the save that may have taken it off had no answer", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    open(MINE, true);
+    await meet();
+    await show();
+    store().bumpHistoryEpoch();
+    store().removeObject(T4);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(NO_CONNECTION);
+    expect(await store().saveToServer(true)).toBe(false);
+
+    store().undo();
+
+    expect(store().objects.map((piece) => piece.positionX).sort((a, b) => a - b)).toEqual([1, 4, 20]);
+    expect(leaveLosesWork(store())).toBe(true);
+  });
+
+  it("a table I placed there and saved goes on being my work when they save something else", async () => {
+    await lookingAsTheyGoOn();
+    store().addObject(ASSET, 7, 0, 7);
+    await saved(5);
+    const rows = [...stored().filter((row) => row.id !== T2), wire(T2, 30)];
+    theySave(rows, 6, "adopted");
+    expect(hasUnsavedWork(store())).toBe(false);
+    requestedSaves.mockClear();
+
+    await openAgain(onServer(6, rows));
+
+    expect(store().objects.map((piece) => piece.positionX).sort((a, b) => a - b)).toEqual([1, 4, 7, 30]);
+    expect(store()).toMatchObject({ isDirty: false, saveConflict: null });
+  });
+
+  const CLOTHED = [wire(T1, 1), wire(T2, 20, { clothed: true, clothStyle: "black" }), wire(T4, 4)];
+  /** Each leaves the layout as it was when I opened it, by taking back what they did to it since. */
+  const TAKEN_BACK_BY_HAND: readonly (readonly [string, readonly PlacedObject[], () => void])[] = [
+    ["a table they placed is taken away", [...THEIRS, wire(T5, 5)], () => { store().bumpHistoryEpoch(); store().removeObject(T5); }],
+    ["a table they moved is put back where it stood", FOURTH, () => { store().bumpHistoryEpoch(); store().updateObject(T2, { positionX: 20 }); }],
+    ["a cloth they laid is taken off", CLOTHED, () => {
+      const bare = placedObjectToEditor(wire(T2, 20));
+      store().bumpHistoryEpoch();
+      store().updateObject(T2, { clothed: bare.clothed, clothStyle: bare.clothStyle });
+    }],
+  ];
+  it.each(TAKEN_BACK_BY_HAND)("what I do against their newest save is work this device keeps: %s", async (_what, rows, act) => {
+    await lookingAsTheyGoOn(rows);
+    act();
+    const mineThere = store().objects;
+    expect(store()).toMatchObject({ pendingChanges: 1, keptOnDevice: true });
+
+    await openAgain(onServer(4, rows));
+
+    expect(store().objects).toEqual(mineThere);
+    expect(store()).toMatchObject({ isDirty: true, saveConflict: null });
+  });
+
+  it.each(TAKEN_BACK_BY_HAND)("and it is saved before another layout opens: %s", async (_what, rows, act) => {
+    await lookingAsTheyGoOn(rows);
+    act();
+    storedAs(5);
+
+    expect(await saveBeforeLayoutChange()).toBe("saved");
+
+    expect(sentOver()).toEqual([2, 4]);
+  });
+
+  it.each<readonly [string, () => void]>([
+    ["a move", () => { step(9); }],
+    ["a table taken away", () => { store().bumpHistoryEpoch(); store().removeObject(T4); }],
+  ])("before another layout opens, the Undo of %s that had saved is saved too, and mine is said to stay here", async (_what, act) => {
+    open(MINE, true);
+    await meet();
+    await show();
+    act();
+    await saved(4);
+    store().undo();
+    storedAs(5);
+
+    expect(await saveBeforeLayoutChange()).toBe("kept");
+
+    expect(sentOver()).toEqual([2, 3, 4]);
+    expect(sent(2).map((piece) => piece.positionX)).toEqual([1, 20, 4]);
+    expect(store().leftBehind).toMatchObject({ configId: CONFIG, kept: true, savesOnReturn: false });
+    requestedSaves.mockClear();
+    await openAgain(onServer(5, stored()));
+    mineIsBack(5);
+  });
+
+  it("another layout waits, and nothing is called kept, while such an Undo cannot be saved", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    step(9);
+    await saved(4);
+    useEditorStore.setState({ isOnline: false });
+    store().undo();
+
+    expect(store()).toMatchObject({ pendingChanges: 1, keptOnDevice: false });
+    expect(leaveLosesWork(store())).toBe(true);
+    expect(await saveBeforeLayoutChange()).toBe("not-kept");
+
+    useEditorStore.setState({ isOnline: true });
+    await saved(5);
+    expect(store().keptOnDevice).toBe(true);
+    expect(leaveLosesWork(store())).toBe(false);
+  });
+
+  it("a move still being saved, and taken back, does not stay on the server when another layout opens", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    step(9);
+    let answer: (value: configApi.BatchSaveResponse) => void = () => undefined;
+    vi.mocked(configApi.authBatchSave).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const saving = store().saveToServer(true);
+    store().undo();
+    storedAs(5);
+    const leaving = saveBeforeLayoutChange();
+    answer({ objects: [wire(T1, 1), wire(T2, 20), wire(T4, 9)], revision: 4 });
+
+    expect(await leaving).toBe("kept");
+    await saving;
+
+    expect(sent(2).map((piece) => piece.positionX)).toEqual([1, 20, 4]);
+  });
+
+  it("a version that holds an Undo not saved yet is kept, where the one beneath it holds nothing", async () => {
+    // Save was pressed with nothing unsaved, and met revision 3.
+    open(BASE, false);
+    await meet();
+    await show();
+    step(9);
+    await saved(4);
+    store().undo();
+    const fifth = [wire(T1, 1), wire(T2, 25), wire(T4, 9)];
+    await meet(fifth, 5);
+    await show(fifth, 5);
+    expect(hasUnsavedWork(store())).toBe(true);
+    expect(leaveLosesWork(store())).toBe(false);
+
+    await openAgain(onServer(5, fifth));
+
+    expect(at(T4)).toBe(4);
+    expect(store().saveConflict).toMatchObject({ expectedRevision: 4, currentRevision: 5 });
+  });
+
+  it("with unsaved work in two versions set aside, the one I worked on first is kept, and the page says that the other is not", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    step(9);
+    await saved(4);
+    store().undo();
+    const fifth = [wire(T1, 1), wire(T2, 25), wire(T4, 9)];
+    await meet(fifth, 5);
+    await show(fifth, 5);
+
+    expect(hasUnsavedWork(store())).toBe(true);
+    expect(store().keptOnDevice).toBe(false);
+    expect(leaveLosesWork(store())).toBe(true);
+    requestedSaves.mockClear();
+    await openAgain(onServer(5, fifth));
+    mineIsBack(5);
+  });
+
+  it("a move there that I took back does not come back by itself when the device has no room for mine again", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    step(9);
+    const roomAgain = deviceIsFull();
+    step(4);
+    expect(leaveLosesWork(store())).toBe(true);
+    roomAgain();
+    requestedSaves.mockClear();
+
+    await openAgain(onServer(3, THEIRS));
+
+    expect(at(T4)).toBe(4);
+    expect(requestedSaves).not.toHaveBeenCalled();
+  });
+
+  it("mine, kept here again, still says when I made it", async () => {
+    const made = Date.UTC(2026, 11, 23, 9, 0, 0);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(made);
+    open(MINE, true);
+    clock.mockReturnValue(made + 60 * 60_000);
+    await meet();
+    await show();
+    clock.mockReturnValue(made + 2 * 60 * 60_000);
+    step(4.5);
+    step(4);
+
+    await openAgain(onServer(3, THEIRS));
+
+    expect(store().restoredFromDevice?.editedAt.getTime()).toBe(made);
+  });
+
   it("what I changed on a newer version waits again after a table is lifted and returned on a newer one still", async () => {
     open(MINE, true);
     await meet();
@@ -770,6 +1067,24 @@ describe("a newer version I opened and left as it is holds no work of mine, and 
 
     pressATable();
 
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(kept);
+    expect(store().keptOnDevice).toBe(true);
+  });
+
+  // Written again it could be lost: a write that finds no room leaves nothing in its place.
+  it.each<readonly [string, () => void]>([
+    ["a table is pressed and left where it stands", pressATable],
+    ["the page goes", keepUnsavedWorkOnDevice],
+  ])("the copy that stands is left as it is, on a device with no room for another, when %s", async (_what, act) => {
+    open(MINE, true);
+    await meet();
+    await show();
+    const kept = localStorage.getItem(DRAFT_KEY);
+    deviceIsFull();
+
+    act();
+
+    expect(kept).not.toBeNull();
     expect(localStorage.getItem(DRAFT_KEY)).toBe(kept);
     expect(store().keptOnDevice).toBe(true);
   });

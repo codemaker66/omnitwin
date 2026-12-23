@@ -89,6 +89,17 @@ notice that arrives with its words is not reliably announced.
   be left to stand. The version beneath is then written to the device again. A
   version that had nothing unsaved in it counts as no unsaved work once a newer
   one is opened.
+- **What was opened moves on** (`SetAsideVersion.opened`, `withTheirSave`): each
+  save of a colleague's taken into the open document is taken into it too, or
+  the person's work could not be told from the colleague's after it.
+- **Two versions with unsaved work**: a change on the newer version that a save
+  has taken and Undo has taken back is work, though that version stands as it
+  was opened. The device has room for one copy and keeps the person's own, so
+  `keptOnDevice` is false (`inOneCopy`) and the page says so and asks before it
+  closes. Before another layout opens the newer version's work is saved first.
+  A copy that stands is not written again (`waitingCopyStands`): a write that
+  finds no room would leave nothing in its place. Written again it keeps the
+  time of the person's last change (`editedAtMs`).
 - **A Keep mine that did not go through** has chosen nothing. The page has put
   the work over the newer version by then, but while the choice stands the
   device copy names the version the choice is asked from
@@ -104,7 +115,9 @@ The cases: `editor-store-conflict-choice.test.ts`,
 `editor-store-look-at-theirs.test.ts` (what is put by, one by one),
 `save-clash-presses.test.tsx` (each control that used to let go of the work),
 `save-clash-walk.test.ts` (made-up sessions against a judge that keeps its own
-record of what the person did), and e2e `planner-work-survives.spec.ts`.
+record of what the person did), `save-clash-live-walk.test.ts` (the same in the
+live room, where the colleague goes on saving, the connection goes, and another
+room is opened), and e2e `planner-work-survives.spec.ts`.
 
 A save the review lock refuses (409 `CONFIG_LOCKED`) is not a clash: the
 planner says that the layout has gone to the venue and is locked, and where the

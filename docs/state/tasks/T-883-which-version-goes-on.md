@@ -1,7 +1,7 @@
 # T-883: which version goes on
 
-- Status: built, and mended after its review, which found one way to replace a colleague's version unasked. Not merged,
-  not live.
+- Status: built, and mended after each of its reviews, which found one way to replace a colleague's version unasked and
+  several to lose the person's own work without a word. Not merged, not live.
 - Impact: 3. Effort: 2 days. Dependencies: T-906 (the receipt's Undo, #677), T-950 (Send, #689), T-956 (#736) and
   T-957 (#745), all merged. A batch of goal 22 ([T-923](T-923-the-platform-on-studio.md)).
 - Source: the planner's quality pass (T-817), then a review of the first build and nine points of goal 22's brief.
@@ -23,8 +23,16 @@
   before the Undo opens with their work and the choice. Once they change the newer version, that work is what the
   device keeps, unless it comes to nothing: a table lifted and returned to its place as a second finger lands, a move
   undone, or one walked back with the keys. Then their own version waits again. The way back lasts until they leave the
-  layout. The notice says so before the press: "until you
-  leave this layout, Undo brings yours back."
+  layout. The notice says so before the press: "until you leave this layout, Undo brings yours back."
+- The colleague goes on saving while their version is open, and what is the person's work on it is still told from what is
+  the colleague's: each save of theirs is taken into the picture of the version as it was opened. Taking back by hand what
+  they have just done is the person's work. A table they moved is not.
+- A change that a save has taken and Undo has taken back is unsaved work too. It is saved before another layout opens, as
+  any change is; with no connection the layout stays open and says why.
+- This device keeps one version of a layout. Where the person's own version and the newer one both hold unsaved work, it
+  keeps their own, says "kept in this tab" and not "on this device", and the browser asks before the page closes. The copy
+  goes on saying when the person made those changes, however often it is written again, so it is not taken for newer than
+  it is.
 - A "Keep mine" that did not go through has chosen nothing. By then the page has put the work over the newer version, and
   the copy on the device said so too: closed after it, the layout opened as if the choice had been made and saved the
   person's version over the colleague's. The review found that. While the choice stands the copy now names the version
@@ -116,8 +124,8 @@ Found by the review and left for a next change, because each alters what is draw
   version when it opens.
 - "Not now" pressed while "Show the newer version" is still reading does not stop it.
 - After Show, a change that was saved and an Undo of it, a second Undo at once brings the person's version back while the
-  newer version on the server still has that change. A page closed at that moment opens with the person's version too, and
-  the change is still in the newer one.
+  newer version on the server still has that change. A page closed before that Undo is saved asks first, and then opens
+  with the person's version, the change still in the newer one.
 - A table lifted and returned to its place can leave an Undo step that changes nothing to the eye: the place it goes back to
   can differ in the last bits of a number. So it is on every layout, and was before.
 - On a phone the notice's heading stands in two places a screen reader is told of, the notice and the bar, and may be
