@@ -31,11 +31,12 @@
   a notice that stays. One that succeeded is said above the desk, or in a notice that passes; at Enquiries it may show
   only on the enquiry's row. A stock decision's end is shown at the stock desk when the person comes back to it. One
   enquiry's slow change no longer shows as saving on the next.
-- **A desk left during a save and come back to knows of it.** On the rota, at Pricing and in a client's setup, what is
-  still being saved is not listed as not saved, nor sent a second time. When the answer comes, the desk on screen is
-  told (`dashboard/left-save.ts`) and reads its own list again. The form held for a new shift or a new person, and any
-  at Pricing, goes on to what was saved, and is never a blank one to add it again. The form for leave is empty again,
-  with a line below it saying that the leave was recorded; another press of "Record" there records another.
+- **A desk left during a save and come back to knows of it.** A form still being saved, for a shift, a staff record,
+  leave, a rate, a venue, a figure, or a client's setup review or billing record, is not listed there as not saved, nor
+  sent a second time. When the answer comes, the desk on screen is told (`dashboard/left-save.ts`) and reads its own
+  list again. The form held for a new shift or a new person, and any at Pricing, goes on to what was saved, and is never
+  a blank one to add it again. The form for leave is empty again, with a line below it saying that the leave was
+  recorded; another press of "Record" there records another.
 - **Two administrators no longer overwrite each other's setup or billing record.** `PATCH
   /onboarding/projects/:projectId` and `PATCH /onboarding/entitlements/:entitlementId/provider-verification` take only
   what changed, with `seen`: what the page showed of those fields when Save was pressed. If one of them has been changed
@@ -56,6 +57,9 @@
 - The words live in the page. Closing the browser, after its question, loses them.
 - Adding a person, leave, a rate or a figure twice after a lost answer is warned of, not prevented. So is a shift whose
   own week, read again, holds one just like it that may be another.
+- The reason for keeping a warning on a shift, while it is still being saved, is listed as not saved once the shift or
+  the rota has been left, and can be sent again. One of the two is refused, as if somebody else had changed the shift,
+  so it is kept once.
 - A rate that a colleague has changed since the price list was last read is still replaced unseen, as before.
 - Three forms at these desks still keep nothing when they are closed: a new client, "Give someone access" and "Record a
   reply". "Record a reply" also still says that nothing was changed when no answer came.
