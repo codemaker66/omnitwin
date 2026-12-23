@@ -256,6 +256,9 @@ export const BOARD_COPY = {
     outside: (title: string): string =>
       `${title.trim() === "" ? "That booking" : title.trim()} was let go outside the rooms, so it was not moved.`,
     blockedDrop: "That placement is blocked — the block returned to its slot.",
+    /** One that a colleague took off these dates while it was being moved. */
+    gone: (title: string): string =>
+      `${title.trim() === "" ? "That booking" : title.trim()} is no longer on the board, so it was not moved.`,
   },
 
   drawer: {

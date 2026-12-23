@@ -3132,6 +3132,73 @@ describe("DiaryBoardPage — a booking dragged past midnight meets the next morn
   });
 });
 
+// A colleague releases, cancels or moves away the very booking someone here is
+// carrying, or has been asked about. Its block goes, and with it whatever
+// would have heard it let go.
+describe("DiaryBoardPage — a booking that leaves the board while it is being moved", () => {
+  const without = (id: string): CalendarResponse => {
+    const read = fixture();
+    return { ...read, entries: read.entries.filter((entry) => entry.id !== id), conflicts: { ...read.conflicts, conflicts: [] } };
+  };
+  const GONE = "MacLeod wedding is no longer on the board, so it was not moved.";
+  async function lifted(title: RegExp): Promise<HTMLElement> {
+    updateBookingAsSeenMock.mockReset().mockResolvedValue({});
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
+    const block = await screen.findByRole("button", { name: title });
+    act(() => { block.focus(); });
+    fireEvent.keyDown(block, { key: " " });
+    fireEvent.keyDown(block, { key: "ArrowRight" });
+    return block;
+  }
+
+  it("says that one being carried is no longer there, moves nothing, and lets the next one be carried", async () => {
+    await lifted(/^MacLeod wedding — Provisional/u);
+    getCalendarMock.mockResolvedValue(without(HOLD_ID));
+    await colleagueChangeArrives();
+    expect(await screen.findByText(GONE)).toBeDefined();
+    expect(document.querySelector(".diary-ghost")).toBeNull();
+    expect(screen.queryByText(/^MacLeod wedding, .* Arrow keys move/u)).toBeNull();
+    // The keyboard was on the block that went, and is not left nowhere.
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "New booking" })); });
+    const other = screen.getByRole("button", { name: /^Chamber dinner — Confirmed/u });
+    fireEvent.keyDown(other, { key: " " });
+    expect(screen.getByText(/^Chamber dinner, .* Arrow keys move/u)).toBeDefined();
+    expect(updateBookingAsSeenMock).not.toHaveBeenCalled();
+  });
+
+  it("takes the question about one away, says it, and moves nothing", async () => {
+    const block = await lifted(/^Chamber dinner — Confirmed/u);
+    fireEvent.keyDown(block, { key: "Enter" });
+    expect(screen.getByRole("alertdialog", { name: "Move Chamber dinner?" })).toBeDefined();
+    getCalendarMock.mockResolvedValue(without(INK_ID));
+    await colleagueChangeArrives();
+    expect(await screen.findByText("Chamber dinner is no longer on the board, so it was not moved.")).toBeDefined();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(updateBookingAsSeenMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["other dates are shown", () => {
+      getCalendarMock.mockImplementation((_venue: string, from: string, to: string) => Promise.resolve({ ...fixture(), range: { from, to }, entries: [] }));
+      fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    }],
+    ["the board is another venue's", () => {
+      getCalendarMock.mockResolvedValue({ ...fixture(), venueId: OTHER_VENUE, entries: [] });
+      act(() => {
+        const current = useAuthStore.getState().user;
+        if (current !== null) useAuthStore.setState({ user: { ...current, venueId: OTHER_VENUE } });
+      });
+    }],
+  ])("says nothing of it when %s: the board went, not the booking", async (_what, leave) => {
+    await lifted(/^MacLeod wedding — Provisional/u);
+    leave();
+    expect(await screen.findByText("No bookings in this range.")).toBeDefined();
+    expect(document.querySelector(".diary-ghost")).toBeNull();
+    expect(screen.queryByText(/no longer on the board/u)).toBeNull();
+  });
+});
+
 describe("DiaryBoardPage — a live change is read once, and quietly", () => {
   const readsOfThisWeek = (): number => getCalendarMock.mock.calls.filter((call) => call[1] === THIS_WEEK).length;
   const pause = async (ms: number): Promise<void> => { await act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); }); };
