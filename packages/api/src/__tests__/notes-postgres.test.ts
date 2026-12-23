@@ -369,6 +369,10 @@ describe.skipIf(PLATFORM_TARGET === undefined)("calls and notes, on migrated Pos
     expect(await notesAt(f.venueId) - before).toBe(1);
     // It was one call: answering it again is not being in touch again.
     expect(await lastContact(t.contact)).toBe(moved);
+    // The same press, its ids written in capitals, is still that press.
+    const shouted = await write("staff", { ...body, links: { contact: t.contact.toUpperCase(), deal: t.deal.toUpperCase() } }, { key });
+    expect(shouted.statusCode, shouted.body).toBe(200);
+    expect(shouted.json()).toEqual(first.json());
 
     // The key is that press's: other words, another person or thing, or somebody else sending it is refused, not answered
     // with this. The wrong Aileen put right and pressed again would otherwise be lost, though the page was told it was kept.

@@ -40,14 +40,18 @@ export const NOTES_PAGE = 50;
 /** Whose note it is when their account has gone. */
 export const FORMER_COLLEAGUE = "a former colleague";
 
+/** A thing's id as it is sent: in small letters, as PostgreSQL gives it back,
+ *  so that the same press sent again in capitals is the same press. */
+const ThingIdSchema = z.uuid().transform((id) => id.toLowerCase());
+
 /** One of each at most: the thing's id, under its kind. */
 const NoteLinksInputSchema = z.object({
-  contact: z.uuid().optional(),
-  organisation: z.uuid().optional(),
-  enquiry: z.uuid().optional(),
-  deal: z.uuid().optional(),
-  event: z.uuid().optional(),
-  booking: z.uuid().optional(),
+  contact: ThingIdSchema.optional(),
+  organisation: ThingIdSchema.optional(),
+  enquiry: ThingIdSchema.optional(),
+  deal: ThingIdSchema.optional(),
+  event: ThingIdSchema.optional(),
+  booking: ThingIdSchema.optional(),
 } satisfies Record<NoteLinkKind, z.ZodType>).strict()
   .refine((links) => NOTE_LINK_KINDS.some((kind) => links[kind] !== undefined), "Say what the note is on");
 export type NoteLinksInput = z.infer<typeof NoteLinksInputSchema>;
@@ -92,12 +96,12 @@ export function readNoteCursor(value: string): { readonly at: string; readonly i
 
 /** The read: the notes on one thing, newest first, from a place in them. */
 export const NotesQuerySchema = z.object({
-  contact: z.uuid().optional(),
-  organisation: z.uuid().optional(),
-  enquiry: z.uuid().optional(),
-  deal: z.uuid().optional(),
-  event: z.uuid().optional(),
-  booking: z.uuid().optional(),
+  contact: ThingIdSchema.optional(),
+  organisation: ThingIdSchema.optional(),
+  enquiry: ThingIdSchema.optional(),
+  deal: ThingIdSchema.optional(),
+  event: ThingIdSchema.optional(),
+  booking: ThingIdSchema.optional(),
   before: NoteCursorSchema.optional(),
 } satisfies Record<NoteLinkKind | "before", z.ZodType>).strict().transform((query, ctx) => {
   const [asked, another] = NOTE_LINK_KINDS.flatMap((kind) => {

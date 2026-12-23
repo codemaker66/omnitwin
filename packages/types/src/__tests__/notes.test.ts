@@ -50,6 +50,13 @@ describe("writing a call or a note", () => {
     }
     expect(CreateNoteSchema.safeParse(note({ venueId: PERSON })).success).toBe(false);
   });
+
+  it("reads an id in capitals as the same id, written or asked for", () => {
+    for (const kind of NOTE_LINK_KINDS) {
+      expect(CreateNoteSchema.parse(note({ links: { [kind]: PERSON.toUpperCase() } })).links, kind).toEqual({ [kind]: PERSON });
+      expect(NotesQuerySchema.parse({ [kind]: PERSON.toUpperCase() }).on, kind).toEqual({ kind, id: PERSON });
+    }
+  });
 });
 
 describe("reading the notes on one thing", () => {

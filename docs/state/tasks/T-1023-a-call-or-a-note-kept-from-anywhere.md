@@ -27,7 +27,8 @@
 - **The notes on one thing are read newest first, fifty at a time** (`GET /venues/:venueId/notes`), each with its kind,
   direction, words, writer ("a former colleague" once their account has gone), when, and what else it is on, as far as
   this reader may see that. A person's notes are the notes on whatever is theirs, each once, found the way their file
-  finds it.
+  finds it. A note on an organisation or a household is read there, and is not among its members' notes nor in their
+  files, though the erasure of somebody whose own household it is counts that household's notes as theirs.
 - **An event that only a record of theirs points at is theirs too**, in their notes, in their file and in the 24-month
   pass's reading: one their enquiry, deal or proposal names itself, or that was made for one. Whose it is, is decided in
   one place, the erasure's. One that a record of somebody else points at as well is neither's: its notes are read on the
@@ -39,7 +40,7 @@
 - **Two records of one person joined** bring the notes along, and separating them gives each their own back.
 - **An erasure reaches a note by whatever it is on.** One about the person alone (on them, on an enquiry that goes, on
   their own household) is deleted with them; one that is also on something the venue keeps stays there without their
-  name. The 24-month pass counts a call or a note on anything of theirs as being in touch.
+  name. Every kind of thing a note can be on is asked for in one list there, by the compiler. The 24-month pass counts a call or a note on anything of theirs as being in touch.
   [The runbook](../../operations/erasure-requests.md) says the same, and what to do by hand.
 
 ## The table
@@ -57,11 +58,19 @@ still writes a deal's note without a venue, so the database fills that in from t
 ## Going live, and back
 
 - The migration goes first, as every one does. The API before this change works on the new table.
-- Going back to that API loses nothing, and deals and their notes work as they did. It does not know that a note can be
-  on anything else, so while it runs do not join two people, separate two joined since this change, or erase somebody:
-  notes on a person would stay behind on the record that was joined, the separating would fail, and an erasure would
-  leave a note that is on no deal as it was written, or refuse where an enquiry is all that a note is on. Nothing writes
-  such a note until the page does.
+- There is no reverse file for it (`drizzle/reverse/`), which is a choice left to each migration: it only adds, and
+  changes nothing that was already written but to say each note's venue.
+- Going back is therefore a revert of the code that is released like any change and keeps the migration's file and its
+  journal entry. The image from before cannot simply be put back: once the migration is applied, an image whose journal
+  lacks it is refused before it starts ([Reversing a data migration, and rolling back past
+  one](../../engineering/deploy-ordering.md#reversing-a-data-migration-and-rolling-back-past-one)). Done so, nothing is
+  lost, and deals and their notes work as they did.
+- That older code does not know that a note can be on anything but a deal. While it runs do not join two people,
+  separate two joined since this change, or erase somebody: notes on a person would stay behind on the record that was
+  joined, the separating would fail, and an erasure would leave a note that is on no deal as it was written, or refuse
+  where an enquiry is all that a note is on. If the nightly 24-month pass is switched on by then, switch it off while
+  the older code runs: it erases as above, and it does not count a call on an event, a booking, an organisation or an
+  enquiry with no person as being in touch. Nothing writes such a note until the page does.
 
 ## How it is held
 
@@ -80,5 +89,7 @@ still writes a deal's note without a venue, so the database fills that in from t
 - A deal's own page still lists the deal's notes alone, without a call's direction or what else a note is on.
 - A note cannot be corrected or taken back. The deals' notes never could.
 - Sales reads a booking in the Diary, but not the notes on it: those are the floor's, by the table above.
+- The privacy page does not say yet that the team writes down calls and notes about people. The deals' notes were such
+  notes already. Its words are to be agreed before the page that writes one from a person goes live.
 - A note that names somebody but is on none of their things is not found by their erasure, nor is one on something
   the venue keeps that waited for the erasure and was written after it. The runbook says to look for both.

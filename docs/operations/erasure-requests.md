@@ -191,8 +191,8 @@ The erasure finds what is theirs with plain reads, then locks it in the house or
 same rows: decisions, bookings, proposals, enquiries, deals, events, layouts, the layouts' pieces and saved revisions
 whose text names them, sheets (as a decision's approval, a Diary transition, a proposal's send, save, acceptance,
 contract or deposit, a layout link, a phase freeze, a sheet's submission or approval, the handoff compile, a
-hallkeeper's sheet tick, the planner and the piece-note retention each take them), and last their households and the
-organisations they lead. A layout's stored document is
+hallkeeper's sheet tick, the planner and the piece-note retention each take them). Their households are locked before
+all of these. A layout's stored document is
 taken after its sheets; nothing takes one without its layout. A call or a note holds what it is on while it is written.
 One on them, or on an enquiry that goes, is found by the erasure, or finds it gone and is refused (404). One on
 something the venue keeps is found, or is written after the erasure with the name as it was typed, as any later note
@@ -210,9 +210,12 @@ given to someone else, between the erasure's reads and its locks makes the erasu
 half-done; try again).
 
 These can still meet the erasure in a circle, a real deadlock that PostgreSQL ends by rolling one side back: two
-erasures of one household's members at the same moment (erase household members one after the other); the demo
+erasures of one household's members at the same moment (erase household members one after the other); a call or a
+note being written on their household and on one of their enquiries, deals, events or bookings at once, which takes the
+household last; the demo
 layout review; and an enquiry the person sends from their own public-preview layout at that moment. When the erasure
-is the side rolled back, it answers `RETRY`. When the other side is, the review fails, or the enquiry is kept with no
+is the side rolled back, it answers `RETRY`. When the other side is, the call or note answers `RETRY` and nothing of it
+is kept, the review fails, or the enquiry is kept with no
 person, and the erasure completes. That enquiry was not there when the erasure read theirs, so it keeps their name,
 address, phone and message, and their address's guest lead stays with it: erase both by hand (below).
 

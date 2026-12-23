@@ -1,6 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
-import { eventNameFor, proposalVersionPayloadDigest, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
+import { eventNameFor, NOTE_LINK_KINDS, proposalVersionPayloadDigest, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
 import { z } from "zod";
 import {
   accountMemberships,
@@ -47,6 +46,7 @@ import { eventNameOfSeed } from "./event-binding.js";
 import { eventsMadeFor, type MadeBy, type MadeForRecords } from "./events-made-for.js";
 import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
 import { lockGuestLead } from "./guest-lead-lock.js";
+import { NOTE_ON } from "./note-links.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames } from "./people-erasure-plan.js";
 import { deepWithoutNames, ERASED_TEXT, isAddress, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
@@ -913,12 +913,15 @@ function sameRows(before: readonly Readonly<Record<string, string | null>>[], no
  *     sheets (placed-objects, piece-note-retention.ts).
  * So: decisions, bookings, proposals (theirs, the nearby ones and those they
  * answered on), enquiries, deals, events, layouts, the layouts' pieces and
- * revisions whose text names them, sheets, and last their households and the
- * organisations they lead, as every writer takes an organisation after the
- * rest (a note on one, services/notes.ts). A call or a note being written on
- * them, or on an enquiry that goes, is therefore found, or finds it gone and
- * is refused. One on something the venue keeps is found, or is written after
- * the erasure with its words as typed, as any later note is. A booking written
+ * revisions whose text names them, sheets. Their households are held before
+ * all of these (ownHouseholds, which decides who takes one over), though a
+ * note takes an organisation after the rest (services/notes.ts): one being
+ * written on their household and on an enquiry, a deal, an event or a booking
+ * of theirs can so meet the erasure in a circle, which PostgreSQL ends, and
+ * the side it rolls back is answered RETRY. A call or a note being written on
+ * them, or on an enquiry that goes, is found, or finds it gone and is
+ * refused. One on something the venue keeps is found, or is written after the
+ * erasure with its words as typed, as any later note is. A booking written
  * meanwhile from one of their enquiries, or onto one of their events, waits
  * on those locks; one written between the reads and the locks would be
  * locked out of order, so the erasure answers RETRY (ErasureMovedOn).
@@ -1282,24 +1285,38 @@ function later(...times: readonly (Date | null | undefined)[]): Date | null {
   return latest;
 }
 
+/** Of one kind of thing a note can be on: those that are about them. */
+interface AboutThem {
+  readonly theirs: readonly string[];
+  /** Of those, the ones that go with them, or are cleared. The venue keeps the rest. */
+  readonly going: readonly string[];
+}
+
+/** Every kind of thing a note can be on (services/note-links.ts), and those of
+ *  each that are about them. Both readings below are made from this one list,
+ *  so a new kind of link is asked for here before either can pass it over: it
+ *  is neither missed nor taken for one about them alone. */
+function thingsAboutThem(records: ErasureRecords, nearby: Omit<WorkRecords, "proposalIds">): Readonly<Record<NoteLinkKind, AboutThem>> {
+  const enquiryIds = records.enquiries.map((row) => row.id);
+  return {
+    contact: { theirs: records.ids, going: records.ids },
+    organisation: { theirs: records.accountIds, going: records.householdIds },
+    enquiry: { theirs: enquiryIds, going: enquiryIds },
+    deal: { theirs: [...records.dealIds, ...nearby.dealIds], going: [] },
+    event: { theirs: [...records.eventIds, ...nearby.eventIds], going: [] },
+    booking: { theirs: [...records.bookingIds, ...nearby.bookingIds], going: [] },
+  };
+}
+
 /**
  * The calls and notes about anything of theirs, by whichever of the things
  * they are on: the person and the records merged into them, their enquiries,
  * their households and the organisations they lead, and the deals, events and
- * bookings, theirs and the nearby ones. Every link a note can have is here
- * (services/note-links.ts), so a new kind of note is not one the erasure
- * misses.
+ * bookings, theirs and the nearby ones.
  */
 function theirNotes(records: ErasureRecords, nearby: Omit<WorkRecords, "proposalIds"> = records.nearby): SQL {
-  const by: Readonly<Record<NoteLinkKind, SQL>> = {
-    contact: among(activities.contactId, records.ids),
-    organisation: among(activities.clientAccountId, records.accountIds),
-    enquiry: among(activities.enquiryId, records.enquiries.map((row) => row.id)),
-    deal: among(activities.opportunityId, [...records.dealIds, ...nearby.dealIds]),
-    event: among(activities.eventId, [...records.eventIds, ...nearby.eventIds]),
-    booking: among(activities.bookingId, [...records.bookingIds, ...nearby.bookingIds]),
-  };
-  return or(...Object.values(by)) ?? sql`false`;
+  const things = thingsAboutThem(records, nearby);
+  return or(...NOTE_LINK_KINDS.map((kind) => among(NOTE_ON[kind].link, things[kind].theirs))) ?? sql`false`;
 }
 
 /**
@@ -1310,14 +1327,9 @@ function theirNotes(records: ErasureRecords, nearby: Omit<WorkRecords, "proposal
  * activity_notes_anywhere), so the enquiry could not go before them.
  */
 function notesOnlyAboutThem(records: ErasureRecords): SQL {
-  const leaving = (link: AnyPgColumn, ids: readonly string[]): SQL => or(isNull(link), among(link, ids)) ?? sql`false`;
+  const things = thingsAboutThem(records, records.nearby);
   return allOf(
-    isNull(activities.opportunityId),
-    isNull(activities.eventId),
-    isNull(activities.bookingId),
-    leaving(activities.contactId, records.ids),
-    leaving(activities.clientAccountId, records.householdIds),
-    leaving(activities.enquiryId, records.enquiries.map((row) => row.id)),
+    ...NOTE_LINK_KINDS.map((kind) => or(isNull(NOTE_ON[kind].link), among(NOTE_ON[kind].link, things[kind].going)) ?? sql`false`),
     theirNotes(records),
   );
 }
