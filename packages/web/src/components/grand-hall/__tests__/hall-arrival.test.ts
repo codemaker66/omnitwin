@@ -71,8 +71,8 @@ describe("the relief's arrival", () => {
   });
 
   it("builds the initial geometry without waiting for animation frames, handing the thread back between slices", async () => {
-    // A phone's frames come 40 ms and more apart while the arrival covers the room; a build that takes one slice
-    // from each stands idle for the rest. Here none ever comes, nor the 32 ms timeout that stood in for one.
+    // A slow phone's frames come 30 ms and more apart while the arrival covers the room; a build that takes one slice
+    // from each is held to their pace. Here none ever comes, nor the 32 ms timeout that stood in for one.
     const frames = vi.fn(() => 0);
     vi.stubGlobal("requestAnimationFrame", frames);
     const timers = vi.spyOn(globalThis, "setTimeout");
