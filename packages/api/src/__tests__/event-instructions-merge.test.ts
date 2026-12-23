@@ -251,8 +251,8 @@ describe("settledInstructions", () => {
   });
 });
 
-// T-1016: a stored field that no longer reads (a person's erasure can leave
-// one) is kept as it is stored. It used to make the whole stored set read as
+// T-1016: a stored field that no longer reads (a person's erasure left some
+// until T-993) is kept as it is stored. It used to make the whole stored set read as
 // empty, and any save wrote over all of it, the guests' allergies included.
 describe("a stored field that does not read as event details (T-1016)", () => {
   const TOO_LONG = "x".repeat(4001);

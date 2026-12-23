@@ -9,7 +9,8 @@ import { useLayoutTimelinePreviewStore } from "../../../stores/layout-timeline-p
 import { layoutStandIn, type LayoutStandIn } from "../../../test/event-details-layout.js";
 
 // T-1016: a stored field that no longer reads as event details, as a person's
-// erasure can leave one, used to open the whole sheet empty with Save on offer.
+// erasure left one until T-993, used to open the whole sheet empty with Save on
+// offer.
 // The sheet now shows everything that reads, names the field that can't be
 // shown, and leaves it as it is stored unless the person puts something there.
 

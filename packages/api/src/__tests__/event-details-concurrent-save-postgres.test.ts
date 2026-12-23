@@ -259,8 +259,8 @@ describe.skipIf(testUrl === undefined)("Event details saves at once on isolated 
     expect((await stored()).instructions).toEqual(OPENED);
   });
 
-  // T-1016: an erasure can leave a stored field longer than the sheet allows, or no address where one is needed. The whole
-  // set then read as nothing saved, and any save wrote over all of it.
+  // T-1016: until T-993 an erasure could leave a stored field longer than the sheet allows, or no address where one is
+  // needed. The whole set then read as nothing saved, and any save wrote over all of it.
   describe("with stored details that no longer read", () => {
     const TOO_LONG = `TEST ONLY: ${"x".repeat(4000)}`;
     const HELD = {

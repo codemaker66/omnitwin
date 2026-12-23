@@ -336,43 +336,70 @@ describe.skipIf(target === undefined)("Event details saved beside an erasure and
     payload: { metadata: { instructions: mine }, instructionsBase: base, ...(over.length === 0 ? {} : { instructionsToReplace: over }) },
   });
 
-  it("keeps everything else an erasure left when the words it put in no longer read, and asks before writing over those", async () => {
-    // Her address ends the planner's, and her name stands in a note at its full length: "Erased" is a letter longer.
-    const tail = `smith-${randomUUID().slice(0, 8)}@example.test`;
+  /** A layout made for Li Na's enquiry with these details on it, and what her erasure, run for real, leaves of them. */
+  async function afterHerErasure(instructions: EventInstructions, address = `smith-${randomUUID().slice(0, 8)}@example.test`): Promise<{ readonly id: string; readonly left: EventInstructions }> {
+    const id = await layoutWith(instructions);
+    const person = await f.addPerson({ name: "Li Na", emails: [address] });
+    const [enquiry] = await f.db.insert(schema.enquiries).values({ venueId: f.venueId, spaceId, name: "Li Na", guestName: "Li Na", email: address, guestEmail: address, contactId: person })
+      .returning({ id: schema.enquiries.id });
+    await f.db.insert(schema.proposals).values({ venueId: f.venueId, enquiryId: enquiry?.id ?? null, title: "TEST ONLY quote", configurationId: id });
+    const erased = await f.server.inject({ method: "POST", url: `/people/${person}/erase`, headers: f.bearer("admin"), payload: {} });
+    expect(erased.statusCode, erased.body).toBe(200);
+    return { id, left: await details(id) as EventInstructions };
+  }
+
+  it("keeps what an erasure left when a sheet open beside it saves another field, and asks about a field it reworded", async () => {
+    // Her name stands in a note at its full length ("Erased" is a letter longer), and her address ends the planner's.
+    const address = `smith-${randomUUID().slice(0, 8)}@example.test`;
     const opened: EventInstructions = {
       ...emptyEventInstructions(),
       specialInstructions: "Li Na arrives first. ".padEnd(4000, "x"),
-      dayOfContact: { name: "Anna Reid", role: "Planner", phone: "0141 000 0000", email: `anna.${tail}` },
+      dayOfContact: { name: "Anna Reid", role: "Planner", phone: "0141 000 0000", email: `anna.${address}` },
       dietary: { ...emptyDietarySummary(), vegetarian: 4, otherAllergies: NOTE },
     };
-    const layoutId = await layoutWith(opened);
-    const person = await f.addPerson({ name: "Li Na", emails: [tail] });
-    const [enquiry] = await f.db.insert(schema.enquiries).values({ venueId: f.venueId, spaceId, name: "Li Na", guestName: "Li Na", email: tail, guestEmail: tail, contactId: person })
-      .returning({ id: schema.enquiries.id });
-    await f.db.insert(schema.proposals).values({ venueId: f.venueId, enquiryId: enquiry?.id ?? null, title: "TEST ONLY quote", configurationId: layoutId });
+    const { id, left } = await afterHerErasure(opened, address);
+    expect(left).toEqual({ ...opened, specialInstructions: "Erased arrives first. ".padEnd(4000, "x") });
 
-    const erased = await f.server.inject({ method: "POST", url: `/people/${person}/erase`, headers: f.bearer("admin"), payload: {} });
-    expect(erased.statusCode, erased.body).toBe(200);
-    const left = await details(layoutId) as EventInstructions;
-    expect(left.specialInstructions).toBe("Erased arrives first. ".padEnd(4001, "x"));
-    expect(left.dayOfContact?.email).toBe("anna.Erased");
-
-    // The sheet was open before the erasure, and saves another field.
-    const other = await save(layoutId, opened, { ...opened, accessNotes: "South door." });
+    const other = await save(id, opened, { ...opened, accessNotes: "South door." });
     expect(other.statusCode, other.body).toBe(200);
-    expect(await details(layoutId)).toEqual({ ...left, accessNotes: "South door." });
+    expect(await details(id)).toEqual({ ...left, accessNotes: "South door." });
 
-    // The same field: asked.
-    const same = await save(layoutId, opened, { ...opened, specialInstructions: "Board arrives 18:45." });
+    const same = await save(id, opened, { ...opened, specialInstructions: "Board arrives 18:45." });
     expect(same.statusCode).toBe(409);
     expect(same.json<{ details: unknown }>().details).toEqual({ sections: ["specialInstructions"], collisions: [{ at: "specialInstructions", stored: left.specialInstructions }] });
-    expect(await details(layoutId)).toEqual({ ...left, accessNotes: "South door." });
+    expect(await details(id)).toEqual({ ...left, accessNotes: "South door." });
+  });
 
-    // A sheet opened since has the two blank, was told which, and puts new words in one.
-    const shown: EventInstructions = { ...left, accessNotes: "South door.", specialInstructions: "", dayOfContact: { name: "Anna Reid", role: "Planner", phone: "0141 000 0000", email: "" } };
-    const knowing = await save(layoutId, shown, { ...shown, specialInstructions: "Board arrives 18:45." }, [{ at: "specialInstructions", stored: left.specialInstructions }]);
+  it("keeps details that already did not read, which an erasure rewords and does not mend, and asks before writing over one", async () => {
+    // As an erasure before T-993 left them: a note a letter too long, and an address with its middle gone.
+    const contact = { name: "Anna Reid", role: "Planner", phone: "0141 000 0000" };
+    const dietary = { ...emptyDietarySummary(), vegetarian: 4, otherAllergies: NOTE };
+    const held: EventInstructions = {
+      ...emptyEventInstructions(),
+      specialInstructions: "Erased arrives first. ".padEnd(4001, "x"),
+      dayOfContact: { ...contact, email: "anna.Erased" },
+      accessNotes: "Li Na has the key.",
+      dietary,
+    };
+    const { id, left } = await afterHerErasure(held);
+    expect(left).toEqual({ ...held, accessNotes: "Erased has the key." });
+
+    // The sheet was open before the erasure, with those two blank, and saves another field.
+    const shown: EventInstructions = { ...held, specialInstructions: "", dayOfContact: { ...contact, email: "" } };
+    const counted = { ...dietary, vegetarian: 6 };
+    const other = await save(id, shown, { ...shown, dietary: counted });
+    expect(other.statusCode, other.body).toBe(200);
+    expect(await details(id)).toEqual({ ...left, dietary: counted });
+
+    // One of the two: asked, unless the sheet says it was told what stands there.
+    const mine = { ...shown, specialInstructions: "Board arrives 18:45." };
+    const unknowing = await save(id, shown, mine);
+    expect(unknowing.statusCode).toBe(409);
+    expect(unknowing.json<{ details: unknown }>().details).toEqual({ sections: ["specialInstructions"], collisions: [{ at: "specialInstructions", stored: left.specialInstructions }] });
+    expect(await details(id)).toEqual({ ...left, dietary: counted });
+    const knowing = await save(id, shown, mine, [{ at: "specialInstructions", stored: left.specialInstructions }]);
     expect(knowing.statusCode, knowing.body).toBe(200);
-    expect(await details(layoutId)).toEqual({ ...left, accessNotes: "South door.", specialInstructions: "Board arrives 18:45." });
+    expect(await details(id)).toEqual({ ...left, dietary: counted, specialInstructions: mine.specialInstructions });
   });
 
   it("leaves the note gone once its retention has removed it, and asks a sheet that changed it", async () => {
