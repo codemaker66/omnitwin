@@ -43,6 +43,10 @@ const DEFAULT_RECTANGLE_METRES = 10;
 export interface PolygonEditorProps {
   readonly value: readonly FloorPlanPoint[];
   readonly onChange: (next: readonly FloorPlanPoint[]) => void;
+  /** Whether a distance's box stands empty, or with something in it that is no
+   *  distance: `value` does not say so, and a save has to wait for it. Told
+   *  at the start and whenever it changes. */
+  readonly onPartial?: (partial: boolean) => void;
   readonly disabled?: boolean;
 }
 
@@ -143,6 +147,11 @@ function readMetres(text: string): number | null {
   return Number(`${read[1] === "" ? "" : "-"}${(read[2] ?? "").replace(",", ".")}`) + 0;
 }
 
+/** Where a corner is while what was typed for it cannot be read. */
+function staysAt({ corner, axis, kept }: TypedDistance): string {
+  return `corner ${String(corner + 1)} stays at ${shownMetres(kept)} m ${AXIS_WORDS[axis]}`;
+}
+
 /** The corner a new one starts as: halfway along the wall it is put into, or
  *  a step along while there is no wall yet. */
 function newCornerAfter(points: readonly FloorPlanPoint[], index: number): FloorPlanPoint {
@@ -153,24 +162,40 @@ function newCornerAfter(points: readonly FloorPlanPoint[], index: number): Floor
   return { x: toCentimetre((from.x + to.x) / 2), y: toCentimetre((from.y + to.y) / 2) };
 }
 
-interface DistanceFieldProps {
-  readonly label: string;
+type Axis = "x" | "y";
+const AXIS_WORDS: Readonly<Record<Axis, string>> = { x: "across", y: "down" };
+
+/** What was typed into a distance's box. It stands there as typed while the
+ *  box is in use ("12." on the way to 12.5), and after that for as long as it
+ *  is no distance. */
+interface TypedDistance {
   readonly corner: number;
-  readonly value: number;
-  readonly disabled: boolean;
-  readonly onChange: (metres: number) => void;
-  /** Left with something in it that is no number: the box goes back to the distance kept. */
-  readonly onUnreadable: (typed: string) => void;
+  readonly axis: Axis;
+  readonly text: string;
+  /** The distance before the typing began. */
+  readonly before: number;
+  /** The distance the typing left. A corner that stands elsewhere has been
+   *  moved since by other means, and what was typed is past. */
+  readonly kept: number;
+  /** The box has been left: only then is it said that it cannot be read. */
+  readonly left: boolean;
 }
 
-/** One distance of one corner. What is typed stays as typed while the box is
- *  in use ("12." on the way to 12.5); the drawing follows every number, and
- *  goes back to where the corner stood before the typing began as soon as what
- *  is typed is no number: half of "3'6" is not a distance anyone meant. */
-function DistanceField({ label, corner, value, disabled, onChange, onUnreadable }: DistanceFieldProps): ReactElement {
-  const [typed, setTyped] = useState<string | null>(null);
-  const before = useRef(value);
-  const unreadable = typed !== null && readMetres(typed) === null;
+interface DistanceFieldProps {
+  readonly axis: Axis;
+  readonly corner: number;
+  readonly text: string;
+  readonly unreadable: boolean;
+  /** Where it is said what is wrong with it. */
+  readonly noteId: string;
+  readonly disabled: boolean;
+  readonly onType: (text: string) => void;
+  readonly onLeave: () => void;
+}
+
+/** One distance of one corner. */
+function DistanceField({ axis, corner, text, unreadable, noteId, disabled, onType, onLeave }: DistanceFieldProps): ReactElement {
+  const label = AXIS_WORDS[axis];
   return (
     <label className="polygon-editor__distance">
       <span>{label}</span>
@@ -179,33 +204,37 @@ function DistanceField({ label, corner, value, disabled, onChange, onUnreadable 
         // half of a room's corners lie before its zero.
         type="text"
         autoComplete="off"
-        value={typed ?? shownMetres(value)}
+        value={text}
         disabled={disabled}
         aria-label={`Corner ${String(corner)}, ${label}`}
         aria-invalid={unreadable ? true : undefined}
-        onChange={(event) => {
-          if (typed === null) before.current = value;
-          setTyped(event.target.value);
-          onChange(readMetres(event.target.value) ?? before.current);
-        }}
-        onBlur={() => {
-          if (typed !== null && readMetres(typed) === null) onUnreadable(typed);
-          setTyped(null);
-        }}
+        aria-describedby={unreadable ? noteId : undefined}
+        onChange={(event) => { onType(event.target.value); }}
+        onBlur={onLeave}
       />
     </label>
   );
 }
 
-export function PolygonEditor({ value, onChange, disabled = false }: PolygonEditorProps): ReactElement {
+export function PolygonEditor({ value, onChange, onPartial, disabled = false }: PolygonEditorProps): ReactElement {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const helpId = useId();
+  const noteId = useId();
   const [draggingIndex, setDraggingIndex] = useState<number | null>(null);
   const [dragViewport, setDragViewport] = useState<Viewport | null>(null);
   /** The corner in hand: lit on the drawing and in the list. */
   const [selected, setSelected] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [typed, setTyped] = useState<readonly TypedDistance[]>([]);
+  /** What was typed and still speaks for its corner. The rest is past, and does
+   *  not come back if the corner later stands where it stood then. */
+  const standing = useMemo(() => typed.filter((one) => value[one.corner]?.[one.axis] === one.kept), [typed, value]);
+  if (standing.length < typed.length) setTyped(standing);
+  const unreadable = standing.filter((one) => readMetres(one.text) === null);
+  const partial = unreadable.length > 0;
+  // With the render, not after it: a press on Save may come in between.
+  useLayoutEffect(() => { onPartial?.(partial); }, [onPartial, partial]);
   /** A press that took hold of a corner is not also a click on the drawing. */
   const tookCorner = useRef(false);
   /** The press that holds the corner: whose it is, where it began, how far from
@@ -283,13 +312,17 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
   const handlePointerMove = useCallback((e: PointerEvent<SVGSVGElement>) => {
     const held = grip.current;
     if (disabled || draggingIndex === null || e.pointerId !== held.pointerId) return;
-    if (!held.moving && Math.hypot(e.clientX - held.clientX, e.clientY - held.clientY) < held.start) return;
-    held.moving = true;
+    if (!held.moving) {
+      if (Math.hypot(e.clientX - held.clientX, e.clientY - held.clientY) < held.start) return;
+      held.moving = true;
+      // Placed by hand from here on: what was typed for this corner is past.
+      setTyped(standing.filter((one) => one.corner !== draggingIndex));
+    }
     const { x, y } = onCanvas(e.clientX, e.clientY);
     // The corner keeps its distance from the finger that took it: it never jumps under it.
     const world = canvasToWorld(x + held.dx, y + held.dy, viewport);
     onChange(value.map((p, i) => (i === draggingIndex ? world : p)));
-  }, [disabled, draggingIndex, onCanvas, viewport, value, onChange]);
+  }, [disabled, draggingIndex, onCanvas, standing, viewport, value, onChange]);
 
   const endDrag = useCallback((e: PointerEvent<SVGSVGElement>) => {
     if (draggingIndex === null || e.pointerId !== grip.current.pointerId) return;
@@ -309,9 +342,11 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
 
   const removeCorner = useCallback((index: number): void => {
     onChange(value.filter((_, i) => i !== index));
+    // What was typed for it goes with it; a later corner's moves up with that corner.
+    setTyped(standing.filter((one) => one.corner !== index).map((one) => one.corner > index ? { ...one, corner: one.corner - 1 } : one));
     setNote(null);
     setSelected(null);
-  }, [onChange, value]);
+  }, [onChange, standing, value]);
 
   const handleContextMenu = useCallback((e: MouseEvent<SVGSVGElement>) => {
     e.preventDefault();
@@ -336,6 +371,7 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
     if (disabled) return;
     setSelected(null);
     setNote(null);
+    setTyped([]);
     onChange(defaultRectangle(DEFAULT_RECTANGLE_METRES));
   }, [disabled, onChange]);
 
@@ -343,6 +379,7 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
     if (disabled) return;
     setSelected(null);
     setNote(null);
+    setTyped([]);
     onChange([]);
   }, [disabled, onChange]);
 
@@ -350,10 +387,35 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
     const after = selected !== null && selected < value.length ? selected : value.length - 1;
     const next = [...value];
     next.splice(after + 1, 0, newCornerAfter(value, after));
+    setTyped(standing.map((one) => one.corner > after ? { ...one, corner: one.corner + 1 } : one));
     setNote(null);
     setSelected(after + 1);
     focusNext.current = after + 1;
     onChange(next);
+  };
+
+  /** The drawing follows every number as it is typed, and goes back to where
+   *  the corner stood before the typing began as soon as what is typed is no
+   *  number: half of "3'6" is not a distance anyone meant. */
+  const typeDistance = (corner: number, axis: Axis, text: string): void => {
+    const point = value[corner];
+    if (point === undefined) return;
+    const over = standing.find((one) => one.corner === corner && one.axis === axis);
+    const before = over?.before ?? point[axis];
+    const kept = readMetres(text) ?? before;
+    setNote(null);
+    setTyped([...standing.filter((one) => one !== over), { corner, axis, text, before, kept, left: false }]);
+    onChange(value.map((p, i) => (i === corner ? { ...p, [axis]: kept } : p)));
+  };
+
+  /** Left with a distance in it, or with nothing, a box shows the distance
+   *  kept. What cannot be read stays in it, to be put right. */
+  const leaveDistance = (corner: number, axis: Axis): void => {
+    const over = standing.find((one) => one.corner === corner && one.axis === axis);
+    if (over === undefined) return;
+    const empty = over.text.trim() === "";
+    if (empty) setNote(`Nothing was typed, so ${staysAt(over)}.`);
+    setTyped([...standing.filter((one) => one !== over), ...(empty || readMetres(over.text) !== null ? [] : [{ ...over, left: true }])]);
   };
 
   // ---------------------------------------------------------------------------
@@ -368,6 +430,11 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
   };
   const zero = worldToCanvas({ x: 0, y: 0 }, viewport);
   const zeroDrawn = zero.cx >= 0 && zero.cx <= CANVAS_PX && zero.cy >= 0 && zero.cy <= CANVAS_PX;
+  const said = [
+    ...unreadable.filter((one) => one.left).map((one) =>
+      `“${one.text.trim()}” is not a distance in metres, so ${staysAt(one)}. Type it in metres, or empty the box, and then save.`),
+    ...(note === null ? [] : [note]),
+  ].join(" ");
 
   return (
     <div ref={editorRef} data-testid="polygon-editor" className="polygon-editor">
@@ -467,15 +534,19 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
             const next = value[(i + 1) % value.length];
             const wall = value.length > 1 && next !== undefined && !(value.length === 2 && i === 1)
               ? `${Math.hypot(next.x - point.x, next.y - point.y).toFixed(2)} m to corner ${String(((i + 1) % value.length) + 1)}` : "";
-            const change = (moved: FloorPlanPoint): void => { setNote(null); onChange(value.map((p, index) => index === i ? moved : p)); };
-            const unreadable = (typed: string): void => { setNote(`${typed.trim() === "" ? "Nothing was typed" : `“${typed.trim()}” is not a distance in metres`}, so corner ${String(i + 1)} stays where it was.`); };
+            const box = (axis: Axis): ReactElement => {
+              const over = standing.find((one) => one.corner === i && one.axis === axis);
+              return (
+                <DistanceField axis={axis} corner={i + 1} text={over?.text ?? shownMetres(point[axis])}
+                  unreadable={over !== undefined && readMetres(over.text) === null} noteId={noteId} disabled={disabled}
+                  onType={(text) => { typeDistance(i, axis, text); }} onLeave={() => { leaveDistance(i, axis); }} />
+              );
+            };
             return (
               <li key={i} data-corner={i} data-lit={i === selected} onFocus={() => { setSelected(i); }}>
                 <span className="polygon-editor__badge" aria-hidden="true">{String(i + 1)}</span>
-                <DistanceField label="across" corner={i + 1} value={point.x} disabled={disabled} onUnreadable={unreadable}
-                  onChange={(x) => { change({ x, y: point.y }); }} />
-                <DistanceField label="down" corner={i + 1} value={point.y} disabled={disabled} onUnreadable={unreadable}
-                  onChange={(y) => { change({ x: point.x, y }); }} />
+                {box("x")}
+                {box("y")}
                 <span className="polygon-editor__wall">{wall}</span>
                 <button type="button" disabled={disabled} aria-label={`Remove corner ${String(i + 1)}`}
                   onClick={() => {
@@ -493,7 +564,7 @@ export function PolygonEditor({ value, onChange, disabled = false }: PolygonEdit
       <div className="polygon-editor__buttons">
         <button type="button" data-add-corner disabled={disabled} onClick={addCorner}>Add a corner</button>
       </div>
-      <p className="polygon-editor__note" role="status">{note}</p>
+      <p id={noteId} className="polygon-editor__note" role="status">{said}</p>
     </div>
   );
 }

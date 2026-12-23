@@ -35,6 +35,15 @@ describe("the venue's form against the venue as it is stored", () => {
     expect(afterSave(since, { ...VENUE, name: "The Hall", address: "Mine" }, pressed.form).asked).toEqual([]);
   });
 
+  it("asks nothing about a box typed in after the press while nobody else changed it", () => {
+    const pressed = typed({ name: "The Hall" });
+    const since = { ...pressed, form: { ...pressed.form, address: "Mine" } };
+    const after = afterSave(since, { ...VENUE, name: "The Hall" }, pressed.form);
+    expect(after.asked).toEqual([]);
+    expect(after.form.address).toBe("Mine");
+    expect(changedFields(after)).toEqual(["address"]);
+  });
+
   it("asks about a box emptied here and changed there", () => {
     const met = meetStored(typed({ brandColour: "" }), { ...VENUE, brandColour: "#000000" });
     expect(met.asked).toEqual(["brandColour"]);

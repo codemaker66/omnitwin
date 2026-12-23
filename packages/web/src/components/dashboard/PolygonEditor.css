@@ -180,8 +180,10 @@
   color: #ffd89a;
 }
 
+/* There while it says nothing, so that a screen reader reads what comes into
+   it; it takes no room of its own meanwhile. */
 .polygon-editor__note:empty {
-  display: none;
+  margin-top: -12px;
 }
 
 @media (max-width: 560px) {

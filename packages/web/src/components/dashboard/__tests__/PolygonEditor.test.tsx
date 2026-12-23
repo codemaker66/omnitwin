@@ -12,12 +12,23 @@ import { PolygonEditor } from "../PolygonEditor.js";
 
 function TestHarness({ initial }: { initial: readonly FloorPlanPoint[] }): React.ReactElement {
   const [value, setValue] = useState<readonly FloorPlanPoint[]>(initial);
+  const [partial, setPartial] = useState(false);
   return (
     <>
       <div data-testid="harness-value">{JSON.stringify(value)}</div>
-      <PolygonEditor value={value} onChange={setValue} />
+      <div data-testid="harness-save">{partial ? "waits" : "may go"}</div>
+      <PolygonEditor value={value} onChange={setValue} onPartial={setPartial} />
     </>
   );
+}
+
+/** What the editor has told the form about its save. */
+const save = (): string | null => screen.getByTestId("harness-save").textContent;
+const said = (): string | null => screen.getByRole("status").textContent;
+const box = (corner: number, axis: "across" | "down"): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(`Corner ${String(corner)}, ${axis}`);
+/** Types into a corner's box, one state of it after another, as keys leave them. */
+function type(field: HTMLInputElement, ...states: readonly string[]): void {
+  for (const value of states) fireEvent.change(field, { target: { value } });
 }
 
 function readValue(container: HTMLElement): readonly FloorPlanPoint[] {
@@ -277,6 +288,16 @@ describe("PolygonEditor", () => {
     expect(readout).toMatch(/4\s+corners/i);
   });
 
+  it("moves nothing for a press of a mouse that slips by less than three pixels", () => {
+    const { container, getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const svg = getByRole("application");
+    fireEvent.pointerDown(svg, { button: 0, pointerType: "mouse", clientX: 62, clientY: 62 });
+    fireEvent.pointerMove(svg, { pointerType: "mouse", clientX: 64, clientY: 62 });
+    expect(readValue(container)).toEqual(RECTANGLE_10X10);
+    fireEvent.pointerMove(svg, { pointerType: "mouse", clientX: 65, clientY: 62 });
+    expect(at(readValue(container), 0)).toEqual({ x: -4.89, y: -5 });
+  });
+
   // -------------------------------------------------------------------------
   // By finger
   // -------------------------------------------------------------------------
@@ -365,38 +386,141 @@ describe("PolygonEditor", () => {
     expect(at(readValue(container), 1)).toEqual({ x: 7.25, y: -6 });
   });
 
-  it("leaves the corner where it was over something that is no distance, and says so", () => {
-    const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
-    const across = screen.getByLabelText<HTMLInputElement>("Corner 1, across");
-    fireEvent.change(across, { target: { value: "five" } });
-    expect(across.getAttribute("aria-invalid")).toBe("true");
-    fireEvent.blur(across);
-    expect(across.value).toBe("-5");
-    expect(readValue(container)).toEqual(RECTANGLE_10X10);
-    expect(screen.getByRole("status").textContent).toBe("\u201cfive\u201d is not a distance in metres, so corner 1 stays where it was.");
-  });
-
   it("puts the corner back as soon as what is typed is no distance: half of it is nobody's", () => {
     const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
-    const across = screen.getByLabelText<HTMLInputElement>("Corner 2, across");
-    for (const soFar of ["3", "3'", "3'6"]) fireEvent.change(across, { target: { value: soFar } });
+    type(box(2, "across"), "3");
+    expect(at(readValue(container), 1).x).toBe(3);
+    type(box(2, "across"), "3'", "3'6");
     expect(readValue(container)).toEqual(RECTANGLE_10X10);
-    fireEvent.blur(across);
-    expect(across.value).toBe("5");
-    expect(screen.getByRole("status").textContent).toBe("\u201c3'6\u201d is not a distance in metres, so corner 2 stays where it was.");
+    expect(box(2, "across").getAttribute("aria-invalid")).toBe("true");
+    // Nothing is said about it while it is being typed.
+    expect(said()).toBe("");
+    fireEvent.blur(box(2, "across"));
+    expect(box(2, "across").value).toBe("3'6");
+    expect(said()).toBe("\u201c3'6\u201d is not a distance in metres, so corner 2 stays at 5 m across. Type it in metres, or empty the box, and then save.");
+    expect(box(2, "across").getAttribute("aria-describedby")).toBe(screen.getByRole("status").id);
   });
 
   it("puts the corner back when the box is left empty, and says so", () => {
     const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
-    const across = screen.getByLabelText<HTMLInputElement>("Corner 1, across");
-    for (const left of ["-", ""]) fireEvent.change(across, { target: { value: left } });
-    fireEvent.blur(across);
+    type(box(1, "across"), "-7");
+    expect(at(readValue(container), 0).x).toBe(-7);
+    type(box(1, "across"), "-", "");
+    expect(save()).toBe("waits");
+    fireEvent.blur(box(1, "across"));
     expect(readValue(container)).toEqual(RECTANGLE_10X10);
-    expect(across.value).toBe("-5");
-    expect(screen.getByRole("status").textContent).toBe("Nothing was typed, so corner 1 stays where it was.");
+    expect(box(1, "across").value).toBe("-5");
+    expect(said()).toBe("Nothing was typed, so corner 1 stays at -5 m across.");
+    expect(save()).toBe("may go");
   });
 
-  it.each([["12,5", 12.5], ["12.5 m", 12.5], ["-3,25m", -3.25], ["\u22124", -4], [",5", 0.5], ["-0", 0]])("reads %s as a distance", (typed, metres) => {
+  it("goes back to the distance typed last, not to an older one, when the box is used again", () => {
+    const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    type(box(2, "across"), "7");
+    fireEvent.blur(box(2, "across"));
+    type(box(2, "across"), "x");
+    expect(at(readValue(container), 1).x).toBe(7);
+  });
+
+  it("keeps what cannot be read in its box, with its words, and the save waits until it is put right", () => {
+    const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const words = "\u201c3'6\u201d is not a distance in metres, so corner 5 stays at 0 m down. Type it in metres, or empty the box, and then save.";
+    fireEvent.click(screen.getByRole("button", { name: "Add a corner" }));
+    type(box(5, "across"), "-8");
+    fireEvent.blur(box(5, "across"));
+    type(box(5, "down"), "3", "3'", "3'6");
+    fireEvent.blur(box(5, "down"));
+    expect(said()).toBe(words);
+    // The next corner, typed in full, changes nothing about it.
+    fireEvent.click(screen.getByRole("button", { name: "Add a corner" }));
+    type(box(6, "across"), "-6");
+    type(box(6, "down"), "-7");
+    fireEvent.blur(box(6, "down"));
+    expect(box(5, "down").value).toBe("3'6");
+    expect(said()).toBe(words);
+    expect(save()).toBe("waits");
+    type(box(5, "down"), "3,6");
+    fireEvent.blur(box(5, "down"));
+    expect(at(readValue(container), 4)).toEqual({ x: -8, y: 3.6 });
+    expect(said()).toBe("");
+    expect(save()).toBe("may go");
+  });
+
+  it("moves what cannot be read along with its corner, and takes it out with it", () => {
+    render(<TestHarness initial={RECTANGLE_10X10} />);
+    type(box(3, "across"), "12ft");
+    fireEvent.blur(box(3, "across"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove corner 1" }));
+    expect([box(2, "across").value, box(3, "across").value]).toEqual(["12ft", "-5"]);
+    expect(said()).toContain("so corner 2 stays at 5 m across");
+    fireEvent.focus(box(1, "across"));
+    fireEvent.click(screen.getByRole("button", { name: "Add a corner" }));
+    expect([box(2, "across").value, box(3, "across").value]).toEqual(["5", "12ft"]);
+    expect(save()).toBe("waits");
+    fireEvent.click(screen.getByRole("button", { name: "Remove corner 3" }));
+    expect([box(1, "across").value, box(2, "across").value, box(3, "across").value]).toEqual(["5", "5", "-5"]);
+    expect([said(), save()]).toEqual(["", "may go"]);
+  });
+
+  it.each(["Reset to rectangle", "Clear"])("has nothing left to put right after %s", (name) => {
+    render(<TestHarness initial={RECTANGLE_10X10} />);
+    type(box(1, "down"), "12ft");
+    fireEvent.blur(box(1, "down"));
+    expect(save()).toBe("waits");
+    fireEvent.click(screen.getByRole("button", { name }));
+    expect([said(), save()]).toEqual(["", "may go"]);
+    expect(screen.queryByDisplayValue("12ft")).toBeNull();
+  });
+
+  it("goes by the hand that moved the corner, not by what stands typed for it", () => {
+    const { container, getByRole } = render(<TestHarness initial={RECTANGLE_10X10} />);
+    const svg = getByRole("application");
+    const drag = (from: number, to: number): void => {
+      fireEvent.pointerDown(svg, { button: 0, pointerType: "touch", clientX: from, clientY: from });
+      fireEvent.pointerMove(svg, { pointerType: "touch", clientX: to, clientY: to });
+      fireEvent.pointerUp(svg);
+    };
+    // A finger on the drawing leaves the box in use.
+    type(box(1, "across"), "-5.");
+    drag(75, 100);
+    expect(at(readValue(container), 0)).toEqual({ x: -4.1, y: -4.1 });
+    expect(box(1, "across").value).toBe("-4.1");
+    type(box(1, "across"), "");
+    fireEvent.blur(box(1, "across"));
+    expect(at(readValue(container), 0)).toEqual({ x: -4.1, y: -4.1 });
+    expect(said()).toBe("Nothing was typed, so corner 1 stays at -4.1 m across.");
+    // Dragged level, the corner keeps its distance down; what could not be read for it goes all the same.
+    type(box(2, "down"), "12ft");
+    fireEvent.blur(box(2, "down"));
+    expect(save()).toBe("waits");
+    const corner = screen.getByTestId("polygon-vertex-1");
+    const [x, y] = [Number(corner.getAttribute("cx")), Number(corner.getAttribute("cy"))];
+    fireEvent.pointerDown(svg, { button: 0, pointerType: "touch", clientX: x, clientY: y });
+    fireEvent.pointerMove(svg, { pointerType: "touch", clientX: x - 30, clientY: y });
+    fireEvent.pointerUp(svg);
+    expect(box(2, "down").value).toBe("-5");
+    expect(save()).toBe("may go");
+  });
+
+  it("shows the plan it is given from outside, not what stands typed for a corner that is elsewhere now", () => {
+    const told: boolean[] = [];
+    const editor = (value: readonly FloorPlanPoint[]): React.ReactElement => (
+      <PolygonEditor value={value} onChange={() => undefined} onPartial={(partial) => { told.push(partial); }} />
+    );
+    const { rerender } = render(editor(RECTANGLE_10X10));
+    type(box(1, "across"), "12ft");
+    fireEvent.blur(box(1, "across"));
+    expect(told.at(-1)).toBe(true);
+    rerender(editor([{ x: -6, y: -5 }, ...RECTANGLE_10X10.slice(1)]));
+    expect(box(1, "across").value).toBe("-6");
+    expect(told.at(-1)).toBe(false);
+    // Nor does it come back with the plan it was typed over.
+    rerender(editor(RECTANGLE_10X10));
+    expect(box(1, "across").value).toBe("-5");
+    expect(told.at(-1)).toBe(false);
+  });
+
+  it.each([["12,5", 12.5], ["12.5 m", 12.5], ["-3,25m", -3.25], ["\u22124", -4], [",5", 0.5]])("reads %s as a distance", (typed, metres) => {
     const { container } = render(<TestHarness initial={RECTANGLE_10X10} />);
     fireEvent.change(screen.getByLabelText("Corner 2, across"), { target: { value: typed } });
     expect(at(readValue(container), 1)).toEqual({ x: metres, y: -5 });

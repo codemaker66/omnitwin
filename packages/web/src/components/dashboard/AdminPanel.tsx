@@ -331,6 +331,9 @@ export function AdminPanel(): ReactElement {
   const [deletedSpace, setDeletedSpace] = useState<{ readonly id: string; readonly name: string; readonly venueId: string } | null>(null);
   const [slugHolder, setSlugHolder] = useState<{ readonly id: string; readonly name: string } | null>(null);
   const [restoringSpace, setRestoringSpace] = useState(false);
+  // A corner's distance that cannot be read, in the room form that is open:
+  // the plan does not hold it, and the save waits for it.
+  const [outlinePartial, setOutlinePartial] = useState(false);
   // A press whose answer never came, said in the dialog it was made in.
   const [doubt, setDoubt] = useState<Doubt | null>(null);
   /** False once the registry has been left: nobody would read what is said in its dialogs. */
@@ -380,6 +383,7 @@ export function AdminPanel(): ReactElement {
   const createSpaceDisabled = creatingSpace ||
     spaceName.trim() === "" ||
     spaceHeight.trim() === "" ||
+    outlinePartial ||
     spaceOutline.length < MIN_POLYGON_POINTS;
   const editSpaceTyped: RoomFormValues = {
     name: editSpaceName.trim(), heightM: Number.parseFloat(editSpaceHeight), floorPlanOutline: editSpaceOutline,
@@ -391,6 +395,7 @@ export function AdminPanel(): ReactElement {
     editSpaceAsked.length > 0 ||
     editSpaceName.trim() === "" ||
     editSpaceHeight.trim() === "" ||
+    outlinePartial ||
     editSpaceOutline.length < MIN_POLYGON_POINTS;
   const ruleWindow = readWindowDraft({ from: ruleFrom, until: ruleUntil });
   const ruleWindowNote = ruleFromPartial || ruleUntilPartial
@@ -495,10 +500,11 @@ export function AdminPanel(): ReactElement {
   }, [addToast, loadPricingRules, pricingRequest, venueRequest]);
 
   /** What a press came to when it did not simply go through: in its own dialog,
-   *  or in a notice for the person who pressed once the registry has been left. */
+   *  or, once the registry has been left, in a notice for the person who
+   *  pressed. It stays until it is read: work of theirs may not be saved. */
   const tell = (person: string | null, about: Doubt["about"], words: string, left: string = words): void => {
     if (onScreen.current) setDoubt({ about, words });
-    else addToast(left, "error", { person });
+    else addToast(left, "error", { person, stay: true });
   };
 
   const handleCreateVenue = async (): Promise<void> => {
@@ -726,7 +732,7 @@ export function AdminPanel(): ReactElement {
       const changed = spacesApi.spaceFromRefusal(error);
       if (changed !== null) {
         if (onScreen.current) meet(changed);
-        else addToast(LEFT_BEFORE_ANSWER.editSpaceChanged, "error", { person });
+        else addToast(LEFT_BEFORE_ANSWER.editSpaceChanged, "error", { person, stay: true });
       } else if (isMissing(error)) {
         tell(person, "editSpace", UNCONFIRMED.editSpace.gone);
       } else if (!saveMayHaveLanded(error)) {
@@ -1240,7 +1246,7 @@ export function AdminPanel(): ReactElement {
             )}
             <div className="admin-panel-field admin-panel-field--wide">
               <span>Floor plan</span>
-              <PolygonEditor value={spaceOutline} onChange={setSpaceOutline} disabled={creatingSpace} />
+              <PolygonEditor value={spaceOutline} onChange={setSpaceOutline} onPartial={setOutlinePartial} disabled={creatingSpace} />
             </div>
             <TextField label="Height (m)" value={spaceHeight} onChange={setSpaceHeight} type="number" step="0.1" min="0" placeholder="7" disabled={creatingSpace} />
           </FormModal>
@@ -1418,7 +1424,7 @@ export function AdminPanel(): ReactElement {
             title="Edit Space"
             description="Match geometry to the reviewed floor plan."
             wide
-            dirty={editSpaceChanges.length > 0 || editSpaceAsked.length > 0}
+            dirty={editSpaceChanges.length > 0 || editSpaceAsked.length > 0 || outlinePartial}
             onClose={() => {
               if (!updatingSpace) setEditingSpace(null);
             }}
@@ -1467,7 +1473,7 @@ export function AdminPanel(): ReactElement {
             <TextField label="Space Name" value={editSpaceName} onChange={setEditSpaceName} disabled={updatingSpace} />
             <div className="admin-panel-field admin-panel-field--wide">
               <span>Floor plan</span>
-              <PolygonEditor value={editSpaceOutline} onChange={setEditSpaceOutline} disabled={updatingSpace} />
+              <PolygonEditor value={editSpaceOutline} onChange={setEditSpaceOutline} onPartial={setOutlinePartial} disabled={updatingSpace} />
             </div>
             <TextField label="Height (m)" value={editSpaceHeight} onChange={setEditSpaceHeight} type="number" step="0.1" min="0" disabled={updatingSpace} />
           </FormModal>

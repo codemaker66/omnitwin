@@ -319,7 +319,8 @@ describe("VenueSettings with somebody else at the same details", () => {
     const question = await screen.findByTestId("saved-or-yours");
     expect(within(question).getByText("85 Glassford Street, Glasgow, by the front door")).toBeTruthy();
     expect(within(question).getByText("85 Glassford Street, Glasgow, by the side door")).toBeTruthy();
-    expect(document.activeElement).toBe(question);
+    // The question is in the page a moment before the effect that moves the focus to it has run.
+    await waitFor(() => { expect(document.activeElement).toBe(question); });
     expect(save().disabled).toBe(true);
     fireEvent.click(within(question).getByRole("button", { name: "Keep mine: Address" }));
     expect(document.activeElement).toBe(save());

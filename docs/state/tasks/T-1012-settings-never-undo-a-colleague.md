@@ -43,8 +43,9 @@
   removed, and another can be added. The drawing numbers the corners and says the length of each wall. The page still
   scrolls under a finger that is not on a corner.
 - A press moves a corner only once it has gone a few pixels, and only as far as the pointer went, so choosing a corner
-  never shifts it. A distance may be typed with a point or a comma and with its "m". What cannot be read leaves the corner
-  where it stood before the typing began. The crossed lines stand at the room's own zero, from which the distances count.
+  never shifts it. A distance may be typed with a point or a comma and with its "m". What cannot be read stays in its
+  box, with words that say where the corner stands meanwhile, and the room is not saved until it is put right or the box is
+  emptied. The crossed lines stand at the room's own zero, from which the distances count.
 
 **What the settings page says**
 

@@ -1296,6 +1296,8 @@ describe("AdminPanel left before the answer came", () => {
     cleanup();
     await act(async () => { answer(failure); await Promise.resolve(); });
   }
+  // The notices' own store drops one that names nobody: it is said to the person who pressed, and stays until read.
+  beforeEach(() => { act(() => { useAuthStore.getState().setUser(MANAGER); }); });
   async function readyToSave(): Promise<() => void> {
     await renderOpenedVenue();
     fireEvent.click(screen.getByRole("button", { name: "Edit space Grand Hall" }));
@@ -1303,7 +1305,7 @@ describe("AdminPanel left before the answer came", () => {
     fireEvent.change(within(dialog).getByLabelText("Height (m)"), { target: { value: "7.5" } });
     return () => { fireEvent.click(within(dialog).getByRole("button", { name: "Save Changes" })); };
   }
-  const said = (words: string): Promise<void> => waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith(words, "error", { person: null }); });
+  const said = (words: string): Promise<void> => waitFor(() => { expect(mocks.addToast).toHaveBeenCalledWith(words, "error", { person: MANAGER.id, stay: true }); });
 
   it("says in a notice that a colleague's change kept the save out", async () => {
     await leaveDuring(mocks.updateSpace, await readyToSave(), CHANGED);
@@ -1329,6 +1331,62 @@ describe("AdminPanel left before the answer came", () => {
     await leaveDuring(mocks.deleteVenue, () => { fireEvent.click(within(dialog).getByRole("button", { name: "Delete" })); },
       new ApiError(409, "Two bookings are still to come.", "VENUE_IN_USE"));
     await said("Two bookings are still to come.");
+  });
+});
+
+describe("AdminPanel while a corner's distance cannot be read", () => {
+  const button = (dialog: HTMLElement, name: string): HTMLButtonElement => within(dialog).getByRole<HTMLButtonElement>("button", { name });
+  function leaveUnreadable(dialog: HTMLElement, label: string): void {
+    fireEvent.change(within(dialog).getByLabelText(label), { target: { value: "3'6" } });
+    fireEvent.blur(within(dialog).getByLabelText(label));
+  }
+
+  it("holds Create Space through the next acts, and sends the distance once it is typed in metres", async () => {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "New Space" }));
+    const dialog = screen.getByRole("dialog", { name: "New Space" });
+    fireEvent.change(within(dialog).getByLabelText("Space Name"), { target: { value: "Reception Room" } });
+    fireEvent.change(within(dialog).getByLabelText("Height (m)"), { target: { value: "4.2" } });
+    fireEvent.click(button(dialog, "Reset to rectangle"));
+    expect(button(dialog, "Create Space").disabled).toBe(false);
+    leaveUnreadable(dialog, "Corner 4, down");
+    fireEvent.click(button(dialog, "Add a corner"));
+    fireEvent.change(within(dialog).getByLabelText("Corner 5, across"), { target: { value: "-6" } });
+    expect(button(dialog, "Create Space").disabled).toBe(true);
+    expect(within(dialog).getByText(/\u201c3'6\u201d is not a distance in metres, so corner 4 stays at 5 m down/u)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("Corner 4, down"), { target: { value: "3.6" } });
+    fireEvent.click(button(dialog, "Create Space"));
+    await waitFor(() => {
+      expect(mocks.createSpace).toHaveBeenCalledWith(VENUE_ID, expect.objectContaining({
+        floorPlanOutline: [{ x: -5, y: -5 }, { x: 5, y: -5 }, { x: 5, y: 5 }, { x: -5, y: 3.6 }, { x: -6, y: 0 }],
+      }));
+    });
+  });
+
+  it("holds Save Changes, and a stray click beside the form does not throw away what was typed", async () => {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit space Grand Hall" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit Space" });
+    leaveUnreadable(dialog, "Corner 2, across");
+    fireEvent.click(dialog);
+    expect(screen.getByRole("dialog", { name: "Edit Space" })).toBe(dialog);
+    fireEvent.change(within(dialog).getByLabelText("Height (m)"), { target: { value: "7.5" } });
+    expect(button(dialog, "Save Changes").disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Corner 2, across"), { target: { value: "" } });
+    fireEvent.blur(within(dialog).getByLabelText("Corner 2, across"));
+    expect(button(dialog, "Save Changes").disabled).toBe(false);
+  });
+
+  it("holds nothing in the next room's form for a form that was closed with one", async () => {
+    await renderOpenedVenue();
+    fireEvent.click(screen.getByRole("button", { name: "Edit space Grand Hall" }));
+    const first = screen.getByRole("dialog", { name: "Edit Space" });
+    leaveUnreadable(first, "Corner 2, across");
+    fireEvent.click(button(first, "Cancel"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit space Grand Hall" }));
+    const again = screen.getByRole("dialog", { name: "Edit Space" });
+    fireEvent.change(within(again).getByLabelText("Height (m)"), { target: { value: "7.5" } });
+    expect(button(again, "Save Changes").disabled).toBe(false);
   });
 });
 
@@ -1360,7 +1418,8 @@ describe("AdminPanel when somebody else changed the room that is open", () => {
     expect(question.textContent).toContain("6.8 m");
     expect(question.textContent).toContain("7.5 m");
     expect(save(dialog).disabled).toBe(true);
-    expect(document.activeElement).toBe(question);
+    // The question is in the page a moment before the effect that moves the focus to it has run.
+    await waitFor(() => { expect(document.activeElement).toBe(question); });
     fireEvent.click(within(question).getByRole("button", { name: "Keep mine: Height" }));
     expect(within(dialog).queryByTestId("saved-or-yours")).toBeNull();
     expect(document.activeElement).toBe(save(dialog));
