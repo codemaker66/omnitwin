@@ -526,6 +526,23 @@ describe("Reception Room Quality fine-frontier registration preparation", () => 
     })).not.toThrow();
   });
 
+  it("prints the whole report before it stops at a failed check, with when it ran", async () => {
+    const lines: string[] = [];
+    await expect(runReceptionQualityFrontier({
+      args: [],
+      store: readStore(validAssetRows().slice(1)),
+      inspectLocalFiles: () => Promise.resolve(validLocalInspections()),
+      log: (line) => lines.push(line),
+      now: () => new Date("2026-12-23T05:00:00.000Z"),
+    })).rejects.toThrow("Read the failed validations above");
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? "null")).toEqual(expect.objectContaining({
+      preflightStatus: "validation_failed",
+      ranAt: "2026-12-23T05:00:00.000Z",
+      validations: expect.arrayContaining([expect.objectContaining({ name: "database asset 0_15_0_0.sog", status: "failed" })]),
+    }));
+  });
+
   it("fails closed when --apply has no authenticated API client", async () => {
     await expect(runReceptionQualityFrontier({
       args: ["--apply"],
