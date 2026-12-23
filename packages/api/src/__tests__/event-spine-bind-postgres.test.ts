@@ -742,27 +742,31 @@ describe.skipIf(target === undefined)("the spine: the bind joins the enquiry's o
     // its first round leaves the enquiry, whose open deal has no event yet, and
     // writes nothing; step 2 takes a deal's enquiry FOR SHARE before it joins
     // the deal to the one event the deal's own sent proposal reaches by its
-    // plan; that join's record is the run's first row naming the venue, where
-    // a holder of the venue's row stops it; a later round joins the enquiry to
-    // its deal's event (path deal), so the run holds it until it commits.
+    // plan; a record has one open join (event_link_joins_open_unique), so
+    // another's uncommitted record of that same join stops the run as it
+    // writes its own; a later round joins the enquiry to its deal's event
+    // (path deal), so the run holds it until it commits. The bind writes no
+    // such record, and it takes the venue's row before the enquiry
+    // (lockLiveRoom), so the venue's row must stay free.
     const v = await venue("the join first, a bind beside it");
     const { enquiryId, dealId, proposalId, reached } = await dealReachingElsewhere(v);
-    const venueHolder = await pool.connect();
+    const recordHolder = await pool.connect();
     const joiner = await pool.connect();
-    let holdingVenue = false;
+    let holdingRecord = false;
     let inRun = false;
     let joining: Promise<Error | null> | null = null;
     let holding: Promise<Booking> | null = null;
     let runFailed: Error | null = null;
     try {
-      await venueHolder.query("BEGIN");
-      holdingVenue = true;
-      await venueHolder.query("SELECT id FROM venues WHERE id = $1 FOR UPDATE", [v.venueId]);
+      await recordHolder.query("BEGIN");
+      holdingRecord = true;
+      await recordHolder.query(`INSERT INTO event_link_joins (venue_id, subject_kind, subject_id, event_id, path)
+        VALUES ($1, 'opportunity', $2, $3, 'proposal')`, [v.venueId, dealId, reached]);
       await joiner.query("BEGIN");
       inRun = true;
       joining = joiner.query("SELECT * FROM spine_join_old_records()")
         .then((): null => null, (error: unknown): Error => (error instanceof Error ? error : new Error("The join failed")));
-      // The run stops at the venue's row, after step 2 took the deal's enquiry and before it wrote anything of it.
+      // The run stops at the deal's own record, after step 2 took the deal's enquiry and before it wrote anything of it.
       await waitsOnLock("%spine_join_old_records%");
       // Only a share holds the enquiry then: another share is granted at once, a write is refused.
       expect({ share: await lockAnswer(enquiryId, "SHARE"), write: await lockAnswer(enquiryId, "NO KEY UPDATE") })
@@ -771,8 +775,8 @@ describe.skipIf(target === undefined)("the spine: the bind joins the enquiry's o
       // The bind waits for the enquiry the run holds only by that share.
       await waitsOnLock(`%from "enquiries"%for no key update%`);
     } finally {
-      if (holdingVenue) await venueHolder.query("COMMIT");
-      venueHolder.release();
+      if (holdingRecord) await recordHolder.query("ROLLBACK");
+      recordHolder.release();
       runFailed = joining === null ? null : await joining;
       if (inRun) await joiner.query("COMMIT");
       joiner.release();
