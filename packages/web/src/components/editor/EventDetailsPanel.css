@@ -25,8 +25,9 @@ textarea.event-details__field { min-height: 60px; resize: vertical; }
 .event-details__item { margin-bottom: 6px; }
 .event-details__row { display: grid; gap: 6px; align-items: center; }
 .event-details__row--door { grid-template-columns: minmax(0, 1fr) 28px; }
-.event-details__row--deadline { grid-template-columns: 120px 160px minmax(0, 1fr) 28px; }
-.event-details__row--time { grid-template-columns: 90px 160px minmax(0, 1fr) 28px; }
+/* 196 px: a date and a time with AM or PM after it, which a browser set to American English adds, and its calendar button. */
+.event-details__row--deadline { grid-template-columns: 120px 196px minmax(0, 1fr) 28px; }
+.event-details__row--time { grid-template-columns: 90px 196px minmax(0, 1fr) 28px; }
 
 .event-details__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .event-details__counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
