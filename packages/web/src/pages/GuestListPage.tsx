@@ -219,24 +219,37 @@ function GuestDesk({
   useKeepWhenHidden();
   // Each delete draws the desk afresh, so nothing the planner typed, pasted or was told about a guest stays on the page.
   const [erasures, setErasures] = useState(0);
-  /** The list the delete's question was asked about, by `takeUps` then. */
-  const askedAbout = useRef(0);
-  const askErase = (): void => { askedAbout.current = useGuestListStore.getState().takeUps; };
+  /** The list the delete's question was asked about, by the page state's counts then. */
+  const askedAbout = useRef({ takeUps: 0, keptOver: 0 });
+  const askErase = (): void => {
+    const { takeUps, keptOver } = useGuestListStore.getState();
+    askedAbout.current = { takeUps, keptOver };
+  };
   const erase = async (): Promise<Erased> => {
-    // The question gave a number. What another tab has kept since is taken up first, and the planner is
-    // asked again about the list as it is now. It may be on the page already: the press that brings this
-    // window back takes it up before the click, and the number changes under the pointer. So the list is
-    // compared with the one asked about, not with the one at the press. A change made here goes first, as
-    // a take-up never drops one.
-    await useGuestListStore.getState().flush();
-    await useGuestListStore.getState().refresh();
-    if (useGuestListStore.getState().takeUps !== askedAbout.current) {
+    /** Whether the list is no longer the one asked about, and if so by what: the question is then asked anew, about the list as it is now. */
+    const askedAnew = (): "changed" | "kept-over" | null => {
+      const { takeUps, keptOver } = useGuestListStore.getState();
+      const before = askedAbout.current;
+      if (takeUps === before.takeUps && keptOver === before.keptOver) return null;
       askErase();
-      return "changed";
-    }
+      return takeUps === before.takeUps ? "kept-over" : "changed";
+    };
+    // The question gave a number. What another tab has kept since is taken up first. It may be on the page
+    // already: the press that brings this window back takes it up before the click, and the number changes
+    // under the pointer. So the list is compared with the one asked about, not with the one at the press.
+    // A change made here goes first, as a take-up never drops one: where it went over another tab's list,
+    // the names that tab had added are no longer there, and that too was not in the question.
+    const compared = await useGuestListStore.getState().compareWithKept();
+    const anew = askedAnew();
+    if (anew !== null) return anew;
+    if (compared !== "same") return compared;
     // Only a delete that took draws the desk afresh. One the browser refused leaves the list on the page, which says so.
-    if (await useGuestListStore.getState().eraseList()) setErasures((n) => n + 1);
-    return "tried";
+    if (await useGuestListStore.getState().eraseList()) {
+      setErasures((n) => n + 1);
+      return "gone";
+    }
+    // Another tab's list may have been kept while the delete waited for its turn: that one was not asked about.
+    return askedAnew() ?? "refused";
   };
 
   let body: ReactElement;

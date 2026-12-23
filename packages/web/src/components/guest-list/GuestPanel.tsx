@@ -6,7 +6,7 @@ import type { Sheet } from "../../lib/guest-list/paper.js";
 import type { PlanTableSpec, PlanTables } from "../../lib/guest-list/plan-tables.js";
 import { seatEveryone, summary } from "../../lib/guest-list/seating.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { counted, deleteQuestion, FILE_ASKED, keepingLine, NOT_YET_PRINTED, printedOn, shortDay, tablesChangedWords, weekday } from "./words.js";
+import { counted, DELETE_HELD, deleteQuestion, FILE_ASKED, keepingLine, NOT_YET_PRINTED, printedOn, shortDay, tablesChangedWords, weekday, type DeleteAsked } from "./words.js";
 
 // ---------------------------------------------------------------------------
 // The forest panel beside the sheet: the event's three facts, the one next
@@ -94,12 +94,16 @@ export interface GuestPanelProps {
   readonly onHaveFile: () => void;
   /** The delete's question is being asked, about the list as it is now. */
   readonly onAskErase: () => void;
-  /** Answers "changed" when another tab had changed the list since the question: nothing was deleted, and it is asked again. */
   readonly onErase: () => Promise<Erased>;
 }
 
-/** How a delete ended: it was tried (the page says how it went), or the list had changed and was taken up instead. */
-export type Erased = "tried" | "changed";
+/**
+ * How a delete ended. "gone", or "refused" by the browser, which the page says.
+ * "changed" and "kept-over": the list was no longer the one the question was
+ * about, so nothing was deleted and it is asked anew. "busy" and "not-seen":
+ * the list kept here could not be compared with that one, and nothing was deleted.
+ */
+export type Erased = "gone" | "refused" | Exclude<DeleteAsked, "first"> | keyof typeof DELETE_HELD;
 
 /** A ref that puts its elements out of reach of the pointer, the keyboard and a screen reader while `held`. React 18 has no property for it. */
 export function useHeldStill(held: boolean): (element: HTMLElement | null) => void {
@@ -351,6 +355,9 @@ function SetTablesForm({ list, firstRef, onSet, onCancel }: SetTablesFormProps):
 // safe answer first under the keyboard.
 // ---------------------------------------------------------------------------
 
+/** How long a question just put takes no pointer's press for its answer: the reach of a double click's second press. */
+const ASKED_SETTLE_MS = 500;
+
 interface DeleteListProps {
   readonly guests: number;
   readonly onAsk: () => void;
@@ -359,48 +366,60 @@ interface DeleteListProps {
 
 function DeleteList({ guests, onAsk, onErase }: DeleteListProps): ReactElement {
   const id = useId();
-  const [asking, setAsking] = useState(false);
+  /** The question on the page, or null. */
+  const [asked, setAsked] = useState<DeleteAsked | null>(null);
   const [erasing, setErasing] = useState(false);
-  /** Another tab changed the list after the question: it is asked again, about the list as it is now. */
-  const [changed, setChanged] = useState(false);
+  /** Why the last press deleted nothing, when the list kept here could not be compared with the one asked about. */
+  const [held, setHeld] = useState<keyof typeof DELETE_HELD | null>(null);
+  /** The keyboard has been put back on the button after a question. */
+  const [back, setBack] = useState(true);
   const keepRef = useRef<HTMLButtonElement>(null);
   const askRef = useRef<HTMLButtonElement>(null);
-  const wasAsking = useRef(false);
+  const saidRef = useRef<HTMLParagraphElement>(null);
+  const wasAsked = useRef(false);
+  /** When the question was put, on the clock the browser gives a press its moment by. */
+  const putAt = useRef(0);
 
-  useEffect(() => {
-    if (asking) keepRef.current?.focus();
-    else if (wasAsking.current) askRef.current?.focus();
-    wasAsking.current = asking;
-  }, [asking]);
-
-  // Asked again, the safe answer is under the keyboard once more: a second press of the key deletes nothing unread.
+  // Asked, or asked anew, the safe answer is under the keyboard: a second press of the key deletes nothing unread.
   // It waits for the delete to have ended, as a browser gives no focus to a button that is off.
   useEffect(() => {
-    if (changed && !erasing) keepRef.current?.focus();
-  }, [changed, erasing]);
+    if (asked === null) {
+      if (wasAsked.current) askRef.current?.focus();
+      setBack(true);
+    } else if (!erasing) {
+      putAt.current = performance.now();
+      keepRef.current?.focus();
+    }
+    wasAsked.current = asked !== null;
+  }, [asked, erasing]);
+
+  const said = held !== null && back ? DELETE_HELD[held] : "";
+  // The keyboard's move brings the button into sight, which leaves it at the window's foot, and these words below that.
+  useEffect(() => {
+    if (said !== "") saidRef.current?.scrollIntoView({ block: "nearest" });
+  }, [said]);
 
   const ask = (): void => {
     onAsk();
-    setAsking(true);
+    setBack(false);
+    setHeld(null);
+    setAsked("first");
   };
 
   const erase = async (): Promise<void> => {
     if (erasing) return;
     setErasing(true);
-    let again = false;
+    let end: Erased = "refused";
     try {
-      again = (await onErase()) === "changed";
+      end = await onErase();
     } finally {
       setErasing(false);
-      setAsking(again);
-      setChanged(again);
+      setAsked(end === "changed" || end === "kept-over" ? end : null);
+      setHeld(end === "busy" || end === "not-seen" ? end : null);
     }
   };
 
-  const keep = (): void => {
-    setAsking(false);
-    setChanged(false);
-  };
+  const keep = (): void => { setAsked(null); };
 
   const onKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== "Escape" || erasing) return;
@@ -408,31 +427,40 @@ function DeleteList({ guests, onAsk, onErase }: DeleteListProps): ReactElement {
     keep();
   };
 
-  if (!asking) {
-    return (
-      <button ref={askRef} type="button" className="gl-button gl-button--quiet" onClick={ask}>
-        Delete the list from this device
-      </button>
-    );
-  }
   return (
-    <div className="gl-confirm" role="group" aria-labelledby={`${id}-question`} onKeyDown={onKey}>
-      <p className="gl-confirm__question" id={`${id}-question`} role={changed ? "alert" : undefined}>{deleteQuestion(guests, changed)}</p>
-      <div className="gl-actions">
-        <button
-          type="button"
-          className="gl-button gl-button--alert"
-          aria-busy={erasing}
-          aria-disabled={erasing}
-          onClick={() => { void erase(); }}
-        >
-          {erasing && <ActivityIndicator size={16} />}
-          {erasing ? "Deleting the list…" : guests > 0 ? `Delete ${counted(guests, "name", "names")} for good` : "Delete the list for good"}
+    <>
+      {asked === null ? (
+        <button ref={askRef} type="button" className="gl-button gl-button--quiet" onClick={ask}>
+          Delete the list from this device
         </button>
-        <button ref={keepRef} type="button" className="gl-button gl-button--quiet" disabled={erasing} onClick={keep}>
-          Keep the list
-        </button>
-      </div>
-    </div>
+      ) : (
+        <div className="gl-confirm" role="group" aria-labelledby={`${id}-question`} onKeyDown={onKey}>
+          <p className="gl-confirm__question" id={`${id}-question`} role={asked === "first" ? undefined : "alert"}>{deleteQuestion(guests, asked)}</p>
+          <div className="gl-actions">
+            <button
+              type="button"
+              className="gl-button gl-button--alert"
+              aria-busy={erasing}
+              aria-disabled={erasing}
+              onClick={(event) => {
+                // A pointer's press so soon after the question was put was meant for what stood here before it:
+                // the button that asks, or this one with another number. The keys (no count) answer at once.
+                if (event.detail !== 0 && event.timeStamp - putAt.current < ASKED_SETTLE_MS) return;
+                void erase();
+              }}
+            >
+              {erasing && <ActivityIndicator size={16} />}
+              {erasing ? "Deleting the list…" : guests > 0 ? `Delete ${counted(guests, "name", "names")} for good` : "Delete the list for good"}
+            </button>
+            <button ref={keepRef} type="button" className="gl-button gl-button--quiet" disabled={erasing} onClick={keep}>
+              Keep the list
+            </button>
+          </div>
+        </div>
+      )}
+      {/* Always on the page, so that what appears in it is read out: once the keyboard is back on the button above
+          it, as a screen reader drops words that come just before a move of the keyboard. */}
+      <p ref={saidRef} className="gl-keeping__said" role="status">{said}</p>
+    </>
   );
 }

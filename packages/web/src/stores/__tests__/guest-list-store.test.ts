@@ -1254,6 +1254,25 @@ describe("guest list page state: a list that comes back after it was deleted her
     expect(state().notice).toEqual({ kind: "not-deleted" });
   });
 
+  it("a delete that finds another tab's list in place of the one asked about takes that one up, and removes nothing", async () => {
+    const { backend, store } = device();
+    await state().open(PLAN_A, store, clock());
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await state().flush();
+    const other = otherTabOn(backend);
+    const { list, stamp } = await loadedBy(other, PLAN_A);
+    await other.save({ ...list, guests: [guest(1), guest(2)], updatedAt: "2026-11-14T09:00:00.000Z" }, stamp);
+
+    expect(await state().eraseList()).toBe(false);
+    expect(state().list?.guests).toEqual([guest(1), guest(2)]);
+    expect(state().takeUps).toBe(1);
+    expect(state().notice).toBeNull();
+    expect(state().deleting).toBe(false);
+    // Now it is the list on the page, and goes.
+    expect(await state().eraseList()).toBe(true);
+    expect(await backend.get(PLAN_A)).toBeNull();
+  });
+
   it("says it once: the mark clears on that take-up", async () => {
     const { backend } = await deletedHereThenAddedElsewhere();
     await anotherTabStoresAList(backend, "Theirs");
@@ -1798,7 +1817,8 @@ describe("guest list page state: nothing rejects and no name escapes", () => {
     // It answers, and what it answers holds nothing of the list: no tab was busy.
     await expect(state().flush()).resolves.toEqual({ busy: false });
     expect(state().kept).toBe(false);
-    await expect(state().refresh()).resolves.toBeUndefined();
+    await expect(state().refresh()).resolves.toBe(false);
+    await expect(state().compareWithKept()).resolves.toBe("not-seen");
     // This session never read the device (its read was refused), so only the page is cleared.
     await expect(state().eraseList()).resolves.toBe(true);
 

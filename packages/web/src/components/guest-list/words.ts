@@ -112,18 +112,35 @@ export function tablesChangedWords(tables: number): string {
   return `The tables were changed while this form was open, so your number was not used. There ${tables === 1 ? "is" : "are"} ${counted(tables, "table", "tables")} now.`;
 }
 
-/** The question before a delete; `changed` when another tab changed the list after it was first asked. */
-export function deleteQuestion(guests: number, changed: boolean): string {
-  if (!changed) {
+/**
+ * Which question stands before a delete: the first, or one asked anew, as the
+ * list was no longer the one the question before it was about. "changed":
+ * another tab's list was taken up. "kept-over": a change made here was kept
+ * over another tab's list.
+ */
+export type DeleteAsked = "first" | "changed" | "kept-over";
+
+/** The question before a delete. */
+export function deleteQuestion(guests: number, asked: DeleteAsked): string {
+  if (asked === "first") {
     return guests > 0
       ? `Delete the ${counted(guests, "name", "names")} from this browser? Undo cannot bring them back.`
       : "Delete this list from this browser? Undo cannot bring it back.";
   }
-  const head = "This list was changed in another tab, so nothing was deleted.";
+  const now = asked === "changed" ? " now" : "";
+  const head = asked === "changed"
+    ? "This list was changed in another tab, so nothing was deleted."
+    : "This list was also changed in another tab. This tab's version was kept, and nothing was deleted.";
   return guests > 0
-    ? `${head} Delete the ${counted(guests, "name", "names")} it has now? Undo cannot bring ${guests === 1 ? "it" : "them"} back.`
-    : `${head} It has no names now. Delete it? Undo cannot bring it back.`;
+    ? `${head} Delete the ${counted(guests, "name", "names")} it has${now}? Undo cannot bring ${guests === 1 ? "it" : "them"} back.`
+    : `${head} It has no names${now}. Delete it? Undo cannot bring it back.`;
 }
+
+/** A delete that was not tried, as the list kept here could not be compared with the one the question was about. */
+export const DELETE_HELD: Readonly<Record<"busy" | "not-seen", string>> = {
+  busy: "Another tab is busy with this list, so nothing was deleted. Try again in a moment.",
+  "not-seen": "Nothing was deleted: the list kept in this browser could not be checked against the one shown here. Try again in a moment, or reload the page.",
+};
 
 /** What Undo took back, in counts: the list before the press, and the list after it. Never a name. */
 export function undoneWords(before: GuestList, after: GuestList): string {

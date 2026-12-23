@@ -1100,6 +1100,23 @@
   font-size: 15px;
 }
 
+/* Beside the button that deletes: why nothing was deleted. Empty, it stays in the page for a screen reader and takes no space. */
+.gl-keeping__said {
+  max-width: 40em;
+  margin: 0;
+  scroll-margin-bottom: 16px;
+  padding: 8px 16px;
+  border-left: 3px solid var(--house-copper-dot);
+  background: var(--reg-raised);
+  font-size: 15px;
+}
+
+.gl-keeping__said:empty {
+  margin-top: -14px;
+  padding: 0;
+  border: 0;
+}
+
 .gl-panel__working {
   color: var(--reg-text-2);
   font-size: 14px;
