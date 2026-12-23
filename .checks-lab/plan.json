@@ -8,7 +8,7 @@
      "pkg": "api",
      "workers": 1,
      "old": {
-      "commit": "270033cb5e9dec3a5d7124c766c1db022f5ce437",
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
       "paths": [
        "packages/api/src/routes/public-enquiries.ts",
        "packages/api/src/services/email-templates.tsx"
@@ -21,7 +21,7 @@
      "tests": "web-new.txt",
      "pkg": "web",
      "old": {
-      "commit": "270033cb5e9dec3a5d7124c766c1db022f5ce437",
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
       "paths": [
        "packages/web/src/api/configurations.ts",
        "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
@@ -49,7 +49,7 @@
     {
      "name": "api-lint",
      "dir": "packages/api",
-     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/index.ts src/middleware/rate-limits.ts src/routes/plans.ts src/routes/public-configs.ts src/routes/public-enquiries.ts src/scripts/check-required-postgres-suites.ts src/scripts/run-platform-postgres-tests.ts src/services/configuration-claim-secrets.ts src/services/email-templates.tsx src/services/enquiry-limits.ts src/__tests__/email-palette.test.ts src/__tests__/email.test.ts src/__tests__/enquiry-limits.test.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/public-intake-limits-postgres.test.ts src/__tests__/rate-limit-identity.test.ts src/__tests__/sentry-timing-records.test.ts"
+     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/index.ts src/middleware/rate-limit-identity.ts src/middleware/rate-limits.ts src/routes/plans.ts src/routes/public-configs.ts src/routes/public-enquiries.ts src/scripts/check-required-postgres-suites.ts src/scripts/run-platform-postgres-tests.ts src/services/configuration-claim-secrets.ts src/services/email-templates.tsx src/services/enquiry-limits.ts src/__tests__/email-palette.test.ts src/__tests__/email.test.ts src/__tests__/enquiry-limits.test.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/public-intake-limits-postgres.test.ts src/__tests__/rate-limit-identity.test.ts src/__tests__/sentry-timing-records.test.ts"
     },
     {
      "name": "web-lint",
@@ -85,6 +85,10 @@
      "run": "node --test .github/scripts/api-required-suites.test.mjs"
     },
     {
+     "name": "github-readers",
+     "run": "node --test .github/scripts/record-only-scope.test.mjs .github/gpu/hosted-gate.test.mjs .github/gpu/publish-result.test.mjs .github/gpu/verify-receipt.test.mjs"
+    },
+    {
      "name": "platform-postgres-gate-half-1-of-2",
      "dir": "packages/api",
      "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test pnpm run test:platform-db --shard 1/2; s=$?; kill $P; exit $s"
@@ -99,7 +103,7 @@
      "dir": "packages/api",
      "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test node node_modules/vitest/vitest.mjs run src/__tests__/public-intake-limits-postgres.test.ts; s=$?; kill $P; exit $s",
      "old": {
-      "commit": "270033cb5e9dec3a5d7124c766c1db022f5ce437",
+      "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
       "paths": [
        "packages/api/src/routes/public-enquiries.ts",
        "packages/api/src/services/email-templates.tsx"
@@ -261,7 +265,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh 270033cb5e9dec3a5d7124c766c1db022f5ce437 \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build-frames.sh 6038c470d647f6cae11eabb1d5b27517bb86391c \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "frames-before",

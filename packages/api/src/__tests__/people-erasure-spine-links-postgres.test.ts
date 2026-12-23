@@ -1128,6 +1128,27 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     await expectKept(v, held, "has_contract");
   });
 
+  it("a deal given to another client, who is in touch now, is no contact with the person it was: the pass erases them and takes their name out of it", async () => {
+    const v = await venueIn(pool, "the pass, a deal given on");
+    const ishbel = await person(v, "Ishbel Longsince", longAgo);
+    const hers = await enquiry(v, { contactId: ishbel, name: "Ishbel Longsince", eventType: "venue-enquiry", at: longAgo });
+    const ranald = await person(v, "Ranald Hasitnow");
+    const his = await enquiry(v, { contactId: ranald, name: "Ranald Hasitnow", eventType: "venue-enquiry" });
+    const given = await deal(v, { title: "Ishbel Longsince's supper", leadId: ishbel, enquiryId: hers, at: longAgo });
+    if (server === undefined) throw new Error("No server");
+    const response = await server.inject({ method: "PATCH", url: `/opportunities/${given}`, payload: { sourceEnquiryId: his, primaryContactId: ranald },
+      headers: adminOf(v) });
+    expect(response.statusCode, response.body).toBe(200);
+    const title = () => value("SELECT title AS value FROM opportunities WHERE id = $1", [given]);
+    expect(await title()).toBe("Ishbel Longsince's supper");
+
+    expect(await eraseLapsedPeople(db, { now: passNow, startsOn: new Date("2024-01-01T00:00:00Z") })).toMatchObject({ off: false, failed: 0 });
+    expect(await count("contacts WHERE id = $1 AND erased_at IS NOT NULL", [ishbel])).toBe(1);
+    expect(await title()).toBe("Erased's supper");
+    expect(await namedAnywhere(v, "Longsince")).toBe(0);
+    expect(await count("opportunities WHERE id = $1 AND primary_contact_id = $2 AND source_enquiry_id = $3", [given, ranald, his])).toBe(1);
+  });
+
   it("an event the join made for a record whose link has moved since is found through the join's own record, by erasure and by the pass", async () => {
     const v = await venueIn(pool, "erasure, a made event left behind");
     // The join makes an event for her worked enquiry, and one for his open deal (no enquiry), each named from it.

@@ -69,6 +69,7 @@ src/components/__tests__/PlacedFurniture.fidelity.test.tsx
 src/components/__tests__/PlacedFurniture.generated-proxy.test.ts
 src/components/__tests__/PlacedFurniture.nameplates.test.tsx
 src/components/__tests__/PlacedFurniture.table-settings.test.tsx
+src/components/__tests__/PlacementGhost.brush-preview.test.tsx
 src/components/__tests__/PlacementGhost.chair-brush-floor.test.tsx
 src/components/__tests__/PlacementGhost.pointer.test.tsx
 src/components/__tests__/SelectionSystem.assembly.test.tsx

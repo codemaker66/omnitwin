@@ -50,6 +50,7 @@ import { readableProposalVersion, readableSheet, withReadableEventDetails } from
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames } from "./people-erasure-plan.js";
 import { deepWithoutNames, ERASED_TEXT, isAddress, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
 import { liveContact, type PeopleTx } from "./people-records.js";
+import { recordsGivenOnBy } from "./records-given-on.js";
 
 // ---------------------------------------------------------------------------
 // Erasure of one person at one venue (release audit people-privacy-5).
@@ -277,8 +278,14 @@ export interface ErasureRecords extends WorkRecords {
   readonly addresses: readonly string[];
   readonly enquiries: readonly EnquiryRef[];
   /** Another live person's deal made from their enquiries, with its
-   *  proposals, events and bookings: only their names leave these. */
+   *  proposals, events and bookings, and what was theirs once (givenOn):
+   *  only their names leave these. */
   readonly nearby: WorkRecords;
+  /** Of the nearby records, those near only because they were theirs once: a
+   *  deal or a proposal given to another client since, with that deal's
+   *  proposals and their events, and an event a date of theirs was moved out
+   *  of. What is done with them now is no contact with the person. */
+  readonly givenOn: WorkRecords;
   /** Of the nearby events, those that are another live person's deal's (its
    *  event, or laid out from its proposal): a booking pencilled from their
    *  enquiries onto one is that person's (ownBookings). An event near only
@@ -542,7 +549,7 @@ async function ownHouseholds(
   return { householdIds, sharedHouseholdIds, handedOver };
 }
 
-type RecordsBase = Omit<ErasureRecords, keyof WorkRecords | "nearby" | "dealEventIds" | "guardEventIds" | "layoutIds" | "pieceIds"
+type RecordsBase = Omit<ErasureRecords, keyof WorkRecords | "nearby" | "givenOn" | "dealEventIds" | "guardEventIds" | "layoutIds" | "pieceIds"
   | "revisionIds" | "elsewhere" | "decisionIds">;
 
 function idsOf(rows: readonly { readonly id: string | null }[]): readonly string[] {
@@ -736,6 +743,37 @@ async function findAnswersElsewhere(
   };
 }
 
+/** What was a person's once and was given on: its records, and the layouts of its proposals. */
+type GivenOn = Omit<WorkRecords, "bookingIds"> & Pick<ErasureRecords, "layoutIds">;
+
+/** The deals and proposals given on (records-given-on.ts), every proposal
+ *  under such a deal (the Pipeline titles one from the deal), their events
+ *  (pointed at, made for them, or laid out from such a proposal) and the
+ *  events a date of theirs was moved out of. */
+async function findGivenOn(tx: PeopleTx, venueId: string, enquiryIds: readonly string[], contactIds: readonly string[]): Promise<GivenOn> {
+  const once = await recordsGivenOnBy(tx, venueId, { enquiryIds, contactIds });
+  const offers = once.opportunity.length + once.proposal.length === 0 ? [] : await tx
+    .select({ id: proposals.id, layoutId: proposals.configurationId }).from(proposals).where(allOf(
+      eq(proposals.venueId, venueId),
+      or(among(proposals.id, once.proposal), among(proposals.opportunityId, once.opportunity)) ?? sql`false`,
+    ));
+  const proposalIds = offers.map((row) => row.id);
+  const layoutIds = distinct(offers.flatMap((row) => (row.layoutId === null ? [] : [row.layoutId])));
+  const placed = once.opportunity.length + layoutIds.length === 0 ? [] : await tx.selectDistinct({ id: events.id }).from(events)
+    .leftJoin(eventConfigurationLinks, eq(eventConfigurationLinks.eventId, events.id)).where(allOf(
+      eq(events.venueId, venueId),
+      or(among(events.opportunityId, once.opportunity), among(eventConfigurationLinks.configurationId, layoutIds)) ?? sql`false`,
+    ));
+  const linked = offers.length + once.opportunity.length === 0 ? [] : await linkedEvents(tx, venueId, [], once.opportunity, proposalIds);
+  return { dealIds: once.opportunity, proposalIds, layoutIds, eventIds: distinct([...once.event, ...idsOf(placed), ...linked]) };
+}
+
+/** Whether two readings of what was given on found the same. */
+function sameGivenOn(before: GivenOn, now: GivenOn): boolean {
+  const shape = (of: GivenOn): string => JSON.stringify([of.dealIds, of.proposalIds, of.layoutIds, of.eventIds].map((ids) => [...ids].sort()));
+  return shape(before) === shape(now);
+}
+
 /** Whether two reads of the same rows found the same ones, each as it was. */
 function sameRows(before: readonly Readonly<Record<string, string | null>>[], now: readonly Readonly<Record<string, string | null>>[]): boolean {
   const shape = (row: Readonly<Record<string, string | null>>): string => JSON.stringify(Object.entries(row).sort(([a], [b]) => (a < b ? -1 : 1)));
@@ -748,6 +786,8 @@ function sameRows(before: readonly Readonly<Record<string, string | null>>[], no
  * accounts. Another live person's deal made from their enquiry is that
  * person's ("nearby"), with its proposals, the events of its deal and of its
  * proposals' layouts, and the bookings on them: only the names leave those.
+ * So is a deal, a proposal or an event that was theirs once and was given on
+ * (records-given-on.ts), since it keeps the words it had.
  *
  * Everything is found first with plain reads, then locked in the order the
  * other writers take the same rows:
@@ -843,6 +883,10 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
   // unless theirs by another path.
   const elsewhere = await findAnswersElsewhere(tx, base, proposalIds);
   const answeredOn = (await linkedEvents(tx, base.venueId, [], [], elsewhere.proposalIds)).map((id) => ({ id }));
+  // What was theirs once is near them too, unless it is theirs or near by another path.
+  const once = await findGivenOn(tx, base.venueId, enquiryIds, base.ids);
+  const givenDealIds = once.dealIds.filter((id) => !dealsFound.includes(id));
+  const givenProposalIds = once.proposalIds.filter((id) => !proposalsFound.includes(id));
   const tied = linked.length === 0 ? [] : (await tx.select({ id: events.id }).from(events)
     .where(allOf(inArray(events.id, [...linked]), tiedToAnotherPerson(outerColumn(events.id), uuidArray([...theirs])))))
     .map((row) => row.id);
@@ -864,7 +908,9 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
     ...linkedRows.filter((row) => !othersEvents.has(row.id)),
   ]);
   const ownEvents = new Set(eventIds);
-  const nearEventIds = idsOf([...evented, ...laidOut, ...booked, ...linkedRows, ...answeredOn]).filter((id) => !ownEvents.has(id));
+  const nearOtherwise = idsOf([...evented, ...laidOut, ...booked, ...linkedRows, ...answeredOn]).filter((id) => !ownEvents.has(id));
+  const givenEventIds = once.eventIds.filter((id) => !ownEvents.has(id) && !nearOtherwise.includes(id));
+  const nearEventIds = [...nearOtherwise, ...givenEventIds];
   // A booking from their own enquiry stays theirs in an event that is near
   // only by a record tied to it; in another live person's deal's event it is
   // that person's.
@@ -888,7 +934,7 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
   const eventLayouts = eventIds.length + nearEventIds.length === 0 ? [] : await tx
     .select({ id: eventConfigurationLinks.configurationId }).from(eventConfigurationLinks)
     .where(inArray(eventConfigurationLinks.eventId, [...eventIds, ...nearEventIds]));
-  const layoutIds = distinct([...proposalLayoutIds, ...eventLayouts.map((row) => row.id)]);
+  const layoutIds = distinct([...proposalLayoutIds, ...once.layoutIds, ...eventLayouts.map((row) => row.id)]);
   const sheetIds = layoutIds.length === 0 ? [] : (await tx.select({ id: configurationSheetSnapshots.id })
     .from(configurationSheetSnapshots).where(inArray(configurationSheetSnapshots.configurationId, layoutIds))).map((row) => row.id);
   // Their names, with every casing they typed on someone else's proposal.
@@ -920,7 +966,7 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
     // Locked in the other writers' order (see above).
     await lockRows(tx, "decisions", decided);
     await lockRows(tx, "bookings", bookingsFound);
-    await lockRows(tx, "proposals", [...proposalsFound, ...elsewhere.proposalIds]);
+    await lockRows(tx, "proposals", [...proposalsFound, ...givenProposalIds, ...elsewhere.proposalIds]);
     await lockRows(tx, "enquiries", enquiryIds);
     // Read again under that lock: an edit committed between the reads and
     // the lock (a name it carried onto the events the join made, an address,
@@ -932,14 +978,16 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
         .map((row) => [row.id, row]));
       if (base.enquiries.some((read) => enquiryMovedOn(read, now.get(read.id)))) throw new ErasureMovedOn();
     }
-    await lockRows(tx, "opportunities", dealsFound);
+    await lockRows(tx, "opportunities", [...dealsFound, ...givenDealIds]);
     // With the person, their enquiries and their deals held, no deal or
     // proposal can be made for them any more, nor one of these given to anyone
     // else. One made between the reads and these locks has an event of its own,
     // named after them, that nothing read before leads to; one given to another
     // client since is that client's, its comments and links with it. Either
-    // way the erasure is tried again instead (RETRY).
+    // way the erasure is tried again instead (RETRY). So is it when what was
+    // theirs once has changed: given on, or made under such a deal, since.
     if (!sameRows(deals, await readDeals()) || !sameRows(proposalRows, await readProposals())) throw new ErasureMovedOn();
+    if (!sameGivenOn(once, await findGivenOn(tx, base.venueId, enquiryIds, base.ids))) throw new ErasureMovedOn();
     // Held now, their records cannot be linked anew. One linked between the
     // reads and these locks (the nightly join holds an enquiry it links until
     // its run commits) would leave its event unlocked and its name in place:
@@ -961,8 +1009,9 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
   // them any more. One written between the reads and the locks would be
   // locked out of order: the erasure is tried again instead (RETRY).
   const ownBookingIds = new Set((await tx.select({ id: bookings.id }).from(bookings).where(ownBooking)).map((row) => row.id));
-  const nearBookingIds = (await tx.select({ id: bookings.id }).from(bookings).where(nearBooking))
-    .map((row) => row.id).filter((id) => !ownBookingIds.has(id));
+  const nearBookings = (await tx.select({ id: bookings.id, eventId: bookings.eventId }).from(bookings).where(nearBooking))
+    .filter((row) => !ownBookingIds.has(row.id));
+  const nearBookingIds = nearBookings.map((row) => row.id);
   const locked = new Set(bookingsFound);
   if (options.lock && [...ownBookingIds, ...nearBookingIds].some((id) => !locked.has(id))) throw new ErasureMovedOn();
   return {
@@ -978,10 +1027,16 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
     decisionIds: decided,
     names: erasedNames,
     nearby: {
-      dealIds: nearDealIds,
-      proposalIds: nearProposalIds,
+      dealIds: [...nearDealIds, ...givenDealIds],
+      proposalIds: [...nearProposalIds, ...givenProposalIds],
       eventIds: nearEventIds,
       bookingIds: nearBookingIds,
+    },
+    givenOn: {
+      dealIds: givenDealIds,
+      proposalIds: givenProposalIds,
+      eventIds: givenEventIds,
+      bookingIds: nearBookings.filter((row) => row.eventId !== null && givenEventIds.includes(row.eventId)).map((row) => row.id),
     },
     dealEventIds,
     guardEventIds,
@@ -1135,15 +1190,17 @@ function later(...times: readonly (Date | null | undefined)[]): Date | null {
  * note, proposal (made, changed or sent), client comment or answer, and Diary
  * booking of theirs, or of a deal made from their enquiry that another live
  * person now leads. A staff edit to the person's own record is not contact
- * and does not count.
+ * and does not count, nor does anything done with what was theirs once and
+ * was given on (givenOn).
  */
 export async function lastInTouch(tx: PeopleTx, records: ErasureRecords): Promise<Date | null> {
   const enquiryIds = records.enquiries.map((row) => row.id);
   // A deal another live person leads that was made from their enquiry is
   // contact about it too: work on it keeps the enquiry and its person.
-  const dealIds = [...records.dealIds, ...records.nearby.dealIds];
-  const proposalIds = [...records.proposalIds, ...records.nearby.proposalIds];
-  const bookingIds = [...records.bookingIds, ...records.nearby.bookingIds];
+  const nearNow = (of: keyof WorkRecords): readonly string[] => records.nearby[of].filter((id) => !records.givenOn[of].includes(id));
+  const dealIds = [...records.dealIds, ...nearNow("dealIds")];
+  const proposalIds = [...records.proposalIds, ...nearNow("proposalIds")];
+  const bookingIds = [...records.bookingIds, ...nearNow("bookingIds")];
   const [person] = records.ids.length === 0 ? [] : await tx.select({ contact: max(contacts.lastContactAt), made: max(contacts.createdAt) })
     .from(contacts).where(inArray(contacts.id, [...records.ids]));
   const [asked] = enquiryIds.length === 0 ? [] : await tx.select({ made: max(enquiries.createdAt), changed: max(enquiries.updatedAt) })

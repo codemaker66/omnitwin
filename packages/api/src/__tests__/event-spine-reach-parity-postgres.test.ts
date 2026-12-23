@@ -48,6 +48,12 @@ import { openSpineDatabase, platformTarget, venue as venueIn, type SpineDatabase
 // every set of the others. E1 and E2 are live events of the venue; "the
 // deleted event" is one of its events that was deleted.
 //
+// The gate runs every case that differs from an open enquiry of which nothing
+// reaches an event in at most two of those at once, and every set of events
+// against every other for an open enquiry with no carrier (inTheGate); with
+// SPINE_PARITY=full it runs every combination, which a change to the rule
+// asks for.
+//
 // Not generated, and why: an enquiry already on the join's list, and the
 // enquiry's writer on an enquiry whose link names a deleted event (the
 // writer's departures (i) and (ii), services/enquiry-event.ts); an open
@@ -64,6 +70,7 @@ import { openSpineDatabase, platformTarget, venue as venueIn, type SpineDatabase
 
 const target = platformTarget();
 const LABEL = "reach_parity";
+const FULL = process.env["SPINE_PARITY"] === "full";
 
 type Live = "E1" | "E2";
 type Reached = readonly Live[];
@@ -247,6 +254,15 @@ function writerWaits(k: Case): boolean {
 function writerAbstains(k: Case): boolean {
   return k.writer === "ensureEnquiryEvent" && k.enquiry === "closed" && k.carrier !== "none"
     && reachesNothingOwn(k) && !writerWaits(k);
+}
+
+/** Whether the gate runs a case, by how it differs from an open enquiry of which nothing reaches an event (above). */
+function inTheGate(k: Case): boolean {
+  const { held, plan, proposals } = k.reach;
+  const reaching = [held.events.length > 0, plan.length > 0, proposals.kind !== "nothing" || proposals.path !== "none"].filter(Boolean).length;
+  const around = [k.enquiry !== "open", k.carrier !== "none"].filter(Boolean).length;
+  const plainPaths = held.path === "booking" && (proposals.path === "none" || proposals.path === "its deposit request");
+  return reaching + around <= 2 || (around === 0 && plainPaths);
 }
 
 /** What a case's starting rows name. */
@@ -622,7 +638,19 @@ describe.skipIf(target === undefined)("the spine's live writers decide what an e
     expect(new Set(cases.map(caseName)).size).toBe(cases.length);
   });
 
-  for (const k of cases) {
+  it("runs in the gate every state, carrier, path and set of each writer, and every row a writer leaves to the join", () => {
+    const gate = cases.filter(inTheGate);
+    const met = (ks: readonly Case[]): ReadonlySet<string> => new Set(ks.flatMap((k) => {
+      const { held, plan, proposals } = k.reach;
+      return [`enquiry ${k.enquiry}`, `carrier ${k.carrier}`, `plan ${setName(plan)}`, `proposals ${setName(proposals.events)} by ${proposals.path}`,
+        ...(held.events.length === 0 ? [] : [`held ${setName(held.events)} by ${held.path}`])].map((value) => `${k.writer}: ${value}`);
+    }));
+    expect([...met(gate)].sort()).toEqual([...met(cases)].sort());
+    expect(cases.filter((k) => writerWaits(k) || writerAbstains(k)).every(inTheGate)).toBe(true);
+    expect(gate).toHaveLength(462);
+  });
+
+  for (const k of cases.filter((one) => FULL || inTheGate(one))) {
     it(caseName(k), async () => {
       const result = await run(k);
       const { joinAlone, written } = result;

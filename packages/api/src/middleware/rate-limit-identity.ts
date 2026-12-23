@@ -47,6 +47,11 @@ export interface RateLimitIdentity {
   readonly learn: (request: AnsweredRequest) => void;
 }
 
+/** The bucket of the network address a request came from, whoever is signed in. */
+export function networkAddressKey(request: Pick<FastifyRequest, "ip">): string {
+  return `ip:${request.ip}`;
+}
+
 /** Same header parsing as authenticate(). */
 function bearerToken(request: Pick<FastifyRequest, "headers">): string | null {
   const header = request.headers.authorization;
@@ -88,7 +93,7 @@ export function createRateLimitIdentity(now: () => number = Date.now): RateLimit
           verified.delete(key);
         }
       }
-      return `ip:${request.ip}`;
+      return networkAddressKey(request);
     },
 
     learn(request) {

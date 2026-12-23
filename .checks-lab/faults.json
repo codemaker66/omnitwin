@@ -6,7 +6,7 @@
  },
  "token-gets-own-posts": {
   "file": "packages/api/src/routes/public-enquiries.ts",
-  "from": "keyGenerator: (request) => `ip:${request.ip}`,",
+  "from": "        keyGenerator: networkAddressKey,\n",
   "to": ""
  },
  "network-count-per-sender": {

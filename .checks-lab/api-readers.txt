@@ -12,6 +12,7 @@ src/__tests__/enquiry-list-order-indexes-migration.test.ts
 src/__tests__/enquiry-name-writers-guard.test.ts
 src/__tests__/enquiry-venue-slug.test.ts
 src/__tests__/eval-proposal-drafts.test.ts
+src/__tests__/eval-results.test.ts
 src/__tests__/eval-support.test.ts
 src/__tests__/event-architect-routes.test.ts
 src/__tests__/event-brief-eval.test.ts
@@ -33,6 +34,7 @@ src/__tests__/migration-readiness.test.ts
 src/__tests__/migration-tail-readiness.test.ts
 src/__tests__/notices-beside-the-request.test.ts
 src/__tests__/onboarding-schema.test.ts
+src/__tests__/operator-script.test.ts
 src/__tests__/outer-column-guard.test.ts
 src/__tests__/people-book-migration.test.ts
 src/__tests__/phase-layout-snapshot-lineage-schema.test.ts
@@ -46,9 +48,6 @@ src/__tests__/reconstruction-foundry-routes.test.ts
 src/__tests__/refused-connection-answered-503.test.ts
 src/__tests__/register-reception-room-mobile-frontier-script.test.ts
 src/__tests__/register-reception-room-quality-frontier-script.test.ts
-src/__tests__/register-reception-room-spz-runtime-script.test.ts
-src/__tests__/register-runtime-qa-record-script.test.ts
-src/__tests__/register-runtime-transform-artifact-script.test.ts
 src/__tests__/rota-schema.test.ts
 src/__tests__/runtime-package-revisions-schema.test.ts
 src/__tests__/runtime-qa-records-schema.test.ts

@@ -80,16 +80,17 @@ jobs:
           # The token travels in a header read from the environment and is
           # never echoed. The body and the status are captured separately so
           # a failure can name the API's reason without printing its payload.
+          # Asked once: a page a failed pass had begun is held for 15 minutes,
+          # so a second try straight after would find nothing due and end green.
           if ! http_status=$(
             curl -sS -o response.json -w '%{http_code}' \
               --max-time 300 \
-              --retry 1 --retry-delay 10 --retry-connrefused \
               -X POST "${API_URL}/admin/competitor-watch/page-checks" \
               -H "Authorization: Bearer ${CRON_TOKEN}" \
               -H "Content-Type: application/json" \
               -d '{}'
           ); then
-            echo "::error title=API unreachable::Could not reach ${API_URL}. Nothing was read."
+            echo "::error title=No answer from the API::${API_URL} did not answer, so nobody can say whether the pass ran. Run it again in 15 minutes: a page it had begun is held until then, and one read this week is not read twice."
             exit 1
           fi
 
@@ -98,7 +99,7 @@ jobs:
             case "${http_status}" in
               401) hint="The API did not accept the token. COMPETITOR_WATCH_CRON_TOKEN must be set on the Railway API service and match this repository's secret exactly." ;;
               403) hint="The API read the request as a signed-in user without platform-admin rights." ;;
-              *) hint="The API refused or failed the pass." ;;
+              *) hint="The API refused or failed the pass. A page it had begun is held for 15 minutes; run it again after that." ;;
             esac
             echo "::error title=Page-check pass failed (HTTP ${http_status})::${hint} ${reason:-No reason given.}"
             exit 1
