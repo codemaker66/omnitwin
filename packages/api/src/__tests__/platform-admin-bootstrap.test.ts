@@ -1,5 +1,5 @@
 import { PassThrough, Readable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   assertBootstrapSecret,
   parseBootstrapPlatformAdminArgs,
@@ -43,6 +43,8 @@ describe("platform admin bootstrap CLI parsing", () => {
 });
 
 describe("reading the bootstrap secret", () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
   it("takes the first line of a pipe, whole, and asks for nothing", async () => {
     const said: string[] = [];
     await expect(readBootstrapSecret(Readable.from(["  a secret with spaces \r\nand another line\n"]), (words) => { said.push(words); }))
@@ -56,10 +58,16 @@ describe("reading the bootstrap secret", () => {
 
   it("asks at a terminal and never shows what is typed", async () => {
     const said: string[] = [];
+    // The screen itself: at a terminal readline writes back what is typed.
+    const shown: string[] = [];
+    for (const stream of [process.stdout, process.stderr]) {
+      vi.spyOn(stream, "write").mockImplementation((chunk) => { shown.push(String(chunk)); return true; });
+    }
     const keyboard = Object.assign(new PassThrough(), { isTTY: true });
     const secret = readBootstrapSecret(keyboard, (words) => { said.push(words); });
     keyboard.write("typed-by-hand\r");
     await expect(secret).resolves.toBe("typed-by-hand");
+    expect(shown).toEqual([]);
     expect(said).toEqual(["Bootstrap secret (not shown): ", "\n"]);
   });
 
