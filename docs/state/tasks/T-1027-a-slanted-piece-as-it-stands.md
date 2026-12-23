@@ -52,9 +52,9 @@ No layout is changed. A row of slanted chairs that somebody drew before stands w
 They go out with T-926's change to the same check, because each change of the check costs a phase that was frozen before
 one more frozen entry, and an event one more approval of its stock. So that is asked for once and not twice.
 
-- `turnedCorners` (`packages/types/src/turned-footprint.ts`) is the one place in the shared types that works out the
-  corners of a turned piece. The check, the Event Architect and the setup sheet's brief use it, so none of them can pick
-  the other sign. The brief already turned pieces the right way, and its answers are the same to the last bit.
+- The check, the Event Architect and the setup sheet's brief all take the corners of a turned piece from one function,
+  `turnedCorners` (`packages/types/src/turned-footprint.ts`), so none of them can pick the other sign. The brief already
+  turned pieces the right way, and its answers are the same to the last bit.
 - The check's two rules of geometry go to version 2, in what the validator's digest is made from and in the answers.
   `LAYOUT_VALIDATOR_VERSION` stays `0.1.0`: a stored run of another version would be refused for good.
 - The Event Architect sets each chair at a round table with its front to the table, as the planner's own ring of chairs
