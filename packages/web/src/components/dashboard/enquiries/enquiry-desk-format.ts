@@ -108,6 +108,18 @@ export function sourceWords(source: string | null | undefined): string | null {
   return source !== null && source !== undefined && Object.hasOwn(SOURCE_WORDS, source) ? SOURCE_WORDS[source] ?? null : null;
 }
 
+/** The address the enquiry is answered at; null for a caller who gave only a
+ *  phone number, who is sent nothing and has to be rung. */
+export function enquiryAddress(enquiry: { readonly guestEmail: string | null; readonly email: string | null }): string | null {
+  return [enquiry.guestEmail, enquiry.email].find((address) => address !== null && address.trim() !== "") ?? null;
+}
+
+/** Whether a colleague wrote the enquiry down from a phone call: its words are
+ *  their note of it, not a message the client sent. */
+export function isLoggedCall(enquiry: { readonly source?: string | null | undefined }): boolean {
+  return enquiry.source === "phone";
+}
+
 /** The singular and plural nouns a count of one stage (or of all) takes. */
 export function stageNouns(filter: string): readonly [singular: string, plural: string] {
   return filter === "all" ? ["enquiry", "enquiries"] : stageWords(filter).count;
