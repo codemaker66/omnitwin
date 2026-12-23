@@ -1,4 +1,4 @@
-import { DEPOSIT_HOLDING_STATES, type DepositPaymentView, type DepositRequestView } from "@omnitwin/types";
+import { DEPOSIT_HOLDING_STATES, DEPOSIT_PAGE_LIFETIME_MS, DEPOSIT_PAYABLE_STATES, type DepositPaymentView, type DepositRequestView } from "@omnitwin/types";
 import { formatMinorAsCurrency } from "../../../lib/money-input.js";
 import { venueMoment } from "../enquiries/enquiry-desk-format.js";
 
@@ -40,6 +40,16 @@ function when(iso: string | null): string {
 }
 
 /**
+ * What Stripe reported that is not what was asked for: no amount at all,
+ * another currency (whose amount is left to Stripe to show), or another sum.
+ */
+function mismatchWords(payment: DepositPaymentView | null, asked: string, currency: string): string {
+  if (payment === null || payment.amountReceivedMinor === null) return `Stripe reported a payment without its amount, against the ${asked} asked for.`;
+  if (payment.currencyReceived !== undefined) return `Stripe reported a payment in ${payment.currencyReceived}, not the ${asked} asked for.`;
+  return `Stripe reported ${formatMinorAsCurrency(payment.amountReceivedMinor, currency)} against the ${asked} asked for.`;
+}
+
+/**
  * Where a request stands, said from what Stripe has reported. `readOnly`: the
  * proposal was archived, so the client can no longer pay, and an unpaid
  * request is not waiting for them.
@@ -55,9 +65,9 @@ export function depositStateWords(request: DepositRequestView, readOnly = false)
     case "refunded":
       return "Paid, then refunded in full in Stripe.";
     case "processing":
-      return "Paid by a bank payment that Stripe confirms in a few working days.";
+      return "Not paid yet: a bank payment is on its way. Stripe confirms it in a few working days, and until then it can still fail.";
     case "mismatch":
-      return `Stripe reported ${formatMinorAsCurrency(settled?.amountReceivedMinor ?? 0, request.currency)} against the ${formatMinorAsCurrency(request.amountMinor, request.currency)} asked for. Check the payment in Stripe before relying on it.`;
+      return `${mismatchWords(settled, formatMinorAsCurrency(request.amountMinor, request.currency), request.currency)} Check the payment in Stripe before relying on it.`;
     case "cancelled":
       return `Withdrawn${when(request.cancelledAt)}.`;
     case "requested":
@@ -75,6 +85,37 @@ export function depositStateWords(request: DepositRequestView, readOnly = false)
     default:
       return `The client opened the payment page${when(attempt.createdAt)}. Nothing is paid yet.`;
   }
+}
+
+/** An earlier request: when it was withdrawn, and what a payment made on it came to. */
+export function earlierRequestWords(request: DepositRequestView): string {
+  const words = depositStateWords(request);
+  return request.cancelledAt === null || request.state === "cancelled" ? words : `Withdrawn${when(request.cancelledAt)}. ${words}`;
+}
+
+/**
+ * The payment page a withdrawn request may have left open, or null. Stripe
+ * says when it closes one; until it has, or the page's own hour is up, the
+ * client can still pay on it. `at`: when the request was read.
+ */
+export function pageLeftOpen(request: DepositRequestView, at: number): DepositPaymentView | null {
+  if (request.cancelledAt === null) return null;
+  return request.payments.find((payment) => DEPOSIT_PAYABLE_STATES.includes(payment.state) && Date.parse(payment.createdAt) + DEPOSIT_PAGE_LIFETIME_MS > at) ?? null;
+}
+
+/** Whether Stripe has still to report what became of a page opened for the request: closed, or paid on. */
+export function pageUnreported(request: DepositRequestView): boolean {
+  return request.payments.some((payment) => DEPOSIT_PAYABLE_STATES.includes(payment.state));
+}
+
+/** "Stripe has not yet said that the payment page opened Tue 27 Oct, 12:00 is closed." and what that means. */
+export function pageLeftOpenWords(page: DepositPaymentView): string {
+  return `Stripe has not yet said that the payment page opened${when(page.createdAt)} is closed. It closes by itself within an hour of being opened. If the client pays on it before then, the payment shows here.`;
+}
+
+/** Whether an earlier request is one to keep in sight: money came in on it, or still can. */
+export function earlierNeedsSight(request: DepositRequestView, at: number): boolean {
+  return request.state === "mismatch" || request.payments.some((payment) => DEPOSIT_HOLDING_STATES.includes(payment.state)) || pageLeftOpen(request, at) !== null;
 }
 
 /**
