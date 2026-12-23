@@ -98,7 +98,7 @@ describe("the Day Board on a crowded day, at its busiest moment (14:20)", () => 
     // names (the book launch's microphone, asked for at 12:30), never a newer
     // one asked for soon.
     const firstAfterUrgent = busiest.unowned.find((request) => request.urgency !== "now");
-    expect(firstAfterUrgent?.createdAtMs).toBe(Math.min(...busiest.unowned.map((request) => request.createdAtMs)));
+    expect(firstAfterUrgent?.waitingSinceMs).toBe(Math.min(...busiest.unowned.map((request) => request.waitingSinceMs)));
     expect(firstAfterUrgent?.line).toMatch(/waiting 1\sh\s50$/u);
     const urgent = open.find((request) => request.urgency === "now" && request.ownerUserId === null);
     expect(busiest.nextAction).toMatchObject({ kind: "request", requestId: urgent?.id, label: "URGENT", urgent: true });
@@ -196,11 +196,11 @@ describe("the rooms board on a crowded day, at its busiest moment (14:20)", () =
     expect(rooms.filter((day) => roomInFocus(day, "all"))).toHaveLength(6);
   });
 
-  it("says what matters in one sentence: the rooms at risk, the requests nobody has, the functions live", () => {
+  it("says what matters in one sentence: the rooms at risk, the requests nobody has taken, the functions live", () => {
     const parts = boardSummary({ lanes: busiest.lanes, unowned: busiest.unowned, today: true, nowMs: day.busiestAtMs });
     expect(parts).not.toBeNull();
     expect(summaryText(parts ?? [])).toBe(
-      `Two rooms need you now: Grand Hall and South Gallery. ${String(busiest.unowned.length)} requests have no one on them; the longest has waited 1\u00a0h\u00a050. Three functions are live and one is getting ready.`,
+      `Two rooms need you now: Grand Hall and South Gallery. ${String(busiest.unowned.length)} requests are not taken yet; the longest has waited 1\u00a0h\u00a050. Three functions are live and one is getting ready.`,
     );
     expect(parts?.filter((part) => typeof part !== "string" && "strong" in part && part.tone === "risk")).toEqual([{ strong: "Two rooms", tone: "risk" }]);
     // Each room it names can take a phone to its card.
