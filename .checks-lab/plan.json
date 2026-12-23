@@ -1,0 +1,230 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/clients.ts src/components/auth/ClerkExitButton.tsx src/components/auth/WorkspaceAccessGate.tsx src/components/auth/__tests__/LeavingTheDevice.test.tsx src/components/auth/__tests__/WorkspaceAccess.test.tsx src/components/auth/leave-device.ts src/components/dashboard/ClientsDesk.tsx src/components/dashboard/DashboardLayout.tsx src/components/dashboard/__tests__/ClientsDesk.test.tsx src/components/dashboard/__tests__/DashboardLayout.test.tsx src/components/dashboard/clients/clients-desk-format.ts src/components/dashboard/find/__tests__/find-model.test.ts src/components/dashboard/find/find-model.ts src/pages/ClientHomePage.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "faults-at-the-desks-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api-beside",
+     "tests": "api-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "on-the-database",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-letin.spec.ts packages/web/e2e/look-letin.spec.ts; (cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-letin.spec.ts --reporter=list --retries=0); c=$?; rm -f packages/web/e2e/look-letin.spec.ts; exit $c"
+    },
+    {
+     "name": "the-doors-in-a-browser",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/find-anything.spec.ts e2e/clients-desk.spec.ts e2e/day-board.spec.ts e2e/staff-shell.spec.ts e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "web-before.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "d795d16b9ad39a1ada3d051c7623a72f396d357b",
+      "paths": [
+       "packages/web/src/api/clients.ts",
+       "packages/web/src/components/auth/ClerkExitButton.tsx",
+       "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+       "packages/web/src/components/auth/leave-device.ts",
+       "packages/web/src/components/dashboard/ClientsDesk.tsx",
+       "packages/web/src/components/dashboard/DashboardLayout.css",
+       "packages/web/src/components/dashboard/DashboardLayout.tsx",
+       "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+       "packages/web/src/components/dashboard/find/find-model.ts",
+       "packages/web/src/pages/ClientHomePage.css",
+       "packages/web/src/pages/ClientHomePage.tsx",
+       "packages/web/src/pages/hallkeeper/DayBoardPage.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-on-the-way-out-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    }
+   ]
+  },
+  "b": {
+   "faults": {
+    "against": "desks.txt",
+    "pkg": "web",
+    "names": [
+     "the-board-shows-a-manager-no-button",
+     "the-board-offers-sales-the-button",
+     "find-offers-what-would-be-refused",
+     "an-older-server-hides-the-way-in",
+     "nobody-says-who-can-open-it",
+     "it-is-read-out-as-opening",
+     "the-desk-links-it-all-the-same",
+     "the-desk-makes-it-a-button-to-nothing"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "database",
+     "tests": "database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "database-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^database exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    },
+    {
+     "name": "database-on-old-code",
+     "tests": "database.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "d795d16b9ad39a1ada3d051c7623a72f396d357b",
+      "paths": [
+       "packages/api/src/routes/clients.ts",
+       "packages/api/src/routes/event-plan-lifecycle.ts",
+       "packages/api/src/services/client-search.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "database-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/database-on-old-code.json\" \"$LAB_OUT/results-f.txt\" on-old-database.txt"
+    },
+    {
+     "name": "faults-on-the-database-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    }
+   ]
+  },
+  "c": {
+   "faults": {
+    "against": "database.txt",
+    "pkg": "api",
+    "names": [
+     "a-manager-is-turned-away",
+     "a-manager-is-written-down-as-an-admin",
+     "a-platform-admin-is-written-down-by-their-own-role",
+     "sales-open-everything",
+     "the-floor-opens-only-its-own",
+     "an-owner-is-refused-their-own",
+     "a-guests-plan-is-refused"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "leaving.txt",
+    "pkg": "web",
+    "names": [
+     "the-page-forgets-first",
+     "a-silent-provider-is-waited-for-for-good",
+     "a-failure-leaves-the-page-let-go",
+     "a-silence-leaves-the-page-let-go",
+     "the-next-person-is-signed-out-too",
+     "the-next-persons-page-stays-let-go",
+     "the-page-is-held-while-it-is-left",
+     "the-client-is-told-nothing",
+     "the-clients-button-stays-busy",
+     "the-refusal-is-told-nothing",
+     "the-refusal-takes-a-second-press",
+     "the-staff-page-is-told-nothing",
+     "the-staff-notice-goes-by-itself",
+     "the-staff-notice-is-anybodys",
+     "the-staff-header-takes-a-second-press",
+     "the-staff-button-stays-busy",
+     "the-card-takes-a-second-press",
+     "the-card-leads-back-to-itself"
+    ]
+   }
+  }
+ }
+}

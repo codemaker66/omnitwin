@@ -1,0 +1,3 @@
+src/components/dashboard/__tests__/ClientsDesk.test.tsx
+src/components/dashboard/find/__tests__/find-model.test.ts
+src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx

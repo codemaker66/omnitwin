@@ -1,0 +1,167 @@
+{
+ "a-manager-is-turned-away": {
+  "file": "packages/api/src/routes/event-plan-lifecycle.ts",
+  "from": "    const role = roleReadsInternalEvents(request.user.role) ? toEventPlanAudienceRole(request.user.role) : \"admin\";",
+  "to": "    const role = roleReadsInternalEvents(request.user.role) ? toEventPlanAudienceRole(request.user.role) : \"admin\";\n    if (role === \"manager\") return reply.status(403).send({ error: \"No\", code: \"FORBIDDEN\" });"
+ },
+ "a-manager-is-written-down-as-an-admin": {
+  "file": "packages/api/src/routes/event-plan-lifecycle.ts",
+  "from": "roleReadsInternalEvents(request.user.role) ? toEventPlanAudienceRole(request.user.role) : \"admin\"",
+  "to": "\"admin\" as const"
+ },
+ "a-platform-admin-is-written-down-by-their-own-role": {
+  "file": "packages/api/src/routes/event-plan-lifecycle.ts",
+  "from": "roleReadsInternalEvents(request.user.role) ? toEventPlanAudienceRole(request.user.role) : \"admin\"",
+  "to": "toEventPlanAudienceRole(request.user.role)"
+ },
+ "sales-open-everything": {
+  "file": "packages/api/src/routes/clients.ts",
+  "from": "opensEveryLayout: canManageVenue(request.user, request.user.venueId ?? \"\")",
+  "to": "opensEveryLayout: true"
+ },
+ "the-floor-opens-only-its-own": {
+  "file": "packages/api/src/routes/clients.ts",
+  "from": "opensEveryLayout: canManageVenue(request.user, request.user.venueId ?? \"\")",
+  "to": "opensEveryLayout: false"
+ },
+ "an-owner-is-refused-their-own": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "(${configurations.isPublicPreview} OR ${configurations.userId} IS NOT DISTINCT FROM ${scope.reader.id}::uuid)",
+  "to": "(${configurations.isPublicPreview})"
+ },
+ "a-guests-plan-is-refused": {
+  "file": "packages/api/src/services/client-search.ts",
+  "from": "(${configurations.isPublicPreview} OR ${configurations.userId} IS NOT DISTINCT FROM ${scope.reader.id}::uuid)",
+  "to": "(${configurations.userId} IS NOT DISTINCT FROM ${scope.reader.id}::uuid)"
+ },
+ "the-page-forgets-first": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "  const leaving = signInNow();\n  letPageGo(true);\n  try {",
+  "to": "  const leaving = signInNow();\n  letPageGo(true);\n  onThisPage();\n  try {"
+ },
+ "a-silent-provider-is-waited-for-for-good": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "(async () => { await atProvider(); })(), SIGN_OUT_WAIT_MS)",
+  "to": "(async () => { await atProvider(); })(), 2_147_483_000)"
+ },
+ "a-failure-leaves-the-page-let-go": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "  } catch {\n    letPageGo(false);\n    return false;\n  }\n  // The provider's",
+  "to": "  } catch {\n    return false;\n  }\n  // The provider's"
+ },
+ "a-silence-leaves-the-page-let-go": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "    if (!done.answered) {\n      letPageGo(false);\n",
+  "to": "    if (!done.answered) {\n"
+ },
+ "the-next-person-is-signed-out-too": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "  if (now === null || now === leaving) onThisPage();",
+  "to": "  if (now !== undefined) onThisPage();"
+ },
+ "the-next-persons-page-stays-let-go": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "  if (signInNow() === null || signInNow() !== leaving) letPageGo(false);",
+  "to": "  if (signInNow() === null) letPageGo(false);"
+ },
+ "the-page-is-held-while-it-is-left": {
+  "file": "packages/web/src/components/auth/leave-device.ts",
+  "from": "  const leaving = signInNow();\n  letPageGo(true);\n  try {",
+  "to": "  const leaving = signInNow();\n  try {"
+ },
+ "the-client-is-told-nothing": {
+  "file": "packages/web/src/pages/ClientHomePage.tsx",
+  "from": "    if (!out) setFailed(true);",
+  "to": "    if (out) setFailed(true);"
+ },
+ "the-clients-button-stays-busy": {
+  "file": "packages/web/src/pages/ClientHomePage.tsx",
+  "from": "    if (!out) setFailed(true);\n    setSigningOut(false);",
+  "to": "    if (!out) setFailed(true);"
+ },
+ "the-refusal-is-told-nothing": {
+  "file": "packages/web/src/components/auth/ClerkExitButton.tsx",
+  "from": "    if (!out) setSignOutError(SIGN_OUT_UNFINISHED);",
+  "to": "    if (out) setSignOutError(SIGN_OUT_UNFINISHED);"
+ },
+ "the-refusal-takes-a-second-press": {
+  "file": "packages/web/src/components/auth/ClerkExitButton.tsx",
+  "from": "    if (signingOut) return;\n",
+  "to": ""
+ },
+ "the-staff-page-is-told-nothing": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "    if (!out) useToastStore",
+  "to": "    if (out) useToastStore"
+ },
+ "the-staff-notice-goes-by-itself": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "{ stay: true, person }",
+  "to": "{ person }"
+ },
+ "the-staff-notice-is-anybodys": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "{ stay: true, person }",
+  "to": "{ stay: true }"
+ },
+ "the-staff-header-takes-a-second-press": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "    if (leaving) return;\n",
+  "to": ""
+ },
+ "the-staff-button-stays-busy": {
+  "file": "packages/web/src/components/dashboard/DashboardLayout.tsx",
+  "from": "{ stay: true, person });\n    setLeaving(false);",
+  "to": "{ stay: true, person });"
+ },
+ "the-card-takes-a-second-press": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "if (!signingOut) leaveThisDevice(",
+  "to": "leaveThisDevice("
+ },
+ "the-card-leads-back-to-itself": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "className=\"workspace-access__brand\" href=\"/\"",
+  "to": "className=\"workspace-access__brand\" href=\"/plan\""
+ },
+ "the-board-shows-a-manager-no-button": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "!wall && user !== null && hasRole(VENUE_FLOOR_ROLES, user.role)",
+  "to": "!wall && user !== null && hasRole(VENUE_FLOOR_ROLES, user.role) && user.role !== \"manager\""
+ },
+ "the-board-offers-sales-the-button": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "!wall && user !== null && hasRole(VENUE_FLOOR_ROLES, user.role)",
+  "to": "!wall && user !== null"
+ },
+ "find-offers-what-would-be-refused": {
+  "file": "packages/web/src/components/dashboard/find/find-model.ts",
+  "from": "      return row.opens\n",
+  "to": "      return row.id !== \"\"\n"
+ },
+ "an-older-server-hides-the-way-in": {
+  "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+  "from": "layout.opens !== false",
+  "to": "layout.opens === true"
+ },
+ "nobody-says-who-can-open-it": {
+  "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+  "from": "opens ? null : LAYOUT_OPENED_BY",
+  "to": "null"
+ },
+ "it-is-read-out-as-opening": {
+  "file": "packages/web/src/components/dashboard/clients/clients-desk-format.ts",
+  "from": "\"opens\" in row && !row.opens ? \"layout\" : \"layout, opens in a new tab\"",
+  "to": "\"layout, opens in a new tab\""
+ },
+ "the-desk-links-it-all-the-same": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "  if (row.kind === \"layout\" && row.opens) {",
+  "to": "  if (row.kind === \"layout\") {"
+ },
+ "the-desk-makes-it-a-button-to-nothing": {
+  "file": "packages/web/src/components/dashboard/ClientsDesk.tsx",
+  "from": "  if ((row.kind === \"account\" && row.ref === null) || row.kind === \"layout\") {",
+  "to": "  if (row.kind === \"account\" && row.ref === null) {"
+ }
+}
