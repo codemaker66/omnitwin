@@ -44,6 +44,7 @@ describe("which branches Vercel builds", () => {
     "release/r1",
     "claude/g23-settings-forms",
     "claude/planner-phone-arrival",
+    "claude/living-timetable-s5-slab",
     "codex/hall-desk",
   ])("still builds %s", (branch) => {
     expect(builds(branch)).toBe(true);
