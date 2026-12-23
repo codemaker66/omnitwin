@@ -349,6 +349,25 @@ describe("LoadoutsView", () => {
       });
     });
 
+    // One of that name in another room is another loadout: the one in doubt is looked for in its own room alone.
+    it("makes one of the same name in another room, whatever the first room's list shows by then", async () => {
+      const OTHER_ROOM_ID = "00000000-0000-4000-8000-000000008031";
+      mocks.listSpaces.mockResolvedValue([spaceFixture(), spaceFixture({ id: OTHER_ROOM_ID, name: "Saloon", slug: "saloon" })]);
+      mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
+      await create();
+      await screen.findByTestId("loadout-create-error");
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      // The first room's landed late; the other room has none.
+      mocks.listLoadouts.mockImplementation((_venue: string, room: string) => Promise.resolve(room === SPACE_ID ? [loadoutFixture(), MADE] : []));
+      fireEvent.click(screen.getByRole("button", { name: "Saloon" }));
+      await screen.findByText("No reference loadouts yet.");
+      fireEvent.click(screen.getByRole("button", { name: "New loadout" }));
+      fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+      await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]); });
+      expect(mocks.createLoadout.mock.calls.map(([, room, name]) => [room, name])).toEqual([[SPACE_ID, "Wedding reset"], [OTHER_ROOM_ID, "Wedding reset"]]);
+    });
+
     // The one of that name that stood there before is not the one sent.
     it("does not take an older loadout of the same name for it", async () => {
       mocks.createLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "POST"));
@@ -571,6 +590,23 @@ describe("LoadoutDetail looks before it says how a change without a clear answer
       .toContain("No clear answer came, so this loadout may or may not be deleted. You can delete it again.");
     expect(onDeleted).not.toHaveBeenCalled();
     expect(errorToasts()).toEqual([]);
+  });
+
+  // Only the API's own answer that it has no such loadout says that it is deleted.
+  it.each([
+    ["the connection is down", () => Promise.resolve(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))],
+    ["a server's failure comes back", () => clientFailure(bareAnswer(502), "GET")],
+    ["a 404 that is not the API's comes back", () => clientFailure(bareAnswer(404), "GET")],
+  ])("never takes the loadout for deleted when it cannot be read: %s", async (_case, unread) => {
+    const onDeleted = vi.fn();
+    mocks.getLoadout.mockResolvedValueOnce(before).mockRejectedValue(await unread());
+    mocks.deleteLoadout.mockRejectedValueOnce(await clientFailure(bareAnswer(502), "DELETE"));
+    open(onDeleted);
+    await deleteIt();
+    expect((await screen.findByTestId("loadout-action-error")).textContent)
+      .toContain("No clear answer came, so this loadout may or may not be deleted. You can delete it again.");
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(mocks.addToast).not.toHaveBeenCalled();
   });
 
   // Back works while a change is saving, and what the page would have said is then read by nobody.
