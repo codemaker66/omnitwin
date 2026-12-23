@@ -115,7 +115,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/older-routes-answers-postgres.test.ts",
   // The nightly check of a document plan's rows against its stored document counts and names, and changes no plan (T-926).
   "src/__tests__/plan-verify-postgres.test.ts",
-  // Stored chairs are no seats in a frozen layout: the seat check at a freeze, the proof made before it, and the room's timeline (T-926).
+  // The layout check at a freeze and the room's timeline: stored chairs are no seats and a slanted piece is measured as it stands;
+  // what was frozen or set out before that is frozen again once, for one approval of the stock (T-926, T-1027).
   "src/__tests__/seat-check-stacks-postgres.test.ts",
   // ...and through the signed-in routes: a staff save that does not say it read them never loses them (T-759).
   "src/__tests__/signed-in-guest-notes-postgres.test.ts",
