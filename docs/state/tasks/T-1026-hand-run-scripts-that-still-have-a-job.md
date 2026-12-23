@@ -9,10 +9,11 @@
 
 ## Gone, because the job is done
 
-- The one-off scripts of migrations 0009 to 0018, the Diary rollout and the June check of 0024, and the two workflows that
-  ran two of them. The deployment applies migrations, and nobody applies one by hand.
-- The nine scripts and three registration commands of the Reception Room runtime-control work that T-453 closed, and the
-  retired command that only printed that it was retired.
+- Twelve one-off scripts (migrations 0009, 0010 and 0012 to 0018, the backfill of the layouts' addresses, the Diary rollout
+  and the June check of 0024), and the two workflows that ran two of them. The deployment applies migrations, and nobody
+  applies one by hand.
+- The nine scripts (three of them registration commands) of the Reception Room runtime-control work that T-453 closed, and
+  the retired command that only printed that it was retired.
 - The customer list seed (invitations bring staff in now), the hold-reminder script that skipped the API's check that email
   can be sent, the verifier that stopped at migration 0057, one dated inventory seed, and the database bridge no client needs.
 
