@@ -60,6 +60,13 @@ function signInStaff(): void {
   useEditorStore.setState({ venueId: "v1" });
 }
 
+/** The API makes the proposal, adds its layout and marks it as sent; each case answers the link itself. */
+function chainAnswers(proposalId: string): void {
+  mocks.createProposal.mockResolvedValue({ id: proposalId, title: "Event plan" });
+  mocks.createProposalVersion.mockResolvedValue({});
+  mocks.transitionProposal.mockResolvedValue({});
+}
+
 beforeEach(() => {
   mocks.createProposal.mockReset();
   mocks.createProposalVersion.mockReset();
@@ -419,6 +426,7 @@ describe("ShareLensPanel", () => {
       signInStaff();
       useEditorStore.setState({ configId: CONFIG_ID, configRevision: 1, isPublicPreview: false });
       chainAnswers("p1");
+      mocks.createProposalShareToken.mockResolvedValue({ token: "tok", shareUrl: "/proposal-share/tok", tokenPrefix: "tok", proposal: {} });
       const text = (value: number): string => value.toFixed(3);
       vi.spyOn(configurationApi, "authBatchSave").mockImplementation((_id, pieces, revision) => new Promise((resolve) => {
         held.push(() => {
@@ -450,20 +458,22 @@ describe("ShareLensPanel", () => {
 
     it("waits for a save another part of the planner asked for first, and never calls that a layout not saved", async () => {
       placeChair(1);
-      // The automatic save is on its way, and the aisle check's own save waits behind it.
+      // The automatic save is on its way, and the aisle check's own save waits behind it, before the press.
       void flushAutoSave();
-      const other = flushAutoSave();
       await waitFor(() => { expect(held).toHaveLength(1); });
+      const other = flushAutoSave();
       render(<ShareLensPanel />);
       fireEvent.click(screen.getByTestId("share-create"));
       act(() => { placeChair(2); });
       await answerSave();
-      // The other one took the change; the press waits for its answer.
+      // The other one took the change, and the press's own save was turned away at once: it waits for that answer.
+      await waitFor(() => { expect(configurationApi.authBatchSave).toHaveBeenCalledTimes(2); });
       expect(screen.getByTestId("share-error").textContent).toBe("");
       expect(mocks.createProposal).not.toHaveBeenCalled();
       await answerSave();
       await expect(other).resolves.toBe(true);
       await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+      expect(configurationApi.authBatchSave).toHaveBeenCalledTimes(2);
       expect(mocks.createProposalVersion).toHaveBeenCalledWith("p1", expect.objectContaining({ layoutSummary: "2 chairs" }));
     });
   });
@@ -519,12 +529,6 @@ describe("ShareLensPanel", () => {
 // title and message into the next client's proposal.
 describe("share state belongs to the layout it was made in", () => {
   const OTHER_ID = "22222222-2222-4222-8222-222222222222";
-
-  function chainAnswers(proposalId: string): void {
-    mocks.createProposal.mockResolvedValue({ id: proposalId, title: "Event plan" });
-    mocks.createProposalVersion.mockResolvedValue({});
-    mocks.transitionProposal.mockResolvedValue({});
-  }
 
   it("leaves nothing of one layout's link, title or message on the next layout opened in the tab", () => {
     signInStaff();

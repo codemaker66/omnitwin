@@ -1,7 +1,7 @@
-import { useMemo, useRef, useState, type ChangeEvent, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactElement } from "react";
 import { Share2 } from "lucide-react";
 import { ActivityIndicator } from "../../shared/Activity.js";
-import { ProposalVersionPayloadSchema, TRADES_HALL_DATABASE_VENUE_SLUG, findUnsupportedProposalClaim, isTradesHallRoomSizeWithheld, polygonAreaM2 } from "@omnitwin/types";
+import { ProposalVersionPayloadSchema, TRADES_HALL_DATABASE_VENUE_SLUG, findUnsupportedProposalClaim, isPlannerEditable, isTradesHallRoomSizeWithheld, polygonAreaM2 } from "@omnitwin/types";
 import { LensPanel, LensPanelSection, LensPanelMetric } from "./LensPanel.js";
 import { SeatShortfallFix } from "./SeatShortfallFix.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
@@ -9,7 +9,7 @@ import { useRoomDimensionsStore } from "../../../stores/room-dimensions-store.js
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
-import { useShareStore } from "../../../stores/share-store.js";
+import { useShareStore, type SharePress } from "../../../stores/share-store.js";
 import { usePlannerTruth } from "../../../hooks/use-planner-truth.js";
 import { useVenueSlug } from "../../../hooks/use-trades-hall-venue.js";
 import { RENDER_SCALE } from "../../../constants/scale.js";
@@ -62,8 +62,6 @@ import { CLIENT_SIDE_ROLES, COMMERCIAL_ROLES, hasRole } from "../../../lib/role-
 // of an anonymous plan. The visitor's counts are what is placed: a guest
 // count is the organiser's hope, not seating, so it is never stated as such.
 // ---------------------------------------------------------------------------
-
-type SharePhase = "idle" | "creating" | "error";
 
 interface Person {
   readonly role: string;
@@ -138,15 +136,6 @@ function wordingRefused(title: string, message: string | null): string {
   if (inMessage !== null) return `No link was made: the message to the client says "${inMessage}", a certainty the venue cannot show a client. Reword it, then make the link.`;
   return "No link was made: this layout's proposal could not be put together. Adjust the title or message and try again.";
 }
-
-/** A link that stopped: what to say, and whether a proposal now waits, or may wait, in Proposals. */
-interface ShareFailure {
-  readonly words: string;
-  /** A proposal is, or may be, in Proposals: the next step is there, and another press makes a new one. */
-  readonly inProposals: boolean;
-  readonly proposalId: string | null;
-}
-
 
 export function ShareLensPanel(): ReactElement {
   const venueId = useAuthStore((state) => state.user?.venueId ?? null);
@@ -225,6 +214,8 @@ function StaffShareLens(): ReactElement {
   // The plan's venue, as the layout was read: the proposal is that venue's.
   const planVenueId = useEditorStore((state) => state.venueId);
   const user = useAuthStore((state) => state.user);
+  const reviewStatus = useEditorStore((state) => state.reviewStatus);
+  const hasFurniture = useEditorStore((state) => state.objects.length > 0);
 
   const eventTitle = useShareStore((state) => state.eventTitle);
   const clientMessage = useShareStore((state) => state.clientMessage);
@@ -233,11 +224,19 @@ function StaffShareLens(): ReactElement {
   const setEventTitle = useShareStore((state) => state.setEventTitle);
   const setClientMessage = useShareStore((state) => state.setClientMessage);
   const setLastShareUrl = useShareStore((state) => state.setLastShareUrl);
-
-  const [phase, setPhase] = useState<SharePhase>("idle");
+  // Kept with the layout, not with this lens: opening another lens takes this one down while its link is being made.
+  const making = useShareStore((state) => state.making);
+  const failure = useShareStore((state) => state.failure);
+  const startMaking = useShareStore((state) => state.startMaking);
+  const endMaking = useShareStore((state) => state.endMaking);
+  const creating = making !== null;
   /** The button's name while it works: the one it had when pressed, so the status beside it is the one news a screen reader hears. */
-  const [pressedAs, setPressedAs] = useState("Create client share link");
-  const [failure, setFailure] = useState<ShareFailure | null>(null);
+  const pressedAs = making?.pressedAs;
+  // A lens opened again may have news already. Its regions are put in empty and filled after: one put in already
+  // holding its words is not reliably read out.
+  const [inPage, setInPage] = useState(false);
+  useEffect(() => { setInPage(true); }, []);
+
   const [copied, setCopied] = useState(false);
   const [copyRefused, setCopyRefused] = useState(false);
   const shareUrlField = useRef<HTMLInputElement>(null);
@@ -298,14 +297,19 @@ function StaffShareLens(): ReactElement {
   const refusedHere = judgedVenueId !== null && !makesClientLinks(user, judgedVenueId);
   // Refused, an invited planner or the client is shown their own way to the events team.
   const asksTheTeam = refusedHere && hasRole(CLIENT_SIDE_ROLES, user?.role);
+  // Held to what the planner offers them now (SubmitForReviewPanel): a plan that is theirs to send, once it holds
+  // furniture; with the venue already; or, approved, archived or not yet known, nothing to do here.
+  const nextStep = !asksTheTeam || reviewStatus === null ? null
+    : reviewStatus === "submitted" || reviewStatus === "under_review" ? "This plan is with them now."
+      : isPlannerEditable(reviewStatus) && hasFurniture ? "To have them look at this plan, use Submit for Approval." : null;
   const totalTables = draft.summary.roundTables + draft.summary.banquetTables;
   const features = draft.summary.features.length > 0 ? draft.summary.features.join(", ") : "Open layout";
 
   const handleCreate = (): void => {
-    if (phase === "creating" || !canShare) return;
-    setPhase("creating");
-    setPressedAs(createName);
-    setFailure(null);
+    // Asked of the store, not of this render: two presses in the same moment are one.
+    if (useShareStore.getState().making !== null || !canShare) return;
+    const press: SharePress = { pressedAs: createName };
+    startMaking(press);
     setCopied(false);
     setCopyRefused(false);
 
@@ -315,8 +319,7 @@ function StaffShareLens(): ReactElement {
       // The claim guard runs here, client-side, so unsupported certainty
       // wording in the title/message is explained before anything is posted,
       // in the lens's own words and naming the field: never the schema's.
-      setFailure({ words: wordingRefused(candidate.title, candidate.clientMessage), inProposals: false, proposalId: null });
-      setPhase("error");
+      endMaking(press, { words: wordingRefused(candidate.title, candidate.clientMessage), inProposals: false, proposalId: null });
       return;
     }
 
@@ -348,20 +351,21 @@ function StaffShareLens(): ReactElement {
       // layout's proposal, kept in Proposals, and never offered on the other.
       if (useEditorStore.getState().configId !== configId) return;
       setLastShareUrl(url, proposal.id);
-      setPhase("idle");
+      endMaking(press, null);
     };
 
     run().catch((error: unknown) => {
+      // Another layout is open now: this one's stop is never said on it.
+      if (useEditorStore.getState().configId !== configId) return;
       // Refused, the step did nothing; with its answer lost or failed it may have been done, and nothing says it was not.
       const refused = error instanceof ApiError && !saveMayHaveLanded(error);
       const words = SHARE_STEP_ERRORS[step];
       const because = refused && step === "proposal" ? PROPOSAL_REFUSED_BECAUSE[error.status] : undefined;
-      setFailure({
+      endMaking(press, {
         words: !refused ? words.unanswered : because ?? words.refused,
         inProposals: step !== "save" && !(step === "proposal" && refused),
         proposalId,
       });
-      setPhase("error");
     });
   };
 
@@ -391,7 +395,6 @@ function StaffShareLens(): ReactElement {
   const onTitle = (event: ChangeEvent<HTMLInputElement>): void => { setEventTitle(event.target.value); };
   const onMessage = (event: ChangeEvent<HTMLTextAreaElement>): void => { setClientMessage(event.target.value); };
 
-  const creating = phase === "creating";
   const proposalsHref = `/dashboard?view=proposals${failure === null || failure.proposalId === null ? "" : `&proposal=${encodeURIComponent(failure.proposalId)}`}`;
 
   return (
@@ -460,11 +463,7 @@ function StaffShareLens(): ReactElement {
               : "Save this layout first so the shared proposal shows your plan."}
           </p>
         )}
-        {asksTheTeam && (
-          <p className="lens-panel__note" data-testid="share-next-step">
-            To have them look at this plan, use Submit for Approval.
-          </p>
-        )}
+        {nextStep !== null && <p className="lens-panel__note" data-testid="share-next-step">{nextStep}</p>}
 
         {canShare && (
           <p className="lens-panel__note" data-testid="share-consequence">
@@ -474,7 +473,7 @@ function StaffShareLens(): ReactElement {
 
         {/* One region, there from the start: a notice put in already holding its words is not reliably read out. */}
         {canShare && (
-          <p className={failure === null ? "vv-sr-only" : "lens-panel__error"} role="alert" data-testid="share-error">{failure?.words ?? ""}</p>
+          <p className={failure === null ? "vv-sr-only" : "lens-panel__error"} role="alert" data-testid="share-error">{inPage ? failure?.words ?? "" : ""}</p>
         )}
 
         {canShare && (
@@ -501,7 +500,7 @@ function StaffShareLens(): ReactElement {
             </button>
           </div>
         )}
-        {canShare && <p className="vv-sr-only" role="status" aria-live="polite" data-testid="share-working">{creating ? "Creating link…" : ""}</p>}
+        {canShare && <p className="vv-sr-only" role="status" aria-live="polite" data-testid="share-working">{creating && inPage ? "Creating link…" : ""}</p>}
 
         {canShare && lastShareUrl !== null && (
           <p className="lens-panel__hint" data-testid="share-another-hint">
