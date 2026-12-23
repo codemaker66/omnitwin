@@ -118,7 +118,6 @@ src/lib/set-down/__tests__/export-rooms.test.ts
 src/lib/set-down/__tests__/render-figures.test.ts
 src/lib/set-down/__tests__/room-acoustics.test.ts
 src/observability/__tests__/web-vitals.test.ts
-src/pages/__tests__/HallkeeperPage.release.test.tsx
 src/pages/__tests__/LegalPage.test.tsx
 src/pages/__tests__/RoomsHomePage.test.tsx
 src/pages/__tests__/guest-list-css.test.ts

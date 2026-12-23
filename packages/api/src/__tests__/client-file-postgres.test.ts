@@ -531,6 +531,22 @@ describe.skipIf(target === undefined)("one person, one file, on the migrated dis
     const asked = await platform(`user/${account}`);
     expect(asked.statusCode).toBe(400);
     expect(asked.json<{ code: string }>().code).toBe("VENUE_REQUIRED");
+    // A test venue beside a real one is no question: the file opens at the real one, and at the test one only when no other holds the person.
+    const [testVenueId, both, testOnly] = [randomUUID(), randomUUID(), randomUUID()];
+    await db.insert(schema.venues).values({ id: testVenueId, name: "Marked test venue", slug: testVenueId, address: "Test only", testMailTo: "checks@example.test" });
+    const [testSpace] = await db.insert(schema.spaces).values({ venueId: testVenueId, name: "TEST ONLY room", slug: `room-${testVenueId}`,
+      widthM: "10", lengthM: "10", heightM: "3", floorPlanOutline: [] }).returning({ id: schema.spaces.id });
+    if (testSpace === undefined) throw new Error("The test venue's room was not made.");
+    for (const [user, name] of [[both, "Eilidh Both"], [testOnly, "Eilidh Test"]] as const) {
+      await db.insert(schema.users).values({ id: user, email: `${user}@file.invalid`, name, role: "client" });
+      await db.insert(schema.enquiries).values({ venueId: testVenueId, spaceId: testSpace.id, userId: user, name, email: `${user}@file.invalid`, state: "submitted" });
+    }
+    const [atTheRealOne] = await db.insert(schema.enquiries).values({ venueId, spaceId: id("space"), userId: both, name: "Eilidh Both",
+      email: `${both}@file.invalid`, state: "submitted" }).returning({ id: schema.enquiries.id });
+    const real = await platform(`user/${both}`);
+    expect(real.statusCode, real.body).toBe(200);
+    expect(real.json<{ data: LiveFile }>().data.entries.map((entry) => entry.id)).toEqual([atTheRealOne?.id]);
+    expect((await platform(`user/${testOnly}`)).statusCode).toBe(200);
     // A record no venue holds is nobody's client.
     expect((await platform(`user/${randomUUID()}`)).statusCode).toBe(404);
     // Only a platform admin is given this: the venue's own admin with no venue is refused.

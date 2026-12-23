@@ -1,3 +1,4 @@
 src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx
 src/lib/__tests__/event-layout-starts.test.ts
 src/components/auth/__tests__/LeavingTheDevice.test.tsx
+src/lib/__tests__/event-linked-layouts.test.ts

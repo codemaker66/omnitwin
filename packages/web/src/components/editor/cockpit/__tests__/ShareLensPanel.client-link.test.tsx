@@ -27,6 +27,7 @@ vi.mock("../../../../api/proposals.js", async (importOriginal) => ({
 
 import { ShareLensPanel, makesClientLinks } from "../ShareLensPanel.js";
 import { ApiError, api } from "../../../../api/client.js";
+import * as configurationApi from "../../../../api/configurations.js";
 import { useEditorStore } from "../../../../stores/editor-store.js";
 import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 import { useShareStore } from "../../../../stores/share-store.js";
@@ -191,6 +192,7 @@ function clipboard(value: { writeText: (text: string) => Promise<void> } | undef
 }
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   Reflect.deleteProperty(navigator, "clipboard");
 });
 
@@ -447,6 +449,59 @@ describe("what a link made here does", () => {
     });
   });
 
+  // Another layout opened in the tab, then this one again: its first link is still being made, and the lens starts afresh.
+  describe("a layout left while its link was being made, then opened again", () => {
+    const SECOND_PROPOSAL = "66666666-6666-4666-8666-666666666666";
+    interface Waiting { readonly land: () => Promise<void>; readonly refuse: () => Promise<void> }
+
+    /** Presses once, holds that press at its step to "sent", and goes to another layout and back. */
+    async function pressLeaveAndComeBack(): Promise<Waiting[]> {
+      signIn({ role: "staff" });
+      openPlan();
+      answerTheChain();
+      mocks.createProposalShareToken.mockImplementation((id: string) =>
+        Promise.resolve({ token: id, shareUrl: `/proposal-share/${id}`, tokenPrefix: "tok", proposal: {} }));
+      const held: Waiting[] = [];
+      const settled = (): Promise<void> => new Promise((done) => { setTimeout(done, 0); });
+      mocks.transitionProposal.mockImplementation(() => new Promise((done, fail) => {
+        held.push({
+          land: () => act(async () => { done({}); await settled(); }),
+          refuse: () => act(async () => { fail(new ApiError(409, "Refused", "INVALID_TRANSITION")); await settled(); }),
+        });
+      }));
+      render(<ShareLensPanel />);
+      fireEvent.click(screen.getByTestId("share-create"));
+      await waitFor(() => { expect(held).toHaveLength(1); });
+      act(() => { useEditorStore.setState({ configId: "22222222-2222-4222-8222-222222222222" }); });
+      act(() => { useEditorStore.setState({ configId: CONFIG_ID }); });
+      mocks.createProposal.mockResolvedValue({ id: SECOND_PROPOSAL, title: "Event plan" });
+      return held;
+    }
+
+    it.each(["stops", "is made"])("shows a link asked for anew and nothing of the first, when the first %s meanwhile", async (end) => {
+      const held = await pressLeaveAndComeBack();
+      fireEvent.click(screen.getByTestId("share-create"));
+      await waitFor(() => { expect(held).toHaveLength(2); });
+      await (end === "stops" ? held[0]?.refuse() : held[0]?.land());
+      const button = screen.getByTestId("share-create");
+      expect([button.textContent, button.getAttribute("aria-label"), button.getAttribute("aria-busy")])
+        .toEqual(["Creating link…", "Create client share link", "true"]);
+      expect(screen.getByTestId("share-error").textContent).toBe("");
+      expect(screen.queryByTestId("share-open-proposals")).toBeNull();
+      expect(screen.queryByTestId("share-url")).toBeNull();
+      await held[1]?.land();
+      expect(useShareStore.getState()).toMatchObject({ making: null, failure: null, lastShareProposalId: SECOND_PROPOSAL });
+      expect(screen.getByTestId("share-url")).toBeTruthy();
+    });
+
+    it("says why the first stopped when no other was asked for, and leads to the proposal it left", async () => {
+      const held = await pressLeaveAndComeBack();
+      await held[0]?.refuse();
+      expect(await stopSaid()).toBe("No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent.");
+      expect(screen.getByTestId("share-open-proposals").getAttribute("href")).toBe(`/dashboard?view=proposals&proposal=${PROPOSAL_ID}`);
+    });
+  });
+
   it("says each piece of news in a region there from the start, empty until it has news", async () => {
     clipboard({ writeText: vi.fn().mockRejectedValue(new Error("denied")) });
     signIn({ role: "staff" });
@@ -473,7 +528,7 @@ describe("what a link made here does", () => {
   const chain = [mocks.createProposal, mocks.createProposalVersion, mocks.transitionProposal, mocks.createProposalShareToken];
   it.each([
     ["making the proposal", "createProposal", 0, "No link was made: the proposal could not be made from this layout."],
-    ["adding the layout", "createProposalVersion", 1, "No link was made. The proposal was made without its layout and waits in Proposals as a draft."],
+    ["writing it", "createProposalVersion", 1, "No link was made. The proposal waits in Proposals as a draft, with nothing written in it yet."],
     ["marking it sent", "transitionProposal", 2, "No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent."],
     ["making the link", "createProposalShareToken", 3, "The proposal is marked as sent, but its link could not be made. Make the link from Proposals."],
   ] as const)("names the step when the API refuses %s, and goes no further", async (_step, failing, at, words) => {
@@ -491,7 +546,7 @@ describe("what a link made here does", () => {
 
   it.each([
     ["making the proposal", "createProposal", 0, "No link was made. It is not known whether a proposal was made: check Proposals before making another."],
-    ["adding the layout", "createProposalVersion", 1, "No link was made. The proposal waits in Proposals as a draft; it is not known whether its layout was added."],
+    ["writing it", "createProposalVersion", 1, "No link was made. The proposal waits in Proposals as a draft; it is not known whether anything was written in it."],
     ["marking it sent", "transitionProposal", 2, "No link was made. It is not known whether the proposal was marked as sent: check it in Proposals before making another."],
     ["making the link", "createProposalShareToken", 3, "The proposal is marked as sent, but it is not known whether its link was made. Make the link from Proposals."],
   ] as const)("says what may now be true when the answer to %s was lost or failed, and no cause it cannot know", async (_step, failing, at, words) => {
@@ -566,7 +621,7 @@ describe("what a link made here does", () => {
   });
 
   it.each([
-    ["adding the layout is refused", "createProposalVersion", 422, `&proposal=${PROPOSAL_ID}`],
+    ["writing it is refused", "createProposalVersion", 422, `&proposal=${PROPOSAL_ID}`],
     ["marking it sent is refused", "transitionProposal", 422, `&proposal=${PROPOSAL_ID}`],
     ["the link is refused", "createProposalShareToken", 422, `&proposal=${PROPOSAL_ID}`],
     ["no answer came back from marking it sent", "transitionProposal", 0, `&proposal=${PROPOSAL_ID}`],
@@ -587,6 +642,65 @@ describe("what a link made here does", () => {
     const again = screen.getByTestId("share-create");
     expect(again.textContent).toBe("Make a new proposal");
     expect(again.className).toContain("lens-panel__button--ghost");
+  });
+
+  // A stop that leaves no proposal of its own: the one an earlier press left still waits in Proposals.
+  const MAKES_NOTHING: readonly (readonly [string, () => void | Promise<void>, string])[] = [
+    ["the save is not confirmed", () => {
+      furnishedPlan("draft");
+      vi.spyOn(configurationApi, "authBatchSave").mockRejectedValue(new ApiError(503, "Unavailable", "UNAVAILABLE"));
+    }, "No link was made: the layout is not confirmed as saved yet. Once it has saved, try again."],
+    ["the title holds a certainty", () => { useShareStore.getState().setEventTitle("Fire approved dinner"); },
+      "No link was made: the event title says \"fire approved\", a certainty the venue cannot show a client. Reword it, then make the link."],
+    ["the session has run out", async () => { mocks.createProposal.mockRejectedValue(await answered(401, { error: "Unauthorized", code: "UNAUTHORIZED" })); },
+      "No link was made: you have been signed out. Sign in again, then make the link."],
+    ["the limit of requests is reached", async () => { mocks.createProposal.mockRejectedValue(await answered(429, LIMITED)); },
+      "No link was made: Venviewer has had more requests from here in the last minute than it takes. Try again in a minute."],
+    ["the proposal is refused", () => { mocks.createProposal.mockRejectedValue(new ApiError(422, "Refused", "VENUE_MISMATCH")); },
+      "No link was made: the proposal could not be made from this layout."],
+  ];
+  it.each(MAKES_NOTHING)("still leads to the proposal an earlier press left when %s at the next press, twice over", async (_why, prepare, words) => {
+    signIn({ role: "staff" });
+    openPlan();
+    answerTheChain();
+    mocks.transitionProposal.mockRejectedValueOnce(new ApiError(503, "Stopped", "STOPPED"));
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    expect(await stopSaid()).toBe("No link was made. It is not known whether the proposal was marked as sent: check it in Proposals before making another.");
+    await act(async () => { await prepare(); });
+    for (const press of ["second", "third"]) {
+      fireEvent.click(screen.getByTestId("share-create"));
+      await waitFor(() => {
+        expect(screen.getByTestId("share-create").getAttribute("aria-busy"), press).toBe("false");
+        expect(screen.getByTestId("share-error").textContent, press).toBe(words);
+      });
+      expect(screen.getByTestId("share-open-proposals").getAttribute("href"), press).toBe(`/dashboard?view=proposals&proposal=${PROPOSAL_ID}`);
+      expect(screen.getByTestId("share-create").textContent, press).toBe("Make a new proposal");
+      expect(screen.getByTestId("share-create").className, press).toContain("lens-panel__button--ghost");
+    }
+    expect(mocks.createProposalVersion).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["one it made itself", "transitionProposal", "&proposal=66666666-6666-4666-8666-666666666666"],
+    // Two may wait there now, and the newer has no id to open it by: the list holds both.
+    ["one it may have made", "createProposal", ""],
+  ] as const)("leads to the newest when a second press leaves %s, and to none once a link is made", async (_what, failing, opens) => {
+    signIn({ role: "staff" });
+    openPlan();
+    answerTheChain();
+    mocks.transitionProposal.mockRejectedValueOnce(new ApiError(422, "Refused", "INVALID_TRANSITION"));
+    render(<ShareLensPanel />);
+    fireEvent.click(screen.getByTestId("share-create"));
+    expect((await screen.findByTestId("share-open-proposals")).getAttribute("href")).toBe(`/dashboard?view=proposals&proposal=${PROPOSAL_ID}`);
+    mocks.createProposal.mockResolvedValue({ id: "66666666-6666-4666-8666-666666666666", title: "Event plan" });
+    mocks[failing].mockRejectedValueOnce(new ApiError(503, "Stopped", "STOPPED"));
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(screen.getByTestId("share-open-proposals").getAttribute("href")).toBe(`/dashboard?view=proposals${opens}`); });
+    fireEvent.click(screen.getByTestId("share-create"));
+    await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+    expect(screen.queryByTestId("share-open-proposals")).toBeNull();
+    expect(screen.getByTestId("share-create").textContent).toBe("Create another link");
   });
 
   it("offers the same press again when nothing was made", async () => {

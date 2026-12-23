@@ -26,7 +26,7 @@ export interface SharePress {
 /** A link that stopped: what to say, and whether a proposal now waits, or may wait, in Proposals. */
 export interface ShareFailure {
   readonly words: string;
-  /** A proposal is, or may be, in Proposals: the next step is there, and another press makes a new one. */
+  /** A proposal is, or may be, in Proposals, left by this press or by one before it: the next step is there, and another press makes a new one. */
   readonly inProposals: boolean;
   readonly proposalId: string | null;
 }
@@ -51,7 +51,10 @@ interface ShareActions {
   readonly setClientMessage: (message: string) => void;
   readonly setLastShareUrl: (url: string | null, proposalId?: string | null) => void;
   readonly startMaking: (press: SharePress) => void;
-  /** Ends this press, never a newer one, with why it stopped, or null for a link made. */
+  /**
+   * Ends this press with why it stopped, or null for a link made. A press can end after its layout was left and opened
+   * again: while a newer one is being made it changes nothing, and a link it made leaves a newer one's stop said.
+   */
   readonly endMaking: (press: SharePress, failure: ShareFailure | null) => void;
   readonly reset: () => void;
 }
@@ -73,6 +76,8 @@ export const useShareStore = create<ShareStore>((set) => ({
   setClientMessage: (clientMessage) => { set({ clientMessage }); },
   setLastShareUrl: (lastShareUrl, proposalId = null) => { set({ lastShareUrl, lastShareProposalId: proposalId }); },
   startMaking: (making) => { set({ making, failure: null }); },
-  endMaking: (press, failure) => { set((state) => ({ making: state.making === press ? null : state.making, failure })); },
+  endMaking: (press, failure) => {
+    set((state) => (state.making !== null && state.making !== press ? state : { making: null, failure: failure ?? state.failure }));
+  },
   reset: () => { set({ ...INITIAL_STATE }); },
 }));

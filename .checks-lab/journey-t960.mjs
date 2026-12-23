@@ -34,6 +34,7 @@ const HOME = { data: { events: [], plans: [], planTotal: 0 } };
 // The API's own refusals, as its routes send them: the limit of requests a minute (index.ts), a room gone (configurations.ts).
 const LIMITED = { statusCode: 429, error: "Too many requests — please slow down.", code: "RATE_LIMITED", retryAfterSeconds: 42 };
 const SPACE_GONE = { error: "Space not found", code: "NOT_FOUND" };
+const EVENT_GONE = { error: "Event not found", code: "NOT_FOUND" };
 // The create route's refusal of a body it will not take (configurations.ts), as zod reports a name too long.
 const INVALID = { error: "Validation failed", code: "VALIDATION_ERROR",
   details: [{ origin: "string", code: "too_big", maximum: 200, inclusive: true, path: ["name"], message: "Too big: expected string to have <=200 characters" }] };
@@ -82,6 +83,23 @@ const keyboardOn = (page) => page.evaluate(() => {
 /** The screen's news of a stop, once it has said it (its region may be there, empty, from the start). */
 const stopSaid = (page) => page.waitForFunction(() => (document.querySelector(".vv-state-panel [role=alert]")?.textContent ?? "") !== "",
   null, { timeout: 30000, polling: 100 });
+/** From now on the stand-in answers this route so, before anything it was told at the start. */
+const answerFromNow = (api, route, answer) => {
+  const [method, pattern] = route.split(" ");
+  api.told.unshift({ route, method, path: new RegExp(`^${pattern.split("*").join("[^/]+")}$`, "u"), left: Infinity, used: 0, ...answer });
+};
+/** Presses the control that has the keyboard, and waits until the screen has worked and stopped; gives back the words of that stop. */
+const pressAgain = async (page) => {
+  await page.evaluate(() => {
+    window.framesWorked = false;
+    const watch = new MutationObserver(() => { if (document.querySelector(".vv-state-panel button[aria-busy='true']") !== null) window.framesWorked = true; });
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.framesWorked === true && document.querySelector(".vv-state-panel button[aria-busy='true']") === null, null, { timeout: 30000, polling: 50 });
+  return page.locator(".vv-state-panel [role=alert]").textContent();
+};
+const mustSay = (words, expected) => { if (words !== expected) throw new Error(`it says "${words}", not "${expected}"`); };
 const startNamed = (page) => page.getByRole("button", { name: "Start a layout for this event" });
 /** Pressed as a keyboard presses it: the keyboard on the start, then Enter. */
 const pressStart = async (page) => {
@@ -305,21 +323,86 @@ await photograph(async (session) => {
     });
   }
 
-  // The layout made, and the link refused: it says the layout is kept, and who links it; the keyboard on the way on.
-  if (after) await session.open({ name: "link-refused-desk", as: "staff", viewport: [1366, 641], path: LINK, ready: eventScreen,
-    answers: {
-      "GET /events/*/phase-graph": { json: GRAPH },
-      "GET /client-home": { json: HOME },
-      "POST /configurations": { status: 201, json: MADE_ROW },
-      "POST /events/*/configuration-links": { status: 403, json: { error: "Insufficient permissions", code: "FORBIDDEN" } },
-    } }, async (shot) => {
-    const panel = shot.page.locator(".vv-state-panel");
-    await pressStart(shot.page);
-    await stopSaid(shot.page);
-    const keyboard = await keyboardOn(shot.page);
-    keyboardMustBe(keyboard, "a \"Open event operations\"");
-    await shot.take("link-refused-desk", { panel, facts: { ...await said(panel), keyboard } });
-  });
+
+  if (after) for (const [size, window] of SIZES) {
+    // The layout made, and the link refused: it says the layout is kept, and where it is found; the keyboard on the way on.
+    await session.open({ name: `link-refused-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
+      answers: {
+        "GET /events/*/phase-graph": { json: GRAPH },
+        "GET /client-home": { json: HOME },
+        "POST /configurations": { status: 201, json: MADE_ROW },
+        "POST /events/*/configuration-links": { status: 403, json: { error: "Insufficient permissions", code: "FORBIDDEN" } },
+      } }, async (shot) => {
+      const panel = shot.page.locator(".vv-state-panel");
+      await pressStart(shot.page);
+      await stopSaid(shot.page);
+      const keyboard = await keyboardOn(shot.page);
+      keyboardMustBe(keyboard, "a \"Open event operations\"");
+      await shot.take(`link-refused-${size}`, { panel, facts: { ...await said(panel), keyboard } });
+    });
+
+    // The layout made, and the answer to its link lost; then, with the connection down, Try again cannot read the event at
+    // all, and still says that the layout was made; then the event is gone, and it says that beside it.
+    await session.open({ name: `made-then-stopped-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
+      answers: {
+        "GET /events/*/phase-graph": { json: GRAPH },
+        "GET /client-home": { json: HOME },
+        "POST /configurations": { status: 201, json: MADE_ROW },
+        "POST /events/*/configuration-links": { status: 503 },
+      } }, async (shot) => {
+      const { page, api } = shot;
+      const panel = page.locator(".vv-state-panel");
+      const made = "The layout was made, but it is not known whether it is linked to this event. Try again to link it and open it.";
+      await pressStart(page);
+      await stopSaid(page);
+      mustSay(await panel.locator("[role=alert]").textContent(), made);
+      const down = (url) => url.pathname.endsWith("/phase-graph");
+      await page.route(down, (route) => route.abort("failed"));
+      mustSay(await pressAgain(page), made);
+      let keyboard = await keyboardOn(page);
+      keyboardMustBe(keyboard, "button \"Try again\"");
+      await shot.take(`made-link-unknown-${size}`, { panel, facts: { ...await said(panel), keyboard } });
+      await page.unroute(down);
+      answerFromNow(api, "GET /events/*/phase-graph", { status: 404, json: EVENT_GONE });
+      mustSay(await pressAgain(page), "The layout was made and is saved under the event's name, but this event or its room has changed since this page opened. Check again to see the event as it is now.");
+      keyboard = await keyboardOn(page);
+      keyboardMustBe(keyboard, "button \"Check again\"");
+      await shot.take(`made-event-gone-${size}`, { panel, facts: { ...await said(panel), keyboard } });
+    });
+
+    // The answer to the ask lost, then the event gone: whether the layout was made is still not known, and it says so.
+    await session.open({ name: `asked-then-gone-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
+      answers: {
+        "GET /events/*/phase-graph": { json: GRAPH },
+        "GET /client-home": { json: HOME },
+        "POST /configurations": { status: 503, times: 1 },
+      } }, async (shot) => {
+      const { page, api } = shot;
+      const panel = page.locator(".vv-state-panel");
+      await pressStart(page);
+      await stopSaid(page);
+      answerFromNow(api, "GET /events/*/phase-graph", { status: 404, json: EVENT_GONE });
+      mustSay(await pressAgain(page), "It is not known whether the layout was made, and this event or its room has changed since this page opened. Check again to see the event as it is now.");
+      const keyboard = await keyboardOn(page);
+      keyboardMustBe(keyboard, "button \"Check again\"");
+      await shot.take(`asked-event-gone-${size}`, { panel, facts: { ...await said(panel), keyboard } });
+    });
+
+    // The account refused at the ask: no start is offered again, and the keyboard goes to the way on.
+    await session.open({ name: `refused-${size}`, as: "staff", ...window, path: LINK, ready: eventScreen,
+      answers: {
+        "GET /events/*/phase-graph": { json: GRAPH },
+        "GET /client-home": { json: HOME },
+        "POST /configurations": { status: 403, json: { error: "Insufficient permissions", code: "FORBIDDEN" } },
+      } }, async (shot) => {
+      const panel = shot.page.locator(".vv-state-panel");
+      await pressStart(shot.page);
+      await stopSaid(shot.page);
+      const keyboard = await keyboardOn(shot.page);
+      keyboardMustBe(keyboard, "a \"Open event operations\"");
+      await shot.take(`refused-${size}`, { panel, facts: { ...await said(panel), keyboard } });
+    });
+  }
 
   // A start from a moment ago, on this device, with no answer yet (the page was reloaded while it asked): waited for.
   if (after) await session.open({ name: "under-way-desk", as: "staff", viewport: [1366, 641], path: LINK, ready: eventScreen,
@@ -470,6 +553,33 @@ await photograph(async (session) => {
     const keyboard = await keyboardOn(shot.page);
     keyboardMustBe(keyboard, "button \"Make a new proposal\"");
     await shot.take("share-sent-unanswered-1366x641", { panel, facts: { ...await section(panel), keyboard } });
+  });
+  // A proposal made, and refused what goes in it: the words say what waits in Proposals, as the desk shows it.
+  await session.open({ name: "share-version-refused-1366x641", as: "staff", objects: roundsOfTen(12, PLAN),
+    answers: { "POST /proposals": CHAIN["POST /proposals"], "POST /proposals/*/versions": { status: 422, json: { error: "Refused", code: "VALIDATION_ERROR" } } } }, async (shot) => {
+    const panel = await shareLens(shot);
+    await pressCreate(panel, shot.page);
+    await shareStopSaid(shot.page);
+    mustSay(await panel.getByTestId("share-error").textContent(), "No link was made. The proposal waits in Proposals as a draft, with nothing written in it yet.");
+    await shot.take("share-version-refused-1366x641", { panel, facts: await section(panel) });
+  });
+  // A proposal left at "marked as sent", then a second press that makes none: the way to the first is still there, and
+  // the button still says that a press makes a new one.
+  await session.open({ name: "share-earlier-left-1366x641", as: "staff", objects: roundsOfTen(12, PLAN),
+    answers: { ...UP_TO_SENT, "POST /proposals/*/transition": { status: 503 } } }, async (shot) => {
+    const { page, api } = shot;
+    const panel = await shareLens(shot);
+    await pressCreate(panel, page);
+    await shareStopSaid(page);
+    answerFromNow(api, "POST /proposals", { status: 429, json: LIMITED });
+    const limited = "No link was made: Venviewer has had more requests from here in the last minute than it takes. Try again in a minute.";
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((words) => document.querySelector("[data-testid=share-error]")?.textContent === words, limited, { timeout: 30000, polling: 100 });
+    const href = await panel.getByTestId("share-open-proposals").getAttribute("href");
+    if (href !== `/dashboard?view=proposals&proposal=${PROPOSAL.id}`) throw new Error(`Open Proposals leads to ${String(href)}`);
+    const keyboard = await keyboardOn(page);
+    keyboardMustBe(keyboard, "button \"Make a new proposal\"");
+    await shot.take("share-earlier-left-1366x641", { panel, facts: { ...await section(panel), keyboard, href } });
   });
   // Another lens opened while the link is being made, and this one opened again: it is still at work and takes no second
   // press; left once more until the answer has failed, it says so when it is opened, and one proposal was asked for.

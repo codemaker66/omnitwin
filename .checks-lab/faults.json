@@ -81,8 +81,8 @@
  },
  "claim-said-in-the-schemas-words": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "endMaking(press, { words: wordingRefused(candidate.title, candidate.clientMessage), inProposals: false, proposalId: null });",
-  "to": "endMaking(press, { words: parsed.error.issues[0]?.message ?? \"\", inProposals: false, proposalId: null });"
+  "from": "endMaking(press, { words: wordingRefused(candidate.title, candidate.clientMessage), ...leftBefore });",
+  "to": "endMaking(press, { words: parsed.error.issues[0]?.message ?? \"\", ...leftBefore });"
  },
  "proposal-refusal-without-its-cause": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -91,13 +91,38 @@
  },
  "retry-after-a-proposal-was-made": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "inProposals: step !== \"save\" && !(step === \"proposal\" && refused),",
-  "to": "inProposals: false,"
+  "from": "...(madeNone ? leftBefore : { inProposals: true, proposalId }),",
+  "to": "...leftBefore,"
  },
  "retry-after-nothing-was-made-calmed": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "inProposals: step !== \"save\" && !(step === \"proposal\" && refused),",
-  "to": "inProposals: step !== \"save\","
+  "from": "const madeNone = step === \"save\" || (step === \"proposal\" && refused);",
+  "to": "const madeNone = step === \"save\";"
+ },
+ "earlier-proposal-forgotten-at-the-next-stop": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "const leftBefore = { inProposals: lastStop?.inProposals === true, proposalId: lastStop?.proposalId ?? null };",
+  "to": "const leftBefore = { inProposals: false, proposalId: null }; void lastStop;"
+ },
+ "earlier-proposal-forgotten-for-the-wording": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "wordingRefused(candidate.title, candidate.clientMessage), ...leftBefore });",
+  "to": "wordingRefused(candidate.title, candidate.clientMessage), inProposals: false, proposalId: null });"
+ },
+ "earlier-proposal-not-named": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "proposalId: lastStop?.proposalId ?? null };",
+  "to": "proposalId: null };"
+ },
+ "older-proposal-opened-for-the-newer": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "{ inProposals: true, proposalId }),",
+  "to": "{ inProposals: true, proposalId: leftBefore.proposalId ?? proposalId }),"
+ },
+ "draft-said-to-lack-its-layout": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "waits in Proposals as a draft, with nothing written in it yet.",
+  "to": "was made without its layout and waits in Proposals as a draft."
  },
  "new-proposal-looks-like-a-retry": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -201,7 +226,7 @@
  },
  "two-presses-at-once-make-two": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "if (useShareStore.getState().making !== null || !canShare) return;",
+  "from": "if (underWay !== null || !canShare) return;",
   "to": "if (creating || !canShare) return;"
  },
  "last-stop-kept-at-the-next-press": {
@@ -211,8 +236,28 @@
  },
  "older-press-ends-the-newer": {
   "file": "packages/web/src/stores/share-store.ts",
-  "from": "making: state.making === press ? null : state.making, failure",
-  "to": "making: null, failure"
+  "from": "state.making !== null && state.making !== press ? state :",
+  "to": "false ? state :"
+ },
+ "older-stop-said-beside-the-newer": {
+  "file": "packages/web/src/stores/share-store.ts",
+  "from": "state.making !== press ? state :",
+  "to": "state.making !== press ? { failure } :"
+ },
+ "older-stop-never-said": {
+  "file": "packages/web/src/stores/share-store.ts",
+  "from": "state.making !== null && state.making !== press",
+  "to": "state.making !== press"
+ },
+ "older-link-clears-the-newer-stop": {
+  "file": "packages/web/src/stores/share-store.ts",
+  "from": "failure: failure ?? state.failure",
+  "to": "failure"
+ },
+ "older-link-beside-the-newer": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "if (makingNow !== null && makingNow !== press) return;",
+  "to": ""
  },
  "next-step-whatever-the-status": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -286,8 +331,8 @@
  },
  "other-tabs-not-held": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "if (locks === null) return work();",
-  "to": "return work();"
+  "from": "if (locks === null) return work(false);",
+  "to": "return work(false);"
  },
  "lock-wait-never-gives-up": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
@@ -296,13 +341,13 @@
  },
  "recent-ask-not-waited-for": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "if (earlier !== null && earlier.askedAt !== null && within(earlier.askedAt, ASK_LIMIT_MS)) throw new StartStopped(\"under-way\");",
+  "from": "if (kept !== null && kept.askedAt !== null && within(kept.askedAt, ASK_LIMIT_MS)) throw new StartStopped(\"under-way\", \"asked\");",
   "to": ""
  },
  "lost-ask-not-waited-for": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "if (!isRefusal(error)) throw whileKept(\"answer-lost\");",
-  "to": "if (!isRefusal(error)) { note({ ...asked, askedAt: null }); throw whileKept(\"answer-lost\"); }"
+  "from": "if (!isRefusal(error)) throw whileKept(\"answer-lost\", \"asked\");",
+  "to": "if (!isRefusal(error)) { note({ ...asked, askedAt: null }); throw whileKept(\"answer-lost\", \"asked\"); }"
  },
  "clock-set-back-holds-the-ask": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
@@ -326,7 +371,7 @@
  },
  "lost-answer-made-again": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "configurationId = earlier === null ? null : madeByEarlierPress(earlier, home, input.eventId, roomId);",
+  "from": "configurationId = kept === null ? null : madeByEarlierPress(kept, home, input.eventId, roomId);",
   "to": "configurationId = null;"
  },
  "older-plan-taken-as-made": {
@@ -341,13 +386,13 @@
  },
  "lost-answer-forgotten": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "if (!isRefusal(error)) throw whileKept(\"answer-lost\");",
-  "to": "if (!isRefusal(error)) { forgetEventLayoutStart(key); throw new StartStopped(\"answer-lost\"); }"
+  "from": "if (!isRefusal(error)) throw whileKept(\"answer-lost\", \"asked\");",
+  "to": "if (!isRefusal(error)) { forgetEventLayoutStart(key); throw new StartStopped(\"answer-lost\", \"asked\"); }"
  },
  "lost-answer-said-as-nothing-made": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "if (!isRefusal(error)) throw whileKept(\"answer-lost\");",
-  "to": "if (!isRefusal(error)) throw whileKept(\"nothing-made\");"
+  "from": "if (!isRefusal(error)) throw whileKept(\"answer-lost\", \"asked\");",
+  "to": "if (!isRefusal(error)) throw whileKept(\"nothing-made\", \"asked\");"
  },
  "press-kept-in-memory-only": {
   "file": "packages/web/src/lib/event-layout-starts.ts",
@@ -401,7 +446,7 @@
  },
  "gone-offered-again": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "[\"refused\", \"link-refused\", \"signed-out\", \"gone\"]",
+  "from": "[\"refused\", \"link-refused\", \"signed-out\", ...EVENT_CHANGED]",
   "to": "[\"refused\", \"link-refused\", \"signed-out\"]"
  },
  "limit-said-as-nothing-made": {
@@ -438,6 +483,121 @@
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
   "from": "{data.layouts.length === 0 && signInAgain && <Link",
   "to": "{false && <Link"
+ },
+ "kept-press-not-read": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "const keptPress = (): StartRecord | null => readStartRecord(key, input.user.id);",
+  "to": "const keptPress = (): StartRecord | null => null;"
+ },
+ "kept-press-read-without-its-room": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "const keptPress = (): StartRecord | null => readStartRecord(key, input.user.id);",
+  "to": "const keptPress = (): StartRecord | null => readStartRecord(Object.keys({ ...window.localStorage }).find((name) => name.startsWith(eventLayoutStartKey(input.eventId, \"\"))) ?? key, input.user.id);"
+ },
+ "kept-press-read-without-its-event": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "const keptPress = (): StartRecord | null => readStartRecord(key, input.user.id);",
+  "to": "const keptPress = (): StartRecord | null => readStartRecord(Object.keys({ ...window.localStorage }).find((name) => name.endsWith(roomId)) ?? key, input.user.id);"
+ },
+ "kept-press-read-without-its-person": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "const keptPress = (): StartRecord | null => readStartRecord(key, input.user.id);",
+  "to": "const keptPress = (): StartRecord | null => StartRecordSchema.safeParse(JSON.parse(window.localStorage.getItem(key) ?? \"null\")).data ?? null;"
+ },
+ "kept-press-not-read-as-the-press-begins": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "let earlier = earlierOf(keptPress()) ?? input.earlier;",
+  "to": "let earlier = input.earlier;"
+ },
+ "kept-press-not-read-in-its-turn": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "earlier = earlierOf(kept) ?? earlier ?? (waitedForAnother ? \"asked\" : null);",
+  "to": "earlier = earlier ?? (waitedForAnother ? \"asked\" : null);"
+ },
+ "kept-press-not-read-at-the-stop": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "    earlier = earlierOf(keptPress()) ?? earlier;\n",
+  "to": ""
+ },
+ "this-screens-last-stop-forgotten": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "earlier: startHere?.earlier ?? null,",
+  "to": "earlier: null,"
+ },
+ "waited-for-press-not-counted": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "done.outcome = await work(waitsForAnother);",
+  "to": "done.outcome = await work(false);"
+ },
+ "gone-left-as-it-was": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "  gone: { made: \"gone-made\", asked: \"gone-unknown\" },\n",
+  "to": ""
+ },
+ "no-answer-left-as-it-was": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "  unreached: { made: \"link-unknown\", asked: \"answer-lost\" },\n",
+  "to": ""
+ },
+ "server-failure-left-as-it-was": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "  \"nothing-made\": { made: \"link-unknown\", asked: \"answer-lost\" },\n",
+  "to": ""
+ },
+ "made-said-as-not-known": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "record.configurationId === null ? \"asked\" : \"made\"",
+  "to": "\"asked\""
+ },
+ "asked-said-as-made": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "record.configurationId === null ? \"asked\" : \"made\"",
+  "to": "\"made\""
+ },
+ "check-again-not-led-to-when-something-was-made": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "new Set<StopReason>([\"gone\", \"gone-made\", \"gone-unknown\"]);",
+  "to": "new Set<StopReason>([\"gone\"]);"
+ },
+ "promised-to-someone-who-signed-out": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "return input.samePerson() ? new StartStopped(AFTER_EARLIER[why]?.[earlier] ?? why, earlier) : new StartSuperseded();",
+  "to": "return new StartStopped(AFTER_EARLIER[why]?.[earlier] ?? why, earlier);"
+ },
+ "lost-link-said-as-not-linked": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "\"link-unknown\": \"The layout was made, but it is not known whether it is linked to this event. Try again to link it and open it.\",",
+  "to": "\"link-unknown\": \"The layout was made but is not linked to this event yet. Try again links it and opens it.\","
+ },
+ "lost-link-said-as-refused": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "isRefusal(error) ? \"link-refused\" : \"link-unknown\"",
+  "to": "\"link-refused\""
+ },
+ "another-room-at-the-address-taken": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (room?.id !== roomId) throw new StartStopped(\"gone\");",
+  "to": "if (room === undefined) throw new StartStopped(\"gone\");"
+ },
+ "look-skipped-when-a-layout-is-known": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "if (now.layouts.length > 0) {",
+  "to": "if (now.layouts.length > 0 && configurationId === null) {"
+ },
+ "press-kept-after-a-linked-layout-was-found": {
+  "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
+  "from": "        forgetEventLayoutStart(key);\n        return { kind: \"found\", data: now };",
+  "to": "        return { kind: \"found\", data: now };"
+ },
+ "room-not-named-to-staff": {
+  "file": "packages/web/src/lib/event-linked-layouts.ts",
+  "from": "return { eventName, roomId: requestedRoom?.id ?? null,",
+  "to": "return { eventName, roomId: null,"
+ },
+ "room-not-named-to-a-client": {
+  "file": "packages/web/src/lib/event-linked-layouts.ts",
+  "from": "      roomId: requestedRoom?.id ?? null,\n",
+  "to": "      roomId: null,\n"
  },
  "working-unannounced": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
@@ -476,7 +636,7 @@
  },
  "keyboard-not-where-the-words-point": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "data-way-on={stoppedWhy === \"gone\" || undefined}",
+  "from": "data-way-on={(stoppedWhy !== null && EVENT_CHANGED.has(stoppedWhy)) || undefined}",
   "to": "data-way-on={undefined}"
  },
  "keyboard-taken-from-a-control": {
@@ -491,8 +651,8 @@
  },
  "keyboard-handed-back-for-withdrawn-stops-only": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "      keepKeyboard(followed.current.get(press));\n      end((at) => (reason === null",
-  "to": "      if (reason !== null && START_WITHDRAWN.has(reason)) keepKeyboard(followed.current.get(press));\n      end((at) => (reason === null"
+  "from": "      keepKeyboard(followed.current.get(press));\n      end((at) => (stop === null",
+  "to": "      if (stop !== null && START_WITHDRAWN.has(stop.reason)) keepKeyboard(followed.current.get(press));\n      end((at) => (stop === null"
  },
  "sign-out-keeps-the-presses": {
   "file": "packages/web/src/components/auth/sign-out-layouts.tsx",
@@ -531,8 +691,8 @@
  },
  "promised-after-signing-out": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
-  "from": "(isKept() ? new StartStopped(why) : new StartSuperseded())",
-  "to": "new StartStopped(why)"
+  "from": "(isKept() ? new StartStopped(why, known) : new StartSuperseded())",
+  "to": "new StartStopped(why, known)"
  },
  "press-goes-on-while-signing-out": {
   "file": "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",

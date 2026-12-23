@@ -148,6 +148,20 @@ async function keyboardGoesTo(control: () => HTMLElement): Promise<void> {
   await vi.waitFor(() => { expect(document.activeElement).toBe(control()); });
 }
 const lost = (): ApiError => new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+/** What the screen says once an earlier press has made the layout, or may have, whatever stops the next one. */
+const MADE_BEFORE = "The layout was made, but it is not known whether it is linked to this event. Try again to link it and open it.";
+const ASKED_BEFORE = "It is not known whether the layout was made. Try again in a minute: it opens the layout if it was made, rather than making a second.";
+const MADE_BEFORE_GONE = "The layout was made and is saved under the event's name, but this event or its room has changed since this page opened. Check again to see the event as it is now.";
+const ASKED_BEFORE_GONE = "It is not known whether the layout was made, and this event or its room has changed since this page opened. Check again to see the event as it is now.";
+const NONE_UNREACHED = "No layout was made: no answer came back. Check the connection, then try again.";
+const NONE_GONE = "No layout was made: this event or its room has changed since this page opened. Check again to see it as it is now.";
+/** Presses this control, and reads what the screen says once the press has ended: its words are blank while it works. */
+async function saidAfterPressing(control: HTMLElement): Promise<string> {
+  fireEvent.click(control);
+  await workingStart();
+  await vi.waitFor(() => { expect(document.querySelector("button[aria-busy='true']")).toBeNull(); });
+  return screen.getByRole("alert").textContent ?? "";
+}
 /** What the app's own client makes of a route's answer, its status and body read through api/client.ts. */
 async function answered(status: number, body: unknown): Promise<ApiError> {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })));
@@ -174,28 +188,38 @@ async function unanswered(): Promise<ApiError> {
   }
   throw new Error("a request with no answer was answered");
 }
-/** The browser's locks, shared by every tab in a test: one press holds a name at a time, the others wait their turn. */
-function shareLocksBetweenTabs(): void {
-  const held = new Map<string, Promise<void>>();
+/** The browser's locks, shared by every tab in a test: one press holds a name at a time, the others wait their turn. Returns how many wait. */
+function shareLocksBetweenTabs(): () => number {
+  const last = new Map<string, Promise<void>>();
+  const held: LockInfo[] = [];
+  const pending: LockInfo[] = [];
   const request = async (name: string, _options: LockOptions, granted: LockGrantedCallback): Promise<unknown> => {
-    const before = held.get(name) ?? Promise.resolve();
+    const before = last.get(name) ?? Promise.resolve();
     let release = (): void => undefined;
-    held.set(name, before.then(() => new Promise<void>((done) => { release = done; })));
+    last.set(name, before.then(() => new Promise<void>((done) => { release = done; })));
+    const asked: LockInfo = { name, mode: "exclusive" };
+    pending.push(asked);
     await before;
+    pending.splice(pending.indexOf(asked), 1);
+    held.push(asked);
     try {
       return await (granted(null) as unknown);
     } finally {
+      held.splice(held.indexOf(asked), 1);
       release();
     }
   };
-  Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+  const query = (): Promise<LockManagerSnapshot> => Promise.resolve({ held: [...held], pending: [...pending] });
+  Object.defineProperty(navigator, "locks", { value: { request, query }, configurable: true });
+  return () => pending.length;
 }
 /** Another tab holds every lock and never lets go; a wait gives up as the browser's does, when its signal is aborted. */
 function locksHeldElsewhere(): void {
   const request = (_name: string, options: LockOptions): Promise<unknown> => new Promise((_resolve, reject) => {
     options.signal?.addEventListener("abort", () => { reject(new DOMException("The request was aborted.", "AbortError")); });
   });
-  Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+  const query = (): Promise<LockManagerSnapshot> => Promise.resolve({ held: [{ name: KEY, mode: "exclusive" }], pending: [] });
+  Object.defineProperty(navigator, "locks", { value: { request, query }, configurable: true });
 }
 
 beforeEach(() => {
@@ -447,7 +471,7 @@ describe("starting a layout", () => {
     button.focus();
     fireEvent.click(button);
     expect(await news())
-      .toBe("The layout was made, but it could not be linked to this event. It is in your plans: ask the events team to link it.");
+      .toBe("The layout was made, but it could not be linked to this event. It is saved under the event's name, and Find in your workspace opens it.");
     // Kept, so a later press that may link it links this one and makes no other.
     expect(keptNow()).toMatchObject({ configurationId: MADE, askedAt: null });
     expect(screen.queryByRole("button", { name: /^(Try again|Start a layout for this event)$/u })).toBeNull();
@@ -845,7 +869,7 @@ describe("a lost answer never makes a second layout", () => {
     mocks.linkEventConfiguration.mockRejectedValueOnce(await why());
     show();
     fireEvent.click(await startButton());
-    expect(await news()).toBe("The layout was made but is not linked to this event yet. Try again links it and opens it.");
+    expect(await news()).toBe(MADE_BEFORE);
     expect(keptNow()).toMatchObject({ configurationId: MADE });
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect((await screen.findByTestId("opened")).textContent).toBe(`/plan/${MADE}?${LINK_SEARCH}`);
@@ -860,6 +884,279 @@ describe("a lost answer never makes a second layout", () => {
     fireEvent.click(await startButton());
     expect((await screen.findByTestId("opened")).textContent).toBe(`/plan/${MADE}?${LINK_SEARCH}`);
     expect(mocks.linkEventConfiguration).toHaveBeenCalledWith(EVENT, { configurationId: MADE, linkType: "source_configuration" });
+  });
+});
+
+// A press can stop before it asks for anything, when an earlier one made the layout or may have. Whoever then read that no
+// layout was made would make another by hand, beside the first.
+describe("a stop never says that no layout was made when an earlier press made it, or may have", () => {
+  const STOPS = [
+    ["no answer comes back", (): Promise<ApiError> => unanswered(), MADE_BEFORE, ASKED_BEFORE],
+    ["the server fails", (): Promise<ApiError> => answered(503, {}), MADE_BEFORE, ASKED_BEFORE],
+    ["the event is no longer there", (): Promise<ApiError> => answered(404, EVENT_GONE), MADE_BEFORE_GONE, ASKED_BEFORE_GONE],
+  ] as const;
+  /** Each way a press can stop, after one that made the layout and after one that may have. */
+  const EACH = STOPS.flatMap(([stop, why, made, asked]) => [
+    { stop, why, words: made, earlier: "made the layout", record: { configurationId: MADE } },
+    { stop, why, words: asked, earlier: "may have made it", record: { askedAt: Date.now() - 2 * 60_000 } },
+  ]);
+  /** What is offered after the words: the same press again, or, where the event has changed, Check again, which they name. */
+  async function wayOnIs(words: string): Promise<void> {
+    if (words === MADE_BEFORE_GONE || words === ASKED_BEFORE_GONE) {
+      expect(screen.queryByRole("button", { name: /^(Try again|Start a layout for this event)$/u })).toBeNull();
+      await keyboardGoesTo(() => screen.getByRole("button", { name: "Check again" }));
+    } else {
+      expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    }
+  }
+
+  it.each(EACH)("after a press on this screen that $earlier, when $stop as the next one begins", async ({ why, words, earlier }) => {
+    signIn();
+    if (earlier === "made the layout") mocks.linkEventConfiguration.mockRejectedValueOnce(lost());
+    else mocks.post.mockRejectedValueOnce(lost());
+    show();
+    expect(await saidAfterPressing(await startButton())).toBe(earlier === "made the layout" ? MADE_BEFORE : ASKED_BEFORE);
+    const before = keptNow();
+    mocks.getEventPhaseGraph.mockRejectedValue(await why());
+    const again = screen.getByRole("button", { name: "Try again" });
+    again.focus();
+    expect(await saidAfterPressing(again)).toBe(words);
+    await wayOnIs(words);
+    // Nothing more was asked for, and what the next press will settle it by is still there.
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    expect(keptNow()).toEqual(before);
+  });
+
+  it.each(EACH)("after the page was loaded again since a press that $earlier, when $stop as the next one begins", async ({ why, words, record }) => {
+    signIn();
+    window.localStorage.setItem(KEY, kept(record));
+    show();
+    const button = await startButton();
+    mocks.getEventPhaseGraph.mockRejectedValue(await why());
+    button.focus();
+    expect(await saidAfterPressing(button)).toBe(words);
+    await wayOnIs(words);
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect(mocks.linkEventConfiguration).not.toHaveBeenCalled();
+    expect(keptNow()).toMatchObject(record);
+  });
+
+  it.each(EACH)("after a press that $earlier, when $stop as the next one looks for a linked layout", async ({ why, words, record }) => {
+    signIn();
+    window.localStorage.setItem(KEY, kept(record));
+    show();
+    const button = await startButton();
+    // The press reads the event and its room; then its second look at the event stops it.
+    mocks.getEventPhaseGraph.mockResolvedValueOnce(graph()).mockRejectedValue(await why());
+    button.focus();
+    expect(await saidAfterPressing(button)).toBe(words);
+    await wayOnIs(words);
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect(mocks.linkEventConfiguration).not.toHaveBeenCalled();
+    expect(keptNow()).toMatchObject(record);
+  });
+
+  it("when the person's own plans, which would settle an earlier press, cannot be read", async () => {
+    signIn();
+    window.localStorage.setItem(KEY, kept({ askedAt: Date.now() - 2 * 60_000 }));
+    mocks.getClientHome.mockRejectedValue(await unanswered());
+    show();
+    expect(await saidAfterPressing(await startButton())).toBe(ASKED_BEFORE);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the event has another venue's rooms", { ...venue, id: OTHER_VENUE }],
+    ["the room is gone from its venue", { ...venue, spaces: venue.spaces.filter((room) => room.id !== ROOM.id) }],
+    // The address names a room by its short name, which another room can be given.
+    ["another room has the room's address", { ...venue, spaces: [{ ...venue.spaces[1], id: "abababab-abab-4bab-8bab-abababababab" }] }],
+  ])("when %s", async (_what, now) => {
+    signIn();
+    show();
+    const button = await startButton();
+    mocks.getVenue.mockResolvedValue(now);
+    // Nothing kept: nothing was made, here or before.
+    button.focus();
+    expect(await saidAfterPressing(button)).toBe(NONE_GONE);
+    await keyboardGoesTo(() => screen.getByRole("button", { name: "Check again" }));
+    for (const [record, words] of [[{ configurationId: MADE }, MADE_BEFORE_GONE], [{ askedAt: Date.now() - 2 * 60_000 }, ASKED_BEFORE_GONE]] as const) {
+      cleanup();
+      window.localStorage.setItem(KEY, kept(record));
+      mocks.getVenue.mockResolvedValue(venue);
+      show();
+      const start = await startButton();
+      mocks.getVenue.mockResolvedValue(now);
+      start.focus();
+      expect(await saidAfterPressing(start)).toBe(words);
+      await wayOnIs(words);
+    }
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect(mocks.linkEventConfiguration).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["for another room of the same event", (): void => { window.localStorage.setItem(`venviewer.eventLayoutStart.${EVENT}.${SALOON.id}`, kept({ configurationId: MADE })); }],
+    ["for another event in the same room", (): void => { window.localStorage.setItem(`venviewer.eventLayoutStart.${EVENT_2}.${ROOM.id}`, kept({ configurationId: MADE })); }],
+    ["by another person", (): void => { window.localStorage.setItem(KEY, kept({ userId: "someone-else", configurationId: MADE })); }],
+    ["more than a day ago", (): void => { window.localStorage.setItem(KEY, kept({ since: Date.now() - DAY_MS - 60_000, configurationId: MADE })); }],
+  ])("but a press made %s changes nothing: no layout was made", async (_whose, keep) => {
+    signIn();
+    keep();
+    show();
+    const button = await startButton();
+    mocks.getEventPhaseGraph.mockRejectedValue(await unanswered());
+    expect(await saidAfterPressing(button)).toBe(NONE_UNREACHED);
+  });
+
+  // Another tab can settle a press this screen has spoken of, and forget it: what this screen said of it stands.
+  it.each([
+    ["made", mocks.linkEventConfiguration, MADE_BEFORE],
+    ["may have been made", mocks.post, ASKED_BEFORE],
+  ] as const)("nor once another tab has settled the press this screen said %s, and Try again then opens what that tab linked", async (_what, request, words) => {
+    signIn();
+    request.mockRejectedValueOnce(lost());
+    show();
+    expect(await saidAfterPressing(await startButton())).toBe(words);
+    window.localStorage.removeItem(KEY);
+    mocks.getEventPhaseGraph.mockRejectedValue(await unanswered());
+    expect(await saidAfterPressing(screen.getByRole("button", { name: "Try again" }))).toBe(words);
+    mocks.getEventPhaseGraph.mockResolvedValue(graph([MADE]));
+    mocks.getConfigSummaries.mockResolvedValue([{ id: MADE, name: "Duncan wedding", spaceId: ROOM.id, venueId: VENUE }]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect((await screen.findByTestId("opened")).textContent).toBe(`/plan/${MADE}?${LINK_SEARCH}`);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["was kept as this one began", 0, { configurationId: MADE }, MADE_BEFORE],
+    ["was kept as this one began", 0, { askedAt: Date.now() - 2 * 60_000 }, ASKED_BEFORE],
+    ["asked while this one read the event", 1, { askedAt: Date.now() - 2 * 60_000 }, ASKED_BEFORE],
+  ] as const)("nor when another tab's press, which %s, is settled and forgotten before this one stops", async (_when, stopsAt, record, words) => {
+    signIn();
+    show();
+    const button = await startButton();
+    const reads: { answer: (value: unknown) => void; fail: (reason: unknown) => void }[] = [];
+    mocks.getEventPhaseGraph.mockImplementation(() => new Promise((answer, fail) => { reads.push({ answer, fail }); }));
+    if (stopsAt === 0) window.localStorage.setItem(KEY, kept(record));
+    fireEvent.click(button);
+    await vi.waitFor(() => { expect(reads).toHaveLength(1); });
+    if (stopsAt === 1) {
+      window.localStorage.setItem(KEY, kept(record));
+      await act(async () => { reads[0]?.answer(graph()); await Promise.resolve(); });
+      await vi.waitFor(() => { expect(reads).toHaveLength(2); });
+    }
+    window.localStorage.removeItem(KEY);
+    await act(async () => { reads[stopsAt]?.fail(lost()); await Promise.resolve(); });
+    expect(await news()).toBe(words);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it("nor when another tab's press asks for the layout while this one reads the event, and is still out when this one stops", async () => {
+    signIn();
+    show();
+    const button = await startButton();
+    let fail: ((reason: unknown) => void) | undefined;
+    mocks.getEventPhaseGraph.mockImplementationOnce(() => new Promise((_answer, reject) => { fail = reject; }));
+    fireEvent.click(button);
+    await vi.waitFor(() => { expect(fail).toBeDefined(); });
+    window.localStorage.setItem(KEY, kept({ askedAt: Date.now() }));
+    await act(async () => { fail?.(lost()); await Promise.resolve(); });
+    expect(await news()).toBe(ASKED_BEFORE);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  // The other tab's press had asked for nothing yet when this one began, and was done with, and forgotten, before this one
+  // could read: that there was one to wait for is all this tab has seen of it.
+  it("nor when it waited for another tab's press, which made the layout, and then cannot read what that came to", async () => {
+    const waiting = shareLocksBetweenTabs();
+    signIn();
+    const tab = show();
+    vi.resetModules();
+    const other = await import("../EventLinkedPlannerBootstrap.js");
+    (await import("../../../stores/auth-store.js")).useAuthStore.getState().setUser(person);
+    const otherTab = render(<MemoryRouter initialEntries={[`/plan?${LINK_SEARCH}`]}><Routes>
+      <Route path="/plan" element={<other.EventLinkedPlannerBootstrap eventId={EVENT} spaceSlug="grand-hall" carriedSearch={LINK_SEARCH} />} />
+      <Route path="/plan/:config" element={<Destination />} />
+    </Routes></MemoryRouter>);
+    const button = await within(tab.container).findByRole("button", { name: "Start a layout for this event" });
+    const otherButton = await within(otherTab.container).findByRole("button", { name: "Start a layout for this event" });
+    // The first tab's press is held where it looks at its person's plans, before it asks for the layout.
+    let land: ((value: unknown) => void) | undefined;
+    mocks.getClientHome.mockImplementationOnce(() => new Promise((resolve) => { land = resolve; }));
+    fireEvent.click(button);
+    await vi.waitFor(() => { expect(land).toBeDefined(); });
+    expect(keptNow()).toBeNull();
+    fireEvent.click(otherButton);
+    await vi.waitFor(() => { expect(waiting()).toBe(1); });
+    mocks.getEventPhaseGraph.mockRejectedValue(lost());
+    await act(async () => { land?.(home()); await Promise.resolve(); });
+    expect((await within(tab.container).findByTestId("opened")).textContent).toBe(`/plan/${MADE}?${LINK_SEARCH}`);
+    expect(await news(otherTab.container)).toBe(ASKED_BEFORE);
+    // Its next press opens the layout that tab made.
+    mocks.getEventPhaseGraph.mockResolvedValue(graph([MADE]));
+    mocks.getConfigSummaries.mockResolvedValue([{ id: MADE, name: "Duncan wedding", spaceId: ROOM.id, venueId: VENUE }]);
+    fireEvent.click(within(otherTab.container).getByRole("button", { name: "Try again" }));
+    expect((await within(otherTab.container).findByTestId("opened")).textContent).toBe(`/plan/${MADE}?${LINK_SEARCH}`);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("but says nothing of it to someone who signed out as the press read the event, and is back in the same tab", async () => {
+    signIn();
+    window.localStorage.setItem(KEY, kept({ configurationId: MADE }));
+    show();
+    const button = await startButton();
+    let fail: ((reason: unknown) => void) | undefined;
+    mocks.getEventPhaseGraph.mockImplementationOnce(() => new Promise((_answer, reject) => { fail = reject; }));
+    fireEvent.click(button);
+    await vi.waitFor(() => { expect(fail).toBeDefined(); });
+    // Signing out took what was kept: the next press would make another layout, so nothing is promised of this one.
+    act(() => { forgetEventLayoutStartsOf(person.id); });
+    act(() => { useAuthStore.getState().logout(); });
+    act(() => { signIn(); });
+    await workingStart();
+    await act(async () => { fail?.(lost()); await Promise.resolve(); });
+    await vi.waitFor(() => { expect(document.querySelector("button[aria-busy='true']")).toBeNull(); });
+    expect(screen.getByRole("alert").textContent).toBe("");
+    expect(await startButton()).toBeTruthy();
+  });
+});
+
+describe("a layout linked by a colleague while this person's own was not", () => {
+  it.each([
+    ["had no answer to its link", (): void => { mocks.linkEventConfiguration.mockRejectedValueOnce(lost()); }, MADE_BEFORE],
+    ["was stopped at its link by the limit of requests", (): void => { mocks.linkEventConfiguration.mockRejectedValueOnce(new ApiError(429, LIMITED.error, LIMITED.code)); },
+      "Venviewer has had more requests from here in the last minute than it takes. Try again in a minute: nothing will be made twice."],
+  ])("is opened by the next press, which links no second one beside it, when the first press %s", async (_how, stopTheLink, words) => {
+    signIn();
+    stopTheLink();
+    show();
+    expect(await saidAfterPressing(await startButton())).toBe(words);
+    expect(keptNow()).toMatchObject({ configurationId: MADE });
+    mocks.getEventPhaseGraph.mockResolvedValue(graph([LINKED]));
+    mocks.getConfigSummaries.mockResolvedValue([{ id: LINKED, name: "Colleague's layout", spaceId: ROOM.id, venueId: VENUE }]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect((await screen.findByTestId("opened")).textContent).toBe(`/plan/${LINKED}?${LINK_SEARCH}`);
+    // The one link asked for was the first press's own, and what was kept of it is done with.
+    expect(mocks.linkEventConfiguration).toHaveBeenCalledTimes(1);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("is offered beside it when both are linked", async () => {
+    signIn();
+    window.localStorage.setItem(KEY, kept({ configurationId: MADE }));
+    show();
+    const button = await startButton();
+    mocks.getEventPhaseGraph.mockResolvedValue(graph([MADE, LINKED]));
+    mocks.getConfigSummaries.mockResolvedValue([
+      { id: MADE, name: "Duncan wedding", spaceId: ROOM.id, venueId: VENUE },
+      { id: LINKED, name: "Colleague's layout", spaceId: ROOM.id, venueId: VENUE },
+    ]);
+    fireEvent.click(button);
+    expect(await screen.findByRole("heading", { name: "Choose a saved layout" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Open / }).map((one) => one.getAttribute("aria-label"))).toEqual(["Open Duncan wedding", "Open Colleague's layout"]);
+    expect(mocks.linkEventConfiguration).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(KEY)).toBeNull();
   });
 });
 
