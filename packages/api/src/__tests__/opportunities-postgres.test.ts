@@ -70,6 +70,8 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
     schema.users, schema.contacts, schema.clientAccounts, schema.enquiries, schema.spaces, schema.quotes,
     // A deal timeline reads who won a lost deal (the competitor watch).
     schema.competitorVenues, schema.competitorLosses,
+    // A new deal is given its event as it is made.
+    schema.venues, schema.events, schema.eventPhases,
   ];
 
   beforeAll(async () => {
@@ -98,7 +100,8 @@ describe.skipIf(testUrl === undefined)("opportunities on isolated PostgreSQL", (
   }, 120_000);
 
   beforeEach(async () => {
-    await pool.query("TRUNCATE opportunities, follow_up_tasks, activities, opportunity_status_history, proposals, users, contacts, client_accounts, enquiries, spaces, quotes, competitor_venues, competitor_losses");
+    await pool.query("TRUNCATE opportunities, follow_up_tasks, activities, opportunity_status_history, proposals, users, contacts, client_accounts, enquiries, spaces, quotes, competitor_venues, competitor_losses, venues, events, event_phases");
+    await pool.query("INSERT INTO venues (id, name, slug, address, timezone) VALUES ($1, 'The hall', 'the-hall', '1 Hall Street', 'Europe/London')", [VENUE]);
     for (let index = 1; index <= 4; index += 1) {
       await pool.query(
         `INSERT INTO opportunities (id, venue_id, title, stage, estimated_value_minor, currency, next_action, created_at, updated_at)

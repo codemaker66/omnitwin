@@ -1158,5 +1158,25 @@ test.describe("Proposals desk", () => {
       await page.setViewportSize({ width, height: 844 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `at ${String(width)} px`).toBeLessThanOrEqual(0);
     }
+
+    // Left before the venue's server has answered, it is said on the next one, whole, under the header.
+    let letGo: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { letGo = resolve; });
+    await page.route(new RegExp(`/proposals/${MERCHANTS}/transition$`, "u"), async (route) => { await held; await route.abort("connectionreset"); });
+    await page.getByTestId("answer-save").click();
+    await page.getByRole("button", { name: "Back to proposals" }).click();
+    await proposalRow(page, "Spring gala proposal").click();
+    await expect(page.getByRole("heading", { level: 2, name: "Spring gala proposal" })).toBeFocused();
+    letGo();
+    const strip = page.getByTestId("failed-elsewhere");
+    await expect(strip).toContainText("the last step on “Merchants' dinner proposal”");
+    for (const width of [320, 1440, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(() => { window.scrollTo(0, document.documentElement.scrollHeight); });
+      const header = await page.locator(".dashboard-layout-header").boundingBox();
+      await expect.poll(async () => (await strip.boundingBox())?.y ?? 0, { message: `at ${String(width)} px` })
+        .toBeGreaterThanOrEqual((header?.y ?? 0) + (header?.height ?? 844));
+      await expect(strip).toBeInViewport({ ratio: 1 });
+    }
   });
 });

@@ -1,5 +1,6 @@
 import {
   useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement,
+  type RefObject,
 } from "react";
 import {
   ACCEPTED_DUE_CODE, AcceptedDueDetailsSchema, AcceptedDueSchema, findUnsupportedProposalClaim, MAX_PROPOSAL_TITLE_LENGTH, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, ProposalVersionPayloadSchema,
@@ -269,6 +270,29 @@ function useCheck(id: string | null, identity: string, again: number, load: (id:
     : { status: "loading", value: null, failed: false };
 }
 
+/** Holds the strip that says `lines` in sight just under the dashboard's own
+ *  header, which stays at the top of the screen and takes more rows the
+ *  narrower the screen is, and tells the desk where the strip ends, so that
+ *  the open proposal beside the list stands under it. */
+function useUnderHeader(lines: readonly unknown[]): RefObject<HTMLDivElement> {
+  const stripRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    const desk = strip?.parentElement ?? null;
+    const header = document.querySelector<HTMLElement>(".dashboard-layout-header");
+    if (strip === null || desk === null || header === null) return;
+    const place = (): void => {
+      const top = header.offsetHeight + 8;
+      strip.style.setProperty("top", `${String(top)}px`);
+      desk.style.setProperty("--pr-elsewhere-end", `${String(top + strip.offsetHeight)}px`);
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => { window.removeEventListener("resize", place); };
+  }, [lines]);
+  return stripRef;
+}
+
 /** Everything on the desk belongs to the person signed in: another account
  *  signed in on this page is given a desk of its own, so nothing of the last
  *  one's shows there (what they wrote, a link they made, their venue's rows). */
@@ -302,6 +326,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   // Proposals whose work failed after another was opened, said until each is
   // opened again, where its failure is in its place.
   const [elsewhere, setElsewhere] = useState<readonly { readonly id: string; readonly words: string }[]>([]);
+  const elsewhereRef = useUnderHeader(elsewhere);
   // What a step says, and apart from it, so neither is lost, that words were
   // kept to copy. Each saying is counted, so the same words said again are
   // heard again.
@@ -1142,7 +1167,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     <div className={`enq-desk pr-desk${wide ? "" : " enq-desk--single"}`} data-register="ivory" onKeyDown={onDeskKey}>
       {/* What failed on a proposal since left, where the person is now. */}
       {elsewhere.length > 0 && (
-        <div className="pr-elsewhere" role="alert" data-testid="failed-elsewhere">
+        <div ref={elsewhereRef} className="pr-elsewhere" role="alert" data-testid="failed-elsewhere">
           {elsewhere.map(({ id, words }) => (
             <div key={id} className="enq-notice enq-notice--alert">
               <p>{words}</p>
@@ -1154,93 +1179,95 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
           ))}
         </div>
       )}
-      {showSheet && (
-        <section className="enq-sheet" aria-labelledby={titleId}>
-          <header className="enq-head pl-head">
-            <p className="enq-greeting">
-              <span>{greeting.date}</span>
-              <span aria-hidden="true">·</span>
-              <span>{greeting.greeting}</span>
-            </p>
-            <div className="pl-title">
-              <h1 id={titleId} ref={deskHeadingRef} tabIndex={-1}>Proposals</h1>
-              <button type="button" className="enq-quiet pl-new" aria-expanded={creating} onClick={() => { setCreating((open) => !open); }}>
-                <Plus size={16} aria-hidden="true" /> New proposal
-              </button>
-            </div>
-            {sentence !== null && <SummarySentence parts={sentence} />}
-          </header>
+      <div className="pr-spread">
+        {showSheet && (
+          <section className="enq-sheet" aria-labelledby={titleId}>
+            <header className="enq-head pl-head">
+              <p className="enq-greeting">
+                <span>{greeting.date}</span>
+                <span aria-hidden="true">·</span>
+                <span>{greeting.greeting}</span>
+              </p>
+              <div className="pl-title">
+                <h1 id={titleId} ref={deskHeadingRef} tabIndex={-1}>Proposals</h1>
+                <button type="button" className="enq-quiet pl-new" aria-expanded={creating} onClick={() => { setCreating((open) => !open); }}>
+                  <Plus size={16} aria-hidden="true" /> New proposal
+                </button>
+              </div>
+              {sentence !== null && <SummarySentence parts={sentence} />}
+            </header>
 
-          {creating && (
-            <NewProposal venueId={user?.venueId ?? null} person={person} onCancel={() => { setCreating(false); }}
-              onCreated={(id) => { setCreating(false); readList(Math.max(PAGE, rows.length + 1)); openProposal(id, true); }} />
-          )}
-
-          <ProposalsStages filter={filter} counts={page?.statusCounts ?? null} onFilter={(next) => { setFilter(next); }} />
-
-          {list.status === "loading" && <ActivityStatus className="enq-sheet__activity">Reading the proposals…</ActivityStatus>}
-          {list.status === "ready" && listReading && <ActivityStatus className="enq-sheet__activity">Reading the proposals again…</ActivityStatus>}
-          {list.status === "error" && (
-            <div className="enq-notice enq-notice--alert" role="alert" data-testid="proposal-list-error">
-              <p>{list.previous === null ? "The proposals could not be read." : "The proposals could not be read again. This is how they last stood."}</p>
-              <button type="button" className="enq-button" disabled={listReading} onClick={() => { readList(Math.max(PAGE, rows.length)); }}>Try again</button>
-            </div>
-          )}
-          {list.status === "ready" && rows.length === 0 && (
-            <div className="enq-empty">
-              <h2>{filter === "all" ? "No proposals yet" : `Nothing under ${groupWords(filter)}`}</h2>
-              <p>{filter === "all" ? "A proposal is drafted from a deal in the pipeline, or with New proposal." : "Choose All to see every proposal."}</p>
-            </div>
-          )}
-
-          <ProposalsLedger rows={rows} selectedId={openId} nowMs={nowMs} year={year} onOpen={(row) => { openProposal(row.id, true); }} />
-
-          {total !== null && total > rows.length && list.status === "ready" && (
-            <div className="enq-more" data-testid="proposals-more">
-              <p className="enq-next__hint">Showing {rows.length.toLocaleString("en-GB")} of {total.toLocaleString("en-GB")}.</p>
-              <button type="button" className="enq-button" onClick={loadMore} disabled={loadingMore || listReading} aria-busy={loadingMore}>
-                {loadingMore && <ActivityIndicator size={18} />}
-                {loadingMore ? "Reading more…" : `Show more (${(total - rows.length).toLocaleString("en-GB")} more)`}
-              </button>
-              {moreFailed && <p className="enq-confirm__error" role="alert">The next proposals could not be read. Those shown are as they were.</p>}
-            </div>
-          )}
-        </section>
-      )}
-
-      {proposal !== null ? (
-        <ProposalPanel key={proposal.id} proposal={proposal} {...panelProps} />
-      ) : detail.status !== "idle" ? (
-        <section className="enq-panel pr-panel" data-register="forest" aria-label="Proposal" aria-busy={detail.status === "loading"}>
-          <div className="enq-panel__body">
-            <div className="enq-panel__bar">
-              <span />
-              <button type="button" className="enq-close" onClick={closeProposal} aria-label="Close proposal"><X size={18} aria-hidden="true" /></button>
-            </div>
-            {detail.status === "loading" && <ActivityStatus variant="panel">Opening the proposal…</ActivityStatus>}
-            {detail.status === "missing" && (
-              <p className="enq-next__hint" role="alert" data-testid="proposal-link-failure">This proposal is not here any more. It may have been removed.</p>
+            {creating && (
+              <NewProposal venueId={user?.venueId ?? null} person={person} onCancel={() => { setCreating(false); }}
+                onCreated={(id) => { setCreating(false); readList(Math.max(PAGE, rows.length + 1)); openProposal(id, true); }} />
             )}
-            {detail.status === "error" && (
-              <>
-                <p className="enq-next__hint" role="alert" data-testid="proposal-link-failure">The proposal could not be opened.</p>
-                <div className="enq-actions">
-                  <button type="button" className="enq-quiet" onClick={() => { setTarget((current) => current === null ? null : { ...current, read: current.read + 1, quietly: false }); }}>
-                    Try again
-                  </button>
-                </div>
-              </>
+
+            <ProposalsStages filter={filter} counts={page?.statusCounts ?? null} onFilter={(next) => { setFilter(next); }} />
+
+            {list.status === "loading" && <ActivityStatus className="enq-sheet__activity">Reading the proposals…</ActivityStatus>}
+            {list.status === "ready" && listReading && <ActivityStatus className="enq-sheet__activity">Reading the proposals again…</ActivityStatus>}
+            {list.status === "error" && (
+              <div className="enq-notice enq-notice--alert" role="alert" data-testid="proposal-list-error">
+                <p>{list.previous === null ? "The proposals could not be read." : "The proposals could not be read again. This is how they last stood."}</p>
+                <button type="button" className="enq-button" disabled={listReading} onClick={() => { readList(Math.max(PAGE, rows.length)); }}>Try again</button>
+              </div>
             )}
-          </div>
-        </section>
-      ) : wide ? (
-        <section className="enq-panel enq-panel--rest pr-panel" data-register="forest" aria-label="No proposal open">
-          <div className="enq-panel__body">
-            <p className="enq-eyebrow">Proposals</p>
-            <p className="pr-rest">Open a proposal to write its next version, send it, and read what the client said.</p>
-          </div>
-        </section>
-      ) : null}
+            {list.status === "ready" && rows.length === 0 && (
+              <div className="enq-empty">
+                <h2>{filter === "all" ? "No proposals yet" : `Nothing under ${groupWords(filter)}`}</h2>
+                <p>{filter === "all" ? "A proposal is drafted from a deal in the pipeline, or with New proposal." : "Choose All to see every proposal."}</p>
+              </div>
+            )}
+
+            <ProposalsLedger rows={rows} selectedId={openId} nowMs={nowMs} year={year} onOpen={(row) => { openProposal(row.id, true); }} />
+
+            {total !== null && total > rows.length && list.status === "ready" && (
+              <div className="enq-more" data-testid="proposals-more">
+                <p className="enq-next__hint">Showing {rows.length.toLocaleString("en-GB")} of {total.toLocaleString("en-GB")}.</p>
+                <button type="button" className="enq-button" onClick={loadMore} disabled={loadingMore || listReading} aria-busy={loadingMore}>
+                  {loadingMore && <ActivityIndicator size={18} />}
+                  {loadingMore ? "Reading more…" : `Show more (${(total - rows.length).toLocaleString("en-GB")} more)`}
+                </button>
+                {moreFailed && <p className="enq-confirm__error" role="alert">The next proposals could not be read. Those shown are as they were.</p>}
+              </div>
+            )}
+          </section>
+        )}
+
+        {proposal !== null ? (
+          <ProposalPanel key={proposal.id} proposal={proposal} {...panelProps} />
+        ) : detail.status !== "idle" ? (
+          <section className="enq-panel pr-panel" data-register="forest" aria-label="Proposal" aria-busy={detail.status === "loading"}>
+            <div className="enq-panel__body">
+              <div className="enq-panel__bar">
+                <span />
+                <button type="button" className="enq-close" onClick={closeProposal} aria-label="Close proposal"><X size={18} aria-hidden="true" /></button>
+              </div>
+              {detail.status === "loading" && <ActivityStatus variant="panel">Opening the proposal…</ActivityStatus>}
+              {detail.status === "missing" && (
+                <p className="enq-next__hint" role="alert" data-testid="proposal-link-failure">This proposal is not here any more. It may have been removed.</p>
+              )}
+              {detail.status === "error" && (
+                <>
+                  <p className="enq-next__hint" role="alert" data-testid="proposal-link-failure">The proposal could not be opened.</p>
+                  <div className="enq-actions">
+                    <button type="button" className="enq-quiet" onClick={() => { setTarget((current) => current === null ? null : { ...current, read: current.read + 1, quietly: false }); }}>
+                      Try again
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+        ) : wide ? (
+          <section className="enq-panel enq-panel--rest pr-panel" data-register="forest" aria-label="No proposal open">
+            <div className="enq-panel__body">
+              <p className="enq-eyebrow">Proposals</p>
+              <p className="pr-rest">Open a proposal to write its next version, send it, and read what the client said.</p>
+            </div>
+          </section>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -514,6 +514,24 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
     expect(again.getByTestId<HTMLTextAreaElement>("answer-note").value).toBe("Rang on Friday morning.");
   });
 
+  // Opened by its address the desk moves the focus nowhere, and what was kept does not take it either.
+  it.each([
+    { what: "a name", mock: mocks.updateProposalTitle, leave: async (panel: Panel) => { await rename(panel, "Spring gala"); }, kept: "rename-input", value: "Spring gala" },
+    { what: "an answer", mock: mocks.transitionProposal, leave: answer, kept: "answer-note", value: "Rang on Friday morning." },
+  ])("leaves the keyboard where it is when the desk is opened at that proposal with $what kept for it", async ({ what, mock, leave, kept, value }) => {
+    existing = [what === "a name" ? proposal() : sent()];
+    const slow = deferred<Row>();
+    mock.mockReturnValue(slow.promise);
+    const view = render(<ProposalsDesk />);
+    await leave(await open());
+    view.unmount();
+    await fail(slow);
+    render(<ProposalsDesk proposalId="p1" />);
+    expect((await screen.findByTestId<HTMLInputElement>(kept)).value).toBe(value);
+    await act(async () => { await Promise.resolve(); });
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("offers no second press when the desk is opened again meanwhile, and shows what the first one did", async () => {
     existing = [sent()];
     const slow = deferred<Row>();
@@ -841,7 +859,7 @@ describe("the keyboard's place when another proposal is pressed", () => {
       presses += 1;
       screen.getByTestId("proposal-row-p2").click();
     };
-    render(<Profiler id="desk" onRender={() => { queueMicrotask(pressAtOnce); }}><ProposalsDesk /></Profiler>);
+    render(<Profiler id="desk" onRender={pressAtOnce}><ProposalsDesk /></Profiler>);
     await open();
     change("p1", { status: "sent", currentVersion: 1, sentVersion: 1, linkOpen: true });
     window.dispatchEvent(new Event("focus"));
