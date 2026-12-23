@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 import {
@@ -10,6 +10,8 @@ import {
   type ProposalResponseAction,
   type PublicProposal,
 } from "../api/proposals.js";
+import { saveMayHaveLanded } from "../lib/may-have-landed.js";
+import { newOperationId } from "../lib/operation-id.js";
 import { ProposalDocument } from "../components/proposal/ProposalDocument.js";
 import { ClientDeposit, type DepositReturn } from "../components/proposal/ClientDeposit.js";
 import { ClientContract } from "../components/proposal/ClientContract.js";
@@ -29,39 +31,54 @@ import { useLatestRequest } from "../hooks/use-latest-request.js";
 // keeping what was typed. A newer version, or the same one sent again, that
 // arrives by any read is said so before it can be answered. The two actions
 // are exactly the ones the state machine grants a client on a sent proposal.
+//
+// An answer whose own answer was lost on the way is never called failed: the
+// proposal is read again, and only that read says whether it is there. When
+// it cannot be read either, the page says that nobody can tell from here, and
+// that sending again is safe: a version is accepted once, and words sent again
+// go under the same id, which the API keeps once.
 // ---------------------------------------------------------------------------
 
 type LoadState =
   | { readonly kind: "loading" }
-  | { readonly kind: "error" }
+  /** The link opens nothing: withdrawn, retired, or not a link of ours. */
+  | { readonly kind: "closed" }
+  /** The proposal could not be read just now; nothing is known of the link. */
+  | { readonly kind: "unreachable" }
   | { readonly kind: "ready"; readonly proposal: PublicProposal };
 
-/** What this visit's own answer did, said where the buttons were. */
-type Outcome = "accepted" | "already_accepted" | "changes_requested";
+/** What this visit's own answer did, said where the buttons were. `stands`: an
+ *  acceptance whose answer was lost, found accepted when it was read again. */
+type Outcome = "accepted" | "already_accepted" | "stands" | "changes_requested";
 
 const OUTCOME_WORDS: Readonly<Record<Outcome, string>> = {
   accepted: "You accepted this version. The venue team has been told.",
   already_accepted: "This version had already been accepted. Nothing more is needed.",
+  stands: "This version is accepted. Nothing more is needed.",
   changes_requested: "Your changes went to the venue team. This version is on hold until they send the next one.",
 };
 
-/** Why an answer did not land: a newer version, a proposal that moved on,
- *  or a failure to arrive. The words are chosen once the proposal has been
- *  read again, from what the page then shows, so they are never about a form
- *  that is gone. */
-type Failure = "version" | "moved" | "failed";
+/** Why an answer did not land: a newer version, a proposal that moved on, a
+ *  refusal, too many tries in an hour, or an answer nobody heard back about.
+ *  The words are chosen once the proposal has been read again, from what the
+ *  page then shows, so they are never about a form that is gone. */
+type Failure = "version" | "moved" | "failed" | "busy" | "unheard";
 
 /** A refusal, whether the proposal could then be read again, and the send
  *  (version and when it was sent) the page showed once it was. */
 interface Refusal {
   readonly why: Failure;
+  /** What was sent: an answer, or a message in the conversation. */
+  readonly action: ProposalResponseAction | "message";
   readonly reread: boolean;
   readonly version: number;
   readonly sentAt: string | null;
 }
 
 function failureOf(error: unknown): Failure {
+  if (saveMayHaveLanded(error)) return "unheard";
   if (!(error instanceof ApiError)) return "failed";
+  if (error.code === "RATE_LIMITED") return "busy";
   if (error.code === "PROPOSAL_VERSION_CHANGED") return "version";
   if (error.code === "PROPOSAL_STATUS_CHANGED" || error.code === "NOT_AWAITING_RESPONSE" || error.code === "INVALID_TRANSITION") return "moved";
   if (error.status === 404 || error.status === 410) return "moved";
@@ -73,14 +90,71 @@ const NEWER_VERSION = "A newer version was sent after you opened this page. It i
 const SENT_AGAIN = "The venue team sent this version to you again. You can answer it below.";
 
 /** The words for a failed answer, beside a form that is still there. */
-const OPEN_FAILURE_WORDS: Readonly<Record<Failure, string>> = {
+const OPEN_FAILURE_WORDS: Readonly<Record<Exclude<Failure, "unheard">, string>> = {
   version: "A newer version arrived after you opened this page. It is shown above now; what you typed is still here.",
   moved: "This proposal changed while your answer was on its way. It is shown above now; what you typed is still here.",
   failed: "Your answer did not reach the venue team. Please try again, or contact them directly.",
+  busy: "Your answer was not taken: too much was sent from your connection in the last hour. What you typed is still here. Please try again later, or contact the venue team directly.",
 };
 
 /** A refusal whose proposal could not be read again: nothing newer is shown. */
 const UNREAD_WORDS = "Your answer was not taken, because this proposal changed while it was on its way. Please reload the page to see it as it stands; what you typed is still here.";
+
+/** An answer nobody heard back about: not there when the proposal was read
+ *  again, or, when it could not be read, not for this page to say. */
+const UNHEARD_WORDS: Readonly<Record<ProposalResponseAction, { readonly missing: string; readonly unknown: string }>> = {
+  accept: {
+    missing: "Your answer did not reach the venue team: this version is not accepted yet. Please press Accept again. It can only be accepted once.",
+    unknown: "This page lost its connection, so it cannot tell whether your acceptance reached the venue team. Please press Accept again once you are back online. It can only be accepted once.",
+  },
+  request_changes: {
+    missing: "Your request did not reach the venue team. It is still here; please send it again.",
+    unknown: "This page lost its connection, so it cannot tell whether your request reached the venue team. It is still here. Please send it again once you are back online: they get it only once.",
+  },
+};
+
+/** Beside the decision's form, why its answer is not there. */
+function answerFailureWords(failure: Refusal): string {
+  if (failure.why === "unheard") {
+    const words = UNHEARD_WORDS[failure.action === "accept" ? "accept" : "request_changes"];
+    return failure.reread ? words.missing : words.unknown;
+  }
+  return failure.reread ? OPEN_FAILURE_WORDS[failure.why] : UNREAD_WORDS;
+}
+
+/** How many times the client's side of the thread says exactly these words. */
+function timesSaid(proposal: PublicProposal, kind: "comment" | "request_changes", words: string): number {
+  return (proposal.comments ?? []).filter((comment) => comment.from === "client" && comment.kind === kind && comment.body === words).length;
+}
+
+/** One message of the client's: the id it goes under, and how often the thread said its words when it was first sent. */
+interface OwnMessage {
+  readonly words: string;
+  readonly id: string;
+  readonly saidBefore: number;
+}
+
+/**
+ * The id the client's words go under: the same for the same words until they
+ * are known to have arrived, so words sent again after a lost answer are kept
+ * once. The same words written afresh later are a new message. What the thread
+ * said before is counted at the first press: a message that landed then, and
+ * was read with a later one's answer, is not taken for an older one.
+ */
+function useMessageId(): { readonly idFor: (words: string, saidNow: number) => OwnMessage; readonly spent: () => void } {
+  const current = useRef<OwnMessage | null>(null);
+  const idFor = useCallback((words: string, saidNow: number): OwnMessage => {
+    if (current.current?.words !== words) current.current = { words, id: newOperationId(), saidBefore: saidNow };
+    return current.current;
+  }, []);
+  const spent = useCallback((): void => { current.current = null; }, []);
+  return useMemo(() => ({ idFor, spent }), [idFor, spent]);
+}
+
+/** The API would not keep words under the id they came with: the next try takes a new one. */
+function idRefused(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "MESSAGE_ID_TAKEN";
+}
 
 export function ProposalPage(): ReactElement {
   const { shareCode, token } = useParams<{ shareCode?: string; token?: string }>();
@@ -107,23 +181,25 @@ export function ProposalPage(): ReactElement {
   }, []);
   const reads = useLatestRequest();
   const unavailableRef = useRef<HTMLHeadingElement | null>(null);
-  const wasReady = useRef(false);
+  // Whether the focus was on something the next sentence replaces.
+  const takesFocus = useRef(false);
 
   const read = useCallback((words: string | null = null): Promise<PublicProposal | null> => {
     const owns = reads.begin();
     const loader = hasToken ? getProposalShare(token) : shareCode !== undefined && shareCode.length > 0 ? getPublicProposal(shareCode) : null;
     if (loader === null) {
-      setState({ kind: "error" });
+      setState({ kind: "closed" });
       return Promise.resolve(null);
     }
     return loader.then(
       (proposal) => { if (owns()) setState({ kind: "ready", proposal }); return proposal; },
       (error: unknown) => {
-        // A link withdrawn or retired is no longer the client's to read; a
-        // read that only failed to arrive keeps the page as it was.
-        const closed = error instanceof ApiError && (error.status === 404 || error.status === 410);
+        // A link withdrawn or retired, or copied short (400), opens nothing.
+        // A read that only failed to arrive says nothing of the link, and
+        // keeps a page already open as it was.
+        const closed = error instanceof ApiError && (error.status === 404 || error.status === 410 || error.status === 400);
         if (owns()) {
-          setState((current) => current.kind === "ready" && !closed ? current : { kind: "error" });
+          setState((current) => closed ? { kind: "closed" } : current.kind === "ready" ? current : { kind: "unreachable" });
           if (closed) setKept(words);
         }
         return null;
@@ -137,12 +213,18 @@ export function ProposalPage(): ReactElement {
     if (state.kind === "ready") document.title = documentTitle(state.proposal);
   }, [state]);
 
-  // A link that closes while the page is open takes the focus to the sentence
-  // that says so, since the form that had it is gone.
+  // A link that closes while the page is open, or a try again that fails,
+  // takes the focus to the sentence that says so, since what had it is gone.
   useEffect(() => {
-    if (state.kind === "error" && wasReady.current) unavailableRef.current?.focus();
-    wasReady.current = state.kind === "ready";
+    if (state.kind === "loading") return;
+    if (state.kind !== "ready" && takesFocus.current) unavailableRef.current?.focus();
+    takesFocus.current = state.kind === "ready";
   }, [state.kind]);
+  const tryAgain = (): void => {
+    takesFocus.current = true;
+    setState({ kind: "loading" });
+    void read();
+  };
 
   if (state.kind === "loading") {
     return (
@@ -152,7 +234,21 @@ export function ProposalPage(): ReactElement {
     );
   }
 
-  if (state.kind === "error") {
+  if (state.kind === "unreachable") {
+    return (
+      <main aria-label="Client proposal" className="pd-page" data-register="ivory">
+        <div className="pd-sheet pd-state" data-testid="proposal-unreachable">
+          <h1 ref={unavailableRef} tabIndex={-1}>The proposal could not be opened just now</h1>
+          <p>Your link may be fine. Please check your connection and try again.</p>
+          <div className="pd-actions pd-state__actions">
+            <button type="button" className="pd-button" onClick={tryAgain}>Try again</button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (state.kind === "closed") {
     return (
       <main aria-label="Client proposal" className="pd-page" data-register="ivory">
         <div className="pd-sheet pd-state">
@@ -182,14 +278,14 @@ export function ProposalPage(): ReactElement {
         conversation={hasToken
           ? <Conversation proposal={state.proposal} token={token} text={message} onText={writeMessage} onSettled={settleMessage} onPosted={read} />
           : null}
-        decision={(
+        decision={<Decision proposal={state.proposal} token={hasToken ? token : null} shareCode={shareCode ?? null} onAnswered={read} />}
+        // Once accepted, what the venue asks for next: the contract to sign, and the deposit.
+        settle={hasToken && state.proposal.status === "accepted" ? (
           <>
-            <Decision proposal={state.proposal} token={hasToken ? token : null} shareCode={shareCode ?? null} onAnswered={read} />
-            {/* Once accepted, what the venue asks for next: the contract to sign, and the deposit. */}
-            {hasToken && state.proposal.status === "accepted" && <ClientContract token={token} />}
-            {hasToken && state.proposal.status === "accepted" && <ClientDeposit token={token} returned={depositReturn} />}
+            <ClientContract token={token} />
+            <ClientDeposit token={token} returned={depositReturn} />
           </>
-        )}
+        ) : null}
       />
     </main>
   );
@@ -226,6 +322,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
   const [notice, setNotice] = useState<string | null>(null);
   const [seen, setSeen] = useState<{ readonly version: number; readonly sentAt: string | null }>({ version: proposal.version, sentAt: proposal.sentAt });
   const [returnFocus, setReturnFocus] = useState<ProposalResponseAction | null>(null);
+  const messageId = useMessageId();
   const outcomeRef = useRef<HTMLParagraphElement | null>(null);
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
@@ -301,37 +398,55 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
     setFailure(null);
     setNotice(null);
     const { version, sentAt } = proposal;
+    const asked = note.trim();
+    const own = action === "request_changes" && token !== null ? messageId.idFor(asked, timesSaid(proposal, "request_changes", asked)) : null;
+    const askedBefore = own?.saidBefore ?? timesSaid(proposal, "request_changes", asked);
+    // The answer stands on the send it landed on: the one the page showed,
+    // or, when the proposal was sent again meanwhile with this version, the
+    // one the read shows the answer settled. A read that shows it sent is a
+    // send after the answer, which the answer no longer describes.
+    const settle = (kind: Outcome, shown: PublicProposal | null): void => {
+      const landed = shown !== null && shown.status !== "sent" && shown.version === version ? shown.sentAt : sentAt;
+      setOutcome({ kind, version, sentAt: landed });
+      // The request is in the thread now; should the outcome give way to a
+      // new send, the form comes back empty rather than holding it unsent.
+      if (action === "request_changes") {
+        messageId.spent();
+        setNote("");
+        setAsking(false);
+      }
+    };
     try {
       let already = false;
       if (token !== null) {
         if (action === "accept") already = (await approveProposalShare(token, { authorName: name.trim(), version })).already === true;
-        else await commentOnProposalShare(token, { body: note.trim(), kind: "request_changes", version });
+        else await commentOnProposalShare(token, { body: asked, kind: "request_changes", version, messageId: own?.id });
       } else if (shareCode !== null) {
         await respondToProposal(shareCode, action, action === "request_changes" ? note.trim() : undefined, version);
       } else {
         throw new Error("Missing proposal link");
       }
-      // The answer stands on the send it landed on: the one the page showed,
-      // or, when the proposal was sent again meanwhile with this version, the
-      // one the read shows the answer settled. A read that shows it sent is a
-      // send after the answer, which the answer no longer describes.
       const shown = await onAnswered();
-      const landed = shown !== null && shown.status !== "sent" && shown.version === version ? shown.sentAt : sentAt;
-      setOutcome({ kind: action === "accept" ? already ? "already_accepted" : "accepted" : "changes_requested", version, sentAt: landed });
-      // The request is in the thread now; should the outcome give way to a
-      // new send, the form comes back empty rather than holding it unsent.
-      if (action === "request_changes") {
-        setNote("");
-        setAsking(false);
-      }
+      settle(action === "accept" ? already ? "already_accepted" : "accepted" : "changes_requested", shown);
     } catch (error: unknown) {
       const why = failureOf(error);
-      // Refused, the proposal is read again first, and the words then chosen
-      // from what that read shows.
-      const words = action === "request_changes" && note.trim() !== "" ? note.trim() : null;
-      const shown = why === "failed" ? null : await onAnswered(words);
+      if (idRefused(error)) messageId.spent();
+      // Refused, or not heard back about, the proposal is read again first,
+      // and the words then chosen from what that read shows.
+      const words = action === "request_changes" && asked !== "" ? asked : null;
+      const unread = why === "failed" || why === "busy";
+      const shown = unread ? null : await onAnswered(words);
+      // Its own answer was lost, but the proposal shows it arrived.
+      const there = why === "unheard" && shown !== null && (action === "accept"
+        ? shown.status === "accepted" && shown.version === version
+        : timesSaid(shown, "request_changes", asked) > askedBefore);
+      if (there) {
+        settle(action === "accept" ? "stands" : "changes_requested", shown);
+        return;
+      }
       setFailure({
-        why, reread: why === "failed" || shown !== null,
+        why: why === "unheard" && shown !== null && shown.version !== version ? "version" : why,
+        action, reread: unread || shown !== null,
         version: shown?.version ?? version, sentAt: shown === null ? sentAt : shown.sentAt,
       });
       setReturnFocus(action);
@@ -431,7 +546,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
       </div>
 
       {failure !== null && (
-        <p role="alert" className="pd-decision__error">{failure.reread ? OPEN_FAILURE_WORDS[failure.why] : UNREAD_WORDS}</p>
+        <p role="alert" className="pd-decision__error">{answerFailureWords(failure)}</p>
       )}
     </section>
   );
@@ -461,6 +576,24 @@ function carriesSent(current: string, words: string): boolean {
   return current.trimStart().startsWith(words);
 }
 
+/** Beside the message box, why the message in it is not in the thread. */
+function messageFailureWords(failure: Refusal | null): string {
+  switch (failure?.why) {
+    case "failed":
+      return "Your message was not posted. It is still here; please try again.";
+    case "busy":
+      return "Your message was not posted: too much was sent from your connection in the last hour. It is still here. Please try again later, or contact the venue team directly.";
+    case "unheard":
+      return failure.reread
+        ? "Your message was not posted. It is still here; please try again."
+        : "This page lost its connection, so it cannot tell whether your message was posted. It is still here. Please send it again once you are back online: it is posted only once.";
+    default:
+      return failure?.reread === false
+        ? "Your message was not posted, because this proposal changed while it was on its way. Please reload the page to see it as it stands; your message is still here."
+        : "This proposal changed while your message was on its way. It is still here; you can send it again.";
+  }
+}
+
 function Conversation({ proposal, token, text, onText, onSettled, onPosted }: {
   readonly proposal: PublicProposal;
   readonly token: string;
@@ -479,6 +612,7 @@ function Conversation({ proposal, token, text, onText, onSettled, onPosted }: {
   // The message on its way, and whether the box has gone on carrying it
   // unchanged at its start since it was sent.
   const sending = useRef<{ readonly words: string; intact: boolean } | null>(null);
+  const messageId = useMessageId();
   const [failure, setFailure] = useState<Refusal | null>(null);
   const [returnFocus, setReturnFocus] = useState(false);
   const fieldRef = useRef<HTMLTextAreaElement | null>(null);
@@ -508,36 +642,43 @@ function Conversation({ proposal, token, text, onText, onSettled, onPosted }: {
     const sent = text;
     const tracking = { words: sent.trim(), intact: true };
     sending.current = tracking;
+    const { id, saidBefore } = messageId.idFor(tracking.words, timesSaid(proposal, "comment", tracking.words));
+    // Delivered: the sent words leave the box. Only words still carried as
+    // sent are taken off.
+    const delivered = (): void => {
+      messageId.spent();
+      onSettled(token, (current) => tracking.intact ? wordsAfterSending(current, sent) : current);
+      if (sending.current === tracking) sending.current = null;
+    };
     // With the version on the page, so the venue team is told which one it is about.
-    commentOnProposalShare(token, { body: sent.trim(), kind: "comment", version: proposal.version })
+    commentOnProposalShare(token, { body: tracking.words, kind: "comment", version: proposal.version, messageId: id })
       .then(() => {
-        // Delivered: the sent words leave the box before the proposal is
-        // read again, so a proposal that closed meanwhile never offers them
-        // to send again. Only words still carried as sent are taken off.
-        onSettled(token, (current) => tracking.intact ? wordsAfterSending(current, sent) : current);
-        if (sending.current === tracking) sending.current = null;
+        // Before the proposal is read again, so a proposal that closed
+        // meanwhile never offers them to send again.
+        delivered();
         return onPosted();
       })
       .catch(async (error: unknown) => {
-        if (sending.current === tracking) sending.current = null;
-        // Refused, the proposal is read again first, and the words then
-        // chosen from what that read shows.
+        // Refused, or not heard back about, the proposal is read again
+        // first, and the words then chosen from what that read shows.
         const why = failureOf(error);
-        const shown = why === "failed" ? null : await onPosted(text.trim());
-        setFailure({ why, reread: why === "failed" || shown !== null, version: shown?.version ?? proposal.version, sentAt: shown?.sentAt ?? proposal.sentAt });
+        if (idRefused(error)) messageId.spent();
+        const unread = why === "failed" || why === "busy";
+        const shown = unread ? null : await onPosted(tracking.words);
+        // Its own answer was lost, but the thread shows it arrived.
+        if (why === "unheard" && shown !== null && timesSaid(shown, "comment", tracking.words) > saidBefore) {
+          delivered();
+          return;
+        }
+        if (sending.current === tracking) sending.current = null;
+        setFailure({ why, action: "message", reread: unread || shown !== null, version: shown?.version ?? proposal.version, sentAt: shown?.sentAt ?? proposal.sentAt });
         setReturnFocus(true);
       })
       .finally(() => { setPosting(false); });
   };
 
   // Chosen from what the page now shows: open, the message can go again.
-  const words = !open
-    ? "This proposal is no longer taking messages here."
-    : failure?.why === "failed"
-      ? "Your message was not posted. It is still here; please try again."
-      : failure?.reread === false
-        ? "Your message was not posted, because this proposal changed while it was on its way. Please reload the page to see it as it stands; your message is still here."
-        : "This proposal changed while your message was on its way. It is still here; you can send it again.";
+  const words = open ? messageFailureWords(failure) : "This proposal is no longer taking messages here.";
 
   return (
     <section className="pd-conversation pd-section" aria-labelledby={headingId} data-testid="proposal-comments">

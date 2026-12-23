@@ -101,6 +101,7 @@ export function paymentView(row: PaymentRow): DepositPaymentView {
     amountMinor: row.amountMinor,
     currency: CurrencySchema.parse(row.currency),
     amountReceivedMinor: row.amountReceivedMinor,
+    ...(row.currencyReceived === null || row.currencyReceived.toUpperCase() === row.currency.toUpperCase() ? {} : { currencyReceived: row.currencyReceived.toUpperCase() }),
     amountRefundedMinor: row.amountRefundedMinor,
     failureMessage: row.failureMessage,
     createdAt: row.createdAt.toISOString(),

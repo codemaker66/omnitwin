@@ -297,6 +297,40 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
       expect(gateway.created.length).toBe(before);
       const { rows } = await pool.query("SELECT title FROM event_plan_notifications WHERE venue_id = $1", [f.venueId]);
       expect(rows.map((row: { title: string }) => row.title)).toContain("Deposit could not be paid");
+      expect(res.body.error).toBe("This deposit no longer matches the proposal that was accepted, so it cannot be paid. The venue team has been told.");
+    });
+
+    it("is not told that the venue team knows of it when their notice could not be written", async () => {
+      const f = await accepted();
+      const requestId = (await ask(f, { basis: "percent", percentBasisPoints: 2_000 })).body.data?.id ?? "";
+      await pool.query("UPDATE proposal_deposit_requests SET amount_minor = 40000 WHERE id = $1", [requestId]);
+      await pool.query("ALTER TABLE event_plan_notifications ADD CONSTRAINT test_only_no_deposit_notice CHECK (title <> 'Deposit could not be paid') NOT VALID");
+      try {
+        const res = await pay(f, requestId);
+        expect([res.status, res.body.code]).toEqual([409, "DEPOSIT_AMOUNT_MISMATCH"]);
+        expect(res.body.error).toBe("This deposit no longer matches the proposal that was accepted, so it cannot be paid. Please tell the venue team.");
+      } finally {
+        await pool.query("ALTER TABLE event_plan_notifications DROP CONSTRAINT test_only_no_deposit_notice");
+      }
+    });
+
+    it("cannot be paid on a page that could not be put on record: it is closed at Stripe, and the next press opens one that is", async () => {
+      const f = await accepted();
+      const requestId = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      const [created, closed] = [gateway.created.length, gateway.expired.length];
+      await pool.query("ALTER TABLE deposit_payments ADD CONSTRAINT test_only_no_payment CHECK (false) NOT VALID");
+      try {
+        expect((await pay(f, requestId)).status).toBe(500);
+      } finally {
+        await pool.query("ALTER TABLE deposit_payments DROP CONSTRAINT test_only_no_payment");
+      }
+      expect([gateway.created.length - created, gateway.expired.length - closed]).toEqual([1, 1]);
+      const opened = await pay(f, requestId);
+      expect(opened.status).toBe(200);
+      const onRecord = await sessionsOf(requestId);
+      expect(onRecord).toHaveLength(1);
+      expect(opened.body.data?.url.endsWith(onRecord[0]?.session ?? "none")).toBe(true);
+      expect(gateway.expired).not.toContain(onRecord[0]?.session);
     });
 
     it("is refused once paid, and the venue can no longer withdraw it", async () => {
@@ -403,6 +437,24 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
       expect(withdrawn.status).toBe(502);
       expect(withdrawn.body.error).toContain("If they pay on it, the payment is recorded");
     });
+
+    it("asks Stripe about the page again when a withdrawn request is withdrawn again, and says so while it cannot be closed", async () => {
+      const f = await accepted();
+      const requestId = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      await pay(f, requestId);
+      const [attempt] = await sessionsOf(requestId);
+      const withdraw = () => call<DepositRequestView>("POST", `/proposals/${f.proposalId}/deposit/${requestId}/cancel`, f.staff);
+      gateway.failNextClose = true;
+      expect((await withdraw()).status).toBe(502);
+      gateway.failNextClose = true;
+      const second = await withdraw();
+      expect(second.status).toBe(502);
+      expect(second.body.error).toContain("could not be reached to close the payment page");
+      const third = await withdraw();
+      expect(third.status).toBe(200);
+      expect(third.body.data?.state).toBe("cancelled");
+      expect(gateway.expired.filter((session) => session === attempt?.session)).toHaveLength(1);
+    });
   });
 
   describe("after a refund", () => {
@@ -422,6 +474,29 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
       const withdrawn = await call<DepositRequestView>("POST", `/proposals/${f.proposalId}/deposit/${requestId}/cancel`, f.staff);
       expect(withdrawn.status).toBe(200);
       expect((await ask(f, { basis: "amount", amountMinor: 60_000 })).status).toBe(201);
+    });
+  });
+
+  describe("a payment Stripe reported in another currency", () => {
+    it("is told to the venue in that currency's name, and one in the currency asked for is not", async () => {
+      const f = await accepted();
+      const requestId = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      await pay(f, requestId);
+      const [row] = await sessionsOf(requestId);
+      const seen = async () => (await call<StaffDepositView>("GET", `/proposals/${f.proposalId}/deposit`, f.staff)).body.data?.requests[0];
+      expect((await seen())?.payments[0]).not.toHaveProperty("currencyReceived");
+      await stripeSays("checkout.session.completed", { ...paidSession(row?.session ?? "", gateway.created.at(-1)?.metadata), currency: "eur" });
+      expect(await seen()).toMatchObject({ state: "mismatch", currency: "GBP", payments: [{ state: "mismatch", currency: "GBP", amountReceivedMinor: 50_000, currencyReceived: "EUR" }] });
+
+      // Another amount in the right money is told by its amount alone: naming the currency would say that it was the wrong one.
+      const less = await accepted();
+      const second = (await ask(less, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      await pay(less, second);
+      const [its] = await sessionsOf(second);
+      await stripeSays("checkout.session.completed", { ...paidSession(its?.session ?? "", gateway.created.at(-1)?.metadata), amount_total: 40_000 });
+      const told = (await call<StaffDepositView>("GET", `/proposals/${less.proposalId}/deposit`, less.staff)).body.data?.requests[0]?.payments[0];
+      expect(told).toMatchObject({ state: "mismatch", currency: "GBP", amountReceivedMinor: 40_000 });
+      expect(told).not.toHaveProperty("currencyReceived");
     });
   });
 
@@ -457,6 +532,22 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
   });
 
   describe("with payments refused (a live key without the live flag)", () => {
+    it("says so when a request is withdrawn whose payment page it cannot close, and nothing when there is no page", async () => {
+      const f = await accepted();
+      const first = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      const withdraw = (id: string) => call<DepositRequestView>("POST", `/proposals/${f.proposalId}/deposit/${id}/cancel`, f.staff, undefined, refusedServer);
+      expect((await withdraw(first)).status).toBe(200);
+      const second = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      await pay(f, second);
+      const closed = gateway.expired.length;
+      const res = await withdraw(second);
+      expect([res.status, res.body.code]).toEqual([502, "PAYMENT_PROVIDER_UNAVAILABLE"]);
+      expect(res.body.error).toMatch(/^Withdrawn, but deposits are switched off for this venue just now/u);
+      expect(gateway.expired.length).toBe(closed);
+      const { rows } = await pool.query("SELECT cancelled_at IS NOT NULL AS withdrawn FROM proposal_deposit_requests WHERE id = $1", [second]);
+      expect(rows[0]).toEqual({ withdrawn: true });
+    });
+
     it("takes nothing: the venue cannot ask, the client finds nothing to pay, and the webhook answers 503", async () => {
       const f = await accepted();
       expect((await ask(f, { basis: "amount", amountMinor: 50_000 })).status).toBe(201);

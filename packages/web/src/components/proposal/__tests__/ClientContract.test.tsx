@@ -88,12 +88,155 @@ describe("the client's contract", () => {
     expect(screen.getByTestId("sign-contract").textContent).toBe("Sign version 2");
   });
 
+  // -------------------------------------------------------------------------
+  // The answer to signing is the record itself; when it is lost, only the
+  // contract read again can say whether the signature is there.
+  // -------------------------------------------------------------------------
+
+  const signWith = async (): Promise<void> => {
+    fireEvent.change(await screen.findByLabelText("Your full name"), { target: { value: "Ada Client" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByTestId("sign-contract"));
+  };
+  const lost = new ApiError(0, "Network error", "NETWORK_ERROR");
+  const SIGNED = { signerName: "Ada Client", signedAt: "2026-10-27T11:00:00.000Z" };
+
+  it("shows the signature the venue recorded when the contract cannot be read again after it", async () => {
+    mockGet.mockResolvedValueOnce(view()).mockRejectedValue(lost);
+    mockSign.mockResolvedValue({ ...SIGNED, already: false });
+    render(<ClientContract token={TOKEN} />);
+    await signWith();
+    const sentence = await screen.findByTestId("contract-signed");
+    expect(sentence.textContent).toBe("Signed by Ada Client on 27 October 2026.");
+    expect(document.activeElement).toBe(sentence);
+    expect(screen.queryByTestId("contract-sign")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["the connection drops", lost],
+    ["a gateway gives up", new ApiError(504, "Gateway timeout", "HTTP_504")],
+    ["the answer cannot be read", new ApiError(200, "Unreadable", "RESPONSE_VALIDATION_ERROR")],
+  ])("shows the signature that is there though %s", async (_why, failure) => {
+    mockGet.mockResolvedValueOnce(view()).mockResolvedValue(view({ signature: SIGNED }));
+    mockSign.mockRejectedValue(failure);
+    render(<ClientContract token={TOKEN} />);
+    await signWith();
+    const sentence = await screen.findByTestId("contract-signed");
+    expect(sentence.textContent).toBe("Signed by Ada Client on 27 October 2026.");
+    expect(document.activeElement).toBe(sentence);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says nothing was signed only once the contract says so, and keeps the name and the tick", async () => {
+    mockGet.mockResolvedValue(view());
+    mockSign.mockRejectedValue(lost);
+    render(<ClientContract token={TOKEN} />);
+    await signWith();
+    expect((await screen.findByRole("alert")).textContent).toBe("Your signature did not reach the venue team. Nothing was signed. Please try again.");
+    expect(mockGet).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText<HTMLInputElement>("Your full name").value).toBe("Ada Client");
+    expect(screen.getByRole<HTMLInputElement>("checkbox").checked).toBe(true);
+    expect(screen.queryByTestId("contract-check-again")).toBeNull();
+  });
+
+  it("says it cannot tell when the contract cannot be read either, and finds the signature on another look", async () => {
+    mockGet.mockResolvedValueOnce(view()).mockRejectedValueOnce(lost).mockRejectedValueOnce(lost).mockResolvedValue(view({ signature: SIGNED }));
+    mockSign.mockRejectedValue(lost);
+    render(<ClientContract token={TOKEN} />);
+    await signWith();
+    const words = "This page lost its connection, so it cannot tell whether your signature reached the venue team. Check again once you are back online. A version can only be signed once.";
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    fireEvent.click(await screen.findByTestId("contract-check-again"));
+    await waitFor(() => { expect(mockGet).toHaveBeenCalledTimes(3); });
+    // The button stays where the keyboard is while the contract is read.
+    await waitFor(() => { expect(screen.getByTestId("contract-check-again").getAttribute("aria-disabled")).toBe("false"); });
+    expect(screen.getByRole("alert").textContent).toBe(words);
+    fireEvent.click(screen.getByTestId("contract-check-again"));
+    expect((await screen.findByTestId("contract-signed")).textContent).toBe("Signed by Ada Client on 27 October 2026.");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByTestId("contract-check-again")).toBeNull();
+  });
+
+  it("shows the newer version, untick and all, when that is what a lost answer's read finds", async () => {
+    const changed: ContractDocument = { ...DOCUMENT, contractVersion: 2, terms: `${DOCUMENT.terms}\n2. Music ends at midnight.` };
+    mockGet.mockResolvedValueOnce(view()).mockResolvedValue(view({ version: 2, document: changed, documentHash: "d".repeat(64) }));
+    mockSign.mockRejectedValue(lost);
+    render(<ClientContract token={TOKEN} />);
+    await signWith();
+    expect((await screen.findByRole("alert")).textContent).toContain("changed the contract after you opened this page");
+    expect(screen.getByRole<HTMLInputElement>("checkbox").checked).toBe(false);
+  });
+
+  it("says a try past the hour's limit signed nothing, and to try later", async () => {
+    mockGet.mockResolvedValue(view());
+    mockSign.mockRejectedValue(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    render(<ClientContract token={TOKEN} />);
+    await signWith();
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("Nothing was signed: too many tries were made from your connection in the last hour. Please try again later, or contact the venue team.");
+    expect(mockGet).toHaveBeenCalledTimes(1);
+  });
+
   it("offers no signature the venue's link can no longer take", async () => {
     mockGet.mockResolvedValue(view({ signable: false }));
     render(<ClientContract token={TOKEN} />);
     expect((await screen.findByTestId("contract-not-signable")).textContent).toContain("can no longer be signed here");
     expect(screen.getByTestId("contract-document")).toBeTruthy();
     expect(screen.queryByTestId("contract-sign")).toBeNull();
+  });
+
+  it("says it cannot tell, and does not just vanish, when the link has closed before a lost answer could be looked for", async () => {
+    mockGet.mockResolvedValueOnce(view()).mockResolvedValue(null);
+    mockSign.mockRejectedValue(lost);
+    render(<ClientContract token={TOKEN} />);
+    await signWith();
+    const words = await screen.findByText("This page can no longer show the contract, so it cannot tell whether your signature reached the venue team. Please contact them.");
+    await waitFor(() => { expect(document.activeElement).toBe(words); });
+    expect(screen.queryByTestId("contract-sign")).toBeNull();
+  });
+
+  it("does not ask for another try on a link that has closed", async () => {
+    mockGet.mockResolvedValueOnce(view()).mockResolvedValue(null);
+    mockSign.mockRejectedValue(new ApiError(404, "Not found", "NOT_FOUND"));
+    render(<ClientContract token={TOKEN} />);
+    await signWith();
+    expect(await screen.findByText("This contract can no longer be signed here. Please contact the venue team.")).toBeTruthy();
+    expect(screen.getByTestId("client-contract").textContent).not.toContain("try again");
+  });
+
+  /** What only paper shows: the form does not print, so where the signature stands has to. */
+  const onPaper = (): readonly (string | null)[] => Array.from(document.querySelectorAll(".pd-printed-standing"), (line) => line.textContent);
+
+  // The page's own clock at each read: paper says when that was, on the venue's clock (GMT by then).
+  const readAt = (iso: string): void => { vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso)); };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("says on paper that it was not signed at the last read, that the page could not tell, or who signed it", async () => {
+    readAt("2026-10-27T14:05:00.000Z");
+    mockGet.mockResolvedValueOnce(view()).mockRejectedValueOnce(lost).mockResolvedValue(view({ signature: SIGNED }));
+    mockSign.mockRejectedValue(lost);
+    render(<ClientContract token={TOKEN} />);
+    await screen.findByTestId("contract-sign");
+    expect(onPaper()).toEqual(["Not signed when this page last read it, on 27 October 2026 at 14:05."]);
+    // Printed later, it is still what the page read at 14:05.
+    readAt("2026-10-27T16:40:00.000Z");
+    fireEvent.change(screen.getByLabelText("Your full name"), { target: { value: "Ada" } });
+    expect(onPaper()).toEqual(["Not signed when this page last read it, on 27 October 2026 at 14:05."]);
+    await signWith();
+    await screen.findByTestId("contract-check-again");
+    expect(onPaper()).toEqual(["When this was printed, the page could not tell whether this contract had been signed."]);
+    fireEvent.click(screen.getByTestId("contract-check-again"));
+    expect((await screen.findByTestId("contract-signed")).textContent).toBe("Signed by Ada Client on 27 October 2026.");
+    expect(onPaper()).toEqual([]);
+  });
+
+  it("says on paper that a contract which can no longer be signed was not signed at the last read", async () => {
+    readAt("2026-10-27T14:05:00.000Z");
+    mockGet.mockResolvedValue(view({ signable: false }));
+    render(<ClientContract token={TOKEN} />);
+    await screen.findByTestId("contract-not-signable");
+    expect(onPaper()).toEqual(["Not signed when this page last read it, on 27 October 2026 at 14:05."]);
   });
 
   it("shows nothing when the venue has prepared no contract", async () => {
