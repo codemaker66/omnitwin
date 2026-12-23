@@ -39,7 +39,12 @@ No layout is changed. A row of slanted chairs that somebody drew before stands w
   -90 to 180 degrees.
 - `planner-turned-pieces.spec.ts`, in a browser: a chair turned by two presses of Q, a real drag of 4 m along its own
   side, and the same layout opened as the 2D plan.
+- On the code from before, 54 of the 130 cases in those component files fail, and so does the browser case: the row
+  ends 1.4 m beside the line that was dragged. It stops there, so its second half, the 2D plan, has been seen wrong on
+  the old code in the component cases and in pictures, not in that case.
+- Ten faults planted one at a time, each a sign turned back or a turn left out, are all caught.
+- The 2D plan at desk and phone size, the small plan and the older sheet were looked at before and after.
 
 ## Open
 
-- The small plans in the strip have no browser case: the strip needs an event with frozen layouts behind it.
+- The small plans in the strip and the older setup sheet have no browser case: component cases hold them.
