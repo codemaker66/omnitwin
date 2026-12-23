@@ -15,6 +15,7 @@ import {
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../components/shared/EnquiryTrap.js";
 import { submitGuestEnquiry } from "../api/configurations.js";
+import { enquiryFailureWords } from "../api/enquiry-limit-words.js";
 import { useFocusTrap } from "../lib/use-focus-trap.js";
 import { isValidEmail } from "../lib/email-validation.js";
 import { guestToday } from "../lib/guest-today.js";
@@ -30,6 +31,7 @@ import {
   TWIN_ENQUIRE_SUBHEAD,
   TWIN_ENQUIRE_SUCCESS_TITLE,
   TWIN_ENQUIRE_TRUST,
+  TWIN_ENQUIRE_UNANSWERED,
   twinEnquireSuccessBody,
   twinEnquireTitle,
 } from "./twin-copy.js";
@@ -65,6 +67,8 @@ export function TwinEnquiryModal({
   const [emailTouched, setEmailTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  /** The address the enquiry went to, as sent: the field may have changed while it was on its way. */
+  const [sentTo, setSentTo] = useState("");
   /** Counts Sends; the alert below is a new one each Send (review of #405, F1). */
   const [sends, setSends] = useState(0);
   /** Whether a Send has held the message for its length; from then on the
@@ -143,10 +147,15 @@ export function TwinEnquiryModal({
         ...readHiddenTrap(),
       })
         .then(() => {
+          setSentTo(email.trim());
           setSubmitted(true);
         })
         .catch((err: unknown) => {
-          setError(err instanceof Error ? err.message : TWIN_ENQUIRE_GENERIC_ERROR);
+          // A refusal for the route's limits says which and when to send again,
+          // and a send with no answer that it may have arrived; every word is
+          // the form's own, never the API's or the client's ("Validation
+          // failed", "Network error").
+          setError(enquiryFailureWords(err, { refused: TWIN_ENQUIRE_GENERIC_ERROR, unanswered: TWIN_ENQUIRE_UNANSWERED }));
         })
         .finally(() => {
           setIsSubmitting(false);
@@ -189,7 +198,7 @@ export function TwinEnquiryModal({
             {TWIN_ENQUIRE_SUCCESS_TITLE}
           </h2>
           <p className="vv-twin-enq-sub">{twinEnquireSuccessBody(venueName)}</p>
-          <p className="vv-twin-enq-email">{email}</p>
+          <p className="vv-twin-enq-email">{sentTo}</p>
           <button type="button" className="vv-twin-enq-submit" onClick={onClose}>
             {TWIN_ENQUIRE_DONE}
           </button>

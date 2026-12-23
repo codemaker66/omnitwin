@@ -186,10 +186,10 @@
 .pd-quiet { border: 1px solid var(--reg-edge); background: transparent; color: var(--reg-text-1); }
 @media (hover: hover) {
   .pd-button:hover:not(:disabled) { background: var(--reg-primary-hover); }
-  .pd-quiet:hover:not(:disabled) { background: var(--reg-surface-hover); }
+  .pd-quiet:hover:not(:disabled, [aria-disabled="true"]) { background: var(--reg-surface-hover); }
 }
-.pd-button:active:not(:disabled), .pd-quiet:active:not(:disabled) { transform: scale(0.97); }
-.pd-button:disabled, .pd-quiet:disabled { cursor: default; opacity: 0.62; }
+.pd-button:active:not(:disabled), .pd-quiet:active:not(:disabled, [aria-disabled="true"]) { transform: scale(0.97); }
+.pd-button:disabled, .pd-quiet:disabled, .pd-quiet[aria-disabled="true"] { cursor: default; opacity: 0.62; }
 .pd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 14px; }
 
 /* -- The decision (forest) ----------------------------------------------------- */
@@ -210,7 +210,7 @@
 .pd-decision__step:first-of-type { border-top: 0; padding-top: 0; }
 .pd-decision .pd-field { color: var(--reg-text-2); }
 .pd-decision .pd-field input, .pd-decision .pd-field textarea { border-color: var(--reg-edge); background: var(--reg-raised); color: var(--reg-text-1); }
-.pd-decision__error { margin: 0; color: var(--reg-alert); font-size: 14px; }
+.pd-decision__error { margin: 0; color: var(--reg-alert); font-size: 14px; line-height: 1.5; }
 .pd-decision__hint { margin: 0; color: var(--reg-text-2); font-size: 14px; line-height: 1.5; }
 .pd-decision__notice { margin: 0; color: var(--reg-text-1); font-size: 15px; line-height: 1.5; }
 .pd-state__kept { margin-top: 20px; text-align: left; }
@@ -231,6 +231,8 @@
 .pd-settle h2 { margin-bottom: 0; }
 .pd-settle .pd-decision__what { margin: 0; }
 .pd-settle .pd-actions { margin-top: 4px; }
+.pd-settle__replaced:focus { outline: none; }
+.pd-settle__replaced:focus-visible { outline: var(--vv-focus-ring); outline-offset: 4px; }
 .pd-settle__loading { margin: 0 0 24px; color: var(--reg-text-2); font-size: 14px; }
 .pd-settle__test {
   margin: 4px 0 0;
@@ -291,13 +293,14 @@
 .pd-foot p { margin: 0; }
 .pd-foot__venue { margin-top: 6px !important; }
 
-.pd-printed-decision { display: none; }
+.pd-printed-decision, .pd-printed-standing, .pd-foot--paper { display: none; }
 
 /* -- Loading and unavailable ------------------------------------------------------ */
 /* On a small sheet of its own: the sage ground never carries text. */
 .pd-sheet.pd-state { max-width: 560px; margin-top: 14vh; padding: 40px 32px; text-align: center; }
 .pd-state h1 { margin: 0 0 12px; color: var(--reg-text-1); font: 400 32px / 1.15 var(--house-serif); }
 .pd-state p { margin: 0; color: var(--reg-text-2); font-size: 16px; line-height: 1.6; }
+.pd-actions.pd-state__actions { justify-content: center; margin-top: 24px; }
 
 @media (max-width: 560px) {
   /* The date across the top, then the rest two by two. */
@@ -307,6 +310,9 @@
   .pd-facts dd { white-space: normal; }
   .pd-quote table { font-size: 14px; }
   .pd-quote th:nth-child(3), .pd-quote td:nth-child(3) { display: none; }
+  /* Each fact under its name: beside it, an address is a column of single words. */
+  .pd-contract__parties { gap: 12px; }
+  .pd-contract__parties div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -328,6 +334,20 @@
   .pd-section h2 { break-after: avoid; }
   .pd-section svg { max-height: 95mm; }
   .pd-printed-decision { display: block; margin: 0 0 24px; font: 400 17px / 1.4 var(--house-serif); }
+  /* The proposal ends, and the contract starts on a page of its own: whole, with where its signature
+     stands, and without the form. Nothing after it reads as part of it. */
+  .pd-foot--paper { display: block; }
+  .pd-foot--screen, .pd-settle__loading { display: none; }
+  .pd-decision.pd-settle--prints { display: block !important; break-before: page; margin: 0; padding: 0; background: none; }
+  .pd-settle--prints h2 { break-after: avoid; }
+  .pd-settle--prints .pd-decision__what { margin: 0 0 16px; }
+  .pd-settle--prints form, .pd-settle--prints .pd-actions, .pd-settle--prints .pd-decision__error:not(.pd-prints) { display: none; }
+  .pd-contract { display: block; padding: 0; background: none; }
+  .pd-contract > * + * { margin-top: 14px; }
+  .pd-contract__parties div { break-inside: avoid; }
+  .pd-contract__terms-heading { break-after: avoid; }
+  .pd-contract__terms { max-height: none; overflow: visible; }
+  .pd-settle--prints .pd-decision__outcome, .pd-printed-standing { display: block; margin: 20px 0 0; padding-top: 12px; border-top: 1px solid #111111; break-inside: avoid; font: 400 17px / 1.4 var(--house-serif); }
   /* A printed preview says what it is. */
   .pd-band.pd-band--prints { display: block !important; margin: 0 0 16px; padding: 0 0 10px; border-bottom: 1px solid #111111; border-radius: 0; background: none; }
 }

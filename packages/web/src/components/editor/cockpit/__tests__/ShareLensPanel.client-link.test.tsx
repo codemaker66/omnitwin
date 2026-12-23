@@ -53,7 +53,7 @@ const API_ACCESS = resolve(import.meta.dirname, "../../../../../../api/src/utils
 const API_PROPOSALS = resolve(import.meta.dirname, "../../../../../../api/src/routes/proposals.ts");
 const API_SIGN_IN = resolve(import.meta.dirname, "../../../../../../api/src/middleware/auth.ts");
 const API_PROPOSAL_MOVES = resolve(import.meta.dirname, "../../../../../../api/src/state-machines/proposal.ts");
-const API_SERVER = resolve(import.meta.dirname, "../../../../../../api/src/index.ts");
+const API_LIMITER = resolve(import.meta.dirname, "../../../../../../api/src/middleware/rate-limits.ts");
 const source = (path: string): string => readFileSync(path, "utf8").replace(/\r\n/gu, "\n");
 const querySource = source(API_ACCESS);
 const proposalsSource = source(API_PROPOSALS);
@@ -595,9 +595,9 @@ describe("what a link made here does", () => {
   it("reads every refusal it answers from the route that sends it", () => {
     expect(route('server.post("/", { preHandler: [authenticate] }'))
       .toContain('return reply.status(403).send({ error: "Only venue staff or admin can create proposals for this venue", code: "FORBIDDEN" });');
-    const index = source(API_SERVER);
-    expect(index).toContain('error: "Too many requests — please slow down.",\n      code: "RATE_LIMITED",\n      retryAfterSeconds: Math.ceil(context.ttl / 1000),');
-    expect(index).toMatch(/await server\.register\(rateLimit, \{\n {4}max: 100,\n {4}timeWindow: "1 minute",/u);
+    const limiter = source(API_LIMITER);
+    expect(limiter).toContain('error: "Too many requests — please slow down.",\n      code: "RATE_LIMITED",\n      retryAfterSeconds: Math.ceil(context.ttl / 1000),');
+    expect(limiter).toMatch(/await server\.register\(rateLimit, \{\n {4}max: 100,\n {4}timeWindow: "1 minute",/u);
   });
 
   it.each([

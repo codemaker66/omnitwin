@@ -84,6 +84,95 @@ export const DATE_REFUSED =
 export const NOT_KEPT =
   "This browser is not keeping the list. It will be gone when you close this tab. Download it before you leave.";
 
+/** The same, where a copy this browser took earlier is still stored: with any name removed since still in it. */
+export const NOT_KEPT_CHANGES =
+  "This browser is not keeping your latest changes. They will be gone when you close this tab, and an earlier copy of this list stays in this browser. Download the list before you leave.";
+
+/** The paper page, when the list kept here could not be read: no sheet is shown, as none of it is known. */
+export const NOTHING_TO_PRINT =
+  "The list kept here for this plan could not be opened just now, so there is nothing to print yet.";
+export const STILL_NOT_OPENED = "Tried again just now. It still could not be opened.";
+
+/** A press of Print was still waiting when the planner went to another sheet. */
+export const OTHER_SHEET =
+  "You moved to another sheet before the print was ready, so nothing was printed. Press Print to print this one.";
+
+/** On the paper: guests who are on the list and on no sheet. */
+export function noTableWords(guests: number, covers: boolean): string {
+  return covers
+    ? `${String(guests)} more ${guests === 1 ? "guest" : "guests"} on the list ${guests === 1 ? "has" : "have"} no table yet. ${guests === 1 ? "That guest is" : "They are"} not counted here.`
+    : `${counted(guests, "guest", "guests")} on the list ${guests === 1 ? "has" : "have"} no table yet, so ${guests === 1 ? "that guest is" : "they are"} not on this sheet.`;
+}
+
+/** Beside the button that ends the question asked as the tab closes. The browser never says whether a file was saved. */
+export const FILE_ASKED = "Check that the file has been saved before you close this tab.";
+
+/** The tables form was open, with a number typed, while the tables changed: another tab's list was taken up, or Undo pressed. */
+export function tablesChangedWords(tables: number): string {
+  return `The tables were changed while this form was open, so your number was not used. There ${tables === 1 ? "is" : "are"} ${counted(tables, "table", "tables")} now.`;
+}
+
+/**
+ * Which question stands before a delete: the first, or one asked anew, as the
+ * list was no longer the one the question before it was about. "changed":
+ * another tab's list was taken up. "kept-over": a change made here was kept
+ * over another tab's list.
+ */
+export type DeleteAsked = "first" | "changed" | "kept-over";
+
+/** The question before a delete. */
+export function deleteQuestion(guests: number, asked: DeleteAsked): string {
+  if (asked === "first") {
+    return guests > 0
+      ? `Delete the ${counted(guests, "name", "names")} from this browser? Undo cannot bring them back.`
+      : "Delete this list from this browser? Undo cannot bring it back.";
+  }
+  const now = asked === "changed" ? " now" : "";
+  const head = asked === "changed"
+    ? "This list was changed in another tab, so nothing was deleted."
+    : "This list was also changed in another tab. This tab's version was kept, and nothing was deleted.";
+  return guests > 0
+    ? `${head} Delete the ${counted(guests, "name", "names")} it has${now}? Undo cannot bring ${guests === 1 ? "it" : "them"} back.`
+    : `${head} It has no names${now}. Delete it? Undo cannot bring it back.`;
+}
+
+/** A delete that was not tried, as the list kept here could not be compared with the one the question was about. */
+export const DELETE_HELD: Readonly<Record<"busy" | "not-seen", string>> = {
+  busy: "Another tab is busy with this list, so nothing was deleted. Try again in a moment.",
+  "not-seen": "Nothing was deleted: the list kept in this browser could not be checked against the one shown here. Try again in a moment, or reload the page.",
+};
+
+/** What Undo took back, in counts: the list before the press, and the list after it. Never a name. */
+export function undoneWords(before: GuestList, after: GuestList): string {
+  const parts: string[] = [];
+  const added = after.guests.length - before.guests.length;
+  if (added < 0) parts.push(`${counted(-added, "guest is", "guests are")} off the list again`);
+  if (added > 0) parts.push(`${counted(added, "guest is", "guests are")} back on the list`);
+  const tables = after.tables.length - before.tables.length;
+  if (tables < 0) parts.push(`${counted(-tables, "table is", "tables are")} gone again`);
+  if (tables > 0) parts.push(`${counted(tables, "table is", "tables are")} back`);
+
+  const was = new Map(before.guests.map((guest) => [guest.id, guest]));
+  const both = after.guests.flatMap((guest) => {
+    const old = was.get(guest.id);
+    return old === undefined ? [] : [{ old, guest }];
+  });
+  const moved = both.filter(({ old, guest }) => old.tableId !== guest.tableId || old.seat !== guest.seat);
+  const seated = moved.filter(({ guest }) => guest.tableId !== null).length;
+  const unseated = moved.length - seated;
+  if (seated > 0) parts.push(`${counted(seated, "guest has their seat", "guests have their seats")} again`);
+  if (unseated > 0) parts.push(`${counted(unseated, "guest is", "guests are")} to seat again`);
+  const renamed = both.filter(({ old, guest }) => old.name !== guest.name || old.party !== guest.party).length;
+  if (renamed > 0) parts.push(`${counted(renamed, "guest's name and party are", "guests' names and parties are")} as they were`);
+  const pictured = both.filter(({ old, guest }) => (old.photoId ?? null) !== (guest.photoId ?? null)).length;
+  if (pictured > 0) parts.push(`${counted(pictured, "portrait is", "portraits are")} as ${pictured === 1 ? "it was" : "they were"}`);
+  if (before.title !== after.title) parts.push("the event's name is as it was");
+  if (before.eventDate !== after.eventDate) parts.push("the date is as it was");
+  if (parts.length === 0) parts.push("the tables are as they were");
+  const last = parts.pop() ?? "";
+  return `Undone: ${parts.length === 0 ? last : `${parts.join(", ")}, and ${last}`}.`;
+}
+
 /** A list may be kept here, but the read of it failed just now: the page has not seen it and does not touch it. */
 export const NOT_OPENED =
   "The list kept here for this plan could not be opened just now. Reload the page to try again. Anything added here is not being kept.";
@@ -198,12 +287,33 @@ export function noticeWords(notice: Exclude<KitNotice, null>): string {
 }
 
 /** "180 names found. Only names and parties are taken. 1 other column is left on your computer." */
-export function foundWords(found: number, droppedColumns: number): string {
+export function foundWords(found: number, droppedColumns: number, withSeats = false): string {
   if (found === 0) return "No names were found in what was pasted.";
+  if (withSeats) return `${counted(found, "name", "names")} found, in a list downloaded from this page. Their tables and seats are taken too.`;
   const head = `${counted(found, "name", "names")} found. Only names and parties are taken.`;
   if (droppedColumns === 0) return head;
   return `${head} ${counted(droppedColumns, "other column is", "other columns are")} left on your computer.`;
 }
+
+/** The reader itself took the first line for the heading, so whoever is on it is not added. The line is shown beside the tick that changes it. */
+export const HEADING_READ = "The first line was read as the heading, so it is not added.";
+
+/** Under a heading, `lines` lines have more commas than it has: a comma inside a name moves the rest of its line one column along. */
+export function longLinesWords(lines: number): string {
+  return `${counted(lines, "line has", "lines have")} more commas than the heading, so ${lines === 1 ? "its name or party" : "their names or parties"} may be wrong. If a comma is inside a name, write that name without it in the box above.`;
+}
+
+/** A guest's Edit was saved, and the list's own value of what they typed had changed since they began. */
+export const EDITED_GUEST_CHANGED = "This guest was changed while you were typing, so nothing was saved. Choose which to keep.";
+
+/** The guest being edited has gone from the list (removed in another tab, or by Undo), with something typed. */
+export const EDITED_GUEST_GONE = "The guest you were editing is no longer on this list, so what you typed was not saved.";
+
+/** In place of the count while no column is chosen for the names. */
+export const CHOOSE_NAMES = "None of these columns looks like names. Choose the one that holds them.";
+
+/** After the text changed so much that the planner's own answers about its columns no longer hold. */
+export const COLUMNS_READ_AGAIN = "The columns were read again, so your own choices are gone. Check them below.";
 
 /** "3 rows were left out: 1 name over 80 characters, 2 beyond the 600 a list can hold.", or null. */
 export function leftOutWords(skipped: Taken["skipped"]): string | null {

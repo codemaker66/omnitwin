@@ -3,6 +3,7 @@ import { z } from "zod";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   CreateTurnaroundRuleSchema,
+  RetireTurnaroundRuleQuerySchema,
   UpdateTurnaroundRuleSchema,
   type TurnaroundRuleSetting,
 } from "@omnitwin/types";
@@ -318,15 +319,34 @@ export async function turnaroundRuleRoutes(
     if (!canAdministerVenue(request.user, venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
-    const [retired] = await db.update(turnaroundRules)
-      .set({ isActive: false, updatedBy: request.user.id, updatedAt: new Date() })
-      .where(and(
-        eq(turnaroundRules.id, id),
-        eq(turnaroundRules.venueId, venueId),
-        eq(turnaroundRules.isActive, true),
-        isNull(turnaroundRules.deletedAt),
-      ))
-      .returning({ id: turnaroundRules.id });
+    const query = RetireTurnaroundRuleQuerySchema.safeParse(request.query);
+    if (!query.success) {
+      return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: query.error.issues });
+    }
+    const seen = query.data.expectedUpdatedAt;
+    // As with a change: the time the person was looking at is what goes. One a
+    // colleague set since stays, and is shown. A page from before this was
+    // asked for does not say which time it saw, and removes as it did.
+    const { retired, row } = await db.transaction(async (tx) => {
+      const [gone] = await tx.update(turnaroundRules)
+        .set({ isActive: false, updatedBy: request.user.id, updatedAt: new Date() })
+        .where(and(
+          eq(turnaroundRules.id, id),
+          eq(turnaroundRules.venueId, venueId),
+          eq(turnaroundRules.isActive, true),
+          isNull(turnaroundRules.deletedAt),
+          seen === undefined ? undefined : sameInstant(turnaroundRules.updatedAt, seen),
+        ))
+        .returning({ id: turnaroundRules.id });
+      return { retired: gone, row: gone === undefined ? (await liveRule(tx, venueId, id))[0] : undefined };
+    });
+    if (row !== undefined) {
+      return reply.status(409).send({
+        error: "Someone changed this changeover time a moment ago. Here is what it says now.",
+        code: "RULE_CHANGED",
+        details: serialize(row),
+      });
+    }
     if (retired === undefined) {
       return reply.status(404).send({ error: "Changeover time not found", code: "NOT_FOUND" });
     }

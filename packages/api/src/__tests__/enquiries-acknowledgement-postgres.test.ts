@@ -253,12 +253,28 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
     await server.ready();
   }, 120_000);
 
-  beforeEach(async () => {
+  // An email of the case before may still be reading whose it is, enquiries first and then venues
+  // (services/email-venue.ts). The tables are taken in that order here too: the other way round each
+  // could hold what the other waits for, and PostgreSQL would end one of them.
+  async function emptyTables(): Promise<void> {
     await pool.query(
-      `TRUNCATE venues, spaces, configurations, enquiries, enquiry_status_history, guest_leads, users, event_plan_notifications, email_sends, pricing_rules, client_accounts, contacts, contact_points, account_memberships,
+      `TRUNCATE enquiries, venues, spaces, configurations, enquiry_status_history, guest_leads, users, event_plan_notifications, email_sends, pricing_rules, client_accounts, contacts, contact_points, account_memberships,
         bookings, opportunities, proposals, events, event_phases, event_configuration_links, proposal_deposit_requests,
         proposal_contract_versions, event_link_reviews`,
     );
+  }
+
+  /** How many of this suite's own connections wait for a lock. */
+  async function waitingForALock(): Promise<number> {
+    const waiting = await pool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
+      [fixtureSchema],
+    );
+    return Number(waiting.rows[0]?.count);
+  }
+
+  beforeEach(async () => {
+    await emptyTables();
     // The venue's clock, as the real column's default gives it (a new event is made on it).
     await pool.query(
       "INSERT INTO venues (id, name, slug, address, timezone) VALUES ($1, 'Trades Hall Glasgow', $2, '85 Glassford Street', 'Europe/London')",
@@ -690,13 +706,7 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
         await blocker.query("BEGIN");
         await blocker.query("SELECT id FROM enquiries WHERE id = $1 FOR UPDATE", [enquiryId]);
         const approving = transition(enquiryId, "approved");
-        await expect.poll(async () => {
-          const waiting = await pool.query<{ count: string }>(
-            "SELECT count(*)::text AS count FROM pg_stat_activity WHERE application_name = $1 AND wait_event_type = 'Lock'",
-            [fixtureSchema],
-          );
-          return Number(waiting.rows[0]?.count);
-        }, { timeout: 5000 }).toBe(1);
+        await expect.poll(waitingForALock, { timeout: 5000 }).toBe(1);
         // A colleague declines it meanwhile.
         await blocker.query("UPDATE enquiries SET state = 'rejected' WHERE id = $1", [enquiryId]);
         await blocker.query("COMMIT");
@@ -735,6 +745,8 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(approvals.rows[0]?.count).toBe("0");
       // From the screen that shows it declined, the same admin may still reopen it.
       expect(await transition(enquiryId, "approved", venueAdmin, "rejected")).toMatchObject({ statusCode: 200, state: "approved" });
+      // Its email has gone before the next case empties the tables.
+      await waitForEmail(`enquiry-approved:${enquiryId}`);
     });
 
     it("leaves a booking's decisions as they were: an approval still emails the client", async () => {
@@ -745,6 +757,25 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       const sent = await waitForEmail(`enquiry-approved:${enquiryId}`);
       expect(sent.recipient).toBe(ORGANISER);
     });
+  });
+
+  it("empties its tables between two cases while an email of the first still reads whose it is", async () => {
+    const enquiryId = await submitEnquiry();
+    await waitForEmail(`enquiry-acknowledged:${enquiryId}`);
+    const email = await pool.connect();
+    try {
+      await email.query("BEGIN");
+      await email.query("SELECT venue_id FROM enquiries WHERE id = $1", [enquiryId]);
+      const emptied = emptyTables();
+      await expect.poll(waitingForALock, { timeout: 5000 }).toBe(1);
+      expect((await email.query("SELECT name FROM venues WHERE id = $1", [VENUE])).rows).toHaveLength(1);
+      await email.query("COMMIT");
+      await emptied;
+    } finally {
+      await email.query("ROLLBACK");
+      email.release();
+    }
+    expect((await pool.query("SELECT id FROM enquiries")).rows).toEqual([]);
   });
 
   it("does not acknowledge the same enquiry twice", async () => {

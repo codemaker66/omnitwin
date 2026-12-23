@@ -416,6 +416,9 @@ export const CreateProposalCommentSchema = z.object({
   authorEmail: z.string().trim().check(z.email()).max(255).nullable().optional(),
   body: RequiredClientTextSchema,
   kind: ProposalCommentKindSchema.default("comment"),
+  /** Chosen by the page before it sends, and kept until the message is known
+   *  to be there: sent again after a lost answer, it is the same message. */
+  messageId: z.uuid().optional(),
 });
 export type CreateProposalComment = z.infer<typeof CreateProposalCommentSchema>;
 

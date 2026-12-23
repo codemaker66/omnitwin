@@ -184,8 +184,9 @@ async function mockConfigLoad(page: Page, config: MockConfig = MOCK_CONFIG_EMPTY
 }
 
 async function mockSpacePickerApis(page: Page): Promise<void> {
+  // As the API answers it: a page of the list and how many there are.
   await page.route(`${API}/venues`, (route) => {
-    void route.fulfill({ json: [MOCK_VENUE] });
+    void route.fulfill({ json: { data: [MOCK_VENUE], meta: { total: 1, limit: 20, offset: 0 } } });
   });
   await page.route(`${API}/venues/${VENUE_ID}`, (route) => {
     void route.fulfill({ json: { data: { ...MOCK_VENUE, spaces: [MOCK_SPACE] } } });

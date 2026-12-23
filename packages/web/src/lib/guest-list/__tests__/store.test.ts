@@ -308,6 +308,23 @@ describe("guest list store: a list removed elsewhere is never written back", () 
   });
 });
 
+describe("guest list store: a delete is of the list it was asked about", () => {
+  it("removes nothing when another copy has been stored since, or a list where none was known", async () => {
+    const { a, b } = twoTabs();
+    await a.save(listFor(PLAN_A, { guests: [guestAt(1, null, null)] }), null);
+    const asked = await loadedStamp(a, PLAN_A);
+    const theirs = listFor(PLAN_A, { guests: [guestAt(1, null, null), guestAt(2, null, null)], updatedAt: "2026-11-13T10:05:00.000Z" });
+    expect((await b.save(theirs, await loadedStamp(b, PLAN_A))).kind).toBe("saved");
+
+    await a.erase(PLAN_A, asked);
+    await a.erase(PLAN_A, null);
+    expect(await a.open(PLAN_A)).toMatchObject({ kind: "ready", list: { guests: { length: 2 } } });
+
+    await a.erase(PLAN_A, await loadedStamp(a, PLAN_A));
+    expect(await a.open(PLAN_A)).toEqual({ kind: "new" });
+  });
+});
+
 describe("guest list store: a save that gives way to another tab's copy", () => {
   const YIELD = { yieldToOther: true } as const;
 
