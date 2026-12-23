@@ -138,4 +138,4 @@ src/stores/__tests__/editor-store-startup-handoff.test.ts
 src/stores/__tests__/layout-timeline-preview-store.test.ts
 src/stores/__tests__/placement-store.test.ts
 src/twin/__tests__/TwinEnquiryModal.test.tsx
-src/twin/__tests__/TwinViewerControls.test.tsx
+src/twin/__tests__/TwinViewerControls.enquiry-load.test.tsx

@@ -7,7 +7,7 @@
      "tests": "old-client.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/api/client.ts"
       ]
@@ -19,7 +19,7 @@
      "tests": "old-guests.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
        "packages/web/src/components/editor/cockpit/FlowLensPanel.tsx",
@@ -33,7 +33,7 @@
      "tests": "old-flow.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/lib/guest-flow-layout-input.ts"
       ]
@@ -45,7 +45,7 @@
      "tests": "old-standing.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/lib/cockpit-guests-model.ts",
        "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx"
@@ -58,7 +58,7 @@
      "tests": "old-chairs.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/lib/auto-fill.ts",
        "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx"
@@ -71,7 +71,7 @@
      "tests": "old-room.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/pages/PlanViewPage.tsx",
        "packages/web/src/pages/fresh/FreshEnquiry.tsx",
@@ -85,7 +85,7 @@
      "tests": "old-door.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/pages/fresh/FreshEnquiry.tsx",
        "packages/web/src/pages/fresh/fresh-copy.ts",
@@ -99,7 +99,7 @@
      "tests": "old-notes.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/pages/RememberedNotesPage.tsx"
       ]
@@ -111,7 +111,7 @@
      "tests": "old-sheet.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/components/editor/EventDetailsPanel.tsx"
       ]
@@ -123,7 +123,7 @@
      "tests": "old-board.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/pages/hallkeeper/lib/use-building-checks.ts",
        "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
@@ -137,7 +137,7 @@
      "tests": "desks.txt",
      "pkg": "web",
      "old": {
-      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "commit": "7346bfcf815667c6421a4ff6309d35f0478ca6ec",
       "paths": [
        "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
        "packages/web/src/components/dashboard/LoadoutsView.tsx",
@@ -164,6 +164,11 @@
      "tests": "api.txt",
      "pkg": "api",
      "workers": 1
+    },
+    {
+     "name": "enquiry-limits-on-postgres",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test node node_modules/vitest/vitest.mjs run src/__tests__/public-intake-limits-postgres.test.ts; s=$?; kill $P; exit $s"
     },
     {
      "name": "browser-installed",
@@ -233,7 +238,11 @@
     {
      "name": "lint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/operational-state-visual-performance.spec.ts src/__tests__/api-client.test.ts src/api/client.ts src/components/dashboard/LoadoutDetail.tsx src/components/dashboard/LoadoutsView.tsx src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx src/components/dashboard/__tests__/LoadoutsView.test.tsx src/components/dashboard/enquiries/EnquiryReply.tsx src/components/dashboard/inventory/InventoryDemand.tsx src/components/dashboard/inventory/InventoryEditor.tsx src/components/dashboard/inventory/__tests__/InventoryDemand.test.tsx src/components/dashboard/inventory/__tests__/InventoryEditor.test.tsx src/components/dashboard/inventory/inventory-form.ts src/components/editor/EventDetailsPanel.tsx src/components/editor/__tests__/EventDetailsPanel.leaving.test.tsx src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx src/components/editor/cockpit/AutoFillPrompt.tsx src/components/editor/cockpit/FlowLensPanel.tsx src/components/editor/cockpit/GuestsLensPanel.tsx src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx src/lib/__tests__/auto-fill-chair-order.test.ts src/lib/__tests__/cockpit-evidence-model.test.ts src/lib/__tests__/cockpit-guests-model.test.ts src/lib/__tests__/planned-guests.test.ts src/lib/auto-fill.ts src/lib/cockpit-guests-model.ts src/lib/guest-flow-layout-input.ts src/lib/layout-live/__tests__/piece-identity-sessions.test.ts src/lib/planned-guests.ts src/pages/PlanViewPage.tsx src/pages/RememberedNotesPage.tsx src/pages/__tests__/PlanViewPage.test.tsx src/pages/__tests__/RememberedNotesPage.test.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/enquiry-fit.test.ts src/pages/fresh/__tests__/enquiry-room.test.ts src/pages/fresh/enquiry-fit.ts src/pages/fresh/enquiry-room.ts src/pages/fresh/fresh-copy.ts src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/lib/__tests__/use-building-checks.test.tsx src/pages/hallkeeper/lib/__tests__/use-floor-changes.test.ts src/pages/hallkeeper/lib/__tests__/use-supplier-arrivals.test.tsx src/pages/hallkeeper/lib/use-building-checks.ts src/pages/hallkeeper/lib/use-floor-changes.ts src/pages/hallkeeper/lib/use-supplier-arrivals.ts src/test/client-failure.ts"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/operational-state-visual-performance.spec.ts src/__tests__/api-client.test.ts src/api/client.ts src/components/dashboard/LoadoutDetail.tsx src/components/dashboard/LoadoutsView.tsx src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx src/components/dashboard/__tests__/LoadoutsView.test.tsx src/components/dashboard/enquiries/EnquiryReply.tsx src/components/dashboard/inventory/InventoryDemand.tsx src/components/dashboard/inventory/InventoryEditor.tsx src/components/dashboard/inventory/__tests__/InventoryDemand.test.tsx src/components/dashboard/inventory/__tests__/InventoryEditor.test.tsx src/components/dashboard/inventory/__tests__/InventoryPanel.test.tsx src/components/dashboard/inventory/inventory-form.ts src/components/editor/EventDetailsPanel.tsx src/components/editor/__tests__/EventDetailsPanel.leaving.test.tsx src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx src/components/editor/cockpit/AutoFillPrompt.tsx src/components/editor/cockpit/FlowLensPanel.tsx src/components/editor/cockpit/GuestsLensPanel.tsx src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx src/lib/__tests__/auto-fill-chair-order.test.ts src/lib/__tests__/cockpit-evidence-model.test.ts src/lib/__tests__/cockpit-guests-model.test.ts src/lib/__tests__/planned-guests.test.ts src/lib/auto-fill.ts src/lib/cockpit-guests-model.ts src/lib/guest-flow-layout-input.ts src/lib/layout-live/__tests__/piece-identity-sessions.test.ts src/lib/planned-guests.ts src/pages/PlanViewPage.tsx src/pages/RememberedNotesPage.tsx src/pages/__tests__/PlanViewPage.test.tsx src/pages/__tests__/RememberedNotesPage.test.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/enquiry-fit.test.ts src/pages/fresh/__tests__/enquiry-room.test.ts src/pages/fresh/enquiry-fit.ts src/pages/fresh/enquiry-room.ts src/pages/fresh/fresh-copy.ts src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/lib/__tests__/use-building-checks.test.tsx src/pages/hallkeeper/lib/__tests__/use-floor-changes.test.ts src/pages/hallkeeper/lib/__tests__/use-supplier-arrivals.test.tsx src/pages/hallkeeper/lib/use-building-checks.ts src/pages/hallkeeper/lib/use-floor-changes.ts src/pages/hallkeeper/lib/use-supplier-arrivals.ts src/test/client-failure.ts"
+    },
+    {
+     "name": "cockpit-bottom-in-turns",
+     "run": "bash .checks-lab/cockpit-turns.sh 7346bfcf815667c6421a4ff6309d35f0478ca6ec changed-sources.txt 20"
     },
     {
      "name": "browser-installed",

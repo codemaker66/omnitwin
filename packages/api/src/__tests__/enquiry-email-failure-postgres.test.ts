@@ -71,6 +71,8 @@ vi.mock("../services/email-templates.js", async (importOriginal) => {
     ...actual,
     enquiryAcknowledgement: failable("acknowledgement", actual.enquiryAcknowledgement),
     newEnquiryNotification: failable("team", actual.newEnquiryNotification),
+    // This venue has nobody to email but the fallback address, whose email it is.
+    enquiryNobodyIsToldOf: failable("team", actual.enquiryNobodyIsToldOf),
     enquiryApproved: failable("approved", actual.enquiryApproved),
     enquiryRejected: failable("rejected", actual.enquiryRejected),
   };

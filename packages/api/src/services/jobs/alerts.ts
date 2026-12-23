@@ -70,7 +70,10 @@ interface AlertReport {
    * failed; none for work stuck on the list.
    */
   readonly tags: Record<string, string>;
-  /** Sentry groups by this: one job's alerts of one kind together, different jobs apart. */
+  /**
+   * Sentry groups by this: dead jobs of one kind together (one cause that stops many jobs is one group, each
+   * event still tagged with its job's id); a lost claim stays grouped by the job.
+   */
   readonly fingerprint: string[];
   /** Logged beside the tags: a count or the scrubbed text. */
   readonly extra: Record<string, string | number>;
@@ -91,7 +94,7 @@ function deadReport(job: Parameters<JobAlerts["jobDead"]>[0]): AlertReport {
     level: "error",
     message: `A job is dead (${job.kind}): ${reason}`,
     tags: jobTags(job),
-    fingerprint: ["job.dead", job.id],
+    fingerprint: ["job.dead", job.kind],
     extra: { reason },
   };
 }
@@ -203,7 +206,8 @@ const DAILY_MONITOR_CONFIG: SentryMonitorConfig = {
 
 /**
  * Reports each alert to Sentry as a message event tagged with the kind, the
- * job's id and the venue's id, grouped by the alert's name and the job's id;
+ * job's id and the venue's id, grouped by the alert's name and the job's kind
+ * (a lost claim, by the job's id);
  * `checkIn` is a cron check-in. A client that throws is logged, never thrown.
  */
 export function sentryJobAlerts(client: JobAlertsSentryClient, logger: JobLogger): JobAlerts {

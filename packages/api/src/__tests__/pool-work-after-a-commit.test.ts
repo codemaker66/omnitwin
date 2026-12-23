@@ -59,7 +59,6 @@ const STANDING: readonly Standing[] = [
   { file: "routes/public-configs.ts", where: "POST /configurations", then: ["insert(layoutAliases)"], why: "Its failure is caught and said, and the plan is answered as made: its address is found without these rows." },
 
   // --- Nothing was written where it reads: the walk cannot tell ---
-  { file: "services/jobs/store.ts", where: "abandonDeadJob", then: ["execute"], why: "Read only when the update changed no row." },
   { file: "routes/placed-objects.ts", where: "POST /batch", then: ["loadRevisionChange"], why: "Read only for a save refused as a conflict, which is rolled back." },
   { file: "routes/public-configs.ts", where: "POST /configurations/:configId/objects/batch", then: ["loadRevisionChange"], why: "As the save above." },
   { file: "services/venue-team-removal.ts", where: "removeVenueTeamMember", then: ["transaction"], why: "Tried again only after a try that removed nobody." },

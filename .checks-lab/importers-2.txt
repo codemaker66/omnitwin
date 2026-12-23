@@ -139,3 +139,4 @@ src/stores/__tests__/fill-over.test.ts
 src/stores/__tests__/placement-store-doors.test.ts
 src/stores/__tests__/planner-hud-store.test.ts
 src/twin/__tests__/TwinViewer.test.ts
+src/twin/shell/__tests__/compose-link.test.ts

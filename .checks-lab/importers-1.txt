@@ -139,4 +139,4 @@ src/stores/__tests__/editor-store-whole-characters.test.ts
 src/stores/__tests__/lighting-rig-store-action-log.test.ts
 src/stores/__tests__/plan-format-newer.test.ts
 src/twin/__tests__/TwinViewer.activity.test.tsx
-src/twin/shell/__tests__/compose-link.test.ts
+src/twin/__tests__/TwinViewerControls.test.tsx

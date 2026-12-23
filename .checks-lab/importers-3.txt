@@ -138,4 +138,4 @@ src/stores/__tests__/editor-store-save-facts.test.ts
 src/stores/__tests__/furniture-removed.test.ts
 src/stores/__tests__/placement-store.chair-brush-floor.test.ts
 src/stores/__tests__/tool-store.test.ts
-src/twin/__tests__/TwinViewerControls.enquiry-load.test.tsx
+src/twin/__tests__/TwinViewer.usher.test.tsx

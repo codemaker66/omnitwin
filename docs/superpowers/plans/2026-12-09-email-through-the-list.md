@@ -113,6 +113,15 @@ reviewer should check these first.
     that is how a developer's machine and a test run behave. In production it would lose email with nobody
     told. So the server refuses to start in production with the switch at `team` or `on` and no key, and the
     way back's command refuses to send without one.
+18. **The public `/health/worker` body does not say when the worker last finished a pass.** The spec's 5.7 names
+    that time. On a public route it would move with every enquiry once email runs on the list, so anyone polling
+    the route could count and time a venue's enquiries. The status code still says when passes have stopped or a
+    handler is stuck, and a platform administrator reads the time on Stuck work.
+19. **A handler's failed statement is worded in one place, by a rule of its own.** `handlerFailureText` decides
+    directly: the server's code; else, for a statement that failed with no code, "A statement of the handler's
+    failed without a code from the server."; else the error's own text. The worker's words for its own faults
+    ("the database connection was ended") are true of its own statements and can be false of a handler's, and
+    `ranOwnStatement` was not needed.
 
 ## Global Constraints
 
@@ -272,6 +281,8 @@ export function handlerFailureText(error: unknown): string;
 // ranOwnStatement(error) ? databaseFailureText("A statement of the handler's", error) : jobErrorText(error)
 ```
 
+  As built: see decision 19.
+
 - [ ] **Step 1: Write the failing tests.** Unit: `handlerFailureText(new Error("plain"))` is `"plain"`; an error
   whose `cause` carries `{ code: "42P01", severity: "ERROR" }` gives
   `"A statement of the handler's failed (SQLSTATE 42P01)."`; a socket error `{ code: "EPIPE" }` with no severity
@@ -341,7 +352,7 @@ export const RetryStuckJobSchema = z.object({ confirmedSecondSend: z.boolean().o
 
   The retry route reads its body (`request.body ?? {}`) with `RetryStuckJobSchema`, answering 400 as Close does
   for a bad one, and passes it on. Both routes answer 409
-  `{ error: "Something else is changing this job. Try again in a moment.", code: "JOB_BUSY" }` when the server's
+  `JOB_BUSY` (its words as built are in the note's table of refusals) when the server's
   code is `"55P03"` or `"57014"`, whether it came from the transaction's own statement (`serverCodeOf(error)`)
   or from the kind's preparation (`error.serverCode`). The retry route answers 409
   `{ error: refused.message, code: refused.code }` for a `ManualRetryRefused`. Any other failed preparation is
@@ -395,6 +406,8 @@ export function workerHealth(status: JobWorkerStatus | null, nowMs: number): { r
 
   The rule for 200 and 503 is unchanged; `well` is `statusCode === 200`. The full status stays where a platform
   administrator reads it, in `GET /admin/jobs/stuck`.
+
+  As built: see decision 18.
 
 - [ ] **Step 1: Write the failing test**
 

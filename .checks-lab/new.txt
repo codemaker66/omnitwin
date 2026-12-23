@@ -3,6 +3,7 @@ src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx
 src/components/dashboard/__tests__/LoadoutsView.test.tsx
 src/components/dashboard/inventory/__tests__/InventoryDemand.test.tsx
 src/components/dashboard/inventory/__tests__/InventoryEditor.test.tsx
+src/components/dashboard/inventory/__tests__/InventoryPanel.test.tsx
 src/components/editor/__tests__/EventDetailsPanel.leaving.test.tsx
 src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx
 src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx

@@ -296,9 +296,33 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the worker", () => {
       return Promise.resolve();
     },
   });
+  /** Runs a statement of its own that the server refuses (no such table), with a guest's words as its value. */
+  const badStatement = defineJobKind({
+    kind: "test.bad-statement",
+    version: 1,
+    scope: "platform",
+    timeoutMs: 15_000,
+    maxAttempts: 1,
+    payload: z.object({}).strict(),
+    handler: async (ctx): Promise<void> => {
+      await ctx.db.execute(sql`SELECT * FROM a_table_that_is_not_there WHERE note = ${"a guest's words"}`);
+    },
+  });
+  /** As `badStatement`, but 200 ms after its 50 ms limit, when nobody is waiting for it any more. */
+  const badStatementLate = defineJobKind({
+    kind: "test.bad-statement-late",
+    version: 1,
+    scope: "platform",
+    timeoutMs: 50,
+    payload: z.object({}).strict(),
+    handler: async (ctx): Promise<void> => {
+      await sleep(200);
+      await ctx.db.execute(sql`SELECT * FROM a_table_that_is_not_there WHERE note = ${"a guest's words"}`);
+    },
+  });
   const registry = buildJobRegistry([
     effect, hangs, rejectsLate, alwaysThrows, permanent, retryLater, claimLost, commits, loses, shaped,
-    waitsForRelease, pokes, throwsAtOnce, throwsText, context,
+    waitsForRelease, pokes, throwsAtOnce, throwsText, context, badStatement, badStatementLate,
   ]);
 
   // ---- The doubles -------------------------------------------------------
@@ -629,6 +653,42 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the worker", () => {
     expect(JSON.stringify(alerts.calls)).not.toContain("@");
     expect(JSON.stringify(logs)).not.toContain("@");
     expect((await rowOfKey("poison")).last_error).toBe("refused [email address]");
+  });
+
+  it("stores a handler's failed statement as the server's code, not as the statement", async () => {
+    await enqueueJob(db, badStatement, { key: "bad-statement", payload: {} });
+    worker.start(); await idle(worker);
+    // The one try failed on the server's refusal (42P01, no such table): the row says so, by code.
+    const row = await rowOfKey("bad-statement");
+    expect(row).toMatchObject({ state: "dead", attempts: 1 });
+    expect(row.last_error).toBe("A statement of the handler's failed (SQLSTATE 42P01).");
+    expect(row.last_error).not.toContain("a_table_that_is_not_there");
+    expect(row.last_error).not.toContain("a guest's words");
+    // The log line and the alert say the same: never the statement or its values.
+    expect(logs.some((entry) => entry.obj["error"] === "A statement of the handler's failed (SQLSTATE 42P01).")).toBe(true);
+    expect(alerts.calls.filter(([name]) => name === "jobDead")).toEqual([
+      ["jobDead", {
+        id: row.id, kind: "test.bad-statement", venueId: null, reason: "A statement of the handler's failed (SQLSTATE 42P01).",
+      }],
+    ]);
+    expect(JSON.stringify(alerts.calls)).not.toContain("Failed query");
+    expect(JSON.stringify(alerts.calls)).not.toContain("a_table_that_is_not_there");
+    expect(JSON.stringify(logs)).not.toContain("Failed query");
+    expect(JSON.stringify(logs)).not.toContain("a guest's words");
+  });
+
+  it("warns of an abandoned handler's failed statement by the same rule", async () => {
+    const stray = vi.fn(); process.on("unhandledRejection", stray);
+    await enqueueJob(db, badStatementLate, { key: "bad-statement-late", payload: {} });
+    worker.start(); await idle(worker);
+    const abandoned = (): LogEntry | undefined =>
+      logs.find((entry) => entry.level === "warn" && entry.msg === "an abandoned handler failed after the worker stopped waiting for it");
+    await eventually(() => Promise.resolve(abandoned() !== undefined));
+    process.off("unhandledRejection", stray);
+    expect(stray).not.toHaveBeenCalled();
+    expect(abandoned()?.obj["error"]).toBe("A statement of the handler's failed (SQLSTATE 42P01).");
+    expect(JSON.stringify(logs)).not.toContain("Failed query");
+    expect(JSON.stringify(logs)).not.toContain("a_table_that_is_not_there");
   });
 
   it("PermanentJobError is dead at once, with one alert", async () => {
@@ -1051,7 +1111,7 @@ describe.skipIf(jobsTestUrl === undefined)("jobs: the worker", () => {
       expect(logs.find((entry) => entry.msg === "a job worker pass failed")?.obj).toEqual({
         fault: "database", error: "finishJob failed (SQLSTATE 55P03).",
       });
-      // The status, which /health/worker answers with to anyone, says only which part failed.
+      // The status, which Stuck work shows an administrator, says only which part failed.
       expect(JSON.stringify(worker.status())).not.toContain("finishJob");
       expect(await lockWaitersOf(bareName)).toBe(0);
       expect(await stateOfKey("blocked")).toBe("running");
