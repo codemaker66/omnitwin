@@ -28,15 +28,15 @@ How to make one, and what a new list or a new kind of email has to do: [the note
 
 ## Checked
 
-- The API's types and the lint of every changed file pass.
-- The lane's own four test files pass (62 cases), and so do 47 neighbouring files that need no database. Two files ran
-  out of time on their first run, on a busy computer: one case in `test-venue.test.ts`, and the set-up of
-  `escalation-scheduler-context.test.ts`, which this change does not touch. Both passed when run again.
-- 34 faults were planted one at a time (a filter dropped from each list in turn, the real recipient, the mark
-  on update, a deposit taken, a plain request to the mail provider, and so on). Each was caught by the case written for it.
-- **Not run yet:** every case that needs PostgreSQL, so the migration itself, its check and its trigger, and the ten cases in
-  `test-venue-postgres.test.ts` and the new one in `deposits-postgres.test.ts`. They were read against the schema only. The
-  hosted checks run them.
+On GitHub's runners (run 51218501701), joined with the default branch at 1e9ffcd0f:
+
+- Without a database, 66 of 66 cases in four files; 29 of them fail on the code before. On PostgreSQL, `test-venue-postgres.test.ts` 11 of 11
+  (all 11 fail with the routes before), `deposits-postgres.test.ts` 21 of 21 and `client-file-postgres.test.ts` 30 of 30, with one case
+  of each failing before. None skipped, none failed when repeated beside busy processes.
+- The migration on tables in use and from nothing, 114 of 114 applied, and both halves of the database gate: 738 and 687 cases.
+- 71 planted faults, five of them in the migration: 70 caught. The other only makes the code ask the database a needless question.
+
+Not run: a test venue on the live site. None exists.
 
 ## Going back
 
