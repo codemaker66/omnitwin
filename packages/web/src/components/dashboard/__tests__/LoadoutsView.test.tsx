@@ -393,7 +393,7 @@ describe("LoadoutDetail keeps what is typed and says what a delete does", () => 
     renderDetail();
     fireEvent.click(await screen.findByRole("button", { name: "Remove main.jpg" }));
     expect(within(screen.getByRole("dialog", { name: "Remove Photo" }))
-      .getByText("Remove this photo from the loadout? Its file is then deleted for good, within two days.")).toBeTruthy();
+      .getByText("Remove this photo from the loadout? Its file is then deleted for good, within a few days.")).toBeTruthy();
   });
 
   // Master CI 43218818843 (12 Nov 2026): a photo's Remove stayed live while

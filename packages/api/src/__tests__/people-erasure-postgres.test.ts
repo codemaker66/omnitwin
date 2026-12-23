@@ -1775,7 +1775,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       const erasing = kept(inFlight, post(`/people/${person}/erase`, "admin"));
       await waitForStatement("%pg_advisory_xact_lock%", "the erasure at her address's lead lock");
       const removing = kept(inFlight, removeLapsedPieceNotes(f.db, [plan], false));
-      await waitForLockWait("configurations", "for key share");
+      await waitForLockWait("configurations", "for no key update");
       await holder.query("COMMIT");
       const erased = await erasing;
       expect(erased.statusCode, erased.body).toBe(200);
