@@ -40,11 +40,13 @@ Decided on 19 December 2026, because other tasks now need to send email from the
 
 ## Pull request 1 joined with master, 23 December 2026
 
-Two weeks of master (225 commits) were read against what this pull request leans on. Only `packages/api/src/index.ts` had changed on both sides, in different places. What met it, and what was done:
+Two weeks of master (230 commits) were read against what this pull request leans on. Only `packages/api/src/index.ts` had changed on both sides, in different places. What met it, and what was done:
 
 - **The inventory of pool work after a commit** (`pool-work-after-a-commit.test.ts`, new on master) named a call in `abandonDeadJob` that this pull request had moved inside its transaction. Git saw no conflict, and the test failed on the plain join. The line is gone from the inventory.
 - **A stray rejection no longer ends the server** (T-986). The note and two comments in the worker said that it does; they now say what a kind's author still loses by one.
 - **A request refused for want of a database connection** (503, new on master) ends "Try again in a moment.", which on Stuck work is the name of the button that runs the job. The page words that refusal itself.
+- **The rule for a save that may have been stored** now has a file of its own (`lib/may-have-landed.ts`). The page asks it, so a request that timed out on the way (408) counts as no answer. It had read as a refusal.
+- **The rate limits** moved out of the server's start (T-963). `/health/worker` is still among the routes they leave free.
 
 The refusals were then held against every state they can arrive in, on the page, which is where they are read:
 
@@ -52,9 +54,13 @@ The refusals were then held against every state they can arrive in, on the page,
 - A job that gave up again between the press and the read after it was said to be back on the list. It has words of its own.
 - "Someone has already closed this job." could be told to the person who closed it, by a press whose answer they never saw. The words name nobody.
 - An answer that never came, or that the server failed on, was shown as a network or server error, as if nothing had been done. The page now says that the server did not say, and what the list showed when it was read afterwards.
-- What stands under a job's row did not wrap, so a sentence ran off a phone's screen. It wraps, and keeps to the part of the table that shows.
+- What stands under a job's row did not wrap, so a sentence ran off a phone's screen. It wraps, keeps to the part of the table that shows, and stands clear of the buttons above it.
+
+A lost claim's alert stays grouped by its job, as before. No test said so: a planted fault that grouped it by the kind passed them all. One says so now.
 
 Left as they are: `JOB_KIND_UNREADABLE` says that this server can no longer run a kind, which would be wrong for the minutes in which an older server answers for a kind only the newer one has. The rule that the code which reads a new shape goes out before the code that writes it keeps such a job from being on the list by then. And the page sets no time limit of its own on an action.
+
+Checked on 23 December 2026, joined with master's `5b3ac80d4`, in hosted run 51397687470: the 142 API cases and 88 page cases in the files this pull request adds or edits, and every other test file that reaches a changed module, on a throwaway PostgreSQL where a file needs one. The 142 and the 88 also ran ten times beside three busy processes, with no failure. 39 planted faults, one decision each, were all caught. In Chromium, against a stand-in server, the page was looked at on a phone's and a desk's screen with no answer, with `JOB_BUSY` and with a 503, and while the server worked.
 
 ## Not yet proved
 
