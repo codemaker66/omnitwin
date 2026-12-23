@@ -168,7 +168,16 @@ async function passOn(context: BrowserContext, route: Route, url: URL, openingAP
         hop = after;
       }
     }
-    await route.fulfill({ status: response.status(), headers: handedOn(response), body: await response.body() }).catch(() => undefined);
+    // A journey can end while an answer is on its way: its context closes, and the body can no longer be read. The page
+    // is told that the request failed, as for an answer that never came, and the journey is not failed for it.
+    let body: Buffer;
+    try {
+      body = await response.body();
+    } catch {
+      await route.abort("failed").catch(() => undefined);
+      return;
+    }
+    await route.fulfill({ status: response.status(), headers: handedOn(response), body }).catch(() => undefined);
   } finally {
     await response.dispose().catch(() => undefined);
   }

@@ -33,6 +33,7 @@ import { startedWithThisFile } from "../lib/operator-script.js";
 
 export const REQUIRED_POSTGRES_TEST_FILES = [
   // VENVIEWER_ROUTE_TEST_DATABASE_URL (venviewer_route_atomicity_test)
+  "src/__tests__/activity-notes-migration-postgres.test.ts",
   "src/__tests__/cleanup-orphaned-files-postgres.test.ts",
   "src/__tests__/client-home-postgres.test.ts",
   "src/__tests__/competitor-watch-postgres.test.ts",
@@ -60,6 +61,8 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/proposals-announcement-isolation-postgres.test.ts",
   "src/__tests__/proposals-client-response-postgres.test.ts",
   "src/__tests__/proposals-desk-postgres.test.ts",
+  // An open evening on one network: each guest's own plan counts apart; the team's email links the enquiry (T-963).
+  "src/__tests__/public-enquiry-open-evening-postgres.test.ts",
   "src/__tests__/revenue-analytics-authority-postgres.test.ts",
   "src/__tests__/room-layout-timeline-status-postgres.test.ts",
   "src/__tests__/rota-postgres.test.ts",

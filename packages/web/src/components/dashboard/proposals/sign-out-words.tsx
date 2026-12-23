@@ -1,24 +1,39 @@
 import { useCallback, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { ConfirmModal } from "../../shared/ConfirmModal.js";
+import { forgetDeskWords, unsavedWordsNamed } from "../desk-words.js";
 import { forgetWords, proposalsWithWords } from "./proposal-memory.js";
 
 // ---------------------------------------------------------------------------
 // Signing out leaves the page, and with it the words written on the Proposals
-// desk and not yet saved as a version (proposal-memory.ts). The person
-// signing out is asked first while any of theirs are here; leaving them, the
-// words are forgotten before the sign-out goes.
+// desk and not yet saved as a version (proposal-memory.ts), and those in any
+// other desk's form (desk-words.ts). The person signing out is asked first
+// while any of theirs are here, one question that names them all; leaving
+// them, the words are forgotten before the sign-out goes.
 // ---------------------------------------------------------------------------
 
 interface Asking {
   readonly person: string;
   readonly signOut: () => void;
   readonly proposals: number;
+  /** What the other desks' forms hold: "an email to a client". */
+  readonly named: readonly string[];
 }
 
-function unsavedWords(proposals: number): string {
+const LIST = new Intl.ListFormat("en-GB", { style: "long", type: "conjunction" });
+
+function questionFor({ proposals, named }: Asking): { readonly title: string; readonly message: string } {
   const what = proposals === 1 ? "one proposal" : `${String(proposals)} proposals`;
-  return `What you wrote for ${what} is not saved yet. It is still on the Proposals desk; signing out loses it.`;
+  if (named.length === 0) {
+    return {
+      title: "Sign out with proposal words not saved?",
+      message: `What you wrote for ${what} is not saved yet. It is still on the Proposals desk; signing out loses it.`,
+    };
+  }
+  return {
+    title: "Sign out with words not saved?",
+    message: `You have not finished with ${LIST.format([...(proposals === 0 ? [] : [what]), ...named])}. Signing out loses what you wrote.`,
+  };
 }
 
 /** `askFirst` signs out at once, or once the person chooses to leave their
@@ -33,8 +48,9 @@ export function useSignOutWords(person: string | null, onStay: () => void): {
   const [asking, setAsking] = useState<Asking | null>(null);
   const askFirst = useCallback((signOut: () => void): void => {
     const proposals = person === null ? 0 : proposalsWithWords(person);
-    if (person === null || proposals === 0) signOut();
-    else setAsking({ person, signOut, proposals });
+    const named = person === null ? [] : unsavedWordsNamed(person);
+    if (person === null || (proposals === 0 && named.length === 0)) signOut();
+    else setAsking({ person, signOut, proposals, named });
   }, [person]);
   const stay = (): void => {
     setAsking(null);
@@ -45,9 +61,9 @@ export function useSignOutWords(person: string | null, onStay: () => void): {
     });
   };
   const question = asking === null ? null : createPortal(
-    <ConfirmModal title="Sign out with proposal words not saved?" message={unsavedWords(asking.proposals)} confirmLabel="Discard and sign out"
+    <ConfirmModal {...questionFor(asking)} confirmLabel="Discard and sign out"
       onCancel={stay}
-      onConfirm={() => { setAsking(null); forgetWords(asking.person); asking.signOut(); }} />,
+      onConfirm={() => { setAsking(null); forgetWords(asking.person); forgetDeskWords(asking.person); asking.signOut(); }} />,
     document.body,
   );
   return { askFirst, question };

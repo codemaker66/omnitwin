@@ -55,6 +55,7 @@ import {
 } from "../services/event-links.js";
 import { followRecordsEnquiry } from "../services/people-erasure.js";
 import { keepWhoseItWas } from "../services/records-given-on.js";
+import { isNoteRefusal, keepNote, type NoteRow } from "../services/notes.js";
 import type { PeopleConn, PeopleTx } from "../services/people-records.js";
 import { mergedPerson } from "./people.js";
 import { lostToRefusal, recordLoss } from "../services/competitor-watch-data.js";
@@ -63,6 +64,23 @@ import { outsideTestVenues } from "../services/test-venue.js";
 
 const IdParam = z.object({ id: z.uuid() });
 const TaskParam = z.object({ id: z.uuid(), taskId: z.uuid() });
+
+/** A deal's note as this route has always answered it. What else a note may
+ *  be on, and which way a call went, are the notes' own route's to say
+ *  (routes/notes.ts). */
+const DEAL_NOTE = {
+  id: activities.id,
+  opportunityId: activities.opportunityId,
+  type: activities.type,
+  body: activities.body,
+  createdBy: activities.createdBy,
+  createdAt: activities.createdAt,
+} as const;
+
+function dealNoteOf(row: NoteRow): Pick<NoteRow, keyof typeof DEAL_NOTE> {
+  return { id: row.id, opportunityId: row.opportunityId, type: row.type, body: row.body, createdBy: row.createdBy, createdAt: row.createdAt };
+}
+
 const ListQuery = z.object({
   stage: z.enum(OPPORTUNITY_STAGES).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -414,7 +432,7 @@ export async function opportunityRoutes(
     const [opportunityActivities, tasks, linkedProposals, history, [contact], [source], [latestQuote]] = await Promise.all([
       // The newest hundred, answered oldest first: a long-running deal's
       // latest notes are the ones its timeline must never drop.
-      db.select()
+      db.select(DEAL_NOTE)
         .from(activities)
         .where(eq(activities.opportunityId, opportunity.id))
         .orderBy(desc(activities.createdAt), desc(activities.id))
@@ -810,13 +828,19 @@ export async function opportunityRoutes(
     if (opportunity === undefined) return reply.status(404).send({ error: "Opportunity not found", code: "NOT_FOUND" });
     if (!canManageCommercial(request.user, opportunity.venueId)) return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
 
-    const [activity] = await db.insert(activities).values({
-      opportunityId: params.data.id,
-      type: parsed.data.type,
-      body: parsed.data.body,
-      createdBy: request.user.id,
-    }).returning();
-    return reply.status(201).send({ data: activity });
+    try {
+      const kept = await keepNote(db, request.user, opportunity.venueId, {
+        kind: parsed.data.type, direction: null, words: parsed.data.body, links: { deal: params.data.id },
+      });
+      // Deleted between the look and the write: as if it had never been found.
+      if (isNoteRefusal(kept)) return await reply.status(404).send({ error: "Opportunity not found", code: "NOT_FOUND" });
+      return await reply.status(201).send({ data: dealNoteOf(kept.row) });
+    } catch (error) {
+      const pgCode = lockConflictOf(error);
+      if (pgCode === null) throw error;
+      request.log.warn({ event: "opportunities.note.retry", opportunityId: params.data.id, pgCode }, "deal write met a lock conflict");
+      return reply.status(409).send(RETRY_ANSWER);
+    }
   });
 
   server.post("/:id/tasks", { preHandler: [authenticate] }, async (request, reply) => {

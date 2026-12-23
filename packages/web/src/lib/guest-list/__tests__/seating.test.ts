@@ -8,6 +8,7 @@ import {
   ROUND_SEATS_MAX,
   SEATS_MAX,
   emptyGuestList,
+  GuestListSchema,
   repairGuestList,
   type Guest,
   type GuestList,
@@ -26,6 +27,7 @@ import {
   setGuestPhoto,
   setTableShape,
   summary,
+  toldApart,
 } from "../seating.js";
 
 const PLAN_ID = "5b0a6f0e-7f0b-4d7e-9c3a-2f6f6f0a1b11";
@@ -108,6 +110,35 @@ describe("addGuests", () => {
     const next = addGuests(nearlyFull, people(10), tableIds(10));
     expect(next.guests).toHaveLength(GUESTS_MAX);
     expect(addGuests(next, people(1), tableIds(1)).guests).toHaveLength(GUESTS_MAX);
+  });
+
+  it("puts guests back at the tables and seats a downloaded list holds, making the tables that are not there", () => {
+    const base = setTables(emptyGuestList(PLAN_ID, NOW), 1, 10, tableIds(1));
+    const next = addGuests(
+      base,
+      [
+        { name: "Ada Bell", party: "", table: 1, seat: 2 },
+        { name: "Jo Hall", party: "", table: 7, seat: 14 },
+        { name: "Sam Kerr", party: "", table: 7, seat: 14 },
+        { name: "Cy Lamb", party: "", table: 1, seat: 11 },
+        { name: "Di Moss", party: "", table: 0, seat: 1 },
+        { name: "Ed Nunn", party: "" },
+      ],
+      guestIds(6),
+      [uuid(70)],
+    );
+    const first = base.tables[0]?.id;
+    expect(next.tables.map((t) => [t.id, t.number, t.seats])).toEqual([[first, 1, 10], [uuid(70), 7, 14]]);
+    // A seat taken by another guest of the file, one past its table's last, and a table that cannot be: to seat.
+    expect(next.guests.map((g) => [g.name, g.tableId, g.seat])).toEqual([
+      ["Ada Bell", first, 2],
+      ["Jo Hall", uuid(70), 14],
+      ["Sam Kerr", null, null],
+      ["Cy Lamb", null, null],
+      ["Di Moss", null, null],
+      ["Ed Nunn", null, null],
+    ]);
+    expect(GuestListSchema.safeParse(next).success).toBe(true);
   });
 
   it("ignores a name that is empty or over the limit, and cuts a long party", () => {
@@ -199,11 +230,18 @@ describe("renameGuest", () => {
     expect(next.guests[0]?.party).toBe("a".repeat(PARTY_MAX));
   });
 
-  it("does not leave half a character when it cuts a party", () => {
+  it("counts a party in characters, as the schema does, and leaves no half of one when it cuts", () => {
     const base = listOf([{ name: "Old", party: "" }]);
-    const party = `${"a".repeat(PARTY_MAX - 1)}\u{1F600}`; // the emoji straddles the cut
-    const next = mustList(renameGuest(base, uuid(1000), "New", party));
-    expect(next.guests[0]?.party).toBe("a".repeat(PARTY_MAX - 1));
+    const kept = `${"a".repeat(PARTY_MAX - 1)}\u{1F600}`; // sixty characters, and sixty-one units
+    const next = mustList(renameGuest(base, uuid(1000), "New", `${kept}\u{1F600}`));
+    expect(next.guests[0]?.party).toBe(kept);
+    expect(GuestListSchema.safeParse(next).success).toBe(true);
+  });
+
+  it("changes nothing when the name and party come out as they were, so the paper is not marked as changed", () => {
+    const base = { ...listOf([{ name: "Ailsa Fraser", party: "Choir" }]), changedSincePrint: false };
+    expect(renameGuest(base, uuid(1000), "Ailsa Fraser", "Choir")).toBe(base);
+    expect(renameGuest(base, uuid(1000), "  Ailsa   Fraser ", " Choir ")).toBe(base);
   });
 
   it("keeps the guest's seat, and returns the same list for an unknown id", () => {
@@ -745,5 +783,29 @@ describe("swapSeats, setGuestPhoto and setTableShape", () => {
     expect(backToRound.tables[0]).toMatchObject({ shape: "round", seats: ROUND_SEATS_MAX });
     expect(summary(backToRound)).toMatchObject({ seated: 12, toSeat: 4 });
     expectInvariant(backToRound);
+  });
+});
+
+describe("toldApart", () => {
+  const named = (n: number, name: string, party = ""): Guest => ({ id: uuid(n), name, party, tableId: null, seat: null });
+
+  it("tells guests of the same name apart by their party, or by their place among them", () => {
+    const told = toldApart([
+      named(1, "Alex Bell", "Bride's family"),
+      named(2, "Ada Bell"),
+      named(3, "alex  bell", "Choir"),
+      named(4, "Jo Hall", "Choir"),
+      named(5, "Jo Hall", "Choir"),
+      named(6, "Cy Lamb"),
+      named(7, "Cy Lamb", "Choir"),
+    ]);
+    expect([...told]).toEqual([
+      [uuid(1), "Bride's family"],
+      [uuid(3), "Choir"],
+      [uuid(4), "1 of 2"],
+      [uuid(5), "2 of 2"],
+      [uuid(6), "1 of 2"],
+      [uuid(7), "2 of 2"],
+    ]);
   });
 });

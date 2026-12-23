@@ -1254,6 +1254,25 @@ describe("guest list page state: a list that comes back after it was deleted her
     expect(state().notice).toEqual({ kind: "not-deleted" });
   });
 
+  it("a delete that finds another tab's list in place of the one asked about takes that one up, and removes nothing", async () => {
+    const { backend, store } = device();
+    await state().open(PLAN_A, store, clock());
+    state().apply((list) => ({ ...list, guests: [guest(1)] }));
+    await state().flush();
+    const other = otherTabOn(backend);
+    const { list, stamp } = await loadedBy(other, PLAN_A);
+    await other.save({ ...list, guests: [guest(1), guest(2)], updatedAt: "2026-11-14T09:00:00.000Z" }, stamp);
+
+    expect(await state().eraseList()).toBe(false);
+    expect(state().list?.guests).toEqual([guest(1), guest(2)]);
+    expect(state().takeUps).toBe(1);
+    expect(state().notice).toBeNull();
+    expect(state().deleting).toBe(false);
+    // Now it is the list on the page, and goes.
+    expect(await state().eraseList()).toBe(true);
+    expect(await backend.get(PLAN_A)).toBeNull();
+  });
+
   it("says it once: the mark clears on that take-up", async () => {
     const { backend } = await deletedHereThenAddedElsewhere();
     await anotherTabStoresAList(backend, "Theirs");
@@ -1798,7 +1817,8 @@ describe("guest list page state: nothing rejects and no name escapes", () => {
     // It answers, and what it answers holds nothing of the list: no tab was busy.
     await expect(state().flush()).resolves.toEqual({ busy: false });
     expect(state().kept).toBe(false);
-    await expect(state().refresh()).resolves.toBeUndefined();
+    await expect(state().refresh()).resolves.toBe(false);
+    await expect(state().compareWithKept()).resolves.toBe("not-seen");
     // This session never read the device (its read was refused), so only the page is cleared.
     await expect(state().eraseList()).resolves.toBe(true);
 
@@ -4582,5 +4602,80 @@ describe("guest list page state: the view of where the list stands moves only wi
     expect(forgetting).toHaveLength(1);
     await Promise.all(forgetting);
     expect(await planRows(photoBackend)).toEqual([`${PLAN_A}:${uuid(95)}`]);
+  });
+});
+
+describe("guest list page state: what it claims to keep", () => {
+  /** A device whose reads can be refused from a given moment on. */
+  function readsRefusedOnAsk(): { readonly backend: CacheBackend; readonly store: GuestListStore; readonly refuse: (on: boolean) => void } {
+    const inner = memoryBackend();
+    const gate = { refused: false };
+    const backend: CacheBackend = { ...inner, get: (key) => (gate.refused ? Promise.reject(new Error("storage refused")) : inner.get(key)) };
+    return { backend: inner, store: createGuestListStore(withBackend<unknown>(backend)), refuse: (on) => { gate.refused = on; } };
+  }
+
+  it("a new list started over one that could not be read is not called kept when the device then cannot be read, and is not written over what another tab stores", async () => {
+    const { backend, store, refuse } = readsRefusedOnAsk();
+    await withBackend<unknown>(backend).put(PLAN_A, { planId: PLAN_A, guests: "not a list" });
+    await state().open(PLAN_A, store, clock());
+    expect(state().phase).toBe("unreadable");
+    const erase = store.eraseUnreadable.bind(store);
+    vi.spyOn(store, "eraseUnreadable").mockImplementation(async (planId) => {
+      await erase(planId);
+      refuse(true);
+    });
+    await state().startAgain();
+    expect(state().phase).toBe("ready");
+    expect([state().kept, state().unread]).toEqual([false, true]);
+
+    // Another tab starts a list here meanwhile. This page has not seen it, so it does not write over it.
+    expect((await otherTabOn(backend).save({ ...emptyGuestList(PLAN_A, START), title: "Theirs" }, null)).kind).toBe("saved");
+    refuse(false);
+    state().apply(titled("Mine"));
+    await state().flush();
+    expect(storedTitle(await reopened(backend, PLAN_A))).toBe("Theirs");
+  });
+
+  it("tells a list that is not kept at all from one with an earlier copy still kept", async () => {
+    const { store } = device();
+    const refusing: GuestListStore = { ...store, save: () => Promise.resolve({ kind: "not-kept" }) };
+    await state().open(PLAN_A, refusing, clock());
+    state().apply(titled("Dinner"));
+    await state().flush();
+    expect([state().kept, state().earlierKept]).toEqual([false, false]);
+
+    expect((await store.save({ ...emptyGuestList(PLAN_B, START), title: "Kept" }, null)).kind).toBe("saved");
+    await state().open(PLAN_B, refusing, clock());
+    state().apply(titled("Changed"));
+    await state().flush();
+    expect([state().kept, state().earlierKept]).toEqual([false, true]);
+
+    // Deleted: no copy is left to speak of.
+    expect(await state().eraseList()).toBe(true);
+    state().apply(titled("Again"));
+    await state().flush();
+    expect([state().kept, state().earlierKept]).toEqual([false, false]);
+  });
+
+  it("takes no change and no Undo while a delete is going, so none is announced and then thrown away", async () => {
+    const { store } = device();
+    expect((await store.save({ ...emptyGuestList(PLAN_A, START), title: "Kept" }, null)).kind).toBe("saved");
+    const held = deferred<undefined>();
+    // The device refuses the delete: the erase returns with the list still stored.
+    await state().open(PLAN_A, { ...store, erase: async () => { await held.promise; } }, clock());
+    state().apply(titled("Mine"));
+    await state().flush();
+    const before = state().list;
+    const deleting = state().eraseList();
+    expect(state().deleting).toBe(true);
+    state().apply(titled("Typed while deleting"));
+    expect(state().list).toBe(before);
+    state().undo();
+    expect(state().list).toBe(before);
+    held.resolve(undefined);
+    expect(await deleting).toBe(false);
+    expect(state().deleting).toBe(false);
+    state().apply(titled("After"));
+    expect(state().list?.title).toBe("After");
   });
 });

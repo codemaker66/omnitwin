@@ -116,6 +116,8 @@ export async function openPeopleFixture(
     // routes write around a person, then the people. Tombstones point at
     // their survivors (ON DELETE RESTRICT), so the links go before the people.
     // A guest lead names no venue, so it goes by the enquiry that opened it.
+    // The calls and notes go before what they are on: one on a person alone
+    // would keep them (activities_linked_check).
     // The deal routes make an event with each deal (made by a fixture user),
     // so the venues' events go after the deals and enquiries, whose keys to
     // an event refuse its removal, and before the spaces, people, users and
@@ -123,6 +125,7 @@ export async function openPeopleFixture(
     // What the audit log keeps of the users' acts (a deal given to another
     // client) refuses the users' removal, so it goes first.
     for (const statement of [
+      "DELETE FROM activities WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM general_audit_log WHERE actor_user_id IN (SELECT id FROM users WHERE venue_id = ANY($1::uuid[]))",
       "DELETE FROM record_merges WHERE venue_id = ANY($1::uuid[])",
       "DELETE FROM opportunities WHERE venue_id = ANY($1::uuid[])",
