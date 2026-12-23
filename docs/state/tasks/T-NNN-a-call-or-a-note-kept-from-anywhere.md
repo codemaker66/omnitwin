@@ -13,7 +13,8 @@
   several of them at once. `POST /venues/:venueId/notes` keeps a note, or a call with which way it went, in 1 to 4,000
   characters. Text the database cannot store is refused with the reason (T-949).
 - **Pressed twice, kept once.** With an `Idempotency-Key`, a second press, or two at the same moment, is answered with
-  the first one's note. The same key with other words, or from somebody else, is refused and nothing is lost.
+  the first one's note. The same key with other words, on another person or thing, or from somebody else, is refused
+  and nothing is lost. Somebody joined to another record since is still the same person.
 - **Whoever works the thing may write on it and read what was written.** The commercial team on a person, an
   organisation, an enquiry and a deal; the venue's floor on an event and a booking. A client, a planner or a supplier
   never, for either. One table says so (`NOTE_ON` in `services/note-links.ts`), and every kind of thing is tested

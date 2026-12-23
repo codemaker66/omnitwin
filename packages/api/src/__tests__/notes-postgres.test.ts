@@ -348,10 +348,14 @@ describe.skipIf(PLATFORM_TARGET === undefined)("calls and notes, on migrated Pos
     // It was one call: answering it again is not being in touch again.
     expect(await lastContact(t.contact)).toBe(moved);
 
-    // The key is that press's: other words, another thing or another person sending it is refused, not answered with this.
+    // The key is that press's: other words, another person or thing, or somebody else sending it is refused, not answered
+    // with this. The wrong Aileen put right and pressed again would otherwise be lost, though the page was told it was kept.
+    const rightOne = await f.addPerson({ name: "Aileen Murray" });
     for (const [who, changed] of [
       ["staff", { ...body, words: "Rang, she answered" }],
       ["staff", { ...body, links: { contact: t.contact } }],
+      ["staff", { ...body, links: { contact: rightOne, deal: t.deal } }],
+      ["staff", { ...body, links: { contact: randomUUID(), deal: t.deal } }],
       ["staff", { ...body, direction: "in" }],
       ["admin", body],
     ] as const) {
@@ -365,6 +369,30 @@ describe.skipIf(PLATFORM_TARGET === undefined)("calls and notes, on migrated Pos
     expect((await write("staff", body, { key: randomUUID() })).statusCode).toBe(201);
     expect(await notesAt(f.venueId) - before).toBe(3);
     expect((await write("staff", body, { key: "press-1" })).statusCode).toBe(400);
+  });
+
+  it("answers a press sent again for somebody merged since with the note that went with them", async () => {
+    const t = await things();
+    const key = randomUUID();
+    const body = { kind: "call", direction: "in", words: "Rang before the two were joined", links: { contact: t.contact } };
+    const first = await write("staff", body, { key });
+    expect(first.statusCode, first.body).toBe(201);
+    const before = await notesAt(f.venueId);
+    // Joined, and then the one who stayed joined in turn: the person the press names is still one step from the note's.
+    let closing = t.contact;
+    for (const name of ["Aileen M. Murray", "Dr Aileen Murray"]) {
+      const survivor = await f.addPerson({ name });
+      const merged = await f.server.inject({
+        method: "POST", url: `/people/${closing}/merge`, headers: f.bearer("staff"), payload: { survivorId: survivor },
+      });
+      expect(merged.statusCode, merged.body).toBe(201);
+      const again = await write("staff", body, { key });
+      expect(again.statusCode, again.body).toBe(200);
+      expect(again.headers["idempotency-replay"]).toBe("true");
+      expect(again.json()).toMatchObject({ data: { id: first.json<{ data: Note }>().data.id, links: [{ kind: "contact", id: survivor, name }] } });
+      closing = survivor;
+    }
+    expect(await notesAt(f.venueId)).toBe(before);
   });
 
   it("keeps one note for two presses that arrive together", async () => {

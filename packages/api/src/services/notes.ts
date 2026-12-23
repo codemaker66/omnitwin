@@ -107,15 +107,23 @@ async function whoItIsWith(tx: PeopleTx, venueId: string, links: NoteLinksInput)
 
 /** The note an earlier press with this key kept, or null when none did. */
 async function keptBefore(tx: PeopleTx, actor: RequestActor, venueId: string, note: NoteToKeep, key: string): Promise<KeptNote | NoteRefusal | null> {
-  const [row] = await tx.select().from(activities)
-    .where(and(eq(activities.venueId, venueId), eq(activities.idempotencyKey, key))).limit(1);
-  if (row === undefined) return null;
   const { links } = note;
-  // A key names one press. Sent with other words, or by somebody else, it is
-  // a mistake, and answering it with the first note would lose the second.
-  // The person may differ: merged since, the note went with them.
-  const same = row.createdBy === actor.id && row.type === note.kind && row.direction === note.direction && row.body === note.words
-    && (row.contactId === null) === (links.contact === undefined) && row.clientAccountId === (links.organisation ?? null)
+  // With the person this press names, in one read, so that a merge or its
+  // undo between two could not part them.
+  const [found] = await tx.select({ row: activities, person: { id: contacts.id, mergedIntoId: contacts.mergedIntoId } }).from(activities)
+    .leftJoin(contacts, links.contact === undefined ? sql`false` : and(eq(contacts.id, links.contact), eq(contacts.venueId, activities.venueId)))
+    .where(and(eq(activities.venueId, venueId), eq(activities.idempotencyKey, key))).limit(1);
+  if (found === undefined) return null;
+  const { row, person } = found;
+  // A key names one press. Sent with other words, about somebody else or by
+  // somebody else, it is a mistake, and answering it with the first note
+  // would lose the second. Somebody merged since is no one else: the note
+  // went with them, and they are one step from the record that stays, however
+  // many merges followed (services/people-merge.ts).
+  const samePerson = row.contactId === null ? links.contact === undefined
+    : person !== null && (person.id === row.contactId || person.mergedIntoId === row.contactId);
+  const same = samePerson && row.createdBy === actor.id && row.type === note.kind && row.direction === note.direction
+    && row.body === note.words && row.clientAccountId === (links.organisation ?? null)
     && row.enquiryId === (links.enquiry ?? null) && row.opportunityId === (links.deal ?? null)
     && row.eventId === (links.event ?? null) && row.bookingId === (links.booking ?? null);
   return same ? { ok: true, replay: true, row } : refuse(409, "IDEMPOTENCY_KEY_REUSED", "That key was already used for another note.");
