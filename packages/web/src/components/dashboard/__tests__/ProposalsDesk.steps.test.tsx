@@ -394,7 +394,11 @@ describe("two proposals at once", () => {
     withdraw(await open());
     await open("p2", "Winter dinner");
     await act(async () => { slow.reject(new ApiError(403, "Insufficient permissions", "FORBIDDEN")); await slow.promise.catch(() => undefined); });
-    fireEvent.click(within(screen.getByTestId("failed-elsewhere")).getByRole("button", { name: "Close" }));
+    // Pressed as a person does: the button has the focus when it goes.
+    const close = within(screen.getByTestId("failed-elsewhere")).getByRole("button", { name: "Close" });
+    close.focus();
+    expect(document.activeElement).toBe(close);
+    fireEvent.click(close);
     expect(screen.queryByText(/“Autumn gala” did not go through/u)).toBeNull();
     // Its button has gone with it: the focus goes to the proposal that is open.
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Winter dinner" }));
