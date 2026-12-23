@@ -1,0 +1,219 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "unit-on-old-code",
+     "tests": "unit.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "paths": [
+       "packages/api/src/routes/webhooks.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "unit-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/unit-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-unit.txt"
+    },
+    {
+     "name": "unit",
+     "tests": "unit.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "faults-without-a-database-part-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-the-settings-part-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "on-the-platform-database-part-c",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs c"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "unit.txt",
+    "pkg": "api",
+    "names": [
+     "a-missing-phone-empties-the-number",
+     "a-blank-phone-is-a-phone",
+     "the-address-is-in-the-log",
+     "a-refused-review-counts-for-nothing",
+     "partial-evidence-is-current",
+     "a-refusal-is-not-named",
+     "a-waiver-is-not-named",
+     "an-open-review-is-not-said"
+    ]
+   }
+  },
+  "b": {
+   "steps": [
+    {
+     "name": "settings-on-old-code",
+     "tests": "settings.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "paths": [
+       "packages/api/src/services/venue-operating-settings.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "settings-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/settings-on-old-code.json\" \"$LAB_OUT/results-b.txt\" on-old-settings.txt"
+    },
+    {
+     "name": "settings",
+     "tests": "settings.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "settings-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^settings exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-b.txt\""
+    },
+    {
+     "name": "settings-under-load",
+     "tests": "settings.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "settings.txt",
+    "pkg": "api",
+    "names": [
+     "the-whole-row-is-written-back",
+     "the-old-column-is-forgotten"
+    ]
+   }
+  },
+  "c": {
+   "steps": [
+    {
+     "name": "gates-on-old-code",
+     "tests": "gates.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "paths": [
+       "packages/api/src/services/evidence-runtime.ts",
+       "packages/api/src/routes/evidence-runtime.ts",
+       "packages/api/src/routes/webhooks.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "gates-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/gates-on-old-code.json\" \"$LAB_OUT/results-c.txt\" on-old-gates.txt"
+    },
+    {
+     "name": "gates",
+     "tests": "gates.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "gates-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^gates exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-c.txt\""
+    },
+    {
+     "name": "gates-under-load",
+     "tests": "gates.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "beside-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^beside exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-c.txt\""
+    }
+   ],
+   "faults": {
+    "against": "gates.txt",
+    "pkg": "api",
+    "names": [
+     "the-second-decision-writes-over",
+     "the-same-press-is-refused",
+     "a-colleagues-same-words-are-the-same-press",
+     "another-reason-is-the-same-press",
+     "the-review-is-not-held",
+     "the-person-is-not-held",
+     "a-deleted-layouts-review-is-decided",
+     "an-empty-box-is-a-note",
+     "the-second-pack-is-an-error",
+     "capitals-are-another-id",
+     "the-halls-package-is-asked-for-by-the-venues-slug",
+     "the-notes-outlive-the-account",
+     "everybodys-notes-end",
+     "a-note-removed-before-is-dated-again"
+    ]
+   }
+  }
+ }
+}

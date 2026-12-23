@@ -1,0 +1,2 @@
+operating settings (0092) > keeps what a colleague saved a moment before, when this change names another setting
+operating settings (0092) > keeps a colleague's setting when both are the venue's first

@@ -1,0 +1,10 @@
+deciding a review gate, on the migrated disposable database > keeps the first decision and its reason, and shows it to whoever comes second
+deciding a review gate, on the migrated disposable database > gives the same press again its own decision, and records it once
+deciding a review gate, on the migrated disposable database > takes an empty box for no note, so pressing again with it is the same press
+deciding a review gate, on the migrated disposable database > lets one of two decisions made at once stand
+deciding a review gate, on the migrated disposable database > takes no decision from somebody who is off the team by the time it is made
+deciding a review gate, on the migrated disposable database > has no gate to decide once its layout is deleted, or when nobody has the id
+deciding a review gate, on the migrated disposable database > makes one pack when it is asked for twice at once, and gives it to both
+deciding a review gate, on the migrated disposable database > files a pack asked for by an id in capitals under the id as it is written everywhere else
+deciding a review gate, on the migrated disposable database > finds Trades Hall's room package, which is filed under another slug than its venue
+deleting a Clerk account offboards its person > the allergy notes the account remembered end with it, and nobody else's do

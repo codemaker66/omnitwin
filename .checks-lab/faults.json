@@ -1,0 +1,122 @@
+{
+ "a-missing-phone-empties-the-number": {
+  "file": "packages/api/src/routes/webhooks.ts",
+  "from": "...(phone === null ? {} : { phone }),",
+  "to": "phone: phone ?? \"\","
+ },
+ "a-blank-phone-is-a-phone": {
+  "file": "packages/api/src/routes/webhooks.ts",
+  "from": "return phone.length > 0 ? phone : null;",
+  "to": "return phone;"
+ },
+ "the-address-is-in-the-log": {
+  "file": "packages/api/src/routes/webhooks.ts",
+  "from": "clerkId: event.data.id, reason: \"invitation_required\" };",
+  "to": "clerkId: event.data.id, email, reason: \"invitation_required\" };"
+ },
+ "a-refused-review-counts-for-nothing": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "const unresolvedGates = openGates + rejectedGates;",
+  "to": "const unresolvedGates = openGates;"
+ },
+ "partial-evidence-is-current": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "const unresolvedItems = input.evidenceItems.length - currentItems.length;",
+  "to": "const unresolvedItems = input.evidenceItems.filter((item) => item.status !== \"current\" && item.status !== \"partial\").length;"
+ },
+ "a-refusal-is-not-named": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "    gates.rejected > 0 ? `${gates.rejected.toLocaleString(\"en-GB\")} review gate(s) rejected.` : null,\n",
+  "to": ""
+ },
+ "a-waiver-is-not-named": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "    gates.waived > 0 ? `${gates.waived.toLocaleString(\"en-GB\")} review gate(s) waived.` : null,\n",
+  "to": ""
+ },
+ "an-open-review-is-not-said": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "if (gates.open === 0) said.unshift(",
+  "to": "if (gates.open >= 0) said.unshift("
+ },
+ "the-whole-row-is-written-back": {
+  "file": "packages/api/src/services/venue-operating-settings.ts",
+  "from": "        ...patch,\n        ...(patch.escalationNowSeconds",
+  "to": "        ...first,\n        ...(patch.escalationNowSeconds"
+ },
+ "the-old-column-is-forgotten": {
+  "file": "packages/api/src/services/venue-operating-settings.ts",
+  "from": "        ...(patch.escalationNowSeconds === undefined ? {} : { requestEscalationSeconds: patch.escalationNowSeconds }),\n",
+  "to": ""
+ },
+ "the-second-decision-writes-over": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "if (held.status !== \"open\") {",
+  "to": "if (held.status === \"\") {"
+ },
+ "the-same-press-is-refused": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "kind: samePress ? \"decided\" : \"already-decided\"",
+  "to": "kind: \"already-decided\""
+ },
+ "a-colleagues-same-words-are-the-same-press": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "held.decisionBy === input.actorUserId && ",
+  "to": ""
+ },
+ "another-reason-is-the-same-press": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": " && held.decisionNote === input.note;",
+  "to": ";"
+ },
+ "the-review-is-not-held": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "eq(reviewGates.id, input.reviewGateId)).limit(1).for(\"update\");",
+  "to": "eq(reviewGates.id, input.reviewGateId)).limit(1);"
+ },
+ "the-person-is-not-held": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "      .for(\"share\");",
+  "to": "      ;"
+ },
+ "a-deleted-layouts-review-is-decided": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "if (scope === undefined || scope.layoutDeletedAt !== null) return",
+  "to": "if (scope === undefined) return"
+ },
+ "an-empty-box-is-a-note": {
+  "file": "packages/api/src/routes/evidence-runtime.ts",
+  "from": "body.data.note === undefined || body.data.note === \"\" ? null",
+  "to": "body.data.note === undefined ? null"
+ },
+ "the-second-pack-is-an-error": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "if (pgErrorCode(error) !== PG_UNIQUE_VIOLATION ||",
+  "to": "if (error !== null ||"
+ },
+ "capitals-are-another-id": {
+  "file": "packages/api/src/routes/evidence-runtime.ts",
+  "from": "const Id = z.uuid().transform((id) => id.toLowerCase());",
+  "to": "const Id = z.uuid();"
+ },
+ "the-halls-package-is-asked-for-by-the-venues-slug": {
+  "file": "packages/api/src/services/evidence-runtime.ts",
+  "from": "assetSlugOfVenue(room.venueSlug)",
+  "to": "room.venueSlug"
+ },
+ "the-notes-outlive-the-account": {
+  "file": "packages/api/src/routes/webhooks.ts",
+  "from": "  await endRememberedNotesWithAccount(tx, row.id, updatedAt);\n",
+  "to": ""
+ },
+ "everybodys-notes-end": {
+  "file": "packages/api/src/services/dietary-memory.ts",
+  "from": ".where(and(eq(rememberedDietaryNotes.userId, userId), isNull(rememberedDietaryNotes.removedAt))));",
+  "to": ".where(isNull(rememberedDietaryNotes.removedAt)));"
+ },
+ "a-note-removed-before-is-dated-again": {
+  "file": "packages/api/src/services/dietary-memory.ts",
+  "from": ".where(and(eq(rememberedDietaryNotes.userId, userId), isNull(rememberedDietaryNotes.removedAt))));",
+  "to": ".where(eq(rememberedDietaryNotes.userId, userId)));"
+ }
+}

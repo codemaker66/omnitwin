@@ -1,0 +1,7 @@
+src/__tests__/remembered-dietary-notes-postgres.test.ts
+src/__tests__/truth-mode-summary-tenancy-postgres.test.ts
+src/__tests__/dietary-retention-postgres.test.ts
+src/__tests__/event-phase-moves-postgres.test.ts
+src/__tests__/sheet-snapshot-retention-postgres.test.ts
+src/__tests__/notices-after-a-move-postgres.test.ts
+src/__tests__/preview-sweep-kept-postgres.test.ts
