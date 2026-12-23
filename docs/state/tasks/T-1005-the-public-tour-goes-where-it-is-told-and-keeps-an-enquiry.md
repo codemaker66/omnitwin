@@ -11,7 +11,8 @@
 - **Keys.** The tour leaves alone a press that is not meant for it: one held with Ctrl, Cmd or Alt (page zoom, back, bookmark), one a
   field, a list or a dialog takes, and one another control has just used.
 - **Rooms.** A room picked while the walk is still gliding is reached. The route began at the viewpoint being left, so the walk could stop
-  short. Shift+Tab from the panel's heading stays in the panel, and in every dialog that shares the same keyboard rule.
+  short. Shift+Tab from the panel's heading stays in the panel, and in the eighteen other dialogs that share
+  `lib/use-focus-trap.ts`. The planner's pop-overs, the diary's question and the browser's own dialogs do not share it.
 - **Measuring.** Escape in the enquiry form closes the form and leaves the measurement behind it.
 - **The enquiry form.** What was typed is kept until it has been sent, however the form was closed, in the page's memory and nowhere else.
   Ten minutes after it was closed the form opens empty, because one open page can serve several people. Until then the next of them
