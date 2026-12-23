@@ -1,0 +1,3 @@
+src/components/dashboard/__tests__/AdminPanel.test.tsx
+src/components/dashboard/__tests__/registry-lost-answer.test.ts
+src/api/__tests__/spaces-shared-lists.test.ts

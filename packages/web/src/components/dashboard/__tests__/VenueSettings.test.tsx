@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Venue, VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
 import { VenueSettings } from "../VenueSettings.js";
@@ -22,7 +22,9 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../../api/spaces.js", () => ({
+vi.mock("../../../api/spaces.js", async (importOriginal) => ({
+  // What a refusal carries is read by the page's own reader.
+  venueFromRefusal: (await importOriginal<typeof import("../../../api/spaces.js")>()).venueFromRefusal,
   getVenue: mocks.getVenue,
   updateVenue: mocks.updateVenue,
 }));
@@ -54,10 +56,17 @@ vi.mock("../../../api/forward-book.js", () => ({
 const aiUsageMocks = vi.hoisted(() => ({ get: vi.fn() }));
 vi.mock("../../../api/ai-usage.js", () => ({ getAIUsage: aiUsageMocks.get }));
 
-vi.mock("../../../stores/auth-store.js", () => ({
-  useAuthStore: (selector: (state: typeof mocks.authState) => unknown): unknown =>
-    selector(mocks.authState),
-}));
+// Only the hook's reading is stood in for: the modules beside the page listen to the store itself.
+vi.mock("../../../stores/auth-store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../stores/auth-store.js")>();
+  return {
+    ...actual,
+    useAuthStore: Object.assign(
+      (selector: (state: typeof mocks.authState) => unknown): unknown => selector(mocks.authState),
+      { subscribe: actual.useAuthStore.subscribe, getState: actual.useAuthStore.getState },
+    ),
+  };
+});
 
 vi.mock("../../../stores/toast-store.js", () => ({
   useToastStore: (selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown): unknown =>
@@ -149,6 +158,7 @@ describe("VenueSettings", () => {
         address: "85 Glassford Street",
         brandColour: "#68d8d2",
         logoUrl: "https://assets.example/trades-hall.svg",
+        expected: { name: "Trades Hall Glasgow", address: "85 Glassford Street, Glasgow G1 1UH", brandColour: "#c9a96a", logoUrl: null },
       });
     });
     expect(await screen.findByText("Saved")).toBeTruthy();
@@ -271,5 +281,160 @@ describe("VenueSettings", () => {
 
     expect(await screen.findByRole("heading", { name: "No venue assigned" })).toBeTruthy();
     expect(mocks.getVenue).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Two people with the settings open, and answers that come late or never:
+// nothing typed is lost, nothing of a colleague's is written over unseen, and
+// the page claims only what the venue, read again, says.
+// ---------------------------------------------------------------------------
+describe("VenueSettings with somebody else at the same details", () => {
+  const LOST = new Error("Failed to fetch");
+  const STORED = { name: "Trades Hall Glasgow", address: "85 Glassford Street, Glasgow G1 1UH", logoUrl: null, brandColour: "#c9a96a" };
+  const refusal = (details: Record<string, unknown>): ApiError =>
+    new ApiError(409, "These details changed while you had them open.", "VENUE_CHANGED", { ...STORED, ...details });
+  const box = (label: string): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(label);
+  const type = (label: string, value: string): void => { fireEvent.change(box(label), { target: { value } }); };
+  const save = (): HTMLButtonElement => screen.getByRole<HTMLButtonElement>("button", { name: "Save changes" });
+  async function open(): Promise<void> {
+    render(<VenueSettings />);
+    await screen.findByLabelText("Venue name");
+  }
+
+  it("sends only the box that was changed, with what it was showing", async () => {
+    await open();
+    type("Address", "85 Glassford Street");
+    fireEvent.click(save());
+    await waitFor(() => {
+      expect(mocks.updateVenue).toHaveBeenCalledWith(VENUE_ID, { address: "85 Glassford Street", expected: { address: STORED.address } });
+    });
+  });
+
+  it("shows both addresses in full, saves nothing until one is chosen, and then goes over the one that was read", async () => {
+    await open();
+    type("Address", "85 Glassford Street, Glasgow, by the side door");
+    mocks.updateVenue.mockRejectedValueOnce(refusal({ changed: ["address"], address: "85 Glassford Street, Glasgow, by the front door" }));
+    fireEvent.click(save());
+    const question = await screen.findByTestId("saved-or-yours");
+    expect(within(question).getByText("85 Glassford Street, Glasgow, by the front door")).toBeTruthy();
+    expect(within(question).getByText("85 Glassford Street, Glasgow, by the side door")).toBeTruthy();
+    expect(document.activeElement).toBe(question);
+    expect(save().disabled).toBe(true);
+    fireEvent.click(within(question).getByRole("button", { name: "Keep mine: Address" }));
+    expect(document.activeElement).toBe(save());
+    fireEvent.click(save());
+    await waitFor(() => {
+      expect(mocks.updateVenue).toHaveBeenLastCalledWith(VENUE_ID, {
+        address: "85 Glassford Street, Glasgow, by the side door",
+        expected: { address: "85 Glassford Street, Glasgow, by the front door" },
+      });
+    });
+  });
+
+  it("takes a colleague's change into a box nobody touched, and asks only about the one both changed", async () => {
+    await open();
+    type("Address", "Mine");
+    mocks.updateVenue.mockRejectedValueOnce(refusal({ changed: ["address"], name: "The Trades Hall", address: "Theirs" }));
+    fireEvent.click(save());
+    const question = await screen.findByTestId("saved-or-yours");
+    expect(within(question).queryByText("Venue name")).toBeNull();
+    expect(box("Venue name").value).toBe("The Trades Hall");
+    fireEvent.click(within(question).getByRole("button", { name: "Use what is saved: Address" }));
+    expect(box("Address").value).toBe("Theirs");
+    expect(save().disabled).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Venue settings" }));
+  });
+
+  it("keeps what is typed while a save is on its way", async () => {
+    let answer: (venue: Venue) => void = () => undefined;
+    mocks.updateVenue.mockReturnValueOnce(new Promise<Venue>((resolve) => { answer = resolve; }));
+    await open();
+    type("Venue name", "Trades Hall");
+    fireEvent.click(save());
+    type("Venue name", "Trades Hall of Glasgow");
+    await act(async () => { answer({ ...venueFixture(), name: "Trades Hall" }); await Promise.resolve(); });
+    expect(box("Venue name").value).toBe("Trades Hall of Glasgow");
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    expect(save().disabled).toBe(false);
+  });
+
+  it("asks about a colleague's address that comes back with the save of another box, when an address was typed meanwhile", async () => {
+    let answer: (venue: Venue) => void = () => undefined;
+    mocks.updateVenue.mockReturnValueOnce(new Promise<Venue>((resolve) => { answer = resolve; }));
+    await open();
+    type("Venue name", "Trades Hall");
+    fireEvent.click(save());
+    type("Address", "Mine");
+    await act(async () => { answer({ ...venueFixture(), name: "Trades Hall", address: "Theirs" }); await Promise.resolve(); });
+    const question = await screen.findByTestId("saved-or-yours");
+    expect(question.textContent).toContain("Theirs");
+    expect(question.textContent).toContain("Mine");
+    expect(save().disabled).toBe(true);
+    expect(mocks.updateVenue).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls it saved when the answer was lost and the venue, read again, has it", async () => {
+    await open();
+    type("Venue name", "Trades Hall");
+    mocks.updateVenue.mockRejectedValueOnce(LOST);
+    mocks.getVenue.mockResolvedValue(venueFixture({ name: "Trades Hall" }));
+    fireEvent.click(save());
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(mocks.addToast).toHaveBeenCalledWith("Venue settings saved", "success");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says the change is not there when the venue, read again, does not have it, and keeps it in the box", async () => {
+    await open();
+    type("Venue name", "Trades Hall");
+    mocks.updateVenue.mockRejectedValueOnce(LOST);
+    fireEvent.click(save());
+    expect((await screen.findByRole("alert")).textContent).toContain("does not have your changes. They are still here");
+    expect(box("Venue name").value).toBe("Trades Hall");
+    expect(save().disabled).toBe(false);
+  });
+
+  it("says it cannot tell when the venue cannot be read either, and later goes over its own earlier save without asking", async () => {
+    await open();
+    type("Venue name", "Trades Hall");
+    mocks.updateVenue.mockRejectedValueOnce(LOST);
+    mocks.getVenue.mockRejectedValueOnce(LOST);
+    fireEvent.click(save());
+    expect((await screen.findByRole("alert")).textContent).toContain("We cannot tell whether that was saved");
+    // It had been stored after all; then the name is typed better.
+    type("Venue name", "Trades Hall of Glasgow");
+    mocks.updateVenue.mockRejectedValueOnce(refusal({ changed: ["name"], name: "Trades Hall" }))
+      .mockResolvedValueOnce({ ...venueFixture(), name: "Trades Hall of Glasgow" });
+    fireEvent.click(save());
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(mocks.updateVenue).toHaveBeenLastCalledWith(VENUE_ID, { name: "Trades Hall of Glasgow", expected: { name: "Trades Hall" } });
+    expect(screen.queryByTestId("saved-or-yours")).toBeNull();
+  });
+
+  it("asks when what stands there is a colleague's, though an earlier save of this form went unanswered", async () => {
+    await open();
+    type("Venue name", "Trades Hall");
+    mocks.updateVenue.mockRejectedValueOnce(LOST);
+    mocks.getVenue.mockRejectedValueOnce(LOST);
+    fireEvent.click(save());
+    await screen.findByRole("alert");
+    mocks.updateVenue.mockRejectedValueOnce(refusal({ changed: ["name"], name: "The Hall" }));
+    fireEvent.click(save());
+    expect(within(await screen.findByTestId("saved-or-yours")).getByText("The Hall")).toBeTruthy();
+    expect(mocks.updateVenue).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows nothing of a venue that was left before it had loaded", async () => {
+    let first: (venue: VenueDetail) => void = () => undefined;
+    const OTHER = "00000000-0000-4000-8000-000000005099";
+    mocks.getVenue.mockReturnValueOnce(new Promise<VenueDetail>((resolve) => { first = resolve; }))
+      .mockResolvedValue(venueFixture({ id: OTHER, name: "City Rooms" }));
+    const { rerender } = render(<VenueSettings />);
+    mocks.authState.user = { ...mocks.authState.user, venueId: OTHER };
+    rerender(<VenueSettings />);
+    await waitFor(() => { expect(box("Venue name").value).toBe("City Rooms"); });
+    await act(async () => { first(venueFixture()); await Promise.resolve(); });
+    expect(box("Venue name").value).toBe("City Rooms");
   });
 });
