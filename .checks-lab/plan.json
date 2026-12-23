@@ -1,0 +1,86 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "desk",
+          "tests": "desk.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "formats",
+          "tests": "formats.txt",
+          "pkg": "web"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-web",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/proposals-desk.spec.ts src/api/proposals.ts src/components/dashboard/ProposalsDesk.tsx src/components/dashboard/__tests__/ProposalsDesk.steps.test.tsx src/components/dashboard/__tests__/ProposalsDesk.test.tsx src/components/dashboard/proposals/ProposalPanel.tsx src/components/dashboard/proposals/__tests__/proposal-memory.test.ts src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts src/components/dashboard/proposals/__tests__/quote-lines.test.ts src/components/dashboard/proposals/__tests__/template-format.test.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/proposals-desk-format.ts src/components/dashboard/proposals/quote-lines.ts src/components/dashboard/proposals/template-format.ts"
+        },
+        {
+          "name": "typecheck-api",
+          "dir": "packages/api",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p ."
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/deal-next-action.test.ts src/__tests__/opportunities-postgres.test.ts src/__tests__/proposal-send-records-postgres.test.ts src/__tests__/proposals-routes.test.ts src/__tests__/quote-permissions-postgres.test.ts src/routes/opportunities.ts src/routes/proposals.ts src/routes/quotes.ts src/services/deal-next-action.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/commercial-spine.test.ts src/__tests__/proposal.test.ts src/__tests__/revenue-analytics.test.ts src/commercial-spine.ts src/index.ts src/proposal.ts src/revenue-analytics.ts"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "platform",
+          "dir": ".",
+          "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+        }
+      ]
+    },
+    "f": {
+      "steps": [
+        {
+          "name": "platform-cases",
+          "tests": "platform.txt",
+          "pkg": "api"
+        }
+      ]
+    }
+  }
+}

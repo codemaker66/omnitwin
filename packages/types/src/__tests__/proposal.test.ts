@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import {
   CreateProposalSchema,
   CreateQuoteSchema,
+  findClaimInQuoteOrIncluded,
   findUnsupportedProposalClaim,
   isProposalEditable,
   isValidProposalTransition,
   isValidQuoteTransition,
   MAX_MINOR_UNIT_AMOUNT,
   MAX_PROPOSAL_LAYOUT_ITEMS,
+  MAX_PROPOSAL_ROOM_OUTLINE_POINTS,
   MinorUnitAmountSchema,
   ProposalLayoutSnapshotSchema,
   PROPOSAL_STATUSES,
@@ -16,6 +18,7 @@ import {
   PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION,
   ProposalSchema,
   ProposalStatusHistoryEntrySchema,
+  ProposalVersionContentSchema,
   ProposalVersionPayloadSchema,
   proposalVersionPayloadDigest,
   ProposalVersionSchema,
@@ -209,6 +212,13 @@ describe("QuoteSchema / QuoteWithLineItemsSchema", () => {
   it("rejects an unknown currency and a bad validUntil format", () => {
     expect(QuoteSchema.safeParse({ ...validQuote(), currency: "USD" }).success).toBe(false);
     expect(QuoteSchema.safeParse({ ...validQuote(), validUntil: "01/07/2026" }).success).toBe(false);
+  });
+
+  it("takes a valid-until date only when the calendar has it", () => {
+    for (const impossible of ["2026-02-30", "2026-02-29", "2026-13-01", "2026-00-10"]) {
+      expect(QuoteSchema.safeParse({ ...validQuote(), validUntil: impossible }).success, impossible).toBe(false);
+    }
+    expect(QuoteSchema.safeParse({ ...validQuote(), validUntil: "2028-02-29" }).success).toBe(true);
   });
 
   it("requires the subtotal to be the exact sum of line totals", () => {
@@ -416,6 +426,62 @@ describe("ProposalLayoutSnapshotSchema (T-427 phase 7)", () => {
       })),
     };
     expect(ProposalLayoutSnapshotSchema.safeParse(tooMany).success).toBe(false);
+  });
+
+  it("keeps the room's corners and the count of pieces left out, and reads a version saved without either", () => {
+    const corners = [{ xM: 0, zM: 0 }, { xM: 20, zM: 0 }, { xM: 20, zM: 4 }, { xM: 0, zM: 10 }];
+    const whole = { ...(validSnapshot() as object), outline: corners, itemsOmitted: 12 };
+    expect(ProposalLayoutSnapshotSchema.parse(whole)).toEqual(whole);
+    const older = ProposalLayoutSnapshotSchema.parse(validSnapshot());
+    expect("outline" in older).toBe(false);
+    expect("itemsOmitted" in older).toBe(false);
+
+    const refused = [
+      { outline: corners.slice(0, 2) },
+      { outline: Array.from({ length: MAX_PROPOSAL_ROOM_OUTLINE_POINTS + 1 }, (_, at) => ({ xM: at, zM: 0 })) },
+      { outline: [...corners, { xM: -1, zM: 0 }] },
+      { itemsOmitted: -1 },
+      { itemsOmitted: 1.5 },
+    ];
+    for (const part of refused) {
+      expect(ProposalLayoutSnapshotSchema.safeParse({ ...(validSnapshot() as object), ...part }).success, JSON.stringify(part).slice(0, 80)).toBe(false);
+    }
+  });
+});
+
+describe("ProposalVersionContentSchema: a version as it is written", () => {
+  const content = (change: Record<string, unknown> = {}): Record<string, unknown> => ({
+    schemaVersion: PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, title: "Crawford wedding", clientMessage: null,
+    configurationId: null, layoutRevision: null, capacityNote: null, packageSummary: ["Linen"],
+    quote: { quoteId: null, currency: "GBP", subtotalMinor: 100, totalMinor: 100,
+      lineItems: [{ description: "Staging", quantity: 1, unitAmountMinor: 100, lineTotalMinor: 100 }] },
+    ...change,
+  });
+  const claiming = (description: string): Record<string, unknown> => content({
+    quote: { quoteId: null, currency: "GBP", subtotalMinor: 200, totalMinor: 200, lineItems: [
+      { description: "Staging", quantity: 1, unitAmountMinor: 100, lineTotalMinor: 100 },
+      { description, quantity: 1, unitAmountMinor: 100, lineTotalMinor: 100 },
+    ] },
+  });
+
+  it("refuses an unsupported claim in a quote line or in what is included, naming the place", () => {
+    for (const phrase of PROPOSAL_UNSUPPORTED_CLAIM_PHRASES) {
+      const line = ProposalVersionContentSchema.safeParse(claiming(`Hall, ${phrase.toUpperCase()}`));
+      expect(line.success, phrase).toBe(false);
+      expect(line.error?.issues.map((issue) => issue.path)).toEqual([["quote", "lineItems", 1, "description"]]);
+      const included = ProposalVersionContentSchema.safeParse(content({ packageSummary: ["Linen", phrase] }));
+      expect(included.error?.issues.map((issue) => issue.path)).toEqual([["packageSummary", 1]]);
+    }
+    expect(ProposalVersionContentSchema.safeParse(content()).success).toBe(true);
+    expect(ProposalVersionContentSchema.safeParse(content({ quote: null, packageSummary: [] })).success).toBe(true);
+  });
+
+  it("still reads a version stored before those texts were checked, so its client can open, sign and pay", () => {
+    const stored = ProposalVersionPayloadSchema.safeParse(claiming("Certified safe staging"));
+    expect(stored.success).toBe(true);
+    if (stored.success) {
+      expect(findClaimInQuoteOrIncluded(stored.data)).toEqual({ path: ["quote", "lineItems", 1, "description"], claim: "certified safe" });
+    }
   });
 });
 

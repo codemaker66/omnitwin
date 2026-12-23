@@ -38,7 +38,7 @@ import { authenticate, isPlatformAdmin, type JwtUser } from "../middleware/auth.
 import { paginate } from "../utils/pagination.js";
 import { canManageCommercial } from "../utils/query.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
-import { nextActionForStage } from "../services/deal-next-action.js";
+import { followUpTitle, nextActionForStage } from "../services/deal-next-action.js";
 import {
   REOPENED_BESIDE_OPEN_DEAL,
   isOpenDealConflict,
@@ -303,7 +303,9 @@ export async function opportunityRoutes(
       // holdContact for the lock order.
       const refusal = await refuseLinks(tx, parsed.data.venueId, parsed.data);
       if (refusal !== null) return { kind: "refused", refusal };
-      const nextAction = parsed.data.nextAction ?? nextActionForStage("new");
+      // Nothing given, or only spaces: what is owed on a new deal.
+      const given = parsed.data.nextAction ?? "";
+      const nextAction = given === "" ? nextActionForStage("new") : given;
       const [opportunity] = await tx.insert(opportunities).values({
         venueId: parsed.data.venueId,
         clientAccountId: parsed.data.clientAccountId ?? null,
@@ -333,7 +335,7 @@ export async function opportunityRoutes(
       const [task] = await tx.insert(followUpTasks).values({
         opportunityId: opportunity.id,
         assignedTo: request.user.id,
-        title: nextAction,
+        title: followUpTitle(nextAction),
         dueAt: isoToDate(parsed.data.nextActionDueAt),
         status: "open",
       }).returning();

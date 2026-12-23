@@ -6,6 +6,7 @@ import { EnquiryIdSchema } from "./enquiry.js";
 import { UserIdSchema } from "./user.js";
 import { CurrencySchema, PricingRuleIdSchema } from "./pricing.js";
 import { ShortCodeSchema } from "./url-identifiers.js";
+import { isCalendarDate } from "./calendar-date.js";
 import {
   CanonicalJsonValueSchema,
   sha256Hex,
@@ -188,6 +189,8 @@ export function findUnsupportedProposalClaim(text: string): string | null {
 }
 
 const MAX_TITLE_LENGTH = 200;
+/** The most a proposal's name holds, for the screen that takes one. */
+export const MAX_PROPOSAL_TITLE_LENGTH = MAX_TITLE_LENGTH;
 const MAX_NAME_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 500;
 /** The longest message to a client a proposal version holds. */
@@ -197,9 +200,14 @@ const MAX_NOTES_LENGTH = 2000;
 
 export const MAX_QUOTE_LINE_ITEMS = 200;
 export const MAX_LINE_ITEM_QUANTITY = 10_000;
+/** The longest name a quote holds. */
+export const MAX_QUOTE_NAME_LENGTH = MAX_NAME_LENGTH;
+/** The longest description a quote line holds. */
+export const MAX_QUOTE_LINE_DESCRIPTION_LENGTH = MAX_DESCRIPTION_LENGTH;
 
-/** Date string in YYYY-MM-DD format. */
-const DateStringSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
+/** A real calendar date written YYYY-MM-DD: 30 February has the shape, but no
+ *  database column takes it. */
+const DateStringSchema = z.string().refine(isCalendarDate, "Use a real date, written YYYY-MM-DD.");
 
 /** Lowercase 64-hex SHA-256, matching the sheet-snapshot source_hash contract. */
 const Sha256HexSchema = z.string().regex(/^[a-f0-9]{64}$/, "Hash must be 64 lowercase hex characters");
@@ -374,6 +382,7 @@ export const ProposalLayoutItemShapeSchema = z.enum(PROPOSAL_LAYOUT_ITEM_SHAPES)
 export type ProposalLayoutItemShape = z.infer<typeof ProposalLayoutItemShapeSchema>;
 
 export const MAX_PROPOSAL_LAYOUT_ITEMS = 800;
+export const MAX_PROPOSAL_ROOM_OUTLINE_POINTS = 200;
 
 export const ProposalLayoutItemSchema = z.object({
   shape: ProposalLayoutItemShapeSchema,
@@ -392,6 +401,15 @@ export const ProposalLayoutSnapshotSchema = z.object({
   roomWidthM: z.number().positive(),
   roomLengthM: z.number().positive(),
   items: z.array(ProposalLayoutItemSchema).max(MAX_PROPOSAL_LAYOUT_ITEMS),
+  /** The room's own corners in order, from its floor plan, relative to the
+   *  room origin. Absent from a version saved before it was kept, and from a
+   *  room with more corners than this holds: its drawing is then the box the
+   *  room fits in, and the page says so. */
+  outline: z.array(z.object({ xM: z.number().nonnegative(), zM: z.number().nonnegative() })).min(3).max(MAX_PROPOSAL_ROOM_OUTLINE_POINTS).optional(),
+  /** How many pieces of the layout are past the most a drawing holds. Set, to
+   *  nought or more, on every full drawing; absent from a full drawing saved
+   *  before it was counted, which may leave pieces out without saying so. */
+  itemsOmitted: z.number().int().nonnegative().optional(),
   /** Set on a version saved for a room whose size no client-facing surface
    *  states (isTradesHallRoomSizeWithheld: the Trades Hall Reception Room,
    *  from 5 December 2026). The drawing keeps its scale; its description gives
@@ -453,6 +471,44 @@ export const ProposalVersionPayloadSchema = z
   });
 
 export type ProposalVersionPayload = z.infer<typeof ProposalVersionPayloadSchema>;
+
+/** Where a client-facing text the payload does not guard carries an
+ *  unsupported claim: a quote line, or a thing listed as included. */
+export interface UnguardedClaim {
+  readonly path: readonly (string | number)[];
+  readonly claim: string;
+}
+
+/** The first unsupported claim in a version's quote lines or its list of what
+ *  is included, both of which the client reads and the contract copies. */
+export function findClaimInQuoteOrIncluded(payload: Pick<ProposalVersionPayload, "quote" | "packageSummary">): UnguardedClaim | null {
+  for (const [index, line] of (payload.quote?.lineItems ?? []).entries()) {
+    const claim = findUnsupportedProposalClaim(line.description);
+    if (claim !== null) return { path: ["quote", "lineItems", index, "description"], claim };
+  }
+  for (const [index, included] of (payload.packageSummary ?? []).entries()) {
+    const claim = findUnsupportedProposalClaim(included);
+    if (claim !== null) return { path: ["packageSummary", index], claim };
+  }
+  return null;
+}
+
+/**
+ * A version as it is written: every text its client will read is held to the
+ * claim guard, the quote's lines and the list of what is included with the
+ * rest. Only for writing. The payload's own schema above also reads the
+ * versions already stored, some from before these were checked, and a client
+ * who accepted one must still be able to open it, sign and pay.
+ */
+export const ProposalVersionContentSchema = ProposalVersionPayloadSchema.superRefine((payload, ctx) => {
+  const found = findClaimInQuoteOrIncluded(payload);
+  if (found === null) return;
+  ctx.addIssue({
+    code: "custom",
+    path: [...found.path],
+    message: `Unsupported claim phrase "${found.claim}" is not allowed in client-facing proposal text`,
+  });
+});
 
 /** Domain-prefixed SHA-256 of the payload's stable canonical JSON. */
 export function proposalVersionPayloadDigest(payload: ProposalVersionPayload): string {
