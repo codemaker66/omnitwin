@@ -1,0 +1,520 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "new-cases-on-masters-sources",
+     "tests": "own.txt",
+     "workers": 4,
+     "old": {
+      "commit": "8b532f4a0ab7d9aae4ce9e6b0189c659123e8794",
+      "paths": [
+       "packages/web/e2e/planner-work-survives.spec.ts",
+       "packages/web/e2e/support/vite-source-modules.d.ts",
+       "packages/web/src/components/editor/EditorBridge.tsx",
+       "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+       "packages/web/src/components/editor/PlannerThreshold.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/VerticalToolbox.tsx",
+       "packages/web/src/components/editor/cockpit/ReferenceRoomHeader.tsx",
+       "packages/web/src/components/editor/use-send-press.ts",
+       "packages/web/src/components/planner-chrome/Slate.tsx",
+       "packages/web/src/lib/action-log.ts",
+       "packages/web/src/lib/anonymous-planner-draft.ts",
+       "packages/web/src/lib/editor-history.ts",
+       "packages/web/src/lib/editor-save-status.ts",
+       "packages/web/src/pages/BlueprintPage.tsx",
+       "packages/web/src/pages/EditorPage.tsx",
+       "packages/web/src/stores/editor-store.ts",
+       "packages/web/src/components/editor/PlannerLeavingNotes.tsx",
+       "packages/web/src/lib/planner-draft-storage.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "last-cases-on-the-store-before-them",
+     "tests": "mend.txt",
+     "workers": 2,
+     "old": {
+      "commit": "506c4db43a30a788fe2430a2e1645f381d35a20d",
+      "paths": [
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "last-cases-on-the-store-before-the-last-mend",
+     "tests": "mend.txt",
+     "workers": 2,
+     "old": {
+      "kept": {
+       "packages/web/src/stores/editor-store.ts": "editor-store.before-the-last-mend.txt"
+      }
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "last-cases-on-the-version-before-this-mend",
+     "tests": "this-mend.txt",
+     "workers": 2,
+     "old": {
+      "kept": {
+       "packages/web/src/stores/editor-store.ts": "before-this-mend.editor-store.ts.txt",
+       "packages/web/src/lib/anonymous-planner-draft.ts": "before-this-mend.anonymous-planner-draft.ts.txt",
+       "packages/web/src/lib/editor-save-status.ts": "before-this-mend.editor-save-status.ts.txt",
+       "packages/web/src/components/planner-chrome/Slate.tsx": "before-this-mend.Slate.tsx.txt"
+      }
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "readers-cases-on-the-version-before-them",
+     "tests": "readers-mends.txt",
+     "workers": 2,
+     "old": {
+      "kept": {
+       "packages/web/src/stores/editor-store.ts": "before-the-readers-mends.editor-store.ts.txt",
+       "packages/web/src/lib/anonymous-planner-draft.ts": "before-the-readers-mends.anonymous-planner-draft.ts.txt",
+       "packages/web/src/lib/planner-draft-storage.ts": "before-the-readers-mends.planner-draft-storage.ts.txt",
+       "packages/web/src/lib/editor-save-status.ts": "before-the-readers-mends.editor-save-status.ts.txt",
+       "packages/web/src/components/planner-chrome/Slate.tsx": "before-the-readers-mends.Slate.tsx.txt"
+      }
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "new-cases",
+     "tests": "own.txt",
+     "workers": 4
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/grand-assembly.spec.ts e2e/planner-touch-arbiter.spec.ts e2e/planner-work-survives.spec.ts e2e/support/vite-source-modules.d.ts src/__tests__/EditorPage.load-failure.test.tsx src/__tests__/EditorPage.save-clash-bridge.test.tsx src/__tests__/blueprint-from-store.test.tsx src/__tests__/save-clash-presses.test.tsx src/__tests__/save-error-toast-outside-room.test.tsx src/__tests__/save-error-toast-timeline.test.tsx src/__tests__/send-after-a-clash.test.tsx src/__tests__/submit-after-a-clash.test.tsx src/components/editor/EditorBridge.tsx src/components/editor/MobilePlannerTopBar.tsx src/components/editor/PlannerThreshold.tsx src/components/editor/SaveClashNotice.tsx src/components/editor/SubmitForReviewPanel.tsx src/components/editor/VerticalToolbox.tsx src/components/editor/__tests__/MobilePlannerTopBar.test.tsx src/components/editor/__tests__/SaveClashNotice.test.tsx src/components/editor/__tests__/SaveSendPanel.test.tsx src/components/editor/__tests__/VerticalToolbox.test.tsx src/components/editor/__tests__/submit-what-is-on-screen.test.tsx src/components/editor/__tests__/use-send-press.test.ts src/components/editor/cockpit/ReferenceRoomHeader.tsx src/components/editor/cockpit/__tests__/ChromeFold.test.tsx src/components/editor/cockpit/__tests__/ReferenceRoomHeader.test.tsx src/components/editor/use-send-press.ts src/components/planner-chrome/Slate.tsx src/components/planner-chrome/__tests__/slate-save-clash.test.tsx src/lib/__tests__/planner-leaving-words.test.ts src/lib/__tests__/slate-save-state.test.ts src/lib/action-log.ts src/lib/anonymous-planner-draft.ts src/lib/editor-history.ts src/lib/editor-save-status.ts src/lib/layout-live/__tests__/save-clash-live-walk.test.ts src/lib/layout-live/__tests__/save-clash-walk.test.ts src/lib/layout-live/__tests__/walk-rooms.ts src/lib/save-clash.ts src/pages/BlueprintPage.tsx src/pages/EditorPage.tsx src/stores/__tests__/editor-store-conflict-choice.test.ts src/stores/__tests__/editor-store-guest-notes.test.ts src/stores/__tests__/editor-store-look-at-theirs.test.ts src/stores/__tests__/editor-store-save-facts.test.ts src/stores/editor-store.ts src/lib/planner-draft-storage.ts src/lib/__tests__/planner-draft-storage.test.ts src/components/planner-chrome/__tests__/slate-leaving.test.tsx src/components/editor/PlannerLeavingNotes.tsx"
+    },
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "every-made-up-session-to-its-end",
+     "dir": "packages/web",
+     "run": "node ../../.checks-lab/walk-all.mjs 2000"
+    },
+    {
+     "name": "every-session-in-the-live-room-to-its-end",
+     "dir": "packages/web",
+     "run": "node ../../.checks-lab/live-all.mjs 2000"
+    },
+    {
+     "name": "every-session-in-the-live-room-on-the-store-before-the-last-mend",
+     "dir": "packages/web",
+     "run": "node ../../.checks-lab/live-all.mjs 600",
+     "old": {
+      "kept": {
+       "packages/web/src/stores/editor-store.ts": "editor-store.before-the-last-mend.txt"
+      }
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "every-session-with-lost-answers-to-its-end",
+     "dir": "packages/web",
+     "run": "node ../../.checks-lab/live-all.mjs 2000 1 lost"
+    },
+    {
+     "name": "every-session-with-lost-answers-on-the-version-before-this-mend",
+     "dir": "packages/web",
+     "run": "node ../../.checks-lab/live-all.mjs 2000 1 lost",
+     "old": {
+      "kept": {
+       "packages/web/src/stores/editor-store.ts": "before-this-mend.editor-store.ts.txt",
+       "packages/web/src/lib/anonymous-planner-draft.ts": "before-this-mend.anonymous-planner-draft.ts.txt",
+       "packages/web/src/lib/editor-save-status.ts": "before-this-mend.editor-save-status.ts.txt",
+       "packages/web/src/components/planner-chrome/Slate.tsx": "before-this-mend.Slate.tsx.txt"
+      }
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "every-made-up-session-on-the-store-before-the-mend",
+     "dir": "packages/web",
+     "run": "node ../../.checks-lab/walk-all.mjs 600",
+     "old": {
+      "commit": "506c4db43a30a788fe2430a2e1645f381d35a20d",
+      "paths": [
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "package-scope",
+     "dir": ".",
+     "run": "node --test .github/scripts/package-scope.test.mjs .github/scripts/record-only-scope.test.mjs"
+    },
+    {
+     "name": "browser-count",
+     "dir": ".",
+     "run": "node --test .github/gpu/*.test.mjs"
+    },
+    {
+     "name": "guards",
+     "tests": "guards.txt",
+     "workers": 4
+    },
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "the-two-new-browser-cases",
+     "run": "PART=1 SPECS=\"planner-work-survives\" bash .checks-lab/e2e.sh the-two-new-browser-cases -g \"(only Keep mine replaces it|opened again asks once more)$\""
+    },
+    {
+     "name": "specs-this-change-may-reach",
+     "run": "PART=1 SPECS=\"planner-work-survives planner-held-notes public-config-flow planner-submit button-action-audit clients-desk diary-timetable enquiries-diary-answer mission-control staff-review planner-turned-pieces grand-assembly planner-touch-arbiter\" bash .checks-lab/e2e.sh specs-this-change-may-reach"
+    },
+    {
+     "name": "under-load",
+     "tests": "own.txt",
+     "workers": 4,
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "walk.txt",
+    "workers": 1,
+    "names": [
+     "older-version-kept-here-dropped",
+     "kept-as-if-mine-was-chosen",
+     "no-way-back",
+     "own-version-not-whole",
+     "undo-chooses-mine",
+     "undo-under-a-save",
+     "older-revision-kept",
+     "choice-left-standing",
+     "nested-version-forgotten",
+     "clean-version-counted-as-work",
+     "search-stops-at-the-top",
+     "search-goes-past-work-on-a-newer-one",
+     "keeping-it-as-it-is-taken-for-a-change",
+     "work-on-theirs-not-kept-here",
+     "a-mark-once-made-stands",
+     "a-step-taken-back-is-no-work",
+     "only-an-empty-timeline-comes-to-nothing",
+     "opened-stays-behind-a-colleagues-save",
+     "a-colleagues-save-takes-the-persons-work-for-theirs",
+     "their-moved-table-stays-where-it-was",
+     "their-removed-table-stays",
+     "their-new-table-not-taken-in",
+     "work-in-two-versions-called-kept",
+     "work-in-two-versions-called-kept-while-the-copy-stands",
+     "two-versions-set-aside-called-kept",
+     "leaving-forgets-the-version-that-waits",
+     "version-beneath-not-written-again",
+     "device-forgets-mine"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "importers",
+     "tests": "importers.txt",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "named.txt",
+    "workers": 4,
+    "names": [
+     "no-way-back",
+     "unreadable-and-nothing-said",
+     "two-choices-at-once",
+     "late-answer-lands-elsewhere",
+     "choice-left-standing",
+     "older-revision-kept",
+     "review-lock-not-lifted",
+     "own-notes-not-carried",
+     "declares-notes-it-never-read",
+     "own-version-not-whole",
+     "gestures-not-sealed",
+     "old-selection-kept",
+     "another-layouts-note-put-away",
+     "put-away-settles-it",
+     "answers-swapped",
+     "pressed-twice",
+     "busy-for-ever",
+     "clash-said-as-a-failure",
+     "next-version-hidden-too",
+     "keyboard-not-brought",
+     "header-lets-go",
+     "toolbox-lets-go",
+     "phone-saves-instead",
+     "phone-says-nothing-to-a-reader",
+     "flat-plan-says-unsaved",
+     "notice-goes-with-the-error",
+     "send-brings-back-a-choice-none-shows",
+     "send-advises-where-nothing-would-work",
+     "yielded-kept-for-theirs",
+     "changed-over-kept-for-theirs",
+     "put-back-marks-kept-for-theirs",
+     "identities-kept-for-theirs",
+     "renames-not-back",
+     "unheard-not-back",
+     "device-forgets-mine",
+     "work-on-theirs-not-kept-here",
+     "waiting-version-called-nothing",
+     "set-aside-copy-kept-as-if-mine-was-chosen",
+     "set-aside-version-lost-unsaid",
+     "set-aside-copy-written-again",
+     "search-stops-at-the-top",
+     "keeping-it-as-it-is-taken-for-a-change",
+     "a-press-writes-the-copy-again",
+     "a-lifted-table-counted-as-work",
+     "a-step-taken-back-is-no-work",
+     "only-the-same-layout-comes-to-nothing",
+     "one-table-more-overlooked",
+     "a-change-no-step-holds-comes-to-nothing",
+     "opened-stays-behind-a-colleagues-save",
+     "their-moved-table-stays-where-it-was",
+     "their-new-table-not-taken-in",
+     "work-in-two-versions-called-kept-while-the-copy-stands",
+     "when-it-was-changed-not-written",
+     "taken-back-work-left-on-a-full-device",
+     "leaving-forgets-the-version-that-waits",
+     "a-copy-gone-from-the-device-said-to-stand",
+     "a-table-they-brought-back-counted-twice",
+     "a-table-the-person-took-off-taken-for-theirs",
+     "kept-again-says-now",
+     "brought-back-says-now",
+     "an-earlier-copy-of-mine-removed",
+     "kept-words-where-the-last-change-is-lost",
+     "opened-without-them-and-nothing-said",
+     "held-switch-hides-the-choice",
+     "held-switch-back-after-the-choice",
+     "lock-words-outlive-the-lock",
+     "lock-lifted-saves-under-the-choice",
+     "lock-lifted-by-any-status",
+     "lock-lifted-forgets-the-clash",
+     "undo-chooses-mine",
+     "undo-under-a-save",
+     "undo-drops-a-change-no-step-holds",
+     "undo-seals-nothing",
+     "way-back-goes-with-an-unmatched-save",
+     "undo-asks-against-the-older-version",
+     "step-taken-by-a-colleague-not-noted",
+     "busy-not-said",
+     "work-not-spoken",
+     "keyboard-taken-from-elsewhere",
+     "failed-choice-stays-away",
+     "held-copy-not-used",
+     "lock-in-the-api-words",
+     "lock-in-the-choice-in-the-api-words",
+     "submit-words-outlive-the-choice",
+     "held-notice-comes-back-later",
+     "held-though-nothing-would-be-lost",
+     "held-for-the-open-document-only",
+     "a-save-offered-with-nothing-to-send",
+     "one-heading-for-both-versions-beneath",
+     "age-from-the-last-change-as-it-opens",
+     "age-from-the-last-change-as-it-sweeps",
+     "older-drafts-have-no-age",
+     "kept-time-is-the-time-of-the-change",
+     "next-layout-forgets-the-version-kept",
+     "next-layout-calls-everything-kept",
+     "try-again-asks-nothing-more",
+     "waiting-copy-ages-while-the-page-is-open",
+     "copy-written-over-and-nobody-told",
+     "first-answer-stands-once-it-is-kept",
+     "brought-back-over-an-unsaved-change",
+     "bring-it-back-does-nothing",
+     "bring-it-back-leaves-the-keyboard"
+    ]
+   }
+  },
+  "3": {
+   "faults": {
+    "against": "named.txt",
+    "workers": 4,
+    "names": [
+     "an-older-copy-taken",
+     "shown-under-a-save",
+     "keep-mine-under-the-other-choice",
+     "late-answer-under-a-preview",
+     "theirs-marked-unsaved",
+     "name-not-taken",
+     "notes-of-an-unread-document-taken-as-read",
+     "own-notes-carried-without-their-mark",
+     "keep-mine-clears-a-note-it-never-read",
+     "drag-goes-on-over-the-swap",
+     "log-cursor-not-moved",
+     "receipt-without-its-undo",
+     "live-room-told-of-the-swap",
+     "not-brought-back",
+     "asked-as-someone-else",
+     "work-under-way-not-shown",
+     "refusal-not-said",
+     "offered-during-a-preview",
+     "not-now-does-nothing",
+     "header-saves-instead",
+     "toolbox-saves-instead",
+     "toolbox-asks-while-it-saves",
+     "phone-lets-go",
+     "phone-loses-the-way-back",
+     "retry-offered-for-a-clash",
+     "send-leaves-the-choice-put-away",
+     "send-points-to-a-choice-that-is-put-away",
+     "history-promised",
+     "yielded-not-back",
+     "changed-over-not-back",
+     "put-back-marks-not-back",
+     "identities-not-back",
+     "unheard-kept-for-theirs",
+     "confirmed-rows-not-back",
+     "device-copy-written-over",
+     "leaving-says-nothing-is-lost",
+     "kept-as-if-mine-was-chosen",
+     "work-on-theirs-asked-about",
+     "set-aside-version-not-written-as-the-page-goes",
+     "clean-version-counted-as-work",
+     "search-goes-past-work-on-a-newer-one",
+     "version-beneath-not-written-again",
+     "a-copy-never-made-said-to-stand",
+     "a-mark-once-made-stands",
+     "only-an-empty-timeline-comes-to-nothing",
+     "a-piece-under-another-id-taken-for-a-change",
+     "one-piece-counted-twice",
+     "a-returned-piece-compared-to-the-last-bit",
+     "a-colleagues-save-takes-the-persons-work-for-theirs",
+     "their-removed-table-stays",
+     "work-in-two-versions-called-kept",
+     "two-versions-set-aside-called-kept",
+     "changed-when-it-was-set-aside",
+     "leaving-tries-no-save-while-a-version-waits",
+     "a-copy-not-kept-called-mine",
+     "a-table-back-under-another-id-taken-for-saved",
+     "a-removal-given-up-not-taken-for-theirs",
+     "removals-given-up-not-told",
+     "a-change-says-the-older-time",
+     "opened-from-the-device-says-now",
+     "mine-kept-not-said-in-the-next-layout",
+     "held-words-for-one-version-only",
+     "saved-at-last-and-nothing-said",
+     "guest-held-behind-a-choice-not-drawn",
+     "nothing-said-of-the-choice-first",
+     "work-held-by-the-lock-not-sent",
+     "any-status-asks-for-a-save",
+     "lock-lifted-clears-another-reason",
+     "lock-words-stay-in-the-choice",
+     "undone-choice-stays-put-away",
+     "undo-under-the-other-choice",
+     "undo-waits-in-silence",
+     "way-back-goes-with-the-oldest-step",
+     "nested-version-forgotten",
+     "undo-misses-a-third-version",
+     "newer-still-shown-as-the-one-asked-about",
+     "choice-loses-its-press-look",
+     "keyboard-left-on-the-bare-page",
+     "slate-keyboard-left",
+     "read-waits-for-ever",
+     "lock-offers-retry",
+     "lock-promises-a-copy",
+     "submit-leaves-the-choice-put-away",
+     "submit-names-no-clash",
+     "own-version-on-this-page-unsaid",
+     "with-the-venue-and-nothing-said",
+     "signed-out-and-nothing-said",
+     "a-room-opens-by-itself",
+     "the-room-asked-for-first-opens",
+     "a-choice-offered-with-the-venue",
+     "a-save-offered-with-the-venue",
+     "a-guest-asked-to-sign-in"
+    ]
+   },
+   "steps": [
+    {
+     "name": "more-importers",
+     "tests": "more-importers.txt",
+     "workers": 4
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "loss-on-masters-sources",
+     "run": "cp .checks-lab/save-clash-loss.spec.ts packages/web/e2e/save-clash-loss.spec.ts; PART=4 SPECS=\"save-clash-loss\" bash .checks-lab/e2e.sh loss-on-master; s=$?; rm -f packages/web/e2e/save-clash-loss.spec.ts; exit $s",
+     "old": {
+      "commit": "8b532f4a0ab7d9aae4ce9e6b0189c659123e8794",
+      "paths": [
+       "packages/web/e2e/planner-work-survives.spec.ts",
+       "packages/web/e2e/support/vite-source-modules.d.ts",
+       "packages/web/src/components/editor/EditorBridge.tsx",
+       "packages/web/src/components/editor/MobilePlannerTopBar.tsx",
+       "packages/web/src/components/editor/PlannerThreshold.tsx",
+       "packages/web/src/components/editor/SubmitForReviewPanel.tsx",
+       "packages/web/src/components/editor/VerticalToolbox.tsx",
+       "packages/web/src/components/editor/cockpit/ReferenceRoomHeader.tsx",
+       "packages/web/src/components/editor/use-send-press.ts",
+       "packages/web/src/components/planner-chrome/Slate.tsx",
+       "packages/web/src/lib/action-log.ts",
+       "packages/web/src/lib/anonymous-planner-draft.ts",
+       "packages/web/src/lib/editor-history.ts",
+       "packages/web/src/lib/editor-save-status.ts",
+       "packages/web/src/pages/BlueprintPage.tsx",
+       "packages/web/src/pages/EditorPage.tsx",
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "loss-on-the-change",
+     "run": "cp .checks-lab/save-clash-loss.spec.ts packages/web/e2e/save-clash-loss.spec.ts; PART=4 SPECS=\"save-clash-loss\" bash .checks-lab/e2e.sh loss-on-the-change; s=$?; rm -f packages/web/e2e/save-clash-loss.spec.ts; exit $s"
+    },
+    {
+     "name": "behind-on-the-store-before-the-mend",
+     "run": "cp .checks-lab/save-clash-behind.spec.ts packages/web/e2e/save-clash-behind.spec.ts; PART=4 SPECS=\"save-clash-behind\" bash .checks-lab/e2e.sh behind-on-the-store-before-the-mend; s=$?; rm -f packages/web/e2e/save-clash-behind.spec.ts; exit $s",
+     "old": {
+      "commit": "506c4db43a30a788fe2430a2e1645f381d35a20d",
+      "paths": [
+       "packages/web/src/stores/editor-store.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "behind-on-the-change",
+     "run": "cp .checks-lab/save-clash-behind.spec.ts packages/web/e2e/save-clash-behind.spec.ts; PART=4 SPECS=\"save-clash-behind\" bash .checks-lab/e2e.sh behind-on-the-change; s=$?; rm -f packages/web/e2e/save-clash-behind.spec.ts; exit $s"
+    },
+    {
+     "name": "pictures-of-the-new-words",
+     "run": "cp .checks-lab/save-clash-words.spec.ts packages/web/e2e/save-clash-words.spec.ts; PART=4 SPECS=\"save-clash-words\" bash .checks-lab/e2e.sh pictures-of-the-new-words; s=$?; rm -f packages/web/e2e/save-clash-words.spec.ts; exit $s"
+    },
+    {
+     "name": "style-faults",
+     "run": "PART=4 bash .checks-lab/css-faults.sh"
+    },
+    {
+     "name": "the-two-new-cases-beside-busy-processes",
+     "run": "PART=4 BUSY=3 SPECS=\"planner-work-survives\" bash .checks-lab/e2e.sh the-two-new-cases-beside-busy-processes -g \"(only Keep mine replaces it|opened again asks once more)$\" --repeat-each=10"
+    }
+   ]
+  }
+ }
+}
