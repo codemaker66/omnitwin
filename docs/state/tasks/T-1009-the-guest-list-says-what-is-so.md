@@ -22,10 +22,12 @@
   new list started where the device cannot be read is no longer called kept, and is not written over another tab's.
 - **The downloaded file** is named after the event and its day. Pasted back, it brings the tables and seats with the names.
 - **Undo** says what it took back, in counts, and keeps the keyboard's place after the last step.
-- **Reading a paste.** A diet or an address is no longer offered as the names, nor joined to one when a row lacks its last
-  cell; where no column looks like names the planner is asked which. Where a line has more commas than the heading, the
-  page says that its name or party may be wrong, and shows the first such guest as they will be added. A cell on two lines
-  is one guest. The planner's own choice of columns outlasts a small change of the text, and is said when it does not.
+- **Reading a paste.** Where the sheet has a heading row, a diet or an address is no longer offered as the names, nor
+  joined to one when a row lacks its last cell; where no heading looks like names the planner is asked which. Without a
+  heading row, a line with a comma is shown before it is added, and the planner can say that the commas divide the
+  columns. Where a line has more commas than the heading, the page says that its name or party may be wrong, and shows the
+  first such guest as they will be added. A cell on two lines is one guest. The planner's own choice of columns outlasts a
+  small change of the text, and is said when it does not.
 - **The paper.** The covers sheet and the plans say how many guests have no table. "Ian Smith OBE", "Callum Reid Jr" and
   "Ailsa Fraser (plus one)" are filed under Smith, Reid and Fraser. The sheet on the screen says when it has changed since the
   version it names. Print prints only the sheet it was pressed on. A list that could not be read is not printed as
