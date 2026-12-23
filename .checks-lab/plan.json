@@ -1,0 +1,13 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "the-nightly-passes-against-a-stand-in",
+     "dir": ".",
+     "run": "bash .checks-lab/nightly-answers.sh"
+    }
+   ]
+  }
+ }
+}

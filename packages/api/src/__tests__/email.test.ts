@@ -432,10 +432,13 @@ describe("sendEmail — idempotency", () => {
   it("a second call with the same idempotency key is a no-op (dedup skip), not a double send", async () => {
     const db = makeFakeDb();
     const logger = makeCaptureLogger();
-    const opts = { db: db as never, idempotencyKey: "enquiry-approved:abc", logger };
+    const onSettledBefore = vi.fn();
+    const opts = { db: db as never, idempotencyKey: "enquiry-approved:abc", logger, onSettledBefore };
 
     const first = await sendEmail(basePayload, opts);
+    expect(onSettledBefore).not.toHaveBeenCalled();
     const second = await sendEmail(basePayload, opts);
+    expect(onSettledBefore).toHaveBeenCalledTimes(1);
 
     expect(first).toBe(true);
     expect(second).toBe(true);

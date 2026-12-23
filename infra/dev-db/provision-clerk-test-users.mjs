@@ -50,6 +50,21 @@ if (!secretKey.startsWith("sk_test_")) {
 
 const headers = { Authorization: `Bearer ${secretKey}`, "Content-Type": "application/json" };
 
+/** Marks one address verified; ends the run when Clerk does not, because an
+ *  unverified fixture stops every sign-in at an email-code step. */
+async function verifyAddress(address, email) {
+  const answer = address === undefined ? null : await fetch(`${API}/email_addresses/${address.id}`, {
+    method: "PATCH",
+    headers,
+    body: JSON.stringify({ verified: true }),
+  });
+  if (answer?.ok !== true) {
+    console.error(`${email} could not be marked verified (${answer === null ? "Clerk lists no such address" : String(answer.status)}).`);
+    process.exit(1);
+  }
+  console.log(`verified: ${email}`);
+}
+
 for (const coordinator of COORDINATORS) {
   const query = new URLSearchParams({ email_address: coordinator.email });
   const existing = await fetch(`${API}/users?${query.toString()}`, { headers });
@@ -63,14 +78,7 @@ for (const coordinator of COORDINATORS) {
     // Idempotence includes the verified flag — an unverified fixture forces
     // an email-code detour into every sign-in.
     const address = found[0]?.email_addresses?.find((entry) => entry.email_address === coordinator.email);
-    if (address !== undefined && address.verification?.status !== "verified") {
-      const verified = await fetch(`${API}/email_addresses/${address.id}`, {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify({ verified: true }),
-      });
-      console.log(verified.ok ? `verified: ${coordinator.email}` : `verify failed (${String(verified.status)})`);
-    }
+    if (address?.verification?.status !== "verified") await verifyAddress(address, coordinator.email);
     continue;
   }
 
@@ -96,15 +104,7 @@ for (const coordinator of COORDINATORS) {
 
   // Backend-created addresses start unverified, which makes every sign-in
   // detour through an email-code step — mark the fixture verified instead.
-  const emailId = user?.email_addresses?.[0]?.id;
-  if (typeof emailId === "string") {
-    const verified = await fetch(`${API}/email_addresses/${emailId}`, {
-      method: "PATCH",
-      headers,
-      body: JSON.stringify({ verified: true }),
-    });
-    console.log(verified.ok ? `verified: ${coordinator.email}` : `verify failed (${String(verified.status)})`);
-  }
+  await verifyAddress(user?.email_addresses?.[0], coordinator.email);
 }
 
 console.log("Clerk e2e coordinators ready.");

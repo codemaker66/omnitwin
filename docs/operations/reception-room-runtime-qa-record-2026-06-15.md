@@ -5,6 +5,10 @@ Task: T-453
 Schema: `RuntimeQaRecordV0Schema` in `packages/types/src/runtime-qa-record.ts`
 Status: internal QA evidence record
 
+> The `assets:register-…` and runtime-control commands named below left the
+> repository on 23 December 2026, with task T-453 long closed; git history at
+> `da3cb9d89` holds them. The API routes they called are still there.
+
 This record captures the current Reception Room runtime package posture. It
 proves a bounded internal runtime view exists for QA. It does not prove signed
 room-local alignment, operational measurement, public exposure suitability, or

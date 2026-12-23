@@ -1,0 +1,2 @@
+src/__tests__/trades-hall-floors-migration-postgres.test.ts
+src/__tests__/reception-frontier-contract-postgres.test.ts

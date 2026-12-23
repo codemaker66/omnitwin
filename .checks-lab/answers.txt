@@ -1,0 +1,4 @@
+src/__tests__/eval-results.test.ts
+src/__tests__/eval-proposal-drafts.test.ts
+src/__tests__/event-brief-eval.test.ts
+src/__tests__/operator-script.test.ts
