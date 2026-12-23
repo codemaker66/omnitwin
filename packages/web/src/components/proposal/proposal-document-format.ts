@@ -1,4 +1,4 @@
-import { occasionLabel } from "@omnitwin/types";
+import { MAX_PROPOSAL_LAYOUT_ITEMS, occasionLabel, type ProposalLayoutSnapshot } from "@omnitwin/types";
 import type { PublicProposal } from "../../api/proposals.js";
 import { formatMinorAsCurrency } from "../../lib/money-input.js";
 import { SUPPLIED_ROOM_STILLS, roomPosterSources, type RoomPosterSources } from "../../lib/room-posters.js";
@@ -113,4 +113,25 @@ export function commentAuthor(comment: { readonly authorName: string | null; rea
  *  acceptance: the acceptance is said once, where the decision is. */
 export function conversation<T extends { readonly kind: string }>(comments: readonly T[] | undefined): readonly T[] {
   return (comments ?? []).filter((comment) => comment.kind !== "approval_note");
+}
+
+/** What the drawing of the layout leaves out, or null when every piece is in
+ *  it. A drawing holds only so many pieces; a full one saved before the rest
+ *  were counted cannot say how many there are. */
+export function layoutLeavesOut(snapshot: ProposalLayoutSnapshot): string | null {
+  const drawn = snapshot.items.length;
+  if (snapshot.itemsOmitted === undefined) {
+    return drawn < MAX_PROPOSAL_LAYOUT_ITEMS ? null : `Only the first ${drawn.toLocaleString("en-GB")} pieces are drawn, and the layout may hold more.`;
+  }
+  return snapshot.itemsOmitted === 0 ? null
+    : `Only the first ${drawn.toLocaleString("en-GB")} of its ${(drawn + snapshot.itemsOmitted).toLocaleString("en-GB")} pieces are drawn.`;
+}
+
+/** The line under the drawing: what it shows, and where it is not the whole room or layout. */
+export function layoutCaption(snapshot: ProposalLayoutSnapshot): string {
+  return [
+    "Seen from above, to scale.",
+    snapshot.outline === undefined ? "The room is drawn as a plain rectangle of its full length and width." : null,
+    layoutLeavesOut(snapshot),
+  ].filter((part) => part !== null).join(" ");
 }

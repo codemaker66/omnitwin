@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ProposalLayoutSnapshotSchema, TRADES_HALL_ROOM_FLOORS, type FloorPlanPoint } from "@omnitwin/types";
+import { MAX_PROPOSAL_LAYOUT_ITEMS, MAX_PROPOSAL_ROOM_OUTLINE_POINTS, ProposalLayoutSnapshotSchema, TRADES_HALL_ROOM_FLOORS, type FloorPlanPoint } from "@omnitwin/types";
 import {
   buildProposalLayoutSnapshot,
   roomSizeWithheldFor,
@@ -49,6 +49,42 @@ describe("buildProposalLayoutSnapshot", () => {
     expect(snapshot).not.toBeNull();
     expect(snapshot?.roomWidthM).toBe(20);
     expect(snapshot?.roomLengthM).toBe(10);
+  });
+
+  it("keeps the room's own corners, measured from the room's origin, so that a room that is not a box is drawn as it is", () => {
+    const withAnAlcove: readonly FloorPlanPoint[] = [
+      { x: 5, y: 2 }, { x: 25, y: 2 }, { x: 25, y: 12 }, { x: 12, y: 12 }, { x: 12, y: 9 }, { x: 5, y: 9 },
+    ];
+    const snapshot = buildProposalLayoutSnapshot(withAnAlcove, [placed({ assetDefinitionId: ROUND_TABLE })], ASSETS);
+    expect([snapshot?.roomWidthM, snapshot?.roomLengthM]).toEqual([20, 10]);
+    expect(snapshot?.outline).toEqual([
+      { xM: 0, zM: 0 }, { xM: 20, zM: 0 }, { xM: 20, zM: 10 }, { xM: 7, zM: 10 }, { xM: 7, zM: 7 }, { xM: 0, zM: 7 },
+    ]);
+    expect(ProposalLayoutSnapshotSchema.safeParse(snapshot).success).toBe(true);
+  });
+
+  it("draws a room of more corners than a version holds as its box, rather than dropping the drawing", () => {
+    const round = Array.from({ length: MAX_PROPOSAL_ROOM_OUTLINE_POINTS + 1 }, (_, at): FloorPlanPoint => {
+      const angle = (at / (MAX_PROPOSAL_ROOM_OUTLINE_POINTS + 1)) * 2 * Math.PI;
+      return { x: 10 + 10 * Math.cos(angle), y: 10 + 10 * Math.sin(angle) };
+    });
+    const snapshot = buildProposalLayoutSnapshot(round, [placed({ assetDefinitionId: CHAIR })], ASSETS);
+    expect(snapshot?.items).toHaveLength(1);
+    expect(snapshot !== null && "outline" in snapshot).toBe(false);
+    expect(buildProposalLayoutSnapshot(round.slice(1), [placed({ assetDefinitionId: CHAIR })], ASSETS)?.outline).toHaveLength(MAX_PROPOSAL_ROOM_OUTLINE_POINTS);
+  });
+
+  it("counts the pieces past the most a drawing holds, and only those that could have been drawn", () => {
+    const chairs = (n: number): SnapshotPlacedObject[] => Array.from({ length: n }, () => placed({ assetDefinitionId: CHAIR }));
+    const under = buildProposalLayoutSnapshot(OFFSET_ROOM, chairs(MAX_PROPOSAL_LAYOUT_ITEMS - 1), ASSETS);
+    expect(under !== null && "itemsOmitted" in under).toBe(false);
+    expect(buildProposalLayoutSnapshot(OFFSET_ROOM, chairs(MAX_PROPOSAL_LAYOUT_ITEMS), ASSETS)?.itemsOmitted).toBe(0);
+    const over = buildProposalLayoutSnapshot(
+      OFFSET_ROOM, [...chairs(MAX_PROPOSAL_LAYOUT_ITEMS), placed({ assetDefinitionId: "unknown" }), ...chairs(37)], ASSETS,
+    );
+    expect(over?.items).toHaveLength(MAX_PROPOSAL_LAYOUT_ITEMS);
+    expect(over?.itemsOmitted).toBe(37);
+    expect(ProposalLayoutSnapshotSchema.safeParse(over).success).toBe(true);
   });
 
   it("projects positions relative to the room origin", () => {
