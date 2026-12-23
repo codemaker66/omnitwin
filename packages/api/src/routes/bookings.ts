@@ -38,6 +38,7 @@ import {
   realDiaryCommandDeps,
 } from "../services/diary-commands.js";
 import { announcePromotionNotices, loadPromotionDraft } from "../services/hold-promotion.js";
+import { isPhoneNumberAlone } from "../services/enquiry-contact.js";
 import { bindBookingToEvent, syncEventStatus } from "../services/event-binding.js";
 import { lockLiveRoom } from "../services/room-liveness.js";
 import { canReadDiary } from "../utils/query.js";
@@ -67,12 +68,16 @@ const ENQUIRY_BOOKINGS_LIMIT = 100;
 const MAX_BOOKING_TITLE_LENGTH = 200;
 
 /** Who a hold made from an enquiry is titled after: the enquiry's name, or
- *  its email when the name is blank. Public enquiries stored before
+ *  its email when the name is blank (the number a caller rang from, when they
+ *  gave no email). Public enquiries stored before
  *  GuestEnquirySchema treated a blank name as no name can hold "" here, and
  *  an empty title fails every Diary read for the venue. */
-export function enquiryTitleName(enquiry: { readonly name: string; readonly email: string }): string {
-  const name = enquiry.name.trim();
-  return name === "" ? enquiry.email.trim() : name;
+export function enquiryTitleName(enquiry: {
+  readonly name: string;
+  readonly email: string | null;
+  readonly guestPhone: string | null;
+}): string {
+  return [enquiry.name, enquiry.email, enquiry.guestPhone].map((said) => said?.trim() ?? "").find((said) => said !== "") ?? "";
 }
 
 function validationError(reply: FastifyReply, details: unknown): FastifyReply {
@@ -383,12 +388,17 @@ export async function bookingRoutes(
     // No client name for the event, which the Diary card and the handoff pack
     // carry, when the enquiry's name is an email address (N7, A4): a guest who
     // gave no name is filed under their email, and a name can hold another
-    // address (the email corrected since, or an address typed as a name).
-    const clientName = holdsEmailAddress(who) || who.toLowerCase() === enquiry.email.trim().toLowerCase() ? null : enquiry.name;
+    // address (the email corrected since, or an address typed as a name). A
+    // caller who gave neither is filed under their number, which is no name
+    // either.
+    const filedUnderContact = holdsEmailAddress(who) || who.toLowerCase() === enquiry.email?.trim().toLowerCase()
+      || isPhoneNumberAlone(who, enquiry.guestPhone);
+    const clientName = filedUnderContact ? null : enquiry.name;
     const title = input.title ?? fallbackTitle.slice(0, MAX_BOOKING_TITLE_LENGTH);
     // A new event takes the hold's title unless it holds an email address,
     // which eventNameFor counts as no title (the bind itself drops only an
-    // address cut at 200 characters, titleWithoutEnquiryEmail): the event is
+    // address cut at 200 characters, titleWithoutEnquiryEmail, and a caller's
+    // number, titleWithoutCallersNumber): the event is
     // then named by its occasion and day.
     const eventType = input.eventType ?? enquiry.eventType;
     const startsAt = new Date(input.startsAt);
@@ -490,6 +500,7 @@ export async function bookingRoutes(
         roomChosen: enquiries.roomChosen,
         name: enquiries.name,
         email: enquiries.email,
+        guestPhone: enquiries.guestPhone,
         state: enquiries.state,
         eventType: enquiries.eventType,
       })

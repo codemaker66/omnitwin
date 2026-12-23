@@ -1,0 +1,248 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "browser-specs-typecheck",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/enquiry-intake.test.ts src/__tests__/enquiry.test.ts src/__tests__/onboarding-seen.test.ts src/enquiry-intake.ts src/enquiry.ts src/index.ts src/onboarding.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/booking-event-bind.test.ts src/__tests__/bookings-routes.test.ts src/__tests__/enquiry-contact.test.ts src/__tests__/enquiry-funnel-postgres.test.ts src/__tests__/enquiry-sentence.test.ts src/__tests__/hold-promotion-postgres.test.ts src/__tests__/log-a-call-postgres.test.ts src/__tests__/onboarding-postgres.test.ts src/__tests__/people-erasure-postgres.test.ts src/__tests__/people-erasure-text.test.ts src/__tests__/phone-enquiries-migration-postgres.test.ts src/db/schema.ts src/routes/bookings.ts src/routes/enquiries.ts src/routes/enquiry-intake.ts src/routes/onboarding.ts src/routes/public-enquiries.ts src/scripts/check-required-postgres-suites.ts src/scripts/run-platform-postgres-tests.ts src/services/client-file.ts src/services/commercial-notifications.ts src/services/enquiry-contact.ts src/services/enquiry-intake.ts src/services/enquiry-sentence.ts src/services/event-binding.ts src/services/flagship-room.ts src/services/guest-lead-lock.ts src/services/hold-promotion.ts src/services/people-erasure-text.ts src/services/people-erasure.ts src/services/people-link.ts src/services/people-retention.ts src/services/proposal-client.ts"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/enquiries-log-call.spec.ts e2e/journeys/job-01-log-a-call.journey.ts e2e/journeys/support/stack.ts e2e/keyboard-focus-performance.spec.ts e2e/operational-state-visual-performance.spec.ts src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/dashboard.test.ts src/api/__tests__/onboarding-as-seen.test.ts src/api/as-seen.ts src/api/clients.ts src/api/competitor-watch.ts src/api/diary.ts src/api/enquiries.ts src/api/enquiry-intake.ts src/api/onboarding.ts src/components/dashboard/DashboardLayout.tsx src/components/dashboard/EnquiriesView.tsx src/components/dashboard/LoadoutDetail.tsx src/components/dashboard/LoadoutsView.tsx src/components/dashboard/NotSavedYet.tsx src/components/dashboard/NotificationCenter.tsx src/components/dashboard/OnboardingSetupControls.tsx src/components/dashboard/OnboardingView.tsx src/components/dashboard/PipelineDesk.tsx src/components/dashboard/PromotionDraft.tsx src/components/dashboard/__tests__/DashboardAsyncAccessibility.test.tsx src/components/dashboard/__tests__/DashboardLayout.test.tsx src/components/dashboard/__tests__/EnquiriesCommercialGate.test.tsx src/components/dashboard/__tests__/EnquiriesKeptWork.test.tsx src/components/dashboard/__tests__/EnquiriesLogCall.test.tsx src/components/dashboard/__tests__/EnquiriesReplyAlarm.test.tsx src/components/dashboard/__tests__/EnquiriesView.test.tsx src/components/dashboard/__tests__/LoadoutPhotos.test.tsx src/components/dashboard/__tests__/LoadoutsView.test.tsx src/components/dashboard/__tests__/OnboardingView.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/__tests__/PromotionDraft.test.tsx src/components/dashboard/__tests__/SetupKeptWords.test.tsx src/components/dashboard/__tests__/desk-words.test.ts src/components/dashboard/__tests__/record-changes.test.ts src/components/dashboard/answer-unknown.ts src/components/dashboard/changed-elsewhere.ts src/components/dashboard/clients/__tests__/clients-desk-format.test.ts src/components/dashboard/clients/clients-desk-format.ts src/components/dashboard/desk-words.ts src/components/dashboard/enquiries/CallIntake.tsx src/components/dashboard/enquiries/EnquiryOverview.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/__tests__/call-draft.test.ts src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/enquiry-landing.test.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/enquiries/call-draft.ts src/components/dashboard/enquiries/decision-note.ts src/components/dashboard/enquiries/desk-focus.ts src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/enquiry-landing.ts src/components/dashboard/enquiries/enquiry-standing.ts src/components/dashboard/enquiries/keyboard-in-use.ts src/components/dashboard/enquiries/use-reply-alarm.ts src/components/dashboard/enquiries/use-settled-read.ts src/components/dashboard/find/__tests__/FindPalette.test.tsx src/components/dashboard/find/find-model.ts src/components/dashboard/inventory/InventoryDemand.tsx src/components/dashboard/inventory/InventoryImpact.tsx src/components/dashboard/inventory/InventoryRemedyReview.tsx src/components/dashboard/inventory/InventoryReservationReview.tsx src/components/dashboard/inventory/__tests__/InventoryDemand.test.tsx src/components/dashboard/inventory/__tests__/InventoryImpact.test.tsx src/components/dashboard/inventory/__tests__/InventoryKeptWords.test.tsx src/components/dashboard/inventory/stock-unsaved.ts src/components/dashboard/loadout-captions.ts src/components/dashboard/pipeline/DealPanel.tsx src/components/dashboard/pricing/CompetitorPanels.tsx src/components/dashboard/pricing/PricingDesk.tsx src/components/dashboard/pricing/RateForm.tsx src/components/dashboard/pricing/__tests__/CompetitorWatch.test.tsx src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/pricing-unsaved.ts src/components/dashboard/proposals/proposal-memory.ts src/components/dashboard/proposals/sign-out-words.tsx src/components/dashboard/record-changes.ts src/components/dashboard/rota/AlsoChanged.tsx src/components/dashboard/rota/RotaView.tsx src/components/dashboard/rota/ShiftEditor.tsx src/components/dashboard/rota/StaffDrawer.tsx src/components/dashboard/rota/__tests__/RotaView.test.tsx src/components/dashboard/rota/__tests__/ShiftEditor.test.tsx src/components/dashboard/rota/__tests__/StaffDrawer.test.tsx src/components/dashboard/rota/__tests__/rota-unsaved.test.ts src/components/dashboard/rota/rota-unsaved.ts src/components/dashboard/setup-unsaved.ts src/lib/__tests__/idb-cache.commit.test.ts src/lib/device-answer.ts src/lib/idb-cache.ts src/lib/page-leave.ts src/pages/DashboardPage.tsx src/pages/EventDayOpsPage.tsx src/pages/HallkeeperPage.tsx src/pages/__tests__/DashboardPage.reply-venue.test.tsx src/pages/__tests__/HallkeeperPage.work-kept.test.tsx"
+    },
+    {
+     "name": "types-cases",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "the-reader",
+     "tests": "reader.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "a-call-on-a-real-database-part-e",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "faults-in-what-may-be-sent-part-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "faults-in-the-reader-part-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "every-journey-against-the-real-api",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    },
+    {
+     "name": "desk-cases",
+     "tests": "desks.txt",
+     "pkg": "web"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 300 pnpm exec playwright install --with-deps chromium"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "log-a-call-in-a-browser",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-log-call.spec.ts --reporter=list --retries=0 --repeat-each=3"
+    },
+    {
+     "name": "looked-at-the-box",
+     "dir": ".",
+     "run": "cp .checks-lab/look-call.spec.ts packages/web/e2e/look-call.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-call.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "desks-beside",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiries-desk-truth.spec.ts e2e/enquiries-diary-answer.spec.ts e2e/enquiries-hand-offs.spec.ts e2e/enquiries-list-paging.spec.ts e2e/find-anything.spec.ts e2e/staff-shell.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "every-button",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "rules-under-load",
+     "tests": "rules.txt",
+     "pkg": "web",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "box-under-load",
+     "tests": "box.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "faults-in-the-rules-part-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "faults-in-the-box-part-f",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs f"
+    }
+   ]
+  },
+  "e": {
+   "steps": [
+    {
+     "name": "call-cases",
+     "tests": "log.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-call-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^call-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-e.txt\""
+    },
+    {
+     "name": "call-cases-under-load",
+     "tests": "log.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "log.txt",
+    "pkg": "api",
+    "names": [
+     "somebody-new-is-looked-for-all-the-same",
+     "somebody-new-is-joined-to-a-holder"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "types.txt",
+    "pkg": "types",
+    "names": [
+     "somebody-known-and-somebody-new-at-once"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "reader.txt",
+    "pkg": "api",
+    "names": [
+     "a-note-opens-with-no-name",
+     "one-word-that-opens-a-note-is-read-plainly",
+     "two-people-are-read-plainly",
+     "a-comma-makes-one-word-a-name",
+     "who-they-are-to-the-event-is-a-name",
+     "an-occasion-that-opens-a-note-is-a-name",
+     "a-month-that-opens-a-note-is-a-name",
+     "somebodys-mum-goes-by-their-name",
+     "a-number-written-first-hides-the-name",
+     "a-surname-with-two-small-words-is-cut",
+     "a-company-is-taken-for-the-caller",
+     "who-they-ring-for-hides-the-name",
+     "a-visits-day-is-read-as-the-events",
+     "a-visit-anywhere-doubts-the-day"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "rules.txt",
+    "pkg": "web",
+    "names": [
+     "a-guess-is-shown-as-said",
+     "the-note-writes-over-what-was-put-right",
+     "a-late-reading-is-kept-for-another-note",
+     "a-half-typed-date-is-sent-as-none",
+     "a-note-too-long-is-sent",
+     "somebody-with-another-name-is-the-holder",
+     "two-who-fit-and-the-first-is-taken",
+     "a-holder-of-the-number-before-one-of-the-address",
+     "a-choice-that-is-gone-is-sent",
+     "the-box-names-the-wrong-record",
+     "more-in-the-number-than-the-number"
+    ]
+   }
+  },
+  "f": {
+   "faults": {
+    "against": "box.txt",
+    "pkg": "web",
+    "names": [
+     "a-second-press-is-a-second-call",
+     "two-presses-at-once-are-two-calls",
+     "a-lost-answer-is-said-to-be-a-failure",
+     "the-words-go-when-no-answer-comes",
+     "it-is-logged-before-the-note-is-read",
+     "it-is-logged-before-they-are-looked-up",
+     "whoever-was-found-is-joined-unseen",
+     "a-choice-made-before-is-asked-again",
+     "a-press-outlives-a-change",
+     "the-room-they-want-is-not-answered",
+     "a-day-gone-by-is-not-said",
+     "they-are-not-looked-up-again",
+     "a-discard-cannot-be-undone",
+     "nobody-there-hears-nothing-of-it",
+     "a-reading-that-never-answers-holds-the-box",
+     "an-earlier-answer-lands-on-a-later-note",
+     "anybody-is-offered-the-box",
+     "a-call-put-away-is-not-named",
+     "a-new-call-takes-the-open-ones-place",
+     "another-call-keeps-the-old-key",
+     "a-logged-call-is-not-in-the-list",
+     "find-opens-it-again-and-again"
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,47 @@
+# T-1003: what is typed at a desk stays until it is saved
+
+- Status: In review
+- In the pull request that adds this file. No database change.
+- Impact: 4. Effort: 4 days. Dependencies: T-994 (the deal desk), T-966 (a move says what the person saw).
+- Source: twenty-two findings of the December review on six desks: ten where something typed was lost, eight where a
+  desk said something that was not so, four where the keyboard was left nowhere.
+
+## What has changed
+
+- **Words typed in a desk's form stay the person's until they are saved or let go by a press.** Closing a panel, opening
+  another row, changing the week, a late answer or a fresh read each used to take a half-written form with them. Now a
+  form keeps its words under the person, the form and the record (`dashboard/desk-words.ts`), a line on the desk names
+  what is not saved yet and opens it again, the browser asks before a reload, and Sign Out asks once and names them all.
+  The next person signed in never sees them. The desks: the rota (shifts, staff records, leave), enquiries (the note for
+  a decision), prices and the competitor set (rates, venues, figures with their screenshot), stock (reservation decisions
+  and requests), a client's setup review and billing record, and the drafted email for a hold that is now 1st option.
+- **What is kept is what changed, not a copy of the form** (`record-changes.ts`). A colleague's newer value shows in every
+  field the person left alone. Where both changed the same field, both are shown whole, and theirs is replaced only by a
+  press made knowing it.
+- **A save that nobody answered is called neither saved nor failed.** On the rota the week, read again, says whether the
+  shift was added or the change was made, and until then the same shift cannot be added a second time. An enquiry, and a
+  client's setup, are read again and said as they stand. For a person, leave, a rate, a venue or a figure the desk says
+  that nobody can tell, and where to look before doing it again.
+- **An answer that comes late does not move the person.** It is said by name, above the desk or in a notice that stays, and
+  never takes the panel, the note or the field they have turned to since. One enquiry's slow change no longer shows as
+  saving on the next.
+- **Two administrators no longer overwrite each other's setup or billing record.** `PATCH
+  /onboarding/projects/:projectId` and `PATCH /onboarding/entitlements/:entitlementId/provider-verification` take only
+  what changed, with `seen`: what those fields said when the person changed them. If one of them has been changed since,
+  nothing is written and the answer is 409, with the record as it stands (`ONBOARDING_CHANGED_SINCE_SEEN`;
+  `BILLING_RECORD_INCOMPLETE` where the two changes together would leave a verified provider without its references). A
+  page that sends no `seen` is answered as before, and a new page asks an older API again without it.
+- **On the rota:** a shift is headed, and cancelled, by the person and day on record, not by what is being typed over it.
+  A change of note or function says that nobody is told of it, because nobody is. A person no longer on the rota is
+  called that, not "Nobody".
+- **On the enquiries desk** the list and its counts are read again when the desk is looked at after five minutes, and the
+  open enquiry moves on with its row.
+- **In stock** a hire is offered only where something is short, which is the only case the server takes.
+- **The keyboard** goes back to where the person was when a panel closes, a rate is saved or Find is put away.
+
+## Not in this change
+
+- The words live in the page. Closing the browser, after its question, loses them.
+- Adding a person, leave, a rate or a figure twice after a lost answer is warned of, not prevented.
+- A client email changed on one device, whose notification is then read on another, cannot be reached from a page that
+  never listed that notification.

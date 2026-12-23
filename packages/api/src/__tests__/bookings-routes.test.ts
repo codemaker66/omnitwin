@@ -462,9 +462,13 @@ describe("booking → event link (bookings.event_id, the bind)", () => {
 describe("a hold's title from an enquiry with a blank name (blank-enquiry-name)", () => {
   it("names the hold after the enquiry's email when its stored name is blank", async () => {
     const { enquiryTitleName } = await import("../routes/bookings.js");
-    expect(enquiryTitleName({ name: "", email: "ada@example.com" })).toBe("ada@example.com");
-    expect(enquiryTitleName({ name: "   ", email: "ada@example.com" })).toBe("ada@example.com");
-    expect(enquiryTitleName({ name: " Ada Lovelace ", email: "ada@example.com" })).toBe("Ada Lovelace");
+    const guestPhone = "07700 900123";
+    expect(enquiryTitleName({ name: "", email: "ada@example.com", guestPhone })).toBe("ada@example.com");
+    expect(enquiryTitleName({ name: "   ", email: "ada@example.com", guestPhone })).toBe("ada@example.com");
+    expect(enquiryTitleName({ name: " Ada Lovelace ", email: "ada@example.com", guestPhone })).toBe("Ada Lovelace");
+    // A caller who gave no email (T-1024): the number they rang from.
+    expect(enquiryTitleName({ name: "", email: null, guestPhone })).toBe("07700 900123");
+    expect(enquiryTitleName({ name: "Ada Lovelace", email: null, guestPhone })).toBe("Ada Lovelace");
   });
 
   it("uses that name for both the conversion and the viewing titles, kept to 200 characters", async () => {

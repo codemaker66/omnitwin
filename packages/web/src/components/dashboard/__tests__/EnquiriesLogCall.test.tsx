@@ -1,0 +1,653 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CalendarResponse, EnquirySentenceReading, KnownCallers, LogCallRequest, LoggedCall } from "@omnitwin/types";
+import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
+import type { VenueDetail } from "../../../api/spaces.js";
+import { ApiError } from "../../../api/client.js";
+import { forgetAllDeskWords, unsavedWordsNamed } from "../desk-words.js";
+import { EnquiriesView } from "../EnquiriesView.js";
+import { READ_GIVE_UP_MS } from "../enquiries/use-settled-read.js";
+
+// ---------------------------------------------------------------------------
+// "Log a call" on the Enquiries desk: the note read back as fields, whom the
+// caller is taken for, the one press that keeps it, and what is said when the
+// reading, the lookup, the Diary or the press itself goes wrong.
+// ---------------------------------------------------------------------------
+
+const { mocks } = vi.hoisted(() => ({
+  mocks: {
+    addToast: vi.fn(),
+    countEnquiryStages: vi.fn(),
+    findKnownCallers: vi.fn(),
+    getCalendar: vi.fn(),
+    getEnquiry: vi.fn(),
+    getEnquiryHistory: vi.fn(),
+    getReplyAlarm: vi.fn(),
+    getVenue: vi.fn(),
+    listEnquiryPage: vi.fn(),
+    logCall: vi.fn(),
+    readCallSentence: vi.fn(),
+    transitionEnquiry: vi.fn(),
+  },
+}));
+
+vi.mock("../../../api/enquiries.js", () => ({
+  COUNTED_ENQUIRY_STATES: ["submitted", "under_review", "approved", "rejected", "withdrawn"],
+  countEnquiryStages: mocks.countEnquiryStages,
+  getEnquiry: mocks.getEnquiry,
+  getEnquiryHistory: mocks.getEnquiryHistory,
+  getReplyAlarm: mocks.getReplyAlarm,
+  listEnquiryPage: mocks.listEnquiryPage,
+  transitionEnquiry: mocks.transitionEnquiry,
+}));
+vi.mock("../../../api/enquiry-intake.js", () => ({
+  readCallSentence: mocks.readCallSentence, findKnownCallers: mocks.findKnownCallers, logCall: mocks.logCall,
+}));
+vi.mock("../../../api/diary.js", () => ({ getCalendar: mocks.getCalendar, listEnquiryBookings: vi.fn().mockResolvedValue([]) }));
+vi.mock("../../../api/spaces.js", () => ({ getVenue: mocks.getVenue }));
+vi.mock("../../../api/crm.js", () => ({ createOpportunityFromEnquiry: vi.fn() }));
+vi.mock("../../../stores/toast-store.js", () => ({
+  useToastStore: (selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown): unknown => selector({ addToast: mocks.addToast }),
+}));
+vi.mock("../../../stores/auth-store.js", () => ({
+  useAuthStore: (selector: (state: { readonly user: object }) => unknown): unknown => selector({
+    user: { id: "user-elaine", name: "Elaine MacGregor", venueId: "venue-1", role: "sales", platformRole: "none" },
+  }),
+}));
+vi.mock("../../ai/AIDraftPanel.js", () => ({ AIDraftPanel: () => <div>AI draft</div> }));
+vi.mock("../../../hooks/use-ai-drafts-available.js", () => ({ useAIDraftsAvailable: () => false }));
+
+const NOW = Date.parse("2026-12-23T10:00:00.000Z");
+const NO_ANSWER = new ApiError(0, "Network error", "NETWORK_ERROR");
+const HALL = "00000000-0000-4000-8000-0000000000a1";
+const SALOON = "00000000-0000-4000-8000-0000000000a2";
+const UNA = "00000000-0000-4000-8000-0000000000c1";
+const RUARIDH = "00000000-0000-4000-8000-0000000000c2";
+const MADE = "00000000-0000-4000-8000-0000000000e1";
+const NOTE = "Sarah Jones, 07700 900123, wedding for 120 on 14 June 2027 in the Grand Hall, wants a piper";
+
+function enquiry(id: string, name: string, overrides: Partial<Enquiry> = {}): Enquiry {
+  return {
+    id, venueId: "venue-1", spaceId: HALL, configurationId: null, userId: null, guestEmail: null, guestPhone: null, guestName: null,
+    state: "submitted", name, email: `${id}@example.test`, preferredDate: null, eventType: null, estimatedGuests: null, message: null,
+    createdAt: new Date(NOW - 3_600_000).toISOString(), updatedAt: "2026-12-20T00:00:00.000Z", ...overrides,
+  };
+}
+const page = (rows: readonly Enquiry[]): EnquiryPage => ({ rows, total: rows.length, limit: 20, offset: 0, order: "created_desc" });
+const COUNTS: EnquiryStageCounts = { all: 1, byState: { submitted: 1, under_review: 0, approved: 0, rejected: 0, withdrawn: 0 }, longestWaiting: null };
+const space = (id: string, name: string): VenueDetail["spaces"][number] => ({
+  id, venueId: "venue-1", name, slug: name.toLowerCase().replace(" ", "-"), widthM: "10", lengthM: "20", heightM: "7", floorPlanOutline: [],
+});
+const VENUE: VenueDetail = {
+  id: "venue-1", name: "Trades Hall Glasgow", slug: "trades-hall", address: "85 Glassford Street", logoUrl: null, brandColour: null,
+  spaces: [space(HALL, "Grand Hall"), space(SALOON, "Saloon")],
+};
+const READING: EnquirySentenceReading = {
+  today: "2026-12-23", timeZone: "Europe/London",
+  name: { value: "Sarah Jones", from: "Sarah Jones", confidence: "read", why: null },
+  phone: { value: "07700900123", from: "07700 900123", confidence: "read", why: null },
+  email: null,
+  date: { value: "2027-06-14", from: "14 June 2027", confidence: "read", why: null },
+  guests: { value: 120, from: "120", confidence: "guessed", why: "A number alone is taken for the guests." },
+  occasion: { value: "wedding", from: "wedding", confidence: "read", why: null },
+  room: { value: { spaceId: HALL, name: "Grand Hall" }, from: "Grand Hall", confidence: "read", why: null },
+  dayNotRead: null,
+  notUnderstood: ["wants a piper"],
+};
+const NOBODY: KnownCallers = { people: [], more: false };
+const known = (...people: readonly (readonly [string, string])[]): KnownCallers => ({
+  people: people.map(([contactId, name]) => ({ contactId, name, organisationName: null, email: null, phone: "07700 900123", matchedBy: ["phone"] })), more: false,
+});
+const LOGGED: LoggedCall = { enquiryId: MADE, person: { contactId: UNA, name: "Sarah Jones", isNew: true }, answered: true };
+const CALENDAR: CalendarResponse = {
+  venueId: "venue-1", range: { from: "2027-06-13T23:00:00.000Z", to: "2027-06-14T23:00:00.000Z" }, rooms: [
+    { id: HALL, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 }, { id: SALOON, name: "Saloon", slug: "saloon", sortOrder: 1 },
+  ], entries: [],
+  conflicts: { conflicts: [], checks: {
+    inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" },
+    turnaround: { status: "checked", uncoveredPairCount: 0, detail: "All gaps covered." },
+  } },
+};
+
+interface Held<T> { readonly promise: Promise<T>; readonly answer: (value: T) => Promise<void>; readonly refuse: (error: Error) => Promise<void> }
+function held<T>(): Held<T> {
+  let settle: (value: T) => void = () => undefined;
+  let fail: (error: Error) => void = () => undefined;
+  const promise = new Promise<T>((resolve, reject) => { settle = resolve; fail = reject; });
+  return {
+    promise,
+    answer: async (value) => { await act(async () => { settle(value); await Promise.resolve(); }); },
+    refuse: async (error) => { await act(async () => { fail(error); await Promise.resolve(); }); },
+  };
+}
+
+let wide = true;
+beforeEach(() => {
+  vi.clearAllMocks();
+  wide = true;
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string): MediaQueryList => ({
+    matches: wide && query === "(min-width: 1180px)", media: query, onchange: null,
+    addListener: () => undefined, removeListener: () => undefined, addEventListener: () => undefined, removeEventListener: () => undefined,
+    dispatchEvent: () => false,
+  }));
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  mocks.getEnquiryHistory.mockResolvedValue([]);
+  mocks.getReplyAlarm.mockResolvedValue(null);
+  mocks.countEnquiryStages.mockResolvedValue(COUNTS);
+  mocks.getVenue.mockResolvedValue(VENUE);
+  mocks.getCalendar.mockResolvedValue(CALENDAR);
+  mocks.listEnquiryPage.mockResolvedValue(page([enquiry("enquiry-1", "Client One")]));
+  mocks.readCallSentence.mockResolvedValue(READING);
+  mocks.findKnownCallers.mockResolvedValue(NOBODY);
+  mocks.logCall.mockResolvedValue(LOGGED);
+  mocks.getEnquiry.mockResolvedValue(enquiry(MADE, "Sarah Jones", { email: null, guestPhone: "07700 900123" }));
+});
+afterEach(() => {
+  cleanup();
+  forgetAllDeskWords();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const desk = (): ReturnType<typeof render> => render(<EnquiriesView replyVenueId="venue-1" diaryVenueId="venue-1" />);
+const box = (): HTMLElement => screen.getByRole("region", { name: "Log a call" });
+const note = (): HTMLTextAreaElement => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "What they said" });
+const field = (name: string): HTMLInputElement => within(box()).getByLabelText<HTMLInputElement>(name);
+const press = (name: string | RegExp): void => { fireEvent.click(screen.getByRole("button", { name })); };
+const write = (words: string): void => { fireEvent.change(note(), { target: { value: words } }); };
+async function start(): Promise<void> {
+  fireEvent.click(await screen.findByRole("button", { name: "Log a call" }));
+}
+/** The note typed, read, and the caller looked up. */
+async function taken(words = NOTE): Promise<void> {
+  await start();
+  write(words);
+  await waitFor(() => { expect(field("Name").value).toBe("Sarah Jones"); });
+  await waitFor(() => { expect(mocks.findKnownCallers).toHaveBeenCalled(); });
+  await screen.findByText("All 2 rooms free on Monday 14 June 2027.");
+}
+const sent = (nth = 0): { readonly call: LogCallRequest; readonly key: string } => {
+  const [, call, key] = mocks.logCall.mock.calls[nth] as [string, LogCallRequest, string];
+  return { call, key };
+};
+const notLogged = (): readonly string[] => {
+  const line = screen.queryByText(/^You have (a call|calls) not logged yet:$/u)?.parentElement ?? null;
+  return line === null ? [] : within(line).getAllByRole("button").map((button) => button.textContent ?? "");
+};
+const alert = (): string => within(box()).getAllByRole("alert").map((one) => one.textContent ?? "").join("");
+
+describe("a call taken", () => {
+  it("is one note, read back as fields, and one press; the enquiry it made opens", async () => {
+    desk();
+    await taken();
+    expect(document.activeElement).toBe(note());
+    expect([field("Phone").value, field("Date of the event").value, field("Guests").value, field("Occasion").value, field("Room").value])
+      .toEqual(["07700 900123", "2027-06-14", "120", "wedding", HALL]);
+    expect(within(box()).getByText("A number alone is taken for the guests.", { exact: false })).toBeTruthy();
+    expect(within(box()).getByText("Not in a field: “wants a piper”. The whole note is kept with the enquiry.")).toBeTruthy();
+    press("Log it");
+    await screen.findByRole("region", { name: "Sarah Jones" });
+    expect(sent().call).toEqual({
+      sentence: NOTE, name: "Sarah Jones", phone: "07700 900123", email: null, date: "2027-06-14", guests: 120, occasion: "wedding", spaceId: HALL,
+      spoke: true, contactId: null,
+    });
+    expect(sent().key).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(mocks.addToast).toHaveBeenCalledWith("Logged. Sarah Jones has a record now.", "success", { person: "user-elaine" });
+    expect(screen.getAllByRole("button", { name: /^Sarah Jones,/u })).toHaveLength(1);
+    expect(unsavedWordsNamed("user-elaine")).toEqual([]);
+  });
+
+  it("is offered only to the venue's own commercial team", async () => {
+    render(<EnquiriesView diaryVenueId="venue-1" logCallAsked />);
+    await screen.findByRole("button", { name: /^Client One,/u });
+    expect(screen.queryByRole("button", { name: "Log a call" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Log a call" })).toBeNull();
+  });
+
+  it("keeps what the person put right when the note is read again, and offers the note's word for it", async () => {
+    desk();
+    await taken();
+    fireEvent.change(field("Guests"), { target: { value: "140" } });
+    write(`${NOTE}, vegetarian`);
+    await waitFor(() => { expect(mocks.readCallSentence).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(screen.queryByText("Reading the note…")).toBeNull(); });
+    expect(field("Guests").value).toBe("140");
+    press("Use what the note says for guests: 120");
+    expect(field("Guests").value).toBe("120");
+    expect(document.activeElement).toBe(field("Guests"));
+  });
+
+  it("asks once for a note typed in one go, and drops the answer to an earlier one", async () => {
+    const first = held<EnquirySentenceReading>();
+    mocks.readCallSentence.mockReturnValueOnce(first.promise);
+    desk();
+    await start();
+    for (const words of ["S", "Sa", "Sar"]) write(words);
+    await waitFor(() => { expect(mocks.readCallSentence).toHaveBeenCalledTimes(1); });
+    expect(mocks.readCallSentence.mock.calls[0]?.[1]).toBe("Sar");
+    write(NOTE);
+    await first.answer({ ...READING, name: { value: "Sar", from: "Sar", confidence: "read", why: null } });
+    await waitFor(() => { expect(field("Name").value).toBe("Sarah Jones"); });
+  });
+
+  it("left as a message is sent as one nobody has answered", async () => {
+    desk();
+    await taken();
+    fireEvent.click(within(box()).getByRole("radio", { name: /^No, they left a message/u }));
+    press("Log it");
+    await waitFor(() => { expect(mocks.logCall).toHaveBeenCalled(); });
+    expect(sent().call.spoke).toBe(false);
+  });
+});
+
+describe("who the caller is", () => {
+  it("is the person whose name fits, shown chosen and sent as shown", async () => {
+    mocks.findKnownCallers.mockResolvedValue(known([UNA, "Sarah Jones"], [RUARIDH, "Ruaridh Shaw"]));
+    desk();
+    await taken();
+    const group = await within(box()).findByRole("group", { name: "Is the caller one of these?" });
+    expect(within(group).getByRole<HTMLInputElement>("radio", { name: /^Sarah Jones/u }).checked).toBe(true);
+    press("Log it");
+    await waitFor(() => { expect(mocks.logCall).toHaveBeenCalled(); });
+    expect(sent().call.contactId).toBe(UNA);
+  });
+
+  it("is somebody else at a shared number, unless the person says otherwise", async () => {
+    mocks.findKnownCallers.mockResolvedValue(known([RUARIDH, "Reception"]));
+    desk();
+    await taken();
+    const group = await within(box()).findByRole("group", { name: "Is this the caller?" });
+    expect(within(group).getByRole<HTMLInputElement>("radio", { name: /^Somebody else/u }).checked).toBe(true);
+    press("Log it");
+    await waitFor(() => { expect(mocks.logCall).toHaveBeenCalledTimes(1); });
+    expect(sent().call).toMatchObject({ contactId: null, newPerson: true });
+  });
+
+  it("is nobody when two could be the caller, and the box says what that means", async () => {
+    mocks.findKnownCallers.mockResolvedValue(known([UNA, "Sarah Jones"], [RUARIDH, "S Jones"]));
+    desk();
+    await taken();
+    await within(box()).findByText("Choose one if you can. If you choose nobody, the call is kept and joins no record.");
+    expect(within(box()).getAllByRole<HTMLInputElement>("radio", { name: /Jones|Somebody/u }).some((radio) => radio.checked)).toBe(false);
+  });
+
+  it("is asked again when the lookup fails, and the call can be logged all the same", async () => {
+    mocks.findKnownCallers.mockRejectedValueOnce(NO_ANSWER);
+    desk();
+    await taken();
+    await within(box()).findByText(/^Whether the venue knows them could not be looked up\./u);
+    press("Look again");
+    await waitFor(() => { expect(mocks.findKnownCallers).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(within(box()).queryByText(/could not be looked up/u)).toBeNull(); });
+    press("Log it");
+    await waitFor(() => { expect(mocks.logCall).toHaveBeenCalled(); });
+  });
+
+  it("is not forgotten when the answer about an earlier number comes last", async () => {
+    const earlier = held<KnownCallers>();
+    mocks.findKnownCallers.mockReturnValueOnce(earlier.promise).mockResolvedValue(known([UNA, "Sarah Jones"]));
+    desk();
+    await taken();
+    fireEvent.change(field("Phone"), { target: { value: "0141 496 0100" } });
+    await within(box()).findByRole("group", { name: "Is this the caller?" });
+    await earlier.answer(NOBODY);
+    expect(within(box()).getByRole("group", { name: "Is this the caller?" })).toBeTruthy();
+    press("Log it");
+    await waitFor(() => { expect(mocks.logCall).toHaveBeenCalledTimes(1); });
+    expect(sent().call.contactId).toBe(UNA);
+  });
+
+  it("whose record went a moment ago: nothing is logged, and they are looked up again", async () => {
+    mocks.findKnownCallers.mockResolvedValueOnce(known([UNA, "Sarah Jones"])).mockResolvedValue(NOBODY);
+    mocks.logCall.mockRejectedValueOnce(new ApiError(409, "merged", "PERSON_CHANGED"));
+    desk();
+    await taken();
+    fireEvent.click(await within(box()).findByRole("radio", { name: /^Sarah Jones/u }));
+    press("Log it");
+    await waitFor(() => { expect(alert()).toContain("merged or removed a moment ago, so nothing was logged"); });
+    await waitFor(() => { expect(screen.queryByRole("group", { name: "Is this the caller?" })).toBeNull(); });
+    press("Log it");
+    await waitFor(() => { expect(mocks.logCall).toHaveBeenCalledTimes(2); });
+    expect(sent(1).call.contactId).toBeNull();
+    expect(sent(1).key).toBe(sent(0).key);
+  });
+});
+
+describe("a press before it can be kept", () => {
+  it("names what is missing at the field, and sends nothing", async () => {
+    mocks.readCallSentence.mockResolvedValue({ ...READING, phone: null });
+    desk();
+    await start();
+    write(NOTE);
+    await waitFor(() => { expect(field("Name").value).toBe("Sarah Jones"); });
+    press("Log it");
+    expect(document.activeElement).toBe(field("Phone"));
+    expect(field("Phone").getAttribute("aria-invalid")).toBe("true");
+    const said = field("Phone").getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(said)?.textContent).toContain("A phone number or an email is needed, so that somebody can answer them.");
+    expect(mocks.logCall).not.toHaveBeenCalled();
+  });
+
+  it("waits for a note still being read, says so, and does not log by itself", async () => {
+    const reading = held<EnquirySentenceReading>();
+    mocks.readCallSentence.mockReturnValue(reading.promise);
+    desk();
+    await start();
+    write(NOTE);
+    press("Log it");
+    expect(within(box()).getByText("One moment: your note is still being read. Check the fields, then press Log it.")).toBeTruthy();
+    await waitFor(() => { expect(mocks.readCallSentence).toHaveBeenCalled(); });
+    await reading.answer(READING);
+    await waitFor(() => { expect(field("Name").value).toBe("Sarah Jones"); });
+    await waitFor(() => { expect(within(box()).queryByText(/^One moment/u)).toBeNull(); });
+    expect(mocks.logCall).not.toHaveBeenCalled();
+  });
+
+  it("goes by itself once they are looked up, when the venue knows nobody there", async () => {
+    const lookup = held<KnownCallers>();
+    mocks.findKnownCallers.mockReturnValue(lookup.promise);
+    desk();
+    await taken();
+    press("Log it");
+    const button = within(box()).getByRole("button", { name: "Looking them up…" });
+    fireEvent.click(button);
+    expect(mocks.logCall).not.toHaveBeenCalled();
+    await lookup.answer(NOBODY);
+    await screen.findByRole("region", { name: "Sarah Jones" });
+    expect(mocks.logCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes by itself when the lookup fails", async () => {
+    const lookup = held<KnownCallers>();
+    mocks.findKnownCallers.mockReturnValue(lookup.promise);
+    desk();
+    await taken();
+    press("Log it");
+    await lookup.refuse(NO_ANSWER);
+    await waitFor(() => { expect(mocks.logCall).toHaveBeenCalledTimes(1); });
+  });
+
+  it("stops for whoever the lookup finds, whom the person has not seen yet", async () => {
+    const lookup = held<KnownCallers>();
+    mocks.findKnownCallers.mockReturnValue(lookup.promise);
+    desk();
+    await taken();
+    press("Log it");
+    await lookup.answer(known([UNA, "Sarah Jones"]));
+    expect(alert()).toBe("The venue already knows somebody who can be reached there. Check who rang, then press Log it.");
+    expect(document.activeElement).toBe(within(box()).getByRole("radio", { name: /^Sarah Jones/u }));
+    expect(mocks.logCall).not.toHaveBeenCalled();
+    press("Log it");
+    await waitFor(() => { expect(mocks.logCall).toHaveBeenCalledTimes(1); });
+    expect(sent().call.contactId).toBe(UNA);
+  });
+
+  it("goes for the person chosen before, when a kept call is opened and logged at once", async () => {
+    mocks.findKnownCallers.mockResolvedValue(known([UNA, "Sarah Jones"], [RUARIDH, "Ruaridh Shaw"]));
+    desk();
+    await taken();
+    fireEvent.click(await within(box()).findByRole("radio", { name: /^Ruaridh Shaw/u }));
+    press("Close, and keep what you wrote");
+    press("Sarah Jones");
+    press("Log it");
+    await waitFor(() => { expect(mocks.logCall).toHaveBeenCalledTimes(1); });
+    expect(sent().call.contactId).toBe(RUARIDH);
+  });
+
+  it("is taken back by whatever is changed after it", async () => {
+    const lookup = held<KnownCallers>();
+    mocks.findKnownCallers.mockReturnValue(lookup.promise);
+    desk();
+    await taken();
+    press("Log it");
+    fireEvent.change(field("Guests"), { target: { value: "140" } });
+    await lookup.answer(NOBODY);
+    expect(within(box()).getByRole("button", { name: "Log it" })).toBeTruthy();
+    expect(mocks.logCall).not.toHaveBeenCalled();
+  });
+
+  it("is taken once however often it is pressed", async () => {
+    const answer = held<LoggedCall>();
+    mocks.logCall.mockReturnValue(answer.promise);
+    desk();
+    await taken();
+    press("Log it");
+    const button = within(box()).getByRole("button", { name: "Logging the call…" });
+    fireEvent.click(button);
+    fireEvent.submit(button.closest("form") ?? button);
+    expect(mocks.logCall).toHaveBeenCalledTimes(1);
+    await answer.answer(LOGGED);
+    await screen.findByRole("region", { name: "Sarah Jones" });
+  });
+});
+
+describe("the day they ask for", () => {
+  const taking = (spaceId: string): CalendarResponse => ({ ...CALENDAR, entries: [{
+    entryType: "booking", id: "00000000-0000-4000-8000-0000000000f1", spaceId, kind: "ink", status: "active", state: "ink", title: "Fraser wedding",
+    eventType: "wedding", startsAt: "2027-06-14T12:00:00.000Z", endsAt: "2027-06-14T22:00:00.000Z", rank: null, jointFlag: false, decisionAt: null,
+    ownerUserId: null, nextAction: null, nextActionDueAt: null, eventId: null, seriesId: null,
+  }] });
+  const saidOfTheDate = (): string => document.getElementById(field("Date of the event").getAttribute("aria-describedby") ?? "")?.textContent ?? "";
+
+  it("is answered at the date, and nothing more is shown of an empty day", async () => {
+    desk();
+    await taken();
+    expect(saidOfTheDate()).toBe("All 2 rooms free on Monday 14 June 2027.");
+    expect(screen.queryByRole("region", { name: "That day in the Diary" })).toBeNull();
+  });
+
+  it.each([
+    [HALL, "Grand Hall is taken. 1 of 2 rooms free on Monday 14 June 2027."],
+    [SALOON, "Grand Hall is free. 1 of 2 rooms free on Monday 14 June 2027."],
+  ])("says of the room they want first whether it is free (%s taken)", async (spaceId, says) => {
+    mocks.getCalendar.mockResolvedValue(taking(spaceId));
+    desk();
+    await start();
+    write(NOTE);
+    await screen.findByText(says);
+    expect(within(screen.getByRole("region", { name: "That day in the Diary" })).getByText(/^Confirmed, Fraser wedding/u)).toBeTruthy();
+  });
+
+  it("is said to have passed when it has", async () => {
+    desk();
+    await taken();
+    fireEvent.change(field("Date of the event"), { target: { value: "2026-12-22" } });
+    expect(saidOfTheDate()).toContain("Tuesday 22 December 2026. That day has passed.");
+  });
+});
+
+describe("when something goes wrong", () => {
+  it("lets the person fill in the fields when the note cannot be read", async () => {
+    mocks.readCallSentence.mockRejectedValueOnce(NO_ANSWER);
+    desk();
+    await start();
+    write("Sarah about June");
+    await within(box()).findByText(/^The note could not be read just now\./u);
+    fireEvent.change(field("Phone"), { target: { value: "0141 496 0100" } });
+    await waitFor(() => { expect(mocks.findKnownCallers).toHaveBeenCalled(); });
+    await waitFor(() => { press("Log it"); expect(mocks.logCall).toHaveBeenCalledTimes(1); });
+    expect(sent().call).toMatchObject({ sentence: "Sarah about June", phone: "0141 496 0100", name: null });
+  });
+
+  it("gives up on a reading that never answers", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+    mocks.readCallSentence.mockReturnValue(new Promise(() => undefined));
+    desk();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    press("Log a call");
+    write(NOTE);
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    expect(within(box()).getByText("Reading the note…")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(READ_GIVE_UP_MS); });
+    expect(within(box()).getByText(/^The note could not be read just now\./u)).toBeTruthy();
+  });
+
+  it("says nobody can tell when no answer came, and the next press is the same call", async () => {
+    mocks.logCall.mockRejectedValueOnce(NO_ANSWER);
+    desk();
+    await taken();
+    press("Log it");
+    await waitFor(() => { expect(alert()).toContain("nobody can tell yet whether the call was logged"); });
+    expect(field("Name").value).toBe("Sarah Jones");
+    press("Log it");
+    await screen.findByRole("region", { name: "Sarah Jones" });
+    expect(sent(1)).toEqual(sent(0));
+  });
+
+  it("opens the enquiry an earlier press made, when the call was changed since", async () => {
+    mocks.logCall.mockRejectedValueOnce(NO_ANSWER)
+      .mockRejectedValueOnce(new ApiError(409, "already", "IDEMPOTENCY_KEY_REUSED", undefined, { error: "already", code: "IDEMPOTENCY_KEY_REUSED", enquiryId: MADE }));
+    desk();
+    await taken();
+    press("Log it");
+    await waitFor(() => { expect(alert()).toContain("nobody can tell yet"); });
+    fireEvent.change(field("Guests"), { target: { value: "140" } });
+    press("Log it");
+    await waitFor(() => { expect(alert()).toBe("This call is already in the list, as you first sent it. What you changed since is not in it."); });
+    press("Open that enquiry");
+    await screen.findByRole("region", { name: "Sarah Jones" });
+    expect(mocks.getEnquiry.mock.calls.at(-1)?.[0]).toBe(MADE);
+  });
+
+  it("keeps what was changed since as a call of its own, under a new key", async () => {
+    mocks.logCall.mockRejectedValueOnce(
+      new ApiError(409, "already", "IDEMPOTENCY_KEY_REUSED", undefined, { error: "already", code: "IDEMPOTENCY_KEY_REUSED", enquiryId: MADE }));
+    desk();
+    await taken();
+    press("Log it");
+    await screen.findByRole("button", { name: "Keep this as another call" });
+    press("Keep this as another call");
+    expect(note().value).toBe(NOTE);
+    expect(notLogged()).toEqual([]);
+    await waitFor(() => { press("Log it"); expect(mocks.logCall).toHaveBeenCalledTimes(2); });
+    expect(sent(1).key).not.toBe(sent(0).key);
+    expect(sent(1).call).toEqual(sent(0).call);
+  });
+
+  it.each([
+    [401, "UNAUTHORIZED", "Your sign-in has expired, so nothing was logged."],
+    [403, "FORBIDDEN", "Your account may not log calls for this venue, so nothing was logged."],
+    [409, "VENUE_HAS_NO_ROOM", "the venue has no room in use yet"],
+    [400, "SPACE_VENUE_MISMATCH", "That room is no longer in use, so nothing was logged."],
+  ])("says what a refusal means (%i %s), and keeps every word", async (status, code, says) => {
+    mocks.logCall.mockRejectedValueOnce(new ApiError(status, "no", code));
+    desk();
+    await taken();
+    press("Log it");
+    await waitFor(() => { expect(alert()).toContain(says); });
+    expect(note().value).toBe(NOTE);
+    expect(within(box()).getByRole("button", { name: "Log it" })).toBeTruthy();
+  });
+
+  it("says when the Diary could not be read for the day, and reads it again", async () => {
+    mocks.getCalendar.mockRejectedValueOnce(NO_ANSWER);
+    desk();
+    await start();
+    write(NOTE);
+    await within(box()).findByText(/^The Diary could not be read for that day\./u);
+    press("Read it again");
+    await screen.findByText("All 2 rooms free on Monday 14 June 2027.");
+  });
+});
+
+describe("leaving halfway", () => {
+  it("keeps the call, names it above the list and at sign-out, and opens it as it was", async () => {
+    desk();
+    await taken();
+    fireEvent.change(field("Guests"), { target: { value: "140" } });
+    fireEvent.keyDown(note(), { key: "Escape" });
+    expect(screen.queryByRole("region", { name: "Log a call" })).toBeNull();
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("button", { name: "Log a call" })); });
+    expect(notLogged()).toEqual(["Sarah Jones"]);
+    expect(unsavedWordsNamed("user-elaine")).toEqual(["a phone call not logged yet"]);
+    press("Sarah Jones");
+    expect([note().value, field("Guests").value]).toEqual([NOTE, "140"]);
+    expect(notLogged()).toEqual([]);
+    expect(mocks.readCallSentence).toHaveBeenCalledTimes(1);
+  });
+
+  it("forgets a box nothing was written in", async () => {
+    desk();
+    await start();
+    press("Close");
+    expect(notLogged()).toEqual([]);
+    expect(unsavedWordsNamed("user-elaine")).toEqual([]);
+  });
+
+  it("for another call that comes in: both are kept, each its own", async () => {
+    desk();
+    await taken();
+    press("Log a call");
+    expect(note().value).toBe("");
+    expect(notLogged()).toEqual(["Sarah Jones"]);
+    press("Log a call");
+    expect(notLogged()).toEqual(["Sarah Jones"]);
+  });
+
+  it("for an enquiry while the call is on its way: it is not brought back, and a notice says what became of it", async () => {
+    const answer = held<LoggedCall>();
+    mocks.logCall.mockReturnValue(answer.promise);
+    desk();
+    await taken();
+    press("Log it");
+    press(/^Client One,/u);
+    await screen.findByRole("region", { name: "Client One" });
+    await answer.answer(LOGGED);
+    await waitFor(() => {
+      expect(mocks.addToast).toHaveBeenCalledWith("The call from Sarah Jones is logged. Sarah Jones has a record now.", "success", { person: "user-elaine" });
+    });
+    expect(screen.getByRole("region", { name: "Client One" })).toBeTruthy();
+    await screen.findByRole("button", { name: /^Sarah Jones,/u });
+  });
+
+  it("while the call is on its way and no answer comes: it waits above the list, and a notice says so", async () => {
+    const answer = held<LoggedCall>();
+    mocks.logCall.mockReturnValue(answer.promise);
+    desk();
+    await taken();
+    press("Log it");
+    press(/^Client One,/u);
+    await answer.refuse(NO_ANSWER);
+    await waitFor(() => { expect(mocks.addToast).toHaveBeenCalledTimes(1); });
+    expect(mocks.addToast.mock.calls[0]?.[0]).toContain("nobody can tell yet whether it was logged");
+    expect(notLogged()).toEqual(["Sarah Jones"]);
+  });
+
+  it("throws words away only when asked, and can bring them back", async () => {
+    desk();
+    await taken();
+    press("Discard");
+    expect(note().value).toBe("");
+    press("Undo discard");
+    expect(note().value).toBe(NOTE);
+    expect(field("Name").value).toBe("Sarah Jones");
+  });
+});
+
+describe("on a phone", () => {
+  it("takes the list's place, and gives it back", async () => {
+    wide = false;
+    desk();
+    await start();
+    expect(screen.queryByRole("heading", { level: 1, name: "Enquiries" })).toBeNull();
+    press("Back to enquiries");
+    expect(await screen.findByRole("heading", { level: 1, name: "Enquiries" })).toBeTruthy();
+  });
+});
+
+describe("asked for from Find", () => {
+  it("opens once, and lets the address forget it", async () => {
+    const shown = vi.fn();
+    const asked = render(<EnquiriesView replyVenueId="venue-1" diaryVenueId="venue-1" logCallAsked onLogCallShown={shown} />);
+    await waitFor(() => { expect(document.activeElement).toBe(note()); });
+    expect(shown).toHaveBeenCalledTimes(1);
+    asked.rerender(<EnquiriesView replyVenueId="venue-1" diaryVenueId="venue-1" onLogCallShown={shown} />);
+    write(NOTE);
+    asked.rerender(<EnquiriesView replyVenueId="venue-1" diaryVenueId="venue-1" logCallAsked onLogCallShown={shown} />);
+    await waitFor(() => { expect(note().value).toBe(""); });
+    expect(notLogged()).toEqual([NOTE.length > 40 ? `“${NOTE.slice(0, 40).trimEnd()}…”` : NOTE]);
+  });
+});

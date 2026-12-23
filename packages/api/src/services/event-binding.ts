@@ -15,6 +15,7 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { bookings, enquiries, eventPhases, events, venues } from "../db/schema.js";
+import { titleWithoutCallersNumber } from "./enquiry-contact.js";
 
 // ---------------------------------------------------------------------------
 // The bind (event-spine Phase A; migration 0090).
@@ -144,9 +145,9 @@ const BOOKING_TITLE_LENGTH = 200;
  * cut there before its domain: only the bind, which reads the enquiry, knows
  * it is an address.
  */
-export function titleWithoutEnquiryEmail(title: string, email: string): string {
+export function titleWithoutEnquiryEmail(title: string, email: string | null): string {
   const said = title.trim().toLowerCase();
-  const address = email.trim().toLowerCase();
+  const address = email?.trim().toLowerCase() ?? "";
   return address !== "" && said.length >= BOOKING_TITLE_LENGTH && address.startsWith(said) ? "" : title;
 }
 
@@ -156,7 +157,8 @@ export function titleWithoutEnquiryEmail(title: string, email: string): string {
  */
 export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target: BindTarget): Promise<BindOutcome> {
   // What a new event is named from: the booking's title, unless it is only
-  // the enquiry's email cut short (eventNameFor sees any other address).
+  // the enquiry's email cut short (eventNameFor sees any other address), and
+  // without the number a caller who gave no name is filed under.
   let named = seed;
   if (target.join === "event") {
     const [row] = await conn.select({ id: events.id, venueId: events.venueId })
@@ -168,7 +170,8 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
   }
 
   if (target.join === "enquiry") {
-    const [enquiry] = await conn.select({ id: enquiries.id, venueId: enquiries.venueId, email: enquiries.email })
+    const [enquiry] = await conn
+      .select({ id: enquiries.id, venueId: enquiries.venueId, email: enquiries.email, guestPhone: enquiries.guestPhone })
       .from(enquiries)
       .where(eq(enquiries.id, target.enquiryId))
       .limit(1)
@@ -190,7 +193,7 @@ export async function bindBookingToEvent(conn: BindConn, seed: EventSeed, target
       .orderBy(desc(sql`${bookings.status} = 'active'`), desc(bookings.createdAt), desc(bookings.id))
       .limit(1);
     if (joined !== undefined) return { ok: true, eventId: joined.eventId, created: false };
-    named = { ...seed, title: titleWithoutEnquiryEmail(seed.title, enquiry.email) };
+    named = { ...seed, title: titleWithoutCallersNumber(titleWithoutEnquiryEmail(seed.title, enquiry.email), enquiry.guestPhone) };
   }
 
   return { ok: true, eventId: await createEventFor(conn, named), created: true };

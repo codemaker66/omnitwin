@@ -4,9 +4,12 @@ import type { LoadoutDetail as LoadoutDetailData } from "../../api/loadouts.js";
 import { FileUploader } from "../shared/FileUploader.js";
 import { ConfirmModal } from "../shared/ConfirmModal.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { ApiError } from "../../api/client.js";
+import { answeredWithin } from "../../lib/device-answer.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
+import type { CaptionWords } from "./loadout-captions.js";
+import { answerUnknown } from "./answer-unknown.js";
+import { amendWords, keepWords, recallWords, unsavedRecords, useUnsavedRecords } from "./desk-words.js";
 
 // ---------------------------------------------------------------------------
 // LoadoutDetail — photos, upload, reorder, captions
@@ -77,10 +80,14 @@ function PreviewFallback({ filename }: { readonly filename: string }): React.Rea
 // linking, a reorder, a caption): the confirm waits instead of being dropped.
 const OTHER_CHANGE_SAVING = "Waiting for the other change to save";
 
-/** Whether a change that failed may have been made all the same: no answer came, or the server failed on the way to one. */
-function mayHaveLanded(error: unknown): boolean {
-  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
-}
+/** A change waits for the read after the one before it, so a read that gives no answer is waited for this long. */
+const READ_LIMIT_MS = 15_000;
+
+/** The account signed in at this moment, whatever the page was drawn for. */
+const signedIn = (): string => useAuthStore.getState().user?.id ?? "";
+
+/** No answer came to a caption's save, and none to the read that would have told. */
+class NobodyCanTell extends Error {}
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : "It was refused.");
 
@@ -91,10 +98,15 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState("");
   const [editingCaption, setEditingCaption] = useState<string | null>(null);
-  const [captionValue, setCaptionValue] = useState("");
-  // The caption open now, for a save that ends after the person has moved on.
-  const captionOpen = useRef<string | null>(null);
-  useEffect(() => { captionOpen.current = editingCaption; }, [editingCaption]);
+  // Captions written and not saved yet are kept by photo (desk-words.ts), so a
+  // caption opened after another, or a page that is left, takes none of them.
+  const person = useAuthStore((s) => s.user?.id ?? "");
+  const captionsWritten = useUnsavedRecords("caption");
+  // The words now on their way for a photo, or waiting their turn. The ref is
+  // for the code that runs before a render.
+  const captionsOut = useRef<Map<string, string>>(new Map());
+  const [captionsSaving, setCaptionsSaving] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const showCaptionsOut = (): void => { setCaptionsSaving(new Map(captionsOut.current)); };
   const [showDelete, setShowDelete] = useState(false);
   const [showDeletePhoto, setShowDeletePhoto] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -105,7 +117,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   // The ref is for the code that runs between two of them, before a render.
   const [adding, setAdding] = useState(0);
   const photosAdding = useRef(0);
-  const busy = busyAction !== null || adding > 0;
+  const busy = busyAction !== null || adding > 0 || captionsSaving.size > 0;
   // The page was not read again after a change, so it may be behind it.
   const [behind, setBehind] = useState(false);
   // Photos whose preview failed even with a fresh signed URL: they show the
@@ -150,8 +162,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       setLoadErrorMessage(null);
       setActionError(null);
     }
-    try {
-      const data = await loadoutsApi.getLoadout(venueId, spaceId, loadoutId);
+    const show = (data: LoadoutDetailData): void => {
       if (generation !== loadGeneration.current) return;
       const sameUrl = data.photos.filter((photo) => photo.readUrl !== null && photo.readUrl === waitingPhotoUrls.current.get(photo.id));
       urlRefresh.current = "idle";
@@ -161,7 +172,8 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       setBrokenPhotoIds(new Set(sameUrl.map((photo) => photo.id)));
       setBehind(false);
       setLoadState("loaded");
-    } catch (error: unknown) {
+    };
+    const sayFailed = (error: unknown): void => {
       if (generation !== loadGeneration.current) return;
       if (shownLoadout.current !== null) {
         const waiting = [...waitingPhotoUrls.current.keys()];
@@ -175,7 +187,10 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       setLoadState("error");
       setLoadErrorMessage(error instanceof Error ? error.message : "Loadout unavailable.");
       addToast("Failed to load loadout", "error");
-    }
+    };
+    // An answer that comes after the limit is shown all the same.
+    const read = await answeredWithin(loadoutsApi.getLoadout(venueId, spaceId, loadoutId).then(show, sayFailed), READ_LIMIT_MS);
+    if (!read.answered) sayFailed(new Error("No answer has come yet."));
   }, [venueId, spaceId, loadoutId, addToast]);
 
   useEffect(() => {
@@ -186,6 +201,23 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     void refresh();
     return () => { openOn.current = null; };
   }, [refresh, loadoutId]);
+
+  /** What the server has now, to tell what became of a change that got no answer; null when that cannot be read either. */
+  const readNow = async (): Promise<LoadoutDetailData | null> => {
+    const read = await answeredWithin(loadoutsApi.getLoadout(venueId, spaceId, loadoutId).catch(() => null), READ_LIMIT_MS);
+    return read.answered ? read.value : null;
+  };
+
+  // A caption kept for a photo that has since gone from the loadout has nowhere
+  // to go: it is said once, with its words, and let go.
+  useEffect(() => {
+    if (loadout === null) return;
+    const gone = unsavedRecords(person, "caption").filter(({ record, words }) => words.loadoutId === loadout.id
+      && !captionsOut.current.has(record) && !loadout.photos.some((photo) => photo.id === record));
+    if (gone.length === 0) return;
+    setActionError(gone.map(({ words }) => `${words.filename} is no longer on this loadout, so the caption written for it was not saved: “${words.words}”`).join(" "));
+    for (const { record } of gone) keepWords(person, "caption", record, null);
+  }, [loadout, person]);
 
   // A preview failed to load. The first failure of a detail load re-reads the
   // loadout quietly (the grid stays mounted) so fresh URLs replace expired
@@ -256,8 +288,8 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
           }
           await loadoutsApi.addPhoto(loadoutId, fileId).then(() => undefined, async (error: unknown) => {
             const refused = new Error(`Uploaded, but not on this loadout. ${reasonOf(error)}`);
-            if (!mayHaveLanded(error)) throw refused;
-            const now = await loadoutsApi.getLoadout(venueId, spaceId, loadoutId).catch(() => null);
+            if (!answerUnknown(error)) throw refused;
+            const now = await readNow();
             if (now === null) throw new Error("No answer came, so this photo may or may not be on this loadout. Trying again adds it only once.");
             if (!now.photos.some((photo) => photo.fileId === fileId)) throw refused;
           });
@@ -273,28 +305,58 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     }
   };
 
+  const writeCaption = (photoId: string, filename: string, onRecord: string, words: string): void => {
+    // While a save is out, the words on record are about to change: whatever is typed is kept until it ends.
+    const same = words === onRecord && !captionsOut.current.has(photoId);
+    keepWords(person, "caption", photoId, same ? null : { words, filename, venueId, spaceId, loadoutId, loadoutName: loadout?.name ?? "" });
+  };
+
+  /** Closes the caption's field, unless another has been opened since or it holds words not saved yet. */
+  const closeCaption = (photoId: string): void => {
+    if (recallWords(person, "caption", photoId) === null) setEditingCaption((open) => (open === photoId ? null : open));
+  };
+
+  // Saves what is kept for the photo, in its turn. The words stay kept until
+  // they are on record, whatever is opened, typed or left meanwhile.
   const saveCaption = async (photoId: string): Promise<void> => {
-    if (busy) return;
-    const words = captionValue;
-    setBusyAction(`caption:${photoId}`);
+    const written = recallWords(person, "caption", photoId);
+    if (written === null) { closeCaption(photoId); return; }
+    const { words, filename } = written;
+    if (captionsOut.current.get(photoId) === words) return;
+    captionsOut.current.set(photoId, words);
+    showCaptionsOut();
     setActionError(null);
     try {
       await inTurn(async () => {
-        await loadoutsApi.updatePhoto(loadoutId, photoId, { caption: words });
+        if (signedIn() !== person) throw new Error("The person who wrote it is no longer signed in.");
+        await loadoutsApi.updatePhoto(loadoutId, photoId, { caption: words }).then(() => undefined, async (error: unknown) => {
+          if (!answerUnknown(error)) throw error;
+          const now = await readNow();
+          if (now === null) throw new NobodyCanTell();
+          if ((now.photos.find((photo) => photo.id === photoId)?.caption ?? "") !== words) throw error;
+        });
         await refresh();
       });
-      // Another caption may have been opened meanwhile: that one stays open.
-      setEditingCaption((open) => (open === photoId ? null : open));
+      if (recallWords(person, "caption", photoId)?.words === words) keepWords(person, "caption", photoId, null);
+      closeCaption(photoId);
     } catch (error: unknown) {
-      const reason = error instanceof Error ? error.message : "Could not update this photo caption.";
-      const filename = shownLoadout.current?.photos.find((photo) => photo.id === photoId)?.filename ?? "a photo";
-      // Its field may be closed or another's by now, so its words are said too.
-      setActionError(captionOpen.current === photoId ? reason : `The caption “${words}” for ${filename} is not saved. ${reason}`);
-      addToast("Failed to update caption", "error");
+      // Nobody else is shown what this person wrote.
+      if (signedIn() !== person) return;
+      if (error instanceof NobodyCanTell) amendWords(person, "caption", photoId, (kept) => kept.words === words ? { ...kept, unsure: true } : kept);
+      setActionError(error instanceof NobodyCanTell
+        ? `No answer came, so the caption “${words}” for ${filename} may or may not be saved. Saving it again does no harm.`
+        : `The caption “${words}” for ${filename} is not saved. ${reasonOf(error)}`);
+      addToast(error instanceof NobodyCanTell ? `No answer about the caption for ${filename}` : `The caption for ${filename} is not saved`, "error");
     } finally {
-      setBusyAction(null);
+      if (captionsOut.current.get(photoId) === words) captionsOut.current.delete(photoId);
+      showCaptionsOut();
     }
   };
+
+  const keptFor = (photoId: string): CaptionWords | null => captionsWritten.find(({ record }) => record === photoId)?.words ?? null;
+  const writtenFor = (photoId: string): string | null => keptFor(photoId)?.words ?? null;
+  /** Whether the words now in the photo's caption are being saved. */
+  const isCaptionOut = (photoId: string): boolean => captionsSaving.has(photoId) && captionsSaving.get(photoId) === writtenFor(photoId);
 
   const handleDeletePhoto = async (photoId: string): Promise<void> => {
     if (busy) return;
@@ -303,6 +365,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     try {
       await inTurn(async () => {
         await loadoutsApi.deletePhoto(loadoutId, photoId);
+        keepWords(person, "caption", photoId, null);
         addToast("Photo removed", "success");
         setShowDeletePhoto(null);
         await refresh();
@@ -321,6 +384,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     setActionError(null);
     try {
       await inTurn(() => loadoutsApi.deleteLoadout(venueId, spaceId, loadoutId));
+      for (const { record, words } of unsavedRecords(person, "caption")) if (words.loadoutId === loadoutId) keepWords(person, "caption", record, null);
       addToast("Loadout deleted", "success");
       onDeleted();
     } catch (error: unknown) {
@@ -541,42 +605,51 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
                     <input
                       type="text"
                       aria-label={`Caption for ${p.filename}`}
-                      value={captionValue}
-                      onChange={(e) => { setCaptionValue(e.target.value); }}
+                      value={writtenFor(p.id) ?? p.caption ?? ""}
+                      onChange={(e) => { writeCaption(p.id, p.filename, p.caption ?? "", e.target.value); }}
                       // minWidth 0 lets the field shrink inside the card
                       // instead of pushing Save out of it.
                       style={{ flex: 1, minWidth: 0, fontSize: 12, padding: 6, border: "1px solid rgba(201, 138, 91,0.28)", borderRadius: 6, color: "#fff7e8", background: "rgba(255,247,232,0.08)" }}
-                      onKeyDown={(e) => { if (e.key === "Enter") void saveCaption(p.id); if (e.key === "Escape") setEditingCaption(null); }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void saveCaption(p.id);
+                        if (e.key === "Escape") { keepWords(person, "caption", p.id, null); setEditingCaption(null); }
+                      }}
                       // Clicking away keeps what was typed: it saves, as
                       // Enter does. Moving to this caption's Save button
                       // leaves the save to that press.
                       onBlur={(e) => {
                         if (e.relatedTarget instanceof HTMLElement && e.relatedTarget.dataset["captionSave"] === p.id) return;
-                        if (captionValue === (p.caption ?? "")) { setEditingCaption(null); return; }
                         void saveCaption(p.id);
                       }}
                     />
                     <button type="button" data-caption-save={p.id} onClick={() => { void saveCaption(p.id); }}
-                      disabled={busy}
-                      style={{ ...linkButtonStyle, fontSize: 12 }}>{busyAction === `caption:${p.id}` && <ActivityIndicator size={16} />} {busyAction === `caption:${p.id}` ? "Saving…" : "Save"}</button>
+                      disabled={isCaptionOut(p.id)}
+                      style={{ ...linkButtonStyle, fontSize: 12 }}>{isCaptionOut(p.id) && <ActivityIndicator size={16} />} {isCaptionOut(p.id) ? "Saving…" : "Save"}</button>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    style={{
-                      fontSize: 12,
-                      color: "rgba(246,241,232,0.66)",
-                      cursor: "pointer",
-                      background: "none",
-                      border: "none",
-                      padding: 0,
-                      textAlign: "left",
-                      fontFamily: "inherit",
-                    }}
-                    onClick={() => { setEditingCaption(p.id); setCaptionValue(p.caption ?? ""); }}
-                  >
-                    {p.caption ?? "Add caption…"}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      style={{
+                        fontSize: 12,
+                        color: "rgba(246,241,232,0.66)",
+                        cursor: "pointer",
+                        background: "none",
+                        border: "none",
+                        padding: 0,
+                        textAlign: "left",
+                        fontFamily: "inherit",
+                      }}
+                      onClick={() => { setEditingCaption(p.id); }}
+                    >
+                      {(writtenFor(p.id) ?? p.caption ?? "") === "" ? "Add caption…" : writtenFor(p.id) ?? p.caption}
+                    </button>
+                    {writtenFor(p.id) !== null && (
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, fontSize: 12, color: "#ffd89a" }}>
+                        {isCaptionOut(p.id) ? <><ActivityIndicator size={16} /> Saving…</> : keptFor(p.id)?.unsure === true ? "May not be saved" : "Not saved yet"}
+                      </div>
+                    )}
+                  </>
                 )}
                 {/* Punch list #37: move up/down buttons for reordering */}
                 <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
