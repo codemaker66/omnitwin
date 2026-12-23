@@ -135,11 +135,14 @@ describe("SaveClashNotice", () => {
     act(() => { useEditorStore.setState({ saveConflict: null }); });
     expect(document.activeElement).toBe(room);
 
-    // Somebody typing elsewhere keeps their place.
+    // Somebody typing elsewhere keeps their place, and is not taken from it even for a moment.
     act(() => { clash(); });
+    const left = vi.fn();
+    screen.getByRole("textbox").addEventListener("blur", left);
     screen.getByRole("textbox").focus();
     act(() => { useEditorStore.setState({ saveConflict: null }); });
     expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    expect(left).not.toHaveBeenCalled();
   });
 
   it("says a layout that has gone to the venue is locked, and where the changes are, instead of the server's words", () => {

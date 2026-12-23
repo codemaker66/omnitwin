@@ -724,7 +724,8 @@ async function inTurn<T, R>(items: readonly T[], limit: number, work: (item: T) 
 
 /**
  * Runs the page check for one venue's set (`venueId`) or, for the
- * unattended pass, every venue's allowed and due pages (`venueId` null).
+ * unattended pass, every venue's allowed and due pages (`venueId` null), a
+ * test venue's left out: made-up competitors send no other business a visit.
  * Each page is claimed before it is read, read at most weekly, and its
  * result written with the check's log row in one transaction. A venue's
  * own run reports every competitor, with why one was not checked.
@@ -743,6 +744,7 @@ export async function runPageChecks(db: Database, options: {
       isNotNull(competitorVenues.checksAllowedAt),
       isNotNull(competitorVenues.pricePageUrl),
       or(isNull(competitorVenues.nextCheckAfter), lte(competitorVenues.nextCheckAfter, now)),
+      isNull(venues.testMailTo),
     )
     : and(eq(competitorVenues.venueId, options.venueId), isNull(competitorVenues.removedAt));
   const candidates = await db.select({

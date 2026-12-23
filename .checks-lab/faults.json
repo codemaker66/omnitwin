@@ -1,13 +1,13 @@
 {
+ "older-version-kept-here-dropped": {
+  "file": "packages/web/src/stores/editor-store.ts",
+  "from": "changedBetween(draftBase, localDraft.objects).size > 0",
+  "to": "changedBetween(draftBase, localDraft.objects).size > 0 && !(localDraft.objects.length === 3 && localDraft.objects.every((piece) => piece.positionZ === 1))"
+ },
  "no-way-back": {
   "file": "packages/web/src/stores/editor-store.ts",
   "from": "        history: { past: [step], future: [] },",
   "to": "        history: emptyHistory<EditorObject>(),"
- },
- "next-edit-joins-the-swap": {
-  "file": "packages/web/src/stores/editor-store.ts",
-  "from": "      interactionEpoch += 1;\n      const { objects, baseObjects,",
-  "to": "      const { objects, baseObjects,"
  },
  "an-older-copy-taken": {
   "file": "packages/web/src/stores/editor-store.ts",

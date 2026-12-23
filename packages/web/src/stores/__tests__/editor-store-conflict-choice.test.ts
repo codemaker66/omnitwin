@@ -547,6 +547,11 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     expect(await store().showTheirVersion(true)).toBe(true);
     expect(store().configRevision).toBe(4);
     expect(store().objects).toEqual(fourth.map((row) => placedObjectToEditor(row)));
+
+    // Back to mine, the choice is against the version that was shown, not the one the save had met.
+    store().undo();
+    expect(store().saveConflict).toMatchObject({ currentRevision: 4, changedBy: null });
+    expect(store().saveConflict?.theirChange?.removed).toHaveLength(2);
   });
 
   it("opens the copy the choice was put from when their version cannot be read again", async () => {
@@ -669,21 +674,40 @@ describe("Show their version puts theirs on the floor in place, one step back fr
     await meetElaine();
     useActionLogStore.getState().reset();
     useActionLogStore.getState().beginLog(CONFIG);
-    store().bumpHistoryEpoch();
-    store().updateObject(T1, { positionZ: 7 });
-    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, THEIRS_WIRE));
-
-    await store().showTheirVersion(true);
-
-    // The gesture still open when the choice was made is sealed into the log.
-    expect(useActionLogStore.getState().entries.length).toBe(1);
+    await showAfterTwoMoves();
     store().bumpHistoryEpoch();
     store().updateObject(T4, { positionX: 5 });
     store().bumpHistoryEpoch();
     store().updateObject(T4, { positionZ: 6 });
     // Looking at their version changed nothing in the layout, so the log has no word of it: only the first of the two moves, closed by the second.
-    expect(useActionLogStore.getState().entries.length).toBe(2);
+    expect(useActionLogStore.getState().entries.length).toBe(3);
   });
+
+  it("goes on recording mine after the Undo, and writes none of it twice", async () => {
+    await meetElaine();
+    useActionLogStore.getState().reset();
+    useActionLogStore.getState().beginLog(CONFIG);
+    await showAfterTwoMoves();
+    store().undo();
+    expect(store().objects.find((object) => object.id === T1)?.positionZ).toBe(8);
+    expect(useActionLogStore.getState().entries.length).toBe(2);
+    store().bumpHistoryEpoch();
+    store().updateObject(T1, { positionZ: 9 });
+    store().bumpHistoryEpoch();
+    store().updateObject(T1, { positionZ: 11 });
+    expect(useActionLogStore.getState().entries.length).toBe(3);
+  });
+
+  /** Two moves of mine, and then theirs: the one still open when the choice was made is closed in the log with the other. */
+  async function showAfterTwoMoves(): Promise<void> {
+    store().bumpHistoryEpoch();
+    store().updateObject(T1, { positionZ: 7 });
+    store().bumpHistoryEpoch();
+    store().updateObject(T1, { positionZ: 8 });
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce(serverConfig(3, THEIRS_WIRE));
+    await store().showTheirVersion(true);
+    expect(useActionLogStore.getState().entries.length).toBe(2);
+  }
 
   it("leaves another open tab's unsaved work on this device to that tab", async () => {
     await meetElaine();

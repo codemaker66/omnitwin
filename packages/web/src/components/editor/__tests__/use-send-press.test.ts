@@ -87,6 +87,9 @@ describe("readyToSend", () => {
   it("names no one for a clash, which the planner cannot know, and points to the planner's own choice in a place that has it", async () => {
     saveLeaves(CLASHED);
     expect(await readyToSend("plan", IN_THE_PLANNER)).toEqual({ ready: false, stop: "clash", because: SAYS.clashBesideItsNotice });
+    // The choice stands though the save line has nothing left to say.
+    saveLeaves({ saveConflict: CLASH, saveError: null, saveErrorCode: null });
+    expect(await readyToSend("plan", IN_THE_PLANNER)).toEqual({ ready: false, stop: "clash", because: SAYS.clashBesideItsNotice });
   });
 
   it.each([

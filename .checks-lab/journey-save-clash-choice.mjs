@@ -108,7 +108,11 @@ await photograph(async (session) => {
       await press(page.getByTestId("submit-for-review-button"));
       await notice.waitFor({ state: "visible", timeout: 15000 });
       await take("3-submit-stopped");
+      // On the smallest phone the choice stands over the panel's own heading: it is put away, the panel folded, and asked for again.
+      await choose("Not now");
       if ((await summary.getAttribute("aria-expanded")) === "true") await press(summary);
+      await press(page.getByRole("button", { name: "Choose a version" }).first());
+      await notice.waitFor({ state: "visible", timeout: 5000 });
 
       await choose("Show the newer version");
       await notice.waitFor({ state: "detached", timeout: 15000 });

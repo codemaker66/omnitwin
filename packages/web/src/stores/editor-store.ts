@@ -2432,7 +2432,6 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       const step: HistoryEntry<EditorObject> = {
         added: [], removed: [], updated: [], label: SHOW_THEIRS_LABEL, epoch: interactionEpoch, seq: 1, selectionBefore: [], selectionAfter: [],
       };
-      interactionEpoch += 1;
       const { objects, baseObjects, configRevision, isDirty, history, noteClearsRefused } = mine;
       const conflict = newer.revision === asked.currentRevision ? asked : againstNewerVersion(asked, newer.revision, baseObjects, asRead);
       setAside = {

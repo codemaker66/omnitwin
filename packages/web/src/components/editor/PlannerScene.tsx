@@ -82,7 +82,6 @@ import { CockpitPlanningCamera } from "./CockpitPlanningCamera.js";
 import { readNativePlannerPixelRatio, serverPlannerPixelRatio, subscribeNativePlannerPixelRatio } from "../../lib/planner-resolution-policy.js";
 import { GrandHallModel } from "../grand-hall/GrandHallModel.js";
 import { prepareHallInitialGeometry } from "../grand-hall/hall-arrival.js";
-import { yieldToFrame } from "../grand-hall/hall-slices.js";
 import { HallViewDirector, HALL_VIEW_POSES, HALL_WALK } from "../grand-hall/HallViewDirector.js";
 import { HALL_HEIGHT } from "../grand-hall/hall-spec.js";
 import { HallLightRig } from "../grand-hall/HallLightRig.js";
@@ -666,12 +665,12 @@ export function PlannerScene({ inCanvas }: {
     return subscribeNativePrecompile(liveRenderer, sync);
   }, [bumpArrivalEpoch, liveRenderer, thresholdCovering]);
 
-  // Pre-build static Grand Hall geometry in 6ms frame-yielding slices as soon
-  // as the planner mounts (overlapping WebGPU adapter negotiation) so mounting
+  // Pre-build static Grand Hall geometry in short slices as soon as the
+  // planner mounts (overlapping WebGPU adapter negotiation) so mounting
   // GrandHallModel never stalls the arrival video or bespoke SVG animation.
   useEffect(() => {
     if (!realHall || !thresholdCovering) return;
-    void prepareHallInitialGeometry({ budgetMs: 6, yieldNow: yieldToFrame }).catch(() => undefined);
+    void prepareHallInitialGeometry().catch(() => undefined);
   }, [realHall, thresholdCovering]);
 
   // Keep the Living Threshold's words honest: the stage it is at, and the room only once the room is known (AL1),

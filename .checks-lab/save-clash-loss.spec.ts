@@ -52,7 +52,8 @@ async function clash(browser: Browser, phone: boolean): Promise<{ readonly page:
   const [page, other] = [await open(here), await open(there)];
   await move(other, THEIRS, 8);
   await other.locator(".reference-save").click();
-  await expect.poll(() => server.layout(LAYOUT)?.revision).toBe(2);
+  // By its Save or by its own autosave, whichever a slow runner lets through first.
+  await expect.poll(() => server.layout(LAYOUT)?.objects.find((object) => object.id === THEIRS)?.positionX, { timeout: 20_000 }).toBe("8.000");
   await there.close();
   await move(page, MINE, 7.25);
   await expect.poll(() => page.evaluate(async () => {
@@ -65,9 +66,10 @@ async function clash(browser: Browser, phone: boolean): Promise<{ readonly page:
 
 /** After the press: the person's table where they put it, now, or by the Undo the page offers for it. */
 async function stillHere(page: Page): Promise<void> {
-  await page.waitForTimeout(4_000);
   const undo = page.getByTestId("placement-notice").getByRole("button", { name: "Undo", exact: true });
+  for (let look = 0; look < 40 && await undo.count() === 0 && await at(page, MINE) === 7.25; look += 1) await page.waitForTimeout(150);
   if (await undo.count() > 0) await undo.click();
+  await page.waitForTimeout(500);
   expect(await at(page, MINE), "the table the person moved").toBe(7.25);
 }
 

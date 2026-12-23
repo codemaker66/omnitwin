@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as authBridge from "../../../api/auth-bridge.js";
 import * as configurations from "../../../api/configurations.js";
-import type { PlacedObject } from "../../../api/configurations.js";
+import type { BatchObjectInput, PlacedObject } from "../../../api/configurations.js";
 import * as bridge from "../../../components/editor/EditorBridge.js";
 import * as actionLog from "../../../stores/action-log-store.js";
 import * as auth from "../../../stores/auth-store.js";
@@ -51,10 +51,18 @@ type Room = ReadonlyMap<string, number>;
 type Step =
   | { readonly kind: "act"; readonly before: Room }
   | { readonly kind: "opened"; readonly own: Version }
-  | { readonly kind: "brought back"; readonly before: readonly string[] };
+  | { readonly kind: "brought back" };
 
-/** `settled` is what the server is known to have answered for, or what was opened from it. */
-interface Version { readonly room: Room; readonly past: readonly Step[]; readonly future: readonly Room[]; readonly settled: Room }
+/**
+ * `base` is the revision the page says it stands on: the one it opened, was last answered for, or was put over by the
+ * person's choice. `returned` holds the tables a step brought back after they were gone, and nobody here has moved since.
+ */
+interface Version { readonly room: Room; readonly past: readonly Step[]; readonly future: readonly Room[]; readonly base: number; readonly returned: ReadonlySet<string> }
+
+/** Why a page may open again without what stood on it. The last two are known faults, on master as here (T-883's record, "Left as it is"): counted by name, and no other work may go. */
+const NOTHING_WAITED = "nothing of the person's waited to be saved";
+const TAKEN_BACK_UNHEARD = "a change taken back after a save nobody heard, back again on opening";
+const BROUGHT_BACK_GIVES_WAY = "a table taken away and brought back, giving way on opening to a colleague's change of it";
 
 function roomOf(rows: readonly { readonly positionX: string | number; readonly positionZ: string | number }[]): Room {
   return new Map(rows.map((row) => [Number(row.positionX).toFixed(3), Number(row.positionZ)] as const));
@@ -79,25 +87,48 @@ class Judge {
   readonly shown: string[];
   /** The saves of the layout the person was shown, made, or chose to replace. */
   readonly known: Set<number>;
-  readonly #opened: string;
+  /** Every layout the server has had, by its revision. */
+  readonly #had: Map<number, string>;
+  #newest: number;
+  /** The layout in the person's newest save from the version they stand on, whatever became of it. */
+  #sent: string | null = null;
   #checked = 0;
 
-  constructor(room: Room, revision: number, readonly say: (line: string) => void) {
-    this.version = { room, past: [], future: [], settled: room };
-    this.#opened = words(room);
-    this.shown = [this.#opened];
+  constructor(room: Room, revision: number, readonly say: (line: string) => void, readonly account: () => string) {
+    this.version = { room, past: [], future: [], base: revision, returned: new Set() };
+    this.#had = new Map([[revision, words(room)]]);
+    this.#newest = revision;
+    this.shown = [words(room)];
     this.known = new Set([revision]);
   }
 
   #now(version: Version): void {
+    if (version.base !== this.version.base) this.#sent = null;
     this.version = version;
     this.shown.push(words(version.room));
+    this.#knowsTheNewest();
+  }
+
+  /**
+   * Both made the same layout, as when each takes the one table away. The newest version is what stands on the person's
+   * screen, or just what their own save held that met it, and there is nothing to ask. That they had it on their screen
+   * at some time before is not enough.
+   */
+  #knowsTheNewest(): void {
+    const newest = this.#had.get(this.#newest);
+    if (newest === words(this.version.room) || newest === this.#sent) this.known.add(this.#newest);
+  }
+
+  /** A save of the person's leaves, holding this. */
+  sends(room: Room): void {
+    this.#sent = words(room);
+    this.#knowsTheNewest();
   }
 
   acts(change: (room: Map<string, number>) => void): void {
     const room = new Map(this.version.room);
     change(room);
-    this.#now({ ...this.version, room, past: [...this.version.past, { kind: "act", before: this.version.room }], future: [] });
+    this.#now({ ...this.version, room, past: [...this.version.past, { kind: "act", before: this.version.room }], future: [], returned: this.#returned(room, false) });
   }
 
   /** Undo was pressed, and left this on the screen. */
@@ -106,9 +137,10 @@ class Judge {
     if (last === undefined) return null;
     if (last.kind === "opened") this.#now(last.own);
     else {
-      if (last.kind === "brought back") expect(last.before).toContain(words(screen));
+      // What it was done on may be older for one table than for the next, but each stands as the server has had it.
+      if (last.kind === "brought back") for (const table of screen) expect(this.#tables, this.account()).toContain(table.join(":"));
       const room = last.kind === "act" ? last.before : screen;
-      this.#now({ ...this.version, room, past: this.version.past.slice(0, -1), future: [...this.version.future, this.version.room] });
+      this.#now({ ...this.version, room, past: this.version.past.slice(0, -1), future: [...this.version.future, this.version.room], returned: this.#returned(room, true) });
     }
     return last.kind;
   }
@@ -116,42 +148,95 @@ class Judge {
   goesForward(): void {
     const room = this.version.future.at(-1);
     if (room === undefined) return;
-    this.#now({ ...this.version, room, past: [...this.version.past, { kind: "act", before: this.version.room }], future: this.version.future.slice(0, -1) });
+    this.#now({ ...this.version, room, past: [...this.version.past, { kind: "act", before: this.version.room }], future: this.version.future.slice(0, -1), returned: this.#returned(room, true) });
   }
 
   opens(room: Room, revision: number): void {
     this.known.add(revision);
-    this.#now({ room, past: [{ kind: "opened", own: this.version }], future: [], settled: room });
+    this.#now({ room, past: [{ kind: "opened", own: this.version }], future: [], base: revision, returned: new Set() });
+  }
+
+  /** The layout the server had at this revision. */
+  had(revision: number): string | undefined {
+    return this.#had.get(revision);
+  }
+
+  /** The revision the page says it stands on now. */
+  standsOn(revision: number | null): void {
+    if (revision === null || revision === this.version.base) return;
+    this.version = { ...this.version, base: revision };
+    this.#sent = null;
+  }
+
+  /** Each table wherever a stored layout has had it. */
+  get #tables(): readonly string[] {
+    return [...this.#had.values()].flatMap((room) => room.split(" ")).map((table) => {
+      const [x = "", z = ""] = table.split(":");
+      return `${x}:${String(Number(z))}`;
+    });
+  }
+
+  /** The tables a step brought back, once this is the room: `byStep` says whether a step or an act of the person's made it. */
+  #returned(room: Room, byStep: boolean): ReadonlySet<string> {
+    const was = this.version.room;
+    return new Set([...room].filter(([x, z]) => (was.has(x) ? was.get(x) === z && this.version.returned.has(x) : byStep)).map(([x]) => x));
+  }
+
+  /** The person's own saves stored after the version this one stands on. The page was told of none of them. */
+  #unheard(version: Version, server: StandInServer): readonly Room[] {
+    return server.commits.filter((one) => one.by !== COLLEAGUE && one.revision > version.base).map((one) => roomOf(one.rows));
+  }
+
+  /** Why this version may be gone as its page opens again; null where a table on it holds work that has to come back. */
+  mayBeGone(version: Version, server: StandInServer): string | null {
+    const base = new Map((this.#had.get(version.base) ?? "").split(" ").filter((table) => table !== "").map((table) => {
+      const [x = "", z = ""] = table.split(":");
+      return [x, Number(z)] as const;
+    }));
+    // One of the person's later saves holds all of it, though nobody heard.
+    const unheard = this.#unheard(version, server);
+    if (unheard.some((room) => words(room) === words(version.room))) return NOTHING_WAITED;
+    let gaveWay = false;
+    for (const x of new Set([...base.keys(), ...version.room.keys()])) {
+      const z = version.room.get(x);
+      if (z === base.get(x) || unheard.some((room) => room.get(x) === z)) continue;
+      if (!version.returned.has(x)) return null;
+      gaveWay = true;
+    }
+    if (gaveWay) return BROUGHT_BACK_GIVES_WAY;
+    return unheard.length > 0 ? TAKEN_BACK_UNHEARD : NOTHING_WAITED;
   }
 
   /** The person's own version waits behind the one on screen, which they have not touched. */
   onlyLooking(): Version | null {
     const last = this.version.past.at(-1);
-    return last?.kind === "opened" && this.version.future.length === 0 && words(this.version.room) === words(this.version.settled) ? last.own : null;
+    return last?.kind === "opened" && this.version.future.length === 0 && words(this.version.room) === this.#had.get(this.version.base) ? last.own : null;
   }
 
-  /** The page was closed and opened again. What was not saved is on it as one step, and nothing else can be taken back. */
-  comesBack(room: Room, server: StandInServer): void {
-    if (words(room) === words(roomOf(server.rows))) {
-      this.known.add(server.revision);
-      this.#now({ room, past: [], future: [], settled: room });
-      return;
-    }
-    const { settled } = this.onlyLooking() ?? this.version;
-    this.#now({ room, past: [{ kind: "brought back", before: [this.#opened, ...server.commits.map((one) => words(roomOf(one.rows)))] }], future: [], settled });
+  /**
+   * The page was closed and opened again, when the server had `found`. Either it shows that version, with nothing to
+   * take back; or what was not saved is on it as one step, whether or not it has been stored since.
+   */
+  comesBack(room: Room, found: number, server: StandInServer, base: number | null, own: Version): void {
+    const asFound = words(room) === this.#had.get(found);
+    if (asFound) this.known.add(found);
+    this.stored(server);
+    this.#now({ room, past: asFound ? [] : [{ kind: "brought back" }], future: [], base: base ?? found, returned: asFound ? new Set() : own.returned });
   }
 
   /** Every save stored since last asked. */
   stored(server: StandInServer): void {
     for (const commit of server.commits.slice(this.#checked)) {
       this.#checked += 1;
+      const stored = words(roomOf(commit.rows));
+      this.#had.set(commit.revision, stored);
+      this.#newest = commit.revision;
+      this.#knowsTheNewest();
       if (commit.by === COLLEAGUE) continue;
       const over = server.commits.find((one) => one.revision === commit.revision - 1);
-      if (over?.by === COLLEAGUE) expect(this.known.has(over.revision), `revision ${String(commit.revision)} replaced the colleague's ${String(over.revision)}, which the person was neither shown nor asked about`).toBe(true);
-      const stored = words(roomOf(commit.rows));
-      expect(this.shown, `revision ${String(commit.revision)} stored what was never on the person's screen`).toContain(stored);
+      if (over?.by === COLLEAGUE) expect(this.known.has(over.revision), `revision ${String(commit.revision)} replaced the colleague's ${String(over.revision)}, which the person was neither shown nor asked about\n${this.account()}`).toBe(true);
+      expect(this.shown, `revision ${String(commit.revision)} stored what was never on the person's screen\n${this.account()}`).toContain(stored);
       this.known.add(commit.revision);
-      if (commit.heard) this.version = { ...this.version, settled: roomOf(commit.rows) };
       this.say(`    (stored as ${String(commit.revision)}${commit.heard ? "" : ", the answer lost"})`);
     }
   }
@@ -192,20 +277,25 @@ describe("a layout two people save without seeing each other", () => {
         return fate;
       };
       server.readFails = () => next() < 0.08;
-      vi.stubGlobal("fetch", server.fetch);
+      const judge = new Judge(roomOf(server.rows), server.revision, say, () => `session ${String(seed)}\n${steps.join("\n")}`);
+      vi.stubGlobal("fetch", (...asked: Parameters<typeof server.fetch>) => {
+        const body: unknown = typeof asked[1]?.body === "string" ? JSON.parse(asked[1].body) : null;
+        if (typeof body === "object" && body !== null && "expectedRevision" in body && "objects" in body) judge.sends(roomOf(body.objects as BatchObjectInput[]));
+        return server.fetch(...asked);
+      });
       planner = new Planner(PAGE, ME, server);
       planner.open();
       // Outside the live room, as a guest always is and a signed-in person is on their own layout.
       planner.client?.stop();
       planner.client = null;
       const opened = words(roomOf(server.rows));
-      const judge = new Judge(roomOf(server.rows), server.revision, say);
       let depth = 1;
       let across = 100;
       const state = (): ReturnType<typeof store.useEditorStore.getState> => store.useEditorStore.getState();
       const idOf = (table: string): string => state().objects.find((piece) => piece.positionX.toFixed(3) === table)?.id ?? "";
       const inOrder = (when: string): void => {
         judge.stored(server);
+        judge.standsOn(state().configRevision);
         const account = `session ${String(seed)}${guest ? " (a guest)" : ""}, ${when}\n${steps.join("\n")}`;
         expect(words(roomOf(state().objects)), account).toBe(words(judge.version.room));
       };
@@ -217,6 +307,7 @@ describe("a layout two people save without seeing each other", () => {
       const showTheirs = async (): Promise<void> => {
         say("the person opens the newer version");
         const wasAside = judge.version.past.some((one) => one.kind === "opened");
+        judge.standsOn(state().configRevision);
         const showing = state().showTheirVersion(!guest);
         // Now and then the colleague saves again while it is being read.
         if (next() < 0.2) colleague();
@@ -281,23 +372,30 @@ describe("a layout two people save without seeing each other", () => {
         const looking = judge.onlyLooking();
         const own = looking ?? judge.version;
         const expected = own.room;
-        // With nothing of theirs unsaved (a move undone again before it was sent), the page opens on what the server has.
-        const changed = words(own.room) !== words(own.settled);
         say(`the page closes and opens again${looking !== null ? ", with their own version waiting behind the newer one" : asking ? ", with the choice still to be made" : ""}`);
         server.readFails = () => false;
-        const opening = planner?.reopen();
+        judge.stored(server);
+        const found = server.revision;
+        const again = planner;
+        const opening = again?.reopen().then(() => {
+          // Before its room is there: this person is outside it here too.
+          again.client?.stop();
+          again.client = null;
+        });
         await vi.advanceTimersByTimeAsync(1_000);
         await opening;
-        planner?.client?.stop();
-        if (planner !== null) planner.client = null;
         server.readFails = () => next() < 0.08;
-        judge.stored(server);
         const screen = roomOf(state().objects);
-        if (changed) {
+        const why = judge.mayBeGone(own, server);
+        if (why === null) {
           expect(words(screen), `session ${String(seed)}: work gone with the page\n${steps.join("\n")}`).toBe(words(expected));
           reach(looking !== null ? "the page closed while the newer version was only looked at" : asking ? "the page closed with the choice still to be made" : "the page closed with work unsaved");
-        } else expect([words(expected), words(roomOf(server.rows))], steps.join("\n")).toContain(words(screen));
-        judge.comesBack(screen, server);
+        } else if (words(screen) !== words(expected)) {
+          // It opens on what the server has: as it was found, or with a save that landed as it was read.
+          expect([judge.had(found), words(roomOf(server.rows))], `session ${String(seed)}\n${steps.join("\n")}`).toContain(words(screen));
+          reach(why);
+        }
+        judge.comesBack(screen, found, server, state().configRevision, own);
       };
 
       for (let step = 0; step < STEPS; step += 1) {
@@ -378,7 +476,8 @@ describe("a layout two people save without seeing each other", () => {
       expect(state(), steps.join("\n")).toMatchObject({ saveConflict: null, isDirty: false });
       // What is on the screen is a version the server took: the newest, unless the colleague has saved again since.
       expect([opened, ...server.commits.map((one) => words(roomOf(one.rows)))], steps.join("\n")).toContain(words(judge.version.room));
-      if (server.commits.at(-1)?.by !== COLLEAGUE) expect(words(roomOf(server.rows)), steps.join("\n")).toBe(words(judge.version.room));
+      // A save still on its way as the page closed may land after it has opened again: nobody has told that page.
+      if (state().configRevision === server.revision) expect(words(roomOf(server.rows)), steps.join("\n")).toBe(words(judge.version.room));
       planner.close();
       planner = null;
       await vi.advanceTimersByTimeAsync(1_000);
@@ -389,4 +488,40 @@ describe("a layout two people save without seeing each other", () => {
       "the page closed while the newer version was only looked at", "the page closed with the choice still to be made", "the page closed with work unsaved",
     ]) expect(reached.get(what) ?? 0, `${what}: ${JSON.stringify([...reached])}`).toBeGreaterThan(4);
   }, 120_000);
+
+  it("is judged by one who stops at a colleague's version nobody asked about, though the person had the same on their screen before", () => {
+    const TABLE = "1.000";
+    const begun = (): { readonly server: StandInServer; readonly judge: Judge } => {
+      const server = new StandInServer({ rows: [storedTable("00000000-0000-4000-8000-000000000001", 1, 1)] });
+      return { server, judge: new Judge(roomOf(server.rows), server.revision, () => undefined, () => "") };
+    };
+    const saves = (server: StandInServer, by: string, to: number): void => { server.commitAs(by, (all) => all.map((row) => ({ ...row, positionZ: to.toFixed(3) }))); };
+    const NOT_ASKED = "which the person was neither shown nor asked about";
+
+    // The person had it at 2 and went on to 3. The colleague's 2 comes after that, and is replaced.
+    const seenBefore = begun();
+    seenBefore.judge.acts((room) => { room.set(TABLE, 2); });
+    seenBefore.judge.acts((room) => { room.set(TABLE, 3); });
+    saves(seenBefore.server, COLLEAGUE, 2);
+    saves(seenBefore.server, ME.userId, 3);
+    expect(() => { seenBefore.judge.stored(seenBefore.server); }).toThrow(NOT_ASKED);
+
+    // It is on their screen as it is stored: both made the same.
+    const onScreen = begun();
+    onScreen.judge.acts((room) => { room.set(TABLE, 2); });
+    saves(onScreen.server, COLLEAGUE, 2);
+    onScreen.judge.stored(onScreen.server);
+    onScreen.judge.acts((room) => { room.set(TABLE, 3); });
+    saves(onScreen.server, ME.userId, 3);
+    expect(() => { onScreen.judge.stored(onScreen.server); }).not.toThrow();
+
+    // Or it is what their own save held, which met it.
+    const onItsWay = begun();
+    onItsWay.judge.acts((room) => { room.set(TABLE, 2); });
+    onItsWay.judge.sends(new Map([[TABLE, 2]]));
+    onItsWay.judge.acts((room) => { room.set(TABLE, 3); });
+    saves(onItsWay.server, COLLEAGUE, 2);
+    saves(onItsWay.server, ME.userId, 3);
+    expect(() => { onItsWay.judge.stored(onItsWay.server); }).not.toThrow();
+  });
 });

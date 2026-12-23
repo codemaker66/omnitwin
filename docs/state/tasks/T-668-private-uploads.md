@@ -1,7 +1,8 @@
 # T-668 · Private uploads stay private, and abandoned ones are deleted
 
-- [T-668](../tasks.md) is in progress. #134 (the private bucket) merged on
-  9 December 2026. Pull request #280 is the nightly clean-up's half.
+- [T-668](../tasks.md) is live. #134 (the private bucket) merged on
+  9 December 2026, and #280 (the nightly clean-up's half) on 22 December 2026
+  as ce75071b6. A real deletion has not been seen yet.
 
 ## 22 December 2026
 
@@ -17,14 +18,15 @@
   counts them. It loses nothing.
 - The box that asks before a photo is removed used to promise that its file
   would not be deleted from storage. It now says that the file is deleted for
-  good, within two days: the clean-up runs each night at 02:00 UTC.
+  good, within a few days: the clean-up is due each night at 02:00 UTC, but
+  GitHub often starts it hours later, and a file it cannot delete waits for
+  the next night. (#280 said "two days"; the change after it corrects that.)
 - Nothing has been left behind so far. The dry run after #134 went live, on
   9 December, found no private file in the public bucket, so there was nothing
   to move. The clean-up's own logs from 6 to 21 December show no abandoned
   upload on any night.
 
-To do: the four secrets, the release review, the merge, and the proof that it
-deletes. A run on an empty list says "Deleted 0 ... kept 0" whether the secrets
+To do: the proof that it deletes. A run on an empty list says "Deleted 0 ... kept 0" whether the secrets
 are right or wrong, so the proof is one throwaway photo: upload it to a loadout,
 take it off, and once it is a day old the clean-up's log says "Deleted 1 ...
 kept 0".

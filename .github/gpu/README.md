@@ -380,8 +380,8 @@ inventory stays at 469; the CPU partition goes from 464 to 463, and the
 built-site partition holds the one case.
 
 On 22 December 2026 one ordinary case is admitted to the spec for planner work
-that survives leaving (T-883). A phone and a desk page save the same layout:
-the phone's save meets the desk's version, which opens with the phone's own an
+that survives leaving (T-883). A phone and another page save the same layout:
+the phone's save meets the other's version, which opens with the phone's own an
 Undo away, and only "Keep mine" replaces it; the notice of a save that plainly
 failed is then measured on that phone (`planner-work-survives.spec.ts`). This
 changes the inventory from 469 to 470 and the CPU partition from 463 to

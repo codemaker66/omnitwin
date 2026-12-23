@@ -5,6 +5,7 @@ import { ApiError } from "../../api/client.js";
 import { leaveLosesWork } from "../../components/editor/EditorBridge.js";
 import { signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
+import { useLayoutTimelinePreviewStore } from "../layout-timeline-preview-store.js";
 import { usePlacementNoticeStore } from "../placement-notice-store.js";
 import {
   SERVER_COPY_READ_MS,
@@ -147,10 +148,13 @@ beforeEach(() => {
   setEditorAutosaveRequester(requestedSaves);
   vi.mocked(configApi.getConfig).mockReset();
   vi.mocked(configApi.authBatchSave).mockReset();
+  vi.mocked(configApi.getPublicConfig).mockReset();
+  vi.mocked(configApi.publicBatchSave).mockReset();
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  useLayoutTimelinePreviewStore.getState().clear();
   setEditorAutosaveRequester(null);
   setEditorConflictPolicy("report");
   setEditorLiveHooks(null);
@@ -235,6 +239,25 @@ describe("Undo brings my version back with everything this page knew about it", 
     expect(store().objects.some((piece) => piece.positionX === 33)).toBe(true);
     // Its row was last confirmed at 3: standing at 33, it holds work of mine no save has stored.
     expect(putBackStandsFor(T3)).toBe(true);
+  });
+
+  it("a table taken away just as it was stored still comes back as nobody's work, and does not stand against a colleague's removal", async () => {
+    open(BASE, false);
+    store().bumpHistoryEpoch();
+    store().removeObject(T3);
+    storedAs(3);
+    expect(await store().saveToServer(true)).toBe(true);
+    store().bumpHistoryEpoch();
+    store().updateObject(T1, { positionX: 10 });
+    await meet([wire(T1, 1), wire(T2, 20)], 4);
+    await show([wire(T1, 1), wire(T2, 20)], 4);
+    store().undo();
+
+    store().undo();
+    store().undo();
+
+    expect(store().objects.some((piece) => piece.positionX === 3)).toBe(true);
+    expect(putBackStandsFor(T3)).toBe(false);
   });
 
   it("a new piece is sent under the id it was first sent under, so it can never be stored twice", async () => {
@@ -339,6 +362,39 @@ describe("while the newer version is only looked at, my own is still what this d
     expect(store()).toMatchObject({ isDirty: true, configRevision: 3 });
   });
 
+  it("keeps nothing more of either once the work on the newer version is saved", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    store().updateObject(T4, { positionX: 44 });
+    storedAs(4);
+    expect(await store().saveToServer(true)).toBe(true);
+
+    expect(hasUnsavedWork(store())).toBe(false);
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    await openAgain(onServer(4, [wire(T1, 1), wire(T2, 20), wire(T4, 44)]));
+    expect([at(T1), at(T2), at(T4)]).toEqual([1, 20, 44]);
+    expect(store()).toMatchObject({ isDirty: false, saveConflict: null });
+  });
+
+  it("is not read again for the signed-in routes, which would open that read in place of both", async () => {
+    // A guest's plan, opened by its link by someone on the venue's staff.
+    const guestPlan = (notesIncluded: boolean): configApi.Configuration => ({ ...onServer(3, THEIRS), isPublicPreview: true, notesIncluded });
+    open(MINE, true);
+    useEditorStore.setState({ isPublicPreview: true, notesIncluded: false });
+    vi.mocked(configApi.publicBatchSave).mockRejectedValueOnce(refused(2, 3));
+    vi.mocked(configApi.getPublicConfig).mockResolvedValue(guestPlan(false));
+    expect(await store().saveToServer(true)).toBe(false);
+    expect(await store().showTheirVersion(true)).toBe(true);
+    vi.mocked(configApi.getConfig).mockResolvedValue(guestPlan(true));
+
+    expect(await store().readAgainForSignedInRoutes()).toBe(false);
+
+    expect(configApi.getConfig).not.toHaveBeenCalled();
+    store().undo();
+    expect(store().objects).toEqual(MINE);
+  });
+
   it("writes it back when another tab clears it", async () => {
     open(MINE, true);
     await meet();
@@ -439,6 +495,33 @@ describe("going back chooses nothing", () => {
     expect(store().saveConflict?.currentRevision).toBe(4);
   });
 
+  it("waits while a newer version still is being opened, and then goes back one at a time", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    store().bumpHistoryEpoch();
+    store().updateObject(T4, { positionX: 44 });
+    const fourth = [wire(T1, 1), wire(T2, 25), wire(T4, 4)];
+    await meet(fourth, 4, THIRD_PERSON);
+    let answer: (value: configApi.Configuration) => void = () => undefined;
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const showing = store().showTheirVersion(true);
+    store().undo();
+    expect([at(T1), at(T4)]).toEqual([1, 4]);
+
+    store().undo();
+    expect(at(T1)).toBe(1);
+    expect(lineSaid()).toMatch(/^Nothing was undone/u);
+
+    answer(onServer(4, fourth));
+    expect(await showing).toBe(true);
+    expect(at(T2)).toBe(25);
+    store().undo();
+    expect([at(T1), at(T2)]).toEqual([1, 20]);
+    store().undo();
+    expect(store().objects).toEqual(MINE);
+  });
+
   it("waits for a save of the newer version that is on its way, and says so", async () => {
     open(MINE, true);
     await meet();
@@ -501,6 +584,21 @@ describe("somebody else saves meanwhile", () => {
     expect(store().objects).toEqual(MINE);
     expect(store().baseObjects).toEqual(BASE);
     expect(store().saveConflict).toMatchObject({ currentRevision: 4, changedBy: null });
+  });
+
+  it("takes their next change to a table I had left to them, moved in the newer version and put back there", async () => {
+    open(MINE, true);
+    store().yieldObjectsToRemote([T2]);
+    await meet();
+    await show();
+    store().bumpHistoryEpoch();
+    store().updateObject(T2, { positionX: 21 });
+    store().undo();
+    expect(at(T2)).toBe(20);
+
+    store().adoptServerConfiguration(onServer(4, [wire(T1, 1), wire(T2, 24), wire(T4, 4)]));
+
+    expect(at(T2)).toBe(24);
   });
 
   it("does not go back past a change of mine that no step can take back any more, until it is saved", async () => {
@@ -609,6 +707,24 @@ describe("the newer version is asked for, and no answer comes", () => {
     expect(await keeping).toBe(false);
     expect(store().saveError).toBe("The newer version could not be read, so nothing was saved. Try again.");
     expect(configApi.authBatchSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("changes nothing when the answer comes under a preview of the event's phases, and can be asked for again after it", async () => {
+    open(MINE, true);
+    await meet();
+    let answer: (value: configApi.Configuration) => void = () => undefined;
+    vi.mocked(configApi.getConfig).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const showing = store().showTheirVersion(true);
+    useLayoutTimelinePreviewStore.getState().showScheduleGap("No room phase is scheduled now.");
+    answer(onServer(3, THEIRS));
+
+    expect(await showing).toBe(false);
+    expect(store().objects).toEqual(MINE);
+    expect(store().saveConflict?.currentRevision).toBe(3);
+
+    useLayoutTimelinePreviewStore.getState().clear();
+    await show();
+    expect(store().objects).toEqual(THEIRS_OPEN);
   });
 
   it("asks for the choice after ten seconds when the refused save cannot read the version it met", async () => {
