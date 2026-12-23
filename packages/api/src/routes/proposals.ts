@@ -6,7 +6,9 @@ import {
   CreateProposalCommentSchema,
   VenueReplyBodySchema,
   toEventPlanAudienceRole,
+  ProposalVersionContentSchema,
   ProposalVersionPayloadSchema,
+  findClaimInQuoteOrIncluded,
   QuoteSnapshotSchema,
   proposalVersionPayloadDigest,
   isProposalEditable,
@@ -57,7 +59,6 @@ import {
   canTransitionProposal,
   getAvailableProposalTransitions,
 } from "../state-machines/proposal.js";
-import { generateUniqueShortCode } from "../services/shortcode.js";
 import { clientEvent, clientFacts, layoutChange, nextVersionBasis, takenAtSave } from "../services/proposal-taken.js";
 import { patchLinkRequest, resolveProposalLinks, type ProposalLinkRefusal } from "../services/proposal-links.js";
 import { recordEventPlanChange } from "../services/event-plan-lifecycle.js";
@@ -90,9 +91,9 @@ import type { JwtUser } from "../middleware/auth.js";
 // Status changes run through the proposal state machine with role policy;
 // every transition writes a proposal_status_history row.
 //
-// SAFE language: version payload content is validated by
-// ProposalVersionPayloadSchema, whose claim guard rejects unsupported
-// certainty wording before anything is persisted.
+// SAFE language: a version is written through ProposalVersionContentSchema,
+// whose claim guard rejects unsupported certainty wording, the quote's lines
+// and what is included with the rest, before anything is persisted.
 // ---------------------------------------------------------------------------
 
 const IdParam = z.object({ id: z.uuid() });
@@ -122,6 +123,11 @@ const TransitionBody = z.object({
    *  history then records the archive as made with the contract unsigned, in
    *  its own words, so no note of the caller's goes with it. */
   unsignedContractVersionId: z.uuid().optional(),
+  /** For an answer the team records for the client (given by phone or email):
+   *  the version the person saw the client's link show. The answer is refused
+   *  when another has been sent since, so an acceptance is never put on a
+   *  version nobody accepted. */
+  version: z.number().int().positive().optional(),
 }).refine((body) => body.unsignedContractVersionId === undefined || (body.status === "archived" && (body.note ?? null) === null), {
   message: "An unsigned contract version is named only to archive, and without a note.",
   path: ["unsignedContractVersionId"],
@@ -938,17 +944,6 @@ export async function proposalRoutes(
       updateData["sentAt"] = now;
     }
 
-    // First send mints the client share code (the share-link identity).
-    if (parsed.data.status === "sent" && proposal.shareCode === null) {
-      updateData["shareCode"] = await generateUniqueShortCode(async (candidate) => {
-        const [existing] = await db.select({ id: proposals.id })
-          .from(proposals)
-          .where(eq(proposals.shareCode, candidate))
-          .limit(1);
-        return existing !== undefined;
-      });
-    }
-
     const fromStatus = proposal.status;
     // The move and its history commit together, and only from the status read
     // above: a client's answer that landed since then stands.
@@ -958,6 +953,9 @@ export async function proposalRoutes(
       // second press that reads the first one's move (another tab, an answer
       // that was lost) is told it changed, and moves nothing again.
       if (held?.status !== fromStatus || held.status === parsed.data.status) return null;
+      if (parsed.data.version !== undefined && ANSWERED_STATUSES.includes(parsed.data.status) && parsed.data.version !== sentVersionOf(held)) {
+        return "version" as const;
+      }
       // An accepted proposal leaves accepted (archived, or moved anywhere by
       // the admin's override) only with nothing due on it, read under the
       // hold the deposit and contract routes take before adding either.
@@ -995,6 +993,7 @@ export async function proposalRoutes(
       return withFacts ?? row;
     });
     if (updated === null) return reply.status(409).send(STATUS_CHANGED);
+    if (updated === "version") return reply.status(409).send(VERSION_CHANGED);
     if ("due" in updated) return reply.status(409).send(dueRefusal(updated.due));
 
     await moveDealFor(db, updated, parsed.data.status, request.user.id, request.log);
@@ -1221,15 +1220,6 @@ export async function proposalRoutes(
         // that too is a send.
         updateData["sentAt"] = now;
       }
-      if (proposal.shareCode === null) {
-        updateData["shareCode"] = await generateUniqueShortCode(async (candidate) => {
-          const [existing] = await tx.select({ id: proposals.id })
-            .from(proposals)
-            .where(eq(proposals.shareCode, candidate))
-            .limit(1);
-          return existing !== undefined;
-        });
-      }
 
       const [updated] = await tx.update(proposals)
         .set(updateData)
@@ -1289,7 +1279,7 @@ export async function proposalRoutes(
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
     }
-    const parsed = ProposalVersionPayloadSchema.safeParse(request.body);
+    const parsed = ProposalVersionContentSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
@@ -1374,6 +1364,9 @@ export async function proposalRoutes(
       const storedQuote = sentQuoteId === null ? null : await storedQuoteSnapshot(tx, sentQuoteId, current);
       if (sentQuoteId !== null && storedQuote === null) return "QUOTE_MISMATCH" as const;
       const saved: ProposalVersionPayload = storedQuote === null ? payload : { ...payload, quote: storedQuote };
+      // The stored lines are what the client will read, so they are held to
+      // the same guard as the lines sent.
+      if (findClaimInQuoteOrIncluded(saved) !== null) return "QUOTE_CLAIM" as const;
       const sourceHash = proposalVersionPayloadDigest(saved);
 
       const [claimed] = await tx.update(proposals)
@@ -1422,6 +1415,9 @@ export async function proposalRoutes(
     }
     if (result === "VERSION_CHANGED") return reply.status(409).send(VERSION_CHANGED);
     if (result === "QUOTE_MISMATCH") return reply.status(422).send(QUOTE_MISMATCH);
+    if (result === "QUOTE_CLAIM") {
+      return reply.status(422).send({ error: "A line of the quote makes a claim the venue cannot support. Reword it and save again.", code: "UNSUPPORTED_CLAIM" });
+    }
     const { version } = result;
 
     if (version !== undefined) {
@@ -1714,6 +1710,35 @@ function dueRefusal(due: AcceptedDueDetails): { readonly error: string; readonly
   return { error: "A deposit or a contract signature is still due on this accepted proposal.", code: ACCEPTED_DUE_CODE, details: due };
 }
 
+/** A message sent under an id that another message holds. The page picks a new one. */
+const MESSAGE_ID_TAKEN = {
+  error: "This message could not be kept under the id it was sent with. Nothing was sent. Please send it again.",
+  code: "MESSAGE_ID_TAKEN",
+} as const;
+
+type ProposalCommentRecord = typeof proposalComments.$inferSelect;
+
+/** A message as its sender is answered, the first time and when it is sent again. */
+function sentMessage(comment: ProposalCommentRecord): Pick<ProposalCommentRecord, "kind" | "authorName" | "body" | "createdAt"> {
+  return { kind: comment.kind, authorName: comment.authorName, body: comment.body, createdAt: comment.createdAt };
+}
+
+/**
+ * What an id already holds: nothing, this very message (the same words, of the
+ * same kind, on the same proposal through the same link), or something else.
+ */
+async function heldUnderMessageId(
+  tx: ProposalTransaction | Database,
+  messageId: string,
+  sent: Pick<ProposalCommentRecord, "proposalId" | "shareTokenId" | "kind" | "body">,
+): Promise<{ readonly is: "free" } | { readonly is: "this message"; readonly comment: ProposalCommentRecord } | { readonly is: "another" }> {
+  const [comment] = await tx.select().from(proposalComments).where(eq(proposalComments.id, messageId)).limit(1);
+  if (comment === undefined) return { is: "free" };
+  return comment.proposalId === sent.proposalId && comment.shareTokenId === sent.shareTokenId && comment.authorType === "client"
+    && comment.kind === sent.kind && comment.body === sent.body
+    ? { is: "this message", comment } : { is: "another" };
+}
+
 const VERSION_CHANGED = {
   error: "A newer version was saved or sent after this was read. Reload it to see it.",
   code: "PROPOSAL_VERSION_CHANGED",
@@ -1765,6 +1790,11 @@ async function storedQuoteSnapshot(tx: ProposalTransaction, quoteId: string, pro
 const ReadVersion = z.object({ version: z.number().int().positive().optional() });
 
 const NO_FACTS: ProposalFacts = { eventDate: null, guestCount: null, occasion: null, roomName: null, roomSlug: null };
+
+/** The quote as a client's page is sent it: its lines and totals, without the venue's own record's id. */
+function clientQuote(quote: ProposalVersionPayload["quote"]): ProposalVersionPayload["quote"] {
+  return quote === null ? null : { ...quote, quoteId: null };
+}
 
 interface ClientSafeProposalPayload {
   readonly title: string;
@@ -1902,7 +1932,7 @@ async function buildClientSafeProposal(
     roomSummary: payload.data.roomSummary ?? null,
     layoutSummary: payload.data.layoutSummary ?? null,
     packageSummary: payload.data.packageSummary ?? [],
-    quote: payload.data.quote,
+    quote: clientQuote(payload.data.quote),
     layoutSnapshot: canRenderPersistedLayout(version.coordinateSpace)
       ? (payload.data.layoutSnapshot ?? null)
       : null,
@@ -1976,7 +2006,7 @@ export async function publicProposalRoutes(
         roomSummary: payload.data.roomSummary ?? null,
         layoutSummary: payload.data.layoutSummary ?? null,
         packageSummary: payload.data.packageSummary ?? [],
-        quote: payload.data.quote,
+        quote: clientQuote(payload.data.quote),
         layoutSnapshot: canRenderPersistedLayout(version.coordinateSpace)
           ? (payload.data.layoutSnapshot ?? null)
           : null,
@@ -2147,7 +2177,15 @@ export async function proposalShareRoutes(
     return { data: { recorded } };
   });
 
-  server.post("/:token/comment", async (request, reply) => {
+  // POST /proposal-share/:token/comment — a question, or a request for changes.
+  // A page that loses the answer cannot tell whether its message landed, so it
+  // sends an id of its own with it (messageId, the row's id): the same message
+  // sent again under it is answered as the first was, kept once, and told to
+  // the team once. Each message is a row and a notice for the team, so a
+  // connection has its own hourly allowance, far above a couple's own use.
+  server.post("/:token/comment", {
+    config: { rateLimit: { max: 60, timeWindow: "1 hour" } },
+  }, async (request, reply) => {
     const params = ShareTokenParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid share token", code: "VALIDATION_ERROR" });
@@ -2166,11 +2204,20 @@ export async function proposalShareRoutes(
     if (resolved === null) {
       return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
     }
+    const kind = parsed.data.kind;
+    const { messageId } = parsed.data;
+    const sent = { proposalId: resolved.proposal.id, shareTokenId: resolved.shareToken.id, kind, body: parsed.data.body };
+    // Asked before where the proposal stands: a message already kept is there,
+    // whatever has happened to the proposal since.
+    if (messageId !== undefined) {
+      const held = await heldUnderMessageId(db, messageId, sent);
+      if (held.is === "this message") return reply.status(200).send({ data: sentMessage(held.comment) });
+      if (held.is === "another") return reply.status(409).send(MESSAGE_ID_TAKEN);
+    }
     if (resolved.proposal.status !== "sent" && resolved.proposal.status !== "changes_requested") {
       return reply.status(422).send({ error: "This proposal is not awaiting comments", code: "NOT_AWAITING_RESPONSE" });
     }
 
-    const kind = parsed.data.kind;
     const read = resolved.proposal.status;
     const result = await db.transaction(async (tx) => {
       // Held first: nothing is kept against a proposal withdrawn since the
@@ -2178,6 +2225,12 @@ export async function proposalShareRoutes(
       // been a moment later, without moving the proposal again.
       const held = await holdProposal(tx, resolved.proposal.id);
       if (!(await linkStillOpen(tx, resolved.shareToken.id))) return "gone" as const;
+      // The same message at the same moment waited here for the first to commit.
+      if (messageId !== undefined) {
+        const now = await heldUnderMessageId(tx, messageId, sent);
+        if (now.is === "this message") return { again: now.comment };
+        if (now.is === "another") return "taken" as const;
+      }
       const current = held?.status ?? null;
       if (current !== read && !(kind === "request_changes" && read === "sent" && current === "changes_requested")) {
         return "changed" as const;
@@ -2190,16 +2243,18 @@ export async function proposalShareRoutes(
         return "version" as const;
       }
       const [comment] = await tx.insert(proposalComments).values({
-        proposalId: resolved.proposal.id,
-        shareTokenId: resolved.shareToken.id,
-        kind,
+        ...(messageId === undefined ? {} : { id: messageId }),
+        ...sent,
         authorName: parsed.data.authorName ?? null,
         authorEmail: parsed.data.authorEmail ?? null,
-        body: parsed.data.body,
         isClientVisible: true,
         authorType: "client",
-      }).returning();
-      if (comment === undefined) throw new Error("proposal comment insert returned no row");
+      }).onConflictDoNothing({ target: proposalComments.id }).returning();
+      if (comment === undefined) {
+        // Another proposal's message took the id between the look and the insert: no lock is shared with it.
+        if (messageId !== undefined) return "taken" as const;
+        throw new Error("proposal comment insert returned no row");
+      }
 
       const moves = kind === "request_changes" && current === "sent";
       if (moves) {
@@ -2226,6 +2281,8 @@ export async function proposalShareRoutes(
     if (result === "gone") return reply.status(404).send({ error: "Proposal not found", code: "NOT_FOUND" });
     if (result === "changed") return reply.status(409).send(STATUS_CHANGED);
     if (result === "version") return reply.status(409).send(VERSION_CHANGED);
+    if (result === "taken") return reply.status(409).send(MESSAGE_ID_TAKEN);
+    if (result.again !== undefined) return reply.status(200).send({ data: sentMessage(result.again) });
     const { comment } = result;
     if (result.moved) {
       await moveDealFor(db, resolved.proposal, "changes_requested", null, request.log);
@@ -2252,17 +2309,13 @@ export async function proposalShareRoutes(
       logger: request.log,
     });
 
-    return reply.status(201).send({
-      data: {
-        kind: comment.kind,
-        authorName: comment.authorName,
-        body: comment.body,
-        createdAt: comment.createdAt,
-      },
-    });
+    return reply.status(201).send({ data: sentMessage(comment) });
   });
 
-  server.post("/:token/approve", async (request, reply) => {
+  // Accepting is recorded once however often it is asked, so its allowance only bounds the asking.
+  server.post("/:token/approve", {
+    config: { rateLimit: { max: 30, timeWindow: "1 hour" } },
+  }, async (request, reply) => {
     const params = ShareTokenParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid share token", code: "VALIDATION_ERROR" });

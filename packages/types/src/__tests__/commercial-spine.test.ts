@@ -88,6 +88,14 @@ describe("commercial spine schemas", () => {
     }).success).toBe(false);
   });
 
+  it("takes a deal's date only when the calendar has it", () => {
+    const deal = { venueId: VENUE_ID, title: "Reception Room dinner" };
+    expect(CreateOpportunitySchema.safeParse({ ...deal, preferredDate: "2027-02-30" }).success).toBe(false);
+    expect(UpdateOpportunitySchema.safeParse({ preferredDate: "2027-02-29" }).success).toBe(false);
+    expect(CreateOpportunitySchema.safeParse({ ...deal, preferredDate: "2028-02-29" }).success).toBe(true);
+    expect(UpdateOpportunitySchema.safeParse({ preferredDate: null }).success).toBe(true);
+  });
+
   it("leaves an unsent currency out of an opportunity patch instead of resetting it to GBP", () => {
     const patch = UpdateOpportunitySchema.parse({ title: "Reception Room dinner" });
     expect(patch).toEqual({ title: "Reception Room dinner" });
@@ -154,6 +162,10 @@ describe("commercial spine schemas", () => {
     const question = CreateProposalCommentSchema.safeParse({ body: "Is the Grand Hall guaranteed accessible?" });
     expect(question.success && question.data.body).toBe("Is the Grand Hall guaranteed accessible?");
     expect(CreateProposalCommentSchema.safeParse({ body: "  " }).success).toBe(false);
+    // The id a page gives its message is one, or it is refused; a page from before it sends none.
+    const messageId = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+    expect(CreateProposalCommentSchema.parse({ body: "A question", messageId }).messageId).toBe(messageId);
+    expect(CreateProposalCommentSchema.safeParse({ body: "A question", messageId: "3" }).success).toBe(false);
     expect(CreateProposalCommentSchema.safeParse({ body: "x".repeat(4001) }).success).toBe(false);
     expect(CreateProposalCommentSchema.safeParse({ body: "x".repeat(4000) }).success).toBe(true);
 

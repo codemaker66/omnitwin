@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DepositPaymentView, DepositRequestView } from "@omnitwin/types";
-import { depositAskedWords, depositStateWords, depositWithdrawable, parsePercentToBasisPoints, previewPercent } from "../deposit-format.js";
+import { depositAskedWords, depositStateWords, depositWithdrawable, pageLeftOpen, parsePercentToBasisPoints, previewPercent } from "../deposit-format.js";
 
 const REQUEST: DepositRequestView = {
   id: "8c6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d11",
@@ -58,6 +58,25 @@ describe("the deposit on the desk, in the booker's words", () => {
     expect(depositStateWords({ ...REQUEST, state: "refunded", payments: [attempt({ state: "refunded" })] })).toBe("Paid, then refunded in full in Stripe.");
     expect(depositStateWords({ ...REQUEST, state: "mismatch", payments: [attempt({ state: "mismatch", amountReceivedMinor: 100 })] }))
       .toBe("Stripe reported £1.00 against the £625.00 asked for. Check the payment in Stripe before relying on it.");
+  });
+
+  it("never calls money paid that has not settled, nor gives an amount Stripe did not", () => {
+    expect(depositStateWords({ ...REQUEST, state: "processing", payments: [attempt({ state: "processing" })] }))
+      .toBe("Not paid yet: a bank payment is on its way. Stripe confirms it in a few working days, and until then it can still fail.");
+    expect(depositStateWords({ ...REQUEST, state: "mismatch", payments: [attempt({ state: "mismatch", paidAt: "2026-10-27T11:05:00.000Z" })] }))
+      .toBe("Stripe reported a payment without its amount, against the £625.00 asked for. Check the payment in Stripe before relying on it.");
+    expect(depositStateWords({ ...REQUEST, state: "mismatch", payments: [attempt({ state: "mismatch", amountReceivedMinor: 62_500, currencyReceived: "EUR" })] }))
+      .toBe("Stripe reported a payment in EUR, not the £625.00 asked for. Check the payment in Stripe before relying on it.");
+  });
+
+  it("knows the page a withdrawn request may have left open, for the hour a page lasts", () => {
+    const gone: DepositRequestView = { ...REQUEST, state: "cancelled", cancelledAt: "2026-10-27T11:10:00.000Z", payments: [attempt({})] };
+    const at = (time: string): number => Date.parse(`2026-10-27T${time}.000Z`);
+    expect(pageLeftOpen(gone, at("11:59:59"))?.id).toBe(gone.payments[0]?.id);
+    expect(pageLeftOpen(gone, at("12:00:00"))).toBeNull();
+    expect(pageLeftOpen({ ...gone, payments: [attempt({ state: "expired" })] }, at("11:20:00"))).toBeNull();
+    // One in force is meant to be open.
+    expect(pageLeftOpen({ ...gone, state: "requested", cancelledAt: null }, at("11:20:00"))).toBeNull();
   });
 
   it("can be withdrawn while no attempt holds money, as the API decides", () => {
