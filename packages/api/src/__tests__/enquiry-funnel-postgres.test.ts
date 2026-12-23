@@ -861,7 +861,8 @@ describe.skipIf(testUrl === undefined)("the enquiry funnel on migrated PostgreSQ
     const own = await call("GET", `/enquiries/${enquiryId}`, asClient);
     expect(own.status).toBe(200);
     const data = own.body["data"] as Record<string, unknown>;
-    for (const field of ["firstResponseAt", "firstResponseBy", "firstResponseChannel", "firstResponseRecordedAt", "referrerHost", "utmSource", "acquisitionChannel"]) {
+    for (const field of ["firstResponseAt", "firstResponseBy", "firstResponseChannel", "firstResponseRecordedAt", "referrerHost", "utmSource", "acquisitionChannel",
+      "loggedByUserId", "idempotencyKey"]) {
       expect(data, field).not.toHaveProperty(field);
     }
     expect(data).toMatchObject({ id: enquiryId, state: "submitted" });

@@ -114,12 +114,12 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
   }
 
   async function enquiry(input: {
-    venueId?: string; email: string; guestEmail?: string; contactId?: string | null; name?: string; createdAt?: Date;
+    venueId?: string; email: string | null; guestEmail?: string; phone?: string; contactId?: string | null; name?: string; createdAt?: Date;
   }): Promise<string> {
     const rows = await f.db.insert(schema.enquiries).values({
       venueId: input.venueId ?? f.venueId, spaceId: input.venueId === f.otherVenueId ? otherSpaceId : spaceId,
       name: input.name ?? "TEST ONLY guest", guestName: input.name ?? null, email: input.email, guestEmail: input.guestEmail ?? input.email,
-      contactId: input.contactId ?? null,
+      guestPhone: input.phone ?? null, contactId: input.contactId ?? null,
       ...(input.createdAt === undefined ? {} : { createdAt: input.createdAt, updatedAt: input.createdAt }),
     }).returning({ id: schema.enquiries.id });
     return only(rows, "enquiry").id;
@@ -670,6 +670,47 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     expect(await count("contacts WHERE id = $1 AND erased_at IS NULL AND email = $2", [other, shared])).toBe(1);
     expect(await count("guest_leads WHERE email = $1", [shared])).toBe(1);
     expect(await count("event_plan_notifications WHERE id = $1", [sharedNotice])).toBe(1);
+  });
+
+  // T-1024: a caller who gave no address and, here, no name. Their number is
+  // all there is to find them by, and it stands where a name would.
+  it("erases a caller known only by a number: every enquiry from it alone, its notice, and the number where it stands for a name", async () => {
+    const caller = await f.addPerson({ name: "0141 496 0601", phones: ["0141 496 0601"] });
+    peopleIds.push(caller);
+    const linked = await enquiry({ email: null, phone: "0141 496 0601", name: "0141 496 0601", contactId: caller });
+    const unlinked = await enquiry({ email: null, phone: "+44 141 496 0601", name: "Rang again" });
+    // Somebody else's address beside that number: an enquiry with an address
+    // is only ever found by the address.
+    const withAnAddress = await enquiry({ email: `beside-${randomUUID().slice(0, 8)}@example.test`, phone: "0141 496 0601" });
+    const dealId = await deal({ title: "Wedding — 0141 496 0601", primaryContactId: caller, sourceEnquiryId: linked });
+    const told = await notice({ body: "0141 496 0601 enquired by phone for a wedding. People Book staff took the call. Open Enquiries to read it.",
+      actionPath: "/dashboard?view=enquiries", createdAt: await arrivedAt(linked) });
+
+    const erased = await post(`/people/${caller}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    expect(erased.json<{ data: { counts: { enquiries: number; notices: number } } }>().data.counts).toMatchObject({ enquiries: 2, notices: 1 });
+    expect(await count("enquiries WHERE id = ANY($1::uuid[])", [[linked, unlinked]])).toBe(0);
+    expect(await count("enquiries WHERE id = $1", [withAnAddress])).toBe(1);
+    expect(await count("event_plan_notifications WHERE id = $1", [told])).toBe(0);
+    expect(await value("SELECT title AS value FROM opportunities WHERE id = $1", [dealId])).toBe("Wedding — Erased");
+    expect(await count("contacts WHERE venue_id = $1 AND name LIKE '%496 0601%'", [f.venueId])).toBe(0);
+    expect(await count("contact_points WHERE contact_id = $1", [caller])).toBe(0);
+  });
+
+  it("leaves what came from a number another live person holds: it may be theirs", async () => {
+    // Filed under the number itself, which is the other's too.
+    const leaving = await f.addPerson({ name: "0141 496 0602", phones: ["0141 496 0602"] });
+    const staying = await f.addPerson({ name: "Brodie Landline", phones: ["(0141) 496 0602"] });
+    await f.keepApart(leaving, staying);
+    peopleIds.push(leaving, staying);
+    const either = await enquiry({ email: null, phone: "0141 496 0602", name: "0141 496 0602" });
+    const dealId = await deal({ title: "Dinner — 0141 496 0602", primaryContactId: staying, sourceEnquiryId: either });
+
+    const erased = await post(`/people/${leaving}/erase`, "admin");
+    expect(erased.statusCode, erased.body).toBe(200);
+    expect(await count("enquiries WHERE id = $1 AND guest_phone = '0141 496 0602'", [either])).toBe(1);
+    expect(await value("SELECT title AS value FROM opportunities WHERE id = $1", [dealId])).toBe("Dinner — 0141 496 0602");
+    expect(await count("contact_points WHERE contact_id = $1", [staying])).toBe(1);
   });
 
   it("hands a household shared with a live partner over to them, taking only the erased person's name out of it", async () => {
@@ -2469,5 +2510,42 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       { venueId: f.venueId, personId: keptUnlinked.person },
     ]));
     expect(await count("general_audit_log WHERE target_id = $1", [lapsed.person])).toBe(1);
+  });
+
+  // T-1024. After the case above, whose counts are exact.
+  it("keeps callers who gave only a number for 24 months as it keeps everybody else, by the number", async () => {
+    const now = new Date("2028-03-01T12:00:00Z");
+    const lapsedAt = new Date(now.getTime() - 732 * 86_400_000);
+    const freshAt = new Date(now.getTime() - 7 * 86_400_000);
+    async function caller(name: string, phone: string, at: Date): Promise<string> {
+      const person = await f.addPerson({ name, phones: [phone] });
+      peopleIds.push(person);
+      await f.pool.query("UPDATE contacts SET created_at = $2, updated_at = $2, last_contact_at = $2 WHERE id = $1", [person, at]);
+      return person;
+    }
+    const rang = (phone: string, at: Date, contactId: string | null = null): Promise<string> =>
+      enquiry({ email: null, phone, contactId, name: "TEST ONLY caller", createdAt: at });
+
+    // Long out of touch: they go, with what came from their number alone.
+    const lapsed = await caller("Lapsed Caller", "0141 496 0701", lapsedAt);
+    const theirs = await rang("0141 496 0701", lapsedAt, lapsed);
+    const theirsUnlinked = await rang("+44 (141) 496 0701", lapsedAt);
+    // An old record that rang last week, though nobody linked the call: in touch.
+    const inTouch = await caller("Caller In Touch", "0141 496 0702", lapsedAt);
+    const lastWeek = await rang("0141 496 0702", freshAt);
+    // One number, two people, one of them still a client: the old call may be theirs.
+    const leaving = await caller("Leaving Caller", "0141 496 0703", lapsedAt);
+    await caller("Staying Caller", "0141 496 0703", freshAt);
+    const either = await rang("0141 496 0703", lapsedAt);
+    // Calls from numbers nobody holds.
+    const loneOld = await rang("0141 496 0704", lapsedAt);
+    const loneNew = await rang("0141 496 0705", freshAt);
+
+    const night = await eraseLapsedPeople(f.db, { now, startsOn: new Date("2028-03-01T00:00:00Z") });
+    expect(night.failed).toBe(0);
+    expect(await count("contacts WHERE id = ANY($1::uuid[]) AND erased_at IS NOT NULL", [[lapsed, leaving]])).toBe(2);
+    expect(await count("contacts WHERE id = $1 AND erased_at IS NULL", [inTouch])).toBe(1);
+    expect(await count("enquiries WHERE id = ANY($1::uuid[])", [[theirs, theirsUnlinked, loneOld]])).toBe(0);
+    expect(await count("enquiries WHERE id = ANY($1::uuid[])", [[lastWeek, either, loneNew]])).toBe(3);
   });
 });

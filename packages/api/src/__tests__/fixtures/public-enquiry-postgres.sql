@@ -66,7 +66,8 @@ CREATE TABLE enquiries (
   guest_name text,
   state varchar(20) NOT NULL DEFAULT 'draft',
   name varchar(200) NOT NULL,
-  email varchar(255) NOT NULL,
+  -- 0119: empty for a caller who gave only a phone number.
+  email varchar(255),
   preferred_date date,
   event_type varchar(100),
   estimated_guests integer,
@@ -90,6 +91,10 @@ CREATE TABLE enquiries (
   utm_medium varchar(100),
   utm_campaign varchar(100),
   acquisition_channel varchar(20),
+  -- 0119: who wrote a phone call down, and the press that kept it.
+  logged_by_user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+  idempotency_key uuid,
+  CONSTRAINT enquiries_reachable_check CHECK (btrim(coalesce(email, '')) <> '' OR btrim(coalesce(guest_phone, '')) <> ''),
   CONSTRAINT enquiries_state_check CHECK (state IN ('draft', 'submitted', 'under_review', 'approved', 'rejected', 'withdrawn', 'archived')),
   CONSTRAINT enquiries_source_check CHECK (source IS NULL OR source IN ('website', 'walkthrough', 'planner', 'phone', 'email', 'listing', 'assistant'))
 );
