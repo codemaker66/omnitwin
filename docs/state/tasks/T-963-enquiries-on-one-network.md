@@ -104,8 +104,12 @@ body. It is rounded up to whole minutes: "in a minute", "in 37 minutes", "in an 
 ## Checked
 
 On 23 December 2026, on hosted runners, at commit `3145d0592` of this change, which has master `6038c470d` in it (run
-51337764316; the pictures of the privacy policy are from run 51346084493, at the same commit). The one commit after it
-changes this file alone.
+51337764316; the pictures of the privacy policy are from run 51346084493, at the same commit). After it came this file
+and one test file, `enquiries-acknowledgement-postgres.test.ts`: its clean-up between two cases emptied the tables in the
+opposite order to the one in which an email still under way reads them, and the two could lock each other out. It now takes
+them in the email's order, and a case holds that. Joined with master `60166a121`, that file and the open evening's were run
+again (run 51369005314), and with them every browser case that runs without a graphics card: 411 passed, and 54 are
+left out by their own files.
 
 - **Without the change the cases fail.** With master's own code under them, 16 of the 66 cases of the route's and the
   email's files fail, and 80 of the 554 of the forms' and the privacy policy's. Through the whole app, master refuses
@@ -113,10 +117,10 @@ changes this file alone.
 - **With it they pass:** 106 API cases in 5 files and 620 web cases in 14. The open evening
   (`public-enquiry-open-evening-postgres.test.ts`, 15 cases) runs on a real PostgreSQL behind the app's own limiter.
   That file, the limits' own and the 14 web files ran ten times each beside three busy processes without a failure.
-- **What leans on it:** 744 test files that reach a changed module or read source (243 in the API, 501 in the web
-  app), without a failure; the platform, integration and event access gates; lint and the typechecks.
-- **82 planted faults,** 32 in the API and 50 in the web app: a failed expectation caught each of them, and none was
-  counted for a crash.
+- **What leans on it:** 742 test files that reach a changed module or read source, without a failure (744 were asked for,
+  and two of them had no case that runs there); the platform, integration and event access gates; lint and the typechecks.
+- **82 planted faults,** 33 in the API's code and 49 in the web app's: a failed expectation caught each of them, and none
+  was counted for a crash.
 - **In a browser:** 17 end-to-end specs that open the changed screens (204 cases passed; 3 of `public-config-flow`
   skip themselves). Ten states of the front door, the planner's form and the request for access, and the privacy
   policy's sentence and date, were photographed at 390 by 844 and 1366 by 768, before and after, and looked at on
