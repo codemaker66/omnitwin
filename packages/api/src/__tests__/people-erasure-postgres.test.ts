@@ -564,8 +564,11 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
 
   it("keeps no call or note on them or their enquiry that was written while they were being erased", async () => {
     const email = `morag.meanwhile-${randomUUID().slice(0, 8)}@example.test`;
-    const household = await f.addOrganisation({ name: "TEST ONLY household", kind: "household" });
-    const person = await f.addPerson({ name: "Morag Meanwhile", emails: [email], organisations: [household] });
+    // An organisation she leads, not her household: the erasure holds every household of theirs early on for another
+    // reason (ownHouseholds), so a note on one would wait whether or not the rest are held for the notes.
+    const society = await f.addOrganisation({ name: "TEST ONLY Meanwhile Society", kind: "organisation" });
+    const person = await f.addPerson({ name: "Morag Meanwhile", emails: [email], organisations: [society] });
+    await f.pool.query("UPDATE client_accounts SET primary_contact_id = $1 WHERE id = $2", [person, society]);
     peopleIds.push(person);
     leadEmails.push(email);
     const asked = await enquiry({ email, contactId: person });
@@ -580,14 +583,14 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       await holder.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [guestLeadLockKey(email)]);
       const erasing = kept(inFlight, post(`/people/${person}/erase`, "admin"));
       await waitForStatement("%pg_advisory_xact_lock%", "the erasure at her address's lead lock");
-      const writing = [{ contact: person }, { enquiry: asked }, { organisation: household }]
+      const writing = [{ contact: person }, { enquiry: asked }, { organisation: society }]
         .map((links) => kept(inFlight, post(`/venues/${f.venueId}/notes`, "staff", { kind: "note", words: "Morag Meanwhile rang", links })));
-      await waitForStatement("%", "the three notes, on what they are on, and the erasure", 4);
+      for (const table of ["contacts", "enquiries", "client_accounts"]) await waitForLockWait(table, "for key share");
       await holder.query("COMMIT");
       expect((await erasing).statusCode).toBe(200);
       const answers = await Promise.all(writing);
-      // She and her enquiry are gone. Her household keeps its row without her
-      // name, so a note written on it afterwards is a new one, on the household.
+      // She and her enquiry are gone. The society she led keeps its row, so a
+      // note written on it afterwards is a new one, on the society.
       expect(answers.map((answer) => answer.statusCode), answers.map((answer) => answer.body).join("\n")).toEqual([404, 404, 201]);
     } finally {
       await holder.query("ROLLBACK").catch(() => undefined);
@@ -596,7 +599,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
     }
     expect(await count("activities WHERE contact_id = $1 OR enquiry_id = $2", [person, asked])).toBe(0);
     // It says what was typed: the runbook has the notes made on their things in those minutes read by hand.
-    expect(await value("SELECT body AS value FROM activities WHERE client_account_id = $1", [household])).toBe("Morag Meanwhile rang");
+    expect(await value("SELECT body AS value FROM activities WHERE client_account_id = $1", [society])).toBe("Morag Meanwhile rang");
   });
 
   it("refuses a person whose event was inked straight onto it after their enquiry's hold was released", async () => {
