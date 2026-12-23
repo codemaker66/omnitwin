@@ -540,7 +540,6 @@ describe("Find in the staff header", () => {
     fireEvent.change(field(), { target: { value: "enquiries" } });
     fireEvent.keyDown(field(), { key: "Enter" });
     await waitFor(() => { expect(screen.queryByRole("dialog", { name: "Find" })).toBeNull(); });
-    // Find goes at once; the router moves a moment later, when it has the time.
     await waitFor(() => { expect(screen.getByRole("status", { name: "Navigation" }).textContent).toBe("REPLACE"); });
     openFind();
     fireEvent.change(field(), { target: { value: "proposals" } });
