@@ -42,7 +42,7 @@ import { loadFirstFloor, type FirstFloorPlan } from "./hall-neighbours.js";
 import { HALL_PHOTO_COUNT, HallPhotos } from "./hall-photos.js";
 import type { HallDetailLayer } from "./hall-detail.js";
 import { useHallDetail } from "./use-hall-detail.js";
-import { isHallInitialGeometryReady, prepareHallInitialGeometry, prepareWallRelief } from "./hall-arrival.js";
+import { COVERED_SLICE_BUDGET_MS, isHallInitialGeometryReady, prepareHallInitialGeometry, prepareWallRelief } from "./hall-arrival.js";
 import { isThresholdActive, isThresholdCovering, usePlannerArrivalStore } from "../../stores/planner-arrival-store.js";
 import { useHallViewStore } from "../../stores/hall-view-store.js";
 import { useHallFinish, type HallFinish } from "./hall-finish.js";
@@ -64,7 +64,7 @@ import { STAGE_NEAR_CUT_M, hallChandelierCeiling } from "./hall-stage-cuts.js";
 import { createHallSection, parseSectionPreset, SECTION_PRESETS, sectionRoomLine, type HallSection, type SectionPreset } from "./hall-section.js";
 import { hallFrontCut } from "./hall-exterior-cut.js";
 import { sectionCapGeometry } from "./hall-relief-section.js";
-import { SlicedBuildCancelled, yieldToFrame } from "./hall-slices.js";
+import { SlicedBuildCancelled } from "./hall-slices.js";
 import { takeHallReflections } from "./hall-reflection-capture.js";
 import { WALL_BODY_TOP } from "./hall-wall-body.js";
 import { SELECTION_PICK_IGNORED } from "../../lib/raycast-gate.js";
@@ -418,7 +418,7 @@ export function GrandHallModel(props: GrandHallModelProps): ReactElement | null 
   useEffect(() => {
     if (geometryReady) return undefined;
     let live = true;
-    void prepareHallInitialGeometry({ budgetMs: 6, yieldNow: yieldToFrame }).then(() => {
+    void prepareHallInitialGeometry().then(() => {
       if (live) setGeometryReady(true);
     }, () => {
       if (live) setGeometryReady(true);
@@ -670,10 +670,10 @@ function GrandHallModelBody({ mood, view, finish: finishOverride, overviewChande
     const slices: number[] = [];
     if (import.meta.env.DEV) window.__venHallArrivalSlices = slices;
     const onSlice = import.meta.env.DEV ? (ms: number): void => { slices.push(ms); } : undefined;
-    const useFrameYield = isThresholdCovering(usePlannerArrivalStore.getState().phase);
+    const covered = isThresholdCovering(usePlannerArrivalStore.getState().phase);
     loadWallRelief().then((loaded) => prepareWallRelief(loaded, {
       live: () => live,
-      ...(useFrameYield ? { budgetMs: 6, yieldNow: yieldToFrame } : {}),
+      ...(covered ? { budgetMs: COVERED_SLICE_BUDGET_MS } : {}),
       ...(onSlice === undefined ? {} : { onSlice }),
     })).then((drawn) => {
       if (!live) return;
