@@ -8,6 +8,7 @@ import {
   isValidQuoteTransition,
   MAX_MINOR_UNIT_AMOUNT,
   MAX_PROPOSAL_LAYOUT_ITEMS,
+  MAX_PROPOSAL_ROOM_OUTLINE_POINTS,
   MinorUnitAmountSchema,
   ProposalLayoutSnapshotSchema,
   PROPOSAL_STATUSES,
@@ -416,6 +417,26 @@ describe("ProposalLayoutSnapshotSchema (T-427 phase 7)", () => {
       })),
     };
     expect(ProposalLayoutSnapshotSchema.safeParse(tooMany).success).toBe(false);
+  });
+
+  it("keeps the room's corners and the count of pieces left out, and reads a version saved without either", () => {
+    const corners = [{ xM: 0, zM: 0 }, { xM: 20, zM: 0 }, { xM: 20, zM: 4 }, { xM: 0, zM: 10 }];
+    const whole = { ...(validSnapshot() as object), outline: corners, itemsOmitted: 12 };
+    expect(ProposalLayoutSnapshotSchema.parse(whole)).toEqual(whole);
+    const older = ProposalLayoutSnapshotSchema.parse(validSnapshot());
+    expect("outline" in older).toBe(false);
+    expect("itemsOmitted" in older).toBe(false);
+
+    const refused = [
+      { outline: corners.slice(0, 2) },
+      { outline: Array.from({ length: MAX_PROPOSAL_ROOM_OUTLINE_POINTS + 1 }, (_, at) => ({ xM: at, zM: 0 })) },
+      { outline: [...corners, { xM: -1, zM: 0 }] },
+      { itemsOmitted: -1 },
+      { itemsOmitted: 1.5 },
+    ];
+    for (const part of refused) {
+      expect(ProposalLayoutSnapshotSchema.safeParse({ ...(validSnapshot() as object), ...part }).success, JSON.stringify(part).slice(0, 80)).toBe(false);
+    }
   });
 });
 

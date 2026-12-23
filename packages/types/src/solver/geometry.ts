@@ -131,7 +131,10 @@ export function rectInPolygon(
 }
 
 /**
- * Computes the four corners of a rotated rectangle.
+ * Computes the four corners of a rotated rectangle. A positive `rotation` takes
+ * its +X towards +Y. A piece's rotationY turns the other way in the room (+X
+ * towards -Z), so never pass one here: turnedCorners (turned-footprint.ts)
+ * gives a piece's corners.
  */
 function getRectCorners(
   center: FloorPlanPoint,

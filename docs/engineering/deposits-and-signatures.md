@@ -24,15 +24,18 @@ at the merge slot, and in production since. Deposits stay off there until the St
 - **Test mode only.** The API will not start with a `STRIPE_SECRET_KEY` that is not `sk_test_…` unless
   `STRIPE_LIVE_PAYMENTS_ALLOWED=true`. `depositPaymentsFrom` refuses such a key again, and so does a gateway reporting
   live mode. A refused deployment takes no payment: staff see deposits off, the client's routes answer 404, and the
-  webhook answers 503. `deposit_payments.livemode` is CHECKed false, and live-mode webhook events are refused. Going
-  live needs a migration, the flag, and Stripe Connect direct charges, because Venviewer never holds money.
+  webhook answers 503. `deposit_payments.livemode` is CHECKed false, and live-mode webhook events are refused. While that
+  check stands, `depositPaymentsFrom` refuses a live key even with the flag (`LIVE_DEPOSITS_CAN_BE_KEPT`): a page Stripe
+  opened and nobody could record would take a client's money unseen. Going live needs the migration that lifts the check
+  and turns that constant, the flag, and Stripe Connect direct charges, because Venviewer never holds money.
 - **Off unless configured.** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_DEPOSIT_VENUE_SLUG` must be set
   together. The slug names the one venue whose Stripe account the key belongs to; other venues offer no deposit. Nor does a
   marked [test venue](test-venue.md), even when the slug is its own.
 - **The accepted version, never a later one.** Deposits and contracts read `proposals.sent_version` and its
   `proposal_versions.source_hash`, never `current_version`. A version a platform admin saves on an accepted proposal
   (the bypass in `routes/proposals.ts`) changes neither. A deposit request is checked against the accepted version
-  again before Stripe is asked for anything; a mismatch is refused and the team is told.
+  again before Stripe is asked for anything; a mismatch is refused, and the client reads that the team has been told only
+  when the team's notice was written before the answer left, else to tell them.
 - **Webhooks: once, in any order.** The `stripe_events` row is written in the effect's transaction. The payment row is
   held `FOR UPDATE`. Events fold into facts kept as lattice joins: the earliest paid, processing, failed and expired
   moments, the largest refund, and the latest decline with its words. The state is derived from those facts
@@ -43,8 +46,17 @@ at the merge slot, and in production since. Deposits stay off there until the St
     (`closeCheckoutSession` asks Stripe first) before another is opened. If Stripe says it was paid, no second page
     is opened.
   - Withdrawing commits first, so no new page opens, then closes each open page at Stripe. Paid as withdrawn answers
-    409 `DEPOSIT_PAID_AS_WITHDRAWN`, and the payment stays on record.
+    409 `DEPOSIT_PAID_AS_WITHDRAWN`, and the payment stays on record. Withdrawing one already withdrawn asks Stripe again
+    about a page it has not said is closed.
+  - A page Stripe opened that could not be put on record is closed there before the press is answered as failed.
   - No database lock is held while Stripe is called.
+- **The desk says what a press left behind.** Withdrawing can leave a page open at Stripe, or find the client paid in the
+  same moment. The desk keeps saying so after the request has moved to the earlier ones, until Stripe's own report settles
+  it; whoever reads the deposit within the page's hour (`DEPOSIT_PAGE_LIFETIME_MS`) is told of a page Stripe has not said
+  is closed. The answer to asking, withdrawing or preparing a contract shows at once, and a record that cannot be read again
+  after it is called out of date, with the read offered. A lost answer is never called unsaved: the record is read again,
+  and says. A bank payment on its way is "not paid yet", and a payment reported without an amount, or in another currency
+  (`currencyReceived`, sent only then), is said as that.
 - **Money held blocks the next request.** A request with a payment that is processing, paid or partly refunded
   cannot be withdrawn, and no new request is made on the proposal (`DEPOSIT_HELD`) until it is refunded in full.
 - **The client always sees what they paid.** Their link shows the request in force, or else the latest withdrawn
@@ -63,6 +75,11 @@ at the merge slot, and in production since. Deposits stay off there until the St
   say which version its terms were begun from (`basedOn`, 0 for none): when staff are shown a newer one it is refused
   with 409 `NEWER_CONTRACT_VERSION`, asked under the proposal's hold, and nothing is stored. The page
   and the sign route ask the same question (`signable`), so the page never offers a signature the route refuses.
+  Preparing the same terms again answers with the version on record and the signature the client may have put on it since.
+- **Every version can be read, and the client's copy prints.** The desk opens any version whole (parties, event, price with
+  its lines, terms), signed or not, on an archived proposal too. The client's page prints the contract on pages of its own
+  after the proposal: whole, with who signed it and when, or that it is not signed, or that the page could not tell. The
+  form and the deposit's panel stay off paper.
 - **Paying or signing confirms nothing.** Accepted price, payment, signature and a confirmed booking remain separate
   states (goal 06). Neither flow touches the Diary.
 - **An accepted proposal leaves accepted only with nothing due.** Archiving it, any other move the admin's override
@@ -141,7 +158,6 @@ set. CI creates it in each Test (API) job.
 - Retention. The privacy page keeps signed contracts and deposit records for six years after the end of the financial
   year of the event. Nothing deletes them yet, and the immutability trigger means a deletion is a deliberate,
   logged administrative step (disable the trigger inside a transaction). Follow-up with the retention passes.
-- A printable copy of the signed contract (the forest panel is hidden in print).
 - Disputes (`charge.dispute.*`) are recorded as events but not shown.
 - A refund that later fails can lower Stripe's `amount_refunded`. Only `charge.refunded` is read, and the largest
   refund is kept, so a failed refund still reads as refunded. Check it in Stripe.
