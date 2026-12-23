@@ -359,7 +359,7 @@
 /* What the desk has to say of enquiries other than the open one. */
 .enq-notice ul { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 0; color: var(--enq-ink); font-size: 14px; list-style: none; }
 .enq-link {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 2px;
   border: 0;
   background: none;

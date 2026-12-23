@@ -2517,8 +2517,8 @@ describe("EventDayOpsPage", () => {
         expect(server.status()).toBe("blocked");
         expect(await queue.list()).toEqual([]);
         await waitFor(() => { expect(shownStatus()).toBe("Blocked"); });
-        // No new words: the notice is the one the press left.
-        expect(screen.getByText("Task saved on this device and will sync when the connection returns.")).toBeTruthy();
+        // The server has answered for it: it no longer waits for the connection.
+        expect(screen.queryByText("Task saved on this device and will sync when the connection returns.")).toBeNull();
       });
 
       // A page that has not read a write made elsewhere: the press made on

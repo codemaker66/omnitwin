@@ -18,7 +18,7 @@ export function AlsoChanged({ by, changes }: {
       {changes.length > 0 && (
         <section className="rota-both" aria-labelledby={id}>
           <h3 id={id}>{by ?? "Someone"} changed this too</h3>
-          <p className="rota-field__hint">Saving puts yours in place of what is recorded.</p>
+          <p className="rota-field__hint">If you save, yours takes the place of what is recorded.</p>
           <dl>
             {changes.map((change) => (
               <div key={change.label}>

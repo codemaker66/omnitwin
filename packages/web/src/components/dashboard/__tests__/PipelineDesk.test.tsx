@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within, type BoundFunctions, type queries } from "@testing-library/react";
 import { Profiler, StrictMode } from "react";
 import { ApiError } from "../../../api/client.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
@@ -1983,7 +1983,7 @@ describe("a colleague's change to the same deal", () => {
 // deal itself has been read: only then does the desk say which.
 describe("a change whose answer never came", () => {
   const noAnswer = (): Error => new ApiError(0, "Failed to fetch", "NETWORK_ERROR");
-  type Panel = ReturnType<typeof within>;
+  type Panel = BoundFunctions<typeof queries>;
   const STARTED_AT = { stage: "new" };
   const changes: readonly {
     readonly what: string; readonly fails: () => void; readonly press: (panel: Panel) => void;

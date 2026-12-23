@@ -73,5 +73,95 @@
   "file": "packages/web/src/pages/EventDayOpsPage.tsx",
   "from": "        if (ended === null) return;\n        const row",
   "to": "        const row"
+ },
+ "a-caption-that-did-not-save-is-let-go": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (error instanceof NobodyCanTell) amendWords(",
+  "to": "keepWords(person, \"caption\", photoId, null); if (error instanceof NobodyCanTell) amendWords("
+ },
+ "a-caption-typed-since-goes-with-the-older-save": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (recallWords(person, \"caption\", photoId)?.words === words) keepWords(",
+  "to": "keepWords("
+ },
+ "a-caption-is-saved-for-the-next-person": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (signedIn() !== person) throw new Error(\"The person who wrote it is no longer signed in.\");",
+  "to": ""
+ },
+ "a-caption-is-sent-twice": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (captionsOut.current.get(photoId) === words) return;",
+  "to": ""
+ },
+ "a-caption-that-landed-is-called-not-saved": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if ((now.photos.find((photo) => photo.id === photoId)?.caption ?? \"\") !== words) throw error;",
+  "to": "throw error;"
+ },
+ "a-caption-nobody-can-tell-of-is-called-not-saved": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (now === null) throw new NobodyCanTell();",
+  "to": "if (now === null) throw error;"
+ },
+ "a-caption-of-a-photo-that-has-gone-is-not-said": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (gone.length === 0) return;",
+  "to": "if (gone.length >= 0) return;"
+ },
+ "a-loadout-read-is-waited-for-without-end": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (!read.answered) sayFailed(new Error(\"No answer has come yet.\"));",
+  "to": ""
+ },
+ "words-put-back-while-a-save-is-out-are-dropped": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "const same = words === onRecord && !captionsOut.current.has(photoId);",
+  "to": "const same = words === onRecord;"
+ },
+ "captions-not-saved-are-not-named-on-the-list": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "{captions.length > 0 && (",
+  "to": "{captions.length > 99 && ("
+ },
+ "a-deals-change-that-landed-is-called-failed": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "const said = now === null ? null : more.landed?.(now) ?? null;",
+  "to": "const said = null as string | null;"
+ },
+ "a-value-that-landed-is-called-failed": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (now !== null && opportunityFieldsChangedSinceSeen(now.opportunity, change, {}).length === 0) return saved();",
+  "to": ""
+ },
+ "a-deals-change-nobody-can-tell-of-is-called-failed": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (said !== null) return saved(said);\n      const cannotTell = silent && now === null;",
+  "to": "if (said !== null) return saved(said);\n      const cannotTell = false;"
+ },
+ "an-older-follow-up-is-taken-for-the-new-one": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "now.tasks.some((task) => task.title === title.trim() && !(current?.tasks.some((shown) => shown.id === task.id) ?? false))",
+  "to": "now.tasks.some((task) => task.title === title.trim())"
+ },
+ "a-draft-that-was-made-is-called-failed": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "landed: (now) => now.proposals.some((made) => !(current.proposals.some((shown) => shown.id === made.id))) ? DRAFT_MADE : null,",
+  "to": "landed: () => null,"
+ },
+ "a-drafts-move-that-landed-is-called-failed": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "if (now?.opportunity.stage === \"proposal_drafting\") {",
+  "to": "if (now === undefined) {"
+ },
+ "words-for-the-next-step-go-with-the-draft": {
+  "file": "packages/web/src/components/dashboard/pipeline/DealPanel.tsx",
+  "from": "if (outcome.standing === undefined) return { ...work, editor: unsaved === null ? null : editor, closing: null, closingOut: false, putAway: null };",
+  "to": ""
+ },
+ "a-refusal-is-read-again-to-tell": {
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "from": "const silent = answerUnknown(error);\n      const now = silent ? await readToTell(id) : null;",
+  "to": "const silent = answerUnknown(error);\n      const now = await readToTell(id);"
  }
 }

@@ -7,7 +7,7 @@
      "tests": "floor.txt",
      "pkg": "web",
      "old": {
-      "commit": "29c23753d3d537d01336866c3f707de3d9fd54bf",
+      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
       "paths": [
        "packages/web/src/pages/EventDayOpsPage.tsx",
        "packages/web/src/pages/HallkeeperPage.tsx",
@@ -54,6 +54,11 @@
   "2": {
    "steps": [
     {
+     "name": "loadouts-and-deals-part-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
      "name": "typecheck-every-package",
      "dir": ".",
      "run": "pnpm -r typecheck"
@@ -82,6 +87,61 @@
      "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
     }
    ]
+  },
+  "a": {
+   "steps": [
+    {
+     "name": "desk-cases-on-old-code",
+     "tests": "desks.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
+      "paths": [
+       "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+       "packages/web/src/components/dashboard/LoadoutsView.tsx",
+       "packages/web/src/components/dashboard/PipelineDesk.tsx",
+       "packages/web/src/components/dashboard/pipeline/DealPanel.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "desk-cases",
+     "tests": "desks.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "desk-cases-under-load",
+     "tests": "desks.txt",
+     "pkg": "web",
+     "times": 4,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "desks.txt",
+    "pkg": "web",
+    "names": [
+     "a-caption-that-did-not-save-is-let-go",
+     "a-caption-typed-since-goes-with-the-older-save",
+     "a-caption-is-saved-for-the-next-person",
+     "a-caption-is-sent-twice",
+     "a-caption-that-landed-is-called-not-saved",
+     "a-caption-nobody-can-tell-of-is-called-not-saved",
+     "a-caption-of-a-photo-that-has-gone-is-not-said",
+     "a-loadout-read-is-waited-for-without-end",
+     "words-put-back-while-a-save-is-out-are-dropped",
+     "captions-not-saved-are-not-named-on-the-list",
+     "a-deals-change-that-landed-is-called-failed",
+     "a-value-that-landed-is-called-failed",
+     "a-deals-change-nobody-can-tell-of-is-called-failed",
+     "an-older-follow-up-is-taken-for-the-new-one",
+     "a-draft-that-was-made-is-called-failed",
+     "a-drafts-move-that-landed-is-called-failed",
+     "words-for-the-next-step-go-with-the-draft",
+     "a-refusal-is-read-again-to-tell"
+    ]
+   }
   }
  }
 }
