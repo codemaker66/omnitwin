@@ -5,6 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { apiLoggerOptions } from "../observability/health-redaction.js";
 import type { EmailLogger } from "../services/email.js";
 import {
+  enquiryNobodyIsToldOf,
   newEnquiryNotification,
   enquiryApproved,
   enquiryRejected,
@@ -95,6 +96,20 @@ describe("newEnquiryNotification", () => {
     const { html } = await newEnquiryNotification({ ...baseData, source: null });
     expect(html).not.toContain("The planner");
     expect(html).toContain("Grand Hall");
+  });
+});
+
+// The one address behind every venue whose team has nobody to email. Whoever
+// reads it may work for another venue.
+describe("enquiryNobodyIsToldOf", () => {
+  it("names the venue, says what to do, and has no place for the guest", async () => {
+    const { subject, html } = await enquiryNobodyIsToldOf({ venueName: "Trades Hall Glasgow", dashboardUrl: "https://example.test/dashboard" });
+    expect(subject).toBe("An enquiry is waiting at Trades Hall Glasgow, and nobody there is emailed about it");
+    expect(html).toContain("Nobody at Trades Hall Glasgow has an account that is emailed about new enquiries");
+    expect(html).toContain("Their details are kept with the enquiry and left out of this email");
+    expect(html).toContain("give someone at Trades Hall Glasgow a sales, manager or hallkeeper account");
+    expect(html).toContain("https://example.test/dashboard");
+    expect(html).not.toMatch(/mailto:|tel:/u);
   });
 });
 

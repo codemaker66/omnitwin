@@ -13,7 +13,8 @@ import { resolveRotaTimeZone } from "./staff-rota-checks.js";
 // Only what is known about the event is used, never the enquiry's email or
 // anyone's name: the event's name travels to the client, the hallkeeper's
 // sheet, supplier passes and notifications. A title holding an email address
-// counts as no title, when an event is named and when it is shown, so an
+// counts as no title, and an occasion typed in free that holds one counts as
+// no occasion, when an event is named and when it is shown, so an
 // event already stored as "<email> — Wedding" (a guest who gave no name is
 // filed under their email) shows as "Wedding, <day>" with no migration.
 //
@@ -99,10 +100,18 @@ function readTitle(title: string): TitleReading {
   return { said: null, occasion: bare?.[1]?.trim() ?? "" };
 }
 
+/** The event's own occasion in words; null for none. One typed in free that
+ *  holds an email address ("Dinner for <email>") says who asked, as such a
+ *  title does, so it counts as none. */
+function ownOccasion(eventType: string | null | undefined): string | null {
+  const label = occasionLabel(eventType);
+  return label === null || holdsEmailAddress(label) ? null : label;
+}
+
 /** "<Occasion>, <the venue's day>", or the occasion alone with no day. The
  *  occasion is the event's own, else the one a title's " — <occasion>" names. */
 function madeName(reading: TitleReading, eventType: string | null | undefined, startsAt: Date | string | null, timeZone: string): string {
-  const occasion = occasionLabel(eventType) ?? (reading.occasion === "" ? NO_OCCASION : reading.occasion);
+  const occasion = ownOccasion(eventType) ?? (reading.occasion === "" ? NO_OCCASION : reading.occasion);
   const day = venueDay(startsAt, timeZone);
   return (day === null ? occasion : `${occasion}, ${day}`).slice(0, MAX_EVENT_NAME_LENGTH);
 }

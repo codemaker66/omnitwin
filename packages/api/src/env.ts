@@ -54,9 +54,10 @@ const EnvSchema = z.object({
   VAPID_PUBLIC_KEY: z.string().min(1).optional(),
   VAPID_PRIVATE_KEY: z.string().min(1).optional(),
   VAPID_SUBJECT: z.string().regex(/^(mailto:[^@\s]+@[^@\s]+|https:\/\/\S+)$/u).optional(),
-  // Where a public enquiry goes when the venue has no hallkeeper user yet.
-  // Without this, an enquiry with no hallkeeper is stored and silently never
-  // announced — the guest sees success and the lead reaches nobody.
+  // Who is told when an enquiry comes in at a venue where nobody is emailed
+  // about one (no sales, manager or hallkeeper account). One address serves
+  // every venue, so it learns which venue and nothing of the guest. Without it
+  // such an enquiry is stored and nobody hears of it.
   ENQUIRY_FALLBACK_EMAIL: z.email().optional(),
   EMAIL_FROM: z.string().min(1).default("VenViewer <notifications@venviewer.com>"),
   // CORS — comma-separated allowed origins (defaults to localhost for dev)
