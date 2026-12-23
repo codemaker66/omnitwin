@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import {
   STAFF_AUDIENCE_ROLES,
@@ -10,6 +10,8 @@ import {
   isClientSideRole,
   isOfficeRole,
   nextRequestState,
+  requestRoundStart,
+  requestWaitingSince,
   summariseRequest,
   type ClientCreateRequest,
   type CreateVenueRequest,
@@ -31,6 +33,7 @@ import {
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { isPlatformAdmin, type JwtUser } from "../middleware/auth.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { clipName } from "../utils/clip-name.js";
 import { canHandleRequests, canManageVenue } from "../utils/query.js";
 import { clientHoldsEventLink, createRequestThread, postSystemMessage } from "./conversations.js";
@@ -142,6 +145,7 @@ export function serializeRequest(row: RequestRow, roomName: string | null): Venu
     handoverDueAt: iso(row.handoverDueAt),
     underwayAt: iso(row.underwayAt),
     reopenedAt: iso(row.reopenedAt),
+    roundStartedAt: requestRoundStart(row).toISOString(),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -200,6 +204,17 @@ interface NotificationSeed {
  *  after a request was raised there refused that request's escalation at
  *  every pass (22001), so it stayed due for ever (#495's review, LN2, LR3). */
 export const NOTIFICATION_TITLE_MAX = 180;
+
+/** Takes the event a request is about before the request itself, for a writer
+ *  that goes on to tell the inbox. Each inbox row names the event, so writing
+ *  one takes the event; a writer that holds the request by then can meet one
+ *  that took the event first and wants the request (the people's erasure
+ *  does), and the database ends one of the two. The event first, as the day's
+ *  other writers take it (services/event-day-ops.ts). */
+export async function holdRequestEvent(tx: Pick<Database, "select">, eventId: string | null): Promise<void> {
+  if (eventId === null) return;
+  await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId)).for("key share");
+}
 
 async function insertNotifications(
   tx: Pick<Database, "insert">,
@@ -382,6 +397,18 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
   };
 }
 
+/** The request that already stands under this key, if one does: the same press
+ *  sent again is answered with what it made, whatever has changed since. */
+async function standingRequest(db: Database, venueId: string, idempotencyKey: string): Promise<CreateRequestOk | null> {
+  const [row] = await db
+    .select({ request: requests, roomName: spaces.name })
+    .from(requests)
+    .leftJoin(spaces, eq(spaces.id, requests.roomId))
+    .where(and(eq(requests.venueId, venueId), eq(requests.idempotencyKey, idempotencyKey)))
+    .limit(1);
+  return row === undefined ? null : { ok: true, replay: true, request: serializeRequest(row.request, row.roomName), notificationIds: [] };
+}
+
 /** The floor's door: a request raised by somebody who works the venue. */
 export async function createRequestCore(
   db: Database,
@@ -403,12 +430,24 @@ export async function createRequestCore(
   const bookingId = input.bookingId ?? null;
   if (bookingId !== null) {
     const [booking] = await db
-      .select({ id: bookings.id, eventId: bookings.eventId })
+      .select({ id: bookings.id, eventId: bookings.eventId, roomId: bookings.spaceId, roomName: spaces.name, deletedAt: bookings.deletedAt })
       .from(bookings)
+      .leftJoin(spaces, eq(spaces.id, bookings.spaceId))
       .where(and(eq(bookings.id, bookingId), eq(bookings.venueId, venueId)))
       .limit(1);
     if (booking === undefined) {
       return deny(400, "BOOKING_NOT_IN_VENUE", "That booking is not in this venue's diary.");
+    }
+    // The room somebody asks from is the room their screen showed. The booking
+    // may have moved since, or gone: the floor would be sent to an empty room.
+    // The booking's own room is named, and nothing is sent, unless this very
+    // press was already answered before the move.
+    if (booking.deletedAt !== null || booking.roomId !== room.id) {
+      const standing = await standingRequest(db, venueId, input.idempotencyKey);
+      if (standing !== null) return standing;
+      return booking.deletedAt !== null
+        ? deny(409, "BOOKING_GONE", "This booking is no longer in the diary, so nothing was sent.")
+        : deny(409, "BOOKING_ROOM_CHANGED", `This booking is in ${booking.roomName ?? "another room"} now, so nothing was sent. Ask again from there.`);
     }
     if (input.eventId !== undefined && input.eventId !== null && booking.eventId !== input.eventId) {
       return deny(400, "BOOKING_NOT_ON_EVENT", "That booking is not part of that event.");
@@ -490,6 +529,8 @@ export interface TransitionRequestOk {
   readonly ok: true;
   readonly request: VenueRequest;
   readonly fromState: RequestState;
+  /** The inbox rows a reopening wrote for the floor; none for any other step. */
+  readonly notificationIds: readonly string[];
 }
 
 /** What the thread records for each step, in the words the client reads. */
@@ -551,13 +592,18 @@ export async function transitionRequestCore(
   // never applied to a request its sender did not see: a "Done" pressed with
   // no signal must not close work a colleague took up in the meantime, even
   // when the colleague's request reads "accepted" just as the sender's did.
+  // Nor work the sender finished once already: finished, opened again and
+  // taken by the same person, it reads as it did, and only its round differs.
   const movedOn = transition.expectedState !== undefined && row.state !== transition.expectedState;
   const changedHands = transition.expectedOwnerUserId !== undefined && row.ownerUserId !== transition.expectedOwnerUserId;
-  if (movedOn || changedHands) {
+  const openedAgain = transition.expectedRoundStartedAt !== undefined
+    && requestRoundStart(row).getTime() !== Date.parse(transition.expectedRoundStartedAt);
+  if (movedOn || changedHands || openedAgain) {
     const holder = hasOwner(row) && row.ownerUserId !== actor.id ? row.ownerName : null;
-    return holder === null
-      ? deny(409, "REQUEST_STATE_CONFLICT", "This request moved on before this step arrived.")
-      : deny(409, "REQUEST_STATE_CONFLICT", `${holder} has this now.`, holder);
+    if (holder !== null) return deny(409, "REQUEST_STATE_CONFLICT", `${holder} has this now.`, holder);
+    return deny(409, "REQUEST_STATE_CONFLICT", openedAgain
+      ? "This request was finished and opened again before this step arrived."
+      : "This request moved on before this step arrived.");
   }
 
   const check = nextRequestState(row.state, transition.to);
@@ -672,12 +718,20 @@ export async function transitionRequestCore(
   }
 
   const updated = await db.transaction(async (tx) => {
+    // A reopening tells the inbox, so it takes the event before the request.
+    if (transition.to === "reopened") await holdRequestEvent(tx, row.eventId);
     const rows = await tx
       .update(requests)
       .set(patch)
-      // The state the caller saw is part of the predicate. A colleague who
-      // moved it first wins, and this caller is told — never overwritten.
-      .where(and(eq(requests.id, requestId), eq(requests.state, row.state)))
+      // The state, the owner and the relief the caller was judged against are
+      // part of the predicate. A colleague who moved it first wins, and this
+      // caller is told — never overwritten.
+      .where(and(
+        eq(requests.id, requestId),
+        eq(requests.state, row.state),
+        row.ownerUserId === null ? isNull(requests.ownerUserId) : eq(requests.ownerUserId, row.ownerUserId),
+        row.handoverToUserId === null ? isNull(requests.handoverToUserId) : eq(requests.handoverToUserId, row.handoverToUserId),
+      ))
       .returning();
 
     const fresh = rows[0];
@@ -701,15 +755,29 @@ export async function transitionRequestCore(
     // after the commit, it could be refused in a full pool: the step stood but
     // was answered 503, and the screen's retry was told somebody else had moved
     // the request, when it was this person.
-    return { row: fresh, roomName: await roomNameFor(tx, fresh.roomId) };
+    const roomName = await roomNameFor(tx, fresh.roomId);
+    // Asked for again, it is news to the floor as it was the first time, and
+    // the inbox says so to everyone it was first asked of.
+    const notificationIds = transition.to !== "reopened" ? [] : await insertNotifications(tx, fresh.audienceRoles.map((role) => ({
+      venueId: fresh.venueId,
+      eventId: fresh.eventId,
+      audienceRole: role as AudienceRole,
+      recipientUserId: null,
+      title: `Asked for again: ${summariseRequest({ kind: fresh.kind, quantity: fresh.quantity, roomName })}`,
+      body: stepMessage(actor, transition, null),
+      severity: fresh.urgency === "now" ? "urgent" as const : "attention" as const,
+    })));
+    return { row: fresh, roomName, notificationIds };
   });
 
   if (updated === null) {
     // Somebody moved it first. If they took it, say who: the loser of a
     // double accept needs a name, not a shrug.
     const [current] = await db.select().from(requests).where(eq(requests.id, requestId)).limit(1);
-    if (transition.to === "accepted" && current !== undefined && hasOwner(current) && current.ownerUserId !== actor.id) {
-      return deny(409, "REQUEST_TAKEN", `${current.ownerName} has this.`, current.ownerName);
+    if (current !== undefined && hasOwner(current) && current.ownerUserId !== actor.id) {
+      return transition.to === "accepted"
+        ? deny(409, "REQUEST_TAKEN", `${current.ownerName} has this.`, current.ownerName)
+        : deny(409, "REQUEST_STATE_CONFLICT", `${current.ownerName} has this now.`, current.ownerName);
     }
     return deny(
       409,
@@ -720,7 +788,12 @@ export async function transitionRequestCore(
 
   // A handover sets a relief deadline to wake for (S7), a reopen a window.
   if (transition.to === "handed-over" || transition.to === "reopened") pokeEscalationScheduler();
-  return { ok: true, request: serializeRequest(updated.row, updated.roomName), fromState: row.state };
+  return {
+    ok: true,
+    request: serializeRequest(updated.row, updated.roomName),
+    fromState: row.state,
+    notificationIds: updated.notificationIds,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -743,9 +816,11 @@ const PER_REQUEST_REFUSALS: ReadonlySet<string> = new Set(["REQUEST_STATE_CONFLI
  *  at the venue, handed to one named relief through the same step the slab
  *  takes one at a time, so every rule of that step holds here too: the
  *  relief must work this floor, each request stays the actor's until the
- *  relief takes it, and each escalates if the relief does not. A request
- *  that moved on meanwhile is left as it is and counted; a refusal about
- *  the relief or the floor stops the handover with nothing moved. */
+ *  relief takes it, and each escalates if the relief does not. All of them:
+ *  one left out would stay with somebody who has gone home. A request that
+ *  moved on meanwhile (taken over by a colleague, say) is no longer this
+ *  person's to hand on: it is left as it is and counted; a refusal about the
+ *  relief or the floor stops the handover with nothing moved. */
 export async function handoverShiftCore(
   db: Database,
   actor: RequestActor,
@@ -754,22 +829,27 @@ export async function handoverShiftCore(
 ): Promise<HandoverShiftOk | RequestDeny> {
   if (!isPlatformAdmin(actor) && !canHandleRequests(actor, venueId)) return FORBIDDEN;
   const held = await db
-    .select({ id: requests.id })
+    .select({ id: requests.id, state: requests.state, createdAt: requests.createdAt, reopenedAt: requests.reopenedAt })
     .from(requests)
     .where(and(
       eq(requests.venueId, venueId),
       eq(requests.ownerUserId, actor.id),
       inArray(requests.state, ["accepted", "underway"]),
     ))
-    .orderBy(asc(requests.createdAt))
-    .limit(100);
+    .orderBy(asc(requests.createdAt), asc(requests.id));
   if (held.length === 0) return deny(400, "NOTHING_TO_HAND_OVER", "You hold no open request.");
 
   const handedOver: VenueRequest[] = [];
   let refused = 0;
   let toName: string | null = null;
-  for (const { id } of held) {
-    const moved = await transitionRequestCore(db, actor, id, { to: "handed-over", toUserId });
+  for (const request of held) {
+    const moved = await transitionRequestCore(db, actor, request.id, {
+      to: "handed-over",
+      toUserId,
+      expectedState: request.state,
+      expectedOwnerUserId: actor.id,
+      expectedRoundStartedAt: requestRoundStart(request).toISOString(),
+    });
     if (!moved.ok) {
       if (!PER_REQUEST_REFUSALS.has(moved.code)) return moved;
       refused += 1;
@@ -778,7 +858,9 @@ export async function handoverShiftCore(
     handedOver.push(moved.request);
     toName = moved.request.handoverToName ?? toName;
   }
-  if (handedOver.length === 0) return deny(400, "NOTHING_TO_HAND_OVER", "You hold no open request.");
+  if (handedOver.length === 0) {
+    return deny(400, "NOTHING_TO_HAND_OVER", "What you held had moved on by then, so nothing was handed over.");
+  }
   return { ok: true, handedOver, refused, toName: toName ?? "a colleague" };
 }
 
@@ -790,6 +872,18 @@ export async function listRequestsForVenue(
 ): Promise<readonly VenueRequest[] | RequestDeny> {
   if (!canManageVenue(actor, venueId)) return FORBIDDEN;
 
+  // The next page begins after a request the reader has: a place in the list,
+  // so a request made meanwhile moves nothing. One this venue does not have
+  // has no place in it, and is refused rather than answered with "no more".
+  if (query.olderThan !== undefined) {
+    const [last] = await db
+      .select({ id: requests.id })
+      .from(requests)
+      .where(and(eq(requests.id, query.olderThan), eq(requests.venueId, venueId)))
+      .limit(1);
+    if (last === undefined) return deny(400, "REQUEST_NOT_IN_VENUE", "That request is not one of this venue's.");
+  }
+
   const rows = await db
     .select({ request: requests, roomName: spaces.name })
     .from(requests)
@@ -799,14 +893,28 @@ export async function listRequestsForVenue(
       query.bookingId === undefined ? undefined : eq(requests.bookingId, query.bookingId),
       query.roomId === undefined ? undefined : eq(requests.roomId, query.roomId),
       query.status === "open" ? sql`${requests.state} <> 'resolved'` : undefined,
+      // Who may read it is asked before the page is cut, as canSeeRequest asks
+      // it after: a page filled with requests this reader may not see would
+      // come back short, and look like the last.
+      isPlatformAdmin(actor) ? undefined : sql`${requests.audienceRoles} @> ${JSON.stringify([actor.role])}::jsonb`,
+      query.olderThan === undefined ? undefined : sql`(${requests.createdAt}, ${requests.id}) < (
+        select last_read.created_at, last_read.id from requests as last_read where last_read.id = ${query.olderThan})`,
     ))
-    .orderBy(desc(requests.createdAt))
+    .orderBy(desc(requests.createdAt), desc(requests.id))
     .limit(query.limit);
+
+  // Whether this reader is one of those the venue's escalations go to: asked
+  // once, and only when something on the page has escalated.
+  const escalationsReachMe = rows.some((row) => row.request.escalatedAt !== null)
+    && (await dutyAdminsFor(db, venueId, await readOperatingSettings(db, venueId))).some((admin) => admin.id === actor.id);
 
   // The audience list on each ROW is the filter — never the caller's claim.
   return rows
     .filter((row) => canSeeRequest(actor, row.request))
-    .map((row) => serializeRequest(row.request, row.roomName));
+    .map((row) => ({
+      ...serializeRequest(row.request, row.roomName),
+      escalatedToYou: row.request.escalatedAt !== null && escalationsReachMe,
+    }));
 }
 
 /** A client's own asks on their event; the office sees every request on it. */
@@ -912,25 +1020,48 @@ export interface EscalationCandidate {
   readonly handoverDueAt: Date | null;
 }
 
-/** The states nobody has picked up: SENT, and REOPENED after it was
- *  finished (its owner is cleared). Each escalates at its own window. */
-export const UNOWNED_ESCALATING_STATES = ["sent", "reopened"] as const satisfies readonly RequestState[];
+/** The states nobody has taken: SENT, SEEN (somebody said they saw it, and
+ *  nobody that they have it), and REOPENED after it was finished (its owner is
+ *  cleared). A request nobody OWNS after its window escalates (the people
+ *  matrix, section 2): a press on Seen answers whether anybody looked, not
+ *  whether anybody is coming, so it does not end the wait. */
+export const UNOWNED_ESCALATING_STATES = ["sent", "acknowledged", "reopened"] as const satisfies readonly RequestState[];
 
-function isUnownedEscalating(state: RequestState): boolean {
-  return UNOWNED_ESCALATING_STATES.some((unowned) => unowned === state);
+/** A request that was only seen escalates while its window ended within this
+ *  long. Until this rule, Seen ended the wait for good: every request ever
+ *  seen and then left would fall due at once, long after its day, and bury the
+ *  one that is waiting now. It stays on the board as waiting either way. */
+export const SEEN_ESCALATES_FOR_MS = 24 * 3_600_000;
+
+/** Nobody has it, and it can still escalate, or still be written about: any
+ *  request sent or reopened, and one that was only seen while `since` (the end
+ *  of its window, or the escalation itself) is recent. The pass, its emails
+ *  and the plan of the next wake all ask this, so none waits for a request
+ *  that another will never touch. */
+export function unownedAndCurrent(since: typeof requests.escalationDueAt | typeof requests.escalatedAt, nowMs: number): SQL | undefined {
+  return or(
+    inArray(requests.state, ["sent", "reopened"]),
+    and(eq(requests.state, "acknowledged"), gt(since, new Date(nowMs - SEEN_ESCALATES_FOR_MS))),
+  );
 }
 
-/** Which candidates are due at `now`, never one escalated already: still
- *  only SENT or REOPENED (nobody has even said they have seen it) and past
- *  its own urgency's window, or HANDED OVER to a relief who has not taken it
- *  by the venue's relief window. */
+function isUnownedAndCurrent(candidate: Pick<EscalationCandidate, "state" | "escalationDueAt">, nowMs: number): boolean {
+  if (candidate.state === "acknowledged") {
+    return candidate.escalationDueAt !== null && candidate.escalationDueAt.getTime() > nowMs - SEEN_ESCALATES_FOR_MS;
+  }
+  return UNOWNED_ESCALATING_STATES.some((unowned) => unowned === candidate.state);
+}
+
+/** Which candidates are due at `now`, never one escalated already: nobody has
+ *  taken it and it is past its own urgency's window, or it was HANDED OVER to
+ *  a relief who has not taken it by the venue's relief window. */
 export function selectDueRequestEscalations<T extends EscalationCandidate>(
   candidates: readonly T[],
   now: Date,
 ): readonly T[] {
   const nowMs = now.getTime();
   return candidates.filter((candidate) => candidate.escalatedAt === null && (
-    (isUnownedEscalating(candidate.state) && candidate.escalationDueAt !== null && candidate.escalationDueAt.getTime() <= nowMs)
+    (isUnownedAndCurrent(candidate, nowMs) && candidate.escalationDueAt !== null && candidate.escalationDueAt.getTime() <= nowMs)
     || (candidate.state === "handed-over" && candidate.handoverDueAt !== null && candidate.handoverDueAt.getTime() <= nowMs)
   ));
 }
@@ -960,7 +1091,8 @@ export interface DutyAdmin {
 
 /** Who an escalation is addressed to: the duty admin the venue named, if
  *  that person is still an administrator or manager of the venue; otherwise
- *  every administrator of the venue, as before. */
+ *  every administrator of the venue; and where it has none, its managers.
+ *  Empty only for a venue with neither, whose escalation reaches nobody. */
 export async function dutyAdminsFor(
   db: Pick<Database, "select">,
   venueId: string,
@@ -978,11 +1110,23 @@ export async function dutyAdminsFor(
       .limit(1);
     if (named.length > 0) return named;
   }
-  return db
-    .select({ id: users.id, name: users.name, email: users.email })
-    .from(users)
-    .where(and(eq(users.venueId, venueId), inArray(users.role, ["admin"])))
-    .limit(20);
+  for (const role of ["admin", "manager"] as const) {
+    const people = await db
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .where(and(eq(users.venueId, venueId), eq(users.role, role)))
+      .orderBy(asc(users.id))
+      .limit(20);
+    if (people.length > 0) return people;
+  }
+  return [];
+}
+
+/** The request's venue has somebody an escalation can be emailed to. One that
+ *  has nobody is never marked as emailed, and no pass wakes the database for
+ *  it: its email goes once the venue has an administrator or a manager. */
+export function venueHasSomebodyToTell(): SQL {
+  return sql`exists (select 1 from users as told where told.venue_id = ${requests.venueId} and told.role in ('admin', 'manager'))`;
 }
 
 function quietHoursOf(settings: { readonly quietHoursStart: string; readonly quietHoursEnd: string } | null): { start: string; end: string } | null {
@@ -1026,7 +1170,9 @@ async function sendEscalationEmails(
       roomName: target.roomName ?? "a room in the building",
       requestedByName: target.row.requestedByName,
       detail: target.row.detail,
-      waitingMinutes: Math.max(1, Math.round((now.getTime() - target.row.createdAt.getTime()) / 60_000)),
+      // Since it began to wait for somebody, not since it was first asked for:
+      // handed over a minute ago, it has not been unanswered for three hours.
+      waitingMinutes: Math.max(1, Math.round((now.getTime() - requestWaitingSince(target.row).getTime()) / 60_000)),
       dayBoardUrl,
       reason: target.reason,
       handoverToName: target.row.handoverToName,
@@ -1132,7 +1278,7 @@ export async function runRequestEscalationPass(
     .where(and(
       isNull(requests.escalatedAt),
       or(
-        and(inArray(requests.state, [...UNOWNED_ESCALATING_STATES]), isNotNull(requests.escalationDueAt), lte(requests.escalationDueAt, now)),
+        and(unownedAndCurrent(requests.escalationDueAt, now.getTime()), isNotNull(requests.escalationDueAt), lte(requests.escalationDueAt, now)),
         and(eq(requests.state, "handed-over"), isNotNull(requests.handoverDueAt), lte(requests.handoverDueAt, now)),
       ),
       notHeldAt(deps.skip ?? new Map()),
@@ -1164,12 +1310,19 @@ export async function runRequestEscalationPass(
       // request whose inbox copy cannot be written stays unclaimed, so the
       // next pass escalates it, rather than staying claimed with nobody told.
       claim = await db.transaction(async (tx) => {
+        await holdRequestEvent(tx, candidate.eventId);
         // Claim it. A second process (or a second sweep) matches nothing, and
-        // neither does a request somebody took between the reading and now.
+        // neither does a request somebody took between the reading and now,
+        // nor one that has gone to another event, which this does not hold.
         const [row] = await tx
           .update(requests)
           .set({ escalatedAt: now, updatedAt: now })
-          .where(and(eq(requests.id, candidate.id), eq(requests.state, candidate.state), isNull(requests.escalatedAt)))
+          .where(and(
+            eq(requests.id, candidate.id),
+            eq(requests.state, candidate.state),
+            isNull(requests.escalatedAt),
+            candidate.eventId === null ? isNull(requests.eventId) : eq(requests.eventId, candidate.eventId),
+          ))
           .returning();
         if (row === undefined) return null;
 
@@ -1187,7 +1340,9 @@ export async function runRequestEscalationPass(
           ? `${row.ownerName ?? "A colleague"} handed this to ${row.handoverToName ?? "a colleague"}, who has not taken it yet.`
           : row.state === "reopened"
             ? `${row.requestedByName}'s request was reopened and nobody has picked it up yet.`
-            : `${row.requestedByName} asked for this ${describeRequestUrgency(row.urgency).toLowerCase()} and nobody has picked it up yet.`;
+            : row.state === "acknowledged"
+              ? `${row.requestedByName} asked for this ${describeRequestUrgency(row.urgency).toLowerCase()}. It has been seen, and nobody has taken it yet.`
+              : `${row.requestedByName} asked for this ${describeRequestUrgency(row.urgency).toLowerCase()} and nobody has picked it up yet.`;
         const notificationIds = await insertNotifications(tx, admins.map((admin) => ({
           venueId: row.venueId,
           eventId: row.eventId,
@@ -1217,7 +1372,15 @@ export async function runRequestEscalationPass(
     const quiet = quietHoursOf(settings);
     const emailDeferred = quiet !== null && withinQuietHours(now.getTime(), quiet);
     let emailedAdmins = 0;
-    if (!emailDeferred) {
+    if (admins.length === 0) {
+      // The venue has neither an administrator nor a manager, so nobody was
+      // told, and the row says so: escalated, and never marked as emailed. The
+      // request stays on the board; the house hears of it from the alarm.
+      captureBackgroundError(new Error("a request escalated and its venue has nobody to tell"), {
+        "escalation.venue_id": row.venueId, "escalation.request_id": row.id,
+      });
+      deps.logger?.warn({ event: "request.escalated_to_nobody", requestId: row.id, venueId: row.venueId }, "request.escalated_to_nobody");
+    } else if (!emailDeferred) {
       try {
         emailedAdmins = await sendEscalationEmails(db, { row, roomName, admins, reason, escalatedAt }, now, deps, send);
         if (emailedAdmins === admins.length) {
@@ -1257,8 +1420,8 @@ export interface EscalationEmailSent {
 }
 
 /** The emails quiet hours held back: every escalated request whose email
- *  has not left and that is still waiting on somebody (sent, or handed over
- *  and not taken), sent once the venue's quiet hours have ended. The claim
+ *  has not left and that is still waiting on somebody (nobody has taken it,
+ *  or its relief has not), at a venue with somebody to tell, sent once the venue's quiet hours have ended. The claim
  *  is the conditional UPDATE of escalation_emailed_at; the message key is
  *  the same one the escalation pass uses, so a message never goes twice. */
 export async function runEscalationEmailPass(
@@ -1274,7 +1437,8 @@ export async function runEscalationEmailPass(
     .where(and(
       isNotNull(requests.escalatedAt),
       isNull(requests.escalationEmailedAt),
-      inArray(requests.state, [...UNOWNED_ESCALATING_STATES, "handed-over"]),
+      or(unownedAndCurrent(requests.escalatedAt, now.getTime()), eq(requests.state, "handed-over")),
+      venueHasSomebodyToTell(),
     ))
     .limit(100);
 
@@ -1302,7 +1466,7 @@ export async function runEscalationEmailPass(
       const admins = await dutyAdminsFor(db, row.venueId, settings);
       const reason: EscalationReason = row.state === "handed-over" ? "handover" : "unowned";
       const emailedAdmins = await sendEscalationEmails(db, { row, roomName, admins, reason, escalatedAt }, now, deps, send);
-      const marked = emailedAdmins === admins.length;
+      const marked = admins.length > 0 && emailedAdmins === admins.length;
       if (marked) {
         await db.update(requests).set({ escalationEmailedAt: now }).where(and(eq(requests.id, row.id), isNull(requests.escalationEmailedAt)));
       }

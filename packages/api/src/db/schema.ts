@@ -6548,6 +6548,9 @@ export const venueSettings = pgTable("venue_settings", {
   escalationRoutineSeconds: integer("escalation_routine_seconds").notNull().default(900),
   quietHoursStart: time("quiet_hours_start").notNull().default("22:00"),
   quietHoursEnd: time("quiet_hours_end").notNull().default("07:00"),
+  /** Who an escalation reaches first: an administrator or manager of the
+   *  venue. Left empty, or naming somebody who no longer is one, it reaches
+   *  every administrator, and where there is none, the managers. */
   dutyAdminUserId: uuid("duty_admin_user_id").references(() => users.id, { onDelete: "set null" }),
   dayBoundaryHour: integer("day_boundary_hour").notNull().default(4),
   handoverReliefSeconds: integer("handover_relief_seconds").notNull().default(300),
