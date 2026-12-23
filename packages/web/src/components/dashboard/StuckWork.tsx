@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from "rea
 import type { SelfTestResult, StuckJob, StuckWork as StuckWorkReading } from "@omnitwin/types";
 import { closeStuckJob, getStuckWork, retryStuckJob, runSelfTest } from "../../api/jobs.js";
 import { ApiError } from "../../api/client.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { ActivityStatus } from "../shared/Activity.js";
 import { CLOSE_MEANS_ID, focusIsLost, StuckJobRow, TRY_AGAIN_MEANS_ID, type RefocusRequest, type RowWork } from "./StuckJobRow.js";
 import "./AdminPanel.css";
@@ -50,13 +51,12 @@ function refusalWords(error: unknown): string {
 }
 
 /**
- * Whether a Try again or Close that failed may have been done all the same: no answer came, it could not be read,
- * or the server failed on the way to one. Not when the server says that it was not done.
+ * Whether a Try again or Close that failed may have been done all the same: the rule for any save, except for the
+ * server's own failures that say it was not done.
  */
 function mayHaveBeenDone(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return true;
-  if (error.code === "JOB_RETRY_PREPARATION_FAILED" || NO_CONNECTION.has(error.code)) return false;
-  return error.status === 0 || error.status >= 500;
+  if (error instanceof ApiError && (error.code === "JOB_RETRY_PREPARATION_FAILED" || NO_CONNECTION.has(error.code))) return false;
+  return saveMayHaveLanded(error);
 }
 
 /** Why the last action on a job did not end as done: refused, in words; or untold, with the reading there was then. */

@@ -865,6 +865,7 @@ describe("StuckWork", () => {
     ["the connection drops", lostConnection()],
     ["the server fails", new ApiError(500, "Internal server error.", "INTERNAL_ERROR")],
     ["something between answers for the server", new ApiError(502, "Request failed (502)", "UNKNOWN")],
+    ["something between gives up on the request", new ApiError(408, "Request failed (HTTP 408).", "UNKNOWN")],
     ["the answer has the wrong shape", new ApiError(0, "Server returned an unexpected response shape for POST /admin/jobs/x", "RESPONSE_VALIDATION_ERROR")],
     ["the answer cannot be read", new SyntaxError("Unexpected end of JSON input")],
   ] as const).map(([why, error]) => ({ ...action, why, error }))))(
