@@ -372,6 +372,29 @@ describe("a setup change whose save ends otherwise than well", () => {
     expect(unsavedWordsNamed("u1")).toEqual([]);
   });
 
+  it("is still held on the page come back to when the record shows it before its answer has come", async () => {
+    const written = summary([review("1", { evidenceNote: "Mine." }), review("2")]);
+    mocks.getOnboardingSummary.mockResolvedValueOnce(summary()).mockResolvedValue(written);
+    const sent = await sendAndComeBack();
+    expect(held()).toBe(true);
+    await sent.come(review("1", { evidenceNote: "Mine." }));
+    await waitFor(() => { expect(held()).toBe(false); });
+    expect(field("Evidence note").value).toBe("Mine.");
+    expect(unsavedWordsNamed("u1")).toEqual([]);
+  });
+
+  it("holds a billing record the same way while its answer is on its way", async () => {
+    mocks.verifyWorkspaceEntitlement.mockReturnValueOnce(new Promise(() => undefined));
+    const { unmount } = await openDesk();
+    type("Customer reference", "cus_mine");
+    press(SAVE_BILLING);
+    unmount();
+    mocks.getOnboardingSummary.mockResolvedValue(summary(undefined, [billing("1", { providerCustomerRef: "cus_mine" }), billing("2")]));
+    render(<OnboardingView />);
+    await screen.findByText("People & access");
+    expect(held()).toBe(true);
+  });
+
   it("is listed again on the page come back to, over the record read again, when no answer came", async () => {
     const sent = await sendAndComeBack();
     mocks.getOnboardingSummary.mockResolvedValue(summary([review("1", { currentStep: "Owner accepted." }), review("2")]));

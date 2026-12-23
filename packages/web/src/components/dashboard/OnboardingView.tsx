@@ -211,15 +211,16 @@ function WorkspaceAccess({ workspace, summary, focusOn, onRecord, onChanged, onB
 }
 
 /** What the person has typed that the records, read again, now hold: a save
- *  whose answer was lost, or the same thing written by somebody else. */
+ *  whose answer was lost, or the same thing written by somebody else. What is
+ *  still on its way waits for its own answer. */
 function letGoOfRecorded(person: string, summary: OnboardingSummary): void {
   for (const { record, words } of unsavedRecords(person, "review")) {
     const project = summary.projects.find((item) => item.id === record);
-    if (project !== undefined && reviewChange(project, words.changes) === null) keepWords(person, "review", record, null);
+    if (!words.sending && project !== undefined && reviewChange(project, words.changes) === null) keepWords(person, "review", record, null);
   }
   for (const { record, words } of unsavedRecords(person, "billing")) {
     const entitlement = summary.entitlements.find((item) => item.id === record);
-    if (entitlement !== undefined && billingChange(entitlement, words.changes) === null) keepWords(person, "billing", record, null);
+    if (!words.sending && entitlement !== undefined && billingChange(entitlement, words.changes) === null) keepWords(person, "billing", record, null);
   }
 }
 
