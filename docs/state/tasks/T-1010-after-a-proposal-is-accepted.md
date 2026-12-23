@@ -21,7 +21,8 @@ For the client, on their link:
 - **The contract prints.** On pages of its own, whole, with who signed it and when, or that it is not signed.
 - **A signature shows from its own answer**, whether or not the contract can be read again.
 - Messages have an allowance of 60 an hour for a connection and acceptances 30, on top of the general one.
-- The quote no longer carries the id of the venue's own record of it.
+- The proposal's page no longer sends the id of the venue's own record of the quote. A contract still holds it, as part of the
+  document whose fingerprint is signed.
 - "The venue team has been told" of a deposit that does not match is said only when their notice was written.
 
 For the venue, on the Proposals desk:
