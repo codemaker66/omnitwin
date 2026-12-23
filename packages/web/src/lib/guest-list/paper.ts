@@ -10,6 +10,7 @@
  * the value it returns.
  */
 
+import { nameAndAfter } from "./after-a-name.js";
 import { effectiveTableShape, type Guest, type GuestList, type KitTable, type TableShape } from "./model.js";
 import { guestInitials } from "./table-ring-layout.js";
 
@@ -52,35 +53,39 @@ function surnameFirst(name: string): { readonly surname: readonly string[]; read
  * the rest follow ("Ailsa Jean Fraser" is "Fraser Ailsa Jean"); a one-word name
  * is its own key. A name written "Fraser, Ailsa Jean" is already surname first
  * ("Fraser Ailsa Jean"); any other name with a comma (two or more, or one at an
- * end) is ordered as written. For "first-word" the name is ordered as written.
+ * end) is ordered as written. What follows a surname ("OBE", "(plus one)") is
+ * looked past, and comes last. For "first-word" the name is ordered as written.
  */
 export function sortKey(name: string, sortBy: SortBy): string {
-  const words = wordsOf(name);
-  if (sortBy === "first-word") return words.join(" ");
-  const written = surnameFirst(name);
-  if (written !== null) return [...written.surname, ...written.given].join(" ");
-  if (name.includes(",")) return words.join(" ");
+  if (sortBy === "first-word") return wordsOf(name).join(" ");
+  const { name: own, after } = nameAndAfter(name);
+  const written = surnameFirst(own);
+  if (written !== null) return [...written.surname, ...written.given, ...after].join(" ");
+  if (own.includes(",")) return wordsOf(name).join(" ");
+  const words = wordsOf(own);
   const last = words[words.length - 1];
   if (last === undefined) return "";
-  return [last, ...words.slice(0, -1)].join(" ");
+  return [last, ...words.slice(0, -1), ...after].join(" ");
 }
 
 /**
  * The name as the table plan prints it: "Fraser, Ailsa Jean" for "last-word",
  * whether it was written "Ailsa Jean Fraser" or "Fraser, Ailsa Jean"; a
- * one-word name as it is, and any other name with a comma as written. For
- * "first-word", the name as written.
+ * one-word name as it is, and any other name with a comma as written. What
+ * follows a surname stays last: "Smith, Ian OBE". For "first-word", the name as
+ * written.
  */
 export function planLabel(name: string, sortBy: SortBy): string {
   if (sortBy === "first-word") return name;
-  const written = surnameFirst(name);
-  if (written !== null) return `${written.surname.join(" ")}, ${written.given.join(" ")}`;
-  if (name.includes(",")) return name;
-  const words = wordsOf(name);
+  const { name: own, after } = nameAndAfter(name);
+  const written = surnameFirst(own);
+  if (written !== null) return `${written.surname.join(" ")}, ${[...written.given, ...after].join(" ")}`;
+  if (own.includes(",")) return name;
+  const words = wordsOf(own);
   const last = words[words.length - 1];
   if (last === undefined) return name;
-  if (words.length === 1) return last;
-  return `${last}, ${words.slice(0, -1).join(" ")}`;
+  if (words.length === 1) return [last, ...after].join(" ");
+  return `${last}, ${[...words.slice(0, -1), ...after].join(" ")}`;
 }
 
 /** The upper-cased first letter of a key, accents folded; `#` when it is not a letter. */
