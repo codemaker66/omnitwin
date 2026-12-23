@@ -1192,9 +1192,9 @@
     {
       "date": "2026-12-22",
       "reason": "When another page had saved the same layout first, one press of the save notice's Reload, or of any of three save controls, let go of everything unsaved here without a word. The notice now asks which version goes on. Whether the press a thumb makes on a phone reaches those keys, whether the newer version and the way back from it are really drawn, and what two pages leave on one server are the browser's to show, so one browser case holds them (T-883). It also measures the notice of a save that plainly failed, which was half a phone's width.",
-      "sourceCommit": "135b29cefbecc2bebb4bf88b1fa4b360a98ac88f",
+      "sourceCommit": "a1d3a71a0b3c049ede1394e9cbf9fd351d726ecc",
       "sourceFile": "packages/web/e2e/planner-work-survives.spec.ts",
-      "sourceFileGitBlobSha256": "b634ec35ea5f992b7e8ea924a43f26049725617a19b7534934a96d4f228746f8",
+      "sourceFileGitBlobSha256": "8ab6ae69a7cc33c8bd35e6b2c2fbd07db0e76ffc1b12072d1dbc3f48b01c7e77",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
       "inventorySha256": "eee474eec9e5d8b77114e09df5a61e6be74fe6e68e32790dcb4f547f266366b5",
       "caseIds": [
