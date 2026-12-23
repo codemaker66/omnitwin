@@ -82,6 +82,10 @@ function fixtureProposal(overrides: Partial<PublicProposal> = {}): PublicProposa
   };
 }
 
+/** The id a message is sent under. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+const AN_ID = expect.stringMatching(UUID) as string;
+
 function renderPage(): void {
   render(
     <MemoryRouter initialEntries={["/proposal/abcdef"]}>
@@ -118,6 +122,20 @@ afterEach(() => {
 });
 
 describe("the document", () => {
+  it("ends the proposal, on paper, before what follows an acceptance", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal({ status: "accepted", accepted: { by: "Elaine Crawford", at: "2026-10-01T09:30:00.000Z" } }));
+    mockGetShareDeposit.mockRejectedValue(new Error("no answer"));
+    renderTokenPage();
+    const deposit = await screen.findByRole("heading", { level: 2, name: "Your deposit" });
+    const [paper, onScreen, ...more] = Array.from(document.querySelectorAll(".pd-foot"));
+    expect(more).toEqual([]);
+    expect([paper?.className, onScreen?.className]).toEqual(["pd-foot pd-foot--paper", "pd-foot pd-foot--screen"]);
+    expect(paper?.textContent).toBe(onScreen?.textContent);
+    // Before the contract and the deposit on paper, and after them on screen: only one of the two ever shows.
+    expect(paper !== undefined && (paper.compareDocumentPosition(deposit) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).toBe(true);
+    expect(onScreen !== undefined && (onScreen.compareDocumentPosition(deposit) & Node.DOCUMENT_POSITION_PRECEDING) !== 0).toBe(true);
+  });
+
   it("states the event, the version, the exact quote and one caveat that leaves the price alone", async () => {
     mockGetPublicProposal.mockResolvedValue(fixtureProposal());
     renderPage();
@@ -193,9 +211,33 @@ describe("the document", () => {
   });
 
   it("shows the plain-English unavailable state when the link cannot be read", async () => {
-    mockGetPublicProposal.mockRejectedValue(new Error("404"));
+    mockGetPublicProposal.mockRejectedValue(new ApiError(410, "This proposal link has been retired.", "SHARE_CODE_RETIRED"));
     renderPage();
     expect(await screen.findByText("This proposal link isn't available")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("says a link copied short is not one it can open, as one withdrawn", async () => {
+    mockGetProposalShare.mockRejectedValue(new ApiError(400, "Invalid share token", "VALIDATION_ERROR"));
+    renderTokenPage();
+    expect(await screen.findByText("This proposal link isn't available")).toBeTruthy();
+  });
+
+  it.each([
+    ["the connection drops", new ApiError(0, "Network error", "NETWORK_ERROR")],
+    ["the server has a fault", new ApiError(503, "Unavailable", "UNAVAILABLE")],
+    ["too many people ask at once", new ApiError(429, "Too many requests", "RATE_LIMITED")],
+  ])("never blames the link when %s, and opens the proposal on another try", async (_why, failure) => {
+    mockGetProposalShare.mockRejectedValueOnce(failure).mockRejectedValueOnce(failure).mockResolvedValue(fixtureProposal());
+    renderTokenPage();
+    expect(await screen.findByRole("heading", { name: "The proposal could not be opened just now" })).toBeTruthy();
+    expect(screen.queryByText(/isn't available|withdrawn|expired/u)).toBeNull();
+    // A try that fails too moves the focus to the sentence that says so.
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => { expect(mockGetProposalShare).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { name: "The proposal could not be opened just now" })); });
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Summer wedding — Grand Hall" })).toBeTruthy();
   });
 
   it("draws the layout to scale when there is one, on ivory", async () => {
@@ -277,7 +319,7 @@ describe("the decision", () => {
     fireEvent.change(note, { target: { value: "Could we seat 130?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send to the venue team" }));
     await waitFor(() => {
-      expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Could we seat 130?", kind: "request_changes", version: 1 });
+      expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Could we seat 130?", kind: "request_changes", version: 1, messageId: AN_ID });
     });
     expect(await screen.findByText("Your changes went to the venue team. This version is on hold until they send the next one.")).toBeTruthy();
   });
@@ -465,7 +507,7 @@ describe("the decision", () => {
     const note = screen.getByTestId<HTMLTextAreaElement>("changes-note");
     fireEvent.change(note, { target: { value: "Could we seat 130?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send to the venue team" }));
-    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Could we seat 130?", kind: "request_changes", version: 1 }); });
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Could we seat 130?", kind: "request_changes", version: 1, messageId: AN_ID }); });
     // What is on its way is what the box shows; the form closes once it is in.
     expect(note.readOnly).toBe(true);
     refuse(new Error("network"));
@@ -488,7 +530,9 @@ describe("the decision", () => {
   });
 
   it("gives way to a newer version brought by a message after an answer that did not arrive", async () => {
+    // Read again after the lost answer, then after the message.
     mockGetProposalShare
+      .mockResolvedValueOnce(fixtureProposal())
       .mockResolvedValueOnce(fixtureProposal())
       .mockResolvedValueOnce(fixtureProposal({ version: 2 }));
     mockApproveProposalShare.mockRejectedValueOnce(new Error("network"));
@@ -496,7 +540,7 @@ describe("the decision", () => {
     renderTokenPage();
     fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Elaine Crawford" } });
     fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
-    await screen.findByText("Your answer did not reach the venue team. Please try again, or contact them directly.");
+    await screen.findByText(/Your answer did not reach the venue team/u);
     fireEvent.change(screen.getByTestId("comment-input"), { target: { value: "Hello" } });
     fireEvent.click(screen.getByRole("button", { name: "Send the message" }));
     expect(await screen.findByText("A newer version was sent after you opened this page. It is shown above now.")).toBeTruthy();
@@ -620,8 +664,215 @@ describe("the decision", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Accept version 1" }));
     expect((await screen.findByRole("alert")).textContent)
-      .toBe("Your answer did not reach the venue team. Please try again, or contact them directly.");
+      .toBe("Your answer did not reach the venue team: this version is not accepted yet. Please press Accept again. It can only be accepted once.");
     expect(screen.getByRole("button", { name: "Accept version 1" })).toBeTruthy();
+  });
+
+  it("says an answer refused for another reason did not arrive, without reading the proposal again", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    mockApproveProposalShare.mockRejectedValue(new ApiError(400, "Validation failed", "VALIDATION_ERROR"));
+    renderTokenPage();
+    fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Bea Crawford" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("Your answer did not reach the venue team. Please try again, or contact them directly.");
+    expect(mockGetProposalShare).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// An answer that lands while its own answer is lost: the connection drops as
+// it comes back, or a gateway gives up after the commit. The page may not say
+// it failed, nor that it arrived, on anything but a read of the proposal.
+// ---------------------------------------------------------------------------
+
+const LOST: readonly (readonly [string, unknown])[] = [
+  ["the connection drops", new ApiError(0, "Network error", "NETWORK_ERROR")],
+  ["the request times out", new ApiError(408, "Timed out", "TIMEOUT")],
+  ["a gateway gives up", new ApiError(502, "Bad gateway", "HTTP_502")],
+  ["the answer cannot be read", new ApiError(200, "Unreadable", "RESPONSE_VALIDATION_ERROR")],
+];
+const said = (kind: "comment" | "request_changes", body: string): NonNullable<PublicProposal["comments"]>[number] =>
+  ({ kind, authorName: null, body, createdAt: "2026-06-11T11:00:00.000Z", from: "client" });
+
+describe("an answer whose own answer was lost", () => {
+  it.each(LOST)("shows the version accepted when it was, though %s", async (_why, failure) => {
+    mockGetProposalShare.mockResolvedValueOnce(fixtureProposal())
+      .mockResolvedValue(fixtureProposal({ status: "accepted", accepted: { by: "Bea Crawford", at: "2026-06-12T09:00:00.000Z" } }));
+    mockApproveProposalShare.mockRejectedValue(failure);
+    renderTokenPage();
+    fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Bea Crawford" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    const outcome = await screen.findByText("This version is accepted. Nothing more is needed.");
+    expect(document.activeElement).toBe(outcome);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByTestId("accept-button")).toBeNull();
+  });
+
+  it("says it cannot tell when the proposal cannot be read either, and that accepting again is safe", async () => {
+    mockGetProposalShare.mockResolvedValueOnce(fixtureProposal()).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    mockApproveProposalShare.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    renderTokenPage();
+    fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Bea Crawford" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("This page lost its connection, so it cannot tell whether your acceptance reached the venue team. Please press Accept again once you are back online. It can only be accepted once.");
+    expect(screen.getByLabelText<HTMLInputElement>("Your name").value).toBe("Bea Crawford");
+    // Back online, the second press finds the first one landed.
+    mockGetProposalShare.mockResolvedValue(fixtureProposal({ status: "accepted", accepted: { by: "Bea Crawford", at: "2026-06-12T09:00:00.000Z" } }));
+    mockApproveProposalShare.mockResolvedValue({ status: "accepted", already: true });
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    expect(await screen.findByText("This version had already been accepted. Nothing more is needed.")).toBeTruthy();
+  });
+
+  it("shows the newer version instead when the read finds one", async () => {
+    mockGetProposalShare.mockResolvedValueOnce(fixtureProposal()).mockResolvedValue(fixtureProposal({ version: 2, sentAt: "2026-06-12T09:00:00.000Z" }));
+    mockApproveProposalShare.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    renderTokenPage();
+    fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Bea Crawford" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("A newer version arrived after you opened this page. It is shown above now; what you typed is still here.");
+    expect(screen.getByRole("button", { name: "Accept version 2" })).toBeTruthy();
+  });
+
+  it("shows a request for changes as sent when the thread holds it", async () => {
+    mockGetProposalShare.mockResolvedValueOnce(fixtureProposal())
+      .mockResolvedValue(fixtureProposal({ status: "changes_requested", comments: [said("request_changes", "Could we seat 130?")] }));
+    mockCommentOnProposalShare.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    renderTokenPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask for changes…" }));
+    fireEvent.change(screen.getByTestId("changes-note"), { target: { value: "Could we seat 130?" } });
+    fireEvent.click(screen.getByTestId("send-changes-button"));
+    expect(await screen.findByText("Your changes went to the venue team. This version is on hold until they send the next one.")).toBeTruthy();
+    expect(screen.queryByTestId("kept-note")).toBeNull();
+  });
+
+  it("does not take somebody else's request for this one", async () => {
+    mockGetProposalShare.mockResolvedValueOnce(fixtureProposal())
+      .mockResolvedValue(fixtureProposal({ status: "changes_requested", comments: [said("request_changes", "Could we start at noon?")] }));
+    mockCommentOnProposalShare.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    renderTokenPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask for changes…" }));
+    fireEvent.change(screen.getByTestId("changes-note"), { target: { value: "Could we seat 130?" } });
+    fireEvent.click(screen.getByTestId("send-changes-button"));
+    expect((await screen.findByTestId("kept-note")).textContent).toBe("Could we seat 130?");
+    expect(screen.queryByText(/Your changes went to the venue team/u)).toBeNull();
+  });
+
+  it("sends a request again under the same id, and one with other words under a new one", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    mockCommentOnProposalShare.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    renderTokenPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask for changes…" }));
+    const send = async (words: string, times: number): Promise<string> => {
+      fireEvent.change(screen.getByTestId("changes-note"), { target: { value: words } });
+      fireEvent.click(screen.getByTestId("send-changes-button"));
+      await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(times); });
+      expect((await screen.findByRole("alert")).textContent).toBe("Your request did not reach the venue team. It is still here; please send it again.");
+      await waitFor(() => { expect(screen.getByTestId<HTMLTextAreaElement>("changes-note").readOnly).toBe(false); });
+      const sent: unknown = mockCommentOnProposalShare.mock.calls[times - 1]?.[1];
+      return String(typeof sent === "object" && sent !== null && "messageId" in sent ? sent.messageId : "none");
+    };
+    const first = await send("Could we seat 130?", 1);
+    expect(first).toMatch(UUID);
+    expect(await send("Could we seat 130?", 2)).toBe(first);
+    expect(await send("Could we seat 140?", 3)).not.toBe(first);
+  });
+
+  it("says a try past the hour's limit was not taken, and to try later", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    mockApproveProposalShare.mockRejectedValue(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    renderTokenPage();
+    fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Bea Crawford" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Please try again later, or contact the venue team directly.");
+  });
+});
+
+describe("a message whose own answer was lost", () => {
+  const write = async (words: string): Promise<HTMLTextAreaElement> => {
+    const box = await screen.findByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: words } });
+    fireEvent.click(screen.getByTestId("comment-submit"));
+    return box;
+  };
+
+  it.each(LOST)("leaves the box empty when the thread shows it posted, though %s", async (_why, failure) => {
+    mockGetProposalShare.mockResolvedValueOnce(fixtureProposal())
+      .mockResolvedValue(fixtureProposal({ comments: [said("comment", "Is there parking?")] }));
+    mockCommentOnProposalShare.mockRejectedValue(failure);
+    renderTokenPage();
+    const box = await write("Is there parking?");
+    expect(await screen.findByText("The client")).toBeTruthy();
+    await waitFor(() => { expect(box.value).toBe(""); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not take an earlier message with the same words for this one", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal({ comments: [said("comment", "Yes please")] }));
+    mockCommentOnProposalShare.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    renderTokenPage();
+    const box = await write("Yes please");
+    expect((await screen.findByRole("alert")).textContent).toBe("Your message was not posted. It is still here; please try again.");
+    expect(box.value).toBe("Yes please");
+  });
+
+  it("says it cannot tell when the thread cannot be read either, and sends it again under the same id", async () => {
+    mockGetProposalShare.mockResolvedValueOnce(fixtureProposal()).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    mockCommentOnProposalShare.mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    renderTokenPage();
+    const box = await write("Is there parking?");
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("This page lost its connection, so it cannot tell whether your message was posted. It is still here. Please send it again once you are back online: it is posted only once.");
+    expect(box.value).toBe("Is there parking?");
+    mockGetProposalShare.mockResolvedValue(fixtureProposal({ comments: [said("comment", "Is there parking?")] }));
+    mockCommentOnProposalShare.mockResolvedValue(said("comment", "Is there parking?"));
+    await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").disabled).toBe(false); });
+    fireEvent.click(screen.getByTestId("comment-submit"));
+    await waitFor(() => { expect(box.value).toBe(""); });
+    const ids = mockCommentOnProposalShare.mock.calls.map((call: readonly unknown[]) => call[1]);
+    expect(ids).toEqual([
+      { body: "Is there parking?", kind: "comment", version: 1, messageId: AN_ID },
+      ids[0],
+    ]);
+  });
+
+  it("gives the same words written afresh after they posted an id of their own", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    mockCommentOnProposalShare.mockResolvedValue(said("comment", "Yes please"));
+    renderTokenPage();
+    const box = await write("Yes please");
+    await waitFor(() => { expect(box.value).toBe(""); });
+    await waitFor(() => { expect(screen.getByTestId("comment-submit").getAttribute("aria-busy")).toBe("false"); });
+    fireEvent.change(box, { target: { value: "Yes please" } });
+    fireEvent.click(screen.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(2); });
+    const [first, second] = mockCommentOnProposalShare.mock.calls.map((call: readonly unknown[]) => JSON.stringify(call[1]));
+    expect(first).not.toBe(second);
+  });
+
+  it("takes a new id once the API would not keep the words under theirs", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    mockCommentOnProposalShare.mockRejectedValue(new ApiError(409, "Send it again.", "MESSAGE_ID_TAKEN"));
+    renderTokenPage();
+    await write("Is there parking?");
+    await screen.findByRole("alert");
+    await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").disabled).toBe(false); });
+    fireEvent.click(screen.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(2); });
+    const [first, second] = mockCommentOnProposalShare.mock.calls.map((call: readonly unknown[]) => JSON.stringify(call[1]));
+    expect(first).not.toBe(second);
+  });
+
+  it("says a message past the hour's limit was not posted, and keeps it", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    mockCommentOnProposalShare.mockRejectedValue(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    renderTokenPage();
+    const box = await write("Is there parking?");
+    expect((await screen.findByRole("alert")).textContent).toContain("Your message was not posted: too much was sent from your connection in the last hour.");
+    expect(box.value).toBe("Is there parking?");
   });
 });
 
@@ -647,7 +898,7 @@ describe("the conversation", () => {
     fireEvent.change(thread.getByTestId("comment-input"), { target: { value: "Can we add a cheese table?" } });
     fireEvent.click(thread.getByTestId("comment-submit"));
     // With the version on the page, so the venue team knows which one it is about.
-    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Can we add a cheese table?", kind: "comment", version: 1 }); });
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Can we add a cheese table?", kind: "comment", version: 1, messageId: AN_ID }); });
     expect(await thread.findByText("Can we add a cheese table?")).toBeTruthy();
     // A link reaches more than one person: a nameless client message is the
     // client's, not "You".
@@ -663,7 +914,7 @@ describe("the conversation", () => {
     const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
     fireEvent.change(box, { target: { value: "Can we add a cheese table?" } });
     fireEvent.click(thread.getByTestId("comment-submit"));
-    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Can we add a cheese table?", kind: "comment", version: 1 }); });
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Can we add a cheese table?", kind: "comment", version: 1, messageId: AN_ID }); });
     // A second thought, typed after the first while it travels.
     fireEvent.change(box, { target: { value: "Can we add a cheese table? And a later finish, until 1am?" } });
     posted({ kind: "comment" });
@@ -697,7 +948,7 @@ describe("the conversation", () => {
     const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
     fireEvent.change(box, { target: { value: "Yes " } });
     fireEvent.click(thread.getByTestId("comment-submit"));
-    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Yes", kind: "comment", version: 1 }); });
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Yes", kind: "comment", version: 1, messageId: AN_ID }); });
     fireEvent.change(box, { target: { value: "Yes Please confirm the menu." } });
     posted({ kind: "comment" });
     await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").textContent).toBe("Send the message"); });
@@ -840,6 +1091,7 @@ describe("the conversation", () => {
     mockGetProposalShare.mockReset();
     mockCommentOnProposalShare.mockReset();
     mockGetProposalShare
+      .mockResolvedValueOnce(fixtureProposal())
       .mockResolvedValueOnce(fixtureProposal())
       .mockResolvedValueOnce(fixtureProposal({ status: "accepted", accepted: { by: "Bea", at: "2026-06-12T09:00:00.000Z" } }));
     mockCommentOnProposalShare.mockRejectedValueOnce(new Error("network"));

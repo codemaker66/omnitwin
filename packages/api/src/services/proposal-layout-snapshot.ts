@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { FloorPlanPoint, ProposalLayoutItem, ProposalLayoutSnapshot } from "@omnitwin/types";
-import { MAX_PROPOSAL_LAYOUT_ITEMS, TRADES_HALL_DATABASE_VENUE_SLUG, isTradesHallRoomSizeWithheld } from "@omnitwin/types";
+import { MAX_PROPOSAL_LAYOUT_ITEMS, MAX_PROPOSAL_ROOM_OUTLINE_POINTS, TRADES_HALL_DATABASE_VENUE_SLUG, isTradesHallRoomSizeWithheld } from "@omnitwin/types";
 import { assetDefinitions, configurations, placedObjects, spaces, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 
@@ -84,6 +84,7 @@ export function buildProposalLayoutSnapshot(
   if (!(roomWidthM > 0) || !(roomLengthM > 0)) return null;
 
   const items: ProposalLayoutItem[] = [];
+  let itemsOmitted = 0;
   for (const object of objects) {
     const asset = assetById.get(object.assetDefinitionId);
     if (asset === undefined) continue;
@@ -91,6 +92,8 @@ export function buildProposalLayoutSnapshot(
     const widthM = asset.widthM * scale;
     const depthM = asset.depthM * scale;
     if (!(widthM > 0) || !(depthM > 0)) continue;
+    // Past what a drawing holds a piece is counted, so that the page can say it is not drawn.
+    if (items.length >= MAX_PROPOSAL_LAYOUT_ITEMS) { itemsOmitted += 1; continue; }
 
     items.push({
       shape: inferShape(asset.category, asset.name),
@@ -101,11 +104,17 @@ export function buildProposalLayoutSnapshot(
       depthM,
       rotationDeg: (object.rotationY * 180) / Math.PI,
     });
-    if (items.length >= MAX_PROPOSAL_LAYOUT_ITEMS) break;
   }
   if (items.length === 0) return null;
 
-  return { roomWidthM, roomLengthM, items, ...(options.roomSizeWithheld === true ? { roomSizeWithheld: true as const } : {}) };
+  return {
+    roomWidthM,
+    roomLengthM,
+    items,
+    ...(outline.length <= MAX_PROPOSAL_ROOM_OUTLINE_POINTS ? { outline: outline.map((p) => ({ xM: p.x - minX, zM: p.y - minZ })) } : {}),
+    ...(items.length >= MAX_PROPOSAL_LAYOUT_ITEMS ? { itemsOmitted } : {}),
+    ...(options.roomSizeWithheld === true ? { roomSizeWithheld: true as const } : {}),
+  };
 }
 
 /**
