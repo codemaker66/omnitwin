@@ -13,8 +13,10 @@
   Edit pressed on another guest; and a guest removed meanwhile is said, with what was typed.
 - **Set the tables.** A number typed while another tab added tables took the new ones away, and their guests' seats. Such a
   number is not used: the form shows how many there are now and says why.
-- **Delete.** The question named the guests on the screen, not the ones another tab had added. The list is read again first,
-  and the question is asked again when it has changed. Nothing on the desk takes a change while a delete is going.
+- **Delete.** The question named the guests on the screen, not the ones another tab had added. The list is read again
+  first, and the question is asked again when another tab has changed the list since it was asked: also where the page had
+  taken that change up already, as its window came back. The keyboard is then on "Keep the list". From the press until the
+  delete has ended, nothing on the desk takes a change.
 - **A browser that is not keeping the list.** A press of Download ended the question asked as the tab closes, also when the
   file was never saved: the planner now says that they have it. When an earlier copy is still stored, the warning says so. A
   new list started where the device cannot be read is no longer called kept, and is not written over another tab's.
@@ -44,4 +46,7 @@
 - The room's table labels are not matched to the list's numbers: that needs the planner's own labels.
 - Another tab can still add a name in the instant between the last read and the delete. Closing that needs the delete to
   compare what it removes, in the store.
+- A change still waiting to be kept here when Delete is pressed is saved first, over a newer list from another tab, and the
+  question is then not asked again.
+- When the question is asked again, the second press of a double click on the red button can still answer it before it has been read.
 - On a browser without locks a save and a delete at the same instant can still cross (T-771).

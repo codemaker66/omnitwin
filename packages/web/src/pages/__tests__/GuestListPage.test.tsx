@@ -2024,6 +2024,83 @@ describe("the guest list page: deleting", () => {
     expect((await store.open(PLAN_ID)).kind).toBe("new");
   });
 
+  it("asks again when the page has already taken up another tab's names, as its window came back: the question had not counted them", async () => {
+    const { store, backend } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    /** The other tab adds a guest, and the press on this window gives it the focus before the click: the number changes under the pointer. */
+    const pressAfterTheyAdd = async (added: Guest, now: number): Promise<void> => {
+      await otherTabSaves(backend, (kept) => ({
+        ...kept,
+        guests: [...kept.guests, added],
+        updatedAt: new Date(Date.parse(kept.updatedAt) + 60_000).toISOString(),
+      }));
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+        await Promise.resolve();
+      });
+      const red = await within(panel).findByRole("button", { name: `Delete ${String(now)} names for good` });
+      // The press leaves the keyboard on the red button, until the question is asked anew.
+      red.focus();
+      fireEvent.click(red);
+    };
+    const askedAnew = (now: number): string =>
+      `This list was changed in another tab, so nothing was deleted. Delete the ${String(now)} names it has now? Undo cannot bring them back.`;
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    await pressAfterTheyAdd(guest(2, "Chidi Okafor"), 2);
+    expect(await within(panel).findByText(askedAnew(2))).toBeTruthy();
+    // The question asked anew counts for the list it was asked about, and no later one.
+    await pressAfterTheyAdd(guest(3, "Morag Kerr"), 3);
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Deleting the list…" })).toBeNull(); });
+    expect(within(panel).getByText(askedAnew(3))).toBeTruthy();
+    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Keep the list" }));
+    expect((await store.open(PLAN_ID)).kind).toBe("ready");
+    // Nothing is going any more, so the desk is let go.
+    expect(document.querySelector("[inert]")).toBeNull();
+
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 3 names for good" }));
+    expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
+    expect((await store.open(PLAN_ID)).kind).toBe("new");
+  });
+
+  it("takes no change from the press on, while the list is still being read again", async () => {
+    const { store: real } = await storeHolding(listOf({ title: "Dinner", guests: [guest(1, "Ailsa Fraser")] }));
+    const read = deferred<undefined>();
+    let slow = false;
+    const store: GuestListStore = {
+      ...real,
+      open: async (planId) => {
+        if (slow) await read.promise;
+        return real.open(planId);
+      },
+    };
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    slow = true;
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete 1 name for good" }));
+    await act(async () => { await Promise.resolve(); });
+    // The page is still reading: the page state's own delete has not begun.
+    expect(state().deleting).toBe(false);
+
+    // A browser lets nobody type in what is inert; the test's own page would.
+    const title = screen.getByLabelText("The event's name");
+    if (title.closest("[inert]") === null) fireEvent.change(title, { target: { value: "Typed too late" } });
+    expect(currentList().title).toBe("Dinner");
+    expect(within(panel).getByRole("button", { name: "Undo" }).closest("[inert]")).not.toBeNull();
+    expect(within(panel).getByRole("button", { name: "Deleting the list…" }).closest("[inert]")).toBeNull();
+
+    await act(async () => {
+      read.resolve(undefined);
+      await read.promise;
+    });
+    expect(await screen.findByText("There are no guests on this list yet.")).toBeTruthy();
+    expect(document.querySelector("[inert]")).toBeNull();
+  });
+
   it("holds the rest of the desk still while a delete is going, and lets it go when the browser refuses the delete", async () => {
     const { store: real } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
     const held = deferred<undefined>();

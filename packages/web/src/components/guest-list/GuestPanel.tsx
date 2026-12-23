@@ -92,6 +92,8 @@ export interface GuestPanelProps {
   readonly deleting: boolean;
   /** The planner says they have the file this very list was downloaded to. */
   readonly onHaveFile: () => void;
+  /** The delete's question is being asked, about the list as it is now. */
+  readonly onAskErase: () => void;
   /** Answers "changed" when another tab had changed the list since the question: nothing was deleted, and it is asked again. */
   readonly onErase: () => Promise<Erased>;
 }
@@ -250,7 +252,7 @@ export function GuestPanel(props: GuestPanelProps): ReactElement {
               </button>
             </div>
           )}
-          {props.canDelete && <DeleteList guests={counts.guests} onErase={props.onErase} />}
+          {props.canDelete && <DeleteList guests={counts.guests} onAsk={props.onAskErase} onErase={props.onErase} />}
         </section>
       </div>
     </aside>
@@ -349,7 +351,13 @@ function SetTablesForm({ list, firstRef, onSet, onCancel }: SetTablesFormProps):
 // safe answer first under the keyboard.
 // ---------------------------------------------------------------------------
 
-function DeleteList({ guests, onErase }: { readonly guests: number; readonly onErase: () => Promise<Erased> }): ReactElement {
+interface DeleteListProps {
+  readonly guests: number;
+  readonly onAsk: () => void;
+  readonly onErase: () => Promise<Erased>;
+}
+
+function DeleteList({ guests, onAsk, onErase }: DeleteListProps): ReactElement {
   const id = useId();
   const [asking, setAsking] = useState(false);
   const [erasing, setErasing] = useState(false);
@@ -365,6 +373,17 @@ function DeleteList({ guests, onErase }: { readonly guests: number; readonly onE
     wasAsking.current = asking;
   }, [asking]);
 
+  // Asked again, the safe answer is under the keyboard once more: a second press of the key deletes nothing unread.
+  // It waits for the delete to have ended, as a browser gives no focus to a button that is off.
+  useEffect(() => {
+    if (changed && !erasing) keepRef.current?.focus();
+  }, [changed, erasing]);
+
+  const ask = (): void => {
+    onAsk();
+    setAsking(true);
+  };
+
   const erase = async (): Promise<void> => {
     if (erasing) return;
     setErasing(true);
@@ -376,8 +395,6 @@ function DeleteList({ guests, onErase }: { readonly guests: number; readonly onE
       setAsking(again);
       setChanged(again);
     }
-    // The safe answer is under the keyboard again: a second press of what was pressed deletes nothing unread.
-    if (again) keepRef.current?.focus();
   };
 
   const keep = (): void => {
@@ -393,7 +410,7 @@ function DeleteList({ guests, onErase }: { readonly guests: number; readonly onE
 
   if (!asking) {
     return (
-      <button ref={askRef} type="button" className="gl-button gl-button--quiet" onClick={() => { setAsking(true); }}>
+      <button ref={askRef} type="button" className="gl-button gl-button--quiet" onClick={ask}>
         Delete the list from this device
       </button>
     );

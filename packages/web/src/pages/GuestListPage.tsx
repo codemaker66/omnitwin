@@ -219,13 +219,21 @@ function GuestDesk({
   useKeepWhenHidden();
   // Each delete draws the desk afresh, so nothing the planner typed, pasted or was told about a guest stays on the page.
   const [erasures, setErasures] = useState(0);
+  /** The list the delete's question was asked about, by `takeUps` then. */
+  const askedAbout = useRef(0);
+  const askErase = (): void => { askedAbout.current = useGuestListStore.getState().takeUps; };
   const erase = async (): Promise<Erased> => {
     // The question gave a number. What another tab has kept since is taken up first, and the planner is
-    // asked again about the list as it is now. A change made here goes first, as a take-up never drops one.
-    const shown = useGuestListStore.getState().takeUps;
+    // asked again about the list as it is now. It may be on the page already: the press that brings this
+    // window back takes it up before the click, and the number changes under the pointer. So the list is
+    // compared with the one asked about, not with the one at the press. A change made here goes first, as
+    // a take-up never drops one.
     await useGuestListStore.getState().flush();
     await useGuestListStore.getState().refresh();
-    if (useGuestListStore.getState().takeUps !== shown) return "changed";
+    if (useGuestListStore.getState().takeUps !== askedAbout.current) {
+      askErase();
+      return "changed";
+    }
     // Only a delete that took draws the desk afresh. One the browser refused leaves the list on the page, which says so.
     if (await useGuestListStore.getState().eraseList()) setErasures((n) => n + 1);
     return "tried";
@@ -241,7 +249,7 @@ function GuestDesk({
   } else if (phase === "unreadable" || list === null) {
     body = <Unreadable />;
   } else {
-    body = <ReadyDesk key={erasures} planId={planId} list={list} room={room} photoStore={photoStore} onErase={erase} afterErase={erasures > 0} />;
+    body = <ReadyDesk key={erasures} planId={planId} list={list} room={room} photoStore={photoStore} onAskErase={askErase} onErase={erase} afterErase={erasures > 0} />;
   }
   return <div className="gl" data-register="ivory" data-testid="guest-list-page">{body}</div>;
 }
@@ -326,16 +334,20 @@ interface ReadyDeskProps {
   readonly list: GuestList;
   readonly room: RoomState;
   readonly photoStore?: GuestPhotoStore;
+  /** The delete's question is being asked, about the list as it is on the page now. */
+  readonly onAskErase: () => void;
   readonly onErase: () => Promise<Erased>;
   /** This desk was drawn after a delete: the focus starts on the sheet's heading. */
   readonly afterErase: boolean;
 }
 
-function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: ReadyDeskProps): ReactElement {
+function ReadyDesk({ planId, list, room, photoStore, onAskErase, onErase, afterErase }: ReadyDeskProps): ReactElement {
   const id = useId();
   const kept = useGuestListStore((s) => s.kept);
   const earlierKept = useGuestListStore((s) => s.earlierKept);
-  const deleting = useGuestListStore((s) => s.deleting);
+  /** Delete was pressed, and has not yet ended or been asked again: a change made while the list is read again would go with it. */
+  const [pressed, setPressed] = useState(false);
+  const deleting = useGuestListStore((s) => s.deleting) || pressed;
   const still = useHeldStill(deleting);
   const unread = useGuestListStore((s) => s.unread);
   const notice = useGuestListStore((s) => s.notice);
@@ -349,12 +361,14 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
   const photos = useGuestPhotos(planId, photoIds, photoStore);
   /** A delete first stops this desk's attaches and waits for them, so none stores a portrait after the list has gone. */
   const eraseWithPortraits = async (): Promise<Erased> => {
-    await photos.stopAll();
+    setPressed(true);
     try {
+      await photos.stopAll();
       return await onErase();
     } finally {
       // A delete that did not take keeps this desk, and its attaches run again; one that took draws a new desk.
       photos.resume();
+      setPressed(false);
     }
   };
 
@@ -793,7 +807,7 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
 
   return (
     <div className="gl-desk" data-testid="guest-list-desk">
-      {/* While a delete is going no change is taken, so nothing here offers one. */}
+      {/* From the press of Delete until it has ended no change is taken, so nothing here offers one. */}
       <main className="gl-sheet" ref={still}>
         <header className="gl-head">
           <h1 className="gl-eyebrow" ref={headingRef} tabIndex={-1}>Guest list</h1>
@@ -1023,6 +1037,7 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
         // be keeping it after all. (The file holds the guests' names, their parties, table numbers and
         // seats; not the event's name, its date or the tables' own names.)
         onHaveFile={() => { useGuestListStore.getState().listDownloaded(); }}
+        onAskErase={onAskErase}
         onErase={eraseWithPortraits}
       />
     </div>
