@@ -194,7 +194,10 @@ function watchFor(selector: string): { readonly shown: () => boolean } {
   };
 }
 
-/** A plan open in the page whose reload then failed: the choice a save clash offers, with the connection gone. */
+/**
+ * A plan open in the page whose reload then failed, with the connection gone. The store's reload was a save clash's one
+ * answer until the planner offered both versions in place; nothing in the planner asks for it any more.
+ */
 async function openThenFailTheReload(): Promise<Router> {
   configApi.getPublicConfig.mockResolvedValue(plan("plan-open"));
   const router = openAt("/plan/plan-open");
@@ -206,8 +209,8 @@ async function openThenFailTheReload(): Promise<Router> {
 }
 
 /**
- * The same as it really comes about: a piece is moved, the save of that is refused because someone else's change
- * reached the server first, and Reload, the choice that clash offers, is pressed with the connection gone.
+ * The same as it used to come about: a piece is moved, the save of that is refused because someone else's change
+ * reached the server first, and the saved version is asked for with the connection gone.
  */
 async function clashThenFailTheReload(): Promise<Router> {
   configApi.getPublicConfig.mockResolvedValue(plan("plan-open"));
@@ -572,9 +575,6 @@ describe("a plan that will not open (T-837)", () => {
       await plannerOpenOn("plan-new");
       expect(address(router)).toBe("/plan/plan-new");
     });
-
-    // That nothing is sent again, and nothing is said to be kept, for work someone let go when they asked for the
-    // saved version is checked with the planner's real bridge in EditorPage.load-failure-bridge.test.tsx.
 
     it("shows that the planner is opening on the way to the new plan, and never the failure again", async () => {
       const router = await openThenFailTheReload();

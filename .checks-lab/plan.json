@@ -1,0 +1,86 @@
+{
+ "parts": {
+  "1": {
+   "steps": [],
+   "faults": {
+    "against": "named.txt",
+    "workers": 4,
+    "names": [
+     "submit-words-outlive-the-choice",
+     "a-save-offered-with-nothing-to-send",
+     "older-drafts-have-no-age",
+     "try-again-asks-nothing-more",
+     "brought-back-over-an-unsaved-change",
+     "lock-promises-a-copy",
+     "with-the-venue-and-nothing-said",
+     "a-choice-offered-with-the-venue",
+     "own-version-brought-back-over-a-newer-one",
+     "the-newest-of-several-called-the-newer"
+    ]
+   }
+  },
+  "2": {
+   "steps": [],
+   "faults": {
+    "against": "named.txt",
+    "workers": 4,
+    "names": [
+     "held-notice-comes-back-later",
+     "one-heading-for-both-versions-beneath",
+     "kept-time-is-the-time-of-the-change",
+     "waiting-copy-ages-while-the-page-is-open",
+     "bring-it-back-does-nothing",
+     "submit-leaves-the-choice-put-away",
+     "signed-out-and-nothing-said",
+     "a-save-offered-with-the-venue",
+     "a-save-said-to-be-enough"
+    ]
+   }
+  },
+  "3": {
+   "steps": [],
+   "faults": {
+    "against": "named.txt",
+    "workers": 4,
+    "names": [
+     "held-though-nothing-would-be-lost",
+     "age-from-the-last-change-as-it-opens",
+     "next-layout-forgets-the-version-kept",
+     "copy-written-over-and-nobody-told",
+     "bring-it-back-leaves-the-keyboard",
+     "submit-names-no-clash",
+     "a-room-opens-by-itself",
+     "a-guest-asked-to-sign-in",
+     "which-comes-back-first-unsaid"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "the-two-new-cases-beside-busy-processes",
+     "run": "PART=4 BUSY=3 SPECS=\"planner-work-survives\" bash .checks-lab/e2e.sh the-two-new-cases-beside-busy-processes -g \"(only Keep mine replaces it|opened again asks once more)$\" --repeat-each=10"
+    }
+   ],
+   "faults": {
+    "against": "named.txt",
+    "workers": 4,
+    "names": [
+     "held-for-the-open-document-only",
+     "age-from-the-last-change-as-it-sweeps",
+     "next-layout-calls-everything-kept",
+     "first-answer-stands-once-it-is-kept",
+     "lock-offers-retry",
+     "own-version-on-this-page-unsaid",
+     "the-room-it-was-pressed-for-opens",
+     "two-versions-beneath-named-as-one",
+     "left-without-one-of-two"
+    ]
+   }
+  }
+ }
+}
