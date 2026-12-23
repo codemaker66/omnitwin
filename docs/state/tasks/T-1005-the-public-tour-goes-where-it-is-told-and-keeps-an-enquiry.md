@@ -43,9 +43,8 @@
 
 - On hosted runners, 23 December: the cases that changed, on master's code, where those named to fail there fail, and on this code;
   the suites beside them; each decision deliberately broken, one at a time; four of the tour's five browser specs; the production build
-  with its size limits; and the whole suites. The pull request gives the numbers. Three of the planted faults are not caught. One changes
-  nothing a visitor can meet. One takes away one of two guards that hold the same thing. The third, the tour's page not telling a ride
-  where the glide before it lands, has no case, because no test here draws that page and picks a room.
+  with its size limits; and the whole suites. The pull request gives the numbers. Two of the planted faults are not caught. One changes
+  nothing a visitor can meet. One takes away one of two guards that hold the same thing.
 - In a browser, with made-up answers: the enquiry form at 320, 390 and 1440 wide: empty, on its way, when nobody can tell, sent,
   refused, and what the next opening says.
 
