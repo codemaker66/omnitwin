@@ -1,0 +1,61 @@
+VenueSettings with somebody else at the same details > sends only the box that was changed, with what it was showing
+VenueSettings with somebody else at the same details > shows both addresses in full, saves nothing until one is chosen, and then goes over the one that was read
+VenueSettings with somebody else at the same details > takes a colleague's change into a box nobody touched, and asks only about the one both changed
+VenueSettings with somebody else at the same details > keeps what is typed while a save is on its way
+VenueSettings with somebody else at the same details > calls it saved when the answer was lost and the venue, read again, has it
+VenueSettings with somebody else at the same details > says the change is not there when the venue, read again, does not have it, and keeps it in the box
+VenueSettings with somebody else at the same details > says it cannot tell when the venue cannot be read either, and later goes over its own earlier save without asking
+VenueSettings with somebody else at the same details > asks when what stands there is a colleague's, though an earlier save of this form went unanswered
+VenueSettings with somebody else at the same details > shows nothing of a venue that was left before it had loaded
+AdminPanel after a press whose answer never came > calls a venue created when the registry, read again, has it
+AdminPanel after a press whose answer never came > keeps what was typed for a venue the registry does not list, and says that it is not there
+AdminPanel after a press whose answer never came > says it cannot tell when the registry cannot be read either; a second press that finds the slug taken finds its own venue
+AdminPanel after a press whose answer never came > does not take a colleague's venue of the same slug for this person's own
+AdminPanel after a press whose answer never came > calls a space created when the venue, read again, has just what was sent
+AdminPanel after a press whose answer never came > does not call a space created when the one of that name has another height
+AdminPanel after a press whose answer never came > holds the form's fields while a space is on its way
+AdminPanel after a press whose answer never came > calls a change saved when the space, read again, has it
+AdminPanel after a press whose answer never came > keeps the change in the form when the space, read again, does not have it
+AdminPanel after a press whose answer never came > says that the space is gone when it was deleted under the form
+AdminPanel after a press whose answer never came > keeps what still holds a venue in the question it answers, and deletes nothing
+AdminPanel after a press whose answer never came > offers a space back once the venue, read again, shows it gone
+AdminPanel after a press whose answer never came > says a space is still there when its delete went unanswered and did nothing
+AdminPanel after a press whose answer never came > calls a space back when its Undo went unanswered and the venue has it again
+AdminPanel when somebody else changed the room that is open > holds Save until something is changed; the same height written another way is no change
+AdminPanel when somebody else changed the room that is open > shows both heights, saves nothing until one is chosen, and then sends the chosen one over what was shown
+AdminPanel when somebody else changed the room that is open > puts what is saved into the box when that is chosen, and has nothing left to save
+AdminPanel when somebody else changed the room that is open > shows every corner of two floor plans that differ in their last one
+AdminPanel when somebody else changed the room that is open > goes over this dialog's own earlier press, whose answer never came, without asking
+AdminPanel after a press whose answer never came > takes a venue or a space that is gone already as deleted, and asks nothing more
+a venue list longer than one page > is read to its end (shared: false), each venue once and in order
+a venue list longer than one page > is read to its end (shared: true), each venue once and in order
+a venue list longer than one page > stops when a page comes back empty, though the count says there is more
+a venue list longer than one page > fails as a whole when a later page fails: a short list never passes for all of it
+PolygonEditor > moves a corner that is dragged to where it is let go
+PolygonEditor > takes hold of a corner within a fingertip's reach, and adds none on the way
+PolygonEditor > holds the page still for a finger on a corner only
+PolygonEditor > removes nothing when a finger is held on a corner
+PolygonEditor > moves a corner to the distances typed for it, and lights it in both places
+PolygonEditor > leaves the corner where it was over something that is no distance, and says so
+PolygonEditor > says how long each wall is, back to the first corner
+PolygonEditor > builds a whole room from the keyboard: each new corner is ready to be typed
+PolygonEditor > puts a new corner into the wall after the one in hand
+PolygonEditor > removes a corner by its button and keeps the keyboard in the list
+PolygonEditor > removes the corner in hand with Delete on the drawing, never below three
+ChangeoverSettings when an answer never comes, or a colleague was there first > shows the time kept when the times, read again, have it kept
+ChangeoverSettings when an answer never comes, or a colleague was there first > says a change is not there, keeps the minutes typed, and says it cannot tell when the times cannot be read
+ChangeoverSettings when an answer never comes, or a colleague was there first > shows a colleague's time found by the second read, not this person's as saved
+ChangeoverSettings when an answer never comes, or a colleague was there first > takes away a time a colleague has removed, and says that the change was not saved
+ChangeoverSettings when an answer never comes, or a colleague was there first > does not remove a time that has changed since it was read: it shows the new one first
+ChangeoverSettings when an answer never comes, or a colleague was there first > says a time is still here when its removal went unanswered and did nothing
+ChangeoverSettings when an answer never comes, or a colleague was there first > changes nothing under another venue when an answer for the one left comes late
+ForwardBookSettings when an answer never comes, or a colleague was there first > shows the room's dates as shown when the check was recorded though its answer was lost
+ForwardBookSettings when an answer never comes, or a colleague was there first > says no check is recorded, and keeps the note, when the rooms read again have none
+ForwardBookSettings when an answer never comes, or a colleague was there first > names the colleague whose check it found instead
+ForwardBookSettings when an answer never comes, or a colleague was there first > never says dates are still shown, or that nothing changed, when it cannot tell
+ForwardBookSettings when an answer never comes, or a colleague was there first > shows dates hidden when the rooms, read again, have the check cleared
+ForwardBookSettings when an answer never comes, or a colleague was there first > says the check still stands when the rooms, read again, still have it
+ForwardBookSettings when an answer never comes, or a colleague was there first > shows the colleague's new check, not "Dates hidden", when the old one was cleared and a new one recorded since
+ForwardBookSettings when an answer never comes, or a colleague was there first > says who records the checks when the API refuses the press
+ForwardBookSettings when an answer never comes, or a colleague was there first > promises no dates where assistants and the website do not answer for the venue, before a press and after it
+forward-book words > promises nothing where assistants and the website do not answer for the venue

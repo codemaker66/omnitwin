@@ -11,6 +11,7 @@ import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { canReadDiary, canRecordForwardBook } from "../utils/query.js";
 import { USER_DISPLAY_NAME_MAX, userDisplayName } from "../utils/user-display-name.js";
+import { PUBLIC_DISCOVERY_VENUES } from "../services/public-discovery.js";
 
 // ---------------------------------------------------------------------------
 // The forward book on the Diary, room by room (Blake, 17 October 2026: "hide
@@ -22,6 +23,10 @@ import { USER_DISPLAY_NAME_MAX, userDisplayName } from "../utils/user-display-na
 // which hides the room's dates again. Everyone who reads the Diary may see
 // where each room stands and who said so, and when. Records are never
 // deleted: a cleared record keeps who cleared it and when.
+//
+// A record shows nothing for a venue the public surfaces do not answer for
+// (PUBLIC_DISCOVERY_VENUES): the list says which it is, so that Venue settings
+// promises no more than happens.
 //
 // The public read (services/public-discovery.ts) selects only the room and
 // the time of each standing record: never a name or a note.
@@ -78,15 +83,19 @@ async function actorName(db: Database, user: { readonly id: string; readonly nam
 
 export async function forwardBookRoutes(
   server: FastifyInstance,
-  opts: { db: Database },
+  opts: {
+    db: Database;
+    /** The venues the public surfaces answer for; PUBLIC_DISCOVERY_VENUES by default. */
+    publicVenues?: readonly { readonly dbSlug: string }[];
+  },
 ): Promise<void> {
-  const { db } = opts;
+  const { db, publicVenues = PUBLIC_DISCOVERY_VENUES } = opts;
 
-  const venueExists = async (venueId: string): Promise<boolean> => {
-    const [venue] = await db.select({ id: venues.id }).from(venues)
+  const liveVenue = async (venueId: string): Promise<{ readonly slug: string } | undefined> => {
+    const [venue] = await db.select({ slug: venues.slug }).from(venues)
       .where(and(eq(venues.id, venueId), isNull(venues.deletedAt)))
       .limit(1);
-    return venue !== undefined;
+    return venue;
   };
 
   const standingCheck = (spaceId: string) => db.select(CHECK_COLUMNS)
@@ -105,7 +114,8 @@ export async function forwardBookRoutes(
     if (!canReadDiary(request.user, venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
-    if (!await venueExists(venueId)) {
+    const venue = await liveVenue(venueId);
+    if (venue === undefined) {
       return reply.status(404).send({ error: "Venue not found", code: "NOT_FOUND" });
     }
 
@@ -134,7 +144,8 @@ export async function forwardBookRoutes(
         previous: current === null ? clearedBySpace.get(room.id) ?? null : null,
       };
     });
-    return { data: { rooms: data } };
+    const servedPublicly = publicVenues.some((served) => served.dbSlug === venue.slug);
+    return { data: { rooms: data, servedPublicly } };
   });
 
   // POST /venues/:venueId/forward-book — record that a room's whole forward
@@ -156,7 +167,7 @@ export async function forwardBookRoutes(
     if (!parsed.success) {
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
     }
-    if (!await venueExists(venueId)) {
+    if (await liveVenue(venueId) === undefined) {
       return reply.status(404).send({ error: "Venue not found", code: "NOT_FOUND" });
     }
     // The room must be this venue's: another venue's room is not found here.

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TurnaroundRuleSetting, TurnaroundRulesResponse } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
@@ -141,7 +141,7 @@ describe("ChangeoverSettings", () => {
     const confirm = screen.getByRole("group", { name: "Remove the time for Grand Hall, wedding?" });
     expect(within(confirm).getByText("Grand Hall will use the time for Grand Hall: 2 h.")).toBeDefined();
     fireEvent.click(within(confirm).getByRole("button", { name: "Remove" }));
-    await waitFor(() => { expect(mocks.retire).toHaveBeenCalledWith(VENUE, WEDDING.id); });
+    await waitFor(() => { expect(mocks.retire).toHaveBeenCalledWith(VENUE, WEDDING); });
     await waitFor(() => { expect(screen.queryByText("Set by Morag Sinclair, 21 Sep 2026")).toBeNull(); });
   });
 
@@ -212,5 +212,133 @@ describe("ChangeoverSettings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findAllByText("Grand Hall", { selector: ".changeovers__room" })).toHaveLength(2);
     expect(mocks.list).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("ChangeoverSettings when an answer never comes, or a colleague was there first", () => {
+  const LOST = new Error("Failed to fetch");
+  const LATER = "2026-09-26T20:00:00.000Z";
+  const keepAll = async (): Promise<void> => {
+    fireEvent.click(await screen.findByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" }));
+  };
+  const removeWedding = async (): Promise<void> => {
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the time for Grand Hall, wedding" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Remove the time for Grand Hall, wedding?" })).getByRole("button", { name: "Remove" }));
+  };
+  const setHall = async (minutes: string): Promise<void> => {
+    fireEvent.click(await screen.findByRole("button", { name: "Change the time for Grand Hall, any event" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, any event" }), { target: { value: minutes } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  };
+
+  it("shows the time kept when the times, read again, have it kept", async () => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    await screen.findAllByText("Grand Hall", { selector: ".changeovers__room" });
+    mocks.update.mockRejectedValue(LOST);
+    mocks.list.mockResolvedValue(response([{ ...ALL, confirmedAt: LATER, updatedAt: LATER, updatedByName: "Elaine MacGregor" }, HALL_RULE, WEDDING]));
+    await keepAll();
+    expect(await within(row("All rooms", "Any event")).findByText("Set by Elaine MacGregor, 26 Sep 2026")).toBeDefined();
+    expect(screen.queryByText(/could not/u)).toBeNull();
+  });
+
+  it("says a change is not there, keeps the minutes typed, and says it cannot tell when the times cannot be read", async () => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    await screen.findAllByText("Grand Hall", { selector: ".changeovers__room" });
+    mocks.update.mockRejectedValue(LOST);
+    await setHall("105");
+    expect(await screen.findByText("We could not confirm that save. Read again just now, it still says 2 h. Save it again.")).toBeDefined();
+    expect(screen.getByRole<HTMLInputElement>("spinbutton", { name: "Minutes for Grand Hall, any event" }).value).toBe("105");
+    mocks.list.mockRejectedValue(LOST);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/We cannot tell whether that was saved/u)).toBeDefined();
+  });
+
+  it("shows a colleague's time found by the second read, not this person's as saved", async () => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    await screen.findAllByText("Grand Hall", { selector: ".changeovers__room" });
+    mocks.update.mockRejectedValue(LOST);
+    mocks.list.mockResolvedValue(response([ALL, { ...HALL_RULE, minutes: 150, updatedAt: LATER }, WEDDING]));
+    await setHall("105");
+    expect(await screen.findByText("Someone changed this a moment ago. It now says 2 h 30.")).toBeDefined();
+  });
+
+  it("takes away a time a colleague has removed, and says that the change was not saved", async () => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    await screen.findAllByText("Grand Hall", { selector: ".changeovers__room" });
+    mocks.update.mockRejectedValue(new ApiError(404, "Not found", "NOT_FOUND"));
+    await setHall("105");
+    expect(await screen.findByText(/The time for Grand Hall, any event was removed a moment ago, so yours was not saved/u)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Change the time for Grand Hall, any event" })).toBeNull();
+  });
+
+  it("does not remove a time that has changed since it was read: it shows the new one first", async () => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    await screen.findAllByText("Grand Hall", { selector: ".changeovers__room" });
+    mocks.retire.mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", { ...WEDDING, minutes: 240, updatedAt: LATER }))
+      .mockResolvedValueOnce(undefined);
+    await removeWedding();
+    expect(await screen.findByText("Someone changed this a moment ago. It now says 4 h. It has not been removed.")).toBeDefined();
+    expect(within(row("Grand Hall", "Wedding")).getByText("4 h")).toBeDefined();
+    // Having seen it, they may still remove it: that press names the time they saw.
+    await removeWedding();
+    await waitFor(() => { expect(mocks.retire).toHaveBeenLastCalledWith(VENUE, { ...WEDDING, minutes: 240, updatedAt: LATER }); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Change the time for Grand Hall, wedding" })).toBeNull(); });
+  });
+
+  it.each([
+    ["gone already", new ApiError(404, "Not found", "NOT_FOUND"), [ALL, HALL_RULE, WEDDING]],
+    ["unanswered, and gone when read again", LOST, [ALL, HALL_RULE]],
+  ] as const)("takes the row away when the removal is %s", async (_state, failure, rules) => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    await screen.findAllByText("Grand Hall", { selector: ".changeovers__room" });
+    mocks.retire.mockRejectedValue(failure);
+    mocks.list.mockResolvedValue(response([...rules]));
+    await removeWedding();
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Change the time for Grand Hall, wedding" })).toBeNull(); });
+    expect(screen.queryByText(/could not/u)).toBeNull();
+  });
+
+  it("says a time is still here when its removal went unanswered and did nothing", async () => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    await screen.findAllByText("Grand Hall", { selector: ".changeovers__room" });
+    mocks.retire.mockRejectedValue(LOST);
+    await removeWedding();
+    expect(await screen.findByText("We could not confirm that. Read again just now, the time is still here. Remove it again.")).toBeDefined();
+  });
+
+  it.each([
+    ["there", 45, null],
+    ["not there", null, "We could not confirm that. The times, read again just now, do not have it. Add it again."],
+    ["there with a colleague's minutes", 60, "Saloon already has a time for any event. It is listed above."],
+  ] as const)("says what stands when an added time goes unanswered and is %s", async (_state, minutes, words) => {
+    render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    await screen.findAllByText("Grand Hall", { selector: ".changeovers__room" });
+    mocks.create.mockRejectedValue(LOST);
+    if (minutes !== null) mocks.list.mockResolvedValue(response([ALL, HALL_RULE, WEDDING, rule("00000000-0000-4000-8000-00000000a004", SALOON, null, minutes)]));
+    const addForm = screen.getByRole("form", { name: "Add a changeover time" });
+    fireEvent.change(within(addForm).getByRole("spinbutton", { name: "Minutes" }), { target: { value: "45" } });
+    fireEvent.click(within(addForm).getByRole("button", { name: "Add" }));
+    if (words !== null) expect(await screen.findByText(words)).toBeDefined();
+    if (minutes !== null) expect(await waitFor(() => row("Saloon", "Any event"))).toBeDefined();
+    await waitFor(() => { expect(within(addForm).getByRole("button", { name: "Add" }).getAttribute("aria-busy")).toBe("false"); });
+    // Added after all: nothing is said of this add. (Once every room has a
+    // time, the untouched form says so of "All rooms", as it always has.)
+    if (words === null) {
+      expect(within(addForm).queryByRole("status")).toBeNull();
+      expect(screen.queryByText(/could not|Saloon already has/u)).toBeNull();
+    }
+  });
+
+  it("changes nothing under another venue when an answer for the one left comes late", async () => {
+    let answer: (saved: TurnaroundRuleSetting) => void = () => undefined;
+    mocks.update.mockReturnValue(new Promise<TurnaroundRuleSetting>((resolve) => { answer = resolve; }));
+    const { rerender } = render(<ChangeoverSettings venueId={VENUE} canEdit />);
+    await keepAll();
+    mocks.list.mockResolvedValue(response([{ ...ALL, minutes: 30 }]));
+    rerender(<ChangeoverSettings venueId="00000000-0000-4000-8000-000000000200" canEdit />);
+    expect(await screen.findByText("30 min")).toBeDefined();
+    await act(async () => { answer({ ...ALL, minutes: 90, updatedAt: LATER }); await Promise.resolve(); });
+    expect(screen.getByText("30 min")).toBeDefined();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Change the time for All rooms, any event" }).disabled).toBe(false);
   });
 });

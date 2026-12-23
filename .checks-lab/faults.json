@@ -1,0 +1,417 @@
+{
+ "every-box-is-sent": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "    const sending = changedFields(desk);\n",
+  "to": "    const sending: readonly VenueField[] = [\"name\", \"address\", \"brandColour\", \"logoUrl\"];\n"
+ },
+ "a-save-does-not-say-what-it-saw": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "updateVenue(venueId, { ...changes, expected: shown });",
+  "to": "updateVenue(venueId, { ...changes });"
+ },
+ "a-refusal-asks-nothing": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "        show((held) => meetStored(held, changed));\n",
+  "to": ""
+ },
+ "a-save-goes-before-the-choice": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "    asked.length === 0 &&\n    isDirty &&",
+  "to": "    isDirty &&"
+ },
+ "a-lost-answer-is-a-refusal": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "} else if (saveMayHaveLanded(error)) {",
+  "to": "} else if (error === null) {"
+ },
+ "a-save-read-back-is-not-believed": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "now !== null && sending.every((field) => now[field] === changes[field])",
+  "to": "now !== null && sending.length === 0"
+ },
+ "its-own-earlier-save-is-a-colleagues": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "      if (now === null || !ownEarlier) throw error;\n",
+  "to": "      if (now === null || !ownEarlier || ownEarlier) throw error;\n"
+ },
+ "a-colleagues-change-is-its-own": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "sent[field] !== undefined && sent[field] === now[field]",
+  "to": "sent[field] !== undefined"
+ },
+ "what-is-not-known-is-not-there": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "          say(now === null ? NOT_KNOWN : NOT_THERE);\n",
+  "to": "          say(NOT_THERE);\n"
+ },
+ "a-venue-since-left-is-shown": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "      if (!isCurrent()) return;\n      setDesk(openVenueDesk(data));\n",
+  "to": "      setDesk(openVenueDesk(data));\n"
+ },
+ "the-keyboard-is-dropped-after-the-choice": {
+  "file": "packages/web/src/components/dashboard/VenueSettings.tsx",
+  "from": "                  settledHere.current = true;\n",
+  "to": ""
+ },
+ "the-question-does-not-take-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/SavedOrYours.tsx",
+  "from": "  useEffect(() => { groupRef.current?.focus(); }, [asked]);\n",
+  "to": ""
+ },
+ "words-typed-meanwhile-go": {
+  "file": "packages/web/src/components/dashboard/venue-settings-form.ts",
+  "from": "desk.form[field] === pressed[field] ? boxes[field] : desk.form[field]",
+  "to": "boxes[field]"
+ },
+ "a-second-read-forgets-the-question": {
+  "file": "packages/web/src/components/dashboard/venue-settings-form.ts",
+  "from": "ask.includes(field) || (desk.asked.includes(field) && !same(field, typed, now))",
+  "to": "ask.includes(field)"
+ },
+ "the-saved-one-is-not-put-in": {
+  "file": "packages/web/src/components/dashboard/venue-settings-form.ts",
+  "from": "choice === \"saved\" ? { ...desk.form",
+  "to": "choice === \"yours\" ? { ...desk.form"
+ },
+ "an-untouched-box-keeps-the-old-words": {
+  "file": "packages/web/src/lib/saved-or-yours.ts",
+  "from": "    take: moved.filter((field) => same(field, typed, shown)),\n",
+  "to": "    take: [],\n"
+ },
+ "nothing-is-ever-asked": {
+  "file": "packages/web/src/lib/saved-or-yours.ts",
+  "from": "    ask: moved.filter((field) => !same(field, typed, shown) && !same(field, typed, now)),\n",
+  "to": "    ask: [],\n"
+ },
+ "the-same-words-are-asked-about": {
+  "file": "packages/web/src/lib/saved-or-yours.ts",
+  "from": " && !same(field, typed, now)),\n",
+  "to": "),\n"
+ },
+ "a-venue-made-is-not-found": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "!known.has(venue.id) && venue.slug === sent.slug && venue.name === sent.name && venue.address === sent.address",
+  "to": "venue.slug === \"\""
+ },
+ "a-colleagues-venue-is-this-one": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "!known.has(venue.id) && venue.slug === sent.slug && venue.name === sent.name && venue.address === sent.address",
+  "to": "!known.has(venue.id) && venue.slug === sent.slug"
+ },
+ "its-own-venue-is-a-slug-taken": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "      if (!saveMayHaveLanded(error) && !(unsureBefore && isSlugTaken(error))) {\n        addToast(",
+  "to": "      if (!saveMayHaveLanded(error)) {\n        addToast("
+ },
+ "a-space-of-another-height-is-this-one": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": " && changedRoomFields(sent, storedRoom(space)).length === 0",
+  "to": ""
+ },
+ "a-space-save-does-not-say-what-it-saw": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "editingSpace.id, { ...changes, expected });",
+  "to": "editingSpace.id, { ...changes });"
+ },
+ "a-space-changed-elsewhere-asks-nothing": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "        meet(changed);\n",
+  "to": ""
+ },
+ "a-space-is-saved-before-the-choice": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "    editSpaceAsked.length > 0 ||\n",
+  "to": ""
+ },
+ "no-change-can-be-saved": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "    editSpaceChanges.length === 0 ||\n",
+  "to": ""
+ },
+ "its-own-earlier-space-save-is-a-colleagues": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "        if (!ownEarlier) throw error;\n",
+  "to": "        if (!ownEarlier || ownEarlier) throw error;\n"
+ },
+ "a-space-save-read-back-is-not-believed": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "} else if (editSpaceChanges.every((field) => sameRoomField(field, storedRoom(room), typed))) {",
+  "to": "} else if (editSpaceChanges.length === 0) {"
+ },
+ "a-space-gone-under-the-form-is-a-failure": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "      } else if (isMissing(error)) {\n        setDoubt({ about: \"editSpace\"",
+  "to": "      } else if (error === null) {\n        setDoubt({ about: \"editSpace\""
+ },
+ "a-refused-space-is-told-in-passing": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "=== person) setDoubt({ about: \"deleteSpace\", words: actionError(error, \"The space could not be deleted.\") });",
+  "to": "=== person) addToast(actionError(error, \"The space could not be deleted.\"), \"error\", { person });"
+ },
+ "a-refused-space-is-told-to-whoever-is-there": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "        if ((useAuthStore.getState().user?.id ?? null) === person) setDoubt({ about: \"deleteSpace\"",
+  "to": "        if (person !== \"nobody\") setDoubt({ about: \"deleteSpace\""
+ },
+ "a-refused-venue-is-told-in-passing": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "        setDoubt({ about: \"deleteVenue\", words: actionError(error, \"The venue could not be deleted.\") });",
+  "to": "        addToast(actionError(error, \"The venue could not be deleted.\"), \"error\");"
+ },
+ "a-space-deleted-already-is-a-failure": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "      if (isMissing(error)) {\n        deleted();\n      } else if (!saveMayHaveLanded(error)) {\n        // In the question itself, as for a venue, and only to the person who pressed: the server's words name the room.\n",
+  "to": "      if (error === null) {\n        deleted();\n      } else if (!saveMayHaveLanded(error)) {\n        // In the question itself, as for a venue, and only to the person who pressed: the server's words name the room.\n"
+ },
+ "a-venue-deleted-already-is-a-failure": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "      if (isMissing(error)) {\n        deleted();\n      } else if (!saveMayHaveLanded(error)) {\n        // Said in the question itself: a notice would be gone before what still holds the venue is read.\n",
+  "to": "      if (error === null) {\n        deleted();\n      } else if (!saveMayHaveLanded(error)) {\n        // Said in the question itself: a notice would be gone before what still holds the venue is read.\n"
+ },
+ "a-space-gone-is-not-seen": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "now !== null && now.spaces.every((space) => space.id !== spaceId)",
+  "to": "now !== null && spaceId === \"\""
+ },
+ "a-space-brought-back-is-not-seen": {
+  "file": "packages/web/src/components/dashboard/AdminPanel.tsx",
+  "from": "now?.spaces.some((space) => space.id === room.id) === true) back();",
+  "to": "now?.spaces.length === -1) back();"
+ },
+ "the-last-corner-is-left-out": {
+  "file": "packages/web/src/components/dashboard/registry-lost-answer.ts",
+  "from": "const corners = points.map(",
+  "to": "const corners = points.slice(0, -1).map("
+ },
+ "only-twenty-venues-are-read": {
+  "file": "packages/web/src/api/spaces.ts",
+  "from": "  while (offset < total) {\n",
+  "to": "  while (offset < 0) {\n"
+ },
+ "a-short-list-passes-for-the-whole": {
+  "file": "packages/web/src/api/spaces.ts",
+  "from": "const page = await read(`/venues?limit=${String(VENUE_PAGE)}&offset=${String(offset)}`);",
+  "to": "const page = await read(`/venues?limit=${String(VENUE_PAGE)}&offset=${String(offset)}`).catch(() => ({ data: [] as Venue[] }));"
+ },
+ "an-empty-page-is-a-failure": {
+  "file": "packages/web/src/api/spaces.ts",
+  "from": "    if (page.data.length === 0) break;\n",
+  "to": "    if (page.data.length === 0) throw new Error(\"no more\");\n"
+ },
+ "a-finger-needs-a-mouses-aim": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "touch ? TOUCH_HIT_RADIUS_PX / ratio : VERTEX_HIT_RADIUS_PX",
+  "to": "VERTEX_HIT_RADIUS_PX"
+ },
+ "taking-a-corner-adds-one": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "    tookCorner.current = true;\n",
+  "to": ""
+ },
+ "a-finger-on-a-corner-scrolls-the-page": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "cornerAt(touch.clientX, touch.clientY, true) !== null) event.preventDefault();",
+  "to": "cornerAt(touch.clientX, touch.clientY, true) === null) event.preventDefault();"
+ },
+ "a-held-finger-removes-the-corner": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "    if (\"pointerType\" in e.nativeEvent && e.nativeEvent.pointerType === \"touch\") return;\n",
+  "to": ""
+ },
+ "a-typed-distance-does-nothing": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "          if (metres !== null) onChange(metres);\n",
+  "to": ""
+ },
+ "what-is-no-distance-goes-unsaid": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "          if (typed !== null && readMetres(typed) === null) onUnreadable(typed);\n",
+  "to": ""
+ },
+ "the-last-wall-is-missing": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "            const next = value[(i + 1) % value.length];\n",
+  "to": "            const next = value[i + 1];\n"
+ },
+ "a-new-corner-goes-to-the-end": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "    next.splice(after + 1, 0, newCornerAfter(value, after));\n",
+  "to": "    next.push(newCornerAfter(value, after));\n"
+ },
+ "a-new-corner-does-not-take-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "    focusNext.current = after + 1;\n",
+  "to": ""
+ },
+ "removing-a-corner-drops-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "                    focusNext.current = value.length === 1 ? \"add\" : Math.min(i, value.length - 2);\n",
+  "to": ""
+ },
+ "delete-goes-below-three": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "selected >= value.length || value.length <= MIN_POLYGON_POINTS) return;",
+  "to": "selected >= value.length) return;"
+ },
+ "a-drag-leaves-noise-in-the-figures": {
+  "file": "packages/web/src/components/dashboard/PolygonEditor.tsx",
+  "from": "return Math.round(metres * 100) / 100 + 0;",
+  "to": "return metres;"
+ },
+ "a-colleagues-time-is-not-shown": {
+  "file": "packages/web/src/components/dashboard/changeovers/ChangeoverSettings.tsx",
+  "from": "        else if (read.updatedAt !== rule.updatedAt) show(read);\n",
+  "to": ""
+ },
+ "a-time-gone-is-not-said": {
+  "file": "packages/web/src/components/dashboard/changeovers/ChangeoverSettings.tsx",
+  "from": "      setGoneNotice(`The time for ${scopeWords(rule)} was removed a moment ago, so yours was not saved. Add it again if it is still needed.`);\n",
+  "to": ""
+ },
+ "a-changed-time-is-removed": {
+  "file": "packages/web/src/components/dashboard/changeovers/ChangeoverSettings.tsx",
+  "from": "        if (isCurrent()) changed(current);\n",
+  "to": "        if (isCurrent()) dropRule(rule);\n"
+ },
+ "a-time-added-is-not-believed": {
+  "file": "packages/web/src/components/dashboard/changeovers/ChangeoverSettings.tsx",
+  "from": "        else if (read.minutes === draftMinutes) added(read);\n",
+  "to": ""
+ },
+ "a-colleagues-new-time-is-this-one": {
+  "file": "packages/web/src/components/dashboard/changeovers/ChangeoverSettings.tsx",
+  "from": "        else if (read.minutes === draftMinutes) added(read);\n        else already(read);\n",
+  "to": "        else added(read);\n"
+ },
+ "a-late-answer-reaches-another-venue": {
+  "file": "packages/web/src/components/dashboard/changeovers/ChangeoverSettings.tsx",
+  "from": "    presses.invalidate();\n",
+  "to": ""
+ },
+ "another-persons-check-is-this-one": {
+  "file": "packages/web/src/components/dashboard/forward-book/ForwardBookSettings.tsx",
+  "from": "          if ((check.note ?? \"\") !== note.trim()) say(refusalWords(check));\n",
+  "to": ""
+ },
+ "a-check-not-there-is-kept": {
+  "file": "packages/web/src/components/dashboard/forward-book/ForwardBookSettings.tsx",
+  "from": "        else if (check === null) say(UNCONFIRMED.record.missing);\n",
+  "to": "        else if (check === null) close(room.spaceId);\n"
+ },
+ "what-is-not-known-is-hidden": {
+  "file": "packages/web/src/components/dashboard/forward-book/ForwardBookSettings.tsx",
+  "from": "          say(UNCONFIRMED.clear.unread);\n",
+  "to": "          close(room.spaceId);\n"
+ },
+ "a-new-check-since-is-not-said": {
+  "file": "packages/web/src/components/dashboard/forward-book/ForwardBookSettings.tsx",
+  "from": "        if (now?.current !== null && now?.current !== undefined) say(refusalWords(now.current));\n        else if (refused !== null)",
+  "to": "        if (refused !== null)"
+ },
+ "every-venue-is-answered-for": {
+  "file": "packages/web/src/components/dashboard/forward-book/ForwardBookSettings.tsx",
+  "from": "  const served = data?.servedPublicly !== false;\n",
+  "to": "  const served = true;\n"
+ },
+ "a-check-shows-dates-nowhere": {
+  "file": "packages/web/src/components/dashboard/forward-book/forward-book-format.ts",
+  "from": "      state: served ? \"shown\" : \"hidden\",\n",
+  "to": "      state: \"shown\",\n"
+ },
+ "hiding-promises-what-was-never-shown": {
+  "file": "packages/web/src/components/dashboard/forward-book/forward-book-format.ts",
+  "from": "  if (!served) return `The check will no longer stand",
+  "to": "  if (served === undefined) return `The check will no longer stand"
+ },
+ "an-older-page-is-refused": {
+  "file": "packages/api/src/utils/shown-values.ts",
+  "from": "value.told && ",
+  "to": ""
+ },
+ "a-save-made-again-is-refused": {
+  "file": "packages/api/src/utils/shown-values.ts",
+  "from": " && !value.storedAsSent)",
+  "to": ")"
+ },
+ "every-save-is-refused": {
+  "file": "packages/api/src/utils/shown-values.ts",
+  "from": "value.told && !value.storedAsShown && ",
+  "to": "value.told && "
+ },
+ "a-venue-goes-with-its-bookings": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "      if (ahead.bookings > 0 || ahead.phases > 0) return { kind: \"booked\" as const, name: venue.name, ahead };\n",
+  "to": ""
+ },
+ "another-venues-bookings-hold-it": {
+  "file": "packages/api/src/services/booked-ahead.ts",
+  "from": "eq(bookings.venueId, place.venueId)",
+  "to": "isNotNull(bookings.venueId)"
+ },
+ "another-venues-phases-hold-it": {
+  "file": "packages/api/src/services/booked-ahead.ts",
+  "from": "eq(events.venueId, place.venueId)",
+  "to": "isNotNull(events.venueId)"
+ },
+ "an-ended-event-holds-it": {
+  "file": "packages/api/src/services/booked-ahead.ts",
+  "from": "notInArray(events.status, [...EVENT_ENDED_STATUSES]),\n",
+  "to": "\n"
+ },
+ "a-booking-is-made-in-a-venue-that-went": {
+  "file": "packages/api/src/services/room-liveness.ts",
+  "from": ", isNull(venues.deletedAt)",
+  "to": ""
+ },
+ "a-booking-does-not-hold-the-venue": {
+  "file": "packages/api/src/services/room-liveness.ts",
+  "from": "    .for(\"key share\");",
+  "to": "    .for(\"key share\", { of: spaces });"
+ },
+ "a-venue-save-goes-over": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "      if (changed.length > 0) {\n",
+  "to": "      if (changed.length < 0) {\n"
+ },
+ "two-venue-saves-at-once-both-stand": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "        .limit(1)\n        .for(\"no key update\");\n",
+  "to": "        .limit(1);\n"
+ },
+ "a-deleted-venue-is-saved": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "        .where(and(eq(venues.id, params.data.id), isNull(venues.deletedAt)))\n        .limit(1)\n        .for(\"no key update\");",
+  "to": "        .where(eq(venues.id, params.data.id))\n        .limit(1)\n        .for(\"no key update\");"
+ },
+ "a-room-save-goes-over": {
+  "file": "packages/api/src/routes/spaces.ts",
+  "from": "      if (changed.length > 0) {\n",
+  "to": "      if (changed.length < 0) {\n"
+ },
+ "seven-is-seven-and-a-centimetre": {
+  "file": "packages/api/src/routes/spaces.ts",
+  "from": "Math.abs(Number(stored) - metres) < 0.005",
+  "to": "Math.abs(Number(stored) - metres) < 0.05"
+ },
+ "a-plan-of-as-many-corners-is-the-same": {
+  "file": "packages/api/src/routes/spaces.ts",
+  "from": "\n    && outline.data.every((point, index) => point.x === other[index]?.x && point.y === other[index].y);",
+  "to": ";"
+ },
+ "a-newer-time-is-removed": {
+  "file": "packages/api/src/routes/turnaround-rules.ts",
+  "from": "          seen === undefined ? undefined : sameInstant(turnaroundRules.updatedAt, seen),\n",
+  "to": ""
+ },
+ "a-time-is-compared-to-the-last-figure": {
+  "file": "packages/api/src/routes/turnaround-rules.ts",
+  "from": "          seen === undefined ? undefined : sameInstant(turnaroundRules.updatedAt, seen),\n",
+  "to": "          seen === undefined ? undefined : sql`${turnaroundRules.updatedAt} = ${seen}::timestamptz`,\n"
+ },
+ "every-venue-is-served": {
+  "file": "packages/api/src/routes/forward-book.ts",
+  "from": "publicVenues.some((served) => served.dbSlug === venue.slug)",
+  "to": "publicVenues.length > 0"
+ }
+}

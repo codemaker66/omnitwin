@@ -143,7 +143,7 @@ describe.skipIf(testUrl === undefined)("the forward book on the Diary, on isolat
     ]);
 
     server = Fastify();
-    await server.register(forwardBookRoutes, { db, prefix: "/venues/:venueId/forward-book" });
+    await server.register(forwardBookRoutes, { db, prefix: "/venues/:venueId/forward-book", publicVenues: [{ dbSlug: slug }] });
     await server.ready();
     discovery = new PublicDiscovery({
       store: drizzlePublicDiscoveryStore(db),
@@ -203,6 +203,21 @@ describe.skipIf(testUrl === undefined)("the forward book on the Diary, on isolat
     const foreign = await record(asManager(), { spaceId: theirHall });
     expect(foreign).toMatchObject({ statusCode: 404, code: "NOT_FOUND" });
     expect((await pool.query("SELECT count(*)::int AS n FROM forward_book_checks WHERE space_id = $1", [theirHall])).rows[0]).toEqual({ n: 0 });
+  });
+
+  it("says whether assistants and the website answer for the venue at all, by the list they answer from", async () => {
+    expect((await list(asManager())).body?.servedPublicly).toBe(true);
+    // Another venue's records are kept, and nothing of them is shown anywhere.
+    expect((await list(asOtherManager(), otherVenue)).body?.servedPublicly).toBe(false);
+    const asDeployed = Fastify();
+    await asDeployed.register(forwardBookRoutes, { db, prefix: "/venues/:venueId/forward-book" });
+    try {
+      const res = await asDeployed.inject({ method: "GET", url: `/venues/${venue}/forward-book`, headers: asManager() });
+      // Left to itself the route reads the real list, which has no fixture on it.
+      expect((JSON.parse(res.body) as { data: { servedPublicly: boolean } }).data.servedPublicly).toBe(false);
+    } finally {
+      await asDeployed.close();
+    }
   });
 
   it("refuses a malformed request", async () => {
