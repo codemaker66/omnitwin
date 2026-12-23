@@ -1,10 +1,8 @@
 # T-997: a marked test venue, so that live checks never touch a real venue's records
 
 - Status: In review. API and one migration (0116); nothing a venue sees changes. Not merged.
-- Impact: 4. Effort: a day. Dependencies: none. Migration number 0115 belongs to another open change that
-  is expected to merge first; nothing here depends on it.
-- Source: the founder decided on 19 December 2026 that the live site may hold one venue marked as a test, hidden from every
-  public list, where live checks of flows that write happen, and whose messages go only to an address the founder controls.
+- Impact: 4. Effort: a day. Dependencies: none.
+- Source: the owner's decision of 19 December 2026.
 
 ## What it is for
 
@@ -19,7 +17,8 @@ real, and its rows, its email and its figures stay out of everybody else's.
   `POST /venues` now refuses a field it does not know, so a misspelt mark never makes a real venue.
 - **Lists and figures.** A test venue is in neither the rows nor the count of `GET /venues`, is never told to an assistant or a
   search engine, and is left out of the unattended look at competitors' pages. Its enquiries, clients, deals, pipeline value,
-  proposals and quotes are left out of what a platform admin reads across venues. Its own team sees them as any team does.
+  proposals, quotes and notices are left out of what a platform admin reads across venues. Its own team sees them as any team
+  does. A person's file is opened there only when no other venue holds the person.
 - **Email.** `sendEmail` reads the venue from the record the email's key names, and sends a test venue's email to its one
   address, with "[Test venue]" before the subject. If the venue cannot be read, nothing is sent.
 - **Push.** A test venue's notice is recorded as `not_sent` and handed to no push service.

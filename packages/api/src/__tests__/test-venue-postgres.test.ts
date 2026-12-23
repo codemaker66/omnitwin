@@ -8,6 +8,7 @@ import * as schema from "../db/schema.js";
 import { clientRoutes } from "../routes/clients.js";
 import { crmRoutes } from "../routes/crm.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
+import { notificationRoutes } from "../routes/event-plan-lifecycle.js";
 import { opportunityRoutes } from "../routes/opportunities.js";
 import { proposalRoutes } from "../routes/proposals.js";
 import { quoteRoutes } from "../routes/quotes.js";
@@ -82,6 +83,7 @@ describe.skipIf(target === undefined)("a marked test venue beside an ordinary on
     await server.register(opportunityRoutes, { db, prefix: "/opportunities" });
     await server.register(proposalRoutes, { db, prefix: "/proposals" });
     await server.register(quoteRoutes, { db, prefix: "/quotes" });
+    await server.register(notificationRoutes, { db, prefix: "/notifications" });
     await server.ready();
     marked = await seeded(CHECKS_MAIL);
     ordinary = await seeded(null);
@@ -219,6 +221,30 @@ describe.skipIf(target === undefined)("a marked test venue beside an ordinary on
     expect(await figures(marked.headers)).toEqual([ownValue + 100_000, ownCount + 1]);
     await deal(ordinary);
     expect(await figures()).toEqual([value + 100_000, count + 1]);
+  });
+
+  it("rings the platform admin's bell for the ordinary venue's notice and not for the test venue's, unless it is addressed to them", async () => {
+    // An admin of the platform with a row of their own, as a notice to one person needs.
+    const admin = { id: randomUUID(), email: `${randomUUID()}@example.test`, role: "admin", venueId: null, platformRole: "admin" };
+    await db.insert(schema.users).values({ ...admin, name: "Fixture platform admin" });
+    const headers = { authorization: `Bearer ${JSON.stringify(admin)}` };
+    const unread = async (who: { authorization: string }): Promise<number> => (await read<{ data: { unread: number } }>("/notifications/unread-count", who)).data.unread;
+    const listed = async (who: { authorization: string }): Promise<readonly string[]> =>
+      (await read<{ data: readonly { id: string }[] }>("/notifications?limit=50", who)).data.map((row) => row.id);
+    const notice = async (venueId: string | null, recipientUserId: string | null = null): Promise<string> => {
+      const id = randomUUID();
+      await db.insert(schema.eventPlanNotifications).values({ id, venueId, audienceRole: "admin", recipientUserId, title: "Fixture notice", body: "Fixture notice" });
+      return id;
+    };
+    const [before, own] = [await unread(headers), await unread(marked.headers)];
+    const atTheTestVenue = await notice(marked.venueId);
+    expect(await unread(headers)).toBe(before);
+    expect(await listed(headers)).not.toContain(atTheTestVenue);
+    expect(await unread(marked.headers)).toBe(own + 1);
+    expect(await listed(marked.headers)).toContain(atTheTestVenue);
+    const rung = [await notice(ordinary.venueId), await notice(null), await notice(marked.venueId, admin.id)];
+    expect(await unread(headers)).toBe(before + 3);
+    expect(await listed(headers)).toEqual(expect.arrayContaining(rung));
   });
 
   it("looks unattended at the ordinary venue's competitors, and at the test venue's only when asked", async () => {

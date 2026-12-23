@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import { venues } from "../db/schema.js";
 import { clientRoutes } from "../routes/clients.js";
+import { notificationRoutes } from "../routes/event-plan-lifecycle.js";
 import { crmRoutes } from "../routes/crm.js";
 import { enquiryRoutes } from "../routes/enquiries.js";
 import { onboardingRoutes } from "../routes/onboarding.js";
@@ -191,6 +192,8 @@ describe("the figures and lists over every venue", () => {
     ["/enquiries", "", "enquiries", enquiryRoutes],
     ["/clients", "/recent", "enquiries", clientRoutes],
     ["/clients", "/upcoming", "enquiries", clientRoutes],
+    ["/notifications", "", "event_plan_notifications", notificationRoutes],
+    ["/notifications", "/unread-count", "event_plan_notifications", notificationRoutes],
   ];
 
   it.each(lists)("%s%s leaves a test venue's %s out of every count, total and row a platform admin reads", async (prefix, path, table, routes) => {

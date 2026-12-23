@@ -658,21 +658,30 @@ async function seedIsTheVenues(db: PeopleConn, venueId: string, seed: PersonRef)
  * The venues a record is on the books of, two at most: enough to tell one from
  * several. For a platform admin with no venue of their own, who then need not
  * name the venue of a person who has only one; each venue is held to the same
- * rule the file itself is (seedIsTheVenues, and the book for a contact).
+ * rule the file itself is (seedIsTheVenues, and the book for a contact). A test
+ * venue (T-997) is told only of a person no other venue holds, so that a check
+ * made there never makes a real venue's person a question.
  */
 export async function venuesOf(db: PeopleConn, seed: PersonRef): Promise<string[]> {
   if (seed.kind === "contact") {
     return (await db.select({ id: contacts.venueId }).from(contacts).where(eq(contacts.id, seed.id)).limit(1)).map((row) => row.id);
   }
   const here = outerColumn(venues.id);
+  const venue = { id: venues.id, isTest: isNotNull(venues.testMailTo).mapWith(Boolean) };
+  const testLast = isNotNull(venues.testMailTo);
   if (seed.kind === "lead") {
-    return idsOf(await db.select({ id: venues.id }).from(venues).innerJoin(guestLeads, eq(guestLeads.id, seed.id))
-      .where(leadGivenToVenue(OUTER_GUEST_LEAD, here)).limit(2));
+    return realBeforeTest(await db.select(venue).from(venues).innerJoin(guestLeads, eq(guestLeads.id, seed.id))
+      .where(leadGivenToVenue(OUTER_GUEST_LEAD, here)).orderBy(testLast).limit(2));
   }
-  return idsOf(await db.select({ id: venues.id }).from(venues).where(or(
+  return realBeforeTest(await db.select(venue).from(venues).where(or(
     sql`EXISTS (SELECT 1 FROM configurations c WHERE c.user_id = ${seed.id} AND c.venue_id = ${here} AND c.deleted_at IS NULL)`,
     sql`EXISTS (SELECT 1 FROM enquiries e WHERE e.user_id = ${seed.id} AND e.venue_id = ${here})`,
-  )).limit(2));
+  )).orderBy(testLast).limit(2));
+}
+
+function realBeforeTest(rows: readonly { readonly id: string; readonly isTest: boolean }[]): string[] {
+  const real = rows.filter((row) => !row.isTest);
+  return idsOf(real.length > 0 ? real : rows);
 }
 
 function dateOf(value: Date | string | null): string | null {

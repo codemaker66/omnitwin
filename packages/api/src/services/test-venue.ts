@@ -13,8 +13,11 @@ import { outerColumn } from "../utils/outer-column.js";
 //
 //   - The mark is given when the venue is made, by a platform admin, and never
 //     changes (routes/venues.ts; a trigger says the same in the database).
-//   - It is in no public list and in no figure or list that runs over every
-//     venue. A read that names the venue, or a record of its, goes on working.
+//   - It is in no public list, and its enquiries, clients, deals, proposals,
+//     quotes and notices are in no list or figure a platform admin reads over
+//     every venue. Layouts, the set-up page and the stuck-work page still show
+//     it to a platform admin (docs/engineering/test-venue.md). A read that names
+//     the venue, or a record of its, goes on working.
 //   - Every email it would send goes to `test_mail_to` alone (services/
 //     email.ts), and no device is pushed a notice (services/push.ts).
 //   - It takes no money, whatever payments are set to (services/deposits.ts).

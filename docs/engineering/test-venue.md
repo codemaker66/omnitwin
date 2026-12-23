@@ -12,7 +12,7 @@ one column, so a test venue with nowhere to send cannot be stored.
 | Rule | Where it is held |
 | --- | --- |
 | The mark is given when the venue is made, by a platform admin, and never changes | `routes/venues.ts`: only `POST /venues` takes `testMailTo`; `PATCH` answers 400 to it, whatever it holds. The trigger `venues_test_mark_final` refuses the same to anything else that writes to the database |
-| It is in no public list and in no figure or list over every venue | `GET /venues` (rows and count), `services/public-discovery.ts`, the unattended competitor page checks, and `outsideTestVenues` in the lists a platform admin reads: enquiries, clients, the pipeline and its value, deals, proposals, quotes |
+| It is in no public list, and its business is in no list or figure a platform admin reads over every venue | `GET /venues` (rows and count), `services/public-discovery.ts`, the unattended competitor page checks, and `outsideTestVenues` in the lists a platform admin reads: enquiries, clients, the pipeline and its value, deals, proposals, quotes, and the bell with its number. A person's file is opened there only when no other venue holds the person |
 | Its email goes to `test_mail_to` alone, and nothing is pushed to a device | `services/email.ts` and `services/push.ts`, the only two ways out; not their callers |
 | It takes no money | `depositAvailability` in `services/deposits.ts` answers "off" for it, whatever the payment settings say |
 
@@ -22,8 +22,12 @@ A platform admin sends `POST /venues` with `name`, `slug`, `address` and `testMa
 strict: a misspelt field is refused, so a test venue is never made as a real one by a typing mistake. A wrong address
 cannot be corrected: delete the venue and make another under a new slug, since a deleted venue keeps its slug.
 
-The address is the venue's data. It is never written in the repository, and only `POST /venues` and the onboarding summary,
-both a platform admin's, answer with it. `PUBLIC_VENUE_COLUMNS` leaves it out, and `PATCH /venues/:id`, which the venue's own
+Still shown to a platform admin, on purpose or for now: the set-up page and the stuck-work page, which are where the venue is
+looked after; the two lists of layouts (`GET /configurations` and `GET /configurations/reviews/pending`); and the newest saved
+guest-flow replay, asked for with no layout or event named.
+
+The address is the venue's data. It is never written in the repository, and only `POST /venues`, the onboarding summary and
+`POST /onboarding/managed-workspaces` for a venue that exists, all three a platform admin's, answer with it. `PUBLIC_VENUE_COLUMNS` leaves it out, and `PATCH /venues/:id`, which the venue's own
 administrators may use, never reads it back.
 
 Two things to know when setting it up:
