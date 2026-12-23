@@ -373,12 +373,12 @@ button.diary-gap-chip { pointer-events: auto; }
 button.diary-gap-chip::before { content: ""; position: absolute; inset: -6px -6px; }
 button.diary-gap-chip:hover .diary-gap-label { background: #edf2e6; color: var(--house-ink-1); }
 /* A gap too narrow for its time carries it on a chip of its own, over the foot
-   of the bookings beside it. One too short for the room's changeover is marked
-   in the colour its words have where there is room for them. */
-.diary-gap.is-short .diary-gap-chip { max-width: 100%; padding: 0 4px; border-radius: 4px; background: #fffef9; box-shadow: 0 0 0 1px #d4dfcf; white-space: nowrap; }
-.diary-gap.is-short .diary-gap-label { padding: 0; background: none; }
-.diary-gap.is-short.is-tight .diary-gap-chip { background: #fff6dc; color: #7d5423; box-shadow: 0 0 0 1px #dfc3a0; }
-.diary-gap.is-short button.diary-gap-chip:hover .diary-gap-label { background: none; color: inherit; text-decoration: underline; }
+   of the bookings beside it. One too short for the room's changeover, with no
+   room to say what it needs, is marked in the colour those words have. */
+.diary-gap:is(.is-short, .is-marked) .diary-gap-chip { max-width: 100%; padding: 0 4px; border-radius: 4px; background: #fffef9; box-shadow: 0 0 0 1px #d4dfcf; white-space: nowrap; }
+.diary-gap:is(.is-short, .is-marked) .diary-gap-label { padding: 0; background: none; }
+.diary-gap.is-marked .diary-gap-chip { background: #fff6dc; color: #7d5423; box-shadow: 0 0 0 1px #dfc3a0; }
+.diary-gap:is(.is-short, .is-marked) button.diary-gap-chip:hover .diary-gap-label { background: none; color: inherit; text-decoration: underline; }
 .diary-gap-mark { flex: none; }
 /* A phase takes focus only when a conflict brings it into view. */
 [data-diary-phase]:focus { outline: var(--vv-focus-ring); outline-offset: var(--vv-focus-ring-offset); }

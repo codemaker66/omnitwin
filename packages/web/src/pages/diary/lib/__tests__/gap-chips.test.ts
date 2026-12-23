@@ -49,6 +49,18 @@ describe("placeGapChips", () => {
     }
   });
 
+  it("keeps the place its mark takes for one too short that stands on its own gap", () => {
+    // Its time alone would end four pixels before the next chip; with the
+    // mark it ends four pixels into it.
+    expect(placeGapChips([gap("tight", 20, 8, true), gap("next", 29, 2)], range, PX, CANVAS)).toEqual([
+      expect.objectContaining({ left: 200, width: 80, short: false }),
+    ]);
+    // Wide enough for the time and not for the mark: a chip of its own.
+    const [chip] = placeGapChips([gap("tight", 20, 6, true)], range, PX, CANVAS);
+    expect(chip?.short).toBe(true);
+    expect((chip?.left ?? 0) + (chip?.width ?? 0) / 2).toBe(230);
+  });
+
   it("keeps every chip on the lane, at either end of the range", () => {
     const chips = placeGapChips([gap("first", 0, 1, true), gap("last", 167, 1, true)], range, PX, CANVAS);
     expect(chips).toHaveLength(2);

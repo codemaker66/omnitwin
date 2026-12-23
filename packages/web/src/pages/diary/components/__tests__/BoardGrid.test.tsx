@@ -187,6 +187,31 @@ describe("BoardGrid gaps", () => {
     expect(chip?.getAttribute("aria-hidden")).toBe("true");
     expect(chip?.textContent).toBe("1 h 30needs 2 h");
   });
+
+  // On the Day an hour is 96 px and forty minutes 64: room for the time and
+  // none for what the room needs. It stood there on a plain line, as one that
+  // is long enough does.
+  it.each([
+    ["13:00", "1 h", "1 hour"],
+    ["12:40", "40 min", "40 minutes"],
+  ])("marks one too short for the room, next at %s, where what it needs does not fit in words", (next, shown, said) => {
+    const [first] = TWO;
+    if (first === undefined) throw new Error("fixture changed");
+    const entries = [first, booking("d2", ROOM_A, `2026-09-08T${next}:00Z`, "2026-09-08T16:00:00Z", { title: "MacLeod wedding", eventType: "wedding" })];
+    const words = `Changeover in Grand Hall: ${said} between Chamber lunch and MacLeod wedding, needs 2 hours`;
+    const board = (onOpenGap?: () => void): Element | null => {
+      cleanup();
+      render(<BoardGrid {...props} entries={entries} drag={dragOf(() => HANDLERS, null, null)} onOpenGap={onOpenGap} />);
+      return document.querySelector(".diary-gap-chip");
+    };
+    // With a sheet to open, and without one.
+    for (const chip of [board(vi.fn()), board()]) {
+      expect(chip?.textContent).toBe(shown);
+      expect(chip?.querySelector(".diary-gap-mark")).not.toBeNull();
+      expect(chip?.getAttribute("title")).toBe(words);
+      expect(chip?.closest(".diary-gap")?.classList.contains("is-marked")).toBe(true);
+    }
+  });
 });
 
 // At a week's zoom an hour is a few pixels: a changeover too short for its
@@ -212,9 +237,17 @@ describe("BoardGrid gaps too narrow for their words", () => {
     expect(chip.textContent).toBe("1 h 30");
     expect(chip.getAttribute("title")).toBe(words);
     expect(chip.querySelector(".diary-gap-mark")).not.toBeNull();
-    expect(chip.closest(".diary-gap")?.className).toBe("diary-gap is-tight is-short");
+    expect(chip.closest(".diary-gap")?.className).toBe("diary-gap is-tight is-short is-marked");
     fireEvent.click(chip);
     expect(onOpenGap).toHaveBeenCalledTimes(1);
+  });
+
+  it("says it whole in its tooltip where no sheet is offered too", () => {
+    render(<BoardGrid {...props} turnaroundRules={rule(120)} drag={dragOf(() => HANDLERS, null, null)} />);
+    const chip = document.querySelector(".diary-gap-chip");
+    expect(chip?.tagName).toBe("SPAN");
+    expect(chip?.textContent).toBe("1 h 30");
+    expect(chip?.getAttribute("title")).toBe("Changeover in Grand Hall: 1 hour 30 minutes between Chamber lunch and MacLeod wedding, needs 2 hours");
   });
 
   it("shows the time of one that is long enough, with no mark", () => {

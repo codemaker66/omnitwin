@@ -473,35 +473,38 @@ const BoardLane = memo(function BoardLane({
           // shorter than the room's changeover time, what the room needs: in
           // words where there is room for them, else as a mark, with the words
           // in the chip's name and tooltip.
+          const needed = gap.tight && !short && gapWidth >= GAP_NOTE_MIN_PX ? gap.guidelineMinutes : null;
+          const marked = gap.tight && needed === null;
           const chip = (
             <>
-              {short && gap.tight ? <AlertTriangle className="diary-gap-mark" size={12} aria-hidden="true" /> : null}
+              {marked ? <AlertTriangle className="diary-gap-mark" size={12} aria-hidden="true" /> : null}
               <span className="diary-gap-label">{changeoverDuration(gap.minutes)}</span>
-              {!short && gap.tight && gap.guidelineMinutes !== null && gapWidth >= GAP_NOTE_MIN_PX ? (
+              {needed === null ? null : (
                 <span className="diary-gap-note">
-                  {BOARD_COPY.card.tightGap(changeoverDuration(gap.guidelineMinutes))}
+                  {BOARD_COPY.card.tightGap(changeoverDuration(needed))}
                 </span>
-              ) : null}
+              )}
             </>
           );
           const needs = gap.tight && gap.guidelineMinutes !== null
             ? `, ${BOARD_COPY.card.tightGap(changeoverDurationWords(gap.guidelineMinutes))}`
             : "";
           const words = `${BOARD_COPY.changeover.gapLabel(room.name, changeoverDurationWords(gap.minutes), gap.before.title, gap.after.title)}${needs}`;
+          const tooltip = short || marked ? words : undefined;
           return (
             <span
               key={gap.id}
-              className={`diary-gap${gap.tight ? " is-tight" : ""}${short ? " is-short" : ""}`}
+              className={`diary-gap${gap.tight ? " is-tight" : ""}${short ? " is-short" : ""}${marked ? " is-marked" : ""}`}
               style={{ left: gapLeft, width: gapWidth }}
             >
               {short ? null : <span className="diary-gap-line" aria-hidden="true" />}
               {onOpenGap === undefined ? (
-                <span className="diary-gap-chip" title={short ? words : undefined} aria-hidden="true">{chip}</span>
+                <span className="diary-gap-chip" title={tooltip} aria-hidden="true">{chip}</span>
               ) : (
                 <button
                   type="button"
                   className="diary-gap-chip"
-                  title={short ? words : undefined}
+                  title={tooltip}
                   aria-label={words}
                   onClick={(event) => { onOpenGap({ id: room.id, name: room.name }, gap, event.currentTarget); }}
                 >
