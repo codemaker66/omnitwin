@@ -1,5 +1,5 @@
 -- ---------------------------------------------------------------------------
--- 0120 — what an event was made for (the spine)
+-- 0118 — what an event was made for (the spine)
 --
 -- The spine's live writers make an event for an enquiry, a deal or a proposal
 -- and name it from that record, as the join of old records does

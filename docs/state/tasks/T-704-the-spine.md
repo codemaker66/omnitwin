@@ -68,8 +68,10 @@
 
 ## Before part two merges
 
-- It has a migration, so it lands by hand, with nothing else merging until its release is live and read. Its number is
-  the next free one on the day.
+- It has a migration, 0118, straight after 0117, so it lands by hand, with nothing else merging until its release is
+  live and read.
+- The database gate's halves: the join's migration suite and the bind's change places in the list, so that the slowest
+  file falls in the lighter half beside this change's five new files.
 - A database slot not near 01:23 or 02:00 UTC, when the nightly runs use the repository's own checkout.
 
 ## Before part one merged
@@ -91,6 +93,9 @@
   (`required-postgres-suites-check.test.ts`) first needs a way to name a suite that is.
 - An event a proposal leaves when its deal or enquiry is changed is kept, with nothing pointing at it. The later stage
   that merges and splits events should offer to tidy it away.
+- Who sees a proposal's changes on its event: they are in the event's change list for whoever reads the event, the
+  hallkeepers among them, and each save by the team now puts a notice in the whole team's bell, where a proposal with no
+  plan had none. Settle which of the two should be quieter.
 - Changes a client asks for through their page are announced as information, where an acceptance is marked as needing
   attention. Whether the first should be marked too is a question for the proposal desk, with an event or without one.
 - `EnquirySchema`, `ProposalSchema` and `OpportunitySchema` in the shared types do not name `eventId`, which the routes
