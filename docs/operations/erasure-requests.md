@@ -190,8 +190,10 @@ whose text names them, sheets (as a decision's approval, a Diary transition, a p
 contract or deposit, a layout link, a phase freeze, a sheet's submission or approval, the handoff compile, a
 hallkeeper's sheet tick, the planner and the piece-note retention each take them), and last their households and the
 organisations they lead. A layout's stored document is
-taken after its sheets; nothing takes one without its layout. A call or a note holds what it is on while it is written,
-so the erasure finds it, or it finds them and their enquiry gone and is refused (404). A hallkeeper's update of an
+taken after its sheets; nothing takes one without its layout. A call or a note holds what it is on while it is written.
+One on them, or on an enquiry that goes, is found by the erasure, or finds it gone and is refused (404). One on
+something the venue keeps is found, or is written after the erasure with the name as it was typed, as any later note
+is: read those by hand (below). A hallkeeper's update of an
 issue writes only what it changes, so one that waited on the erasure leaves its words reworded. A client's comment or acceptance that
 waited on the erasure finds their link revoked and is refused. Every announcement of a proposal's change (the change
 feed, the team's notices) is written in a transaction that first holds the proposal. One whose change committed a
@@ -232,7 +234,11 @@ Then erase by hand what the booking or the contract does not need (section 3).
 **Still by hand after the route:** an account (step 3's last item); email receipts sent to their address that are
 not about one of their enquiries (`email_sends` by recipient: a planner account's review emails, for example);
 `quotes` and `follow_up_tasks` text; a call or a note that names them but is on none of their things (on another
-person, or on an organisation they belong to and do not lead): search `activities.body`; a phone number of theirs typed into free text, such as a call or a note, or a supplier arrival's
+person, or on an organisation they belong to and do not lead): search `activities.body`; a call or a note on a thing
+of theirs that the venue keeps (a deal, an event, a booking, their household, an organisation they lead) that waited
+for the erasure and was written after it, with the name as it was typed: read the calls and notes made on those in
+those minutes;
+a phone number of theirs typed into free text, such as a call or a note, or a supplier arrival's
 contact or note (the route takes out names and addresses, not numbers); their name typed into an arrival on their
 bookings as the supplier, what they do or the door (the bride's mother, who is the client, bringing the favours in
 herself, entered as "Morag Smith (bride's family)"): the route takes names out of an arrival's contact and note only.

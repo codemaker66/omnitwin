@@ -562,7 +562,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       .toEqual({ contact_id: other, enquiry_id: null });
   });
 
-  it("keeps no call or note about them that was written while they were being erased", async () => {
+  it("keeps no call or note on them or their enquiry that was written while they were being erased", async () => {
     const email = `morag.meanwhile-${randomUUID().slice(0, 8)}@example.test`;
     const household = await f.addOrganisation({ name: "TEST ONLY household", kind: "household" });
     const person = await f.addPerson({ name: "Morag Meanwhile", emails: [email], organisations: [household] });
@@ -595,6 +595,8 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
       await holder.end();
     }
     expect(await count("activities WHERE contact_id = $1 OR enquiry_id = $2", [person, asked])).toBe(0);
+    // It says what was typed: the runbook has the notes made on their things in those minutes read by hand.
+    expect(await value("SELECT body AS value FROM activities WHERE client_account_id = $1", [household])).toBe("Morag Meanwhile rang");
   });
 
   it("refuses a person whose event was inked straight onto it after their enquiry's hold was released", async () => {

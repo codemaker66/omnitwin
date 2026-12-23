@@ -656,9 +656,10 @@ async function findAnswersElsewhere(
  * answered on), enquiries, deals, events, layouts, the layouts' pieces and
  * revisions whose text names them, sheets, and last their households and the
  * organisations they lead, as every writer takes an organisation after the
- * rest (a note on one, services/notes.ts): a call or a note on any of these
- * is therefore written before the erasure reads the notes, or finds what it
- * is on gone. A booking written
+ * rest (a note on one, services/notes.ts). A call or a note being written on
+ * them, or on an enquiry that goes, is therefore found, or finds it gone and
+ * is refused. One on something the venue keeps is found, or is written after
+ * the erasure with its words as typed, as any later note is. A booking written
  * meanwhile from one of their enquiries, or onto one of their events, waits
  * on those locks; one written between the reads and the locks would be
  * locked out of order, so the erasure answers RETRY (ErasureMovedOn).

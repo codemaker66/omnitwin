@@ -74,4 +74,5 @@ still writes a deal's note without a venue, so the database fills that in from t
 - A deal's own page still lists the deal's notes alone, without a call's direction or what else a note is on.
 - A note cannot be corrected or taken back. The deals' notes never could.
 - Sales reads a booking in the Diary, but not the notes on it: those are the floor's, by the table above.
-- A note that names somebody but is on none of their things is not found by their erasure. The runbook says to look.
+- A note that names somebody but is on none of their things is not found by their erasure, nor is one on something
+  the venue keeps that waited for the erasure and was written after it. The runbook says to look for both.
