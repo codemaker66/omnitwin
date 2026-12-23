@@ -1,0 +1,102 @@
+/* Two versions of one field, side by side (SavedOrYours.tsx). It stands on the
+   ivory sheet and in the registry's dark dialog alike, so every line and fill
+   is mixed from the ink around it. */
+
+.saved-or-yours {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, currentColor 42%, transparent);
+  border-left-width: 4px;
+  border-radius: 8px;
+}
+
+.saved-or-yours:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+
+.saved-or-yours p,
+.saved-or-yours dl,
+.saved-or-yours dd {
+  margin: 0;
+}
+
+.saved-or-yours__words {
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.saved-or-yours__field {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+}
+
+.saved-or-yours__label {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.saved-or-yours__both {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 20px;
+}
+
+.saved-or-yours__both dt {
+  font-size: 13px;
+}
+
+/* In full, however long: what differs may be the last word. */
+.saved-or-yours__both dd {
+  padding-top: 2px;
+  font-size: 15px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.saved-or-yours__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.saved-or-yours__actions button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.saved-or-yours__actions button:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.saved-or-yours__actions button:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.saved-or-yours__actions button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+@media (max-width: 560px) {
+  .saved-or-yours__both {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .saved-or-yours__actions button {
+    flex: 1 1 140px;
+  }
+}
