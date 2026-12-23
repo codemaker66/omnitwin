@@ -134,7 +134,8 @@ const TransitionBody = z.object({
   /** For an answer the team records for the client (given by phone or email):
    *  the version the person saw the client's link show. The answer is refused
    *  when another has been sent since, so an acceptance is never put on a
-   *  version nobody accepted. */
+   *  version nobody accepted, and when the proposal is no longer with the
+   *  client, so the answer they gave themselves is never replaced. */
   version: z.number().int().positive().optional(),
 }).refine((body) => body.unsignedContractVersionId === undefined || (body.status === "archived" && (body.note ?? null) === null), {
   message: "An unsigned contract version is named only to archive, and without a note.",
@@ -956,8 +957,13 @@ export async function proposalRoutes(
       // second press that reads the first one's move (another tab, an answer
       // that was lost) is told it changed, and moves nothing again.
       if (held?.status !== fromStatus || held.status === parsed.data.status) return null;
-      if (parsed.data.version !== undefined && ANSWERED_STATUSES.includes(parsed.data.status) && parsed.data.version !== sentVersionOf(held)) {
-        return "version" as const;
+      // An answer recorded for the client names the version they were sent, and
+      // is taken only while the proposal is still with them: their own, given
+      // on the link since the page was read, stands, even against an
+      // administrator, who may make any other move.
+      if (parsed.data.version !== undefined && ANSWERED_STATUSES.includes(parsed.data.status)) {
+        if (held.status !== "sent") return null;
+        if (parsed.data.version !== sentVersionOf(held)) return "version" as const;
       }
       // An accepted proposal leaves accepted (archived, or moved anywhere by
       // the admin's override) only with nothing due on it, read under the

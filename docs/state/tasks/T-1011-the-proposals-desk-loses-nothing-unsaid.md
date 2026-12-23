@@ -11,7 +11,9 @@
 
 - **Record the client's answer** when it came by phone, by email or in person: accepted, changes wanted or declined, with
   how it came. It is recorded for the version the client's link shows. If a colleague has sent another since, nothing is
-  recorded and the desk says so, so an acceptance never lands on a version nobody accepted.
+  recorded and the desk says so, so an acceptance never lands on a version nobody accepted. Nor is anything recorded once
+  the client has answered on their link: their own answer stands, also when an administrator, who may make any other move,
+  records another from a page read before it.
 - **Rename a proposal** once it is started, while it can still be edited.
 - **Quote part of an hour.** A price by the hour takes 2.5 hours. A quote's lines hold whole numbers, so the line goes in
   as one, priced for the hours and naming them: "Late bar (2.5 hours at £180 an hour)". That line does not name its

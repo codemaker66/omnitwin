@@ -220,6 +220,47 @@ describe.skipIf(testUrl === undefined)("what a send and an acceptance record, on
     expect((await history()).at(-1)).toEqual({ to_status: "accepted", note: "Told us by phone." });
   });
 
+  it("lets the client's own answer stand when a venue administrator records another from a page read before it", async () => {
+    const venueAdmin = { authorization: `Bearer ${JSON.stringify({ id: STAFF, email: "fixture@example.test", role: "admin", platformRole: "none", venueId: VENUE })}` };
+    const record = (status: string) => server.inject({
+      method: "POST", url: `/proposals/${PROPOSAL}/transition`, headers: venueAdmin, payload: { status, version: 1, note: "Told us by phone." },
+    });
+    const history = async (): Promise<readonly unknown[]> => (await pool.query(
+      "SELECT from_status, to_status, note FROM proposal_status_history WHERE proposal_id = $1 ORDER BY created_at", [PROPOSAL])).rows;
+    const refusedOver = async (status: string): Promise<void> => {
+      const [stood, moves] = [await row(), await history()];
+      expect(stood.status).toBe(status);
+      for (const other of ["accepted", "declined", "changes_requested"]) {
+        const late = await record(other);
+        expect(late.statusCode, `${other} over ${status}: ${late.body}`).toBe(409);
+        expect(late.json<{ code: string }>().code).toBe("PROPOSAL_STATUS_CHANGED");
+      }
+      expect(await row()).toEqual(stood);
+      expect(await history()).toEqual(moves);
+    };
+    expect(await makeLink()).toBe(201);
+    await pool.query("INSERT INTO proposal_share_tokens (proposal_id, token_hash, token_prefix) VALUES ($1, $2, 'sendReco')",
+      [PROPOSAL, createHash("sha256").update(TOKEN, "utf8").digest("hex")]);
+
+    // The client accepts on their link while the administrator's page still says it is with them.
+    const accepted = await server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/approve`, payload: { authorName: "Elaine Crawford", version: 1 } });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    expect((await row()).accepted_name).toBe("Elaine Crawford");
+    await refusedOver("accepted");
+
+    // So does a request for changes, which recording an acceptance would have hidden.
+    await pool.query("UPDATE proposals SET status = 'sent', accepted_name = NULL WHERE id = $1", [PROPOSAL]);
+    const changes = await server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/comment`, payload: { body: "A later finish?", kind: "request_changes", version: 1 } });
+    expect(changes.statusCode, changes.body).toBe(201);
+    await refusedOver("changes_requested");
+
+    // Still with the client, the administrator's answer is taken.
+    await pool.query("UPDATE proposals SET status = 'sent' WHERE id = $1", [PROPOSAL]);
+    const taken = await record("declined");
+    expect(taken.statusCode, taken.body).toBe(200);
+    expect(await row()).toMatchObject({ status: "declined", sent_version: 1 });
+  });
+
   it("makes no short share code for a proposal that has none, by link or by moving it to sent", async () => {
     const code = async (): Promise<string | null | undefined> => (await pool.query<{ share_code: string | null }>(
       "SELECT share_code FROM proposals WHERE id = $1", [PROPOSAL])).rows[0]?.share_code;
