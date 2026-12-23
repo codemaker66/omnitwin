@@ -269,10 +269,11 @@ describe.skipIf(PLATFORM_TARGET === undefined)("erasing a person on the migrated
   }
 
   /** A Diary entry through the bind core, as the product writes one: from an
-   *  enquiry it makes the event itself, with no deal on it. */
+   *  enquiry it makes the event itself, with no deal on it. In another year
+   *  than bookedEvent's, since both count the same days in the one room. */
   async function bound(input: { enquiryId?: string; kind: "ink" | "hold"; title: string }): Promise<{ id: string; eventId: string }> {
     day += 1;
-    const startsAt = new Date(Date.UTC(2027, 1, day, 18));
+    const startsAt = new Date(Date.UTC(2028, 0, day, 18));
     const [row] = await insertBoundBookings(f.db, [{ venueId: f.venueId, spaceId, kind: input.kind, title: input.title,
       createdBy: f.users.staff, startsAt, endsAt: new Date(startsAt.getTime() + 5 * 3600_000),
       ...(input.enquiryId === undefined ? {} : { enquiryId: input.enquiryId }),

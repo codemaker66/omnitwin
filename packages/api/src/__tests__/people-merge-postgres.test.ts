@@ -687,7 +687,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
 
     // Nothing is left half-moved: everything is on the survivor, whichever won.
     expect(await pointingAt(tombstone)).toEqual(NOTHING);
-    expect(await pointingAt(survivor)).toEqual({ points: 3, memberships: 2, enquiries: 2, deals: 1, accounts: 1, tombstones: 2 });
+    expect(await pointingAt(survivor)).toEqual({ points: 3, memberships: 2, enquiries: 2, deals: 1, accounts: 1, tombstones: 2, notes: 1 });
     expect((await personRow(p.t)).merged_into_id).toBe(survivor);
     expect(await pointsOf(survivor)).toEqual([
       { kind: "email", value: p.sharedEmail, is_primary: true },
