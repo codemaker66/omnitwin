@@ -36,4 +36,5 @@
   then what is said above rests on reading the code. Nobody has looked at the form in a browser.
 - For visitors who have not asked for reduced motion the dot still glows and fades, which redraws the dollhouse without pause. What that
   costs a phone has not been measured.
-- A failed send shows the API's or the browser's own sentence, as before.
+- A send that fails before the 35 seconds shows the server's sentence or the app's own, such as "Network error — check your
+  connection", and does not say that the enquiry may have arrived, as before.
