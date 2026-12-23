@@ -26,7 +26,8 @@ The event link (`/plan?eventId=…&space=…`, `components/editor/EventLinkedPla
     that was not there before the first press, in this room, under the name it was given and linked to no other event:
     that is the one it made, and it is linked and opened.
   - A layout linked to the event meanwhile, by a colleague or another tab, is opened instead: of making another, and of
-    linking one this person made earlier beside it. Where several are linked, the choice is offered.
+    linking one this person made earlier beside it. Where several are linked, the choice is offered. The screen does not
+    say that the one it opens is a colleague's.
 - When a press stops, the screen says in its own words what is true and what to do: nothing was made; it is not known
   whether it was made; it was made, and it is not known whether it is linked; it was made and could not be linked; the
   event or its room has changed; the account may not; the session has run out. The words come from the status the routes
@@ -35,7 +36,8 @@ The event link (`/plan?eventId=…&space=…`, `components/editor/EventLinkedPla
   that stops early never says that no layout was made when an earlier one made it or may have (`AFTER_EARLIER`). It says
   that the layout was made, or that this is not known, and says beside it where the event or its room has changed. The
   same holds after the page was loaded again, once another tab has settled the press this screen spoke of, and for a press
-  that waited for another tab's. A press kept for another room or event, or by another person, changes nothing.
+  that waited for another tab's. A press kept for another room or event, or by another person, changes nothing. It holds
+  for the same person in the same browser within the day; where it does not is under Open.
 - If the stop takes away the control that had the keyboard, the keyboard goes to the way on, which is the control the
   words name.
 
@@ -46,8 +48,8 @@ What is kept on the device, and when it goes (`lib/event-layout-starts.ts`):
   refuses to store it, the tab holds it in memory.
 - It goes when the layout is linked, when the create route refuses the ask, and when a press finds a layout linked.
 - It goes when its person signs out, whether or not they are first asked about unsaved layouts (`forgetKeptWorkOf` in
-  `components/auth/sign-out-layouts.tsx`). Another person's entry stays. A press still under way ends there: it puts
-  nothing back, links nothing and promises nothing. One way out leaves it, as it leaves unsaved layouts: "Use another
+  `components/auth/sign-out-layouts.tsx`). Another person's entry stays. A press still under way in that tab ends there:
+  it puts nothing back, links nothing and promises nothing. One way out leaves it, as it leaves unsaved layouts: "Use another
   account" on the access card after a reload, when the app has not confirmed in that tab who the person is.
 - Past a day it is not used, and it is removed at the app's next start, whoever's it is (`main.tsx`, with the sweep of
   the planner's drafts, 30 seconds after the page loads).
@@ -100,7 +102,8 @@ There is no change to the API or the shared types, and no migration.
 
 ## Checked
 
-The hosted tests ran on `b46f091ca`, which stands on master `da3cb9d89`; the commits after it change this record only.
+The hosted tests ran on `b46f091ca`, which stands on master `da3cb9d89`; the commits after it change this record and
+one entry of the erasure's hand list, and no code.
 Hosted run 51258689419 holds the tests and twelve pictures. The other pictures are from before the last round of fixes:
 51216926861, on `a641f8879`, and 51223048009, on `c196e4886`.
 
@@ -121,8 +124,9 @@ Hosted run 51258689419 holds the tests and twelve pictures. The other pictures a
   it gives them and are left to CI (the hosted run above has them).
 - Pictures from a production build in Chromium, against a stand-in API held in memory, by made-up people: the event link
   at 1366 by 641 and on a phone of 390 by 844, with every way a start can stop (a start still waiting for its answer at 1366
-  only), and the Share lens at 1366 and 980 wide. In them the keyboard is where the screen says to go on, a browser signed
-  out of stores nothing that names the event, and a link left at work and come back to asked for one proposal. Run
+  only), and the Share lens at 1366 and 980 wide. On the event link's screens the keyboard is where the words say to go on.
+  A browser signed out of stores nothing that names the event, and a link left at work and come back to asked for one
+  proposal. Run
   51216926861 ended as failed, for faults of the pictures' own script: the stand-in did not know the review panel's history
   route, so the planner's screens were counted as not in order, and three of its steps were wrong. Its pictures show nothing
   wrong, and a save that fails and the lens left and come back to were taken again in 51223048009, in order.
@@ -130,13 +134,32 @@ Hosted run 51258689419 holds the tests and twelve pictures. The other pictures a
 
 ## Open
 
-- A second layout can still be made in four cases. Only a key on the create route would close them.
-  - Someone presses on another device while the first start is still out: the same person, or a colleague at another
-    computer in the same moment. Both layouts are linked to the event, and its link then offers the choice.
-  - Its person signs out before a start is settled, then presses again. The first layout stays saved under the event's
+- A second layout can still be made, because only the browser that pressed knows of a press. Only a key for the event and
+  room on the create route would close these.
+  - Someone, the same person or a colleague, presses on another device before the first start is settled. That can be long
+    after it stopped, if its answer was lost: a browser that kept no press has nothing to compare the person's plans with.
+    If both layouts are linked, the event's link offers the choice; if the first was not, it stays saved under the event's
     name, linked to no event.
+  - Its person signs out before a start is settled, then presses again. The first layout stays as above.
+  - The browser refused to store the press and the page was loaded again, or more than a day has passed.
   - The API is still working on the first ask more than a minute later.
   - The page is not served securely, so the browser has no Web Locks, and two tabs press in the same moment.
+- A layout that was made here and never linked is missed by two other parts of the platform. The nightly join of
+  [the spine](../../engineering/the-spine.md) puts a sent proposal under the live event its layout is linked to and makes
+  a new event where there is none, and every client link is a sent proposal: one made from such a layout, opened through
+  Find, would get a second event beside the right one. No case holds it. And an erasure finds a layout by its enquiry,
+  proposal or event, so not this one, though it carries the event's name; the hand list in
+  [erasure requests](../../operations/erasure-requests.md) names it. One request that makes and links the layout together
+  would end both.
+- "No layout was made" can still be said too soon in a second tab opened before the first tab's press had finished, since
+  nothing is kept of that press by then, and on another device. The next press there opens the layout once it is linked.
+- After a link whose answer was lost, the line above the news still says that no layout is linked to the event in this
+  room, although that is what is not known.
+- Each tab counts its own sign-outs. If its person signs out in another tab in the second or so in which a start here
+  reads their plans, this tab can write the entry after the sign-out cleared it. No case holds it.
+- In the Share lens the keyboard stays on the button that was pressed, also where the words send the person to "Open
+  Proposals" above it. After a further press that stops early, nothing says that an earlier proposal is the reason "Open
+  Proposals" is there.
 - A lost answer is settled by name, so it can take the wrong layout of the same person's. Two events of one name in one
   room, both starts failed: the second can take the first one's layout, and that one's next press links it to its own event
   too. A plan its person made by hand since the press, in that room and under that name, is taken for the one it made.
