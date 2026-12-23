@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as spacesApi from "../../api/spaces.js";
 import * as loadoutsApi from "../../api/loadouts.js";
+import { reachedButUnread } from "../../api/client.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import type { Space } from "../../api/spaces.js";
 import type { Loadout } from "../../api/loadouts.js";
 import { LoadoutDetail } from "./LoadoutDetail.js";
@@ -82,6 +84,13 @@ const alertStyle: React.CSSProperties = {
   fontSize: 13,
   lineHeight: 1.45,
 };
+
+/** A create that no answer came to: its room and name, and the loadouts the room's list held when it was sent. */
+interface UnheardCreate {
+  readonly spaceId: string;
+  readonly name: string;
+  readonly before: ReadonlySet<string>;
+}
 
 export function LoadoutsView(): React.ReactElement {
   const venueId = useAuthStore((s) => s.user?.venueId) ?? "";
@@ -165,23 +174,66 @@ export function LoadoutsView(): React.ReactElement {
 
   useEffect(() => { loadSelectedLoadouts(); }, [loadSelectedLoadouts]);
 
+  /** Whether the desk is still on screen: once it has been left, only a notice can say how a create went. */
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
+  /** The last create no answer came to, so that another press looks for it before it makes one more. */
+  const unheardCreate = useRef<UnheardCreate | null>(null);
+  /** Whether that create is on its room's list now; null when the list cannot be read. */
+  const foundSince = async ({ spaceId, name, before }: UnheardCreate): Promise<boolean | null> =>
+    loadoutsApi.listLoadouts(venueId, spaceId)
+      .then((items) => items.some((item) => item.name === name && !before.has(item.id)), () => null);
+
   const handleCreate = async (): Promise<void> => {
-    if (selectedSpaceId === null || createName.trim() === "" || createBusy) return;
+    const name = createName.trim();
+    if (selectedSpaceId === null || name === "" || createBusy) return;
+    const person = useAuthStore.getState().user?.id ?? null;
     setCreateBusy(true);
     setCreateError(null);
+    const earlier = unheardCreate.current?.spaceId === selectedSpaceId && unheardCreate.current.name === name ? unheardCreate.current : null;
+    const tellIfLeft = (): void => {
+      if (!onScreen.current) addToast(`No clear answer came to say whether the loadout “${name}” was made`, "error", { person, stay: true });
+    };
+    /** Whether the list, and not an answer, said that it was made. */
+    let onTheList = false;
+    const sending = earlier ?? { spaceId: selectedSpaceId, name, before: new Set(loadouts.map((loadout) => loadout.id)) };
     try {
-      await loadoutsApi.createLoadout(venueId, selectedSpaceId, createName.trim(), createDesc.trim() !== "" ? createDesc.trim() : undefined);
+      const found = earlier === null ? false : await foundSince(earlier);
+      if (found === null) {
+        setCreateError(`No clear answer came to say whether “${name}” was made, and the list could not be read. Try again: it is made only if the list does not show it.`);
+        tellIfLeft();
+        return;
+      }
+      onTheList = found;
+      if (!found) await loadoutsApi.createLoadout(venueId, selectedSpaceId, name, createDesc.trim() !== "" ? createDesc.trim() : undefined);
     } catch (error: unknown) {
-      setCreateError(error instanceof Error ? error.message : "Could not create this loadout.");
-      addToast("Failed to create loadout", "error");
-      return;
+      // Answered 2xx, so it was made, though its answer could not be read: it
+      // goes on as made below (the list, read again, shows it), never as a
+      // failure over a filled form that a second press would make twice. With
+      // no answer at all, the list says whether it was.
+      if (!reachedButUnread(error)) {
+        const unheard = saveMayHaveLanded(error);
+        onTheList = unheard && await foundSince(sending) === true;
+        if (!onTheList) {
+          if (unheard) unheardCreate.current = sending;
+          setCreateError(unheard ? `No clear answer came, so “${name}” may or may not have been made. Try again: it is made only if the list does not show it.`
+            : error instanceof Error ? error.message : "Could not create this loadout.");
+          if (unheard) tellIfLeft();
+          else addToast("Failed to create loadout", "error");
+          return;
+        }
+      }
     } finally {
       setCreateBusy(false);
     }
     // It is made. The list is read again after, outside the create: a read
     // that fails says so on the list (with its Retry), never that the
     // create failed.
-    addToast("Loadout created", "success");
+    unheardCreate.current = null;
+    addToast(onTheList ? `“${name}” is on the list` : "Loadout created", "success");
     setShowCreate(false);
     setCreateName("");
     setCreateDesc("");

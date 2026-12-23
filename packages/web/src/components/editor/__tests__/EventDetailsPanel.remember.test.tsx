@@ -11,6 +11,7 @@ import { EventDetailsPanel } from "../EventDetailsPanel.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { ApiError } from "../../../api/client.js";
+import { bareAnswer, clientFailure, jsonAnswer, unreadableAnswer } from "../../../test/client-failure.js";
 
 // "Ask once, then remember" in the planner's Event details sheet: the box
 // beside a client's allergy note starts unticked, a tick remembers the note
@@ -157,7 +158,42 @@ describe("the first ask", () => {
     fireEvent.click(box());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("Your layout is saved, but the note was not remembered. The service is busy. Save again to try once more.");
+    // A server's failure can come after its commit: "was not" is a refusal's word.
+    expect(alert.textContent).toBe("Your layout is saved, but the note may not have been remembered. The service is busy. Save again to try once more.");
+  });
+
+  it("says once how to try again after a bare 502, in the sheet's own words", async () => {
+    getConfigMock.mockResolvedValue(layout());
+    rememberMock.mockRejectedValue(await clientFailure(bareAnswer(502), "PUT"));
+    await openWithNote(NOTE);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("Your layout is saved, but the note may not have been remembered. No clear answer came back (error 502). Save again to try once more.");
+  });
+
+  // The API's catch-all answers, as it sends them: its own failure, and its limiter's (the wait in its details).
+  it.each([
+    ["its own failure", jsonAnswer({ error: "Internal server error.", code: "INTERNAL_ERROR" }, 500), "may not have been", "No clear answer came back (error 500)."],
+    ["its limit on requests", jsonAnswer({ error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: 42 } }, 429), "was not", "That did not work (error 429)."],
+  ])("says the API's answer of %s in plain words, and once how to try again", async (_case, answer, was, said) => {
+    getConfigMock.mockResolvedValue(layout());
+    rememberMock.mockRejectedValue(await clientFailure(answer, "PUT"));
+    await openWithNote(NOTE);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe(`Your layout is saved, but the note ${was} remembered. ${said} Save again to try once more.`);
+  });
+
+  it("never says the note was not remembered when the API took it and only its answer could not be read", async () => {
+    getConfigMock.mockResolvedValue(layout());
+    rememberMock.mockRejectedValue(await clientFailure(unreadableAnswer(), "PUT"));
+    await openWithNote(NOTE);
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("Your layout is saved. The note reached us, but the answer could not be read. Reload to see whether it is remembered before you save again.");
   });
 
   it("saving again after that tries the note once more without writing the layout a second time", async () => {
@@ -460,7 +496,7 @@ describe("closing the sheet over the allergy note", () => {
     expect(onClose).not.toHaveBeenCalled();
 
     await act(async () => { refuse(new ApiError(503, "The service is busy.", "UNAVAILABLE")); await Promise.resolve(); });
-    expect((await screen.findByRole("alert")).textContent).toContain("the note was not remembered");
+    expect((await screen.findByRole("alert")).textContent).toContain("the note may not have been remembered");
   });
 
   it("still asks when the save that landed changed what is remembered as well as the layout", async () => {
@@ -549,7 +585,7 @@ describe("taking it back", () => {
     expect(await screen.findByText(/Saved at/u)).toBeTruthy();
   });
 
-  it("says only that the remembered note was not removed when the box alone changed and removing it fails", async () => {
+  it("says only that the remembered note may not have been removed when the box alone changed and removing it fails", async () => {
     getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
     listMock.mockResolvedValue([remembered()]);
     removeMock.mockRejectedValueOnce(new ApiError(503, "The service is busy.", "UNAVAILABLE"));
@@ -560,11 +596,26 @@ describe("taking it back", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const alert = await screen.findByRole("alert");
     // This save wrote nothing to the layout, so it says nothing of saving it.
-    expect(alert.textContent).toBe("The remembered note was not removed. The service is busy. Save again to try once more.");
+    expect(alert.textContent).toBe("The remembered note may not have been removed. The service is busy. Save again to try once more.");
     expect(patchMock).not.toHaveBeenCalled();
   });
 
-  it("says the layout is saved when it was, and that the remembered note was not removed", async () => {
+  it("says that the removal went through when the API took it and only its answer could not be read", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    listMock.mockResolvedValue([remembered()]);
+    removeMock.mockRejectedValueOnce(await clientFailure(unreadableAnswer(), "DELETE"));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alert");
+    // This save wrote nothing to the layout, so it says nothing of saving it.
+    expect(alert.textContent).toBe("The removal reached us, but the answer could not be read. Reload to see whether the note is still remembered before you save again.");
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+
+  it("says the layout is saved when it was, and that the remembered note may not have been removed", async () => {
     getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
     listMock.mockResolvedValue([remembered()]);
     removeMock.mockRejectedValueOnce(new ApiError(503, "The service is busy.", "UNAVAILABLE"));
@@ -574,7 +625,7 @@ describe("taking it back", () => {
     fireEvent.click(box());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("Your layout is saved, but the remembered note was not removed. The service is busy. Save again to try once more.");
+    expect(alert.textContent).toBe("Your layout is saved, but the remembered note may not have been removed. The service is busy. Save again to try once more.");
     expect(patchMock).toHaveBeenCalledTimes(1);
   });
 
