@@ -236,7 +236,8 @@ describe("what was taken off the event details", () => {
     expect(layout.details().doorSchedule?.entries.map(({ label }) => label)).toEqual(["Service door"]);
   });
 
-  it.each(["storedButLost", "neverArrives"] as const)("is on the layout again when it is put back after a save with no answer, which %s", async (how) => {
+  // Where the lost save never arrived there is nothing left to write once all is put back: nothing is sent, or called saved.
+  it.each([["storedButLost", 2, /Saved at /u], ["neverArrives", 1, /No unsaved changes/u]] as const)("is on the layout when it is put back after a save with no answer, which %s", async (how, sends, says) => {
     vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     await openSheet();
     press("Remove contact");
@@ -249,7 +250,8 @@ describe("what was taken off the event details", () => {
     press("Undo Door removed: Front door.");
     save();
     await act(async () => { await vi.advanceTimersByTimeAsync(12_500); });
-    await saved();
+    await waitFor(() => { expect(footer().textContent).toMatch(says); });
+    expect(patchMock).toHaveBeenCalledTimes(sends);
     expect(layout.details()).toMatchObject({ dayOfContact: HELD.dayOfContact, doorSchedule: HELD.doorSchedule });
   });
 
