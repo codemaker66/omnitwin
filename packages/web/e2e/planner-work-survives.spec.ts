@@ -38,7 +38,7 @@ import {
 // no room drawn on it: two rooms drawn at once in software take a runner a minute.
 // ---------------------------------------------------------------------------
 
-interface StoreApi<S> { getState(): S }
+interface StoreApi<S> { getState(): S; setState(patch: Partial<S>): void }
 interface EditorObjectLike { readonly id: string; readonly positionX: number }
 interface EditorStateLike {
   readonly configId: string | null;
@@ -48,6 +48,7 @@ interface EditorStateLike {
   updateObject(id: string, patch: { positionX: number }): void;
   keepMine(): Promise<boolean>;
   showTheirVersion(): Promise<boolean>;
+  readonly leftBehind: { readonly configId: string; readonly roomName: string | null; readonly kept: boolean | null; readonly savesOnReturn: boolean; readonly ownVersionKept?: true; readonly notRemoved?: string } | null;
 }
 interface EditorModule { readonly useEditorStore: StoreApi<EditorStateLike> }
 interface BridgeModule { setAutoSaveDelayOverride(delayMs: number | null): void }
@@ -212,6 +213,22 @@ for (const chrome of ["v1", "v2"] as const) {
     await expect(receipt).toContainText(/Restored 1 change you made at \d\d:\d\d on this device/u);
     await expect.poll(() => storedTableX(server), { timeout: 10_000 }).toBe("7.250");
     await expect(receipt).toContainText(/Saved \d\d:\d\d/u);
+    if (chrome === "v2") {
+      // On a small phone the line about the table in front of the end door waits while the slate's notice has a key to press.
+      const door = again.getByTestId("door-clear-notice");
+      await again.evaluate(async () => {
+        const editor = await import("/src/stores/editor-store.ts") as EditorModule;
+        editor.useEditorStore.setState({ leftBehind: { configId: "another-layout", roomName: "Saloon", kept: null, savesOnReturn: true, notRemoved: "One chair could not be removed." } });
+      });
+      await expect(receipt).toContainText("One chair could not be removed.");
+      await expect(door).toBeVisible();
+      await again.setViewportSize({ width: 320, height: 568 });
+      await expect.poll(() => door.evaluateAll((cards) => cards.map((card) => getComputedStyle(card).display))).toEqual(["none"]);
+      // The planner draws its phone view afresh, and the arrival's curtain lies over it until then.
+      await expect.poll(async () => onTop(receipt.getByRole("button")), { timeout: 30_000 }).toEqual([true]);
+      await receipt.getByRole("button").click();
+      await expect(door).toBeVisible();
+    }
     await context.close();
   });
 }
@@ -370,6 +387,19 @@ test("v1 on a phone: a newer version saved from another page opens with this one
   await page.setViewportSize({ width: 320, height: 568 });
   await expect(reviewPanel).toBeVisible();
   await expect.poll(() => onTop(failure.locator(".save-error__words"))).toEqual([true]);
+
+  // So is the note about a layout left behind, which docks there once the save has gone through; and its Dismiss.
+  server.dropSaves = false;
+  await failure.getByRole("button", { name: "Retry" }).tap();
+  await expect(failure).toHaveCount(0);
+  await page.evaluate(async () => {
+    const editor = await import("/src/stores/editor-store.ts") as EditorModule;
+    editor.useEditorStore.setState({ leftBehind: { configId: "another-layout", roomName: "Saloon", kept: false, savesOnReturn: false, ownVersionKept: true } });
+  });
+  const note = page.getByTestId("planner-leaving-notes");
+  await expect(note).toContainText("Your version of the Saloon layout is kept on this device. What you changed on the newer version did not reach Venviewer");
+  expect(await note.evaluate((node) => [node.getBoundingClientRect().left, innerWidth - node.getBoundingClientRect().right])).toEqual([16, 16]);
+  await expect.poll(() => onTop(note.locator(".planner-note__words, button"))).toEqual([true, true]);
   await phone.close();
 });
 
@@ -386,7 +416,8 @@ test("v1 on a phone: a Keep mine that met no connection has chosen nothing, and 
     return [kept, await editor.useEditorStore.getState().showTheirVersion()];
   })).toEqual([false, true]);
   await cutOff;
-  await expect.poll(() => tables(page)).toEqual([5, 8]);
+  // The room is still arriving here: on a busy machine that draws in software, one look at the page can take five seconds.
+  await expect.poll(() => tables(page), { timeout: 20_000 }).toEqual([5, 8]);
   await page.close();
   server.dropSaves = false;
 
