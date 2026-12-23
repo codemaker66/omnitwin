@@ -33,8 +33,9 @@ Git history at `da3cb9d89` holds them all. The three admin routes the June comma
 - **The first administrator script** asks for its secret and does not show it, or reads it from a pipe. It is no longer taken
   on the command line, where the shell keeps it.
 - **The two evaluations of the AI's work** claim a results folder of their own before anything is spent, keep each answer as
-  it comes, and never write over an earlier run. The proposal one cleans the name and the occasion as the product does and
-  uses the product's own model setting.
+  it comes, and never write over an earlier run (the event brief one when it is given `--out`; without it nothing is kept).
+  The proposal one cleans the name and the occasion as the product does, and uses the model the code recommends, as the
+  other one does; what the live API runs is whatever `AI_ASSISTANT_MODEL` says.
 - **The hold-reminder and page-check workflows** no longer say "nothing was sent" when the connection was lost, and their
   figures add up. The first says that email is off only when the API gives that as its reason. A page-check that failed is not tried again at once, which could end green with no pages read.
 - **The room-floor reverse** checks the forward file's checksum in the ledger, not only its time.

@@ -39,8 +39,10 @@ import { clientNameFrom, clientOccasion, clientWords } from "../services/proposa
 // A live evaluation of Claude in the proposal message draft (roadmap X1),
 // run on made-up enquiries through the production path: the same context
 // fields, and the same cleaning of the name, the occasion and the client's
-// words, as services/proposal-message-draft.ts, the same model and adapter,
-// and the same claim guard and review gate. Each draft is checked three ways:
+// words, as services/proposal-message-draft.ts, the same adapter, and the
+// same claim guard and review gate. The model is the one the code recommends
+// (MODEL, below), not one read from a deployment's settings. Each draft is
+// checked three ways:
 // by rule (every number it states must appear in what it was given), by a
 // second reading for a price, availability or capacity claim written apart
 // from the product's own filter (evals/eval-support.ts), and by a separate
@@ -65,7 +67,9 @@ import { clientNameFrom, clientOccasion, clientWords } from "../services/proposa
 // failed or the spend stop was reached, 2 not run.
 // ---------------------------------------------------------------------------
 
-// The model the product itself drafts with, so the answers are about it.
+// The model the code recommends, as the event brief evaluation uses. What the
+// live API drafts with is whatever its AI_ASSISTANT_MODEL says: while the two
+// differ, the answers here are not about the live one.
 const MODEL = RECOMMENDED_ANTHROPIC_MODEL;
 const MAX_RUNS = 10;
 const MAX_CASES = 500;
