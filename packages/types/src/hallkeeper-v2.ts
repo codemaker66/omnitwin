@@ -136,12 +136,20 @@ export type Phase = z.infer<typeof PhaseSchema>;
 // ---------------------------------------------------------------------------
 
 export const TimingSchema = z.object({
-  /** ISO-8601 datetime of the Diary booking's start: when guests come in, as the Day Board and the Diary read it. */
+  /**
+   * ISO-8601 datetime guests come in: the start of the event's doors phase
+   * (its arrival) in the room when it lies inside the Diary booking (hireDoors
+   * in sheet-brief.ts), otherwise the booking's own start. The owner ruled on
+   * 5 December 2026 that a booking's start is the hire window, set-up
+   * included; a booking with no doors phase keeps the reading every sheet had
+   * before.
+   */
   eventStart: z.iso.datetime(),
   /**
    * ISO-8601 datetime the setup window OPENS. The name is historical and stays
    * because approved snapshots are frozen: this was printed as the finish line
-   * until 18 November 2026, but both of its sources start a window — the
+   * until 18 November 2026, but each of its sources starts a window — with
+   * doors, the hire's start or an earlier room phase (hireDoors); without, the
    * earliest room phase before the booking (the Day Board's setup start), or
    * the booking start less the room's changeover time. It is never the time
    * the room must be ready; that is sheetTimes().readyBy.
@@ -305,7 +313,7 @@ export const HallkeeperSheetSummarySchema = z.object({
   configId: z.uuid(),
   /** When the room must be ready (sheetTimes().readyBy: the planner's final-touches time, else guests in), or null when neither is known. */
   readyBy: z.iso.datetime().nullable(),
-  /** When guests come in (the booking's start), or null when the sheet has no timing. */
+  /** When guests come in (sheetTimes().guestsIn: the doors, else the booking's start), or null when the sheet has no timing. */
   eventStart: z.iso.datetime().nullable(),
   /**
    * When the setup window opens (sheetTimes().setupFrom), or null when no room

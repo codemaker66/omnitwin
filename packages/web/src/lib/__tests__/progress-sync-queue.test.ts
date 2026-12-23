@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   ackProgress,
   enqueueProgress,
@@ -12,6 +12,11 @@ import {
   resolveReplayDisposition,
   type QueuedProgressOp,
 } from "../progress-sync-queue.js";
+
+// The queue keeps a tick only where the device does; happy-dom has no
+// IndexedDB, so it is given a stand-in device that keeps what it is given.
+vi.mock("../idb-cache.js", async (importOriginal) =>
+  (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
 
 // Ticks belong to an event. A tick queued offline keeps its event, and a
 // tick queued before ticks carried one (no event, the old key) still clears.
@@ -246,8 +251,16 @@ describe("resolveReplayDisposition", () => {
   });
 
   it("drops (acks) a terminal 4xx so it can't poison the queue forever", () => {
-    expect(resolveReplayDisposition({ ok: false, status: 403 })).toBe("ack");
     expect(resolveReplayDisposition({ ok: false, status: 404 })).toBe("ack");
+    expect(resolveReplayDisposition({ ok: false, status: 400 })).toBe("ack");
+  });
+
+  // This case acked a 403 before: a tablet goes round, and someone who may
+  // read the sheet but not tick it signing in deleted the last hallkeeper's
+  // ticks. A live tap refused 403 is still terminal, and taken back at once.
+  it("keeps a replay the server refuses for the person signed in now (403), for someone who may send it", () => {
+    expect(resolveReplayDisposition({ ok: false, status: 403 })).toBe("keep");
+    expect(isReplayStatusTerminal(403)).toBe(true);
   });
 
   it("keeps a replay the server answers 401 queued, for whoever signs in next", () => {

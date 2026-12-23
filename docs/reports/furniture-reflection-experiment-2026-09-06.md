@@ -26,7 +26,7 @@ No per-frame reflection capture or per-chair texture is introduced.
 
 ## Actual source and reproducibility
 
-- Master: `D:/claude/founder-direction-20260906/sources/panoramas-8k/sweep_041jpg.jpg`,
+- Master: `sweep_041jpg.jpg` from the local 8k panorama sources,
   8192×4096, 6,691,673 bytes. SHA-256
   `d9d056e2453a223144514bdca224bbdfb7e76f4bd7130008a3d811afa67eb974`.
 - Committed derivative: `packages/web/src/assets/experiments/grand-hall-reflections-1024.jpg`,
@@ -93,7 +93,7 @@ diffuse-lighting switch. Actual painted capture geometry was checked. Both have
 from 58 to 59. The B ledger reports a 768×1024 target and 227.6ms decode/filter time
 for that run. Brass becomes visibly warmer/brighter. The furniture remains a
 proxy, and this is not accepted material accuracy or exact capture-pixel parity.
-Evidence: `D:/claude/reference-viewer-20260906/reflections-{A-diffuse-only,B-environment}.{jpg,json}`.
+Evidence (kept outside the repository): `reflections-{A-diffuse-only,B-environment}.{jpg,json}`.
 
 Two later 17-second observations sampled changed render counters and moving camera
 positions during the actual tour on RTX4090/ANGLE/D3D11 at the same native buffer.
@@ -110,7 +110,7 @@ created a fresh renderer and reached the full painted capture again. All 162
 editor objects remained byte-identical and the existing recoverable draft's
 dirty state was preserved. The tab's collected error/warning log is empty.
 Actual anonymous schedule/runtime requests still returned expected 401s; no writes
-were attempted. Evidence: `D:/claude/venviewer-final-demo-20260906/browser-*`.
+were attempted. Evidence (kept outside the repository): `browser-*`.
 
 The separate headless harness's initial A/B pictures did not contain the painted
 capture because its asynchronous readiness check accepted stale store state.

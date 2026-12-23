@@ -1,17 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import type { RuntimePackage } from "@omnitwin/types";
+import { TRADES_HALL_ROOMS, type RuntimePackage } from "@omnitwin/types";
 import type { Space } from "../../api/spaces.js";
 
 vi.mock("../../api/runtime-packages.js", () => ({ getLatestRuntimePackage: vi.fn() }));
+// The modelled Grand Hall's venue read, answered here: Trades Hall unless a case says otherwise.
+const venue = vi.hoisted(() => ({ tradesHall: true as boolean | null }));
+vi.mock("../use-trades-hall-venue.js", () => ({ useTradesHallVenue: (venueId: string | null) => (venueId === null ? null : venue.tradesHall) }));
 
 const runtimeApi = vi.mocked(await import("../../api/runtime-packages.js"));
-const { useRoomRuntimeSplat } = await import("../use-room-runtime-splat.js");
+const { plannerCaptureRoom, usePlannerCaptureRoom, useRoomRuntimeSplat } = await import("../use-room-runtime-splat.js");
 const { useEditorStore } = await import("../../stores/editor-store.js");
 const { useCockpitStore } = await import("../../stores/cockpit-store.js");
 const { useAuthStore } = await import("../../stores/auth-store.js");
 
+/** A space with this slug. The Grand Hall's is the recorded hall, as production stores it: its capture is the recorded hall's alone (T-773 R3). */
 function spaceWith(slug: string): Space {
+  if (slug === "grand-hall") {
+    return {
+      id: "s1", venueId: "v1", name: "Grand Hall", slug,
+      widthM: "21.14", lengthM: "10.59", heightM: "6.70",
+      floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
+    };
+  }
   return {
     id: "s1", venueId: "v1", name: "Room", slug,
     widthM: "10", lengthM: "10", heightM: "5",
@@ -72,7 +83,7 @@ function receptionRoomPackage(): RuntimePackage {
   };
 }
 
-beforeEach(() => { vi.stubEnv("DEV", true); useEditorStore.setState({ space: null }); useCockpitStore.getState().reset();
+beforeEach(() => { vi.stubEnv("DEV", true); venue.tradesHall = true; useEditorStore.setState({ space: null }); useCockpitStore.getState().reset();
   useAuthStore.getState().setUser({ id: "platform-admin", name: "Platform admin", email: "admin@example.test", role: "admin", platformRole: "admin", venueId: null }); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllEnvs(); useAuthStore.getState().logout(); });
 
@@ -245,5 +256,53 @@ describe("useRoomRuntimeSplat", () => {
       expect(result.current.splatUrls).toContain(environmentUrl);
     }
     expect(runtimeApi.getLatestRuntimePackage).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The release lead's ruling A on #544 (T-773 R3): the Grand Hall's capture, its
+// floor skin and its arrival are aligned to the recorded hall, so they are a
+// space's only while it is the recorded hall (isRecordedGrandHall, through
+// useModelledGrandHall). Any other row with the hall's slug, or named "Grand
+// Hall", gets no capture, as it gets no model: it is drawn and judged as stored.
+// ---------------------------------------------------------------------------
+
+describe("the Grand Hall's capture is the recorded hall's alone", () => {
+  const recorded = spaceWith("grand-hall");
+  const OTHER_ROWS: readonly (readonly [string, Space, boolean | null])[] = [
+    ["an edited row, one corner moved 1 cm", { ...recorded, floorPlanOutline: recorded.floorPlanOutline.map((point, i) => (i === 0 ? { x: point.x + 0.01, y: point.y } : point)) }, true],
+    ["another venue's hall from the corner, while its venue read is still out", {
+      ...recorded, id: "s-elsewhere", venueId: "v-elsewhere", widthM: "21.00", lengthM: "10.50",
+      floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+    }, null],
+    ["the recorded row once the venue read says another venue", recorded, false],
+    ["a room with the hall's slug and another name", { ...recorded, name: "Great Hall" }, true],
+  ];
+
+  it("takes a room's capture by its slug, and the Grand Hall's only for the recorded hall", () => {
+    expect(plannerCaptureRoom("grand-hall", true)).toBe("grand-hall");
+    expect(plannerCaptureRoom("grand-hall", false)).toBeNull();
+    expect(plannerCaptureRoom("reception-room", false)).toBe("reception-room");
+    expect(plannerCaptureRoom("some-other-room", true)).toBeNull();
+    expect(plannerCaptureRoom(null, true)).toBeNull();
+  });
+
+  it.each([true, null])("mounts the hall's staged capture for the recorded row while the venue read is %s", async (read) => {
+    venue.tradesHall = read;
+    runtimeApi.getLatestRuntimePackage.mockResolvedValue(null);
+    useEditorStore.setState({ space: recorded });
+    expect(renderHook(() => usePlannerCaptureRoom()).result.current).toBe("grand-hall");
+    const { result } = renderHook(() => useRoomRuntimeSplat());
+    await waitFor(() => { expect(result.current.status).toBe("none"); });
+    expect(result.current).toMatchObject({ roomSlug: "grand-hall", source: "staged", hasAsset: true });
+  });
+
+  it.each(OTHER_ROWS)("mounts no capture for %s, and asks the registry for none", (_what, space, read) => {
+    venue.tradesHall = read;
+    useEditorStore.setState({ space });
+    expect(renderHook(() => usePlannerCaptureRoom()).result.current).toBeNull();
+    const { result } = renderHook(() => useRoomRuntimeSplat());
+    expect(result.current).toMatchObject({ roomSlug: null, source: "none", hasAsset: false, splatUrls: [], status: "none" });
+    expect(runtimeApi.getLatestRuntimePackage).not.toHaveBeenCalled();
   });
 });

@@ -4,14 +4,14 @@ Task: T-483.
 
 ## Supplied source
 
-The user supplied `C:\Users\blake\Downloads\Copy of Copy of Trade's House Glasgow Leaflet.zip` directly on 2026-07-10.
+The user supplied `Copy of Copy of Trade's House Glasgow Leaflet.zip` directly on 2026-07-10.
 
 - Archive SHA-256: `a593fa79263f201e8cc372df2f93a3d95b7cc5fc5e7a53dedbe4deb9dbcae7a3`
 - Selected leaflet source: `Trades Hall Leaflet-standalone.dc.html`
 - Leaflet source SHA-256: `aee00543011b33a6b4b266d34acce4fa0d404c8eb445c33ac71c4302405e6b17`
 - Selected quiz source: `Discover Your Craft Quiz v2.dc.html`
 - Quiz source SHA-256: `0e7ed301a2b5fa941a28e1d2d74eea0dbbcce021c0e23d6bb74dbc8062b9c2ab`
-- Corrective quiz reference: `C:\Users\blake\Downloads\Discover Your Craft Quiz.html`
+- Corrective quiz reference: `Discover Your Craft Quiz.html`
 - Corrective quiz reference SHA-256: `e9aca33f4726036b7efb4d7110766aab7e9e833c1e0cda4275d3636eeb450be6`
 
 Only the 27 files under the archive's curated `assets/` directory were imported. The 118 unreferenced draft files under `uploads/` were not imported.

@@ -7,7 +7,7 @@ Local functional scope complete at implementation commit `e6bc73e63ee5549c2c1f4a
 
 ## Scope and source
 
-Blake requested connected event reservations, shortages and admin-approved remedies, explicitly leaving the wider sublime redesign and physical-device targets open. Work is isolated on `codex/inventory-reservations-and-remedies` in `D:/claude/venviewer-inventory-admin-20260905`, starting at `5234d685` (T-591 implementation `bdc15bc3`). No deployment or production stock changes are part of this slice.
+Blake requested connected event reservations, shortages and admin-approved remedies, explicitly leaving the wider sublime redesign and physical-device targets open. Work is isolated on `codex/inventory-reservations-and-remedies` in a separate worktree, `venviewer-inventory-admin-20260905`, starting at `5234d685` (T-591 implementation `bdc15bc3`). No deployment or production stock changes are part of this slice.
 
 Approved demand is an explicit venue-admin decision over verified frozen layout objects containing catalogue UUIDs. Freezing a layout is not itself inventory approval. Each room allocates its peak quantity for each item across the full recorded booking/phase footprint. Consecutive layouts reuse that allocation; simultaneous rooms add together. The admin must explicitly confirm that the displayed footprint covers equipment setup through return. Observation windows never clip the approved allocation.
 
@@ -27,7 +27,7 @@ Cancellation of the authoritative booking removes its active demand. A cancelled
 
 ## Verification
 
-Evidence directory: `D:/claude/venviewer-reservations-evidence-20260905/`.
+Evidence directory: the local evidence folder.
 
 | Check | Current evidence |
 |---|---|

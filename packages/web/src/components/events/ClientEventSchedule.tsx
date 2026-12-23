@@ -4,6 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import { ActivityStatus } from "../shared/Activity.js";
 import type { useClientEventSchedule } from "../../hooks/use-client-event-schedule.js";
 import { authRouteWithReturnTo } from "../../lib/auth-return.js";
+import { statedGuestCount } from "../../lib/stated-guest-count.js";
 import "./client-event-schedule.css";
 
 export function scheduleTimeLabel(startsAt: string | null, durationMinutes: number, timeZone: string): string {
@@ -49,9 +50,10 @@ export function ClientEventScheduleState({ result }: { readonly result: ReturnTy
 }
 
 export function ClientEventHeading({ data }: { readonly data: ClientEventSchedule }): React.ReactElement {
+  const guests = statedGuestCount(data.event.guestCount);
   return <div className="client-event-heading">
     <p className="client-event-kicker"><CalendarDays size={15} aria-hidden="true" />Your event</p>
     <h1>{eventDisplayName(data.event, data.venue.timezone)}</h1>
-    <p>{data.venue.name} <span aria-hidden="true">·</span> {data.event.guestCount.toLocaleString("en-GB")} guests</p>
+    <p>{data.venue.name}{guests === null ? null : <> <span aria-hidden="true">·</span> {guests.toLocaleString("en-GB")} guests</>}</p>
   </div>;
 }

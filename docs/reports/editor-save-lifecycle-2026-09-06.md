@@ -1,7 +1,7 @@
 # Editor save lifecycle — isolated local fix, 6 September 2026
 
 Prepared on `codex/editor-save-lifecycle`, starting from `b7724403`, in
-`D:/claude/venviewer-save-lifecycle-20260906`. This is a T-596 demo qualification
+a separate worktree, `venviewer-save-lifecycle-20260906`. This is a T-596 demo qualification
 slice. It is not deployed or browser-qualified; the parent task owns integration
 and the real browser rehearsal. No API, fixture, production record or external
 delivery was changed.

@@ -1,0 +1,216 @@
+import { eq, sql } from "drizzle-orm";
+import {
+  FloorPlanOutlineSchema,
+  PLAN_BODY_LIMIT_BYTES,
+  PLAN_DOCUMENT_LIMITS,
+  PLAN_ENVELOPE_SCHEMA,
+  READABLE_PLAN_DOCUMENTS,
+  StoredPlanDocumentV1Schema,
+  documentFromRows,
+  planDocumentDigest,
+  withNotesWithheld,
+  type ConfigurationReviewStatus,
+  type PlanDecision,
+  type PlanDocumentV1,
+  type PlanEnvelopeV1,
+  type PlanReader,
+  type PlanRow,
+  type StoredPlanDocumentV1,
+  type UnfitValue,
+} from "@omnitwin/types";
+import { travelFromStored } from "@omnitwin/types/plan-held";
+import type { Database } from "../db/client.js";
+import { planDocuments } from "../db/plan-schema.js";
+import { placedObjects } from "../db/schema.js";
+import {
+  canWithdraw,
+  openPlanFor,
+  planAccessOf,
+  planClass,
+  readPieces,
+  storedValue,
+  type PlanAccessNow,
+  type PlanCaller,
+  type PlanOpening,
+  type PlanRecord,
+  type PlanRef,
+  type ReadPlanSwitches,
+  type Transaction,
+} from "./plan-access.js";
+
+// ---------------------------------------------------------------------------
+// Opening a plan (T-925)
+//
+// One read for every kind of plan and every kind of reader. Who may open a
+// plan, which parts of it they are shown and whether they may change it are
+// the rules every route of a plan goes by, in services/plan-access.ts.
+//
+// Somebody signed in who may not open a plan is told so. Nobody signed in is
+// told only that no plan was found, which a plan that is not there answers
+// too, so an id or a code never says whether a private plan exists.
+//
+// A plan's record is its rows or, once it has been saved as one, its document,
+// as the plan's own format says. A document plan is answered from its stored
+// document, to the last digit, and never from its rows, which are a copy for
+// the older readers: in the older words, to their columns' decimals, and
+// without the table sets and the rigid groups. Only a piece's note is read
+// from its row, where it is kept so that it can be removed.
+//
+// Everything is read in one read-only snapshot of the database, so a save that
+// lands during the read is wholly in the answer or wholly out of it.
+// ---------------------------------------------------------------------------
+
+export type PlanLoad =
+  | { readonly kind: "opened"; readonly envelope: PlanEnvelopeV1; readonly unfit: readonly UnfitValue[] }
+  | Exclude<PlanOpening, { readonly kind: "open" }>;
+
+/** What a plan's record holds: a row plan's rows, or a document plan's document with what each of its rows holds as its note. */
+type HeldPlan =
+  | { readonly format: 1; readonly rows: readonly PlanRow[] }
+  | { readonly format: 2; readonly document: unknown; readonly notes: ReadonlyMap<string, unknown> };
+
+/** What one snapshot of the database holds of a plan, for the caller it was opened for. */
+interface PlanRead {
+  readonly kind: "open";
+  readonly plan: PlanRecord;
+  readonly reader: PlanReader;
+  readonly held: HeldPlan;
+  readonly access: PlanAccessNow;
+  readonly reviewStatus: ConfigurationReviewStatus;
+}
+
+/** A room's measure as stored, or the server's failure, as storedValue's is: a numeric column also holds NaN, which no
+ *  writer makes and which the answer would carry as a null that no reader takes. */
+function storedMeasure(value: string, what: string): number {
+  const measure = Number(value);
+  if (Number.isFinite(measure)) return measure;
+  throw new Error(`${what} cannot be read`);
+}
+
+/** A plan as a failure names it in the log. A public preview's id opens it, so that is not written. */
+function planInLog(plan: PlanRecord): string {
+  return plan.isPublicPreview ? `A public preview at venue ${plan.venue.id}` : `Plan ${plan.id}`;
+}
+
+async function readHeld(tx: Transaction, plan: PlanRecord): Promise<HeldPlan> {
+  if (plan.planFormat === 1) return { format: 1, rows: await readPieces(tx, plan.id) };
+  const [stored] = await tx.select({ document: planDocuments.document })
+    .from(planDocuments)
+    .where(eq(planDocuments.configurationId, plan.id))
+    .limit(1);
+  // The database does not hold the two together. An empty plan, or the rows, would pass for the plan and be saved over it.
+  if (stored === undefined) throw new Error(`${planInLog(plan)} is kept as a document and has none stored`);
+  const notes = await tx.select({ id: placedObjects.id, note: sql<unknown>`${placedObjects.metadata} -> 'notes'` })
+    .from(placedObjects)
+    .where(eq(placedObjects.configurationId, plan.id));
+  return { format: 2, document: stored.document, notes: new Map(notes.map(({ id, note }) => [id, note])) };
+}
+
+/** A stored document as its schema reads it, or the server's failure: where it cannot be read and by which rule, never what stands there. */
+function storedDocument(plan: PlanRecord, document: unknown): StoredPlanDocumentV1 {
+  const read = StoredPlanDocumentV1Schema.safeParse(document);
+  if (read.success) return read.data;
+  const where = read.error.issues.slice(0, 5).map(({ path, code }) => `${path.map(String).join(".")} (${code})`);
+  throw new Error(`${planInLog(plan)} has a stored document that cannot be read, at ${where.join(", ")}`);
+}
+
+/** The document a reader who is shown notes is given, with what it does not carry as stored. */
+interface PlanDocumentRead {
+  readonly document: PlanDocumentV1;
+  readonly decisions: readonly PlanDecision[];
+  readonly unfit: readonly UnfitValue[];
+}
+
+function documentOf(plan: PlanRecord, held: HeldPlan): PlanDocumentRead {
+  if (held.format === 1) return documentFromRows(held.rows, plan.id);
+  const document = travelFromStored(storedDocument(plan, held.document), (id) => held.notes.get(id));
+  // A stored document holds nothing its schema does not, so the one thing it can fail to carry is a note.
+  const unreadable = document.room.pieces.flatMap((piece) => [piece, ...(piece.stacked ?? [])])
+    .filter(({ noteHeld }) => noteHeld === true)
+    .map(({ id }) => id);
+  return {
+    document,
+    decisions: unreadable.map((id) => ({ id, kind: "note-unreadable", field: "notes" })),
+    unfit: unreadable.map((pieceId) => ({ pieceId, field: "notes" })),
+  };
+}
+
+function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, caller: PlanCaller): Extract<PlanLoad, { kind: "opened" }> {
+  const byLink = reader === "link";
+  const read = documentOf(plan, held);
+  const document = byLink ? withNotesWithheld(read.document) : read.document;
+  // A reader who is not shown notes is not told that a note could not be read either: to them it is withheld.
+  const decisions = read.decisions.filter(({ kind }) => !byLink || kind !== "note-unreadable");
+  return {
+    kind: "opened",
+    unfit: read.unfit,
+    envelope: {
+      envelope: PLAN_ENVELOPE_SCHEMA,
+      plan: {
+        id: plan.id,
+        code: plan.code,
+        name: plan.name,
+        class: planClass(plan),
+        format: plan.planFormat,
+        removals: plan.removals,
+        revision: plan.revision,
+        guestCount: plan.guestCount,
+        savedAt: plan.updatedAt.toISOString(),
+      },
+      venue: plan.venue,
+      space: {
+        id: plan.space.id,
+        slug: plan.space.slug,
+        name: plan.space.name,
+        widthM: storedMeasure(plan.space.widthM, `The width of room ${plan.space.id}`),
+        lengthM: storedMeasure(plan.space.lengthM, `The length of room ${plan.space.id}`),
+        heightM: storedMeasure(plan.space.heightM, `The height of room ${plan.space.id}`),
+        // Every writer of an outline holds it to three points or more. One that
+        // is not is the room's to put right, so the room is named in the log.
+        floorPlanOutline: storedValue(FloorPlanOutlineSchema, plan.space.floorPlanOutline, `The outline of room ${plan.space.id}`),
+      },
+      access: {
+        as: reader,
+        mode: access.mode,
+        viewReason: access.viewReason,
+        withheld: [...access.withheld],
+        // Claiming and sending from the Studio planner come with their own
+        // releases; until then it offers neither.
+        can: { claim: false, send: null, withdraw: canWithdraw(reviewStatus, caller.user, reader) },
+      },
+      review: {
+        status: reviewStatus,
+        note: byLink ? null : plan.reviewNote,
+        // The versions a planner can open are kept from the first send that
+        // freezes a document; none has been.
+        sentVersion: null,
+        approvedVersion: null,
+      },
+      basis: "live",
+      limits: {
+        pieces: PLAN_DOCUMENT_LIMITS.pieces,
+        bodyBytes: byLink || reader === "maker" ? PLAN_BODY_LIMIT_BYTES.byLink : PLAN_BODY_LIMIT_BYTES.general,
+        schemas: [...READABLE_PLAN_DOCUMENTS],
+      },
+      document,
+      digest: planDocumentDigest(document),
+      decisions,
+      guests: null,
+      serverNow: new Date().toISOString(),
+    },
+  };
+}
+
+/** Opens a plan for a caller, or says why not. Changes no plan. `readSwitches` says what saving is open to, in the same snapshot. */
+export async function loadPlan(db: Database, ref: PlanRef, caller: PlanCaller, readSwitches: ReadPlanSwitches): Promise<PlanLoad> {
+  const read = await db.transaction(async (tx): Promise<PlanRead | Exclude<PlanOpening, { readonly kind: "open" }>> => {
+    const opening = await openPlanFor(tx, ref, caller);
+    if (opening.kind !== "open") return opening;
+    const { plan, reader } = opening;
+    const held = await readHeld(tx, plan);
+    const now = await planAccessOf(tx, plan, caller, reader, await readSwitches(tx), held.format === 1 ? held.rows : undefined);
+    return { kind: "open", plan, reader, held, ...now };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+
+  return read.kind === "open" ? envelopeFor(read, caller) : read;
+}

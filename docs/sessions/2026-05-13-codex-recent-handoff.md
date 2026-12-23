@@ -5,10 +5,10 @@ Purpose: compact context file for another ChatGPT/Codex/LLM session.
 
 ## Current Repository State
 
-- Main checkout: `C:\Users\blake\omnitwin2`
+- Main checkout: the primary working copy of this repository
 - Main branch: `master`
 - Main checkout status before this handoff file: clean.
-- Active implementation worktree: `C:\Users\blake\venviewer-command-shell`
+- Active implementation worktree: the separate worktree `venviewer-command-shell`
 - Active worktree branch: `chore/reference-match-trades-hall-visual`
 - T-411 worktree status: uncommitted by instruction; do not assume it is on `master`.
 - No push/merge was done for T-411.
@@ -17,7 +17,7 @@ Purpose: compact context file for another ChatGPT/Codex/LLM session.
 
 ### 1. T-411 — Reference-matched internal Trades Hall command-center shell
 
-- Worktree: `C:\Users\blake\venviewer-command-shell`
+- Worktree: the separate worktree `venviewer-command-shell`
 - Branch: `chore/reference-match-trades-hall-visual`
 - Route: `/dev/trades-hall-visual`
 - Status: implemented and verified, not committed or pushed.
@@ -43,7 +43,7 @@ Purpose: compact context file for another ChatGPT/Codex/LLM session.
   - `/dev/trades-hall-visual` E2E passed.
   - Existing planner canvas smoke passed.
 - Screenshot:
-  - `C:\Users\blake\venviewer-command-shell\packages\web\test-results\trades-hall-visual-1920.png`
+  - `packages/web/test-results/trades-hall-visual-1920.png` in that worktree
 - Guardrails:
   - No textSplats.
   - No fake real captured asset.
@@ -173,7 +173,7 @@ Purpose: compact context file for another ChatGPT/Codex/LLM session.
 ## Important Current Caveats
 
 - T-411 is not committed or pushed.
-- T-411 lives only in `C:\Users\blake\venviewer-command-shell`.
+- T-411 lives only in the separate worktree `venviewer-command-shell`.
 - Main `master` does not contain T-411 until reviewed, committed, merged, and pushed.
 - `/dev/trades-hall-visual` is still internal and procedural until a real splat URL exists.
 - No real Trades Hall `scene.ply` runtime asset exists yet.
@@ -185,13 +185,13 @@ Purpose: compact context file for another ChatGPT/Codex/LLM session.
 ### To review and merge T-411
 
 ```text
-Codex, inspect the worktree C:\Users\blake\venviewer-command-shell on branch chore/reference-match-trades-hall-visual. Review the T-411 /dev/trades-hall-visual command-shell patch, verify tests, compare the screenshot at packages/web/test-results/trades-hall-visual-1920.png, then tell me whether it is safe to commit and merge. Do not push unless I explicitly say so.
+Codex, inspect the worktree venviewer-command-shell on branch chore/reference-match-trades-hall-visual. Review the T-411 /dev/trades-hall-visual command-shell patch, verify tests, compare the screenshot at packages/web/test-results/trades-hall-visual-1920.png, then tell me whether it is safe to commit and merge. Do not push unless I explicitly say so.
 ```
 
 ### To commit/push T-411 after review
 
 ```text
-Codex, commit and push the T-411 command-shell patch from C:\Users\blake\venviewer-command-shell only. Do not modify files. Do not mark T-091/T-091A done. Use commit message: chore(web): reference-match internal visual command shell
+Codex, commit and push the T-411 command-shell patch from the venviewer-command-shell worktree only. Do not modify files. Do not mark T-091/T-091A done. Use commit message: chore(web): reference-match internal visual command shell
 ```
 
 ### To continue T-091 real asset work

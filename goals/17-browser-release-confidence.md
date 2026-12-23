@@ -135,7 +135,7 @@ full suite. This remains an operator-invoked hardware gate, not an unattended
 worker service or a new server-side branch protection.
 
 Private exact-source receipts are under
-`D:/claude/venviewer-browser-release-20260915/output/qualification/production-ac338696/`:
+the local `production-ac338696` folder:
 `attempt-2/final-gate-review.json`, `attempt-2/clock-diagnosis/`,
 `final-public-release/rotation-receipt.json` and `live-flow-final.json`.
 The earlier cold Clerk/asset delay and zero-decoded-chunk observation remain in

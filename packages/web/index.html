@@ -39,6 +39,72 @@
         heroPreload.setAttribute("imagesizes", "100vw");
         heroPreload.setAttribute("fetchpriority", "high");
         document.head.appendChild(heroPreload);
+      } else if (/^\/(?:plan(?:\/[^/]+)?|v\/[^/]+\/plan)\/?$/.test(location.pathname)) {
+        // Planner routes enter on the dark Living Threshold so there is no bright ivory flash before React mounts.
+        // The poster preloaded here is the plate the app's curtain shows first: resolveArrivalMedia over the
+        // shell's seed, arrivalSeed (components/shared/arrival-media.ts). So a room without a plate of its own,
+        // another venue or a layout this browser has not opened fetches nothing. planner-boot-prefetch.test.ts runs
+        // this script against those functions over every shape of planner address, so the two cannot drift apart.
+        document.documentElement.dataset.routeBoot = "planner";
+        var path = location.pathname;
+        var rawSpace = new URLSearchParams(location.search).get("space");
+        // Trades Hall's rooms that have a plate, and its venue by its exact slugs (lib/trades-hall-slugs.ts): a slug
+        // that merely contains "trades-hall" is another venue's.
+        var tradesHallRoom = function (value) {
+          var slug = value.trim().toLowerCase();
+          return slug === "grand-hall" || slug === "saloon" || slug === "reception-room" || slug === "robert-adam-room" ? slug : null;
+        };
+        var tradesHallVenue = function (slug) {
+          return slug === "trades-hall" || slug === "trades-hall-glasgow";
+        };
+        var planCode = /^\/plan\/([^/]+)\/?$/.exec(path);
+        var venuePlan = /^\/v\/([^/]+)\/plan\/?$/.exec(path);
+        // This browser's memory of a saved layout's room, kept only as readRememberedArrivalRoom keeps it.
+        var remembered = null;
+        if (planCode !== null) {
+          try {
+            var cache = JSON.parse(window.localStorage.getItem("venviewer.arrival.rooms.v1") || "null");
+            var order = cache !== null && typeof cache === "object" && Array.isArray(cache.order) ? cache.order : [];
+            var entries = cache !== null && typeof cache === "object" && typeof cache.entries === "object" && cache.entries !== null ? cache.entries : {};
+            var entry = order.indexOf(planCode[1]) !== -1 && Object.prototype.hasOwnProperty.call(entries, planCode[1]) ? entries[planCode[1]] : null;
+            if (entry !== null && typeof entry === "object" && typeof entry.roomSlug === "string"
+              && (entry.roomName === null || typeof entry.roomName === "string")
+              && (entry.venueName === null || typeof entry.venueName === "string")
+              && typeof entry.isTradesHall === "boolean") remembered = entry;
+          } catch (_e) { /* private mode or malformed storage: nothing remembered */ }
+        }
+        // The shell's seed, then the resolver's rules in its order.
+        var seedSlug = rawSpace !== null ? rawSpace : remembered !== null ? remembered.roomSlug : null;
+        var seedTradesHall = remembered !== null ? remembered.isTradesHall : null;
+        var room = seedSlug !== null && seedTradesHall !== null ? (seedTradesHall ? tradesHallRoom(seedSlug) : null)
+          : /^\/plan\/?$/.test(path) && rawSpace !== null && rawSpace.trim() !== "" ? tradesHallRoom(rawSpace)
+          : venuePlan !== null ? (tradesHallVenue(venuePlan[1].toLowerCase()) ? tradesHallRoom(rawSpace === null ? "grand-hall" : rawSpace) : null)
+          : planCode !== null ? (remembered !== null && remembered.isTradesHall ? tradesHallRoom(remembered.roomSlug) : null)
+          : /^\/plan\/?$/.test(path) ? "grand-hall"
+          : null;
+        // Under reduced motion the Grand Hall's curtain shows its lit end plate, as ArrivalArtwork does (no clip plays).
+        var reducedMotion = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        var posterBase = room === "saloon" ? "/images/arrival/plate-saloon"
+          : room === "reception-room" ? "/images/arrival/plate-reception"
+          : room === "robert-adam-room" ? "/images/arrival/plate-robert-adam"
+          : room === "grand-hall" ? (reducedMotion ? "/images/arrival/grand-hall-end" : "/images/arrival/grand-hall-start")
+          : null;
+        if (posterBase !== null) {
+          var posterPreload = document.createElement("link");
+          posterPreload.rel = "preload";
+          posterPreload.as = "image";
+          posterPreload.setAttribute("imagesrcset", posterBase + "-768.webp 768w, " + posterBase + "-1280.webp 1280w, " + posterBase + "-1920.webp 1920w, " + posterBase + "-2560.webp 2560w");
+          posterPreload.setAttribute("imagesizes", "100vw");
+          posterPreload.setAttribute("fetchpriority", "high");
+          document.head.appendChild(posterPreload);
+          // The Grand Hall's photographs and relief are not started here. On a fresh planner address the planner's
+          // route start does that (lib/planner-route-start.ts, hall-survey-early.ts) in the size the hall will
+          // choose: the half set on a phone, the full set on a computer only once its WebGPU adapter answers, and
+          // nothing early with Data Saver on. It skips saved layouts and event links, where the hall asks for them
+          // once it is drawn. A copy here could not know the adapter or be stopped when the planner gives up, and in
+          // slow-link lab runs its lowest-priority download held the hall's own request for the same file until it
+          // finished.
+        }
       }
     </script>
     <!-- The build writes the home route's chunk preloads here, before the page's
@@ -98,6 +164,14 @@
       html, body {
         background: #f2edda;
         color: #1b3a2f;
+      }
+
+      /* First-paint dark ground on planner entry routes before external CSS arrives. */
+      html[data-route-boot="planner"],
+      html[data-route-boot="planner"] body,
+      html[data-route-boot="planner"] .vv-activity-boot {
+        background: #0c0907;
+        color: #fbf5e9;
       }
 
       /* Scrollbar: register furniture, not decoration — a sage thumb that

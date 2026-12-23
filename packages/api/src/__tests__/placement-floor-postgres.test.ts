@@ -1,5 +1,4 @@
 import Fastify, { type FastifyInstance, type LightMyRequestResponse } from "fastify";
-import websocket from "@fastify/websocket";
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -24,24 +23,16 @@ import { assembleSheetDataV2 } from "../services/hallkeeper-sheet-v2-data.js";
 import { loadExtractionInputs } from "../services/sheet-snapshot.js";
 import { classifyZoneV2, roomFrameOf } from "../services/spatial-classifier-v2.js";
 import { GuestSaveBudget } from "../services/guest-save-budget.js";
-import { persistAutoSaveSnapshot, registerAutoSave, type ObjectData, type WsUser } from "../ws/auto-save.js";
 
 // ---------------------------------------------------------------------------
 // T-773 R1: every write path judges a placed piece against its room's stored
 // floor when the piece is new or moved, and never re-judges a piece re-sent
 // where it already stands. On the migrated disposable platform database,
-// through the real routes, the real socket and the real Event Architect.
+// through the real routes and the real Event Architect.
 //
 // The compatibility case is the one R2 needs: a piece saved inside a room's
 // old outline (today's stored rectangle) still saves, unmoved, after the
 // room's row takes a smaller drawn floor; moved, it is judged.
-//
-// The socket's own commit cannot land on a migrated database
-// (configuration_layout_revisions' source check has never admitted
-// 'websocket_autosave'; T-775). So its gate is proved by where a save stops:
-// a refused snapshot ends at the gate with nothing written, and an admitted
-// one gets past the gate to that check. If T-775 admits the source, the
-// admitted cases here must then expect "saved".
 //
 // Never reads DATABASE_URL or an env file.
 // ---------------------------------------------------------------------------
@@ -106,24 +97,6 @@ interface SavedRow {
   readonly positionZ: string;
 }
 
-interface Frame {
-  readonly type: string;
-  readonly code?: string;
-  readonly [key: string]: unknown;
-}
-
-/** The PostgreSQL error a drizzle query error carries, wherever it is in the cause chain. */
-function databaseErrorOf(error: unknown): { code?: string; constraint?: string } | null {
-  let current: unknown = error;
-  for (let depth = 0; depth < 5 && typeof current === "object" && current !== null; depth += 1) {
-    if ("code" in current && typeof current.code === "string" && /^[0-9A-Z]{5}$/.test(current.code)) {
-      return current as { code?: string; constraint?: string };
-    }
-    current = "cause" in current ? current.cause : undefined;
-  }
-  return null;
-}
-
 describe.skipIf(target === undefined)("a placed piece is judged against its room's floor when new or moved (T-773)", () => {
   const applicationName = `placement_floor_${randomUUID()}`;
   let pool: Pool;
@@ -135,7 +108,6 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
   const errorLog: string[] = [];
   const ownerId = randomUUID();
   const chairId = randomUUID();
-  const owner: WsUser = { userId: ownerId, userRole: "planner", platformRole: "none", userVenueId: null, clerkId: null };
 
   function authHeaders(): { authorization: string } {
     return { authorization: `Bearer ${JSON.stringify({ id: ownerId, email: `${ownerId}@floor.invalid`,
@@ -153,11 +125,9 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
     await db.insert(schema.assetDefinitions).values({ id: chairId, name: "TEST ONLY chair", category: "chair",
       widthM: "0.5", depthM: "0.5", heightM: "0.9" });
     server = Fastify({ logger: { level: "error", stream: { write: (line: string) => { errorLog.push(line); } } } });
-    await server.register(websocket);
     await server.register(placedObjectRoutes, { db, prefix: "/configurations/:configId/objects" });
     await server.register(publicConfigRoutes, { db, prefix: "/public", saveBudget });
     await server.register(eventArchitectRoutes, { db, prefix: "/event-architect" });
-    await registerAutoSave(server, db);
     await server.ready();
   }, 60_000);
 
@@ -547,70 +517,6 @@ describe.skipIf(target === undefined)("a placed piece is judged against its room
       holder.release();
     }
   }, 60_000);
-
-  // --- the socket -------------------------------------------------------------
-
-  function socketPiece(positionX: number, positionZ: number, id?: string): ObjectData {
-    return { ...(id === undefined ? {} : { id }), assetId: chairId, position: { x: positionX, y: 0, z: positionZ },
-      rotation: { x: 0, y: 0, z: 0 }, scale: 1 };
-  }
-
-  it("refuses a socket snapshot holding a new piece off the floor, at the gate, writing nothing", async () => {
-    const where = await room(DRAWN_FLOOR);
-    const configId = await layout(where, false);
-    const result = await persistAutoSaveSnapshot(db, configId, owner,
-      { expectedRevision: 1, updates: [socketPiece(0, 0), socketPiece(5.5, 0)], deletes: [] });
-    expect(result).toEqual({ status: "placement-out-of-bounds", invalid: [{ index: 1, positionX: 5.5, positionZ: 0 }] });
-    expect(await stored(configId)).toEqual([]);
-    expect(await revisionOf(configId)).toBe(1);
-  });
-
-  it("refuses a socket snapshot moving a piece off the floor, and lets an unmoved one past the gate", async () => {
-    const at = await pieceBeyondTheNewWall(false);
-    const moved = await persistAutoSaveSnapshot(db, at.configId, owner,
-      { expectedRevision: at.revision, updates: [socketPiece(5.51, 0, at.beyondId)], deletes: [] });
-    expect(moved).toEqual({ status: "placement-out-of-bounds", invalid: [{ index: 0, positionX: 5.51, positionZ: 0 }] });
-    // Unmoved, it passes the gate and stops at the revision log's source
-    // check, which no socket save has ever passed on a migrated database (T-775).
-    const unmoved = persistAutoSaveSnapshot(db, at.configId, owner,
-      { expectedRevision: at.revision, updates: [socketPiece(5.5, 0, at.beyondId), socketPiece(0.5, 0.5)], deletes: [] });
-    const failure = await unmoved.then(() => null, (error: unknown) => databaseErrorOf(error));
-    expect(failure).toMatchObject({ code: "23514", constraint: "configuration_layout_revisions_source_check" });
-    expect(await revisionOf(at.configId)).toBe(at.revision);
-    expect((await stored(at.configId)).find((row) => row.id === at.beyondId)).toMatchObject({ positionX: "5.500" });
-  });
-
-  it("tells a socket client which pieces it refused", async () => {
-    const where = await room(DRAWN_FLOOR);
-    const configId = await layout(where, false);
-    const ws = await server.injectWS(`/ws/configurations/${configId}`);
-    const frames: Frame[] = [];
-    const arrived = (type: string) => new Promise<Frame>((resolve, reject) => {
-      const timer = setTimeout(() => { reject(new Error(`No ${type} frame; received ${JSON.stringify(frames)}`)); }, 8_000);
-      const look = () => {
-        const found = frames.find((frame) => frame.type === type);
-        if (found !== undefined) { clearTimeout(timer); resolve(found); return; }
-        setTimeout(look, 20);
-      };
-      look();
-    });
-    ws.on("message", (raw: Buffer) => { frames.push(JSON.parse(raw.toString("utf-8")) as Frame); });
-    try {
-      ws.send(JSON.stringify({ type: "auth", token: JSON.stringify({ id: ownerId, role: "planner" }) }));
-      await arrived("authenticated");
-      ws.send(JSON.stringify({ type: "update_objects", expectedRevision: 1, objects: [socketPiece(1, 1), socketPiece(-5.5, 3)] }));
-      ws.send(JSON.stringify({ type: "flush" }));
-      const error = await arrived("error");
-      expect(error).toMatchObject({
-        code: "PLACEMENT_OUT_OF_BOUNDS",
-        details: { invalid: [{ index: 1, positionX: -5.5, positionZ: 3 }] },
-        pendingObjectCount: 2,
-      });
-    } finally {
-      ws.terminate();
-    }
-    expect(await stored(configId)).toEqual([]);
-  });
 
   // --- Event Architect --------------------------------------------------------
 

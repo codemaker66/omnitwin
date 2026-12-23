@@ -92,3 +92,11 @@ export class GuestSaveBudget {
     }
   }
 }
+
+/**
+ * The one allowance of this API process. Every route that stores an anonymous
+ * save draws on it, so an address holds one allowance however many routes it
+ * saves through: an allowance to each route would let it store that many
+ * times the bound.
+ */
+export const sharedGuestSaveBudget = new GuestSaveBudget();

@@ -15,12 +15,13 @@ import { usePlacementStore } from "../../../../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../../../../stores/room-dimensions-store.js";
 import { AutoFillPrompt } from "../AutoFillPrompt.js";
 import { openRoom, plannerRoom } from "./planner-truth-fixtures.js";
+import { drawnPierRuns } from "../../../../lib/__tests__/drawn-pier-runs.js";
 
 const UNPUBLISHED: PublishedCapacityAnswer = { kind: "not-published" };
 
 const robertAdam = roomGeometries["Robert Adam Room"];
 if (robertAdam === undefined) throw new Error("no Robert Adam Room geometry");
-const ROOM = plannerRoomOf(robertAdam.wallPolygon, robertAdam.ceilingHeight);
+const ROOM = plannerRoomOf(robertAdam.wallPolygon, robertAdam.ceilingHeight, drawnPierRuns("Robert Adam Room"));
 
 function askFor(guests: number): void {
   fireEvent.change(screen.getByTestId("auto-fill-guests"), { target: { value: String(guests) } });

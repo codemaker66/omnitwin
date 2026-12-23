@@ -4,6 +4,9 @@ Date: 2026-06-13
 Status: internal operator intake note
 Scope: Trades Hall Reception Room XGRIDS / PortalCam output discovered on Blake's local workstation.
 
+> The `assets:build-…` and `assets:inspect-…` runtime-control commands named below, steps 5 and 6 at the end included,
+> left the repository on 23 December 2026, with task T-453 long closed; git history at `da3cb9d89` holds them.
+
 This note records source facts and the next registration path. It does not claim a verified runtime room package exists. Do not expose local workstation paths, raw object keys, or debug URLs on public/client surfaces.
 
 ## Source Bundle
@@ -11,7 +14,7 @@ This note records source facts and the next registration path. It does not claim
 Canonical source folder for this intake:
 
 ```text
-F:\VENVIEWER -- TH PROJECT SPLAT OUTPUTS\lcc2-result
+VENVIEWER -- TH PROJECT SPLAT OUTPUTS\lcc2-result (on the capture drive)
 ```
 
 The sibling folders `New folder\lcc2-result` and `New folder (2)\lcc2-result` have the same file count, byte count, and aggregate hash as the canonical folder, so use the top-level `lcc2-result` folder as the operator source of record.

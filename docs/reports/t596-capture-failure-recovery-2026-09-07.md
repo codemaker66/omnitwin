@@ -2,7 +2,7 @@
 
 This follows the actual arrival test where all eleven Grand Hall geometry sources failed but a cached environment source succeeded, leaving the planner with an empty captured background. The existing all-twelve failure fallback worked; aggregate success counts did not identify the missing room.
 
-Implementation is isolated in **D:/claude/capture-failure-recovery-20260907**, branch **codex/capture-failure-recovery-20260907**, based on live 7f2a701. The final twenty-file source chain is **48022cade195460f7c67e56db2c123c4ef47484b → 045a75df → b27907386a25b0dffe5605d4c7da43f89eda8693 → e63bd2b6b35eba778ef67a4b0aa219405771f67a** (with the intervening docs-only 0c1bc767). It is locally qualified and not deployed. T-601 coordinates its following serial intake after the current copy release, preserving the live 3b1d3389 auth changes. The prior presentation executor has archived its completed task; no parallel deployment was started.
+Implementation is isolated in the **capture-failure-recovery-20260907** worktree, branch **codex/capture-failure-recovery-20260907**, based on live 7f2a701. The final twenty-file source chain is **48022cade195460f7c67e56db2c123c4ef47484b → 045a75df → b27907386a25b0dffe5605d4c7da43f89eda8693 → e63bd2b6b35eba778ef67a4b0aa219405771f67a** (with the intervening docs-only 0c1bc767). It is locally qualified and not deployed. T-601 coordinates its following serial intake after the current copy release, preserving the live 3b1d3389 auth changes. The prior presentation executor has archived its completed task; no parallel deployment was started.
 
 The candidate preserves explicit staged environment roles through source resolution. Registered packages retain every URL as potential room content; a filename such as env.sog does not establish its role. Chunk outcomes retain current URL membership, ignore late removed-source callbacks and replace failed outcomes on successful retry without double-counting. Complete room-content failure selects procedural fallback even if its environment succeeds or remains pending. Partial room content remains visible with a persistent failure notice; terminal notices have no working animation and are available on narrow layouts.
 
@@ -30,7 +30,7 @@ Actual Brave rendering used the isolated development server at 127.0.0.1:5241, a
 
 The mobile full-failure screenshot exposed an additional usability defect: the normal portrait interior camera leaves the procedural fallback looking mostly at a wall/empty background. A failure-only camera handoff is being implemented and tested before this change is offered for release. Normal capture camera positions, explicit navigation, tours and history ownership must be preserved. Browser verification paused while source changes; its local tab is closed and the release executor was told the GPU/browser lane is temporarily free.
 
-Screenshots were inspected directly in the CUA tool output. Source-request history is retained in D:/claude/capture-failure-recovery-20260907/output/playwright/capture-requests.ndjson. These are functional checks at emulated viewport sizes, not physical-device performance or aesthetic acceptance.
+Screenshots were inspected directly in the CUA tool output. Source-request history is retained in output/playwright/capture-requests.ndjson (kept outside the repository). These are functional checks at emulated viewport sizes, not physical-device performance or aesthetic acceptance.
 
 ## Final camera and browser qualification — 20:20 UTC
 

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement } from "react";
 import {
-  findUnsupportedProposalClaim, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, ProposalVersionPayloadSchema, type ProposalNextVersion,
-  type ProposalVersionPayload,
+  ACCEPTED_DUE_CODE, AcceptedDueDetailsSchema, AcceptedDueSchema, findUnsupportedProposalClaim, PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, ProposalVersionPayloadSchema,
+  type AcceptedDue, type ProposalNextVersion, type ProposalVersionPayload,
 } from "@omnitwin/types";
 import { Plus, X } from "lucide-react";
 import { ApiError } from "../../api/client.js";
 import {
-  changeProposalLayout, createProposal, createProposalShareToken, createProposalVersion, createQuote, deleteQuote, getDeskProposal,
+  archiveProposalUnsigned, changeProposalLayout, createProposal, createProposalShareToken, createProposalVersion, createQuote, deleteQuote, getDeskProposal,
   getLatestProposalVersion, getProposalComments, getProposalHistory, getProposalNextVersion, listProposalDesk, postProposalComment,
   transitionProposal, type DeskProposal, type ProposalCommentRow, type ProposalDeskPage, type ProposalHistoryEntry, type StaffProposalVersion,
 } from "../../api/proposals.js";
@@ -19,14 +19,16 @@ import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
 import {
-  COMPOSABLE, ProposalPanel, type DraftMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalWork, type Said,
+  COMPOSABLE, ProposalPanel, type DraftMemory, type ReplyMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalWork, type Said,
 } from "./proposals/ProposalPanel.js";
-import { recallDraft, recallKept, rememberDraft, subscribeKept, updateKept, type KeptCopies } from "./proposals/proposal-memory.js";
+import {
+  markReplySending, recallDraft, recallKept, recallReply, rememberDraft, rememberReply, replyPosted, replySending, subscribeKept, updateKept, type KeptCopies,
+} from "./proposals/proposal-memory.js";
 import { ProposalsLedger } from "./proposals/ProposalsLedger.js";
 import { ProposalsStages } from "./proposals/ProposalsStages.js";
 import {
-  groupRows, groupWords, layoutChoice, proposalStatusWords, proposalsSummary, sameWords, startedAgainWords, type ComposerDraft, type KeptVersion, type LayoutChoice,
-  type ProposalFilter,
+  dueSentences, groupRows, groupWords, layoutChoice, proposalStatusWords, proposalsSummary, sameWords, startedAgainWords, type ComposerDraft, type KeptVersion,
+  type LayoutChoice, type ProposalFilter,
 } from "./proposals/proposals-desk-format.js";
 import "./enquiries/EnquiriesDesk.css";
 import "./pipeline/PipelineDesk.css";
@@ -84,6 +86,15 @@ const FAILURE_WORDS: Readonly<Record<ProposalFailure["where"], string>> = {
   layout: "The layout did not change. The proposal is as it was.",
 };
 
+/** A reply whose answer never came back, came back broken, or was a failure
+ *  of the server's own may have posted; a refusal (4xx) posted nothing. */
+function replyMayHavePosted(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
+}
+
+const REPLY_UNCONFIRMED_ABSENT = "We could not confirm whether the reply was posted. The conversation, read again just now, does not show it, so your words are still here to post again.";
+const REPLY_UNCONFIRMED_UNREAD = "We could not confirm whether the reply was posted, and the conversation could not be checked for it. Your words are still here: look at the conversation before posting them again.";
+
 /** The proposal moved before the request arrived (a client's answer, or a
  *  colleague), so nothing was done; the panel is read again to show it. */
 /** A version refused because its deal, enquiry or layout changed meanwhile is one of them. */
@@ -102,6 +113,24 @@ const LAYOUT_UNCONFIRMED_WORDS = "The change could not be confirmed. The layout 
  *  its links changed as it arrived. The start line above says what is known
  *  of it now, checked again or not, so this claims nothing more. */
 const TAKEN_CHANGED_WORDS = "The layout or the event's details changed before the version arrived, so it did not save. Your changes are still here.";
+
+/** What the API says is still due when it keeps a proposal accepted, or null
+ *  for any other refusal (or details from an API this page cannot read). */
+function dueIn(error: unknown): AcceptedDue | null {
+  if (!(error instanceof ApiError) || error.code !== ACCEPTED_DUE_CODE) return null;
+  const due = AcceptedDueSchema.safeParse(error.details);
+  return due.success && dueSentences(due.data).length > 0 ? due.data : null;
+}
+
+/** The contract version a refusal names as unsigned (its id and number),
+ *  which the step to archive without the signature names back; null when it
+ *  names none. */
+function unsignedIn(error: unknown): { readonly id: string; readonly version: number } | null {
+  if (!(error instanceof ApiError) || error.code !== ACCEPTED_DUE_CODE) return null;
+  const details = AcceptedDueDetailsSchema.safeParse(error.details);
+  if (!details.success || details.data.contractVersionId === null || details.data.contractVersion === null) return null;
+  return { id: details.data.contractVersionId, version: details.data.contractVersion };
+}
 
 function isEditable(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
@@ -214,7 +243,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const keptDrafts = useSyncExternalStore(subscribeKept, () => recallKept(person));
   const setKeptDrafts = useCallback((update: (current: KeptCopies) => KeptCopies): void => { updateKept(person, update); }, [person]);
   const [creating, setCreating] = useState(false);
-  const [reads, setReads] = useState({ latest: 0, history: 0, comments: 0, next: 0 });
+  const [reads, setReads] = useState({ latest: 0, history: 0, comments: 0, next: 0, records: 0 });
   const listRequest = useLatestRequest();
   // The proposal that should be open, and each time it should be read again.
   // The read is an effect keyed on it, so a read cut short (a newer proposal,
@@ -241,6 +270,15 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const memory = useMemo((): DraftMemory | null => openId === null ? null : {
     recall: () => recallDraft(person, openId),
     remember: (written) => { rememberDraft(person, openId, written); },
+  }, [person, openId]);
+  // The reply to the client being written on the open proposal, kept the same way.
+  const replyMemory = useMemo((): ReplyMemory | null => openId === null ? null : {
+    subscribe: subscribeKept,
+    recall: () => recallReply(person, openId),
+    remember: (words) => { rememberReply(person, openId, words); },
+    posted: (words) => { replyPosted(person, openId, words); },
+    sending: () => replySending(person, openId),
+    markSending: (sending) => { markReplySending(person, openId, sending); },
   }, [person, openId]);
 
   /** Reads the list from its start; `keep` rows keeps as many as are shown.
@@ -331,21 +369,23 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const [history] = usePart(openId, String(reads.history), loadHistory);
   const [comments] = usePart(openId, String(reads.comments), loadComments);
 
-  // The venue's rooms power the capacity guidance; without them the note is
-  // written by hand.
-  const [spaces, setSpaces] = useState<PartRead<readonly Space[]>>({ status: "loading", value: null });
-  const venueId = user?.venueId ?? null;
+  // The rooms of the venue whose proposal is open power the capacity
+  // guidance (not the signed-in person's own venue, which a platform
+  // administrator's may not be); without them the note is written by hand.
+  // Rooms read for another venue are never shown for this one.
+  const roomsVenueId = proposal?.venueId ?? null;
+  const [roomsRead, setRoomsRead] = useState<{ readonly venueId: string; readonly read: PartRead<readonly Space[]> } | null>(null);
   useEffect(() => {
-    if (venueId === null) {
-      setSpaces({ status: "ready", value: [] });
-      return;
-    }
+    if (roomsVenueId === null) return;
     let current = true;
-    listSpaces(venueId)
-      .then((rows) => { if (current) setSpaces({ status: "ready", value: rows }); })
-      .catch(() => { if (current) setSpaces({ status: "error", value: [] }); });
+    listSpaces(roomsVenueId)
+      .then((rows) => { if (current) setRoomsRead({ venueId: roomsVenueId, read: { status: "ready", value: rows } }); })
+      .catch(() => { if (current) setRoomsRead({ venueId: roomsVenueId, read: { status: "error", value: [] } }); });
     return () => { current = false; };
-  }, [venueId]);
+  }, [roomsVenueId]);
+  const spaces = useMemo((): PartRead<readonly Space[]> =>
+    roomsRead !== null && roomsRead.venueId === roomsVenueId ? roomsRead.read : { status: "loading", value: null },
+  [roomsRead, roomsVenueId]);
 
   // The address follows the proposal that is open.
   const targetId = target?.id ?? null;
@@ -483,6 +523,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
 
   const openIdRef = useRef<string | null>(null);
   useEffect(() => { openIdRef.current = openId; }, [openId]);
+  /** The contract version the last press to archive without the signature named. */
+  const unsignedPressedRef = useRef<string | null>(null);
 
   /** A proposal the API has just answered with, over the one open. */
   const applyProposal = (next: Partial<DeskProposal> & { readonly id: string }): void => {
@@ -506,11 +548,23 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       if (openIdRef.current === id) {
         const moved = error instanceof ApiError && MOVED_CODES.includes(error.code);
         const taken = where === "version" && error instanceof ApiError && error.code === "REVISION_CONFLICT";
+        // Kept accepted for what is still due: said beside the step, and the
+        // contract and the deposit read again so they show what the API saw.
+        // Its plain words stand once each reason has gone with a change below.
+        const due = dueIn(error);
+        const unsigned = due === null ? null : unsignedIn(error);
+        // The second step refused for a version prepared since it was
+        // offered: said, with its number, before it is offered again.
+        const preparedSince = work === "archive-unsigned" && unsigned !== null && unsigned.id !== unsignedPressedRef.current ? unsigned.version : null;
         setFailure({
           where,
           message: error instanceof RefusedHere ? error.message : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
           ...(composer === undefined ? {} : { composer }), moved,
+          ...(due === null ? {} : { due }),
+          ...(unsigned === null ? {} : { unsignedVersion: unsigned.id, unsignedNumber: unsigned.version }),
+          ...(preparedSince === null ? {} : { preparedSince }),
         });
+        if (due !== null) setReads((current) => ({ ...current, records: current.records + 1 }));
         if (moved) {
           readAgain(id);
           // The latest version too, even when the proposal's number has not
@@ -543,16 +597,33 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     return "The client's link is made. Copy it into your message to them.";
   });
 
-  const onTransition = (to: "withdrawn" | "archived"): Promise<boolean> => attempt("step", to === "withdrawn" ? "withdraw" : "archive", async (id) => {
-    const moved = await transitionProposal(id, to);
+  /** A move the API made: shown, and what it changes read again. */
+  const madeMove = (id: string, moved: DeskProposal, to: "withdrawn" | "archived"): string => {
     applyProposal(moved);
     stepClosedRef.current = { id, status: moved.status };
     setStampKey(Date.now());
     readAgain(id);
-    setReads((current) => ({ ...current, history: current.history + 1 }));
+    // The contract and the deposit too: archived, they show what was on record as it went.
+    setReads((current) => ({ ...current, history: current.history + 1, records: current.records + 1 }));
     readList(Math.max(PAGE, rows.length));
     return `The proposal is ${proposalStatusWords(to).toLowerCase()}.`;
+  };
+
+  const onTransition = (to: "withdrawn" | "archived"): Promise<boolean> => attempt("step", to === "withdrawn" ? "withdraw" : "archive", async (id) => {
+    const moved = await transitionProposal(id, to);
+    return madeMove(id, moved, to);
   });
+
+  // The second step after a refusal for the signature alone: the API archives
+  // it only while the version named is still the one unsigned and no money is
+  // due, and records on its history that it went with the contract unsigned.
+  const onArchiveUnsigned = (contractVersionId: string): Promise<boolean> => {
+    unsignedPressedRef.current = contractVersionId;
+    return attempt("step", "archive-unsigned", async (id) => {
+      const moved = await archiveProposalUnsigned(id, contractVersionId);
+      return madeMove(id, moved, "archived");
+    });
+  };
 
   const saveVersion = (draft: ComposerDraft, composer: number, basedOn: number, basis: string | undefined): Promise<boolean> => attempt("version", "version", async (id) => {
     if (proposal === null) return null;
@@ -716,7 +787,24 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (claim !== null) {
       throw new RefusedHere(`The reply says "${claim}", a certainty the venue cannot show a client. Reword it and post again.`);
     }
-    await postProposalComment(id, body.trim());
+    const words = body.trim();
+    // The conversation as it stood at the press, so a reply read back can be
+    // told from one posted before; trusted only if it was read.
+    const known = comments.status === "ready" ? new Set((comments.value ?? []).map((row) => row.id)) : null;
+    try {
+      await postProposalComment(id, words);
+    } catch (error: unknown) {
+      if (!replyMayHavePosted(error)) throw error;
+      // The answer was lost, so it is not known whether the reply posted, and
+      // the API takes no key to answer a repeat with: the conversation is read
+      // again, with the reply held, before anything is offered again.
+      const rows = await getProposalComments(id).catch(() => null);
+      setReads((current) => ({ ...current, comments: current.comments + 1 }));
+      if (rows === null) throw new RefusedHere(REPLY_UNCONFIRMED_UNREAD);
+      const arrived = known !== null && rows.some((row) => !known.has(row.id) && row.authorType === "staff" && row.body === words);
+      if (arrived) return "The reply is posted.";
+      throw new RefusedHere(known === null ? REPLY_UNCONFIRMED_UNREAD : REPLY_UNCONFIRMED_ABSENT);
+    }
     setReads((current) => ({ ...current, comments: current.comments + 1 }));
     return "The reply is posted.";
   });
@@ -785,6 +873,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       if (openId !== null) readAgain(openId, true);
     },
     memory,
+    replyMemory,
     keptNote,
     history,
     comments,
@@ -795,6 +884,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     failure,
     onMakeLink,
     onTransition,
+    onArchiveUnsigned,
     onSaveVersion,
     onComposerGone,
     onStartAgain,
@@ -805,6 +895,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     onRetryHistory: () => { setReads((current) => ({ ...current, history: current.history + 1 })); },
     onRetryComments: () => { setReads((current) => ({ ...current, comments: current.comments + 1 })); },
     onOpenDeal: onOpenDeal ?? null,
+    recordsRead: reads.records,
   };
 
   return (
@@ -827,7 +918,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
           </header>
 
           {creating && (
-            <NewProposal venueId={venueId} onCancel={() => { setCreating(false); }}
+            <NewProposal venueId={user?.venueId ?? null} onCancel={() => { setCreating(false); }}
               onCreated={(id) => { setCreating(false); readList(Math.max(PAGE, rows.length + 1)); openProposal(id, true); }} />
           )}
 

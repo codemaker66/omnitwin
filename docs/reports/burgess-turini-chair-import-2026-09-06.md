@@ -7,7 +7,7 @@ records a real count. Existing Banquet Chair identities, layouts and stock remai
 unchanged; automatic table seating still uses the existing Banquet Chair.
 
 The import was prepared on `codex/turini-chair-import` at
-`D:/claude/venviewer-turini-chair-20260906`, based on the coordinated demo candidate
+a separate worktree, `venviewer-turini-chair-20260906`, based on the coordinated demo candidate
 `06fa42be`. T-601 retains sole production release ownership. Local verification
 does not claim deployment or founder aesthetic acceptance.
 
@@ -24,11 +24,11 @@ does not claim deployment or founder aesthetic acceptance.
 | Inventory preview | `/models/furniture/burgess-turini-18-3/v1/preview.webp` |
 
 The untouched source is
-`E:/downloads/7ffa5e4b-0840-4a1d-9513-21c1b81b6e5d/base_basic_pbr.glb`:
+`base_basic_pbr.glb` in a local downloads folder:
 23,909,760 bytes, 500,000 triangles, SHA-256
 `9e7aa9ad1a2d818ca034971db2cd481ec7a37d8ea2c4469057179c3b10e5c37c`.
 Its full-detail height-normalized master remains in local preparation evidence at
-`D:/claude/turini-chair-20260906/final/height-normalized-master.glb`.
+`height-normalized-master.glb`, in its `final` folder.
 
 The delivery GLB is **7,443,316 bytes, 52,986 triangles, 57,896 vertices**, with one
 PBR material. SHA-256:
@@ -94,8 +94,8 @@ changing migration semantics or running broad seeding against production.
 ## Verification and release handoff
 
 Evidence lives outside the repository at
-`D:/claude/venviewer-turini-evidence-20260906`; preparation renders and the
-full-detail master remain at `D:/claude/turini-chair-20260906`.
+a local evidence folder; preparation renders and the
+full-detail master remain in a separate local folder.
 
 - Source and derivative hashes, finite/indexed geometry, exact bounds and
   decoded texture equality checked; front-quarter/back-quarter/side renders

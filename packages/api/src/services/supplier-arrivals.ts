@@ -693,8 +693,9 @@ function sameOnTheClock(left: Date, right: Date, timeZone: string): boolean {
   return a.year === b.year && a.month === b.month && a.day === b.day && a.minuteOfDay === b.minuteOfDay;
 }
 
-/** The venue's clock, for reading a move on it, or a time sent back. */
-async function venueTimeZone(conn: ArrivalConn, bookingId: string): Promise<string> {
+/** The venue's clock, for reading a move on it, or a time sent back. The
+ *  event's phases are read on the same clock (carriedPhaseAfter, event-binding.ts). */
+export async function venueTimeZone(conn: ArrivalConn, bookingId: string): Promise<string> {
   const [found] = await conn.select({ timeZone: venues.timezone }).from(bookings)
     .innerJoin(venues, eq(venues.id, bookings.venueId))
     .where(eq(bookings.id, bookingId))

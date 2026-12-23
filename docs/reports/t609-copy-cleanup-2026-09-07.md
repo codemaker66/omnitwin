@@ -9,7 +9,7 @@ Blake requested removal of unnecessary text throughout Venviewer. The change rem
 - Separate inherited test repairs: `1343687f2496937cfb7a004f04d7c5d64f2f296a`, already integrated by the release owner as `4e4a40c3`; do not duplicate this import.
 - Published release `2805f78e` is merged without conflicts. New founder-requested Hallkeeper redesign work supersedes obsolete overlapping copy changes. The count label retains "manifest items" to distinguish setup-manifest units from floor-plan furniture footprints.
 - Subsequent release `3b1d3389` is preserved, including email verification, account-settings recovery, fresh-token retry and authoritative API access. Conflicts were resolved semantically; the shorter account headings do not change those controls or conditions.
-- The shared working tree was preserved. Work is isolated in `D:/claude/venviewer-copy-cleanup-20260907`.
+- The shared working tree was preserved. Work is isolated in the `venviewer-copy-cleanup-20260907` worktree.
 
 ## Verification
 
@@ -19,7 +19,7 @@ The initial full suite reported 443 passing files and 15 failed assertions. Nine
 
 A subsequent two-worker full rerun repeatedly stalled in worker startup and was stopped after confirming task-specific process identities. Its partial log is retained. A separate small Node experiment confirmed that a thread worker with empty `execArgv` inherits the parent's 8 GiB heap limit; the release owner used a compatible temporary thread config to complete its own missing-file checks. No product source or test expectations were weakened to address worker failures.
 
-Local evidence is retained under `D:/claude/venviewer-copy-cleanup-20260907/output/playwright/`, including original failures, corrected focused runs, final full-run log, pre-rerun cache, isolated laptop result, terminated two-worker log and responsive browser results.
+Local evidence is retained under `output/playwright/` in that worktree, including original failures, corrected focused runs, final full-run log, pre-rerun cache, isolated laptop result, terminated two-worker log and responsive browser results.
 
 Final integration checks against the merged live release pass: all 16 Hallkeeper/Day Board tests, whole web source/E2E typecheck, lint and production-mode build. Source was frozen during these checks. The existing full CI E2E suite is not green on the incoming release; the nine affected responsive checks above do not claim to resolve that broader suite.
 
@@ -31,8 +31,8 @@ Published source `54f4dc5a6b14990e5d74f13d9a813e01b82e95c0` preserves the final 
 
 Vercel Production deployment `6315730961` succeeded. The authenticated provider overview independently confirmed Ready, Production Current, `venviewer.com` and the exact source. Public entry is `/assets/index-C3g5BLPx.js`, CSS `/assets/index-DNroCu9R.css`; API remains ready at `7f2a701b`. The generated deployment URL is protected, so no unauthenticated provider/public HTML equivalence is claimed.
 
-Actual production browser checks passed on the homepage, inventory, client access page, Diary and its help disclosure, existing approved Hallkeeper sheet, existing 162-object 3D planner, demo chapter navigation and fictional walkthrough. The sheet still distinguishes 288 manifest items from 162 furniture footprints, with all 43 setup checks observed unchecked. No operational records, invitations, grants, approvals or messages were changed. Screenshots and accessibility trees are retained in the originating task; durable observations and build/provider receipts are under `D:/claude/venviewer-copy-release-evidence-20260907/`.
+Actual production browser checks passed on the homepage, inventory, client access page, Diary and its help disclosure, existing approved Hallkeeper sheet, existing 162-object 3D planner, demo chapter navigation and fictional walkthrough. The sheet still distinguishes 288 manifest items from 162 furniture footprints, with all 43 setup checks observed unchecked. No operational records, invitations, grants, approvals or messages were changed. Screenshots and accessibility trees are retained in the originating task; durable observations and build/provider receipts are in the local evidence folder.
 
-The existing public smoke configuration was rotated to the observed deployment and raw HTML hash after all 15 checks passed, with zero failures. Its passing configuration and final file are byte-identical, the previous configuration is backed up and the scheduler remains Ready and unchanged. Rotation evidence is `D:/claude/demo-smoke-readonly-20260906/copy-rotation-54f4dc5a-20260907/rotation-receipt.json`. These unauthenticated GET/HEAD checks supplement the actual browser review above.
+The existing public smoke configuration was rotated to the observed deployment and raw HTML hash after all 15 checks passed, with zero failures. Its passing configuration and final file are byte-identical, the previous configuration is backed up and the scheduler remains Ready and unchanged. Rotation evidence is `rotation-receipt.json`, kept outside the repository. These unauthenticated GET/HEAD checks supplement the actual browser review above.
 
 CI run `34159454748` passed Build, Typecheck, Lint and Security Audit at the live-review checkpoint; Test and E2E were still running. The earlier full-suite worker failures and non-green incoming E2E remain explicit limitations. Founder aesthetic acceptance and device performance are not claimed. The demo PDF and substantive legal text were not rewritten. T-609 is delivered; the serial release lane returns to T-601, with the separately owned newer Hallkeeper redesign remaining next-release work.

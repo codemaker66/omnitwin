@@ -114,10 +114,11 @@ export const LISTING_SITE_HOSTS = [
   "theknot.com",
   "tripadvisor.com",
   "tripadvisor.co.uk",
-  "google.com",
-  "google.co.uk",
-  "bing.com",
 ] as const;
+
+/** Search engines' own pages, by exact host: a brochure on drive.google.com or
+ *  a venue's site on sites.google.com is not a search page. */
+export const SEARCH_PAGE_HOSTS = ["google.com", "google.co.uk", "bing.com"] as const;
 
 /** The host a person would recognise: lower case, without "www.". */
 export function siteHost(url: string): string | null {
@@ -133,7 +134,8 @@ export function siteHost(url: string): string | null {
 export function listingSiteOf(url: string): string | null {
   const host = siteHost(url);
   if (host === null) return null;
-  return LISTING_SITE_HOSTS.find((listing) => host === listing || host.endsWith(`.${listing}`)) ?? null;
+  return LISTING_SITE_HOSTS.find((listing) => host === listing || host.endsWith(`.${listing}`))
+    ?? SEARCH_PAGE_HOSTS.find((search) => host === search) ?? null;
 }
 
 /** Whether `url` is on the venue's website, or one of its subdomains. */
@@ -210,14 +212,28 @@ export interface FreshnessFields {
   readonly seenOn: string;
   readonly priceYear: number | null;
   readonly sourceGoneAt: string | null;
+  /** When it was recorded: which side of a change found the same day it is on. */
+  readonly capturedAt: string;
+}
+
+/** A change found on a competitor's page: the venue's date, and the moment. */
+export interface PageChange {
+  readonly on: string;
+  readonly at: string;
+}
+
+/** Whether a page changed after a figure on it was seen: on a later day, or
+ *  later the same day than the figure was recorded. */
+function changedSince(capture: FreshnessFields, change: PageChange): boolean {
+  return capture.seenOn < change.on || (capture.seenOn === change.on && Date.parse(capture.capturedAt) <= Date.parse(change.at));
 }
 
 /**
- * How far a capture can be relied on on `today` (both "YYYY-MM-DD").
- * `pageChangedOn` is the date the competitor's page was last found changed
- * and not yet answered (re-captured or dismissed), or null.
+ * How far a capture can be relied on on `today` ("YYYY-MM-DD", as `seenOn`).
+ * `pageChange` is when the competitor's page was last found changed and not
+ * yet answered (re-captured or dismissed), or null.
  */
-export function captureFreshness(capture: FreshnessFields, today: string, pageChangedOn: string | null): CaptureFreshness {
+export function captureFreshness(capture: FreshnessFields, today: string, pageChange: PageChange | null): CaptureFreshness {
   if (capture.sourceGoneAt !== null) return "source_gone";
   if (capture.priceYear === null) return "unverified";
   const seen = dayNumber(capture.seenOn);
@@ -225,7 +241,7 @@ export function captureFreshness(capture: FreshnessFields, today: string, pageCh
   if (seen === null || now === null) return "unverified";
   const age = now - seen;
   if (age > CAPTURE_STALE_AFTER_DAYS || capture.priceYear < Number(today.slice(0, 4))) return "stale";
-  if (age > CAPTURE_CURRENT_DAYS || (pageChangedOn !== null && capture.seenOn < pageChangedOn)) return "check_due";
+  if (age > CAPTURE_CURRENT_DAYS || (pageChange !== null && changedSince(capture, pageChange))) return "check_due";
   return "current";
 }
 
@@ -246,8 +262,64 @@ export const CompetitorCreateSchema = z.object({
 }).strict();
 export type CompetitorCreate = z.infer<typeof CompetitorCreateSchema>;
 
-export const CompetitorUpdateSchema = CompetitorCreateSchema.partial().strict()
-  .refine((body) => Object.keys(body).length > 0, "Nothing to change");
+// What a person saw of a venue in the set (the Diary's rule, applied here). A
+// change sends only the fields the person changed, and may say what they saw
+// of each; the API judges it under the venue's row lock and refuses the whole
+// change, with the set as it stands, when someone else has changed one of
+// them since. Two people changing two different fields both still save.
+export const COMPETITOR_SEEN_FIELDS = ["name", "website", "pricePageUrl", "tier", "reason"] as const;
+export const CompetitorSeenFieldSchema = z.enum(COMPETITOR_SEEN_FIELDS);
+export type CompetitorSeenField = z.infer<typeof CompetitorSeenFieldSchema>;
+
+/** Each field as the watch reads it (CompetitorSchema), compared exactly. */
+export const CompetitorSeenSchema = z.object({
+  name: z.string().max(160).optional(),
+  website: z.string().max(2000).nullable().optional(),
+  pricePageUrl: z.string().max(2000).nullable().optional(),
+  tier: CompetitorTierSchema.optional(),
+  reason: z.string().max(400).optional(),
+}).strict();
+export type CompetitorSeen = z.infer<typeof CompetitorSeenSchema>;
+
+/** The fields named in `seen` whose value in `stored` is neither what the
+ *  person saw nor what `setting` gives them (as it is stored: a blank address
+ *  as null): someone else has changed them since. */
+export function competitorFieldsChangedSinceSeen(
+  stored: Readonly<Record<CompetitorSeenField, string | null>>,
+  seen: CompetitorSeen,
+  setting: Readonly<Partial<Record<CompetitorSeenField, string | null>>>,
+): CompetitorSeenField[] {
+  return COMPETITOR_SEEN_FIELDS.filter((field) => {
+    const saw = seen[field];
+    if (saw === undefined) return false;
+    const now = stored[field];
+    if (now === saw) return false;
+    const set = setting[field];
+    return set === undefined || now !== set;
+  });
+}
+
+/** The refusal's code. Its details are the fields, when the venue was last
+ *  changed, and the watch as it stands. */
+export const COMPETITOR_CHANGED_SINCE_SEEN = "COMPETITOR_CHANGED_SINCE_SEEN";
+
+function namedCompetitorFields(value: Readonly<Record<string, unknown>>): string[] {
+  const fields: readonly string[] = COMPETITOR_SEEN_FIELDS;
+  return Object.entries(value).filter(([key, field]) => field !== undefined && fields.includes(key)).map(([key]) => key).sort();
+}
+
+/** A change says what it changes, and may say what was seen of exactly those
+ *  fields. An API from before `seen` refuses the key (this schema is strict),
+ *  and the page sends the change again without it. */
+export const CompetitorUpdateSchema = CompetitorCreateSchema.partial().extend({ seen: CompetitorSeenSchema.optional() }).strict()
+  .refine((body) => namedCompetitorFields(body).length > 0, "Nothing to change")
+  .refine((body) => {
+    if (body.seen === undefined) return true;
+    const said = namedCompetitorFields(body.seen);
+    const { seen: _seen, ...changes } = body;
+    const changed = namedCompetitorFields(changes);
+    return said.length === changed.length && said.every((field, index) => field === changed[index]);
+  }, { message: "Say what was seen of exactly the fields this changes.", path: ["seen"] });
 export type CompetitorUpdate = z.infer<typeof CompetitorUpdateSchema>;
 
 /** The guests a figure is for: the minimum for a price a head, the number
@@ -283,6 +355,15 @@ export type CaptureCreateInput = z.input<typeof CaptureCreateSchema>;
 export const PageCheckPermissionSchema = z.object({
   termsRead: z.literal(true),
   robotsRead: z.literal(true),
+  /** The website and page the person read the terms and robots.txt of, as
+   *  the watch showed them. Under the venue's row lock an address changed
+   *  since refuses the permission, with the watch as it stands. An API from
+   *  before it refuses the key (this schema is strict), and the page sends
+   *  the permission again without it. */
+  seen: z.object({
+    website: z.string().max(2000).nullable(),
+    pricePageUrl: z.string().max(2000).nullable(),
+  }).strict().optional(),
 }).strict();
 export type PageCheckPermission = z.infer<typeof PageCheckPermissionSchema>;
 

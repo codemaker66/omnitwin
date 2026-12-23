@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { API, CONFIG_ID, GRAND_HALL_SPACE, PLAN_CONFIG, VENUE, stubPlannerBootstrap } from "./support/plan-bootstrap.js";
+import { API, CONFIG_ID, GRAND_HALL_SPACE, PLAN_CONFIG, VENUE, stubPlannerBootstrap, waitForCurtainGone } from "./support/plan-bootstrap.js";
 
 async function openExtraTools(page: Page): Promise<void> {
   const more = page.getByRole("button", { name: "More planner tools", exact: true });
@@ -48,6 +48,9 @@ test.describe("Editor Interactions", () => {
     await page.goto(`/plan/${CONFIG_ID}`);
     await expect(page.getByTestId("cockpit-shell")).toBeVisible();
     await page.waitForSelector("canvas", { timeout: 15_000 });
+    // The shortcuts below act once the curtain has gone, as they do for a person who can see the planner. The
+    // canvas click below would wait for the curtain to let the pointer through anyway; this adds its dissolve.
+    await waitForCurtainGone(page);
     // Ensure canvas has focus so keyboard events reach window listeners
     await page.locator("canvas").click();
   });

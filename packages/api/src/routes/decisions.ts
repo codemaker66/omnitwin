@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { DecideDecisionSchema, DecisionStatusSchema, PrepareBookingTimeMoveSchema } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import { authenticate } from "../middleware/auth.js";
 import { emit } from "../observability/event-bus.js";
 import {
@@ -86,6 +87,9 @@ export async function decisionRoutes(server: FastifyInstance, opts: { readonly d
     try {
       result = await decideDecision(db, request.user, params.data.id, body.data);
     } catch (err) {
+      // No database connection within the request's limit: answered 503 by
+      // the error handler, with nothing logged one request at a time.
+      if (connectionWaitRefusalIn(err) !== null) throw err;
       request.log.error({ err }, "Decision could not be carried out");
       return reply.status(500).send({ error: "The change could not be completed; nothing was changed.", code: "DECISION_EXECUTION_FAILED" });
     }

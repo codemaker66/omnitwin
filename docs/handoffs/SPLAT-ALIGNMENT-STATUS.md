@@ -73,13 +73,13 @@ Then re-measure and regenerate:
 
 ```bash
 pnpm --filter @omnitwin/xgrids-lcc2 lcc2 -- measure \
-  --scans "C:\GAUSSIAN SPLAT SCANS\Gaussian splat outputs from remote pc" \
-  --grand-hall "C:\GRAND_HALL_BIG_MODEL_VARIATIONS" --room <slug>
+  --scans "<splat scans folder>" \
+  --grand-hall "<Grand Hall variations folder>" --room <slug>
 
 pnpm --filter @omnitwin/xgrids-lcc2 lcc2 -- stage \
-  --scans "C:\GAUSSIAN SPLAT SCANS\Gaussian splat outputs from remote pc" \
-  --grand-hall "C:\GRAND_HALL_BIG_MODEL_VARIATIONS" \
-  --out "D:\claude\splats" \
+  --scans "<splat scans folder>" \
+  --grand-hall "<Grand Hall variations folder>" \
+  --out "<staging output folder>" \
   --manifest "packages/web/src/data/generated/trades-hall-splat-bundles.ts"
 ```
 

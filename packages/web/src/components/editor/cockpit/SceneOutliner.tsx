@@ -11,7 +11,7 @@ import { floorCategoryLabel, floorNames, floorSummaryLine, inFloorNameOrder, wit
 import { gaussianSplatsAvailable } from "../../../lib/splat-access.js";
 import { CAPTURED_LAYER_FALLBACK_STATUS } from "../../../lib/runtime-package-resolution.js";
 import { currentSearch, deviceDayBundleForRoom } from "../../../data/device-day-splat-bundles.js";
-import { useEditorStore } from "../../../stores/editor-store.js";
+import { usePlannerCaptureRoom } from "../../../hooks/use-room-runtime-splat.js";
 import { getGroupMemberIds, type PlacedItem } from "../../../lib/placement.js";
 import { dispatchPlannerToolbarCommand } from "../../../lib/planner-toolbar-events.js";
 import { referenceEntryMatches, referenceSceneEntries, referenceSceneSummary, type ReferenceSceneEntry } from "../../../lib/reference-scene-model.js";
@@ -79,8 +79,9 @@ export function SceneOutliner({ className = "" }: { readonly className?: string 
   const previewMessage = useLayoutTimelinePreviewStore((state) => state.unavailableMessage);
   const runtime = useCockpitStore((state) => state.runtimeAssetStatus);
   const staff = useAuthStore((state) => canReadInternalEventData(state));
-  const spaceSlug = useEditorStore((state) => state.space?.slug ?? null);
-  const deviceDayCut = deviceDayBundleForRoom(currentSearch(), spaceSlug) !== null;
+  // A device-day cut is mounted only for the room's own capture (usePlannerCaptureRoom: the Grand Hall's for the recorded hall alone).
+  const captureRoom = usePlannerCaptureRoom();
+  const deviceDayCut = deviceDayBundleForRoom(currentSearch(), captureRoom) !== null;
   const [search, setSearch] = useState("");
   const locked = previewMode !== "inactive";
   const listed = locked ? previewItems : items;

@@ -1,7 +1,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PerspectiveCamera, Vector3 } from "three";
-import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE } from "@omnitwin/types";
+import { CANONICAL_LAYOUT_SNAPSHOT_V0_FIXTURE, TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { frozenLayoutRoomModel } from "../../lib/frozen-layout-room.js";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { RootState } from "@react-three/fiber";
@@ -76,7 +76,7 @@ beforeEach(() => {
   useCockpitStore.getState().reset();
   useEditorStore.getState().reset();
   useEditorStore.setState({ configId: "demo", space: { id: "hall", venueId: "venue",
-    name: "Grand Hall", slug: "grand-hall", widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [] } });
+    name: "Grand Hall", slug: "grand-hall", widthM: "21.14", lengthM: "10.59", heightM: "7", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline] } });
   useBookmarkStore.setState({ tour: null, transition: null, pendingNavigationId: null, activeReferenceId: null });
   useCockpitStore.setState({ sceneSource: source, layerMode: "splat" });
   harness.camera = new PerspectiveCamera(55, 1.6, 0.1, 200);

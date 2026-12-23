@@ -1,6 +1,14 @@
 import { z } from "zod";
-import { DealLostToSchema, type OpportunityLostTo } from "@omnitwin/types";
-import { api } from "./client.js";
+import {
+  DealLostToSchema,
+  OPPORTUNITY_CHANGED_SINCE_SEEN,
+  OPPORTUNITY_SEEN_FIELDS,
+  opportunityFieldsChangedSinceSeen,
+  type OpportunityLostTo,
+  type OpportunitySeen,
+  type OpportunitySeenField,
+} from "@omnitwin/types";
+import { ApiError, api } from "./client.js";
 import { StaffProposalSchema } from "./proposals.js";
 
 export const OpportunityStageSchema = z.enum([
@@ -269,8 +277,75 @@ export async function updateOpportunity(id: string, input: Partial<CreateOpportu
   readonly note?: string | null;
   /** Who won, said only as the deal is marked lost. */
   readonly lostTo?: OpportunityLostTo;
+  /** What the person saw of exactly the fields this changes. An API from
+   *  before it drops the key and saves as before. */
+  readonly seen?: OpportunitySeen;
 }): Promise<Opportunity> {
   return api.patch(`/opportunities/${id}`, input, OpportunitySchema);
+}
+
+/** An API from before a move could say what it saw answers one that does with
+ *  a 400 naming `seen`: it took a change to say that only of the fields the
+ *  change names, and a move names neither the step nor its date it replaces.
+ *  Only that answer: any other 400 is a refusal like any other. */
+function refusedWhatAMoveSaw(caught: unknown): boolean {
+  if (!(caught instanceof ApiError) || caught.status !== 400 || caught.code !== "VALIDATION_ERROR") return false;
+  const issues: unknown = caught.details;
+  return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
+    && "code" in issue && issue.code === "custom"
+    && "path" in issue && Array.isArray(issue.path) && issue.path.includes("seen"));
+}
+
+/**
+ * Moves a deal to another stage, saying what the person saw of the step and
+ * its date (`input.seen`), which a move replaces. The web and the API go live
+ * minutes apart, in either order: an API from before refuses a move that says
+ * so, and the move is sent once more without it, as it used to be judged.
+ * `update` is the call that sends it.
+ */
+export async function moveOpportunityAsSeen(
+  id: string,
+  input: Parameters<typeof updateOpportunity>[1],
+  update: typeof updateOpportunity = updateOpportunity,
+): Promise<Opportunity> {
+  try {
+    return await update(id, input);
+  } catch (caught) {
+    if (input.seen === undefined || !refusedWhatAMoveSaw(caught)) throw caught;
+    const { seen: _unknownToTheOlderApi, ...asBefore } = input;
+    return update(id, asBefore);
+  }
+}
+
+/** A change refused because someone else changed one of its fields after the
+ *  deal was read here: which fields, and the deal as it stands. */
+export interface DealChangedSinceSeen {
+  readonly fields: readonly OpportunitySeenField[];
+  readonly opportunity: Opportunity;
+}
+
+const DealChangedSinceSeenSchema = z.object({
+  fields: z.array(z.enum(OPPORTUNITY_SEEN_FIELDS)),
+  opportunity: OpportunitySchema,
+});
+
+/**
+ * What a refusal over a change made since says. One whose details cannot be
+ * read is answered by reading the deal, and its fields judged against it by
+ * the API's own rule. Null for any other failure.
+ */
+export async function dealChangedSinceSeen(
+  caught: unknown,
+  id: string,
+  seen: OpportunitySeen,
+  setting: Readonly<Partial<Record<OpportunitySeenField, string | number | null>>>,
+  read: (id: string) => Promise<OpportunityDetail> = getOpportunity,
+): Promise<DealChangedSinceSeen | null> {
+  if (!(caught instanceof ApiError) || caught.code !== OPPORTUNITY_CHANGED_SINCE_SEEN) return null;
+  const told = DealChangedSinceSeenSchema.safeParse(caught.details);
+  if (told.success) return told.data;
+  const opportunity = (await read(id)).opportunity;
+  return { fields: opportunityFieldsChangedSinceSeen(opportunity, seen, setting), opportunity };
 }
 
 export async function addOpportunityActivity(id: string, body: string): Promise<Activity> {

@@ -232,9 +232,11 @@ describe.skipIf(target === undefined)("claiming a plan on the migrated disposabl
     expect(enquiry?.userId).toBeNull();
   });
 
-  // A working sheet's QR prints the layout id (`c`); anyone who reads the
-  // paper has it. A staff layout linked to an event must not be claimable by
-  // a client or planner account that read the sheet, nor by its own creator.
+  // A working sheet printed before the working-copy handle carries the layout
+  // id in its QR (`c`); anyone who reads that paper has it. A sheet printed
+  // since carries a handle there instead (services/sheet-paper-check.ts). A
+  // staff layout linked to an event must not be claimable by a client or
+  // planner account that read the sheet, nor by its own creator.
   it("does not let a layout id read from a printed sheet's QR be claimed", async () => {
     const draft = await newDraft();
     const eventId = randomUUID();

@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="768" height="768" viewBox="0 0 768 768">
+  <defs>
+    <linearGradient id="brass" x1="0" y1="0" x2=".85" y2=".5">
+      <stop stop-color="#724522"/><stop offset=".36" stop-color="#ce9b53"/><stop offset=".6" stop-color="#f5d889"/><stop offset=".86" stop-color="#c1934c"/><stop offset="1" stop-color="#92622e"/>
+    </linearGradient>
+    <g id="exit">
+      <rect x="0" width="354" height="138" rx="3" fill="#087c57"/>
+      <path fill="white" d="M23 16h63v21H49v77h41v10H23Z"/>
+      <circle cx="128" cy="30" r="12" fill="white"/>
+      <path fill="none" stroke="white" stroke-width="12" stroke-linejoin="round" d="M78 63l13-19h28l23 22h21M117 44l-15 35 35 11v32M106 72l-20 32-28-8M208 68h111m-39-39 39 39-39 39"/>
+    </g>
+  </defs>
+  <rect width="768" height="768" fill="#fffef6"/>
+  <rect x="0" width="388" height="484" fill="#fff"/>
+  <path fill="#007461" d="M8 9H379V235H8Z"/>
+  <g fill="none" stroke="#fff" stroke-width="11" stroke-linecap="round">
+    <path d="M53 114a55 55 0 1 0 85 47M70 63l11 66h60l24 48 19-10M77 98h42"/>
+    <circle fill="white" cx="67" cy="40" r="10"/>
+  </g>
+  <rect x="166" y="245" width="213" height="231" fill="#204981"/>
+  <circle cx="85" cy="360" r="67" fill="#204981"/>
+  <path d="M71 313Q86 295 100 313L91 375H79Z" fill="#fff"/>
+  <circle cx="85" cy="399" r="8" fill="#fff"/>
+  <g text-anchor="middle" font-family="Arial,sans-serif" font-weight="700" fill="white">
+    <text x="275" y="108" font-size="51">Refuge</text>
+    <text x="275" y="164" font-size="51">point</text>
+    <text x="271" y="354" font-size="60">Keep</text>
+    <text x="271" y="413" font-size="60">clear</text>
+  </g>
+  <rect y="500" width="768" height="124" fill="url(#brass)"/>
+  <text x="384" y="586" font-family="Georgia,serif" fill="#43291d" letter-spacing="4" text-anchor="middle" font-size="66">GRAND HALL</text>
+  <use href="#exit" transform="translate(404 4)"/>
+  <use href="#exit" transform="translate(758 156) scale(-1 1)"/>
+  <rect x="404" y="317" width="140" height="152" fill="#bb2021"/>
+  <path fill="white" d="M449 440v-74a23 23 0 0 1 46 0v74ZM460 341v-15h43v10h-25v5Z"/>
+  <path fill="none" stroke="white" stroke-width="7" d="M468 331q-41 0-35 72"/>
+  <path d="M555 331h189m-189 24h167m-167 23h174m-174 23h138m-138 23h164m-164 23h182" fill="none" stroke="#374c46" stroke-width="6"/>
+</svg>

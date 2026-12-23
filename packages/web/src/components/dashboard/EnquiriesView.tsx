@@ -544,6 +544,9 @@ export function EnquiriesView({
   };
 
   const runTransition = async (enquiry: Enquiry, to: TransitionTarget, note: string | undefined, from: string = enquiry.state): Promise<void> => {
+    // The person making the move, taken now: a notice naming the enquiry, said if
+    // they have moved on by the time it fails, is shown to them alone.
+    const person = viewerId;
     setSaving(to);
     setFailure(null);
     const stillOpen = (): boolean => selectedIdRef.current === enquiry.id;
@@ -588,7 +591,7 @@ export function EnquiriesView({
       } else if (stillOpen()) {
         setFailure("The status could not be changed. Try again.");
       }
-      if (!stillOpen()) addToast(`${enquiryName(enquiry)}’s status could not be changed`, "error");
+      if (!stillOpen()) addToast(`${enquiryName(enquiry)}’s status could not be changed`, "error", { person });
     } finally {
       setSaving(null);
     }
@@ -674,8 +677,13 @@ export function EnquiriesView({
       // lands on it, selected in the pipeline.
       if (onOpenOpportunity !== undefined) onOpenOpportunity(result.opportunity.id);
       else addToast(result.created ? "Opportunity created. It is in the pipeline." : "This enquiry's opportunity is already in the pipeline.", "success");
-    } catch {
-      setOpportunityFailure({ enquiryId: enquiry.id, message: "The opportunity could not be created. Nothing was changed; try again." });
+    } catch (error: unknown) {
+      // Its event already has an open deal: trying again never works, and the
+      // server's words say what does.
+      const message = error instanceof ApiError && error.code === "EVENT_HAS_OPEN_DEAL"
+        ? error.message
+        : "The opportunity could not be created. Nothing was changed; try again.";
+      setOpportunityFailure({ enquiryId: enquiry.id, message });
     } finally {
       setCreatingOpportunity(false);
     }

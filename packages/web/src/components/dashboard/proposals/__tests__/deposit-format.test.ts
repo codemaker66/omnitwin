@@ -42,6 +42,12 @@ describe("the deposit on the desk, in the booker's words", () => {
     expect(depositAskedWords({ ...REQUEST, basis: "amount", percentBasisPoints: null, amountMinor: 50_000 })).toBe("£500.00, against version 1's £2,500.00");
   });
 
+  it("says an unpaid request on an archived proposal is not paid, as its link can no longer pay, and a settled one as before", () => {
+    expect(depositStateWords(REQUEST, true)).toBe("Not paid.");
+    expect(depositStateWords({ ...REQUEST, payments: [attempt({ state: "expired" })] }, true)).toBe("Not paid.");
+    expect(depositStateWords({ ...REQUEST, state: "refunded", payments: [attempt({ state: "refunded" })] }, true)).toBe("Paid, then refunded in full in Stripe.");
+  });
+
   it("says where it stands from what Stripe reported, the declines and refunds included", () => {
     expect(depositStateWords(REQUEST)).toBe("Waiting for the client. They have not opened the payment page.");
     expect(depositStateWords({ ...REQUEST, payments: [attempt({ state: "declined", failureMessage: "Your card was declined." })] }))

@@ -11,7 +11,7 @@ import { roomGeometries } from "../../data/room-geometries.js";
 import { planBanquetFill } from "../auto-fill.js";
 import { getCatalogueItemBySlug, type CatalogueItem } from "../catalogue.js";
 import { DEFAULT_PLANNER_ROUND_TABLE_SLUG, PLANNER_CHAIR_BY_EVENT, PLANNER_CHAIR_SLUGS } from "../furniture-defaults.js";
-import { floorOfOutline, roomFloorOf, type RoomFloor } from "../room-floor.js";
+import { floorOfOutline, pierRunsFor, roomFloorOf, type RoomFloor } from "../room-floor.js";
 import { banquetSeatsPerTable, createTableGroup } from "../table-group.js";
 import { usePlannerEventStore } from "../../stores/planner-event-store.js";
 
@@ -91,7 +91,7 @@ function refusedCounts(fills: Filled, outline: readonly FloorPlanPoint[]): numbe
 
 function drawnFloor(slug: TradesHallShapedRoomSlug): RoomFloor {
   const geometry = roomGeometries[TRADES_HALL_ROOM_FLOORS[slug].name];
-  const floor = geometry === undefined ? undefined : roomFloorOf(geometry.wallPolygon);
+  const floor = geometry === undefined ? undefined : roomFloorOf(geometry.wallPolygon, pierRunsFor(slug, geometry.wallPolygon, true));
   if (floor === undefined) throw new Error(`${slug} has no drawn floor`);
   return floor;
 }

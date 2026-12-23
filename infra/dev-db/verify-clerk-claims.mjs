@@ -29,7 +29,9 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const webDir = fileURLToPath(new URL("../../packages/web/", import.meta.url));
-const { chromium } = createRequire(webDir)("@playwright/test");
+const requireFromWeb = createRequire(webDir);
+const { chromium } = requireFromWeb("@playwright/test");
+const { z } = requireFromWeb("zod");
 
 const BASE_URL = process.env.VERIFY_BASE_URL ?? "http://localhost:5174";
 // Fixture credentials go nowhere but the developer's own machine (security
@@ -40,7 +42,7 @@ if (baseHost !== "localhost" && baseHost !== "127.0.0.1") {
   process.exit(1);
 }
 // Must match e2e/support/diary-live.ts + provision-clerk-test-users.mjs.
-const EMAIL = "fiona.coordinator+clerk_test@tradeshall.co.uk";
+const EMAIL = "fiona.coordinator+clerk_test@example.com";
 const PASSWORD = "TradesHall-diary-e2e-2026!";
 const CLERK_TEST_CODE = "424242";
 
@@ -56,6 +58,10 @@ const VERIFIED_CLAIM_NAMES = [
   "primary_email_verification_status",
   "primaryEmailVerificationStatus",
 ];
+
+// Must match middleware/auth-email.ts too: what the gate reads as an address.
+// A claim that is present but no address is refused there, so it fails here.
+const AuthEmail = z.string().trim().toLowerCase().check(z.email());
 
 function isExplicitlyVerified(value) {
   return value === true || value === "true" || value === "verified";
@@ -131,7 +137,7 @@ try {
 
 console.log(`claims present: ${Object.keys(payload).sort().join(", ")}\n`);
 
-const email = typeof payload.email === "string" ? payload.email.trim() : "";
+const email = AuthEmail.safeParse(payload.email).data ?? "";
 const verifiedName = VERIFIED_CLAIM_NAMES.find((name) => isExplicitlyVerified(payload[name]));
 
 if (email !== "" && verifiedName !== undefined) {

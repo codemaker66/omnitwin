@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { Suspense, type ReactElement, type ReactNode } from "react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { Suspense, useEffect, type ReactElement, type ReactNode } from "react";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.js";
 import type { Configuration } from "../api/configurations.js";
@@ -123,6 +123,13 @@ async function plannerOpenOn(configId: string): Promise<void> {
 }
 
 const REFUSED = new ApiError(403, "Insufficient permissions", "FORBIDDEN");
+const NO_CONNECTION = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+
+function deferred<T>(): { readonly promise: Promise<T>; readonly resolve: (value: T) => void } {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((res) => { resolve = res; });
+  return { promise, resolve };
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -187,6 +194,103 @@ describe("a guest who signs in on their own plan", () => {
   });
 });
 
+// T-837: a plan whose reload failed is still the open layout, with the pieces
+// the reload went back to, and the page says it would not load again. Signing
+// in there must not make that stale document theirs and save it: the plan is
+// read again first, as the person they now are, and only then claimed.
+describe("a guest whose own plan would not load again, who then signs in", () => {
+  it("reads the plan again before it is made theirs, and sends nothing of the document the reload left", async () => {
+    track("draft-1");
+    useAuthStore.setState({ isLoading: false });
+    configApi.getPublicConfig.mockResolvedValue(draft("draft-1"));
+    renderPlanner("/plan/draft-1");
+    await plannerOpenOn("draft-1");
+    // The reload a save clash offers, with the connection gone.
+    configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+    await act(async () => { await useEditorStore.getState().reloadAfterConflict(false); });
+    await screen.findByRole("heading", { name: "This plan would not load again" });
+
+    // They sign in. Nobody owns the plan yet, so the signed-in read refuses a client and the visitor's read
+    // answers; that read is held here, so what happens before it lands can be seen.
+    const visitorsRead = deferred<Configuration>();
+    configApi.getConfig.mockRejectedValue(REFUSED);
+    configApi.getPublicConfig.mockReturnValue(visitorsRead.promise);
+    act(() => { useAuthStore.getState().beginAccessCheck(client.email); });
+    act(() => { useAuthStore.getState().setUser(client); });
+
+    await waitFor(() => { expect(configApi.getConfig).toHaveBeenCalledTimes(1); });
+    // Everything the sign-in set going has had its turn by now, the claim included had it been asked for.
+    await act(async () => { await new Promise<void>((resolve) => { setTimeout(resolve, 0); }); });
+    expect(configApi.claimConfig).not.toHaveBeenCalled();
+    expect(configApi.authBatchSave).not.toHaveBeenCalled();
+    expect(configApi.publicBatchSave).not.toHaveBeenCalled();
+
+    // The read lands with the newer version: now the plan is theirs, and it is that version that is saved as theirs.
+    await act(async () => { visitorsRead.resolve(draft("draft-1", { revision: 5 })); await Promise.resolve(); });
+    await plannerOpenOn("draft-1");
+    await waitFor(() => { expect(configApi.claimConfig).toHaveBeenCalledWith("draft-1", secretFor("draft-1")); });
+    await waitFor(() => { expect(configApi.authBatchSave).toHaveBeenCalledWith("draft-1", expect.any(Array), 5); });
+    expect(configApi.claimConfig).toHaveBeenCalledTimes(1);
+    expect(configApi.authBatchSave).toHaveBeenCalledTimes(1);
+    expect(configApi.publicBatchSave).not.toHaveBeenCalled();
+  });
+});
+
+/** Moves the page as a link or the browser's Back does: set while a planner rendered with it is in the page. */
+let go: (to: string | number) => void = () => undefined;
+function Navigator(): null {
+  const navigate = useNavigate();
+  useEffect(() => {
+    go = (to) => { if (typeof to === "number") void navigate(to); else void navigate(to); };
+    return () => { go = () => undefined; };
+  }, [navigate]);
+  return null;
+}
+
+// Found in the release review: the store kept only the newest read to fail, so another plan's read failing after
+// the draft's own reload had failed made the draft pass for read, and a sign-in then claimed it and would have saved
+// the document from before the clash as the person's own.
+describe("a guest's own draft whose reload failed, after another plan's link has failed too", () => {
+  it("is not made theirs, nor saved as theirs, when they sign in on coming back to it", async () => {
+    track("draft-1");
+    useAuthStore.setState({ isLoading: false });
+    configApi.getPublicConfig.mockResolvedValue(draft("draft-1"));
+    const page = <Suspense fallback={<p>Loading</p>}><PlannerAuthBoundary><EditorPage /></PlannerAuthBoundary></Suspense>;
+    render(
+      <MemoryRouter initialEntries={["/plan/draft-1"]}>
+        <Navigator />
+        <Routes>
+          <Route path="/plan" element={page} />
+          <Route path="/plan/:code" element={page} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await plannerOpenOn("draft-1");
+    // The reload a save clash used to offer, with the connection gone.
+    configApi.getPublicConfig.mockRejectedValue(NO_CONNECTION);
+    await act(async () => { await useEditorStore.getState().reloadAfterConflict(false); });
+    await screen.findByRole("heading", { name: "This plan would not load again" });
+    // Another plan's link, opened over it, will not open either; then Back to the draft.
+    act(() => { go("/plan/other-plan"); });
+    await screen.findByRole("heading", { name: "This plan would not open" });
+    expect(useEditorStore.getState().configId).toBe("draft-1");
+    act(() => { go(-1); });
+    await screen.findByRole("heading", { name: "This plan would not load again" });
+
+    // They sign in. The draft is read again as them first, and that read is held here.
+    const read = deferred<Configuration>();
+    configApi.getConfig.mockRejectedValue(REFUSED);
+    configApi.getPublicConfig.mockReturnValue(read.promise);
+    act(() => { useAuthStore.getState().beginAccessCheck(client.email); });
+    act(() => { useAuthStore.getState().setUser(client); });
+    await act(async () => { await new Promise<void>((resolve) => { setTimeout(resolve, 0); }); });
+    await act(async () => { await new Promise<void>((resolve) => { setTimeout(resolve, 0); }); });
+
+    expect(configApi.claimConfig).not.toHaveBeenCalled();
+    expect(configApi.authBatchSave).not.toHaveBeenCalled();
+  });
+});
+
 describe("a signed-in person opening a public preview by its address", () => {
   beforeEach(() => {
     sessionHint.mockReturnValue(true);
@@ -212,7 +316,7 @@ describe("a signed-in person opening a public preview by its address", () => {
     renderPlanner("/plan/shared-plan");
     await plannerOpenOn("shared-plan");
 
-    expect(screen.queryByRole("heading", { name: "Layout could not be loaded" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^This plan would not/u })).toBeNull();
     expect(configApi.claimConfig).not.toHaveBeenCalled();
     expect(useEditorStore.getState().isPublicPreview).toBe(true);
 

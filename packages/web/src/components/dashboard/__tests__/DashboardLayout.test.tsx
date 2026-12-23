@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
+import { useActionLogStore } from "../../../stores/action-log-store.js";
 import { DashboardLayout, forgetKnownVenueNames, type DashboardView } from "../DashboardLayout.js";
 import { InventoryNavigationGuard } from "../inventory/InventoryNavigationGuard.js";
 import { ProtectedRoute } from "../../auth/ProtectedRoute.js";
@@ -232,6 +233,46 @@ describe("DashboardLayout navigation", () => {
     expect(useAuthStore.getState().user).toBeNull();
   });
 
+  it("lets go of the change record's set-aside entries, which can hold a person's note, when that person signs out", async () => {
+    useActionLogStore.getState().reset();
+    useActionLogStore.getState().beginLog("cfg-signed-out");
+    const kept = {
+      id: "00000000-0000-4000-8000-000000000123", actor: { kind: "operator" as const }, intent: "object.update",
+      payload: { notes: "Table 5, seat 4: severe peanut allergy" }, inverse: { notes: "" },
+      provenance: { surface: "planner" }, ts: "2026-12-11T10:00:00.000Z",
+    };
+    useActionLogStore.getState().setAsideAction("cfg-signed-out", kept, "refused", 120);
+    renderShell();
+    await screen.findByText("Trades Hall");
+    fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+    expect(mocks.signOut).toHaveBeenCalledOnce();
+    expect(useActionLogStore.getState().setAside).toEqual([]);
+  });
+
+  it("lets go of the set-aside entries too when the person discards kept layout changes to sign out", async () => {
+    const mine = "venviewer:planner-draft:admin-1:cfg-1";
+    localStorage.setItem(mine, JSON.stringify({ version: 1, updatedAtMs: Date.now(), hasUnsavedLocalChanges: true }));
+    useActionLogStore.getState().reset();
+    useActionLogStore.getState().beginLog("cfg-signed-out");
+    useActionLogStore.getState().setAsideAction("cfg-signed-out", {
+      id: "00000000-0000-4000-8000-000000000124", actor: { kind: "operator" as const }, intent: "object.update",
+      payload: { notes: "Table 5, seat 4: severe peanut allergy" }, inverse: { notes: "" },
+      provenance: { surface: "planner" }, ts: "2026-12-11T10:00:00.000Z",
+    }, "refused", 120);
+    try {
+      renderShell();
+      await screen.findByText("Trades Hall");
+      fireEvent.click(screen.getByRole("button", { name: "Account: Elaine Campbell" }));
+      fireEvent.click(screen.getByRole("button", { name: "Sign Out" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
+      await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+      expect(useActionLogStore.getState().setAside).toEqual([]);
+    } finally {
+      localStorage.removeItem(mine);
+    }
+  });
+
   it("keeps local fixture sign-out independent from Clerk", async () => {
     mocks.bypass.mockReturnValue(true);
     renderShell();
@@ -429,6 +470,62 @@ describe("DashboardLayout navigation", () => {
     await waitFor(() => { expect(useAuthStore.getState().user).toBeNull(); });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(mocks.signOut).toHaveBeenCalledTimes(localFixture ? 0 : 1);
+  });
+
+  it("asks from a refusal outside the shell about layout changes kept on this device, and takes this person's off it on Discard", async () => {
+    const mine = "venviewer:planner-draft:admin-1:cfg-1";
+    const theirs = "venviewer:planner-draft:someone-else:cfg-9";
+    localStorage.setItem(mine, JSON.stringify({ version: 1, updatedAtMs: Date.now(), hasUnsavedLocalChanges: true }));
+    localStorage.setItem(theirs, JSON.stringify({ version: 1, updatedAtMs: Date.now(), hasUnsavedLocalChanges: true }));
+    useActionLogStore.getState().reset();
+    useActionLogStore.getState().beginLog("cfg-signed-out");
+    useActionLogStore.getState().setAsideAction("cfg-signed-out", {
+      id: "00000000-0000-4000-8000-000000000125", actor: { kind: "operator" as const }, intent: "object.update",
+      payload: { notes: "Table 5, seat 4: severe peanut allergy" }, inverse: { notes: "" },
+      provenance: { surface: "planner" }, ts: "2026-12-11T10:00:00.000Z",
+    }, "refused", 120);
+    try {
+      render(<MemoryRouter initialEntries={["/hallkeeper/config-1"]}><ProtectedRoute allowedRoles={["hallkeeper"]}><h1>Sheet</h1></ProtectedRoute></MemoryRouter>);
+      const other = await findRefusalExit();
+      other.focus();
+      fireEvent.click(other);
+      const question = await screen.findByRole("dialog", { name: "Sign out with layout changes not saved?" });
+      expect(question.textContent).toContain("Your changes to one layout are not saved yet. They are kept on this device; signing out removes them.");
+      fireEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+      // Staying: nothing has gone, and the way out is still where it was.
+      expect(localStorage.getItem(mine)).not.toBeNull();
+      expect(mocks.signOut).not.toHaveBeenCalled();
+      expect(useAuthStore.getState().user).toEqual(admin);
+      await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+
+      fireEvent.click(await findRefusalExit());
+      fireEvent.click(await screen.findByRole("button", { name: "Discard and sign out" }));
+      await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+      expect(localStorage.getItem(mine)).toBeNull();
+      // Only this person's: whoever else uses this browser keeps theirs.
+      expect(localStorage.getItem(theirs)).not.toBeNull();
+      expect(useActionLogStore.getState().setAside).toEqual([]);
+      expect(useAuthStore.getState().user).toBeNull();
+    } finally {
+      localStorage.removeItem(mine);
+      localStorage.removeItem(theirs);
+    }
+  });
+
+  it("takes this person's expired layout work off the device from a refusal outside the shell, without a question", async () => {
+    // Past its thirty days a kept draft is no longer offered back, so there is
+    // nothing to ask about; it is still this person's, and still goes.
+    const stale = "venviewer:planner-draft:admin-1:cfg-old";
+    localStorage.setItem(stale, JSON.stringify({ version: 1, updatedAtMs: Date.now() - 31 * 24 * 60 * 60 * 1000, hasUnsavedLocalChanges: true }));
+    try {
+      render(<MemoryRouter initialEntries={["/hallkeeper/config-1"]}><ProtectedRoute allowedRoles={["hallkeeper"]}><h1>Sheet</h1></ProtectedRoute></MemoryRouter>);
+      fireEvent.click(await findRefusalExit());
+      await waitFor(() => { expect(mocks.signOut).toHaveBeenCalledOnce(); });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(localStorage.getItem(stale)).toBeNull();
+    } finally {
+      localStorage.removeItem(stale);
+    }
   });
 
   it("asks from a refusal inside the shell with the local fixture too", async () => {

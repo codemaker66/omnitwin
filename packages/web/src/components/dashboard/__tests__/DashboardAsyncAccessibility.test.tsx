@@ -35,6 +35,8 @@ vi.mock("../../../api/crm.js", () => ({
 }));
 
 vi.mock("../../../stores/toast-store.js", () => ({
+  // The auth store tells the notices who is signed in.
+  noticesBelongTo: vi.fn(),
   useToastStore: (
     selector: (state: { readonly addToast: typeof mocks.addToast }) => unknown,
   ): unknown => selector({ addToast: mocks.addToast }),

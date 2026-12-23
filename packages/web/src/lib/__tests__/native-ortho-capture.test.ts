@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { Color, Group, RenderTarget, Scene } from "three";
+import { TRADES_HALL_ROOM_FLOORS } from "@omnitwin/types";
+import { Color, Group, OrthographicCamera, RenderTarget, Scene, Vector3, type Camera } from "three";
 import { mrt, output as passOutput, vec4 } from "three/tsl";
 import { WebGPURenderer } from "three/webgpu";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLAN_THUMBNAIL, THUMBNAIL_MAX_LENGTH, captureOrthographic, copyNativeCapturePixels, isUniformImage } from "../ortho-capture.js";
 import { registerNativeSceneRenderer } from "../native-renderer.js";
+import { floorCentre, plannerRoomOf, type PlannerRoomDimensions } from "../room-floor.js";
 
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve!: (value: T) => void;
@@ -36,7 +38,7 @@ function captureFixture() {
     getActiveCubeFace: () => 2,
     getActiveMipmapLevel: () => 1,
     setRenderTarget: vi.fn(),
-    render: vi.fn((_scene: Scene) => undefined),
+    render: vi.fn((_scene: Scene, _camera: Camera) => undefined),
     readRenderTargetPixelsAsync: vi.fn(() => Promise.resolve(drawnPixels())),
     xr: { enabled: true }, autoClear: false,
   });
@@ -52,6 +54,63 @@ function captureFixture() {
 }
 
 afterEach(() => { vi.restoreAllMocks(); });
+
+/** The planner's room for a floor outline in metres, as the room hook makes it from the room's stored row. */
+function roomOf(outline: readonly { readonly x: number; readonly y: number }[]): PlannerRoomDimensions {
+  return plannerRoomOf(outline.map((point) => [point.x, point.y] as const), 5, []);
+}
+
+/** The camera the plan picture of `room` is drawn with, its picture the plan thumbnail's 800 by 533, framed as the planner frames it. */
+async function planCameraFor(room: PlannerRoomDimensions): Promise<OrthographicCamera> {
+  const fixture = captureFixture();
+  const drawn: { with: Camera | null } = { with: null };
+  fixture.renderer.render.mockImplementation((_scene, camera) => { drawn.with = camera; });
+  const centre = room.floor === undefined ? { x: 0, z: 0 } : floorCentre(room.floor);
+  await captureOrthographic(fixture.scene, room.width, room.length, { ...PLAN_THUMBNAIL, centre });
+  fixture.unregister();
+  const camera = drawn.with;
+  if (!(camera instanceof OrthographicCamera)) throw new Error("the picture was not drawn");
+  camera.updateMatrixWorld(true);
+  return camera;
+}
+
+/** How far inside the picture's nearest edge a point of the floor falls, metres; below 0 when it is outside it. */
+function insideBy(camera: OrthographicCamera, x: number, z: number): number {
+  const seen = new Vector3(x, 0, z).project(camera);
+  return Math.min(camera.right * (1 - Math.abs(seen.x)), camera.top * (1 - Math.abs(seen.y)));
+}
+
+// The picture sent with a layout was aimed at 0,0 whatever the room. The Robert Adam Room's floor runs from z = -3.7 to
+// +9.0, so its picture had 5.65 m to spare on one side and 0.35 m on the other; a room recorded from one corner lost
+// its far half. It is aimed at the middle of the room's bounds: every room is whole, with the same margin all round.
+describe("the plan picture frames the room it is of", () => {
+  const PADDING_M = 3;
+  // Looking straight down, three's lookAt tips the camera by a ten-thousandth of a radian, 5 mm at its height.
+  const WITHIN_M = 0.01;
+
+  it("keeps every corner of the Robert Adam Room the padding inside the picture, its far end too", async () => {
+    const outline = TRADES_HALL_ROOM_FLOORS["robert-adam-room"].outline;
+    const camera = await planCameraFor(roomOf(outline));
+    const margins = outline.map((point) => insideBy(camera, point.x, point.y));
+    expect(Math.min(...margins)).toBeGreaterThanOrEqual(PADDING_M - WITHIN_M);
+    // The far end's door recesses, at z = 9.0, and a round's outermost chair in its lower section.
+    expect(insideBy(camera, -2, 9)).toBeGreaterThanOrEqual(PADDING_M - WITHIN_M);
+    expect(insideBy(camera, -2.9, 8.6)).toBeGreaterThan(PADDING_M);
+  });
+
+  it("has a room recorded from one corner in the picture whole, its far tables included", async () => {
+    const camera = await planCameraFor(roomOf([{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 0, y: 10 }]));
+    for (const [x, z] of [[0, 0], [20, 0], [20, 10], [0, 10], [18.5, 8.5]] as const) {
+      expect(insideBy(camera, x, z), `${String(x)}, ${String(z)}`).toBeGreaterThan(0);
+    }
+  });
+
+  it("still frames a room centred on the origin on the origin", async () => {
+    const camera = await planCameraFor(roomOf([{ x: -10.5, y: -5 }, { x: 10.5, y: -5 }, { x: 10.5, y: 5 }, { x: -10.5, y: 5 }]));
+    expect([camera.position.x, camera.position.z]).toEqual([0, 0]);
+    expect(Math.abs(insideBy(camera, 10.5, 5) - PADDING_M)).toBeLessThan(WITHIN_M);
+  });
+});
 
 describe("native orthographic capture", () => {
   it("restores the live framebuffer and scene before awaiting GPU readback", async () => {
@@ -150,6 +209,13 @@ describe("native orthographic capture", () => {
     expect(capture === null).toBe(fails);
     expect(fixture.renderer.render).toHaveBeenCalledOnce();
     expect(fixture.renderer.getMRT()).toBe(held);
+    fixture.unregister();
+  });
+
+  it("returns no image for a room whose middle is not a number", async () => {
+    const fixture = captureFixture();
+    expect(await captureOrthographic(fixture.scene, 20, 30, { width: 2, height: 2, centre: { x: Number.NaN, z: 0 } })).toBeNull();
+    expect(fixture.renderer.render).not.toHaveBeenCalled();
     fixture.unregister();
   });
 

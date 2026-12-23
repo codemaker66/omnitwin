@@ -19,7 +19,7 @@ The initial event regressions produced 7 failures while all 10 existing generic 
 
 Final verification: **115/115 tests passed** across routing, cockpit integration, venue resolution, linked-event behavior, request ownership, editor state and recorder reset. Web and E2E TypeScript, changed-file ESLint, `git diff --check`, and the Vite test-mode build passed. Independent source review found no remaining material finding. Tests use controlled API responses and do not establish live authentication or database behavior.
 
-Receipts are retained under `D:/claude/venviewer-save-lifecycle-20260906/`: `event-bootstrap-baseline-red.json`, `event-bootstrap-review-corrections.json`, `event-bootstrap-final-tests.json`, `event-bootstrap-typecheck-final.log`, `event-bootstrap-e2e-typecheck.log`, `event-bootstrap-lint-final.log`, and `event-bootstrap-build.log`.
+Receipts are retained in the local evidence folder: `event-bootstrap-baseline-red.json`, `event-bootstrap-review-corrections.json`, `event-bootstrap-final-tests.json`, `event-bootstrap-typecheck-final.log`, `event-bootstrap-e2e-typecheck.log`, `event-bootstrap-lint-final.log`, and `event-bootstrap-build.log`.
 
 ## Browser handoff and scope
 

@@ -203,6 +203,43 @@ describe.skipIf(explicitUrl === undefined)("the venue team on PostgreSQL", () =>
     expect(after.members.find((member) => member.email === sam)?.role).toBe("hallkeeper");
   });
 
+  it("says when each person joined the venue, not when their account was made", async () => {
+    const joined = async (id: string): Promise<string | undefined> => (await team()).members.find((member) => member.id === id)?.joinedAt;
+    const made = new Date("2024-02-01T09:00:00.000Z");
+    // A planner of their own for years, then invited to the venue's team.
+    const ailsa = { id: randomUUID(), email: address("ailsa") };
+    await db.insert(schema.users).values({ ...ailsa, name: "Ailsa", role: "planner", venueId: null, createdAt: made });
+    const first = invited(await invite(ailsa.email, "manager"));
+    await getUserByClerkId(db, `clerk_${run}_ailsa`, ailsa.email);
+    const acceptedAt = async (invitationId: string): Promise<string | undefined> => (await db.select({ at: schema.userInvitations.acceptedAt })
+      .from(schema.userInvitations).where(eq(schema.userInvitations.id, invitationId)))[0]?.at?.toISOString();
+    const start = await acceptedAt(first.invitation.id);
+    expect(start).toBeDefined();
+    expect(await joined(ailsa.id)).toBe(start);
+
+    // Made an administrator by a second invitation: they joined when they joined.
+    invited(await invite(ailsa.email, "admin"));
+    await getUserByClerkId(db, `clerk_${run}_ailsa`, ailsa.email);
+    expect((await team()).members.find((member) => member.id === ailsa.id)?.role).toBe("admin");
+    expect(await joined(ailsa.id)).toBe(start);
+
+    // Taken off the team and invited back: from the day they came back.
+    const off = await server.inject({ method: "DELETE", url: `/venues/${venueId}/team/members/${ailsa.id}`, headers: as(admin) });
+    expect(off.statusCode, off.body).toBe(204);
+    const back = invited(await invite(ailsa.email, "staff"));
+    await getUserByClerkId(db, `clerk_${run}_ailsa`, ailsa.email);
+    const again = await acceptedAt(back.invitation.id);
+    expect(again).not.toBe(start);
+    expect(await joined(ailsa.id)).toBe(again);
+
+    // No invitation on record: the account's own date is all there is.
+    const legacy = randomUUID();
+    await db.insert(schema.users).values({ id: legacy, email: address("legacy"), name: "Legacy", role: "staff", venueId, createdAt: made });
+    expect(await joined(legacy)).toBe(made.toISOString());
+    await db.delete(schema.users).where(eq(schema.users.id, legacy));
+    expect((await server.inject({ method: "DELETE", url: `/venues/${venueId}/team/members/${ailsa.id}`, headers: as(admin) })).statusCode).toBe(204);
+  });
+
   it("cancels an invitation, after which that sign-in is no longer admitted", async () => {
     const ross = address("ross");
     const { invitation } = invited(await invite(ross, "staff"));

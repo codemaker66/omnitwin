@@ -94,7 +94,7 @@ export async function turnaroundRuleRoutes(
 ): Promise<void> {
   const { db } = opts;
 
-  const liveRule = (venueId: string, id: string) => db.select(RULE_COLUMNS)
+  const liveRule = (conn: Pick<Database, "select">, venueId: string, id: string) => conn.select(RULE_COLUMNS)
     .from(turnaroundRules)
     .leftJoin(users, eq(users.id, turnaroundRules.updatedBy))
     .where(and(
@@ -211,7 +211,11 @@ export async function turnaroundRuleRoutes(
 
     const now = new Date();
     try {
-      const [created] = await db.insert(turnaroundRules).values({
+      // The answer is read on the rule's own connection before it commits. Read
+      // after, it could be refused in a full pool: the rule stood, the person
+      // was told 503, and their retry was refused as RULE_EXISTS.
+      const saved = await db.transaction(async (tx) => {
+      const [created] = await tx.insert(turnaroundRules).values({
         venueId,
         spaceId: parsed.data.spaceId,
         eventType: parsed.data.eventType,
@@ -223,10 +227,12 @@ export async function turnaroundRuleRoutes(
         createdAt: now,
         updatedAt: now,
       }).returning({ id: turnaroundRules.id });
-      if (created === undefined) {
+      return created === undefined ? undefined : { row: (await liveRule(tx, venueId, created.id))[0] };
+      });
+      if (saved === undefined) {
         return reply.status(500).send({ error: "The rule could not be saved", code: "INTERNAL_ERROR" });
       }
-      const [row] = await liveRule(venueId, created.id);
+      const row = saved.row;
       if (row === undefined) {
         return reply.status(500).send({ error: "The rule could not be read back", code: "INTERNAL_ERROR" });
       }
@@ -272,7 +278,11 @@ export async function turnaroundRuleRoutes(
     const now = new Date();
     // The precondition sits in the UPDATE's own WHERE, so a colleague's newer
     // change can never be overwritten by an editor that had not seen it.
-    const [updated] = await db.update(turnaroundRules)
+    // The answer is read on the change's own connection before it commits.
+    // Read after, it could be refused in a full pool: the change stood, the
+    // person was told 503, and their retry was told someone else had changed it.
+    const { updated, row } = await db.transaction(async (tx) => {
+    const [changed] = await tx.update(turnaroundRules)
       .set({ minutes: parsed.data.minutes, confirmedAt: now, updatedBy: request.user.id, updatedAt: now })
       .where(and(
         eq(turnaroundRules.id, id),
@@ -282,8 +292,8 @@ export async function turnaroundRuleRoutes(
         sameInstant(turnaroundRules.updatedAt, parsed.data.expectedUpdatedAt),
       ))
       .returning({ id: turnaroundRules.id });
-
-    const [row] = await liveRule(venueId, id);
+    return { updated: changed, row: (await liveRule(tx, venueId, id))[0] };
+    });
     if (row === undefined) {
       return reply.status(404).send({ error: "Changeover time not found", code: "NOT_FOUND" });
     }

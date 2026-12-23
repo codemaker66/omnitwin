@@ -2,7 +2,7 @@ import { rateReplacements, type PricingAdvice, type PricingAdviceItem } from "@o
 import type { CreatePricingRuleInput, PricingRule, UpdatePricingRuleInput } from "../../../api/pricing.js";
 import type { DeskRule, PriceHistoryEntry } from "../../../api/pricing-desk.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
-import { clockFace, describeWindow, readWindowDraft } from "../pricing-rule-window.js";
+import { clockFace, DATES_COPY, describeWindow, readWindowDraft } from "../pricing-rule-window.js";
 
 // ---------------------------------------------------------------------------
 // The Pricing desk's words and arithmetic, kept pure so they are tested
@@ -315,7 +315,7 @@ export function readDraft(draft: RateDraft): DraftReading {
     }
   }
   if (validFrom !== null && validTo !== null && validFrom > validTo) {
-    return { ok: false, field: "dates", problem: "The first date comes on or before the last." };
+    return { ok: false, field: "dates", problem: DATES_COPY.outOfOrder };
   }
   const minimumText = draft.minimum.trim();
   const counted = draft.type === "per_hour" || draft.type === "per_head";
@@ -344,18 +344,24 @@ export function readDraft(draft: RateDraft): DraftReading {
   };
 }
 
-/** Only what changed goes in a change, so a field left alone is not re-sent. */
+/** Only what changed goes in a change, so a field left alone is not re-sent.
+ *  Each validity date, and each end of the time window, goes alone: the API
+ *  keeps the stored other side under the rule's lock and judges the pair as it
+ *  will be stored, so a side a colleague has saved since the form opened is
+ *  not sent back as it was. */
 export function changeOf(original: RateDraft, body: CreatePricingRuleInput, draft: RateDraft): UpdatePricingRuleInput {
-  const windowChanged = draft.from !== original.from || draft.until !== original.until;
-  const datesChanged = draft.validFrom !== original.validFrom || draft.validTo !== original.validTo;
   const minimumChanged = draft.minimum !== original.minimum || draft.type !== original.type;
   return {
     ...(draft.name !== original.name ? { name: body.name } : {}),
     ...(draft.type !== original.type ? { type: body.type } : {}),
     ...(draft.amount !== original.amount ? { amount: body.amount } : {}),
     ...(draft.spaceId !== original.spaceId ? { spaceId: body.spaceId ?? null } : {}),
-    ...(windowChanged ? { appliesFrom: body.appliesFrom ?? null, appliesUntil: body.appliesUntil ?? null } : {}),
-    ...(datesChanged ? { validFrom: body.validFrom ?? null, validTo: body.validTo ?? null } : {}),
+    // Compared as read (spaces around a clock are not part of it), so an end
+    // only retouched is not sent back over a colleague's change.
+    ...(draft.from.trim() !== original.from.trim() ? { appliesFrom: body.appliesFrom ?? null } : {}),
+    ...(draft.until.trim() !== original.until.trim() ? { appliesUntil: body.appliesUntil ?? null } : {}),
+    ...(draft.validFrom !== original.validFrom ? { validFrom: body.validFrom ?? null } : {}),
+    ...(draft.validTo !== original.validTo ? { validTo: body.validTo ?? null } : {}),
     ...(minimumChanged ? { minHours: body.minHours ?? null, minGuests: body.minGuests ?? null } : {}),
     ...(draft.isActive !== original.isActive ? { isActive: body.isActive ?? true } : {}),
   };

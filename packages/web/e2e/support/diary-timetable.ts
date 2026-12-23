@@ -30,6 +30,7 @@ export const GRAND_HALL = "00000000-0000-4000-8000-000000009101";
 export const SALOON = "00000000-0000-4000-8000-000000009102";
 export const ROBERT_ADAM = "00000000-0000-4000-8000-000000009103";
 export const MACLEOD = "00000000-0000-4000-8000-000000009201";
+export const ROBERTSON = "00000000-0000-4000-8000-000000009203";
 export const STAFF = {
   id: "00000000-0000-4000-8000-000000009191",
   email: "fiona@diary.test",
@@ -76,7 +77,7 @@ const WEEK: readonly CalendarBookingEntry[] = [
     ownerName: "Elaine Gray", clientName: "Fiona and Ross MacLeod", guestCount: 140,
     notes: "Ceremony in the Saloon, dinner in the Grand Hall.",
   }),
-  entry("00000000-0000-4000-8000-000000009203", {
+  entry(ROBERTSON, {
     spaceId: SALOON, title: "Robertson ceilidh", rank: 2,
     startsAt: "2026-09-18T18:00:00.000Z", endsAt: "2026-09-18T22:00:00.000Z",
   }),
@@ -201,10 +202,16 @@ export interface Emulated {
   readonly calendarPlan: Map<string, "fail" | Promise<void>>;
   /** booking.update payloads, as the hub received them. */
   readonly updates: { readonly bookingId: string; readonly payload: Record<string, unknown> }[];
+  /** booking.transition payloads, as the hub received them. */
+  readonly transitions: { readonly bookingId: string; readonly payload: Record<string, unknown> }[];
+  /** The next command of a kind on a booking ("booking.update:<id>") that the
+   *  hub refuses as the API refuses a change made since the person's copy:
+   *  the fields changed, and what the booking now holds. Used once. */
+  readonly refuseOnce: Map<string, { readonly fields: readonly string[]; readonly now: Partial<Booking> }>;
 }
 
 export async function emulate(page: Page): Promise<Emulated> {
-  const emulated: Emulated = { enquiryRequests: [], calendarPlan: new Map(), updates: [] };
+  const emulated: Emulated = { enquiryRequests: [], calendarPlan: new Map(), updates: [], transitions: [], refuseOnce: new Map() };
   await page.clock.setFixedTime(new Date(NOW));
   await page.addInitScript((user) => {
     Object.defineProperty(window, "__OMNITWIN_E2E__", { value: true, writable: false });
@@ -261,13 +268,26 @@ export async function emulate(page: Page): Promise<Emulated> {
           { userId: STAFF.id, name: STAFF.name, role: "staff" },
           { userId: "00000000-0000-4000-8000-000000009192", name: "Elaine Gray", role: "staff" },
         ] }));
-      } else if (message.type === "diary.command" && message.command?.kind === "booking.update") {
-        const { commandId, bookingId = "", payload = {} } = message.command;
-        emulated.updates.push({ bookingId, payload });
+      } else if (message.type === "diary.command" && message.command !== undefined
+        && (message.command.kind === "booking.update" || message.command.kind === "booking.transition")) {
+        const { kind, commandId, bookingId = "", payload = {} } = message.command;
+        (kind === "booking.update" ? emulated.updates : emulated.transitions).push({ bookingId, payload });
         const row = [...WEEK, ...DECISIONS].find((candidate) => candidate.id === bookingId);
+        // Changed elsewhere since the person's copy: refused, with what it holds now.
+        const refusal = emulated.refuseOnce.get(`${kind}:${bookingId}`);
+        if (row !== undefined && refusal !== undefined) {
+          emulated.refuseOnce.delete(`${kind}:${bookingId}`);
+          ws.send(JSON.stringify({ type: "diary.ack", commandId, outcome: "rejected", replay: false, status: 409,
+            code: "BOOKING_CHANGED_SINCE_SEEN", error: "This booking was changed elsewhere after it was opened here, so nothing was saved.",
+            details: { fields: refusal.fields, booking: asBooking(row, refusal.now) } }));
+          return;
+        }
+        // Only an update is answered here; a step is left to the request, as before.
+        if (kind !== "booking.update") return;
         ws.send(JSON.stringify(row === undefined
           ? { type: "diary.ack", commandId, outcome: "rejected", replay: false, status: 404, code: "NOT_FOUND", error: "Booking not found" }
-          : { type: "diary.ack", commandId, outcome: "applied", replay: false, status: 200, booking: asBooking(row, payload) }));
+          // What the person saw is only compared; no booking holds it.
+          : { type: "diary.ack", commandId, outcome: "applied", replay: false, status: 200, booking: asBooking(row, { ...payload, seen: undefined }) }));
       }
     });
   });

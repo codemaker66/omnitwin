@@ -1,12 +1,18 @@
 import { describe, it, expect } from "vitest";
-import { crowdedTradesHallDay, sheetTimes } from "@omnitwin/types";
+import {
+  HallkeeperSheetV2Schema, crowdedTradesHallDay, emptyDietarySummary, emptyEventInstructions, sheetTimes, type HallkeeperSheetV2,
+} from "@omnitwin/types";
 import {
   ApprovedSnapshotUnavailableError,
+  bookingTiming,
   buildSheetApproval,
   deriveSheetTiming,
+  doorsTiming,
   resolveApprovedSnapshotPayload,
   resolveGangwayReview,
+  resolveInstructions,
   parseStoredSnapshotPayload,
+  type SheetRoomPhaseRow,
 } from "../../services/hallkeeper-sheet-v2-data.js";
 
 /** One pinch under the guidance, decided, as the planner stores it (QoL E-03). */
@@ -71,6 +77,61 @@ const VALID_PAYLOAD: Record<string, unknown> = {
   generatedAt: "2026-04-15T10:00:00.000Z",
   approval: null,
 };
+
+// ---------------------------------------------------------------------------
+// resolveInstructions: what a layout holds under its Event details, as its
+// sheet carries it (T-1016). Until T-993 a person's erasure could leave one
+// field that no longer reads: an address with its middle gone, or a text a
+// letter past its limit. The page reads the whole sheet by one schema, so that
+// one field took the sheet away, and the snapshot of a submission with it.
+// ---------------------------------------------------------------------------
+
+describe("resolveInstructions", () => {
+  const ALLERGIES = "Table 5, seat 4: severe shellfish allergy.";
+  const held = {
+    ...emptyEventInstructions(),
+    specialInstructions: "The cake arrives at two.",
+    dayOfContact: { name: "Anna Reid", role: "Planner", phone: "0141 496 0000", email: "anna@example.test" },
+    phaseDeadlines: [{ phase: "final" as const, deadline: "2026-10-03T17:00:00.000Z", reason: "The band sets up." }],
+    dietary: { ...emptyDietarySummary(), otherAllergies: ALLERGIES },
+  };
+  /** The sheet as the page asks for it, with these details on it; a refusal is the page's error screen. */
+  const onTheSheet = (instructions: unknown): HallkeeperSheetV2["instructions"] =>
+    HallkeeperSheetV2Schema.parse({ ...VALID_PAYLOAD, instructions: resolveInstructions({ instructions }) }).instructions;
+
+  it("carries details that read as they are stored, and none where there are none", () => {
+    expect(onTheSheet(held)).toEqual(held);
+    for (const metadata of [null, {}, { instructions: null }, { instructions: emptyEventInstructions() }, { instructions: "a text" }]) {
+      expect(resolveInstructions(metadata)).toBeNull();
+    }
+  });
+
+  it("leaves out an address that no longer reads, and carries everything else", () => {
+    const { dayOfContact } = held;
+    expect(onTheSheet({ ...held, dayOfContact: { ...dayOfContact, email: "anna.Erased" } }))
+      .toEqual({ ...held, dayOfContact: { ...dayOfContact, email: "" } });
+  });
+
+  it.each([
+    { field: "the special instructions", most: 4000, stored: (text: string) => ({ ...held, specialInstructions: text }), read: (sheet: HallkeeperSheetV2["instructions"]) => sheet?.specialInstructions },
+    { field: "the allergy note", most: 1000, stored: (text: string) => ({ ...held, dietary: { ...held.dietary, otherAllergies: text } }), read: (sheet: HallkeeperSheetV2["instructions"]) => sheet?.dietary?.otherAllergies },
+  ])("carries as much of $field as fits when it is past its limit, and says that it is cut off", ({ most, stored, read }) => {
+    const text = `${ALLERGIES} ${"Seat her by the door. ".repeat(300)}`.slice(0, most + 1);
+    const sheet = onTheSheet(stored(text));
+    const shown = read(sheet) ?? "";
+    expect(shown.startsWith(ALLERGIES)).toBe(true);
+    expect(shown).toMatch(/\u2026 \[cut off here, ask the planner\]$/u);
+    expect(text.startsWith(shown.slice(0, shown.indexOf("\u2026")))).toBe(true);
+    // The words take the place of no more than they need.
+    expect(shown.length).toBeGreaterThan(most - 4);
+    expect(sheet?.dayOfContact).toEqual(held.dayOfContact);
+  });
+
+  it("keeps the room's Ready by when a deadline's reason is past its limit, or its time carries a UTC offset", () => {
+    const sheet = onTheSheet({ ...held, phaseDeadlines: [{ phase: "final", deadline: "2026-10-03T18:00:00+01:00", reason: "x".repeat(201) }] });
+    expect(sheet?.phaseDeadlines).toEqual([{ phase: "final", deadline: "2026-10-03T17:00:00.000Z", reason: `${"x".repeat(199)}\u2026` }]);
+  });
+});
 
 describe("parseStoredSnapshotPayload", () => {
   it("returns the parsed payload for a valid input", () => {
@@ -355,5 +416,58 @@ describe("deriveSheetTiming", () => {
     expect(timing).toEqual({ eventStart: "2026-11-14T08:00:00.000Z", setupBy: "2026-11-14T07:00:00.000Z", bufferMinutes: 60 });
     expect(timing?.setupBy).toBe(setup.startsAt);
     expect(sheetTimes({ timing, instructions: null })).toMatchObject({ setupFrom: setup.startsAt, readyBy: booking.startsAt, guestsIn: booking.startsAt });
+  });
+});
+
+// ---------------------------------------------------------------------------
+
+describe("bookingTiming: a booking's start is the hire window, and guests come in at its doors phase", () => {
+  // The seed's wedding: booked 09:00 to 02:00 (BST), its Setup phase in the
+  // room from 09:00 for four hours, its ceremony and reception from 13:00, and
+  // the room's wedding changeover time three hours. The sheet printed Setup
+  // from 06:00 and guests in at 09:00.
+  const WEDDING = { eventId: "wedding", startsAt: new Date("2026-09-19T08:00:00.000Z"), endsAt: new Date("2026-09-20T01:00:00.000Z") };
+  const row = (eventId: string, name: string, startsAt: string, templateKey: string | null = null): SheetRoomPhaseRow =>
+    ({ eventId, templateKey, name, startsAt: new Date(startsAt) });
+  const WEDDING_PHASES = [row("wedding", "Setup", "2026-09-19T08:00:00.000Z"), row("wedding", "Ceremony & reception", "2026-09-19T12:00:00.000Z")];
+
+  it("never takes Guests in from where the room's Setup ends, however long: the wedding as seeded reads as before", () => {
+    expect(bookingTiming(WEDDING, WEDDING_PHASES, 180)).toEqual(deriveSheetTiming(WEDDING.startsAt, WEDDING.startsAt, 180));
+    expect(bookingTiming(WEDDING, WEDDING_PHASES, 180)).toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T05:00:00.000Z", bufferMinutes: 180 });
+  });
+
+  it("takes Guests in from the event's arrival phase, and Setup from at the hire's start, never a changeover time before it", () => {
+    const timing = bookingTiming(WEDDING, [...WEDDING_PHASES, row("wedding", "Arrival", "2026-09-19T12:00:00.000Z", "arrival")], 180);
+    expect(timing).toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 240 });
+    expect(sheetTimes({ timing, instructions: null })).toMatchObject({
+      setupFrom: "2026-09-19T08:00:00.000Z", readyBy: "2026-09-19T12:00:00.000Z", guestsIn: "2026-09-19T12:00:00.000Z",
+    });
+    expect(bookingTiming(WEDDING, [row("wedding", "Arrival", "2026-09-19T12:30:00.000Z", "arrival")], 180))
+      .toEqual({ eventStart: "2026-09-19T12:30:00.000Z", setupBy: "2026-09-19T08:00:00.000Z", bufferMinutes: 270 });
+  });
+
+  it("never gives a booking the doors of another event linked to the same layout", () => {
+    // Another event's arrival inside this booking's span is not this booking's
+    // doors: the sheet reads the booking as before.
+    expect(bookingTiming(WEDDING, [row("other event", "Arrival", "2026-09-19T12:00:00.000Z", "arrival")], 180))
+      .toEqual(deriveSheetTiming(WEDDING.startsAt, null, 180));
+  });
+
+  it("reads a booking without doors exactly as before: the earliest room phase that day, else the changeover time", () => {
+    const loadIn = row("wedding", "Load in", "2026-09-19T06:00:00.000Z");
+    expect(bookingTiming(WEDDING, [loadIn], 180)).toEqual(deriveSheetTiming(WEDDING.startsAt, loadIn.startsAt, 180));
+    expect(bookingTiming(WEDDING, [loadIn], 180)).toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T06:00:00.000Z", bufferMinutes: 120 });
+    // A phase of another linked event before the booking still opens its window, as it did.
+    expect(bookingTiming(WEDDING, [row("other event", "Load in", "2026-09-19T07:00:00.000Z")], 180)?.setupBy).toBe("2026-09-19T07:00:00.000Z");
+    // A phase later in the booking, or more than a day before it, does not.
+    expect(bookingTiming(WEDDING, [row("wedding", "Dinner", "2026-09-19T17:00:00.000Z", "dinner")], 180))
+      .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T05:00:00.000Z", bufferMinutes: 180 });
+    expect(bookingTiming(WEDDING, [row("wedding", "Load in", "2026-09-18T07:00:00.000Z")], null))
+      .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: null, bufferMinutes: null });
+  });
+
+  it("gives the real minutes from setup to the doors", () => {
+    expect(doorsTiming({ guestsIn: "2026-09-19T12:00:00.000Z", setupFrom: "2026-09-18T19:00:00.000Z" }))
+      .toEqual({ eventStart: "2026-09-19T12:00:00.000Z", setupBy: "2026-09-18T19:00:00.000Z", bufferMinutes: 1020 });
   });
 });

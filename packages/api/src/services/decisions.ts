@@ -25,7 +25,9 @@ import {
   type PrepareBookingTimeMove,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import { bookings, decisionEvents, decisions, eventPhases, events, turnaroundRules, venues } from "../db/schema.js";
+import { captureBackgroundError } from "../observability/sentry.js";
 import { canReadDiary } from "../utils/query.js";
 import {
   bookingMutationStateDigest,
@@ -44,7 +46,7 @@ import {
   type ShortTurnaround,
 } from "./calendar-conflicts.js";
 import { realDiaryCommandDeps } from "./diary-commands.js";
-import { phaseMovesWithBooking } from "./event-binding.js";
+import { carriedPhaseAfter, phaseMovesWithBooking } from "./event-binding.js";
 
 // ---------------------------------------------------------------------------
 // Prepared decisions (goal 09 M1, with M2's first: a booking time move).
@@ -197,13 +199,19 @@ const UNREADABLE = deny(409, "DECISION_UNREADABLE", "This decision was kept in a
 // Consequences, from the Diary's own conflict engine and rules
 // ---------------------------------------------------------------------------
 
+/** A phase as the conflict engine weighs it, with the key the Diary's move reads (carriedPhaseAfter). */
+export interface DecisionPhase extends ConflictPhaseInput {
+  /** Absent where a reader has none: the name decides, as for a key-less phase. */
+  readonly templateKey?: string | null;
+}
+
 export interface Neighbourhood {
   readonly bookings: readonly ConflictBookingInput[];
   /** The phases the Diary's conflict view weighs: those of events still running. */
-  readonly phases: readonly ConflictPhaseInput[];
+  readonly phases: readonly DecisionPhase[];
   /** The booking's own event's phases when that event has ended: the Diary's
    *  move carries them, and its conflict view does not weigh them. */
-  readonly endedEventPhases: readonly ConflictPhaseInput[];
+  readonly endedEventPhases: readonly DecisionPhase[];
   readonly rules: readonly ConflictTurnaroundRuleInput[];
   /** The venue's IANA zone, as the Diary's conflict view reads it: the engine
    *  holds a room for an event on each venue day it uses it. */
@@ -237,6 +245,7 @@ async function neighbourhood(conn: BookingDbConn, booking: BookingRow, to: Move)
   const phaseRows = await conn.select({
     id: eventPhases.id,
     spaceId: eventPhases.spaceId,
+    templateKey: eventPhases.templateKey,
     name: eventPhases.name,
     startsAt: eventPhases.startsAt,
     durationMinutes: eventPhases.durationMinutes,
@@ -291,17 +300,18 @@ function ended(status: string): boolean {
 }
 
 function timed(rows: readonly {
-  readonly id: string; readonly spaceId: string | null; readonly name: string; readonly startsAt: Date | null; readonly durationMinutes: number;
+  readonly id: string; readonly spaceId: string | null; readonly templateKey: string | null; readonly name: string;
+  readonly startsAt: Date | null; readonly durationMinutes: number;
   readonly eventId: string; readonly eventName: string; readonly eventType: string | null;
-}[]): ConflictPhaseInput[] {
+}[]): DecisionPhase[] {
   return rows.flatMap((row) => row.spaceId === null || row.startsAt === null ? [] : [{
-    id: row.id, spaceId: row.spaceId, eventId: row.eventId, eventName: row.eventName, name: row.name, eventType: row.eventType,
+    id: row.id, spaceId: row.spaceId, eventId: row.eventId, eventName: row.eventName, templateKey: row.templateKey, name: row.name, eventType: row.eventType,
     startsAt: row.startsAt, endsAt: new Date(row.startsAt.getTime() + row.durationMinutes * 60_000),
   }]);
 }
 
 /** The event phases the Diary's move would carry with the booking, by its own rule. */
-export function carriedPhases(world: Neighbourhood, booking: BookingRow): readonly ConflictPhaseInput[] {
+export function carriedPhases(world: Neighbourhood, booking: BookingRow): readonly DecisionPhase[] {
   const eventId = booking.eventId;
   if (eventId === null) return [];
   const live = world.bookings.filter((entry) => entry.status === "active" && entry.deletedAt === null);
@@ -309,13 +319,25 @@ export function carriedPhases(world: Neighbourhood, booking: BookingRow): readon
   return [...world.phases, ...world.endedEventPhases].filter((phase) => phaseMovesWithBooking(phase, move, live));
 }
 
+/** Where a carried phase stands after the move, by the Diary's own rule (carriedPhaseAfter). */
+function placeAfter(world: Neighbourhood, booking: BookingRow, to: Move, phase: DecisionPhase): DecisionPhase {
+  const durationMinutes = Math.round((phase.endsAt.getTime() - phase.startsAt.getTime()) / 60_000);
+  const next = carriedPhaseAfter({ templateKey: phase.templateKey ?? null, name: phase.name, startsAt: phase.startsAt, durationMinutes }, booking, to, world.timeZone);
+  return { ...phase, startsAt: next.startsAt, endsAt: new Date(next.startsAt.getTime() + next.durationMinutes * 60_000) };
+}
+
+/** The carried phases the move puts somewhere else: a booking moved carries them all, a change of its length none but its own set-up's start. */
+export function phasesMovedBy(world: Neighbourhood, booking: BookingRow, to: Move, carried: readonly DecisionPhase[]): readonly DecisionPhase[] {
+  return carried.filter((phase) => {
+    const next = placeAfter(world, booking, to, phase);
+    return next.startsAt.getTime() !== phase.startsAt.getTime() || next.endsAt.getTime() !== phase.endsAt.getTime();
+  });
+}
+
 /** The Diary as it would be with the booking moved, and the phases it carries with it. */
-function moved(world: Neighbourhood, booking: BookingRow, to: Move, carried: readonly ConflictPhaseInput[]): Neighbourhood {
-  const delta = to.startsAt.getTime() - booking.startsAt.getTime();
+function moved(world: Neighbourhood, booking: BookingRow, to: Move, carried: readonly DecisionPhase[]): Neighbourhood {
   const carriedIds = new Set(carried.map((phase) => phase.id));
-  const shift = (phase: ConflictPhaseInput): ConflictPhaseInput => carriedIds.has(phase.id)
-    ? { ...phase, startsAt: new Date(phase.startsAt.getTime() + delta), endsAt: new Date(phase.endsAt.getTime() + delta) }
-    : phase;
+  const shift = (phase: DecisionPhase): DecisionPhase => carriedIds.has(phase.id) ? placeAfter(world, booking, to, phase) : phase;
   return {
     ...world,
     bookings: world.bookings.map((entry) => entry.id === booking.id ? { ...entry, startsAt: to.startsAt, endsAt: to.endsAt } : entry),
@@ -610,6 +632,9 @@ export async function prepareTimeMoveBody(
   };
   const notChecked = consequences.some((consequence) => consequence.kind === "not_checked");
   const carried = carriedPhases(world, booking);
+  // The sentence counts only the phases the move puts somewhere else: a
+  // change of the booking's length moves none of them (carriedPhaseAfter).
+  const movedPhases = phasesMovedBy(world, booking, to, carried);
   const body = {
     intendedOutcome: clip(`Move the booking to ${span(to.startsAt, to.endsAt)}`),
     requested,
@@ -626,7 +651,7 @@ export async function prepareTimeMoveBody(
     missingFacts: [NOT_WORKED_OUT, ...(notChecked ? ["No turnaround rule covers every booking next to it, so some gaps are not checked."] : [])],
     assumptions: [
       "The booking keeps its room; only its times change.",
-      ...(carried.length > 0 ? [`${String(carried.length)} of its event's timed phases move with it, as the Diary moves them.`] : []),
+      ...(movedPhases.length > 0 ? [`${String(movedPhases.length)} of its event's timed phases move with it, as the Diary moves them.`] : []),
     ],
     question: turnaroundShort
       ? "Is the shorter turnaround workable for the team?"
@@ -973,9 +998,19 @@ export async function decideDecision(
     if (step.carryingOut) {
       // Everything in the step rolled back: the decision is still prepared, and
       // the error is kept in its history so the next person sees it happened.
-      const [row] = await db.select({ id: decisions.id, venueId: decisions.venueId }).from(decisions).where(eq(decisions.id, decisionId)).limit(1);
-      if (row !== undefined) {
-        await appendEvent(db, row, "execution_error", actor.id, { optionId: input.optionId, message: "The change could not be completed; nothing was changed." });
+      // That history needs a connection of its own; its failure never takes
+      // the place of the step's error, which is what the person is answered
+      // and what is logged. A refused connection is said once in the pool's
+      // lines; any other failure of the history is reported here, once.
+      try {
+        const [row] = await db.select({ id: decisions.id, venueId: decisions.venueId }).from(decisions).where(eq(decisions.id, decisionId)).limit(1);
+        if (row !== undefined) {
+          await appendEvent(db, row, "execution_error", actor.id, { optionId: input.optionId, message: "The change could not be completed; nothing was changed." });
+        }
+      } catch (historyError) {
+        if (connectionWaitRefusalIn(historyError) === null) {
+          captureBackgroundError(historyError, { "decision.event": "decision.history_write_failed", "decision.id": decisionId });
+        }
       }
     }
     throw error;

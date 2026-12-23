@@ -2,6 +2,7 @@ import { expect, test, type Locator } from "@playwright/test";
 import {
   GRAND_HALL,
   MACLEOD,
+  ROBERTSON,
   SALOON,
   VENUE_ID,
   cancels,
@@ -247,13 +248,64 @@ test.describe("Diary timetable", () => {
     await expect(summary).toContainText("Fiona and Ross MacLeod");
     await expect(details.getByLabel("Room")).toBeEnabled();
     await expect(details.getByLabel("Notes")).toHaveValue("Ceremony in the Saloon, dinner in the Grand Hall.");
-    await details.getByLabel("Notes").fill("Ceremony in the Saloon at 14:00, dinner in the Grand Hall.");
+    // A colleague saved the note at 08:32, after this drawer opened: nothing
+    // is saved, and the two notes stand side by side.
+    const theirs = "Ceremony in the Saloon, dinner in the Grand Hall. Piper at the door from 13:45.";
+    const mine = "Ceremony in the Saloon at 14:00, dinner in the Grand Hall.";
+    emulated.refuseOnce.set(`booking.update:${MACLEOD}`, { fields: ["notes"], now: { notes: theirs, updatedAt: "2026-09-16T07:32:00.000Z" } });
+    await details.getByLabel("Notes").fill(mine);
+    await details.getByRole("button", { name: "Save changes" }).click();
+    await expect(details.getByText("This booking was changed elsewhere at 08:32, so nothing was saved. The saved version is shown beside yours."))
+      .toBeVisible();
+    const versions = details.getByRole("group", { name: "The two versions of the note" });
+    await expect(versions.locator(".diary-note-version-label")).toHaveText(["Theirs", "Mine"]);
+    await expect(versions.locator(".diary-note-version-text")).toHaveText([theirs, mine]);
+    await expect(versions.getByRole("button", { name: "Keep both" })).toBeVisible();
+    // Save pressed before a choice says what it waits for, in the group, whose
+    // focus shows though a script put it there after a click.
+    await details.getByRole("button", { name: "Save changes" }).click();
+    await expect(versions.getByRole("alert")).toHaveText("Choose which note to keep, then save.");
+    await expect(versions).toBeFocused();
+    expect(await versions.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("solid");
+    expect(await unreadableText(page, ".diary-drawer", "two notes")).toEqual([]);
+    await versions.getByRole("button", { name: "Keep both" }).click();
     await details.getByRole("button", { name: "Save changes" }).click();
     await expect(page.getByText("Saved MacLeod wedding.")).toBeVisible();
-    expect(emulated.updates).toEqual([{ bookingId: MACLEOD, payload: { notes: "Ceremony in the Saloon at 14:00, dinner in the Grand Hall." } }]);
+    // Only the changed field goes, with the value this person saw in it: the
+    // colleague's, the second time.
+    expect(emulated.updates).toEqual([
+      { bookingId: MACLEOD, payload: { notes: mine, seen: { notes: "Ceremony in the Saloon, dinner in the Grand Hall." } } },
+      { bookingId: MACLEOD, payload: { notes: `${theirs}\n${mine}`, seen: { notes: theirs } } },
+    ]);
     // The save reads the tray again once its render has settled, so the
     // second read can reach the emulator after the saved line shows.
     await expect.poll(() => emulated.enquiryRequests.length).toBe(2);
+
+    // A colleague marks the Robertson ceilidh lost while it is being released.
+    // It has no next step left, yet the refusal and the reason typed are still
+    // said, with focus on them.
+    emulated.refuseOnce.set(`booking.transition:${ROBERTSON}`, { fields: ["state"],
+      now: { status: "lost", state: "lost", updatedAt: "2026-09-16T07:32:00.000Z" } });
+    await page.getByRole("button", { name: /^Robertson ceilidh — /u }).click();
+    const robertson = page.getByRole("dialog", { name: "Booking details" });
+    await robertson.getByRole("button", { name: "Release…", exact: true }).click();
+    const release = robertson.getByRole("group", { name: "Release Robertson ceilidh?" });
+    await release.getByLabel("Reason (optional, kept with this change)").fill("They chose a date in March");
+    await release.getByRole("button", { name: "Release it", exact: true }).click();
+    const refused = robertson.getByText("This booking was changed elsewhere at 08:32, so nothing was changed. It now stands as shown above.");
+    await expect(refused).toBeVisible();
+    await expect(robertson.getByText("Not saved: Reason, They chose a date in March")).toBeVisible();
+    await expect(refused.locator("xpath=..")).toBeFocused();
+    await expect(release).toHaveCount(0);
+    await expect(robertson.getByRole("heading", { name: "Next step" })).toHaveCount(0);
+    await expect(robertson.getByRole("region", { name: "Booking summary" })).toContainText("Lost");
+    expect(emulated.transitions).toEqual([{ bookingId: ROBERTSON, payload: {
+      toState: "released", note: "They chose a date in March",
+      seen: { state: "hold", spaceId: SALOON, eventId: null, startsAt: "2026-09-18T18:00:00.000Z", endsAt: "2026-09-18T22:00:00.000Z" },
+    } }]);
+    expect(await unreadableText(page, ".diary-drawer", "step refused")).toEqual([]);
+    await robertson.getByRole("button", { name: "Close" }).click();
+    expect(emulated.enquiryRequests).toHaveLength(2);
     // Once next week is read and on screen, the tray has still been read
     // only at load and after the save.
     await page.getByRole("button", { name: "Later" }).click();
@@ -356,9 +408,13 @@ test.describe("Diary timetable on a phone", () => {
     expect(ghost.besideRail).toBeLessThan(20);
     await touch(cdp, "touchEnd", null);
     await expect.poll(() => emulated.updates.length).toBe(1);
+    // The move goes with the room and times the board showed when it was lifted.
     expect(emulated.updates[0]).toEqual({
       bookingId: MACLEOD,
-      payload: { spaceId: GRAND_HALL, startsAt: "2026-09-19T14:00:00.000Z", endsAt: "2026-09-19T23:30:00.000Z" },
+      payload: {
+        spaceId: GRAND_HALL, startsAt: "2026-09-19T14:00:00.000Z", endsAt: "2026-09-19T23:30:00.000Z",
+        seen: { spaceId: GRAND_HALL, startsAt: "2026-09-19T13:00:00.000Z", endsAt: "2026-09-19T22:30:00.000Z" },
+      },
     });
     // The lifted block kept the finger: the browser never took it back.
     expect(await cancels(page)).toBe(0);

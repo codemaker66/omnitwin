@@ -29,7 +29,7 @@ Live screenshots and accessibility evidence are retained in the task's browser t
 
 ## Qualification and limits
 
-The release executor reports 934 passing web tests across 65 files plus full types, build and Linux lint/types/build/audit checks on the combined candidate. Source-stability receipts are under `D:/claude/venviewer-presentation-readiness-20260907/gates/7f2a701-*`; publication identity is in `published-source-7f2a701.json`. Earlier failed lint/type/test attempts remain preserved in that release evidence.
+The release executor reports 934 passing web tests across 65 files plus full types, build and Linux lint/types/build/audit checks on the combined candidate. Source-stability receipts are the `gates/7f2a701-*` files in the local release evidence folder; publication identity is in `published-source-7f2a701.json`. Earlier failed lint/type/test attempts remain preserved in that release evidence.
 
 The isolated Hallkeeper queue regression passed with 4/4 page tests and focused ESLint. It checks that navigating A to B while A's replay is pending does not hide or prevent B's drain. Earlier local browser fixtures exercised calendar date refetch, room filtering, event links, checkbox PATCH/reload and 390-pixel mobile layout. Those mocked API checks do not prove live database writes or multi-device sync. The live pass above is read-only for venue data; mobile layout was visually checked locally, not on a physical phone.
 

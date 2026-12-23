@@ -20,7 +20,7 @@
 
 /* A venue's row: when its newest figure was seen, the figure with its basis. */
 .cw-date--none { border-style: dashed; background: transparent; }
-.cw-date--none .enq-date__month { color: var(--enq-ink-3); font-size: 11px; font-weight: 600; text-align: center; }
+.cw-date--none .enq-date__month { color: var(--enq-ink-3); font-size: 12px; font-weight: 600; text-align: center; white-space: normal; }
 .cw-figure {
   color: var(--enq-ink);
   font: 400 18px/1.2 var(--enq-serif);
@@ -145,6 +145,8 @@
 }
 
 @media (max-width: 760px) {
+  /* Five do not fit across a phone: they stand in two rows. */
+  .pdk-stages:has(> .enq-stage:nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .cw-figure { text-align: left; }
   .cw-includes { grid-template-columns: minmax(0, 1fr); }
   .cw-bar__actions { width: 100%; }

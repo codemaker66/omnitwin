@@ -35,10 +35,18 @@ export interface ToolState {
   readonly setLiveValue: (value: string | null) => void;
 }
 
-/** Picking up the pen puts down everything else in the hand. */
-function clearTheHandForDrawing(): void {
+/**
+ * Taking up a tape puts down the piece in hand, so a measuring click sets
+ * nothing down. The selection stays: a tape may measure from it.
+ */
+function putDownThePieceInHand(): void {
   useCatalogueStore.getState().clearSelection();
   usePlacementStore.getState().clearGhost();
+}
+
+/** Picking up the pen puts down everything else in the hand. */
+function clearTheHandForDrawing(): void {
+  putDownThePieceInHand();
   useSelectionStore.getState().clearSelection();
   useGuidelineStore.getState().deactivate();
 }
@@ -51,6 +59,7 @@ export const useToolStore = create<ToolState>()((set, get) => ({
     const previous = get().activeTool;
     if (previous === tool) return;
     if (tool === "draw") clearTheHandForDrawing();
+    if (tool === "measure") putDownThePieceInHand();
     set({ activeTool: tool, liveValue: null });
     // Drive the tape's and the pen's flags; the mirror subscriptions below
     // are no-ops here because activeTool already matches when they fire.
@@ -89,4 +98,23 @@ useMarkupStore.subscribe((state, previous) => {
   } else if (!state.active && tool === "draw") {
     useToolStore.setState({ activeTool: "select", liveValue: null });
   }
+});
+
+// The T tape is taken up by its own key (TapeMeasure), not through setTool:
+// taking it up puts down the piece in hand as Measure does. Whatever puts a
+// piece in hand (PlacementGhost) loads this store, so the rule holds wherever
+// a piece can be held.
+useGuidelineStore.subscribe((state, previous) => {
+  if (state.active && !previous.active) putDownThePieceInHand();
+});
+
+// And the mirror: a piece taken into the hand, by whatever way (the list, a
+// card, a digit, the piece offered back after the chair question, a drag),
+// puts the tape down, so a click is never both a measurement and a placing.
+// Measure gives way to Select; the T tape is put away. Putting a tape down
+// leaves the hand as it is, so neither rule sets off the other.
+useCatalogueStore.subscribe((state, previous) => {
+  if (state.selectedItemId === null || previous.selectedItemId !== null) return;
+  if (useToolStore.getState().activeTool === "measure") useToolStore.getState().setTool("select");
+  if (useGuidelineStore.getState().active) useGuidelineStore.getState().deactivate();
 });

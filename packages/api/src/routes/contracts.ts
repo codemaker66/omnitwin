@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   CONTRACT_CONSENT_STATEMENT,
   MAX_SIGNATURE_USER_AGENT_LENGTH,
+  NEWER_CONTRACT_VERSION,
   PrepareContractSchema,
   SignContractSchema,
   contractDocumentDigest,
@@ -13,6 +14,7 @@ import {
 } from "@omnitwin/types";
 import { proposalContractSignatures, proposalContractVersions, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { besideTheRequest } from "../db/connection-wait.js";
 import { authenticate } from "../middleware/auth.js";
 import { canManageCommercial } from "../utils/query.js";
 import { proposalClient } from "../services/proposal-client.js";
@@ -21,6 +23,7 @@ import {
   contractDocument,
   contractSource,
   latestContractVersion,
+  latestShownContractVersion,
   staffContractVersions,
   storedDocument,
 } from "../services/contracts.js";
@@ -34,7 +37,9 @@ import { resolveProposalShareToken } from "./proposals.js";
 // Staff, on an accepted proposal (its venue's commercial roles):
 //   GET  /proposals/:id/contract      every version, who signed what and when
 //   POST /proposals/:id/contract      prepare a version from the accepted
-//                                     proposal and the venue's terms
+//                                     proposal and the venue's terms; terms
+//                                     begun from an earlier version than the
+//                                     latest are refused (`basedOn`)
 //
 // The client, through their share link:
 //   GET  /proposal-share/:token/contract        the version to read and sign
@@ -58,6 +63,15 @@ const VERSION_CHANGED = {
   error: "The accepted version is not the one this was prepared from. Reload the proposal to see it.",
   code: "PROPOSAL_VERSION_CHANGED",
 } as const;
+
+/** Terms begun from an earlier contract version than the one now on record: nothing is stored. */
+function newerContractVersion(latestVersion: number) {
+  return {
+    error: `Nothing was saved. Version ${String(latestVersion)} is on record now, and these terms were not begun from it, so what it says may be missing from them.`,
+    code: NEWER_CONTRACT_VERSION,
+    latestVersion,
+  } as const;
+}
 
 const CONTRACT_CHANGED = {
   error: "The venue team has changed the contract since this page was opened. The current version is shown now; please read it before signing.",
@@ -154,6 +168,14 @@ export async function proposalContractRoutes(server: FastifyInstance, opts: { db
       // The same contract again is the version already prepared, not a new one.
       const latestDocument = latest === undefined ? null : storedDocument(latest);
       if (latest !== undefined && latestDocument !== null && sameContractContent(latestDocument, next)) return { row: latest, created: false };
+      // Terms begun from an earlier version would put a colleague's newer ones aside unseen, and the client
+      // signs the latest alone. Asked under the proposal's hold, so two people pressing at once are told apart;
+      // and of the version staff are shown, so one whose document cannot be read stops nobody for good.
+      // Terms begun from a version above it (one that can no longer be read) are stored.
+      if (body.data.basedOn !== undefined) {
+        const shown = latestDocument === null ? await latestShownContractVersion(tx, proposal.id) : latest;
+        if (shown !== undefined && shown.version > body.data.basedOn) return { newer: shown.version };
+      }
       const [row] = await tx.insert(proposalContractVersions).values({
         venueId: proposal.venueId,
         proposalId: proposal.id,
@@ -169,6 +191,7 @@ export async function proposalContractRoutes(server: FastifyInstance, opts: { db
       return { row, created: true };
     });
     if (outcome === "changed") return reply.status(409).send(VERSION_CHANGED);
+    if (outcome.newer !== undefined) return reply.status(409).send(newerContractVersion(outcome.newer));
     const document = storedDocument(outcome.row);
     if (document === null) throw new Error("a contract version just written does not match its hash");
     return reply.status(outcome.created ? 201 : 200).send({
@@ -248,19 +271,32 @@ export async function proposalShareContractRoutes(server: FastifyInstance, opts:
     const userAgent = typeof agent === "string" && agent.trim() !== "" ? agent.slice(0, MAX_SIGNATURE_USER_AGENT_LENGTH) : null;
     let signedAt: Date;
     try {
-      const [row] = await db.insert(proposalContractSignatures).values({
-        venueId: proposal.venueId,
-        contractVersionId: latest.id,
-        documentHash: latest.documentHash,
-        signerName: body.data.signerName,
-        signerEmail: document.client.email,
-        consentStatement: CONTRACT_CONSENT_STATEMENT,
-        userAgent,
-        shareTokenId: shareToken.id,
-        shareTokenPrefix: shareToken.tokenPrefix,
-      }).returning({ signedAt: proposalContractSignatures.signedAt, signerName: proposalContractSignatures.signerName });
-      if (row === undefined) throw new Error("signature insert returned no row");
-      signedAt = row.signedAt;
+      // Kept under the proposal's hold, the one every move out of accepted
+      // takes, and only if it can still be signed as it now stands: a
+      // signature and an archive at the same moment never both stand, and
+      // whichever holds the proposal first decides.
+      const kept = await db.transaction(async (tx) => {
+        const [held] = await tx.select().from(proposals).where(eq(proposals.id, proposal.id)).limit(1).for("update");
+        const now = await latestContractVersion(tx, proposal.id);
+        if (now?.id !== latest.id) return "changed" as const;
+        if (held === undefined || held.deletedAt !== null || !signable(held, now, document)) return "not signable" as const;
+        const [row] = await tx.insert(proposalContractSignatures).values({
+          venueId: proposal.venueId,
+          contractVersionId: latest.id,
+          documentHash: latest.documentHash,
+          signerName: body.data.signerName,
+          signerEmail: document.client.email,
+          consentStatement: CONTRACT_CONSENT_STATEMENT,
+          userAgent,
+          shareTokenId: shareToken.id,
+          shareTokenPrefix: shareToken.tokenPrefix,
+        }).returning({ signedAt: proposalContractSignatures.signedAt, signerName: proposalContractSignatures.signerName });
+        if (row === undefined) throw new Error("signature insert returned no row");
+        return row.signedAt;
+      });
+      if (kept === "changed") return await reply.status(409).send(CONTRACT_CHANGED);
+      if (kept === "not signable") return await reply.status(409).send(NOT_SIGNABLE);
+      signedAt = kept;
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       // Signed already (a second press, or another person on the same link):
@@ -271,18 +307,22 @@ export async function proposalShareContractRoutes(server: FastifyInstance, opts:
       return { data: { signerName: existing.signerName, signedAt: existing.signedAt.toISOString(), already: true } };
     }
 
-    // After the signature is kept, and never a condition of it.
-    try {
-      await notifyCommercialTeam(db, {
-        venueId: proposal.venueId,
-        title: "Contract signed",
-        body: `${body.data.signerName} signed version ${String(latest.version)} of the contract for ${proposal.title}.`,
-        severity: "info",
-        actionPath: proposalDeskPath(proposal.id),
-      });
-    } catch (err) {
-      request.log.error({ event: "contract.notice_failed", contractVersionId: latest.id, err }, "contract signed but the team's notice could not be written");
-    }
+    // After the signature is kept, and never a condition of it. A busy
+    // minute delays the notice rather than dropping it, and it never holds
+    // the answer past the request's own time.
+    await besideTheRequest(async () => {
+      try {
+        await notifyCommercialTeam(db, {
+          venueId: proposal.venueId,
+          title: "Contract signed",
+          body: `${body.data.signerName} signed version ${String(latest.version)} of the contract for ${proposal.title}.`,
+          severity: "info",
+          actionPath: proposalDeskPath(proposal.id),
+        });
+      } catch (err) {
+        request.log.error({ event: "contract.notice_failed", contractVersionId: latest.id, err }, "contract signed but the team's notice could not be written");
+      }
+    });
     return reply.status(201).send({ data: { signerName: body.data.signerName, signedAt: signedAt.toISOString(), already: false } });
   });
 }

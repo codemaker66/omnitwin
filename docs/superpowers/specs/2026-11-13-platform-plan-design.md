@@ -547,8 +547,8 @@ unlock.
 
 **Decided by Blake on 13 November:** item 1, a read-only login, which he will arrange; item 3, approved (the
 plumbing, the old diary brought in and the spine are designed first, each design coming to him before any code);
-item 5, planners "asap", so a planner track starts now beside wave 1a, design first; and the next step, "plan out
-the build, then orchestrate so it fits as part of venviewer capability" (the build plan and its lanes are in
+item 5, planners as soon as possible, so a planner track starts now beside wave 1a, design first; and the next step, to plan out
+the build, then orchestrate it so that it fits as part of venviewer capability (the build plan and its lanes are in
 the [13 November session log](../../sessions/2026-11-13.md)).
 
 | # | What | Recommended |

@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { RuntimePackageSchema, type RuntimePackage } from "@omnitwin/types";
+import { RuntimePackageSchema, TRADES_HALL_ROOMS, type RuntimePackage } from "@omnitwin/types";
 
 // ---------------------------------------------------------------------------
 // Shared /plan bootstrap stubs for the CARD A1/A2 planner e2e specs.
@@ -24,15 +24,18 @@ export const VENUE = {
   brandColour: null,
 } as const;
 
+// The Grand Hall as production stores it: the registry's recorded row, centred on the origin. The planner draws the
+// modelled hall, its arrival and its Assembly for that row alone (T-773 R3); any other row named "Grand Hall" is a
+// plain room drawn and judged as stored.
 export const GRAND_HALL_SPACE = {
   id: "e2e-space-grand",
   venueId: VENUE.id,
   name: "Grand Hall",
   slug: "grand-hall",
-  widthM: "21",
-  lengthM: "10.5",
+  widthM: "21.14",
+  lengthM: "10.59",
   heightM: "7",
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+  floorPlanOutline: TRADES_HALL_ROOMS[0].floorPlanOutline,
 } as const;
 
 export const RECEPTION_ROOM_SPACE = {
@@ -145,6 +148,16 @@ export async function settleCockpit(page: Page): Promise<void> {
       { timeout: 60_000, message: "waiting for a single settled cockpit shell + canvas" },
     )
     .toBe("1|1");
+}
+
+/**
+ * Waits until the arrival's curtain has gone, as a person waits to see the planner before using it (T-866). While
+ * the curtain covers, and through its 820 ms dissolve, the planner's keys are held as a dialog holds them, so a key
+ * pressed earlier is dropped. A shell or canvas being "visible" proves nothing here: both mount under the curtain.
+ * The curtain lifts once the room has drawn, at the latest at its 16 s ceiling.
+ */
+export async function waitForCurtainGone(page: Page): Promise<void> {
+  await expect(page.getByTestId("planner-threshold"), "waiting for the arrival's curtain to go").toHaveCount(0, { timeout: 60_000 });
 }
 
 export async function stubPlannerBootstrap(page: Page, uncaptured = false): Promise<void> {

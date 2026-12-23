@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { letPageGo } from "../../../../lib/page-leave.js";
 import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
-import { forgetProposalMemory, forgetWords, proposalsWithWords, recallDraft, recallKept, rememberDraft, subscribeKept, updateKept } from "../proposal-memory.js";
+import {
+  forgetProposalMemory, forgetWords, proposalsWithWords, recallDraft, recallKept, recallReply, recallTerms, rememberDraft, rememberReply, rememberTerms,
+  subscribeKept, updateKept,
+} from "../proposal-memory.js";
 
 // ---------------------------------------------------------------------------
 // What a booker has written on the Proposals desk this visit: counted and let
@@ -86,5 +89,47 @@ describe("the words a person has not yet saved", () => {
     expect(reloadHeld()).toBe(false);
     letPageGo(false);
     expect(reloadHeld()).toBe(true);
+  });
+});
+
+describe("a reply not yet posted, and contract terms not yet saved", () => {
+  it("counts the proposal a reply was written on, though not for a reply of nothing but spaces", () => {
+    rememberReply("u1", "p1", "We can hold the date until Friday.");
+    rememberReply("u1", "p2", "   ");
+    rememberReply("u12", "p3", "Thank you for coming in.");
+    expect(proposalsWithWords("u1")).toBe(1);
+    expect(proposalsWithWords("u12")).toBe(1);
+  });
+
+  it("counts the proposal contract terms were written on", () => {
+    rememberTerms("u1", "p1", { start: 1, words: "1. Deposit 30%." });
+    rememberTerms("u12", "p2", { start: 0, words: "1. Deposit 25%." });
+    expect(proposalsWithWords("u1")).toBe(1);
+    expect(proposalsWithWords("u12")).toBe(1);
+    expect(proposalsWithWords("u2")).toBe(0);
+  });
+
+  it("lets the reply go at its writer's sign-out, and keeps another person's", () => {
+    rememberReply("u1", "p1", "We can hold the date until Friday.");
+    rememberReply("u2", "p1", "Thank you for coming in.");
+    forgetWords("u1");
+    expect(recallReply("u1", "p1")).toBe("");
+    expect(recallReply("u2", "p1")).toBe("Thank you for coming in.");
+  });
+
+  it("lets the terms go at their writer's sign-out, and keeps another person's", () => {
+    rememberTerms("u1", "p1", { start: 1, words: "1. Deposit 30%." });
+    rememberTerms("u2", "p1", { start: 1, words: "1. Deposit 20%." });
+    forgetWords("u1");
+    expect(recallTerms("u1", "p1")).toBeNull();
+    expect(recallTerms("u2", "p1")).toEqual({ start: 1, words: "1. Deposit 20%." });
+  });
+
+  it("holds a reload for terms alone, until they are saved or let go", () => {
+    useAuthStore.getState().setUser(person);
+    rememberTerms("u1", "p1", { start: 1, words: "1. Deposit 30%." });
+    expect(reloadHeld()).toBe(true);
+    rememberTerms("u1", "p1", null);
+    expect(reloadHeld()).toBe(false);
   });
 });

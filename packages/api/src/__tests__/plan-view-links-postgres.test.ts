@@ -4,11 +4,13 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import {
   IssuedPlanViewLinkSchema,
   PLAN_VIEW_LINK_LIMIT,
   PlanViewLinkSchema,
   PlanViewSchema,
+  PlanViewTokenSchema,
   type IssuedPlanViewLink,
 } from "@omnitwin/types";
 import * as schema from "../db/schema.js";
@@ -197,7 +199,9 @@ describe.skipIf(testUrl === undefined)("view-only links on isolated PostgreSQL",
     expect(listed.statusCode).toBe(200);
     expect(listed.headers["cache-control"]).toBe("no-store");
     const links = listed.json<{ data: unknown[] }>().data.map((entry) => PlanViewLinkSchema.strict().parse(entry));
-    expect(links).toEqual([{ id: link.id, prefix: link.prefix, createdAt: link.createdAt, expiresAt: link.expiresAt }]);
+    expect(links).toEqual([{
+      id: link.id, prefix: link.prefix, createdAt: link.createdAt, expiresAt: link.expiresAt, timezone: "Europe/London",
+    }]);
     expect(listed.body).not.toContain(link.token);
 
     // Two links are two different secrets.
@@ -229,6 +233,51 @@ describe.skipIf(testUrl === undefined)("view-only links on isolated PostgreSQL",
       expect(res.body).not.toContain(secret);
     }
     expect(res.body).not.toMatch(/£|\bGBP\b|price|per cover/iu);
+  });
+
+  it("names the venue's clock on a link, the same one the recipient's page reads the last day in", async () => {
+    await pool.query("UPDATE venues SET timezone = 'America/New_York' WHERE id = $1", [OTHER_VENUE]);
+    for (const [plan, zone] of [[PLAN, "Europe/London"], [OTHER_PLAN, "America/New_York"]] as const) {
+      const link = await issue(plan);
+      const listed = await server.inject({ method: "GET", url: `/public/configurations/${plan}/view-tokens` });
+      const shown = PlanViewSchema.parse((await view(link.token)).json<{ data: unknown }>().data);
+      expect(link.timezone).toBe(zone);
+      expect(listed.json<{ data: { timezone: string }[] }>().data.map((entry) => entry.timezone)).toEqual([zone]);
+      expect(shown.timezone).toBe(zone);
+      expect(shown.linkExpiresAt).toBe(link.expiresAt);
+    }
+  });
+
+  it("answers a page from before the venue's clock with everything that page reads", async () => {
+    // The link as the pages already open in a browser read it: unknown fields are dropped.
+    const before = z.object({
+      id: z.uuid(), prefix: z.string().min(4).max(16), createdAt: z.iso.datetime(), expiresAt: z.iso.datetime(),
+    });
+    const made = await server.inject({ method: "POST", url: `/public/configurations/${PLAN}/view-tokens` });
+    const issued = before.extend({ token: PlanViewTokenSchema }).parse(made.json<{ data: unknown }>().data);
+    const listed = await server.inject({ method: "GET", url: `/public/configurations/${PLAN}/view-tokens` });
+    expect(z.array(before).parse(listed.json<{ data: unknown }>().data).map((entry) => entry.id)).toEqual([issued.id]);
+    const stopped = await server.inject({ method: "POST", url: `/public/configurations/${PLAN}/view-tokens/${issued.id}/revoke` });
+    expect(stopped.statusCode).toBe(204);
+  });
+
+  it("opens a link to a room recorded with thousands of points: the page, the drawing and the PDF", async () => {
+    const outline = Array.from({ length: 4000 }, (_, index) => {
+      const angle = (index / 4000) * Math.PI * 2;
+      // A rounded -0 would come back from JSON as 0: the outline is stored as JSON, so it is made as JSON has it.
+      const metres = (value: number): number => Number(value.toFixed(4)) + 0;
+      return { x: metres(10.5 * Math.cos(angle)), y: metres(5 * Math.sin(angle)) };
+    });
+    await pool.query("UPDATE spaces SET floor_plan_outline = $2::jsonb WHERE id = $1", [GRAND_HALL, JSON.stringify(outline)]);
+    const link = await issue(PLAN);
+    const res = await view(link.token);
+    expect(res.statusCode).toBe(200);
+    const plan = PlanViewSchema.parse(res.json<{ data: unknown }>().data);
+    expect(plan.outline).toEqual(outline.map(({ x, y }) => ({ x, z: y })));
+    expect(plan.objects).toHaveLength(5);
+    const pdf = await server.inject({ method: "GET", url: `/public/plan-views/${link.token}/plan.pdf` });
+    expect(pdf.statusCode).toBe(200);
+    expect(pdfPageTexts(pdf.rawPayload).join("\n")).toContain("Grand Hall");
   });
 
   it("gives the recipient the same one-page PDF, naming chairs as the planner does", async () => {

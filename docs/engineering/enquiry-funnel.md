@@ -72,6 +72,12 @@ The automatic acknowledgement a guest receives on sending is never a reply. A
 decision is stamped as it is made; its email is sent after, and a failed send is
 logged by the email service, not unstamped.
 
+**A first reply makes the enquiry's event.** So do an approval, a viewing booked for
+it and a price quoted for it, each in its own transaction (`ensureEnquiryEvent`); a
+turn-down makes none. An enquiry whose records reach several events is left for a
+person, and the reply is recorded all the same. [The spine's links](the-spine.md)
+says who writes what.
+
 **What a first reply means.** It is the earliest reply *Venviewer knows of*. A reply
 sent from the venue's own mailbox counts only once someone reports it, so until
 replying from the desk is the habit, the stamp is an upper bound on the true reply

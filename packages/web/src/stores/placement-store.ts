@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { PlacedItem, TableClothStyle, TableSettingStyle } from "../lib/placement.js";
+import { cutToLength } from "../lib/whole-characters.js";
 import {
   createPlacedItem,
   generatePlacedId,
@@ -55,7 +56,7 @@ import { useRoomDimensionsStore } from "./room-dimensions-store.js";
 import { useCatalogueStore } from "./catalogue-store.js";
 import { createGhostWorld, judgeGhost, refusalChip } from "../lib/ghost-truth.js";
 import { snapToFurnitureAlignment } from "../lib/snap-guide.js";
-import { chairBrushOnFloor, computeChairBrushSummary, type ChairBrushOnFloor, type ChairBrushPoint } from "../lib/chair-brush.js";
+import { chairBrushToSet, type ChairBrushToSet } from "../lib/chair-brush.js";
 import {
   canApplyTableLinenToItem,
   isDiningTableItem,
@@ -70,6 +71,64 @@ import { doorsBlockedBy } from "../lib/keep-doors-clear.js";
 import type { LayoutRect } from "../lib/auto-layout.js";
 import { useDoorClearSpaceStore } from "./door-clear-space-store.js";
 import { piecesLabel } from "../lib/pieces-label.js";
+import { keepInRoom, roomEdgeOf, saveKeeps, type RoomEdge, type RoomMove } from "../lib/room-edge.js";
+import { useEditorStore } from "./editor-store.js";
+
+/**
+ * The open room's edge (lib/room-edge): the floor the room store holds, and
+ * the outline the open space's saves are judged on.
+ */
+export function currentRoomEdge(): RoomEdge {
+  return roomEdgeOf(useRoomDimensionsStore.getState().dimensions, useEditorStore.getState().space?.floorPlanOutline ?? null);
+}
+
+/** No move, nothing held: a move that cannot be made now (the layout held still, nothing chosen). */
+const NO_MOVE: RoomMove = { dx: 0, dz: 0, held: false };
+
+/** A table whose seats the store's stock would not stretch to, with the store's own words for the piece it is short of. */
+export interface SeatsHeldByStock {
+  readonly table: ChangedPiece;
+  readonly words: string;
+}
+
+/**
+ * Said when a change of seats leaves a table as it was: a chair would stand where a save would refuse it, or the store
+ * has no more of the chair. The tables are named as the planner names a piece anywhere ("Table 4", "Tables 3 and 9",
+ * "a table"), and one line says all of it, which tables changed and which were left, and why each was:
+ * "Seats changed at Table 7. Seats not changed at Table 4: a chair would stand outside the room's walls. Seats not
+ * changed at Table 9. Velvet Banquet Chair: 40 in store, this needs 41." The store's words are its own, said as
+ * they are said alone, after the tables they hold; tables held for the same words are named together.
+ */
+export function seatsNotChangedLine(
+  heldByWalls: readonly ChangedPiece[],
+  changed: readonly ChangedPiece[],
+  heldByStock: readonly SeatsHeldByStock[] = [],
+): string {
+  const sentences: string[] = [];
+  if (changed.length > 0) sentences.push(`Seats changed at ${describePieces(changed)}.`);
+  if (heldByWalls.length > 0) sentences.push(`Seats not changed at ${describePieces(heldByWalls)}: a chair would stand outside the room's walls.`);
+  const wordsInTheOrderTold = [...new Set(heldByStock.map((held) => held.words))];
+  for (const words of wordsInTheOrderTold) {
+    const tables = heldByStock.filter((held) => held.words === words).map((held) => held.table);
+    sentences.push(`Seats not changed at ${describePieces(tables)}. ${words}.`);
+  }
+  return sentences.join(" ");
+}
+
+/**
+ * Whether re-seating a table would put a piece where a save refuses it (lib/room-edge saveKeeps): a chair new to the
+ * layout, or one that moves, with its centre off the room's stored outline. The chairs are set round the table afresh,
+ * so one can come to stand past a wall that the table was set beside. A piece that stays where it stands is not
+ * judged, as a save does not judge it.
+ */
+function seatsLeaveRoom(edge: RoomEdge, before: readonly PlacedItem[], after: readonly PlacedItem[]): boolean {
+  const standing = new Map(before.map((piece) => [piece.id, piece]));
+  return after.some((piece) => {
+    const was = standing.get(piece.id);
+    if (was !== undefined && was.x === piece.x && was.z === piece.z) return false;
+    return !saveKeeps(edge, piece.x, piece.z);
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Placement store — manages placed furniture and ghost state. Undo/redo for
@@ -237,6 +296,15 @@ export interface PlacementState {
   readonly moveGroup: (itemId: string, dx: number, dz: number) => void;
   /** Move a set of items by a uniform delta (no per-item snapping). Recomputes surface height. */
   readonly moveItemsByDelta: (ids: ReadonlySet<string>, dx: number, dz: number) => void;
+  /**
+   * A person's move of a set of items by a uniform delta, held to the room's
+   * edge (lib/room-edge keepInRoom): the delta nearest the one asked for at
+   * which every piece is still in the room, stopped at the edge and slid along
+   * it. The move made, or null when a piece already stands where a save
+   * would refuse it and this move does not bring every piece back, in which
+   * case nothing moves.
+   */
+  readonly moveItemsInRoom: (ids: ReadonlySet<string>, dx: number, dz: number) => RoomMove | null;
   /** Group selected items and any existing group members under a new shared groupId. */
   readonly groupItems: (ids: ReadonlySet<string>) => void;
   /** Ungroup selected item groups as whole sets (set groupId to null). */
@@ -282,11 +350,11 @@ function capPassedBy(before: readonly PlacedItem[], after: readonly PlacedItem[]
 
 /**
  * Furniture the person removed (Delete, the caption's Remove), as distinct
- * from a layout replaced, restored or undone: the removed ids and what they
- * were in a receipt's words (lib/pieces-label), for planner-qol's receipt host:
- * "Removed Table 3 and 10 chairs · Undo".
+ * from a layout replaced, restored or undone: the removed ids, what they
+ * were in a receipt's words (lib/pieces-label) and the pieces themselves, for
+ * planner-qol's receipt host: "Removed Table 3 and 10 chairs · Undo".
  */
-type FurnitureRemovedListener = (ids: readonly string[], label: string) => void;
+type FurnitureRemovedListener = (ids: readonly string[], label: string, pieces: readonly PlacedItem[]) => void;
 
 const furnitureRemovedListeners = new Set<FurnitureRemovedListener>();
 
@@ -338,7 +406,7 @@ function announceRemoved(removed: readonly PlacedItem[]): void {
   if (removed.length === 0 || furnitureRemovedListeners.size === 0) return;
   const ids = removed.map((piece) => piece.id);
   const label = piecesLabel(removed);
-  for (const listener of furnitureRemovedListeners) listener(ids, label);
+  for (const listener of furnitureRemovedListeners) listener(ids, label, removed);
 }
 
 /**
@@ -348,10 +416,22 @@ function announceRemoved(removed: readonly PlacedItem[]): void {
  * caller writes nothing. Unknown stock never refuses.
  */
 function refusedByStore(before: readonly PlacedItem[], after: readonly PlacedItem[]): boolean {
-  const shortfall = storeShortfallBetween(currentStoreStock(), before, after);
-  if (shortfall === null) return false;
-  postPlacementNotice(storeShortfallWords(shortfall));
+  const words = storeShortfallLine(before, after);
+  if (words === null) return false;
+  postPlacementNotice(words);
   return true;
+}
+
+/** The store's words for what writing `after` over `before` would take past its stock, or null when nothing would go past it. */
+function storeShortfallLine(before: readonly PlacedItem[], after: readonly PlacedItem[]): string | null {
+  const shortfall = storeShortfallBetween(currentStoreStock(), before, after);
+  return shortfall === null ? null : storeShortfallWords(shortfall);
+}
+
+/** A table, as a line about it names it ("Table 4", or what it is when it has no number). */
+function tableNamed(tableId: string, placed: readonly PlacedItem[]): ChangedPiece {
+  const table = placed.find((piece) => piece.id === tableId);
+  return table === undefined ? { label: null, noun: "table" } : heldNotePieceNamed(table, placed);
 }
 
 /**
@@ -450,27 +530,41 @@ function standsWhereHanded(): boolean {
   return useRoomDimensionsStore.getState().dimensions.floor !== undefined;
 }
 
+/** A brush in the open room as letting go sets it down, and the doors whose clear space it leaves empty. */
+export interface ChairBrushInRoom extends ChairBrushToSet {
+  /** The doors a chair of the brush would have stood in front of: those chairs are not among `chairs`. */
+  readonly doorsKept: ReadonlySet<DoorClearSpace>;
+}
+
+const NO_DOORS_KEPT: ReadonlySet<DoorClearSpace> = new Set();
+
 /**
- * The chairs a brush between two floor points sets in the open room when it
- * carries its own floor (lib/chair-brush chairBrushOnFloor): its ends on the
- * grid while the grid is on, and only the chairs that stand wholly on the
- * floor. Null in a room with no floor, where the brush is filled and shown as
- * it always was. placeChairBrush sets exactly these and the brush's preview
- * draws exactly these (components/PlacementGhost), so the two cannot differ.
- * No room with a floor of its own has a door's clear space recorded; were one
- * to, the set-down would still leave it empty, as in the Grand Hall.
+ * The chairs a brush between two floor points sets in the open room
+ * (lib/chair-brush chairBrushToSet): its ends on the grid while the grid is
+ * on, no chair through the wall of a room that carries its own floor, and none
+ * in a door's clear space. placeChairBrush sets exactly these and the brush's
+ * preview draws exactly these (components/PlacementGhost), in every room, so
+ * the two cannot differ.
  */
-export function chairBrushOnRoomFloor(
+export function chairBrushInRoom(
   chair: CatalogueItem,
   startX: number,
   startZ: number,
   endX: number,
   endZ: number,
   rotationY: number,
-): ChairBrushOnFloor | null {
-  const floor = useRoomDimensionsStore.getState().dimensions.floor;
-  if (floor === undefined) return null;
-  return chairBrushOnFloor(chair, startX, startZ, endX, endZ, rotationY, floor, usePlacementStore.getState().snapEnabled);
+): ChairBrushInRoom {
+  const { floor } = useRoomDimensionsStore.getState().dimensions;
+  const brush = chairBrushToSet(chair, startX, startZ, endX, endZ, rotationY, floor, usePlacementStore.getState().snapEnabled);
+  const { spaces } = useDoorClearSpaceStore.getState();
+  if (spaces.length === 0) return { ...brush, doorsKept: NO_DOORS_KEPT };
+  const doorsKept = new Set<DoorClearSpace>();
+  const chairs = brush.chairs.filter((point) => {
+    const doors = doorsBlockedBy(createPlacedItem(chair.id, point.x, point.z, point.rotationY), spaces);
+    for (const door of doors) doorsKept.add(door);
+    return doors.length === 0;
+  });
+  return { brushing: brush.brushing, chairs, doorsKept };
 }
 
 export const usePlacementStore = create<PlacementState>()((set, get) => ({
@@ -541,28 +635,16 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     const catalogueItem = getCatalogueItem(catalogueItemId);
     if (catalogueItem === undefined || catalogueItem.category !== "chair") return [];
 
-    // On a room's own floor: the chairs of the brush that stand wholly on it, as its preview showed them.
-    const onFloor = chairBrushOnRoomFloor(catalogueItem, startX, startZ, endX, endZ, rotationY);
-    let points: readonly ChairBrushPoint[];
-    if (onFloor !== null) {
-      if (!onFloor.brushing) return [];
-      points = onFloor.chairs;
-    } else {
-      const start = state.snapEnabled ? snapPositionToGrid(startX, startZ) : [startX, 0, startZ] as const;
-      const end = state.snapEnabled ? snapPositionToGrid(endX, endZ) : [endX, 0, endZ] as const;
-      const summary = computeChairBrushSummary(
-        catalogueItem,
-        start[0],
-        start[2],
-        end[0],
-        end[2],
-        rotationY,
-      );
-      if (summary.points.length <= 1) return [];
-      points = summary.points;
+    // The chairs its preview showed: a row brushed across a doorway leaves the door's clear space empty.
+    const { brushing, chairs, doorsKept } = chairBrushInRoom(catalogueItem, startX, startZ, endX, endZ, rotationY);
+    if (!brushing) return [];
+    const { spaces } = useDoorClearSpaceStore.getState();
+    if (chairs.length === 0) {
+      if (doorsKept.size > 0) postPlacementNotice(keptClearLine(spaces.filter((space) => doorsKept.has(space))));
+      return [];
     }
 
-    const newItems = points.map((point) => {
+    const newItems = chairs.map((point) => {
       const surfaceY = candidateSurfaceHeight(
         catalogueItemId,
         point.x,
@@ -572,23 +654,11 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
       );
       return createPlacedItem(catalogueItemId, point.x, point.z, point.rotationY, null, surfaceY);
     });
-    // A row brushed across a doorway leaves the door's clear space empty.
-    const spaces = useDoorClearSpaceStore.getState().spaces;
-    const doorsKept = new Set<DoorClearSpace>();
-    const clearItems = newItems.filter((item) => {
-      const doors = doorsBlockedBy(item, spaces);
-      for (const door of doors) doorsKept.add(door);
-      return doors.length === 0;
-    });
-    if (clearItems.length === 0) {
-      if (doorsKept.size > 0) postPlacementNotice(keptClearLine(spaces.filter((space) => doorsKept.has(space))));
-      return [];
-    }
-    const next = [...state.placedItems, ...clearItems];
+    const next = [...state.placedItems, ...newItems];
     if (refusedByStore(state.placedItems, next)) return [];
     set({ placedItems: next });
     if (doorsKept.size > 0) postPlacementNotice(keptClearLine(spaces.filter((space) => doorsKept.has(space))));
-    const ids = clearItems.map((item) => item.id);
+    const ids = newItems.map((item) => item.id);
     announcePlaced(ids);
     return ids;
   },
@@ -869,7 +939,7 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
 
   setItemLabel: (id: string, label: string) => {
     if (isLayoutTimelineMutationLocked()) return;
-    const normalized = label.trim().slice(0, 80);
+    const normalized = cutToLength(label.trim(), 80);
     const state = get();
     const current = state.placedItems.find((item) => item.id === id);
     if (current === undefined) return;
@@ -1044,6 +1114,12 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     let changed = false;
     // The tables that keep their seats for a held note, said once at the end (review of #388, D2).
     const kept: ChangedPiece[] = [];
+    // The tables whose seats were left as they are for the room's walls or the store's stock, and those that changed,
+    // said once at the end.
+    const heldByWalls: ChangedPiece[] = [];
+    const heldByStock: SeatsHeldByStock[] = [];
+    const reseated: ChangedPiece[] = [];
+    const edge = currentRoomEdge();
     for (const change of changes) {
       const newItems = rearrangeTableGroup(change.tableId, change.seats, placed);
       // Recompute individual surface heights for rearranged chairs
@@ -1064,8 +1140,20 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
         kept.push(heldNotePieceNamed(going, placed));
         continue;
       }
-      if (refusedByStore(placed, adjusted)) continue;
+      // A chair set where a save would refuse it is not set, as a turn of a table with its chairs is not made there.
+      if (seatsLeaveRoom(edge, placed, adjusted)) {
+        heldByWalls.push(tableNamed(change.tableId, placed));
+        continue;
+      }
+      // Said as it was when it stood alone; the closing line below says it again beside the walls' where both held tables.
+      const words = storeShortfallLine(placed, adjusted);
+      if (words !== null) {
+        postPlacementNotice(words);
+        heldByStock.push({ table: tableNamed(change.tableId, placed), words });
+        continue;
+      }
       placed = numberEdited(adjusted, new Set([change.tableId]));
+      reseated.push(tableNamed(change.tableId, placed));
       changed = true;
     }
     if (changed) set({ placedItems: placed });
@@ -1077,6 +1165,9 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
     // Another table lost a seat, or several kept theirs: say which stayed, as a removal of several does.
     const stayed = stayedForNotesLine(kept);
     if (stayed !== null) postPlacementNotice(stayed, { namesNoPiece: namesNoPiece(kept) });
+    else if (heldByWalls.length > 0) {
+      postPlacementNotice(seatsNotChangedLine(heldByWalls, reseated, heldByStock), { namesNoPiece: namesNoPiece([...heldByWalls, ...reseated, ...heldByStock.map((held) => held.table)]) });
+    }
   },
 
   autoArrangeBanquet: (catalogueItemId: string, targetGuests: number, chairsPerTable: number, exits: readonly RoomExit[] | null = null) => {
@@ -1258,6 +1349,14 @@ export const usePlacementStore = create<PlacementState>()((set, get) => ({
         return { ...item, x: newX, z: newZ, y: surfaceY };
       }), ids),
     });
+  },
+
+  moveItemsInRoom: (ids: ReadonlySet<string>, dx: number, dz: number) => {
+    if (isLayoutTimelineMutationLocked() || ids.size === 0) return NO_MOVE;
+    const moving = get().placedItems.filter((item) => ids.has(item.id));
+    const move = keepInRoom(currentRoomEdge(), moving, dx, dz);
+    if (move !== null && (move.dx !== 0 || move.dz !== 0)) get().moveItemsByDelta(ids, move.dx, move.dz);
+    return move;
   },
 
   groupItems: (ids: ReadonlySet<string>) => {

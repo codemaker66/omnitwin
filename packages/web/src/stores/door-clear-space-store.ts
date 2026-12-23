@@ -1,11 +1,16 @@
 import { create } from "zustand";
-import type { DoorClearSpace } from "../lib/door-clear-spaces.js";
+import { roomDoorClearSpaces, type DoorClearSpace } from "../lib/door-clear-spaces.js";
 
 // ---------------------------------------------------------------------------
 // The open room's door clear spaces (lib/door-clear-spaces), for whatever
 // keeps them clear: set from the planner's room (use-planner-room-dimensions)
 // as the room's size is. A room whose doors are not recorded has none and
 // `recorded` false, so nothing claims its doors were kept clear.
+//
+// With them, the recorded room whose survey they are (`recordedRoom`): the
+// planner's room sets it for the recorded Grand Hall alone (isRecordedGrandHall,
+// the walls' own test), and the exits Lay out serves, the walls' names and the
+// gangway review's doors are read by it, so all of them follow that one test.
 //
 // Also whether a hand is carrying furniture (SelectionSystem), so the floor
 // shows the spaces only while placing or carrying, and the pieces just slid
@@ -15,9 +20,20 @@ import type { DoorClearSpace } from "../lib/door-clear-spaces.js";
 interface DoorClearSpaceState {
   readonly spaces: readonly DoorClearSpace[];
   readonly recorded: boolean;
+  /**
+   * The recorded room whose survey the spaces are, by its key in
+   * lib/door-clear-spaces (whose exits and walls' names lib/auto-fill keys the
+   * same way), or null where they are no recorded room's.
+   */
+  readonly recordedRoom: string | null;
   readonly carrying: boolean;
-  /** The open room's spaces, or null when its doors are not recorded. */
+  /** The open room's spaces, or null when its doors are not recorded; no recorded room goes with them. */
   readonly setRoomSpaces: (spaces: readonly DoorClearSpace[] | null) => void;
+  /**
+   * The open room as a recorded room's survey, by its key (roomDoorClearSpaces),
+   * or null for a room whose doors are not recorded: its spaces with it.
+   */
+  readonly setRecordedRoom: (room: string | null) => void;
   readonly setCarrying: (carrying: boolean) => void;
 }
 
@@ -26,11 +42,19 @@ const NONE: readonly DoorClearSpace[] = [];
 export const useDoorClearSpaceStore = create<DoorClearSpaceState>()((set, get) => ({
   spaces: NONE,
   recorded: false,
+  recordedRoom: null,
   carrying: false,
   setRoomSpaces: (spaces) => {
     const next = spaces ?? NONE;
-    if (get().spaces === next && get().recorded === (spaces !== null)) return;
-    set({ spaces: next, recorded: spaces !== null });
+    if (get().spaces === next && get().recorded === (spaces !== null) && get().recordedRoom === null) return;
+    set({ spaces: next, recorded: spaces !== null, recordedRoom: null });
+  },
+  setRecordedRoom: (room) => {
+    const spaces = roomDoorClearSpaces(room);
+    const next = spaces ?? NONE;
+    const recordedRoom = spaces === null ? null : room;
+    if (get().spaces === next && get().recorded === (spaces !== null) && get().recordedRoom === recordedRoom) return;
+    set({ spaces: next, recorded: spaces !== null, recordedRoom });
   },
   setCarrying: (carrying) => {
     if (get().carrying !== carrying) set({ carrying });

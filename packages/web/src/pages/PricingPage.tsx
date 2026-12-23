@@ -26,7 +26,6 @@ import { ActivityIndicator } from "../components/shared/Activity.js";
 const BG_DARK = "#0a0806";
 const BG_PANEL = "#15110d";
 const GOLD = "#c98a5b";
-const GOLD_DIM = "#7e4620";
 const OXBLOOD = "#7a1f2a";
 const CREAM = "#f5ede0";
 const CREAM_MUT = "rgba(245,237,224,0.7)";
@@ -221,7 +220,7 @@ function BillingCycleToggle({ cycle, onChange }: BillingCycleToggleProps): React
                   background: active ? "rgba(10,8,6,0.15)" : "rgba(201, 138, 91,0.15)",
                   color: active ? BG_DARK : GOLD,
                   borderRadius: 999,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: 700,
                   letterSpacing: 0.5,
                 }}
@@ -476,7 +475,7 @@ export function PricingPage(): React.ReactElement {
                 background: `rgba(201, 138, 91,0.12)`,
                 color: GOLD,
                 borderRadius: 999,
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 700,
                 letterSpacing: 1,
               }}
@@ -643,7 +642,7 @@ export function PricingPage(): React.ReactElement {
                     background: "rgba(201, 138, 91,0.15)",
                     color: GOLD,
                     borderRadius: 999,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: 700,
                     letterSpacing: 1,
                   }}
@@ -651,7 +650,7 @@ export function PricingPage(): React.ReactElement {
                   RECOMMENDED
                 </div>
               )}
-              <div style={{ fontSize: 13, color: GOLD_DIM, letterSpacing: 3, textTransform: "uppercase", fontWeight: 600, marginBottom: 16 }}>
+              <div style={{ fontSize: 13, color: GOLD, letterSpacing: 3, textTransform: "uppercase", fontWeight: 600, marginBottom: 16 }}>
                 {scan.name}
               </div>
               <div style={{ fontSize: 48, ...SERIF_TYPE, fontWeight: 400, marginBottom: 14, letterSpacing: 0 }}>
@@ -689,7 +688,7 @@ export function PricingPage(): React.ReactElement {
 
           <div className="pricing-founder-grid" style={{ position: "relative", zIndex: 1, display: "grid", gridTemplateColumns: "1fr auto", gap: 40, alignItems: "center" }}>
             <div>
-              <div style={{ fontSize: 11, letterSpacing: 4, color: GOLD, textTransform: "uppercase", fontWeight: 600, marginBottom: 14 }}>
+              <div style={{ fontSize: 12, letterSpacing: 4, color: GOLD, textTransform: "uppercase", fontWeight: 600, marginBottom: 14 }}>
                 Founder bundle · Limited
               </div>
               <h3 style={{ ...SERIF_TYPE, fontSize: 40, margin: 0, fontWeight: 400, letterSpacing: 0, color: CREAM, lineHeight: 1.1 }}>

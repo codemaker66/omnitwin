@@ -318,7 +318,9 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
         .from(requests)
         .where(and(eq(requests.venueId, seed.venueId), eq(requests.idempotencyKey, seed.idempotencyKey)))
         .limit(1);
-      return { replay: true as const, row: existing ?? null, notificationIds: [] as readonly string[] };
+      // The request that stands is in its own room, whichever this press named.
+      const roomName = existing === undefined ? null : await roomNameFor(tx, existing.roomId);
+      return { replay: true as const, row: existing ?? null, roomName, notificationIds: [] as readonly string[] };
     }
 
     await tx.insert(requestStatusHistory).values({
@@ -361,7 +363,7 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
       .where(eq(requests.id, fresh.id))
       .returning();
 
-    return { replay: false as const, row: linked ?? fresh, notificationIds };
+    return { replay: false as const, row: linked ?? fresh, roomName: seed.roomName, notificationIds };
   });
 
   if (outcome.row === null) {
@@ -375,7 +377,7 @@ async function insertRequest(db: Database, actor: RequestActor, seed: RequestSee
   return {
     ok: true,
     replay: outcome.replay,
-    request: serializeRequest(outcome.row, seed.roomName),
+    request: serializeRequest(outcome.row, outcome.roomName),
     notificationIds: outcome.notificationIds,
   };
 }
@@ -695,7 +697,11 @@ export async function transitionRequestCore(
     if (fresh.threadId !== null) {
       await postSystemMessage(tx, fresh.threadId, stepMessage(actor, transition, target?.name ?? null));
     }
-    return fresh;
+    // The room's name for the answer, read on the step's own connection. Read
+    // after the commit, it could be refused in a full pool: the step stood but
+    // was answered 503, and the screen's retry was told somebody else had moved
+    // the request, when it was this person.
+    return { row: fresh, roomName: await roomNameFor(tx, fresh.roomId) };
   });
 
   if (updated === null) {
@@ -714,8 +720,7 @@ export async function transitionRequestCore(
 
   // A handover sets a relief deadline to wake for (S7), a reopen a window.
   if (transition.to === "handed-over" || transition.to === "reopened") pokeEscalationScheduler();
-  const roomName = await roomNameFor(db, updated.roomId);
-  return { ok: true, request: serializeRequest(updated, roomName), fromState: row.state };
+  return { ok: true, request: serializeRequest(updated.row, updated.roomName), fromState: row.state };
 }
 
 // ---------------------------------------------------------------------------

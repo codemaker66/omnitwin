@@ -88,7 +88,7 @@ beforeEach(() => {
   vi.mocked(getVenue).mockResolvedValue(venue);
   vi.mocked(getEventPhaseGraph).mockResolvedValue(graph());
   vi.mocked(getEventDayOpsBoard).mockResolvedValue(board());
-  vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomName: null, unavailableCount: 0,
+  vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomId: null, roomName: null, unavailableCount: 0,
     layouts: [{ configurationId: CONFIG_A, name: "North lunch", spaceName: "North Gallery" }, { configurationId: CONFIG_B, name: "South reception", spaceName: "South Gallery" }] });
 });
 
@@ -121,8 +121,37 @@ describe("useHallkeeperContext", () => {
     expect(resolveEventLinkedLayouts).toHaveBeenCalledWith(expect.objectContaining({ eventId: EVENT_ID, venueSlug: "test-venue", spaceSlug: null }));
   });
 
+  it("gives a planner on the client's side the layout alone, asking nothing of an event they are not shown", async () => {
+    // The planner carries ?eventId= into the sheet; the event's schedule,
+    // board and links are the venue's internal record, refused to the
+    // client's side, which the sheet's route admits as "planner".
+    useAuthStore.getState().setUser({ id: "planner", email: "", name: "Planner", role: "planner", platformRole: "none", venueId: null });
+    const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(result.current.error).toBeNull();
+    expect(result.current.context?.room).toEqual({ id: NORTH_ID, name: "North Gallery", slug: "north-gallery" });
+    expect(result.current.context?.graph).toBeNull();
+    expect(getEventPhaseGraph).not.toHaveBeenCalled();
+    expect(getEventDayOpsBoard).not.toHaveBeenCalled();
+    expect(resolveEventLinkedLayouts).not.toHaveBeenCalled();
+  });
+
+  // Not an error: the sheet keeps its room, as with no event named, and says
+  // the event is no longer going ahead, with nothing to retry.
+  it.each(["cancelled", "lost"] as const)("never shows an event that is %s as the sheet's planned event, and keeps the layout's own room", async (status) => {
+    vi.mocked(getEventPhaseGraph).mockResolvedValue({ ...graph(), event: { ...graph().event, status } });
+    const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    expect(result.current.error).toBeNull();
+    expect(result.current.context?.notGoingAhead).toBe(true);
+    expect(result.current.context?.room).toEqual({ id: NORTH_ID, name: "North Gallery", slug: "north-gallery" });
+    expect(result.current.context?.graph).toBeNull();
+    expect(result.current.context?.board).toBeNull();
+    expect(result.current.context?.layouts.map((layout) => layout.configurationId)).toEqual([CONFIG_A]);
+  });
+
   it("rejects an arbitrary same-venue event when neither graph references nor handoff link the configuration", async () => {
-    vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomName: null, unavailableCount: 0, layouts: [] });
+    vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomId: null, roomName: null, unavailableCount: 0, layouts: [] });
     const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
     await waitFor(() => { expect(result.current.status).toBe("error"); });
     expect(result.current.context).toBeNull();
@@ -130,7 +159,7 @@ describe("useHallkeeperContext", () => {
   });
 
   it("accepts the exact configuration-event handoff relation when a graph configuration link is absent", async () => {
-    vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomName: null, unavailableCount: 0, layouts: [] });
+    vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomId: null, roomName: null, unavailableCount: 0, layouts: [] });
     vi.mocked(getEventDayOpsBoard).mockResolvedValue(packedBoard());
     const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
     await waitFor(() => { expect(result.current.status).toBe("ready"); });

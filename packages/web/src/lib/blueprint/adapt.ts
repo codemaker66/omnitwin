@@ -39,7 +39,8 @@ import type {
 //
 //   2. The catalogue's `CANONICAL_ASSETS` array is the source of truth
 //      for an asset's physical dimensions and shape. Placed-object
-//      rotation around Y is honoured as the blueprint item's rotation.
+//      rotation around Y is honoured as the blueprint item's rotation,
+//      which SVG turns the other way: see rotationDeg below.
 //
 //   3. Items without a meaningful floor footprint (single chairs, tabletop
 //      AV, decor, tablecloths) are filtered out. Freestanding floor equipment
@@ -161,7 +162,9 @@ export function editorObjectToBlueprintItem(
   const center = editorPositionToBlueprintPoint(o.positionX, o.positionZ, room);
   const cx = center.x;
   const cy = center.y;
-  const rotationDeg = radToDeg(o.rotationY);
+  // On this page +Z runs down, so a positive rotationY turns a piece
+  // anticlockwise, and an SVG rotate is clockwise. `0 -` keeps a plain 0.
+  const rotationDeg = radToDeg(0 - o.rotationY);
   const scale = normalizeFurnitureScale(o.scale);
 
   if (kind === "round-table") {
@@ -266,16 +269,20 @@ function parseM(value: string): number {
   return Number.isFinite(n) && n > 0 ? n : 10;
 }
 
-/** The space as the plan reads it: its name and stored size and, where the caller holds them, its stored outline and height. */
-type PlanSpace = Pick<Space, "name" | "widthM" | "lengthM"> & Partial<Pick<Space, "heightM" | "floorPlanOutline">>;
+/** The space as the plan reads it: its name and stored size and, where the caller holds them, its id, stored outline and height. */
+type PlanSpace = Pick<Space, "name" | "widthM" | "lengthM"> & Partial<Pick<Space, "id" | "heightM" | "floorPlanOutline">>;
 
-function resolveBlueprintRoom(space: PlanSpace | null): PlanFrame {
+function resolveBlueprintRoom(space: PlanSpace | null, tradesHallVenue: boolean | null): PlanFrame {
   if (space === null) return { widthM: 10, lengthM: 10 };
 
   // The walls the 3D planner draws the room from, by the one rule it uses (resolveRoomGeometry, which
-  // hooks/use-planner-room-dimensions hands to lib/room-floor plannerRoomOf): a named room's own drawing,
-  // else the space's stored outline. The ceiling's height is not the plan's concern.
-  const walls = resolveRoomGeometry({ name: space.name, heightM: space.heightM ?? "", floorPlanOutline: space.floorPlanOutline ?? [] })?.wallPolygon;
+  // hooks/use-planner-room-dimensions hands to lib/room-floor plannerRoomOf): the space's stored outline,
+  // and Trades Hall's Grand Hall at its measured walls while its row is the recorded hall. The ceiling's
+  // height is not the plan's concern.
+  const walls = resolveRoomGeometry({
+    ...(space.id === undefined ? {} : { id: space.id }),
+    name: space.name, heightM: space.heightM ?? "", floorPlanOutline: space.floorPlanOutline ?? [],
+  }, tradesHallVenue)?.wallPolygon;
   const bounds = walls === undefined ? null : computeBoundingBox(walls);
   // An outline that encloses no floor says nothing: the stored size below.
   if (bounds !== null && bounds.width > 0 && bounds.depth > 0) {
@@ -309,10 +316,12 @@ export interface AdaptInput {
   readonly layoutName?: string;
   /** Review status for the header chip. */
   readonly status?: "draft" | "submitted" | "approved";
+  /** The venue read (useTradesHallVenue), which every caller passes: null while unread, false keeps another venue's room from Trades Hall's named presentation and walls. */
+  readonly tradesHallVenue: boolean | null;
 }
 
 export function adaptEditorStateToBlueprintScene(input: AdaptInput): BlueprintScene {
-  const room = resolveBlueprintRoom(input.space);
+  const room = resolveBlueprintRoom(input.space, input.tradesHallVenue);
 
   // Pre-pass: collect chair positions per groupId so each round table can
   // receive its actual chairs on the `chairs` field. Chairs are otherwise

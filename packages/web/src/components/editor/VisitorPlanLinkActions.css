@@ -44,6 +44,36 @@
 /* A stop button never shrinks below a thumb's width. */
 .visitor-link__stop { min-width: 76px; justify-content: center; gap: 6px; }
 .visitor-link__stop:disabled { cursor: default; opacity: 0.6; }
+/* While a link is being stopped every Stop says it takes no press (aria-disabled), never switched off, so the one
+   pressed keeps the keyboard. It looks as a switched-off one did. */
+.visitor-link__stop[aria-disabled="true"] { cursor: default; opacity: 0.6; }
+.visitor-link--dock .visitor-link__stop[aria-disabled="true"]:hover { background: rgba(255, 247, 232, 0.06); }
+.visitor-link--sheet .visitor-link__stop[aria-disabled="true"]:hover { background: transparent; }
+.visitor-link__stop[aria-disabled="true"]:active { transform: none; }
+/* The Stop at work that has the keyboard is not dimmed: its ring and "Stopping…" stay at full strength. */
+.visitor-link__stop[aria-disabled="true"]:focus-visible { opacity: 1; }
+
+/* The line after a stop takes the keyboard (it is not a control), so its ring stands clear of the words. */
+.visitor-link__stop-note:focus-visible {
+  outline: var(--vv-focus-ring);
+  outline-offset: calc(var(--vv-focus-ring-offset) + 2px);
+  border-radius: 4px;
+}
+.visitor-link__stop-note:focus:not(:focus-visible) { outline: none; }
+
+/* Stopping asks first, under the link it is about, across the whole row, in
+   the row's own words' colour: it is the question on screen, not a hint. */
+.visitor-link__ask { grid-column: 1 / -1; display: grid; gap: 8px; }
+.visitor-link__question { margin: 0; font-size: 14px; line-height: 1.4; }
+/* The keyboard is put on an answer: what scrolls stops short of its edge, so its ring is not cut there. */
+.visitor-link__ask .visitor-pdf__target { scroll-margin-block: 12px; }
+.visitor-link--dock .visitor-link__question { color: var(--house-text-1); }
+.visitor-link--sheet .visitor-link__question { color: var(--vv-forest); }
+
+/* What to do after a refused copy, in the dark dock: in the row's own words'
+   colour and size, never fainter than the routine "Works until" below it. */
+.visitor-link__instruction { margin: 0; font-size: 14px; line-height: 1.5; }
+.visitor-link--dock .visitor-link__instruction { color: var(--house-text-1); }
 
 /* On the ivory sheet the PDF is the filled action; the link sits beside it
    as its quiet, outlined equal. */

@@ -1,7 +1,8 @@
-import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 import { KitGate } from "../components/guest-list/KitGate.js";
+import { TableRingPrint } from "../components/guest-list/TableRingPrint.js";
 import {
   calendarDay,
   counted,
@@ -14,8 +15,11 @@ import {
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { KIT_PARAM } from "../lib/guest-list/kit-switch.js";
 import { printedFromOlderCopy, type GuestList } from "../lib/guest-list/model.js";
-import { byTable, covers, markPrinted, placeCards, tablePlanAZ, type Sheet } from "../lib/guest-list/paper.js";
-import { guestListStore, type GuestListStore } from "../lib/guest-list/store.js";
+import { byTable, covers, hostGuide, markPrinted, placeCards, tablePlanAZ, type Sheet } from "../lib/guest-list/paper.js";
+import { guestListStore, type GuestListStore, type GuestPhotoStore } from "../lib/guest-list/store.js";
+import { portraitsDrawn } from "../lib/guest-list/portraits-drawn.js";
+import { printRingIsWide } from "../lib/guest-list/table-ring-layout.js";
+import { useGuestPhotos } from "../lib/guest-list/use-guest-photos.js";
 import { useGuestListStore, type GuestListState } from "../stores/guest-list-store.js";
 import "./GuestPaperPage.css";
 
@@ -37,6 +41,7 @@ const SHEETS: readonly { readonly sheet: Sheet; readonly label: string }[] = [
   { sheet: "table-plan", label: "Table plan" },
   { sheet: "by-table", label: "Guests by table" },
   { sheet: "place-cards", label: "Place cards" },
+  { sheet: "host-guide", label: "Host & VIP guide" },
   { sheet: "covers", label: "Covers for the caterer" },
 ];
 
@@ -47,10 +52,16 @@ const SHEETS: readonly { readonly sheet: Sheet; readonly label: string }[] = [
  */
 const CARDS_PAGE_STYLE = "@media print{@page{size:A4;margin:10mm 14mm}}";
 
-export function GuestPaperPage({ store }: { readonly store?: GuestListStore }): ReactElement {
+export function GuestPaperPage({
+  store,
+  photoStore,
+}: {
+  readonly store?: GuestListStore;
+  readonly photoStore?: GuestPhotoStore;
+}): ReactElement {
   return (
     <KitGate title={PAGE_TITLE}>
-      {(planId) => <GuestPaper key={planId} planId={planId} store={store ?? guestListStore()} />}
+      {(planId) => <GuestPaper key={planId} planId={planId} store={store ?? guestListStore()} photoStore={photoStore} />}
     </KitGate>
   );
 }
@@ -99,6 +110,7 @@ function countWords(sheet: Sheet, seated: number): string {
   switch (sheet) {
     case "table-plan":
     case "by-table":
+    case "host-guide":
       return counted(seated, "name", "names");
     case "place-cards":
       return counted(seated, "card", "cards");
@@ -187,7 +199,15 @@ function useTakeUpOtherTabs(): void {
   }, []);
 }
 
-function GuestPaper({ planId, store }: { readonly planId: string; readonly store: GuestListStore }): ReactElement {
+function GuestPaper({
+  planId,
+  store,
+  photoStore,
+}: {
+  readonly planId: string;
+  readonly store: GuestListStore;
+  readonly photoStore?: GuestPhotoStore;
+}): ReactElement {
   const openPlan = useGuestListStore((s) => s.planId);
   const phase = useGuestListStore((s) => s.phase);
   const list = useGuestListStore((s) => s.list);
@@ -209,7 +229,7 @@ function GuestPaper({ planId, store }: { readonly planId: string; readonly store
   } else if (phase === "unreadable" || list === null) {
     body = <Unreadable planId={planId} />;
   } else {
-    body = <ReadyPaper planId={planId} list={list} />;
+    body = <ReadyPaper planId={planId} list={list} photoStore={photoStore} />;
   }
   return <div className="gp" data-register="ivory" data-testid="guest-paper-page">{body}</div>;
 }
@@ -268,14 +288,26 @@ function recordPrint(): void {
 /** How many times one press records its print: the first, and twice more when a record's save met another tab's copy. */
 const RECORDS_A_PRESS = 3;
 
+/** Said after a print of the Host & VIP guide that went ahead without some of its portraits. */
+const PORTRAITS_MISSED = "Some portraits were not drawn in time, so the guide printed initials in their place.";
+
+interface PrintControl {
+  readonly printing: boolean;
+  readonly print: () => void;
+  /** The last press printed while something its wait was for was not ready (beforePrint answered false). */
+  readonly printedShort: boolean;
+  readonly dismissShort: () => void;
+}
+
 /** Print: the fonts, then the version recorded and kept on the device, then the browser's print. */
-function usePrint(): { readonly printing: boolean; readonly print: () => void } {
+function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
   const busy = useRef(false);
   /** True only while the button's own call of the browser's print runs: the print it fires is already recorded. */
   const ours = useRef(false);
   /** False once the planner has left the paper: what is on screen then is another page. */
   const here = useRef(false);
   const [printing, setPrinting] = useState(false);
+  const [printedShort, setPrintedShort] = useState(false);
 
   // The browser's own Print command (a menu, a keyboard shortcut) records the
   // version too, so a list changed since its last print does not go out under
@@ -329,10 +361,14 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
   const stillHere = (): boolean => here.current;
   /** The page's list says it has changed since its last print. */
   const changedSincePrint = (): boolean => useGuestListStore.getState().list?.changedSincePrint === true;
-  /** A save or a read since took up an empty list in place of one that is no longer stored. */
+  /**
+   * A save or a read since took up another list in place of one that is no longer stored: an empty one,
+   * or one another tab started since, which the planner has not yet seen and did not ask to print.
+   */
   const foundGone = (takenUpBefore: number): boolean => {
     const { takeUps, notice } = useGuestListStore.getState();
-    return takeUps !== takenUpBefore && (notice?.kind === "removed-elsewhere" || notice?.kind === "removed-by-rule");
+    return takeUps !== takenUpBefore
+      && (notice?.kind === "removed-elsewhere" || notice?.kind === "removed-by-rule" || notice?.kind === "replaced-elsewhere");
   };
 
   // One press. What it recorded, what it met and what it saw before it recorded are kept on the
@@ -366,6 +402,9 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       if (page().notice?.kind === "print-held") page().dismissNotice();
       await fontsLoaded();
       if (!stillHere()) return;
+      setPrintedShort(false);
+      const ready = beforePrint === undefined ? true : await beforePrint();
+      if (!stillHere()) return;
       const takenUp = page().takeUps;
       // A change still waiting here is kept first. The read below reads nothing while one waits;
       // and when that save goes over a copy another tab has printed, their print record comes
@@ -373,9 +412,9 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       const first = await page().flush();
       lastFlushBusy = first.busy;
       if (!stillHere()) return;
-      // That save found the list gone (deleted in another tab, or removed under the rule). There
-      // is nothing to print, and the page says so; recording a print would store an empty list
-      // again.
+      // That save found the list gone (deleted in another tab, or removed under the rule), and the
+      // page took up an empty list, or the one another tab started since. Nothing is printed, and the
+      // page says so: recording a print would store a list the planner did not ask to print.
       if (foundGone(takenUp)) return;
       // Or it found another tab busy with the list, so the change is still not kept; or a delete
       // asked for in this tab is still going. When that delete is of this plan's list, nothing
@@ -435,6 +474,7 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
       } finally {
         ours.current = false;
       }
+      if (!ready) setPrintedShort(true);
     } finally {
       try {
         // No dialog opened, so nothing was printed: what this press alone left waiting, or said, is
@@ -456,28 +496,48 @@ function usePrint(): { readonly printing: boolean; readonly print: () => void } 
     void run();
   };
 
-  return { printing, print };
+  return { printing, print, printedShort, dismissShort: () => { setPrintedShort(false); } };
 }
 
 // ---------------------------------------------------------------------------
 // The page: the tools, then the sheet
 // ---------------------------------------------------------------------------
 
-function ReadyPaper({ planId, list }: { readonly planId: string; readonly list: GuestList }): ReactElement {
+function ReadyPaper({
+  planId,
+  list,
+  photoStore,
+}: {
+  readonly planId: string;
+  readonly list: GuestList;
+  readonly photoStore?: GuestPhotoStore;
+}): ReactElement {
   const { search } = useLocation();
   const kept = useGuestListStore((s) => s.kept);
   const unread = useGuestListStore((s) => s.unread);
   const notice = useGuestListStore((s) => s.notice);
-  const { printing, print } = usePrint();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const sheet = sheetFrom(search);
   const label = SHEETS.find((entry) => entry.sheet === sheet)?.label ?? "Table plan";
   const plan = tablePlanAZ(list);
   const seated = list.guests.length - plan.notSeated;
+  const photoIds = useMemo(
+    () => (sheet === "host-guide"
+      ? list.guests.flatMap((guest) => (guest.photoId !== undefined && guest.photoId !== null ? [guest.photoId] : []))
+      : []),
+    [sheet, list.guests],
+  );
+  const photos = useGuestPhotos(planId, photoIds, photoStore);
+  // The Host & VIP guide goes to the printer with its portraits read, drawn and decoded.
+  const { printing, print, printedShort, dismissShort } = usePrint(sheet === "host-guide" ? () => portraitsDrawn(photos.settled) : undefined);
 
   /** Its Close goes with the notice, so the focus goes to the tools' heading. */
   const closeNotice = (): void => {
     useGuestListStore.getState().dismissNotice();
+    headingRef.current?.focus();
+  };
+  const closeShort = (): void => {
+    dismissShort();
     headingRef.current?.focus();
   };
 
@@ -504,6 +564,12 @@ function ReadyPaper({ planId, list }: { readonly planId: string; readonly list: 
             <div className="gp-tools__notice" data-notice={notice.kind} data-tone="attention">
               <p>{noticeWords(notice)}</p>
               <button type="button" className="gp-link" onClick={closeNotice}>Close</button>
+            </div>
+          )}
+          {printedShort && sheet === "host-guide" && (
+            <div className="gp-tools__notice" data-notice="portraits-missed" data-tone="attention">
+              <p>{PORTRAITS_MISSED}</p>
+              <button type="button" className="gp-link" onClick={closeShort}>Close</button>
             </div>
           )}
         </div>
@@ -543,6 +609,7 @@ function ReadyPaper({ planId, list }: { readonly planId: string; readonly list: 
         {sheet === "table-plan" && <TablePlanSheet list={list} />}
         {sheet === "by-table" && <ByTableSheet list={list} />}
         {sheet === "place-cards" && <PlaceCardsSheet list={list} />}
+        {sheet === "host-guide" && <HostGuideSheet list={list} photoUrls={photos.urls} />}
         {sheet === "covers" && <CoversSheet list={list} />}
       </main>
     </div>
@@ -684,6 +751,61 @@ function PlaceCardsSheet({ list }: { readonly list: GuestList }): ReactElement {
           </div>
         ))}
       </div>
+    </article>
+  );
+}
+
+/**
+ * Private Host & VIP Table Guide: each table's radial diagram with circular
+ * portraits (or monograms) beside its full-name seat index, for hosts,
+ * toastmasters and front-of-house greeting. Never shared with caterers or public links.
+ */
+function HostGuideSheet({
+  list,
+  photoUrls,
+}: {
+  readonly list: GuestList;
+  readonly photoUrls: ReadonlyMap<string, string>;
+}): ReactElement {
+  const titleId = useId();
+  const day = eventDay(list);
+  const eyebrow = ["Private · Host & front-of-house only", list.title.trim(), day ?? ""]
+    .filter((part) => part !== "")
+    .join(" · ");
+  const tables = hostGuide(list);
+  return (
+    <article className="gp-leaf" aria-labelledby={titleId} data-testid="guest-paper-sheet" data-sheet="host-guide" translate="no">
+      <PrintFrame list={list}>
+        <p className="gp-eyebrow">{eyebrow}</p>
+        <h2 className="gp-leaf__title" id={titleId}>Host &amp; VIP table guide</h2>
+        <div className="gp-host-grid">
+          {tables.map((table) => (
+            <section
+              key={table.id}
+              className="gp-host-table"
+              data-wide={printRingIsWide(table.shape, table.seats) ? "true" : undefined}
+              aria-label={`Table ${String(table.number)}`}
+            >
+              <h3 className="gp-table__head">
+                <span className="gp-table__number">{`Table ${String(table.number)}`}</span>
+                {table.name.trim() !== "" && <span className="gp-table__name">{table.name}</span>}
+              </h3>
+              <TableRingPrint table={table} photoUrls={photoUrls} />
+              <ol className="gp-table__seats">
+                {table.guests.map((guest) => (
+                  <li key={guest.seat}>
+                    <span className="gp-table__seat">{String(guest.seat)}</span>
+                    <span className="gp-table__guest">
+                      {guest.name}
+                      {guest.party !== "" && <span className="gp-host-party">{` · ${guest.party}`}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ))}
+        </div>
+      </PrintFrame>
     </article>
   );
 }

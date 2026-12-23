@@ -303,7 +303,7 @@ describe.skipIf(target === undefined)("removing someone from a venue's team", ()
     expect(canAccessResource(venue.admin.actor, null, venue.venueId)).toBe(true);
 
     // An open socket: the Diary's re-check (each command, and every heartbeat) and the live room's no longer admit them.
-    const current = await readCurrentSocketUser(db, { userId: leaving.id, clerkId: leaving.clerkId }, { lock: false });
+    const current = await readCurrentSocketUser(db, { userId: leaving.id, clerkId: leaving.clerkId });
     expect(current).toEqual({ role: "client", venueId: null, platformRole: "none" });
     expect(diaryAuthorityHolds(current, venue.venueId, { role: "staff", platformRole: "none" })).toBe(false);
     if (current === null) throw new Error("The removed person's row no longer answers for their socket");

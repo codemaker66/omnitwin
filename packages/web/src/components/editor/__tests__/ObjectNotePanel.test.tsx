@@ -129,6 +129,16 @@ describe("docked ObjectNotePanel", () => {
     expect(noteOf(secondTable.id)).toBe("Unmounted");
   });
 
+  it("cuts a note at its length on a whole character, never leaving half of an emoji", () => {
+    const view = render(<DockFixture />);
+    fireEvent.change(field(view.container), { target: { value: `${"a".repeat(499)}\u{1F95C} for table 5` } });
+    fireEvent.blur(field(view.container));
+    expect(noteOf(firstTable.id)).toBe("a".repeat(499));
+    fireEvent.change(field(view.container), { target: { value: `${"a".repeat(498)}\u{1F95C} for table 5` } });
+    fireEvent.blur(field(view.container));
+    expect(noteOf(firstTable.id)).toBe(`${"a".repeat(498)}\u{1F95C}`);
+  });
+
   it("files a group's note on its table even when a chair comes first in the selection", () => {
     const group = createTableGroup(catalogueId("round-table-6ft"), 0, 0, 0, 4);
     const table = group[0];
@@ -173,6 +183,21 @@ describe("docked ObjectNotePanel", () => {
     act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
     expect(field(container).value).toBe("Keep this draft");
     expect(noteOf(firstTable.id)).toBe("Keep this draft");
+  });
+
+  it("keeps a chair style and centrepiece being typed through a phase preview, and writes them once the preview ends", () => {
+    const { container } = render(<DockFixture />);
+    fireEvent.change(chairField(container), { target: { value: "Silver chiavari" } });
+    fireEvent.change(centrepieceField(container), { target: { value: "Candelabra" } });
+    act(() => { useLayoutTimelinePreviewStore.getState().showPending("Reading phase"); });
+    expect(container.querySelector("input")).toBeNull();
+    expect(pieceOf(firstTable.id)?.chairStyle).toBeNull();
+    act(() => { useLayoutTimelinePreviewStore.getState().clear(); });
+    expect(pieceOf(firstTable.id)?.chairStyle).toBe("Silver chiavari");
+    expect(pieceOf(firstTable.id)?.centerpiece).toBe("Candelabra");
+    expect(chairField(container).value).toBe("Silver chiavari");
+    expect(centrepieceField(container).value).toBe("Candelabra");
+    expect(useEditorStore.getState().isDirty).toBe(true);
   });
 
   it("never says saved while the browser is offline with the note unsent", () => {
@@ -414,22 +439,29 @@ describe("a new table given its server id by the autosave", () => {
   });
 
   it("keeps the note being typed when a newer revision holding exactly this document is taken as this save done", async () => {
-    // An earlier save of this very document landed unheard: this one is
-    // refused for revision 2, which holds it, under the server's ids.
+    // This save landed and its answer was lost: the browser sent it again by
+    // itself, and that copy is refused for revision 2, which holds both tables
+    // under the identities this page sent them with.
     useEditorStore.setState({ configId: LAYOUT_ID, configRevision: 1, isPublicPreview: false });
     const { container } = render(<DockFixture />);
     fireEvent.change(field(container), { target: { value: "Speakers' table" } });
 
     const [first, second] = bothTables();
-    vi.mocked(configApi.authBatchSave).mockRejectedValue(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT",
-      { expectedRevision: 1, currentRevision: 2, changedBy: null, changedAt: null }));
-    vi.mocked(configApi.getConfig).mockResolvedValue(serverCopy(2, [wireOf(SERVER_FIRST, first), wireOf(SERVER_SECOND, second)]));
+    let sentAs: readonly (string | undefined)[] = [];
+    vi.mocked(configApi.authBatchSave).mockImplementation((_configId, objects) => {
+      sentAs = objects.map((piece) => piece.newId);
+      return Promise.reject(new ApiError(409, "Layout changed on the server. Reload before saving again.", "REVISION_CONFLICT",
+        { expectedRevision: 1, currentRevision: 2, changedBy: null, changedAt: null }));
+    });
+    vi.mocked(configApi.getConfig).mockImplementation(() => Promise.resolve(serverCopy(2, [wireOf(sentAs[0] ?? "", first), wireOf(sentAs[1] ?? "", second)])));
     let saved = false;
     await act(async () => { saved = await useEditorStore.getState().saveToServer(true); });
     expect(saved).toBe(true);
-    expect(useSelectionStore.getState().selectedIds.has(SERVER_FIRST)).toBe(true);
+    const placedFirst = sentAs[0] ?? "";
+    expect(placedFirst).not.toBe("");
+    expect(useSelectionStore.getState().selectedIds.has(placedFirst)).toBe(true);
 
-    expect(noteOf(SERVER_FIRST)).toBe("Speakers' table");
+    expect(noteOf(placedFirst)).toBe("Speakers' table");
     expect(field(container).value).toBe("Speakers' table");
   });
 

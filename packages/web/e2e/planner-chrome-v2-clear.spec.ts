@@ -8,6 +8,7 @@ import {
   signInAs,
   type SeedUser,
 } from "./support/planner-save-server.js";
+import { waitForCurtainGone } from "./support/plan-bootstrap.js";
 
 // ---------------------------------------------------------------------------
 // E2E: the new chrome clears away to the hall and comes back (T-680 in
@@ -127,6 +128,8 @@ test("the crest and \\ clear the new chrome to the hall, and \\, Esc or the cres
   // under it already counts as visible. With no replay to wait through, \ would
   // land on the welcome, so wait for it to go, as a person would.
   await expect(page.getByRole("dialog", { name: "Opening the Grand Hall", exact: true })).toBeHidden({ timeout: 60_000 });
+  // Where no welcome takes over, the arrival's curtain holds the keys until it has gone: wait for that too.
+  await waitForCurtainGone(page);
   await expect(hide.locator("img")).toHaveAttribute("src", CREST_IMAGE);
   await expect(dock).toBeVisible();
   await expect(title).toBeVisible();

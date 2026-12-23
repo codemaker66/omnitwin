@@ -88,6 +88,20 @@ describe("RotaView", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  it("leaves a guest count nobody has stated off a function, and says a stated one", async () => {
+    // An event holds 0 until someone gives a count: 0 is not a count of guests.
+    const calendar = hallCalendar();
+    mocks.calendar.mockResolvedValue({ ...calendar, entries: calendar.entries.map((entry, index) => (index === 0 ? { ...entry, guestCount: 0 } : entry)) });
+    const unstated = renderView();
+    await screen.findByText("Robertson and Kaur wedding");
+    expect(unstated.container.querySelector(".rota-fn__meta")?.textContent).toBe("Grand Hall · 12:00–00:30");
+    cleanup();
+    mocks.calendar.mockResolvedValue(hallCalendar());
+    const stated = renderView();
+    await screen.findByText("Robertson and Kaur wedding");
+    expect(stated.container.querySelector(".rota-fn__meta")?.textContent).toBe("Grand Hall · 12:00–00:30 · 160 guests");
+  });
+
   it("says plainly when the week cannot be loaded, and loads it on a second try", async () => {
     mocks.week.mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR")).mockResolvedValue(rotaWeek());
     renderView();

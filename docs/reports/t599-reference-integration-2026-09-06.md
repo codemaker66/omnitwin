@@ -6,9 +6,9 @@ application delta `5c60a0dec98fb895b960f8307470afaf8f01a448`. It has not been pu
 deployed, signed into with a production account, or browser-qualified as a combined
 candidate. The deployment freeze remains in force.
 
-Worktree: `D:/claude/venviewer-t599-reference-integration-20260906`, branch
+Worktree: `venviewer-t599-reference-integration-20260906`, branch
 `codex/t599-reference-integration`. Receipts and original failures are preserved at
-`D:/claude/venviewer-t599-integration-evidence-20260906`.
+the local evidence folder.
 
 ## What the integration preserves and changes
 
@@ -62,8 +62,8 @@ and package module directories and `.pnpm` virtual store are private to this
 worktree. No install followed a junction into main or another running candidate.
 
 ```powershell
-pnpm install --lockfile-only --offline --ignore-scripts --store-dir D:/.pnpm-store
-pnpm install --offline --frozen-lockfile --store-dir D:/.pnpm-store --package-import-method=copy
+pnpm install --lockfile-only --offline --ignore-scripts --store-dir "the local pnpm store"
+pnpm install --offline --frozen-lockfile --store-dir "the local pnpm store" --package-import-method=copy
 ```
 
 The frozen install reused 797 packages with zero downloads and completed in

@@ -4,10 +4,10 @@ Date: 2026-09-07
 
 ## Provenance and scope
 
-- Source supplied by Blake: `E:/downloads/blueprints/saloon.png`.
+- Source supplied by Blake: `saloon.png`, from a local blueprints folder.
 - Source SHA-256: `9AA1D639377D68D91C2C7CFE43E252645901168B6DC9DBDF65BEBD8ABC284E19`.
 - Original preserved at `packages/web/public/room-plans/originals/saloon.png`.
-- Selected built-in image_gen output: `C:/Users/blake/.codex/generated_images/01a07d45-dac4-7772-8f36-8e3491b42339/exec-9906832c-183e-4c9a-9a93-0dc8eff75c22.png`.
+- Selected built-in image_gen output: `exec-9906832c-183e-4c9a-9a93-0dc8eff75c22.png` in Codex's local data folder.
 - Project asset: `packages/web/public/room-plans/cleaned/saloon.png` (1133 × 1388 pixels).
 - Method: built-in image_gen edit; no CLI or programmatic raster editing. Original files were not overwritten.
 

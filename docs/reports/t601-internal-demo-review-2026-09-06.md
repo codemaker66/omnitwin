@@ -35,7 +35,7 @@ review found no remaining blocker. PostgreSQL tests use only the explicit
 transports are mocked. No production database or real email was exercised.
 
 Detailed supported preparation bodies, stop cases and preserved failed receipts:
-`D:/claude/venviewer-final-demo-20260906/internal-demo-review-handoff.md`.
+`internal-demo-review-handoff.md`, kept outside the repository.
 Root owns actual browser rehearsal on a separate synthetic database/API3011/
 Vite5221. Test-mode build success is not a deployable production-auth artifact.
 T601 remains the sole production release owner and must qualify the integrated

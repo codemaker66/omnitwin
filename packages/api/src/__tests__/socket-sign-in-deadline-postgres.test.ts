@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
-import { registerAutoSave } from "../ws/auto-save.js";
+import { registerLayoutSocket } from "../ws/layout-socket.js";
 import { registerDiaryLive } from "../ws/diary-live.js";
 
 // ---------------------------------------------------------------------------
@@ -65,7 +65,7 @@ describe.skipIf(target === undefined)("a socket that never signs in", () => {
     db = drizzle(pool, { schema });
     server = Fastify();
     await server.register(websocket);
-    await registerAutoSave(server, db, { signInDeadlineMs: DEADLINE_MS });
+    await registerLayoutSocket(server, db, { signInDeadlineMs: DEADLINE_MS });
     await registerDiaryLive(server, db, { signInDeadlineMs: DEADLINE_MS });
     await server.ready();
   }, 60_000);

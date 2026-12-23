@@ -252,11 +252,17 @@ describe("the launcher in a process of its own (launcher-child.ts, started as th
     async () => {
       const folder = await mkdtemp(path.join(tmpdir(), "credit-runner-press-"));
       // pnpm 9's lifecycle runner on a SIGINT (its procInterupt): send the child a SIGINT, and exit once it has ended. The script's one command is that child (`sh -c` execs it).
+      // This one passes its SIGINT on once the launcher has said it took the group's own. Two SIGINTs that reach a process before it has handled
+      // either are delivered to it as one, so passed on at once, as pnpm does, the second delivery this case is about sometimes never happens:
+      // on a busy machine about one run in seven. The launcher's log lines come through this parent for that, and go on to its own stderr.
       const pnpmLike = [
         'const { spawn } = require("node:child_process");',
-        `const child = spawn(process.execPath, ["--import", "tsx", ${JSON.stringify(CHILD)}, ${JSON.stringify(folder)}], { stdio: "inherit" });`,
-        'process.once("SIGINT", () => { child.kill("SIGINT"); child.on("exit", () => process.exit()); });',
-        'child.on("exit", (code) => process.exit(code ?? 1));',
+        `const child = spawn(process.execPath, ["--import", "tsx", ${JSON.stringify(CHILD)}, ${JSON.stringify(folder)}], { stdio: ["inherit", "inherit", "pipe"] });`,
+        'let said = ""; let took = false; let pressed = false; let passedOn = false;',
+        'const passOn = () => { if (took && pressed && !passedOn) { passedOn = true; child.kill("SIGINT"); } };',
+        'child.stderr.setEncoding("utf8").on("data", (chunk) => { process.stderr.write(chunk); said += chunk; if (said.includes("SIGINT: stopping the run")) { took = true; passOn(); } });',
+        'process.once("SIGINT", () => { pressed = true; passOn(); child.on("close", () => process.exit()); });',
+        'child.on("close", (code) => process.exit(code ?? 1));',
       ].join("\n");
       // Detached: the parent leads a process group of its own, which the launcher joins, as a terminal's foreground job.
       const parent = spawn(process.execPath, ["-e", pnpmLike], { cwd: PACKAGE_DIR, detached: true, stdio: ["ignore", "pipe", "pipe"] });

@@ -35,7 +35,7 @@ product — it is the spatial substrate under every existing planner feature
 
 | Asset | Location | Facts |
 | --- | --- | --- |
-| Panoramas | `F:\downloads (some very important)\E57\panoramas` | 149 × equirectangular 3600×1800 JPG (~2.5 MB each, ~375 MB total). Zenith hole (scanner FOV) — viewer must crown it. |
+| Panoramas | `E57/panoramas` on the capture drive | 149 × equirectangular 3600×1800 JPG (~2.5 MB each, ~375 MB total). Zenith hole (scanner FOV) — viewer must crown it. |
 | Poses | E57 headers; legacy `poses.json` | Quaternion `[w,x,y,z]` + translation (m); tripod height ≈1.5 m. Extraction pipeline + coordinate-basis math already exists and is documented in that folder's CLAUDE.md. |
 | Laser scan | `E57\cloud_0.e57` | 19.5 GB structured, 100+ scan positions (source of truth for poses + measurement). |
 | Point cloud | `mp_matterpak…\cloud.xyz` | 1.5 GB XYZ export. |

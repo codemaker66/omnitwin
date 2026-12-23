@@ -8,6 +8,7 @@ import {
 } from "@omnitwin/types";
 import { configurations, rememberedDietaryNotes, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 
 // ---------------------------------------------------------------------------
 // Remembered allergy notes — "ask once, then remember" (Blake, 17 October
@@ -55,12 +56,15 @@ export function sqlStateOf(error: unknown): string | null {
 }
 
 /** Every write to the store goes through here: whatever fails comes back as
- *  a DietaryMemoryWriteError, never as the database's own description. */
+ *  a DietaryMemoryWriteError, never as the database's own description. A
+ *  write refused for want of a connection comes back as that refusal itself,
+ *  taken out of drizzle's wrapping (which repeats the query's parameters): it
+ *  carries a code and a limit only, and is answered 503, not reported. */
 export async function guardDietaryMemoryWrite<T>(write: () => PromiseLike<T>): Promise<T> {
   try {
     return await write();
   } catch (error) {
-    throw new DietaryMemoryWriteError(error);
+    throw connectionWaitRefusalIn(error) ?? new DietaryMemoryWriteError(error);
   }
 }
 
@@ -227,6 +231,24 @@ export async function removeRememberedDietaryNote(db: Database, userId: string, 
     ))
     .returning({ id: rememberedDietaryNotes.id }));
   return removed.length > 0;
+}
+
+/**
+ * The person's account is being deleted: whatever it asked us to remember ends
+ * with it, in the deletion's own transaction. The notes are kept with the
+ * account, and only its owner can see or remove them, so after it they would
+ * stay out of everybody's reach until the unused period ran out. "retention",
+ * because the time they are kept for is over; nobody pressed Remove. The
+ * layouts that carry a note keep it under their own rule, as above.
+ */
+export async function endRememberedNotesWithAccount(
+  tx: Pick<Database, "update">,
+  userId: string,
+  endedAt: Date,
+): Promise<void> {
+  await guardDietaryMemoryWrite(() => tx.update(rememberedDietaryNotes)
+    .set({ note: null, removedAt: endedAt, removedBy: "retention" })
+    .where(and(eq(rememberedDietaryNotes.userId, userId), isNull(rememberedDietaryNotes.removedAt))));
 }
 
 export interface UnusedRememberedNotesOptions {

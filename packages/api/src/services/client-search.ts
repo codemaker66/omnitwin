@@ -1,7 +1,10 @@
 import { and, desc, eq, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Database } from "../db/client.js";
+import type { PeopleConn } from "./people-records.js";
 import { outerColumn } from "../utils/outer-column.js";
+import { normalisePhone } from "@omnitwin/types";
+import { dealWasWonSql } from "./commercial-pipeline.js";
 import {
   clientAccounts,
   configurations,
@@ -40,6 +43,22 @@ export interface ClientSearchScope {
   readonly commercial: boolean;
 }
 
+/** Fewest digits a query needs before it is taken for a phone number. */
+const PHONE_SEARCH_MIN_DIGITS = 6;
+
+/**
+ * The digits to look for in phone points, or null when the query is not a
+ * phone number: it holds a letter, or fewer than six digits once typed the way
+ * points are stored (a leading +44 or 0044 is the national 0, any other +
+ * is dropped, spaces and punctuation go). The People Book's search and the
+ * Clients desk's read a number alike.
+ */
+export function phoneDigits(query: string): string | null {
+  if (/\p{L}/u.test(query)) return null;
+  const digits = normalisePhone(query)?.replace(/\D/g, "") ?? "";
+  return digits.length >= PHONE_SEARCH_MIN_DIGITS ? digits : null;
+}
+
 /** `%text%` for ILIKE, with the query's own wildcards taken literally. */
 export function containsPattern(query: string): string {
   return `%${query.replace(/[\\%_]/gu, (character) => `\\${character}`)}%`;
@@ -71,6 +90,8 @@ export function matcher(query: string): Matcher {
  *  guest_leads row, or a row of it under an alias. */
 export interface GuestLeadColumns {
   readonly email: SQL;
+  readonly name: SQL;
+  readonly phone: SQL;
   readonly firstEnquiryId: SQL;
   readonly createdAt: SQL;
   readonly updatedAt: SQL;
@@ -79,6 +100,8 @@ export interface GuestLeadColumns {
 /** The outer query's guest lead, named with its table for the subqueries. */
 export const OUTER_GUEST_LEAD: GuestLeadColumns = {
   email: outerColumn(guestLeads.email),
+  name: outerColumn(guestLeads.name),
+  phone: outerColumn(guestLeads.phone),
   firstEnquiryId: outerColumn(guestLeads.firstEnquiryId),
   createdAt: outerColumn(guestLeads.createdAt),
   updatedAt: outerColumn(guestLeads.updatedAt),
@@ -93,7 +116,12 @@ export const OUTER_GUEST_LEAD: GuestLeadColumns = {
  * later enquiry at any venue wrote its name and phone over the row and moved
  * updated_at off created_at. So a row is the venue's when it is unchanged and
  * its first enquiry is the venue's, or when every enquiry under its email is
- * the venue's (whichever wrote it, the words are the venue's). Any other row
+ * the venue's and the words are ones the venue was given: the enquiry that
+ * first wrote the row is still there (an erasure at another venue deletes
+ * that venue's enquiries and keeps the lead while any enquiry anywhere uses
+ * the address, so the words of an erased guest would otherwise pass to the
+ * venue that remains), and words written over it later are the guest name
+ * and phone of one of the venue's own enquiries under it. Any other row
  * cannot be tied to one venue without a venue column: no venue's team reads
  * it, only a platform admin.
  */
@@ -102,23 +130,67 @@ export function leadGivenToVenue(lead: GuestLeadColumns, venueId: SQL | string):
     (${lead.updatedAt} = ${lead.createdAt}
       AND EXISTS (SELECT 1 FROM enquiries origin WHERE origin.id = ${lead.firstEnquiryId} AND origin.venue_id = ${venueId}))
     OR (EXISTS (SELECT 1 FROM enquiries ours WHERE ours.guest_email = ${lead.email} AND ours.venue_id = ${venueId})
-      AND NOT EXISTS (SELECT 1 FROM enquiries theirs WHERE theirs.guest_email = ${lead.email} AND theirs.venue_id <> ${venueId}))
+      AND NOT EXISTS (SELECT 1 FROM enquiries theirs WHERE theirs.guest_email = ${lead.email} AND theirs.venue_id <> ${venueId})
+      AND (${lead.firstEnquiryId} IS NULL OR EXISTS (SELECT 1 FROM enquiries writer WHERE writer.id = ${lead.firstEnquiryId}))
+      AND (${lead.updatedAt} = ${lead.createdAt} OR (
+        (${lead.name} IS NULL OR EXISTS (SELECT 1 FROM enquiries said WHERE said.guest_email = ${lead.email}
+          AND said.venue_id = ${venueId} AND said.guest_name = ${lead.name}))
+        AND (${lead.phone} IS NULL OR EXISTS (SELECT 1 FROM enquiries said WHERE said.guest_email = ${lead.email}
+          AND said.venue_id = ${venueId} AND said.guest_phone = ${lead.phone})))))
   )`;
+}
+
+/** A user belongs to the venue's record when they have a layout or an
+ *  enquiry there, as the Clients desk's user profile requires. */
+export function userAtVenue(userId: AnyPgColumn | SQL, venueId: string): SQL {
+  return sql`(
+    EXISTS (SELECT 1 FROM configurations c WHERE c.user_id = ${userId} AND c.venue_id = ${venueId} AND c.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM enquiries e WHERE e.user_id = ${userId} AND e.venue_id = ${venueId})
+  )`;
+}
+
+/**
+ * A stored phone as the People Book keeps one (normalisePhone): digits only,
+ * a leading +44 or 0044 read as the national 0. Users and guest leads keep
+ * the phone as it was typed, so it is put in that form here to be compared.
+ */
+export function nationalPhoneDigits(column: AnyPgColumn | SQL): SQL {
+  const digits = sql`regexp_replace(COALESCE(${column}, ''), '[^0-9]', '', 'g')`;
+  const national = (from: number): SQL =>
+    sql`(CASE WHEN substr(${digits}, ${from}) LIKE '0%' THEN substr(${digits}, ${from}) ELSE '0' || substr(${digits}, ${from}) END)`;
+  // As normalisePhone: the digits are taken first, so "+ 44 7700" is +44 too.
+  return sql`(CASE
+    WHEN btrim(COALESCE(${column}, '')) LIKE '+%' AND ${digits} LIKE '44%' THEN ${national(3)}
+    WHEN btrim(COALESCE(${column}, '')) LIKE '+%' THEN ${digits}
+    WHEN ${digits} LIKE '0044%' THEN ${national(5)}
+    ELSE ${digits} END)`;
+}
+
+/** Whether a stored phone holds the digits asked for; never for a query that
+ *  is not a phone number (phoneDigits). */
+function phoneHolds(digits: string | null, column: AnyPgColumn | SQL): SQL {
+  return digits === null ? sql`FALSE` : sql`(strpos(${nationalPhoneDigits(column)}, ${digits}) > 0)`;
 }
 
 export interface ClientSearchResults {
   readonly users: readonly {
     id: string; displayName: string | null; organizationName: string | null; email: string; phone: string | null;
+    /** The name the account goes by: its display name, else its name. */
+    name: string | null;
     configurationCount: number; enquiryCount: number;
+    /** How well the row matched, 0 to 1 (a phone or a substring is 1). */
+    rank: number;
   }[];
   readonly guestLeads: readonly {
     id: string; email: string; phone: string | null; name: string | null; enquiryCount: number; convertedToUserId: string | null;
+    rank: number;
   }[];
   readonly configurations: readonly {
     id: string; name: string; spaceName: string | null; userName: string | null; createdAt: Date;
   }[];
   readonly contacts: readonly {
     id: string; name: string; email: string | null; phone: string | null; accountName: string | null;
+    rank: number;
   }[];
   readonly accounts: readonly { id: string; name: string; accountType: string; primaryContactId: string | null }[];
   readonly deals: readonly {
@@ -129,8 +201,10 @@ export interface ClientSearchResults {
   }[];
 }
 
-export async function searchClients(db: Database, query: string, scope: ClientSearchScope): Promise<ClientSearchResults> {
+export async function searchClients(db: PeopleConn, query: string, scope: ClientSearchScope): Promise<ClientSearchResults> {
   const match = matcher(query);
+  // A query that is a phone number also finds whoever holds it.
+  const digits = phoneDigits(query);
   const { venueId } = scope;
   const inVenue = (column: AnyPgColumn): SQL | undefined => (venueId === null ? undefined : eq(column, venueId));
 
@@ -140,28 +214,34 @@ export async function searchClients(db: Database, query: string, scope: ClientSe
     EXISTS (SELECT 1 FROM configurations c WHERE c.user_id = ${outerColumn(users.id)} AND c.venue_id = ${venueId} AND c.deleted_at IS NULL)
     OR EXISTS (SELECT 1 FROM enquiries e WHERE e.user_id = ${outerColumn(users.id)} AND e.venue_id = ${venueId})
   )`;
+  const userPhone = phoneHolds(digits, users.phone);
+  const userRank = sql<number>`GREATEST(${match.rank(userName, users.organizationName, users.email)}, CASE WHEN ${userPhone} THEN 1 ELSE 0 END)`;
   const usersQuery = db.select({
     id: users.id,
     displayName: users.displayName,
     organizationName: users.organizationName,
     email: users.email,
     phone: users.phone,
+    name: sql<string | null>`${userName}`,
     configurationCount: venueId === null
       ? sql<number>`(SELECT count(*)::int FROM configurations c WHERE c.user_id = ${outerColumn(users.id)} AND c.deleted_at IS NULL)`
       : sql<number>`(SELECT count(*)::int FROM configurations c WHERE c.user_id = ${outerColumn(users.id)} AND c.venue_id = ${venueId} AND c.deleted_at IS NULL)`,
     enquiryCount: venueId === null
       ? sql<number>`(SELECT count(*)::int FROM enquiries e WHERE e.user_id = ${outerColumn(users.id)})`
       : sql<number>`(SELECT count(*)::int FROM enquiries e WHERE e.user_id = ${outerColumn(users.id)} AND e.venue_id = ${venueId})`,
+    rank: userRank,
   })
     .from(users)
-    .where(and(match.where(userName, users.organizationName, users.email), venueUsers))
-    .orderBy(desc(match.rank(userName, users.organizationName, users.email)), users.email)
+    .where(and(or(match.where(userName, users.organizationName, users.email), userPhone), venueUsers))
+    .orderBy(desc(userRank), users.email)
     .limit(LIMIT);
 
   // A lead is found only by the venue its name and phone were given to (see
   // leadGivenToVenue); its guest email is permanent, so a lead whose layout
   // was later claimed is still found.
   const venueLeads = venueId === null ? undefined : leadGivenToVenue(OUTER_GUEST_LEAD, venueId);
+  const leadPhone = phoneHolds(digits, guestLeads.phone);
+  const leadRank = sql<number>`GREATEST(${match.rank(guestLeads.name, guestLeads.email)}, CASE WHEN ${leadPhone} THEN 1 ELSE 0 END)`;
   const leadsQuery = db.select({
     id: guestLeads.id,
     email: guestLeads.email,
@@ -170,11 +250,17 @@ export async function searchClients(db: Database, query: string, scope: ClientSe
     enquiryCount: venueId === null
       ? sql<number>`(SELECT count(*)::int FROM enquiries e WHERE e.guest_email = ${outerColumn(guestLeads.email)})`
       : sql<number>`(SELECT count(*)::int FROM enquiries e WHERE e.guest_email = ${outerColumn(guestLeads.email)} AND e.venue_id = ${venueId})`,
-    convertedToUserId: guestLeads.convertedToUserId,
+    // The account a lead became is named only when it is the venue's too: an
+    // account that only ever dealt with another venue is not this one's to show.
+    convertedToUserId: venueId === null
+      ? guestLeads.convertedToUserId
+      : sql<string | null>`(CASE WHEN ${userAtVenue(outerColumn(guestLeads.convertedToUserId), venueId)}
+          THEN ${outerColumn(guestLeads.convertedToUserId)} END)`,
+    rank: leadRank,
   })
     .from(guestLeads)
-    .where(and(match.where(guestLeads.name, guestLeads.email), venueLeads))
-    .orderBy(desc(match.rank(guestLeads.name, guestLeads.email)), guestLeads.email)
+    .where(and(or(match.where(guestLeads.name, guestLeads.email), leadPhone), venueLeads))
+    .orderBy(desc(leadRank), guestLeads.email)
     .limit(LIMIT);
 
   const configurationsQuery = db.select({
@@ -190,7 +276,11 @@ export async function searchClients(db: Database, query: string, scope: ClientSe
     .orderBy(desc(match.rank(configurations.name)), desc(configurations.createdAt))
     .limit(LIMIT);
 
-  const [foundUsers, foundLeads, foundConfigurations] = await Promise.all([usersQuery, leadsQuery, configurationsQuery]);
+  // One after another: the route reads them in one transaction, on one
+  // connection, which runs one statement at a time.
+  const foundUsers = await usersQuery;
+  const foundLeads = await leadsQuery;
+  const foundConfigurations = await configurationsQuery;
   if (!scope.commercial) {
     return {
       users: foundUsers, guestLeads: foundLeads, configurations: foundConfigurations,
@@ -198,17 +288,28 @@ export async function searchClients(db: Database, query: string, scope: ClientSe
     };
   }
 
+  // A person holds a phone as a point of theirs, stored normalised (0098).
+  const contactPhone = digits === null ? sql`FALSE` : sql`EXISTS (
+    SELECT 1 FROM contact_points p
+    WHERE p.contact_id = ${outerColumn(contacts.id)} AND p.venue_id = ${outerColumn(contacts.venueId)}
+      AND p.kind = 'phone' AND strpos(p.value, ${digits}) > 0
+  )`;
+  const contactRank = sql<number>`GREATEST(${match.rank(contacts.name, contacts.email)}, CASE WHEN ${contactPhone} THEN 1 ELSE 0 END)`;
   const contactsQuery = db.select({
     id: contacts.id,
     name: contacts.name,
     email: contacts.email,
     phone: contacts.phone,
     accountName: clientAccounts.name,
+    rank: contactRank,
   })
     .from(contacts)
-    .leftJoin(clientAccounts, and(eq(clientAccounts.id, contacts.clientAccountId), isNull(clientAccounts.deletedAt)))
-    .where(and(match.where(contacts.name, contacts.email), isNull(contacts.deletedAt), inVenue(contacts.venueId)))
-    .orderBy(desc(match.rank(contacts.name, contacts.email)), contacts.name)
+    // The organisation at the person's own venue: its key checks the id alone.
+    .leftJoin(clientAccounts, and(
+      eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),
+    ))
+    .where(and(or(match.where(contacts.name, contacts.email), contactPhone), isNull(contacts.deletedAt), inVenue(contacts.venueId)))
+    .orderBy(desc(contactRank), contacts.name)
     .limit(LIMIT);
 
   const accountsQuery = db.select({
@@ -232,7 +333,10 @@ export async function searchClients(db: Database, query: string, scope: ClientSe
     contactName: contacts.name,
   })
     .from(opportunities)
-    .leftJoin(contacts, and(eq(contacts.id, opportunities.primaryContactId), isNull(contacts.deletedAt)))
+    // The client at the deal's own venue: its key checks the id alone.
+    .leftJoin(contacts, and(
+      eq(contacts.id, opportunities.primaryContactId), eq(contacts.venueId, opportunities.venueId), isNull(contacts.deletedAt),
+    ))
     .where(and(
       or(match.where(opportunities.title), match.where(sql`COALESCE(${contacts.name}, '')`)),
       isNull(opportunities.deletedAt),
@@ -254,9 +358,10 @@ export async function searchClients(db: Database, query: string, scope: ClientSe
     .orderBy(desc(match.rank(proposals.title)), desc(proposals.updatedAt))
     .limit(LIMIT);
 
-  const [foundContacts, foundAccounts, foundDeals, foundProposals] = await Promise.all([
-    contactsQuery, accountsQuery, dealsQuery, proposalsQuery,
-  ]);
+  const foundContacts = await contactsQuery;
+  const foundAccounts = await accountsQuery;
+  const foundDeals = await dealsQuery;
+  const foundProposals = await proposalsQuery;
   return {
     users: foundUsers, guestLeads: foundLeads, configurations: foundConfigurations,
     contacts: foundContacts, accounts: foundAccounts, deals: foundDeals, proposals: foundProposals,
@@ -278,6 +383,9 @@ export interface ContactProfile {
   readonly deals: readonly {
     id: string; title: string; stage: string; preferredDate: string | null; guestCount: number | null;
     estimatedValueMinor: number; currency: string; updatedAt: Date;
+    /** Won, or archived after it was won (dealWasWonSql): what the client's
+     *  won figure counts. */
+    won: boolean;
   }[];
   readonly proposals: readonly {
     id: string; opportunityId: string | null; title: string; status: string; currentVersion: number; sentAt: Date | null;
@@ -301,7 +409,9 @@ export async function contactProfile(db: Database, contactId: string, venueId: s
     accountName: clientAccounts.name,
   })
     .from(contacts)
-    .leftJoin(clientAccounts, and(eq(clientAccounts.id, contacts.clientAccountId), isNull(clientAccounts.deletedAt)))
+    .leftJoin(clientAccounts, and(
+      eq(clientAccounts.id, contacts.clientAccountId), eq(clientAccounts.venueId, contacts.venueId), isNull(clientAccounts.deletedAt),
+    ))
     .where(and(eq(contacts.id, contactId), isNull(contacts.deletedAt), venueId === null ? undefined : eq(contacts.venueId, venueId)))
     .limit(1);
   if (row === undefined) return null;
@@ -314,6 +424,7 @@ export async function contactProfile(db: Database, contactId: string, venueId: s
     estimatedValueMinor: opportunities.estimatedValueMinor,
     currency: opportunities.currency,
     updatedAt: opportunities.updatedAt,
+    won: dealWasWonSql(),
   })
     .from(opportunities)
     .where(and(eq(opportunities.primaryContactId, row.id), eq(opportunities.venueId, row.venueId), isNull(opportunities.deletedAt)))

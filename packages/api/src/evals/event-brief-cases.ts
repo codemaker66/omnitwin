@@ -10,8 +10,9 @@ import type { EventBriefRoom } from "../services/event-brief-draft.js";
 // venue team receives them, with what a careful reader should take from each.
 //
 // Every description is synthetic; names, numbers and email addresses are
-// invented, and phone numbers use Ofcom's drama range. Room sizes are the
-// seed's (src/db/seed.ts), not surveyed measurements. Expectations are the
+// invented, and phone numbers use Ofcom's drama range. Room sizes are round
+// figures kept as they were written, so that one run can be set beside another;
+// the rooms' own sizes are in src/db/seed.ts. Expectations are the
 // fields a person would agree on; a field left undefined is not scored,
 // because more than one reading is fair (a "conference" may or may not
 // imply theatre rows). `unsupported` lists words that must appear in some
@@ -21,9 +22,9 @@ import type { EventBriefRoom } from "../services/event-brief-draft.js";
 export const EVAL_TODAY = new Date("2026-10-08T09:00:00.000Z");
 
 export const EVAL_ROOMS = {
-  grandHall: { venueName: "Trades Hall Glasgow", spaceName: "Grand Hall", widthM: 21, lengthM: 10.5, heightM: 7 },
-  saloon: { venueName: "Trades Hall Glasgow", spaceName: "Saloon", widthM: 12, lengthM: 7, heightM: 5.4 },
-  receptionRoom: { venueName: "Trades Hall Glasgow", spaceName: "Reception Room", widthM: 13.4, lengthM: 11.2, heightM: 3.2 },
+  grandHall: { venueName: "Trades Hall Glasgow", spaceName: "Grand Hall", widthM: 21, lengthM: 10.5, heightM: 7, timeZone: "Europe/London" },
+  saloon: { venueName: "Trades Hall Glasgow", spaceName: "Saloon", widthM: 12, lengthM: 7, heightM: 5.4, timeZone: "Europe/London" },
+  receptionRoom: { venueName: "Trades Hall Glasgow", spaceName: "Reception Room", widthM: 13.4, lengthM: 11.2, heightM: 3.2, timeZone: "Europe/London" },
 } as const satisfies Record<string, EventBriefRoom>;
 
 export type EventBriefAssumedField = "guestCount" | "budgetLimitMinor" | "preferredDate" | "startTime" | "endTime" | "layoutStyle";

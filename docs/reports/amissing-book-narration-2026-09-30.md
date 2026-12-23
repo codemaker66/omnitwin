@@ -40,7 +40,7 @@ current bundled narrative line; this is not a claim that every exported MP3 was
 re-recorded. A new take at an existing filename changes all URLs needed to reach
 it. A player with an already-open old game must reload the document.
 
-The source game was exported from `D:/PC/trades-hall-game` using
+The source game was exported from the local `trades-hall-game` folder using
 `tools/share_build.py` (hosting commit `745e1657`). This build-side adaptation
 keeps that upstream export untouched. The packaging hook lives in Vercel's
 buildCommand, after the existing application build; the shared package build and

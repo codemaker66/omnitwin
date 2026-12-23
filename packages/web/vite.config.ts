@@ -115,6 +115,9 @@ export default defineConfig(({ mode }) => {
       // listed too: on a freshly started server these (the Assembly, the
       // capture layer, its loader and its two workers' graphs) were the only
       // modules the first captured-room navigation still had to transform.
+      // The staff desk's graph is warmed for the same reason. Its routes are
+      // lazy too, and on a freshly started server the desk's first load took
+      // up to four of the five seconds a browser case's first check waits.
       warmup: {
         clientFiles: [
           "./src/pages/EditorPage.tsx",
@@ -123,6 +126,9 @@ export default defineConfig(({ mode }) => {
           "./src/lib/native-splat-loader.ts",
           "./src/lib/native-splat-worker.ts",
           "./src/lib/native-cpu-sort-worker.ts",
+          "./src/pages/DashboardPage.tsx",
+          "./src/components/dashboard/DashboardLayout.tsx",
+          "./src/components/auth/ClerkRouteProvider.tsx",
         ],
       },
     },

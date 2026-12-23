@@ -1,0 +1,172 @@
+{
+  "about": "Save ids, for every implementation of the rule to be held to. Each id is the name-based (version 5) UUID of `name` in `namespace.id`, and `name` is the canonical JSON of the save's plan, revision, digest and what its copy was read without. The values were worked out with SHA-1 from a standard library, apart from the function they test. Never change a value here: a save sent before the change would no longer be known as itself.",
+  "namespace": {
+    "catalogue": "43033bd6-17fd-599e-b305-0bd60dec57f0",
+    "name": "plan-save-id.v1",
+    "id": "133e2dbe-73c4-574c-a0f0-acb36d6d58a4"
+  },
+  "published": [
+    {
+      "source": "RFC 9562, appendix A.4",
+      "namespace": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+      "name": "www.example.com",
+      "id": "2ed6657d-e927-568b-95e1-2665a8aea6a2"
+    },
+    {
+      "source": "Python's documentation of uuid.uuid5",
+      "namespace": "6ba7b810-9dad-11d1-80b4-00c04fd430c8",
+      "name": "python.org",
+      "id": "886313e1-3b8a-5372-9b90-0c9aee199e5d"
+    }
+  ],
+  "vectors": [
+    {
+      "about": "a copy read whole, at the first revision",
+      "input": {
+        "planId": "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18",
+        "expectedRevision": 1,
+        "digest": "b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389",
+        "withheld": []
+      },
+      "name": "{\"digest\":\"b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":1,\"withheld\":[]}",
+      "id": "1842a16c-3b35-5bdf-9c89-083e1bd71290"
+    },
+    {
+      "about": "the same copy read without notes and without the brief",
+      "input": {
+        "planId": "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18",
+        "expectedRevision": 1,
+        "digest": "b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389",
+        "withheld": [
+          "notes",
+          "brief"
+        ]
+      },
+      "name": "{\"digest\":\"b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":1,\"withheld\":[\"brief\",\"notes\"]}",
+      "id": "751f0d5a-778d-5c89-9787-2b8a71c6245d"
+    },
+    {
+      "about": "the same, the two names the other way round",
+      "input": {
+        "planId": "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18",
+        "expectedRevision": 1,
+        "digest": "b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389",
+        "withheld": [
+          "brief",
+          "notes"
+        ]
+      },
+      "name": "{\"digest\":\"b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":1,\"withheld\":[\"brief\",\"notes\"]}",
+      "id": "751f0d5a-778d-5c89-9787-2b8a71c6245d"
+    },
+    {
+      "about": "the same, a name given twice",
+      "input": {
+        "planId": "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18",
+        "expectedRevision": 1,
+        "digest": "b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389",
+        "withheld": [
+          "notes",
+          "notes",
+          "brief"
+        ]
+      },
+      "name": "{\"digest\":\"b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":1,\"withheld\":[\"brief\",\"notes\"]}",
+      "id": "751f0d5a-778d-5c89-9787-2b8a71c6245d"
+    },
+    {
+      "about": "read without notes only",
+      "input": {
+        "planId": "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18",
+        "expectedRevision": 1,
+        "digest": "b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389",
+        "withheld": [
+          "notes"
+        ]
+      },
+      "name": "{\"digest\":\"b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":1,\"withheld\":[\"notes\"]}",
+      "id": "6a3af515-9d67-5f8f-a8f7-b53fa5c3c3a2"
+    },
+    {
+      "about": "read without the brief only",
+      "input": {
+        "planId": "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18",
+        "expectedRevision": 1,
+        "digest": "b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389",
+        "withheld": [
+          "brief"
+        ]
+      },
+      "name": "{\"digest\":\"b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":1,\"withheld\":[\"brief\"]}",
+      "id": "ddee4c85-65c9-5c38-ad42-4a1ff8bfbf8b"
+    },
+    {
+      "about": "the next revision",
+      "input": {
+        "planId": "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18",
+        "expectedRevision": 2,
+        "digest": "b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389",
+        "withheld": []
+      },
+      "name": "{\"digest\":\"b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":2,\"withheld\":[]}",
+      "id": "1fc642e0-7971-5f10-9ffe-a5b28bf67de8"
+    },
+    {
+      "about": "another document",
+      "input": {
+        "planId": "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18",
+        "expectedRevision": 1,
+        "digest": "b311d6b3ed7041b66112ffcff0ff114c9648cb34fa0593c7bad35f589b720899",
+        "withheld": []
+      },
+      "name": "{\"digest\":\"b311d6b3ed7041b66112ffcff0ff114c9648cb34fa0593c7bad35f589b720899\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":1,\"withheld\":[]}",
+      "id": "838e56e0-fdfb-5e0b-b09d-0d531ed250af"
+    },
+    {
+      "about": "another plan",
+      "input": {
+        "planId": "5e4f0a2c-7b1d-4c3e-9f20-6a8b1c2d3e4f",
+        "expectedRevision": 1,
+        "digest": "b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389",
+        "withheld": []
+      },
+      "name": "{\"digest\":\"b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389\",\"plan\":\"5e4f0a2c-7b1d-4c3e-9f20-6a8b1c2d3e4f\",\"revision\":1,\"withheld\":[]}",
+      "id": "52899f5b-2884-5292-903a-050ba4dc176b"
+    },
+    {
+      "about": "the plan's id written in capitals",
+      "input": {
+        "planId": "C4E2A7D1-58F0-4B39-A6E3-91D7F02C5B18",
+        "expectedRevision": 1,
+        "digest": "b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389",
+        "withheld": []
+      },
+      "name": "{\"digest\":\"b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":1,\"withheld\":[]}",
+      "id": "1842a16c-3b35-5bdf-9c89-083e1bd71290"
+    },
+    {
+      "about": "the largest revision an integer column holds",
+      "input": {
+        "planId": "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18",
+        "expectedRevision": 2147483647,
+        "digest": "b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389",
+        "withheld": []
+      },
+      "name": "{\"digest\":\"b72c43728453aad0aadafba778ed5a67f480215bb802e6baf7227d2cdc70c389\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":2147483647,\"withheld\":[]}",
+      "id": "3e577278-c101-5b1d-9a2e-5696cf9b78f8"
+    },
+    {
+      "about": "the largest whole number a device counts exactly",
+      "input": {
+        "planId": "c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18",
+        "expectedRevision": 9007199254740991,
+        "digest": "b311d6b3ed7041b66112ffcff0ff114c9648cb34fa0593c7bad35f589b720899",
+        "withheld": [
+          "notes"
+        ]
+      },
+      "name": "{\"digest\":\"b311d6b3ed7041b66112ffcff0ff114c9648cb34fa0593c7bad35f589b720899\",\"plan\":\"c4e2a7d1-58f0-4b39-a6e3-91d7f02c5b18\",\"revision\":9007199254740991,\"withheld\":[\"notes\"]}",
+      "id": "5a3ba790-616d-5c98-b234-6849c58db875"
+    }
+  ]
+}

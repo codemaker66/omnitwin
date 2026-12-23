@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type ReactElement } from "react";
 import { advance as advanceFrame, invalidate } from "@react-three/fiber";
-import { TRADES_HALL_GRAND_HALL_DIMENSIONS, type Space } from "@omnitwin/types";
+import { TRADES_HALL_GRAND_HALL_DIMENSIONS, TRADES_HALL_ROOMS, type Space } from "@omnitwin/types";
 import { GRAND_HALL_RENDER_DIMENSIONS } from "../constants/scale.js";
 import { PlannerScene } from "../components/editor/PlannerScene.js";
 import { useEditorStore } from "../stores/editor-store.js";
@@ -95,12 +95,8 @@ const LAB_SPACE: Space = {
   widthM: String(LAB_HALL.width),
   lengthM: String(LAB_HALL.length),
   heightM: String(LAB_HALL.height),
-  floorPlanOutline: [
-    { x: -LAB_HALL.width / 2, y: -LAB_HALL.length / 2 },
-    { x: LAB_HALL.width / 2, y: -LAB_HALL.length / 2 },
-    { x: LAB_HALL.width / 2, y: LAB_HALL.length / 2 },
-    { x: -LAB_HALL.width / 2, y: LAB_HALL.length / 2 },
-  ],
+  // The recorded row itself (migration 0106's outline): the planner draws the modelled hall for that row alone (T-773 R3).
+  floorPlanOutline: TRADES_HALL_ROOMS[0].floorPlanOutline.map((point) => ({ x: point.x, y: point.y })),
   meshUrl: null,
   thumbnailUrl: null,
   sortOrder: 0,

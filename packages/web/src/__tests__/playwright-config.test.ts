@@ -15,6 +15,8 @@ const snapshotSchema = z.object({
   }).nullable(),
 });
 const resultsSchema = z.record(z.string(), z.union([snapshotSchema, z.object({ error: z.string() })]));
+/** Each scenario's global setup, or null where the configuration names none. */
+const globalSetupsSchema = z.record(z.string(), z.string().nullable());
 const invalidPorts = ["", "0", "65536", "-1", "5199.5", "abc", "5199 && echo injected"];
 const environments: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   default: {},
@@ -26,9 +28,14 @@ const environments: Readonly<Record<string, Readonly<Record<string, string>>>> =
   existing: { E2E_PORT: "5199", E2E_START_SERVER: "false" },
   explicit: { E2E_PORT: "5199", E2E_BASE_URL: "http://localhost:5199" },
   ci: { CI: "true", E2E_PORT: "5199" },
+  warmed: { E2E_WARM_UP: "1" },
+  "warmed-ci": { CI: "true", E2E_WARM_UP: "1" },
+  "warmed-preview": { E2E_WEB_SERVER: "preview", E2E_WARM_UP: "1" },
+  ...Object.fromEntries(["", "0", "false", "true", "yes"].map((value) => [`not-warmed-${value}`, { E2E_WARM_UP: value }])),
   ...Object.fromEntries(invalidPorts.map((port, index) => [`invalid-${index.toString()}`, { E2E_PORT: port }])),
 };
 let results: z.infer<typeof resultsSchema>;
+let globalSetups: z.infer<typeof globalSetupsSchema>;
 
 beforeAll(() => {
   // One isolated process loads the actual config with a unique module URL per
@@ -39,8 +46,9 @@ beforeAll(() => {
     "--input-type=module",
     "--eval",
     `const results = {};
+     const globalSetups = {};
      for (const [name, overrides] of Object.entries(${JSON.stringify(environments)})) {
-       for (const key of ["CI", "E2E_PORT", "E2E_BASE_URL", "E2E_START_SERVER", "E2E_WEB_SERVER", "E2E_BROWSER_CHANNEL"])
+       for (const key of ["CI", "E2E_PORT", "E2E_BASE_URL", "E2E_START_SERVER", "E2E_WEB_SERVER", "E2E_BROWSER_CHANNEL", "E2E_WARM_UP"])
          delete process.env[key];
        Object.assign(process.env, overrides);
        const url = new URL(${JSON.stringify(configUrl.href)});
@@ -48,15 +56,18 @@ beforeAll(() => {
        try {
          const { default: config } = await import(url.href);
          results[name] = { baseURL: config.use?.baseURL, webServer: config.webServer ?? null };
+         globalSetups[name] = config.globalSetup ?? null;
        } catch (error) {
          results[name] = { error: error instanceof Error ? error.message : String(error) };
        }
      }
-     process.stdout.write(JSON.stringify(results));`,
+     process.stdout.write(JSON.stringify({ results, globalSetups }));`,
   ], { env: process.env, encoding: "utf8", timeout: 15_000 });
   expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(0);
-  results = resultsSchema.parse(JSON.parse(result.stdout));
+  const read = z.object({ results: resultsSchema, globalSetups: globalSetupsSchema }).parse(JSON.parse(result.stdout));
+  results = read.results;
+  globalSetups = read.globalSetups;
 // The child has its own 15-second deadline. Allow it to return the bounded
 // result before the outer hook times out on a cold Windows module cache.
 }, 20_000);
@@ -134,5 +145,27 @@ describe("Playwright server configuration", () => {
   it("sends the dev server's own output to the CI job log, and leaves it out locally", () => {
     expect(snapshot("ci").webServer?.stdout).toBe("pipe");
     expect(snapshot("selected").webServer?.stdout).toBeUndefined();
+  });
+});
+
+describe("Playwright warm-up configuration", () => {
+  it("names no global setup unless a run asks for the warm-up: not locally, not in CI, not for the GPU gate's worker", () => {
+    // The GPU gate's worker runs this configuration with CI's variables and without E2E_WARM_UP.
+    for (const name of ["default", "selected", "existing", "external", "ci"]) expect(globalSetups[name]).toBeNull();
+  });
+
+  it("loads the planner's page before the first case when E2E_WARM_UP is 1", () => {
+    expect(globalSetups["warmed"]).toBe("./e2e/support/warm-the-server.ts");
+    expect(globalSetups["warmed-ci"]).toBe("./e2e/support/warm-the-server.ts");
+    // Asking for it changes nothing else about the run.
+    expect(snapshot("warmed")).toEqual(snapshot("default"));
+  });
+
+  it.each(["", "0", "false", "true", "yes"])("takes only 1 as asking for the warm-up, not %j", (value) => {
+    expect(globalSetups[`not-warmed-${value}`]).toBeNull();
+  });
+
+  it("leaves the warm-up out of a run against the built app, which has nothing to warm", () => {
+    expect(globalSetups["warmed-preview"]).toBeNull();
   });
 });

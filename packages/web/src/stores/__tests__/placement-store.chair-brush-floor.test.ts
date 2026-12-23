@@ -12,6 +12,7 @@ import { plannerRoomOf } from "../../lib/room-floor.js";
 import { footprintInsideWalls, insideWalls, type Walls } from "../../lib/__tests__/walls-the-slow-way.js";
 import { usePlacementStore } from "../placement-store.js";
 import { useRoomDimensionsStore } from "../room-dimensions-store.js";
+import { drawnPierRuns } from "../../lib/__tests__/drawn-pier-runs.js";
 
 const SHAPED_ROOMS = ["Robert Adam Room", "Reception Room", "Saloon"] as const;
 
@@ -28,7 +29,7 @@ const QUARTER = Math.PI / 2;
 function openRoom(name: string, snapEnabled: boolean): Walls {
   const geometry = roomGeometries[name];
   if (geometry === undefined) throw new Error(`no geometry for ${name}`);
-  useRoomDimensionsStore.getState().setDimensions(plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight));
+  useRoomDimensionsStore.getState().setDimensions(plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, drawnPierRuns(name)));
   usePlacementStore.setState({ placedItems: [], ghostPosition: null, ghostRotation: 0, ghostValid: false, ghostInvalidReason: null, snapEnabled });
   return geometry.wallPolygon;
 }

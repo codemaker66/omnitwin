@@ -305,7 +305,8 @@ export function EventBriefReader({ venueId, spaceId, roomName, onFill }: EventBr
         // used (T-656). A proxy's 503 is a failure to try again.
         if (error instanceof ApiError && ((error.status === 503 && error.code === "AI_ASSISTANT_DISABLED")
           || (error.status === 429 && error.code === AI_BUDGET_REACHED))) {
-          markEventBriefReaderUnavailable();
+          // The allowance is this venue's own; AI is off for them all.
+          markEventBriefReaderUnavailable(error.status === 429 ? venueId : undefined);
           setStep({ kind: "gone" });
           return;
         }
@@ -390,11 +391,22 @@ export function EventBriefReader({ venueId, spaceId, roomName, onFill }: EventBr
       <Quote className="ea-reader__mark" aria-hidden="true" strokeWidth={0.6} />
 
       {step.kind === "gone" ? (
-        <p className="ea-reader__quiet-note" data-testid="brief-reader-gone">
-          {step.outOfCredit === true
-            ? "Reading briefs is unavailable just now and returns on its own. Fill in the request form below by hand; your description is unchanged."
-            : "Reading briefs is not available now. The request form below works as before."}
-        </p>
+        <>
+          <p className="ea-reader__quiet-note" data-testid="brief-reader-gone">
+            {step.outOfCredit === true
+              ? "Reading briefs is unavailable just now and returns on its own. Fill in the request form below by hand; your description is unchanged."
+              : "Reading briefs is not available now. The request form below works as before."}
+          </p>
+          {/* The person's own words stay on the page to read and copy into
+              the form below; nothing will read them now, so they are not
+              offered for reading. */}
+          {description.length > 0 && (
+            <label className="ea-reader__field">
+              <span>Describe the event</span>
+              <textarea value={description} readOnly rows={4} data-testid="brief-reader-kept" />
+            </label>
+          )}
+        </>
       ) : (
         <>
           <div className="ea-reader__intro">
@@ -421,7 +433,8 @@ export function EventBriefReader({ venueId, spaceId, roomName, onFill }: EventBr
             />
           </label>
           <p className="ea-reader__help" id={`${ids}-help`}>
-            Email addresses and phone numbers are taken out before it is read. Ctrl + Enter reads it.
+            “Read the brief” sends these words to Anthropic, whose AI reads them for Venviewer. Venviewer first takes out the email
+            addresses and phone numbers it recognises; names and everything else go as written. Ctrl + Enter reads it.
           </p>
 
           <div className="ea-reader__actions">

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { AI_BUDGET_REACHED, AI_DRAFTS_UNAVAILABLE, AIUsageFeatureSchema, CreateAIDraftRequestSchema } from "@omnitwin/types";
+import { connectionWaitRefusalIn } from "../db/connection-wait.js";
 import type { Database } from "../db/client.js";
 import type { Env } from "../env.js";
 import { authenticate } from "../middleware/auth.js";
@@ -114,6 +115,7 @@ export async function aiAssistantRoutes(
       if (err instanceof AIBudgetReachedError) {
         return reply.status(429).send({ error: err.message, code: AI_BUDGET_REACHED });
       }
+      if (connectionWaitRefusalIn(err) !== null) throw err;
       request.log.error({ err }, "AI draft generation failed");
       return reply.status(502).send({
         error: "AI draft generation failed",

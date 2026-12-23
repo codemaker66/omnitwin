@@ -76,6 +76,24 @@ describe("event details save actions", () => {
     expect(secondInverse.instructions.specialInstructions).toBe("New text");
   });
 
+  it("logs nothing of instructions past their length, which are kept and not cut, and logs them whole once shortened", async () => {
+    const textarea = await openPanelAndAwaitHydration();
+    // An emoji is one character, as the API counts, and here the one too many.
+    const tooLong = `${"a".repeat(4000)}\u{1F95C}`;
+    fireEvent.change(textarea, { target: { value: tooLong } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    expect(textarea).toHaveProperty("value", tooLong);
+    expect(patchMock).not.toHaveBeenCalled();
+    expect(loggedIntents()).toEqual([]);
+
+    fireEvent.change(textarea, { target: { value: tooLong.slice(1) } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => { expect(loggedIntents()).toEqual(["event.details.update"]); });
+    const payload = useActionLogStore.getState().entries[0]?.payload as { instructions: { specialInstructions: string } };
+    expect(payload.instructions.specialInstructions).toBe(tooLong.slice(1));
+  });
+
   it("a save that changes nothing writes nothing and stays out of the log", async () => {
     // The PATCH replaces the whole instructions blob, and the sheet read it
     // only when it opened. An untouched sheet saved after a colleague's save
@@ -126,9 +144,10 @@ describe("event details save actions", () => {
 
     if (releasePatch === undefined) throw new Error("patch was never started");
     releasePatch();
-    await waitFor(() => { expect(screen.getByText(/Saved at/)).toBeTruthy(); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Saving…" })).toBeNull(); });
 
     expect(loggedIntents()).toEqual([]); // B's log carries no fabricated A-record
+    expect(screen.queryByText(/Saved at/)).toBeNull(); // nor is B's sheet called saved
   });
 
   it("a save that lands after the sheet is closed and reopened logs what the server held before it, not nothing", async () => {
@@ -143,8 +162,8 @@ describe("event details save actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
 
-    // Escape and Close work during a save; reopening starts a fresh read,
-    // which is still in flight when the PATCH lands.
+    // Closed from outside during the save and opened again, the sheet starts
+    // a fresh read, which is still in flight when the PATCH lands.
     getConfigMock.mockImplementationOnce(() => new Promise(() => undefined));
     rerender(<EventDetailsPanel open={false} onClose={() => undefined} />);
     rerender(<EventDetailsPanel open onClose={() => undefined} />);
@@ -190,12 +209,15 @@ describe("event details keep unsaved edits", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("still closes on the Close button with unsaved edits", async () => {
+  // It closed at once, and the edits with it, until T-881. What it asks, and every answer, is in
+  // EventDetailsPanel.closing.test.tsx.
+  it("asks before the Close button closes it over unsaved edits", async () => {
     const onClose = vi.fn();
     render(<EventDetailsPanel open onClose={onClose} />);
     fireEvent.change(await screen.findByDisplayValue("Old text"), { target: { value: "New text" } });
     fireEvent.click(screen.getAllByRole("button", { name: "Close" })[0] ?? document.body);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog", { name: "Save before closing?" })).toBeTruthy();
   });
 });
 

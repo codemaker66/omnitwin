@@ -113,10 +113,10 @@ Use a clean directory structure per instance.
 Recommended working directories:
 
 ```text
-D:\venviewer\inputs\<room_slug>\
-D:\venviewer\work\<room_slug>\
-D:\venviewer\outputs\<room_slug>\
-D:\venviewer\logs\<room_slug>\
+<work root>\inputs\<room_slug>\
+<work root>\work\<room_slug>\
+<work root>\outputs\<room_slug>\
+<work root>\logs\<room_slug>\
 ```
 
 Linux equivalent:

@@ -411,7 +411,7 @@ export function* buildHallWallsSteps(hb: HallBuilders, relief: WallRelief | null
     hb.wall = index;
     hb.role = "wall";
     try {
-      if (mesh === undefined) flatWall(hb, wall);
+      if (mesh === undefined) yield* flatWallSteps(hb, wall);
       else yield* reliefWall(hb, wall, index, mesh);
     } finally {
       hb.wall = previousWall;
@@ -428,10 +428,11 @@ function wallRect(b: MeshBuilder, wall: HallWall, u0: number, u1: number, v0: nu
 }
 
 /** The wall as a flat photograph, shown until its relief arrives, open where its doors' leaves stand. */
-function flatWall(hb: HallBuilders, wall: HallWall): void {
+function* flatWallSteps(hb: HallBuilders, wall: HallWall): Steps<void> {
   const doors = DOOR_OUTLINES.filter((door) => door.wall === wall.id);
   const bands: readonly (readonly [number, number])[] = [[0, E.dadoTop], [E.dadoTop, E.corniceTop], [E.corniceTop, E.ceiling]];
   for (const [v0, v1] of bands) {
+    yield;
     const builder = hb.get(wallMaterial((v0 + v1) / 2));
     // Each band split at the leaves' tops, with the doorways left open below them.
     const splits = [v0, ...doors.map((door) => door.top).filter((top) => top > v0 && top < v1), v1].sort((p, q) => p - q);

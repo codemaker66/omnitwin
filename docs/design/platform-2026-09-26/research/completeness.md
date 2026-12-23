@@ -1,6 +1,6 @@
 ## What Venviewer may still be missing (T-638)
 
-Research for Blake's third-round instruction to add "anything else we may of missed to be the most amazing venue and events business platform ever". Read-only; 26 September 2026. It extends [roadmap.md](../roadmap.md) §3 and §5, [competitors.md](competitors.md) and `docs/research/r7`; r7 already covers licensing hours, occasional licences, noise, keys and SIA door staff. New evidence here covers Caterease, Access Collins, Trail, Cvent Instant Book, Tripleseat Direct Book, Momentus work orders and iVvy ticketing. **None of this is legal advice.**
+Research for Blake's third-round instruction to add anything else that may have been missed, to make this the most amazing venue and events business platform ever. Read-only; 26 September 2026. It extends [roadmap.md](../roadmap.md) §3 and §5, [competitors.md](competitors.md) and `docs/research/r7`; r7 already covers licensing hours, occasional licences, noise, keys and SIA door staff. New evidence here covers Caterease, Access Collins, Trail, Cvent Instant Book, Tripleseat Direct Book, Momentus work orders and iVvy ticketing. **None of this is legal advice.**
 
 ### How to read the evidence
 

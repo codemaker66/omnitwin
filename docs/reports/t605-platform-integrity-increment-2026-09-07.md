@@ -28,7 +28,7 @@ recorded separately as they occur. The full goal remains active.
 
 ## Verification
 
-Evidence root: `D:/claude/venviewer-platform-evidence-20260907/`. Failed baseline
+Evidence root: the local evidence folder. Failed baseline
 evidence is retained alongside corrected runs. No production database was used.
 
 | Check | Recorded result |

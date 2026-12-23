@@ -74,10 +74,21 @@ export interface MovePatch {
   readonly endsAt?: string;
 }
 
+/** Where the board showed a block when it was lifted. */
+export interface MoveOrigin {
+  readonly spaceId: string;
+  readonly startsAt: string;
+  readonly endsAt: string;
+}
+
 export interface CommitPayload {
   readonly bookingId: string;
   readonly patch: MovePatch;
   readonly changed: boolean;
+  /** The block's place at the lift, which the move is judged on and built
+   *  from: a colleague's move that reaches the board during the drag is
+   *  never taken as what the person saw. */
+  readonly origin: MoveOrigin;
 }
 
 export type DropOutcome =
@@ -212,7 +223,12 @@ export function commitPayload(context: DragContext, ghost: GhostRect): CommitPay
         }
       : {}),
   };
-  return { bookingId: context.blockId, patch, changed: laneChanged || timeChanged };
+  const origin: MoveOrigin = {
+    spaceId: context.originSpaceId,
+    startsAt: new Date(context.originStartMs).toISOString(),
+    endsAt: new Date(context.originEndMs).toISOString(),
+  };
+  return { bookingId: context.blockId, patch, changed: laneChanged || timeChanged, origin };
 }
 
 export function dropDrag(state: DragState, env: DragEnv): DropOutcome {

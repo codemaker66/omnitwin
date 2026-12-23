@@ -65,7 +65,16 @@ describe("enquiry inbox count and row authority", () => {
     const predicate = await inbox("admin", VENUE_ID, "none", "?status=submitted&limit=1&offset=1");
     expect(predicate?.params).toEqual(["submitted", VENUE_ID]);
   });
-  it("retains explicit platform administrator scope", async () => {
-    expect(await inbox("admin", null, "admin")).toBeNull();
+  it("retains explicit platform administrator scope: every venue but a test one, for rows and count alike", async () => {
+    const predicate = await inbox("admin", null, "admin");
+    expect(predicate?.sql).toBe(
+      `NOT EXISTS (SELECT 1 FROM "venues" AS test_venue WHERE test_venue.id = "enquiries"."venue_id" AND test_venue.test_mail_to IS NOT NULL)`,
+    );
+    expect(predicate?.params).toEqual([]);
+  });
+  it("shows a platform administrator the one venue asked for, a test venue too", async () => {
+    const predicate = await inbox("admin", null, "admin", `?venueId=${VENUE_ID}`);
+    expect(predicate?.sql).toBe('"enquiries"."venue_id" = $1');
+    expect(predicate?.params).toEqual([VENUE_ID]);
   });
 });

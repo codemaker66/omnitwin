@@ -49,6 +49,14 @@ export interface NativeCanvasOptions {
  */
 export type NativeCanvasSurface = "planner" | "walk";
 
+/** A main draw whose GPU work completed while no precompile held the frame loop (NativeCanvasProps.onLiveFrame). */
+export interface NativeLiveFrame {
+  /** When the draw's GPU work was submitted (performance.now()): a frame begun before a change does not show it. */
+  readonly createdAt: number;
+  /** The renderer that drew it: after a context loss a new renderer's frames start the count again. */
+  readonly renderer: object;
+}
+
 export interface NativeCanvasProps extends Omit<CanvasProps, "gl"> {
   readonly gl?: NativeCanvasOptions;
   /** Development qualification of Three's native WebGL2 backend. */
@@ -61,6 +69,15 @@ export interface NativeCanvasProps extends Omit<CanvasProps, "gl"> {
    * aside, or the card and its way on stay hidden under a false "Opening…".
    */
   readonly onUnavailable?: () => void;
+  /**
+   * Called after an automatic main draw completes GPU queue/fence acknowledgement
+   * while no precompile pass is holding the loop. Return true to request one
+   * follow-up demand frame on the next animation tick. Pass only while waiting
+   * for initial reveal so steady-state frames allocate no extra GPU tickets.
+   */
+  readonly onLiveFrame?: (frame: NativeLiveFrame) => boolean;
+  /** Hides the bare "Opening the 3D view…" overlay when an outer arrival stage owns status. */
+  readonly suppressInitOverlay?: boolean;
 }
 
 /** What a failure says, whatever was thrown (a boundary catches anything thrown while the scene renders). */
@@ -252,7 +269,7 @@ interface LaunchOptions {
  */
 export function NativeCanvas({
   children, gl: options = {}, forceWebGL = false, frameloop = "always", onCreated, surface: surfaceProp, onUnavailable,
-  style, ...props
+  onLiveFrame, suppressInitOverlay = false, style, ...props
 }: NativeCanvasProps): ReactElement {
   const plannerWork = usePlannerWork();
   const surface = surfaceProp ?? (plannerWork === null ? "walk" : "planner");
@@ -306,8 +323,8 @@ export function NativeCanvas({
   const restorations = useRef(0);
   /** This view, for the once-per-view ?graphicsReset drill. */
   const drillOwner = useRef({});
-  const callbacks = useRef({ onCreated, onUnavailable, options, forceWebGL });
-  callbacks.current = { onCreated, onUnavailable, options, forceWebGL };
+  const callbacks = useRef({ onCreated, onUnavailable, onLiveFrame, options, forceWebGL });
+  callbacks.current = { onCreated, onUnavailable, onLiveFrame, options, forceWebGL };
 
   const coverUntilFirstFrame = useCallback((covered: boolean): void => {
     if (!covered && captureReturn.current !== null) {
@@ -843,6 +860,23 @@ export function NativeCanvas({
         if (firstFramePending.current && (!awaitedCapture || !nativeSceneCapturePending(state.scene, native))) {
           coverUntilFirstFrame(false);
         }
+        const liveFrameCallback = callbacks.current.onLiveFrame;
+        if (liveFrameCallback !== undefined && !nativePrecompilePending(native)) {
+          const createdAt = performance.now();
+          const ticket = createNativeGpuWorkTicket(native, new AbortController().signal);
+          void ticket.completion.then(() => {
+            if (mounted.current && renderer.current === native && failedRenderer.current !== native && !nativePrecompilePending(native)) {
+              const wantFollowUp = callbacks.current.onLiveFrame?.({ createdAt, renderer: native }) === true;
+              if (wantFollowUp) {
+                requestAnimationFrame(() => {
+                  if (mounted.current && renderer.current === native && callbacks.current.onLiveFrame !== undefined) {
+                    root.current?.get().invalidate();
+                  }
+                });
+              }
+            }
+          }, () => undefined);
+        }
       }
       return drawn;
     });
@@ -961,7 +995,7 @@ export function NativeCanvas({
           </Canvas>
         </NativeCanvasFailureBoundary>
       )}
-      {status === "initializing" && !recovering && (
+      {status === "initializing" && !recovering && !suppressInitOverlay && (
         <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none" }}>
           <ActivityStatus variant="panel">Opening the 3D view…</ActivityStatus>
         </div>

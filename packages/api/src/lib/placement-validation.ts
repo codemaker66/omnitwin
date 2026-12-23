@@ -111,10 +111,9 @@ export async function loadSpacePolygon(
 
 /**
  * Judges a write to one layout against its room's floor and where the pieces
- * it names stand now, both read with `db`. The HTTP routes call it before
- * their transaction, so a revision conflict still answers first and a refused
- * guest save is never charged; the socket calls it inside its own. Null when
- * the space has no outline.
+ * it names stand now, both read with `db`. The routes call it before their
+ * transaction, so a revision conflict still answers first and a refused guest
+ * save is never charged. Null when the space has no outline.
  */
 export async function refusedPlacements(
   db: Reader,

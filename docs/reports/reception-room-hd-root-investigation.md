@@ -6,7 +6,7 @@
 
 **Handling:** INTERNAL / public-redaction-required. Exact local paths, project identifiers, hashes, provisional E57 station bounds, and venue imagery must be removed or approved before external sharing.
 
-**Repository baseline:** `C:\Users\blake\omnitwin2`, branch `feature/diary-p0-slice-3`, audited HEAD `e5c2f0a87e3e2da5a7eab87e375865fd62eadb5d`; the pre-existing worktree was dirty and was preserved
+**Repository baseline:** this repository's working copy, branch `feature/diary-p0-slice-3`, audited HEAD `e5c2f0a87e3e2da5a7eab87e375865fd62eadb5d`; the pre-existing worktree was dirty and was preserved
 
 **Evidence classes:** **Verified** = directly inspected, measured, or stated by a primary source. **Supported inference** = multiple verified facts support the conclusion, but a decisive comparison remains. **Hypothesis** = a candidate mechanism awaiting a discriminating test. **Blocked** = a named input, right, operator action, or implementation is missing.
 
@@ -227,21 +227,21 @@ The objective is decision-ready and its empirical blockers are named. It is **no
 
 | Evidence | Verified fact | Supports / does not support |
 |---|---|---|
-| `F:\gaussian splat -- xgrids\model\Reception_Room_2026-06-01-150618\2026-06-01-150618.xbin` | 8,696,471,552 bytes; SHA-256 `625D942745DB807E26841C9E86F10FA9F93B9F276C56E7FD312B094D3F16B565`; `XBAG` signature | Proves proprietary capture container exists; does not prove payload decodability or rights. |
+| `2026-06-01-150618.xbin` on the capture drive | 8,696,471,552 bytes; SHA-256 `625D942745DB807E26841C9E86F10FA9F93B9F276C56E7FD312B094D3F16B565`; `XBAG` signature | Proves proprietary capture container exists; does not prove payload decodability or rights. |
 | same raw project `poses.csv` | 9,080 poses, eight columns, ~9.998 Hz, 908.085-second span; quaternion norms approximately one; local extents x 10.475, y 13.252, z 1.254 | Proves a trajectory sidecar; coordinate convention, units, body/camera frame, and absolute alignment remain unverified. |
 | same raw project `data.ulg` | four camera-event streams ~10 Hz, four RGB-event streams ~1.112 Hz, LiDAR ~10 Hz, IMU ~200 Hz | Proves timestamped event metadata, not embedded payload access. |
 | same raw project `lixel.zip` | names camera/LiDAR/IMU/extrinsic YAMLs but entries use ZipCrypto | Proves calibration names are present behind encryption; this is the stop boundary. |
-| `C:\Users\blake\AppData\Local\LccStudio\DATA\1900549066649638\output\ply-result\point_cloud\iteration_100\point_cloud.ply` | 496,504,970 bytes; 2,002,028 vertices; 62 float properties including `f_rest_0..44`; degree-3 SH; SHA-256 `DA8EFA94895EF7AA2C6024336278D855FDB13026BF10028901C3AC46D1E91A3D` | Earlier Quality reconstruction master. |
+| `point_cloud.ply` (iteration 100) in LCC Studio's local data folder, project `1900549066649638` | 496,504,970 bytes; 2,002,028 vertices; 62 float properties including `f_rest_0..44`; degree-3 SH; SHA-256 `DA8EFA94895EF7AA2C6024336278D855FDB13026BF10028901C3AC46D1E91A3D` | Earlier Quality reconstruction master. |
 | same project `output\render2\Reception Room.lcc2` | SHA-256 `F0A4C782CC0F031830404D409F5C0ACCDC30ED501FA562169206962CEEE64F3E`; valid LCC2 levels independently enumerated; fine frontier totals 2,002,009 Gaussians | Defines the earlier hierarchical encoding. |
-| `C:\Users\blake\AppData\Local\LccStudio\DATA\19005490661556650\output\ply-result\point_cloud\iteration_100\point_cloud.ply` | 134,589,707 bytes; 1,979,247 vertices; 17 properties; DC-only/SH0; SHA-256 `8F6894AAB409BBD413F379BB64B527D170E066D918CC6099C07FAE175F0B94B8` | Later Portable/Mobile reconstruction master. |
-| `C:\Users\blake\Downloads\reception-room_xgrids_lcc2_sog_visual\lcc2-result\Reception Room Mobile.lcc2` | SHA-256 `C224ECDE1EC06260A1DC89778A1599C0511A479E6209D5E059AE32A5B3DCFD65`; coarse 491,784; valid medium 985,912; valid fine 1,979,204; all non-environment levels 3,456,900 | Same Mobile SH0 reconstruction encoded as SOG; supplies the same-source SOG/SPZ comparator. Original exporter version/settings remain unrecorded. |
+| `point_cloud.ply` (iteration 100) in LCC Studio's local data folder, project `19005490661556650` | 134,589,707 bytes; 1,979,247 vertices; 17 properties; DC-only/SH0; SHA-256 `8F6894AAB409BBD413F379BB64B527D170E066D918CC6099C07FAE175F0B94B8` | Later Portable/Mobile reconstruction master. |
+| `Reception Room Mobile.lcc2` from the `reception-room_xgrids_lcc2_sog_visual` download | SHA-256 `C224ECDE1EC06260A1DC89778A1599C0511A479E6209D5E059AE32A5B3DCFD65`; coarse 491,784; valid medium 985,912; valid fine 1,979,204; all non-environment levels 3,456,900 | Same Mobile SH0 reconstruction encoded as SOG; supplies the same-source SOG/SPZ comparator. Original exporter version/settings remain unrecorded. |
 | Mobile LCC2 SPZ tree | coarse 491,784; valid medium 985,690; valid fine 1,978,258; all seven summed 3,455,732 | Proves that mounting all levels is not a valid frontier. |
-| `C:\Users\blake\Downloads\reception-room_xgrids_lcc2_spz_with_mesh\mesh-files\Reception Room Mobile.ply` | 379,462 bytes; SHA-256 `1C44FAFFBFD8011AFA69DC4150C9AF148070181227EA1B6A5861F884EF7BFEED`; 10,209 vertices / 19,747 faces; XYZ only | Verifies the attached mesh exists and is coarse geometry rather than an HD textured appearance source. |
+| `Reception Room Mobile.ply` from the `reception-room_xgrids_lcc2_spz_with_mesh` download | 379,462 bytes; SHA-256 `1C44FAFFBFD8011AFA69DC4150C9AF148070181227EA1B6A5861F884EF7BFEED`; 10,209 vertices / 19,747 faces; XYZ only | Verifies the attached mesh exists and is coarse geometry rather than an HD textured appearance source. |
 | same package `lcc2-result\info\poses.json` | 542,400 bytes; SHA-256 `9D2D40F18A6B53AF63043F1849D83575ABE7D8B8563F85723F465DFA01D62C9A`; 4,529 poses; `RGB:null` for every record | Verifies an LCC-local trajectory export but not frames, intrinsics, distortion or pose convention. |
 | same package `lcc2-result\info\report.json` | build duration `04:03:58`, scan duration 908.085 s, `quality:3`, `hdImageCount:0`, task `19005490661556650` | Proves the Mobile build did not use HD images; vendor field meanings beyond the literal values are not inferred. |
-| `F:\E57\cloud_0.e57` | 20,518,437,888 bytes; SHA-256 `975039D11FC04CA681F038E499F358124BBCAB178AD5CE6324FA912212729CDD`; Matterport Pro3; 149 scans; 965,520,000 XYZRGB records; 894 4096² pinhole faces | Metric/registration bridge candidate. |
+| `cloud_0.e57` on the capture drive | 20,518,437,888 bytes; SHA-256 `975039D11FC04CA681F038E499F358124BBCAB178AD5CE6324FA912212729CDD`; Matterport Pro3; 149 scans; 965,520,000 XYZRGB records; 894 4096² pinhole faces | Metric/registration bridge candidate. |
 | E57 scan inventory | Reception is strongly indicated as scans 122–144: 23 stations, 149,040,000 records; scan 121 appears to be its doorway | Supported room crop, not a human-certified room identity. `RR-E57-CROP-CONFIRMATION` remains. |
-| `F:\E57\colmap_v2` | Existing E57/COLMAP material covers scans 0–49 only | It is not a Reception model. A new Reception-only scaffold is required after scan 122–144 confirmation. |
+| `colmap_v2` on the capture drive | Existing E57/COLMAP material covers scans 0–49 only | It is not a Reception model. A new Reception-only scaffold is required after scan 122–144 confirmation. |
 
 ### Repository/code evidence
 
@@ -393,7 +393,7 @@ Create a content-addressed Reception job without moving or rewriting masters:
 - higher-capacity vendor visual candidate: earlier Quality SH3 PLY and its LCC2/SOG hierarchy, subject to existing-base distribution and format-licence gates;
 - existing portable comparison: later Mobile SH0 PLY and SPZ hierarchy;
 - raw provenance: Reception PortalCam project, metadata and hashes, never decoded or overwritten;
-- external metric-reference candidate: `F:\E57\cloud_0.e57`, provisionally scans 122–144 after human confirmation, independent controls and Matterport-use clearance;
+- external metric-reference candidate: `cloud_0.e57` on the capture drive, provisionally scans 122–144 after human confirmation, independent controls and Matterport-use clearance;
 - new captured visual source: deterministic DSLR RAW/JPEG pairs and developed derivatives;
 - metric authority: an independently surveyed photo-control network only after `RR-PHOTO-METRIC-CONTROL`; if E57 is used, it additionally requires `RR-E57-METRIC-CONTROL` and the applicable source/derivative rights. The E57 is not metric truth by declaration;
 - generated derivatives: isolated role and explicit watermark/provenance; never collision/route/measurement authority.
@@ -462,7 +462,7 @@ Runtime formats: keep a loss-minimized PLY as the private source master, package
 
 ### 8.1 Exact inputs and layout
 
-Do not duplicate the 20 GB E57 or 8.7 GB `.xbin` into git. Build an external workspace such as `F:\venviewer-hd\reception-room-pilot-v1`:
+Do not duplicate the 20 GB E57 or 8.7 GB `.xbin` into git. Build an external workspace on the capture drive, such as `reception-room-pilot-v1`:
 
 ```text
 reception-room-pilot-v1/
@@ -503,11 +503,11 @@ Run the first three commands in separate PowerShell terminals, then run the brow
 pnpm --filter @omnitwin/web dev --host 127.0.0.1 --port 5182
 
 # Terminal 2: read-only Quality project assets.
-Set-Location 'C:\Users\blake\AppData\Local\LccStudio\DATA\1900549066649638\output'
+Set-Location 'DATA\1900549066649638\output'
 python -m http.server 5190 --bind 127.0.0.1
 
 # Terminal 3: read-only Mobile project assets.
-Set-Location 'C:\Users\blake\AppData\Local\LccStudio\DATA\19005490661556650\output'
+Set-Location 'DATA\19005490661556650\output'
 python -m http.server 5191 --bind 127.0.0.1
 
 # Repository-root terminal: one canonical 7 x 6 replay.
@@ -531,7 +531,7 @@ python tools/reception-hd/compare_fixed_views.py `
 Proposed CLI contract for implementation; **do not run this block yet**:
 
 ```powershell
-$Pilot = 'F:\venviewer-hd\reception-room-pilot-v1'
+$Pilot = 'reception-room-pilot-v1'
 $RunId = 'rr-owned-photo-baseline-001'
 $CandidateId = 'rr-candidate-001'
 
@@ -553,7 +553,7 @@ python -m venviewer_training.register_reception `
 
 # Optional E57 scaffold only after identity, metric-control and rights gates.
 python -m venviewer_training.build_reception_scaffold `
-  --e57 F:\E57\cloud_0.e57 --scans 122:144 `
+  --e57 cloud_0.e57 --scans 122:144 `
   --rights "$Pilot\00-manifests\rights.json" `
   --fit-controls "$Pilot\00-manifests\e57-fit-controls.json" `
   --blind-controls "$Pilot\00-manifests\e57-blind-controls.json" `
@@ -789,7 +789,7 @@ Then locate/retain, without copying into git:
 
 - the two LCC project roots named in the evidence JSON;
 - the Reception raw project root;
-- `F:\E57\cloud_0.e57`;
+- `cloud_0.e57` on the capture drive;
 - any original reference photos or true full-quality mesh/attached-mesh export not in those roots.
 
 Additional photography **is required** for owned real detail unless the valid-frontier Stage-0 evidence winner plus the one v2.1 reprocess passes every hero view. Shoot only the 30-photo registration pilot first; do not shoot all 460 releases before that gate.

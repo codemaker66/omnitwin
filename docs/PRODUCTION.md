@@ -14,7 +14,7 @@ This file is written so a non-engineer can follow it. Every step says exactly wh
 - **🤖 Claude does** — I execute via MCPs, CLI, or code. You don't need to do anything beyond telling me "go".
 
 
-**How to send me a credential:** just paste it into our chat. I'll copy it into the right `.env`/Railway/Vercel variable and never print it back. If you prefer, paste `KEY=value` lines and I'll parse them.
+**A secret never goes through a chat.** Set each key and password yourself, on the site of the service that needs it: Railway for the API, Vercel for the web app, GitHub for the workflows. This guide is from April 2026, before the first launch. Where a step below still says to paste or send one to Claude, or has Claude hand one back, do this instead.
 
 
 ---
@@ -41,7 +41,7 @@ This file is written so a non-engineer can follow it. Every step says exactly wh
 ## Phase 1 — Accounts & credentials to create
 
 
-Tick each box when done. After each one, **paste the credential(s) into chat with Claude** and he'll wire them up.
+Tick each box when done. After each one, set the credential(s) on the site that needs them, and tell Claude only that it is done.
 
 
 ### 1.1 🧑 Domain registrar — `[BLAKE]`
@@ -163,6 +163,7 @@ Tick each box when done. After each one, **paste the credential(s) into chat wit
    - **Manage R2 API tokens** → **Create API token**: `Object Read & Write`, scoped to `omnitwin-private-uploads` only. Not an Admin token, and not the token above or any token kept in a developer `.env`.
    - In Railway `@omnitwin/api` production, enter `PRIVATE_UPLOADS_R2_ACCESS_KEY_ID` and `PRIVATE_UPLOADS_R2_SECRET_ACCESS_KEY` yourself. Claude sets `PRIVATE_UPLOADS_R2_ACCOUNT_ID` and `PRIVATE_UPLOADS_R2_BUCKET`.
    - All four `PRIVATE_UPLOADS_R2_*` variables must exist before the change that requires them is deployed. If it merges without them, the new image fails its health check, so production stays on the previous image while later merges' migrations still run. To recover, add the variables and redeploy.
+   - The nightly clean-up (`.github/workflows/cleanup.yml`) needs the same four values as GitHub Actions **repository secrets**, with the same names. It uses them to delete an abandoned upload's file as well as its record. Without them it keeps the record, counts it in its log and tries again the next night.
    - After the first deploy with this bucket, move any private uploads the API wrote to the public bucket (the one `R2_BUCKET_NAME` names) with `src/scripts/move-private-uploads.ts`. Start fifteen minutes after the previous release has stopped serving, so its ten-minute upload links have expired. Then run a dry run, `--apply`, and a final dry run that must find nothing. If the dry run says the public token can open the private bucket, finish the move anyway, then replace `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` with an Object Read & Write token scoped to the public bucket only (developer `.env` files and any CI secret too) and dry-run again until it says no ([how](operations/upload-access-policy.md#moving-private-uploads-out-of-the-public-bucket)).
 
 
@@ -422,7 +423,7 @@ Once you've done Phase 1 and sent me the credentials, **tell me "go"** and I'll 
 
 ### 3.12 🤖 Data-seeding script
 - `packages/api/src/scripts/seed-customer.ts`: given a customer name + admin email, creates the tenant, first venue, default spaces, invites the admin.
-- Run via `pnpm --filter @omnitwin/api seed-customer --name "Trades Hall" --email blake@...`.
+- Run via `pnpm --filter @omnitwin/api seed-customer --name "Trades Hall" --email <the founder's address>`.
 
 
 ---
@@ -823,7 +824,7 @@ Sorted by "need it at launch" → "need it at enterprise".
 | Claude needs | What you paste |
 |---|---|
 | Start Phase 3 | "Go — use my dev creds for staging first, we'll upgrade to prod creds later" |
-| Provision prod | All the `KEY=value` lines from Phase 1 |
+| Provision prod | "The Phase 1 keys are set" (never the keys) |
 | Set up status page & alerts | "Better Stack is up, phone `+44...` is the alert target" |
 | Wire Stripe billing | Your pricing tier decision (see 1.10) |
 | Launch | "All Phase 4 boxes ticked — GO" |
@@ -832,6 +833,6 @@ Sorted by "need it at launch" → "need it at enterprise".
 ---
 
 
-**Last updated:** 2026-04-19 · Living doc — keep it current as we go.
+**Last updated:** 2026-04-19; the lines on secrets on 22 December 2026 · Living doc — keep it current as we go.
 
 

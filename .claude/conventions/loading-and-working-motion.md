@@ -4,7 +4,7 @@
 
 Blake's 2026-09-05 instruction: employ the supplied loading animations across everything in this project and make all other sessions use them for new work.
 
-Reference: `E:/downloads/loading animations2.mp4` (19.648 s, 1920×1080, 60 fps). It shows a restrained rounded status capsule, a fine particle sphere folding into a ring and a flowing column, neutral dots with occasional copper highlights, and an explicit work label. The implementation translates that vocabulary into CSS-animated SVG; the video is reference material, not a runtime download. Decoded inspection artifacts are under `D:/claude/venviewer-loading-20260905/` on Blake's machine.
+The reference is a video that Blake supplied. It shows a restrained rounded status capsule, a fine particle sphere folding into a ring and a flowing column, neutral dots with occasional copper highlights, and an explicit work label. `Activity.tsx` draws that in SVG moved by CSS; nothing plays a video.
 
 ## Required components
 
@@ -31,6 +31,5 @@ Use inline feedback close to the affected content. Use the panel capsule for a r
 - Preserve button names, disabled state, status semantics, retry controls and text contrast. Check light/dark surfaces and a narrow viewport. Use theme inheritance; `--vv-activity-accent` may customize the accent.
 - Add deferred-request regression coverage for loading → ready and loading → error, and working → finished as relevant. Run the activity convention check with the normal web test suite.
 - `index.html` has a small first-paint adaptation that disappears when React mounts; keep its reduced-motion behavior and visual vocabulary aligned.
-- Any other active task/worktree implementing new UI must consume this component when integrated. Read the current `CLAUDE.md` and this file again before finalizing older work.
 
-This instruction is durable project policy. Current implementation/test evidence belongs in `docs/state/tasks.md` (T-594) and the session log; visual acceptance remains Blake's judgment.
+Blake judges how it looks.

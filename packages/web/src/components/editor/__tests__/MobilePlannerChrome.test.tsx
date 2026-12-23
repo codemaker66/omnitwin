@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { VerticalToolbox } from "../VerticalToolbox.js";
 import { ObjectNotePanel } from "../ObjectNotePanel.js";
 import { placedItemToEditor } from "../EditorBridge.js";
@@ -25,10 +26,11 @@ vi.mock("../../../hooks/use-media-query.js", () => ({
 // The Grand Hall's venue reads as Trades Hall without a network request.
 vi.mock("../../../hooks/use-trades-hall-venue.js", () => ({ useTradesHallVenue: () => true }));
 
+// The Grand Hall as production stores its row: the recorded hall, which alone has the hall's views (T-773 R3).
 const GRAND_HALL = {
   id: "space-grand-hall", venueId: "venue-trades-hall", name: "Grand Hall", slug: "grand-hall",
-  widthM: "21", lengthM: "10.5", heightM: "7",
-  floorPlanOutline: [{ x: 0, y: 0 }, { x: 21, y: 0 }, { x: 21, y: 10.5 }, { x: 0, y: 10.5 }],
+  widthM: "21.14", lengthM: "10.59", heightM: "7",
+  floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
 };
 
 function Fixture({ view = "3d" }: { readonly view?: "3d" | "2d" }): React.ReactElement {

@@ -1,11 +1,125 @@
 import { useState, type FormEvent, type ReactNode } from "react";
+import { matchPath, useParams } from "react-router-dom";
 import { useClerk, useUser } from "@clerk/react";
 import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENUE_ACCESS_ENQUIRY_TYPE } from "@omnitwin/types";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { ApiError } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
+import { getAuthReturnTo } from "../../lib/auth-return.js";
 import { letPageGo } from "../../lib/page-leave.js";
+import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
+import { ArrivalCurtainLift } from "../shared/ArrivalCurtainLift.js";
+import { personConfirmedHere } from "./confirmed-here.js";
+import { leaveThisDevice } from "./leave-device.js";
+import { useSignOutLayouts } from "./sign-out-layouts.js";
 import "./WorkspaceAccessGate.css";
+
+/** Where a request for access sent from this page is recorded, in the words
+ *  the form says it with. The enquiry route stores the request under that
+ *  venue; who is then told of it (the venue's own team, or an address the
+ *  deployment names when the venue has nobody to tell) is the route's, so the
+ *  card promises a record, never a reader or a reply. */
+interface AccessDesk {
+  /** The venue the request is filed with, by the slug the enquiry route knows. */
+  readonly venueSlug: string;
+  /** The venue, in words: its name, or the address of its own planner. */
+  readonly venue: string;
+  /** Said before sending: where it is recorded, and what goes with it. */
+  readonly goesTo: string;
+}
+
+const HOUSE_VENUE = "Trades Hall Glasgow";
+
+/**
+ * Where a request for access goes. A page whose address names a venue (the
+ * venue's own planner address, /v/:venueSlug/plan) sends it to that venue and
+ * to no other: if that venue takes no requests the person is told so, and
+ * their email and note are not sent for a different venue in its place. Any
+ * other page cannot tell which venue the person means. This deployment's one
+ * venue takes those, and the form names it before anything is sent, so nobody
+ * is left thinking their own venue received it.
+ */
+function accessDeskFor(addressVenueSlug: string | undefined): AccessDesk {
+  if (addressVenueSlug !== undefined && !isTradesHallVenueSlug(addressVenueSlug)) {
+    const venue = `the venue at /v/${addressVenueSlug}/plan`;
+    return {
+      venueSlug: addressVenueSlug,
+      venue,
+      // Said before anything is known of the venue: the enquiry route takes
+      // requests only for the venues it publishes, so this promises no delivery.
+      goesTo: `A request sent here is recorded for ${venue}, with this email address. `
+        + "If that venue takes no requests here, you are told when you send, and nothing is sent for another venue instead.",
+    };
+  }
+  return {
+    // The house's venue has two spellings; the enquiry route knows this one.
+    venueSlug: TRADES_HALL_ENQUIRY_VENUE_SLUG,
+    venue: HOUSE_VENUE,
+    goesTo: addressVenueSlug === undefined
+      ? `A request sent here is recorded for ${HOUSE_VENUE}, with this email address. For another venue, ask your contact there to invite this email.`
+      : `A request sent here is recorded for ${HOUSE_VENUE}, with this email address.`,
+  };
+}
+
+/** The sign-in pages, where a return address names the page the person is on their way to. */
+const SIGN_IN_PATH = /^\/(?:login|register)(?:\/|$)/iu;
+
+/**
+ * The venue the page is for: the one its own address names
+ * (/v/:venueSlug/plan), or, on the sign-in pages, the one named by the planner
+ * address the person returns to once signed in (an event link sends a person
+ * who is not signed in to /login?returnTo=/v/<venue>/plan). The return
+ * address is read and checked as the sign-in page itself reads it
+ * (auth-return.ts). It is read from the window, whose address the app's
+ * router keeps.
+ */
+function addressVenueSlug(routeVenueSlug: string | undefined): string | undefined {
+  if (routeVenueSlug !== undefined) return routeVenueSlug;
+  if (typeof window === "undefined" || !SIGN_IN_PATH.test(window.location.pathname)) return undefined;
+  const returnTo = getAuthReturnTo(window.location.search);
+  if (returnTo === null) return undefined;
+  const returnPath = returnTo.split(/[?#]/u, 1)[0] ?? "/";
+  return matchPath("/v/:venueSlug/plan", returnPath)?.params.venueSlug;
+}
+
+type RequestState = "idle" | "sending" | "sent" | "error" | "unconfirmed" | "unreachable";
+
+/** What a failed request means for the person:
+ *  - the enquiry route's own "not found" (its code, not only the status): the
+ *    venue takes no requests here, for the house's venue as for any other, and
+ *    trying again cannot help;
+ *  - any other refusal: nothing was recorded, and trying again may work;
+ *  - no answer, a server failure, or an answer that could not be read: the
+ *    request may have been recorded, so sending again may record it twice. */
+function failedRequestState(error: unknown): RequestState {
+  if (!(error instanceof ApiError)) return "unconfirmed";
+  if (error.status === 404 && error.code === "NOT_FOUND") return "unreachable";
+  if (error.status >= 400 && error.status < 500) return "error";
+  return "unconfirmed";
+}
+
+/** One venue's request form, as one sign-in left it. */
+interface RequestMemory {
+  readonly open: boolean;
+  readonly note: string;
+  readonly state: RequestState;
+}
+
+const FRESH_REQUEST: RequestMemory = { open: false, note: "", state: "idle" };
+
+/** The request forms of the sign-in at the card, one for each venue. */
+interface RequestsOfSignIn {
+  readonly signIn: string;
+  readonly byVenue: Readonly<Partial<Record<string, RequestMemory>>>;
+}
+
+type RememberRequest = (signIn: string, venueSlug: string, change: Partial<RequestMemory>) => void;
+
+/** The sign-in a request form belongs to: the identity and the email the card shows. */
+function signInAt(state: { readonly accessIdentity: string | null; readonly accessEmail: string | null }): string {
+  return `${state.accessIdentity ?? ""} ${state.accessEmail ?? ""}`;
+}
 
 /**
  * The public dead end, closed.
@@ -15,18 +129,31 @@ import "./WorkspaceAccessGate.css";
  * route the site's own enquiry form uses, tagged as a venue-access request so
  * the inbox can tell it from a booking. The email is the one already being
  * refused, so the venue answers the identity it is actually looking at.
+ *
+ * The form's note, a request on its way and the receipt are kept by the card
+ * for each sign-in and venue (RequestsOfSignIn), not by this form: the
+ * planner's addresses share one page, so browser Back or Forward can move the
+ * same card to another venue's address. A note typed for one venue is never
+ * offered for another, and an answer that comes after such a move is kept with
+ * the venue it was sent for.
  */
-function RequestAccessForm({ email }: { readonly email: string }): React.ReactElement {
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+function RequestAccessForm({ desk, email, signIn, memory, remember }: {
+  readonly desk: AccessDesk;
+  readonly email: string;
+  readonly signIn: string;
+  readonly memory: RequestMemory;
+  readonly remember: RememberRequest;
+}): React.ReactElement {
+  const { open, note, state } = memory;
+  const venueSlug = desk.venueSlug;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    setState("sending");
+    remember(signIn, venueSlug, { state: "sending" });
+    let answered: RequestState;
     try {
       await submitGuestEnquiry({
-        venueSlug: TRADES_HALL_ENQUIRY_VENUE_SLUG,
+        venueSlug,
         // Sent from the website, not the walkthrough.
         source: "website",
         email,
@@ -35,16 +162,20 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
           ? `Venue access request from ${email}. ${note.trim()}`
           : `Venue access request from ${email}.`,
       });
-      setState("sent");
-    } catch {
-      setState("error");
+      answered = "sent";
+    } catch (error) {
+      // Nothing is sent for another venue in its place, whatever the failure.
+      answered = failedRequestState(error);
     }
+    // An answer that comes once another sign-in has the card belongs to nobody here now.
+    if (signInAt(useAuthStore.getState()) !== signIn) return;
+    remember(signIn, venueSlug, { state: answered });
   };
 
   if (state === "sent") {
     return (
       <p role="status" className="workspace-access__request-sent">
-        Request sent. The venue will reply to {email}.
+        Request recorded for {desk.venue}, with {email}.
       </p>
     );
   }
@@ -52,7 +183,7 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
   if (!open) {
     return (
       <p>
-        <button type="button" className="workspace-access__request-open" onClick={() => { setOpen(true); }}>
+        <button type="button" className="workspace-access__request-open" onClick={() => { remember(signIn, venueSlug, { open: true }); }}>
           Request access
         </button>
       </p>
@@ -62,26 +193,74 @@ function RequestAccessForm({ email }: { readonly email: string }): React.ReactEl
   const sending = state === "sending";
   return (
     <form className="workspace-access__request" onSubmit={(event) => { void handleSubmit(event); }}>
-      <label htmlFor="workspace-access-note">Anything the venue should know? (optional)</label>
+      <p id="workspace-access-desk" className="workspace-access__request-desk">{desk.goesTo}</p>
+      <label htmlFor="workspace-access-note">A note with your request (optional)</label>
       <textarea id="workspace-access-note" name="note" rows={3} maxLength={500} value={note}
-        disabled={sending} onChange={(event) => { setNote(event.target.value); }} />
-      <button type="submit" disabled={sending} aria-busy={sending}>
-        {sending && <ActivityIndicator size={18} />}
-        {sending ? "Sending…" : "Send request"}
-      </button>
+        aria-describedby="workspace-access-desk"
+        disabled={sending} onChange={(event) => { remember(signIn, venueSlug, { note: event.target.value }); }} />
+      {/* Once the venue is known to take no requests, sending again cannot help, and each try would spend one of
+          the few requests an hour the public route allows this connection. The note stays, to copy. */}
+      {state !== "unreachable" && (
+        <button type="submit" disabled={sending} aria-busy={sending}>
+          {sending && <ActivityIndicator size={18} />}
+          {sending ? "Sending…" : "Send request"}
+        </button>
+      )}
       {state === "error" && <p role="alert">That request did not send. Please try again.</p>}
+      {state === "unconfirmed" && (
+        <p role="alert">We could not confirm that this request arrived. Sending it again may record it twice.</p>
+      )}
+      {state === "unreachable" && (
+        <p role="alert">
+          To reach {desk.venue}, ask your contact there to invite {email}. It takes no requests here.
+        </p>
+      )}
     </form>
+  );
+}
+
+/**
+ * The card's "Use another account": the same way out as the staff header's
+ * Sign Out (leave-device.ts). A person confirmed in this tab with this same
+ * sign-in is put in front of the card when a check made behind a later page
+ * is refused or cannot be made (the store lets them go: auth-store.ts,
+ * failAccessCheck). Layout changes kept on this device under their name are
+ * asked about first and removed, then this device's alerts are forgotten, and
+ * only then does the account sign out. After a reload nobody has been
+ * confirmed in this tab, so nothing is asked: what such a person kept stays
+ * until it expires or they return. The button stays in sight, so staying needs
+ * no other focus.
+ */
+function UseAnotherAccount({ identity, signingOut, onLeaving, onOvertaken, signOut }: {
+  readonly identity: string | null;
+  readonly signingOut: boolean;
+  readonly onLeaving: () => void;
+  readonly onOvertaken: () => void;
+  readonly signOut: () => void;
+}): React.ReactElement {
+  const keptWork = useSignOutLayouts(personConfirmedHere(identity), () => undefined);
+  return (
+    <>
+      <button type="button" className="workspace-access__secondary" disabled={signingOut}
+        aria-busy={signingOut} onClick={() => { leaveThisDevice({ askFirst: keptWork.askFirst, onLeaving, onOvertaken, signOut }); }}>
+        {signingOut && <ActivityIndicator size={18} />}
+        {signingOut ? "Signing out…" : "Use another account"}
+      </button>
+      {keptWork.question}
+    </>
   );
 }
 
 /** Keep a signed-in account out of operational pages until access is resolved. */
 export function WorkspaceAccessGate({ children }: { readonly children: ReactNode }): React.ReactElement {
-  const { accessStatus, accessEmail, error, retryAccess } = useAuthStore();
+  const { accessStatus, accessEmail, accessIdentity, error, retryAccess } = useAuthStore();
   const { signOut, openUserProfile } = useClerk();
   const { isLoaded, isSignedIn, user } = useUser();
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [requests, setRequests] = useState<RequestsOfSignIn>({ signIn: "", byVenue: {} });
+  const desk = accessDeskFor(addressVenueSlug(useParams<{ venueSlug?: string }>().venueSlug));
 
   if (accessStatus !== "checking" && accessStatus !== "pending" && accessStatus !== "error") {
     return <>{children}</>;
@@ -100,11 +279,7 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
       setProfileError("Account settings did not open. Please try again.");
     }
   };
-  const handleSignOut = async (): Promise<void> => {
-    setSigningOut(true);
-    setSignOutError(null);
-    // Clerk signs out, then leaves the page: nothing on it should hold that.
-    letPageGo(true);
+  const finishSignOut = async (): Promise<void> => {
     try {
       await signOut({ redirectUrl: "/login" });
     } catch {
@@ -114,9 +289,33 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
       setSigningOut(false);
     }
   };
+  const signIn = signInAt({ accessIdentity, accessEmail });
+  const remember: RememberRequest = (forSignIn, venueSlug, change) => {
+    setRequests((all) => {
+      const byVenue: RequestsOfSignIn["byVenue"] = all.signIn === forSignIn ? all.byVenue : {};
+      return { signIn: forSignIn, byVenue: { ...byVenue, [venueSlug]: { ...(byVenue[venueSlug] ?? FRESH_REQUEST), ...change } } };
+    });
+  };
+  const handleLeaving = (): void => {
+    setSigningOut(true);
+    setSignOutError(null);
+    // The sign-in provider signs out, then leaves the page: nothing on it should hold that.
+    letPageGo(true);
+  };
+  // Another sign-in took the tab before this one was gone: the page holds again, and the way out is offered again.
+  const handleOvertaken = (): void => {
+    letPageGo(false);
+    setSigningOut(false);
+  };
 
   return (
     <main className="workspace-access" aria-label="Your Venviewer account">
+      {/* On a planner path the arrival curtain would hide this card for good: lift it once the card asks
+          something of the visitor. While access is still being checked the curtain stays, so a first check
+          that is granted hands the same arrival on to the planner without a flash. After the card has
+          lifted it, the planner covers again: EditorPage begins a new arrival while the layout loads, and
+          the room begins one when it mounts onto a layout already open (registerSceneMount). */}
+      {!checking && <ArrivalCurtainLift />}
       <section className="workspace-access__card">
         <a className="workspace-access__brand" href="/plan">Venviewer</a>
         <h1>{checking ? "Venue access" : needsVerification ? "Verify your email" : pending ? "Venue access pending" : "Connection unavailable"}</h1>
@@ -128,18 +327,25 @@ export function WorkspaceAccessGate({ children }: { readonly children: ReactNode
                 ? "Ask your Venviewer contact to grant this email venue access."
                 : error}</p>
               {pending && <p>Invited? Sign in with your invitation email.</p>}
-              {pending && accessEmail !== null && accessEmail !== "" && <RequestAccessForm email={accessEmail} />}
             </>}
           </>
+        )}
+        {/* The request form belongs to the sign-in being refused and to the venue it is for. The card keeps
+            it while access is checked again or cannot be confirmed, so a note typed and the receipt of a request
+            sent are still there when the answer comes back. Another sign-in, or another venue, gets a form of
+            its own. */}
+        {pending && !needsVerification && accessEmail !== null && accessEmail !== "" && (
+          <RequestAccessForm key={`${signIn} ${desk.venueSlug}`} desk={desk} email={accessEmail} signIn={signIn}
+            memory={(requests.signIn === signIn ? requests.byVenue[desk.venueSlug] : undefined) ?? FRESH_REQUEST}
+            remember={remember} />
         )}
         <div className="workspace-access__actions">
           {!checking && needsVerification && <button type="button" onClick={handleOpenProfile} disabled={signingOut}>Open account settings</button>}
           {!checking && <button type="button" onClick={retryAccess} disabled={signingOut}>Check my access</button>}
-          <button type="button" className="workspace-access__secondary" disabled={signingOut}
-            aria-busy={signingOut} onClick={() => { void handleSignOut(); }}>
-            {signingOut && <ActivityIndicator size={18} />}
-            {signingOut ? "Signing out…" : "Use another account"}
-          </button>
+          {/* Keyed by the sign-in: a question about one person's kept layouts goes when another sign-in takes
+              the card, so nobody else can discard them. */}
+          <UseAnotherAccount key={accessIdentity ?? ""} identity={accessIdentity} signingOut={signingOut}
+            onLeaving={handleLeaving} onOvertaken={handleOvertaken} signOut={() => { void finishSignOut(); }} />
           <a className="workspace-access__secondary" href="/">Back to Venviewer</a>
         </div>
         {profileError !== null && profileError !== "" && <p role="alert">{profileError}</p>}

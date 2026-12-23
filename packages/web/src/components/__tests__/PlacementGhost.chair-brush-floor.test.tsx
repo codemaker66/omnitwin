@@ -15,6 +15,7 @@ import { usePlacementStore } from "../../stores/placement-store.js";
 import { useRoomDimensionsStore } from "../../stores/room-dimensions-store.js";
 import { useSelectionStore } from "../../stores/selection-store.js";
 import { useTouchGestureStore } from "../../stores/touch-gesture-store.js";
+import { drawnPierRuns } from "../../lib/__tests__/drawn-pier-runs.js";
 
 const graphics = vi.hoisted(() => ({ get: vi.fn<() => {
   scene: Scene;
@@ -58,7 +59,7 @@ function runFrame(): void {
 function openRoom(name: string, snapEnabled: boolean): Walls {
   const geometry = roomGeometries[name];
   if (geometry === undefined) throw new Error(`no geometry for ${name}`);
-  useRoomDimensionsStore.getState().setDimensions(plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight));
+  useRoomDimensionsStore.getState().setDimensions(plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, drawnPierRuns(name)));
   usePlacementStore.setState({ placedItems: [], ghostPosition: null, ghostRotation: 0, ghostValid: false, ghostInvalidReason: null, snapEnabled });
   return geometry.wallPolygon;
 }
@@ -153,11 +154,12 @@ it("shows no chair for a brush none of which stands on the floor, and sets none"
   expect(release(to)).toEqual([]);
 });
 
-it("shows and sets in the Grand Hall what it always did: the preview from the pointer's own points, the set chairs from the grid's", () => {
+it("shows in the Grand Hall, with the grid on, exactly the row from the grid's point that it then sets", () => {
   useRoomDimensionsStore.getState().setDimensions(GRAND_HALL_RENDER_DIMENSIONS);
   usePlacementStore.setState({ placedItems: [], ghostPosition: null, ghostRotation: 0, ghostValid: false, ghostInvalidReason: null, snapEnabled: true });
   const shown = brushTo([-3.2, 1.1], [2.4, 3.6]);
-  // Ten chairs 0.57 m apart from the press, as the preview has always drawn them; nine from the grid point, as the release has always set them.
-  expect(shown).toEqual(Array.from({ length: 10 }, (_, index) => `${(-3.2 + 0.57 * index).toFixed(3)}, 1.100`));
-  expect(release([2.4, 3.6])).toEqual(Array.from({ length: 9 }, (_, index) => `${(-3 + 0.57 * index).toFixed(3)}, 1.000`));
+  // Nine chairs 0.57 m apart from the grid point. Until T-1028 ten were shown, from the press itself, and these nine were set.
+  const row = Array.from({ length: 9 }, (_, index) => `${(-3 + 0.57 * index).toFixed(3)}, 1.000`);
+  expect(shown).toEqual(row);
+  expect(release([2.4, 3.6])).toEqual(row);
 });

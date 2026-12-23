@@ -6,7 +6,6 @@ import {
   countByKind,
   distanceToItemM,
   doorPoint,
-  fireEgressClear,
   floorUsedPercent,
   formatDimensions,
   getLayerRows,
@@ -206,34 +205,19 @@ describe("distanceToItemM", () => {
   });
 });
 
-describe("fireEgressClear", () => {
-  it("returns true for a scene with no doors", () => {
-    const noDoors: BlueprintScene = {
-      ...DEMO_SCENE,
-      room: { ...DEMO_SCENE.room, doors: [] },
-      items: DEMO_SCENE.items,
-    };
-    expect(fireEgressClear(noDoors)).toBe(true);
-  });
-
-  it("returns false when a table sits on a door", () => {
-    const blocked: BlueprintScene = {
-      ...DEMO_SCENE,
-      items: [round("t", 4, 0.5)], // Directly under a north-wall door at x=4
-    };
-    expect(fireEgressClear(blocked)).toBe(false);
-  });
-});
-
 describe("computeStatusMetrics", () => {
   it("returns the composite metric shape", () => {
     const m = computeStatusMetrics(DEMO_SCENE);
     expect(m).toHaveProperty("totalSeats");
     expect(m).toHaveProperty("roundCount");
     expect(m).toHaveProperty("floorUsedPercent");
-    expect(m).toHaveProperty("fireEgressClear");
     expect(typeof m.totalSeats).toBe("number");
-    expect(typeof m.fireEgressClear).toBe("boolean");
+  });
+
+  // No door position is recorded for a room, so the 2D view gives no verdict
+  // on its exits (docs/engineering/planner-honest-numbers.md).
+  it("carries no verdict on the exits", () => {
+    expect(computeStatusMetrics(DEMO_SCENE)).not.toHaveProperty("fireEgressClear");
   });
 
   it("matches manually-computed seats on DEMO_SCENE", () => {

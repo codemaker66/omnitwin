@@ -16,9 +16,7 @@ import type { PlacedObjectBatchItem } from "./placed-object-batch.js";
 // other write of a guest plan's pieces holds to the notes the plan holds, and
 // is refused in the same words wherever it would lose one: the public and
 // signed-in batches and the single-piece change are settled here, note by
-// note; the single-piece removal and the planner socket's removals refuse to
-// take a piece that holds a note. The socket's updates cannot touch a note:
-// they never carry one, and keep the stored note.
+// note; the single-piece removal refuses to take a piece that holds a note.
 // ---------------------------------------------------------------------------
 
 type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -85,12 +83,11 @@ export function settledMetadata(
  * Must run inside the save's transaction, after the revision is advanced, so
  * the notes read are the ones this save replaces: every route that writes a
  * plan's notes holds the plan's row first, so no note can be written between
- * this read and the batch. The retention pass (services/piece-note-retention.ts),
- * which takes the layout FOR KEY SHARE, which a revision advance does not wait
- * on, may still remove one in between, and the batch would then write it back.
- * The signed-in batch closes that by holding the layout FOR UPDATE before it
- * reads (routes/placed-objects.ts). The public save does not: there a later
- * pass removes the note again.
+ * this read and the batch. The retention pass (services/piece-note-retention.ts)
+ * takes the layout FOR NO KEY UPDATE, the lock the revision advance takes: the
+ * pass waits for this save, or this save for the pass, so it removes none in
+ * between either. The signed-in batch also holds the layout FOR UPDATE before
+ * it reads (routes/placed-objects.ts).
  */
 export async function settledNotes(
   tx: Transaction,

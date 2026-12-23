@@ -1,4 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
+import { TRADES_HALL_ROOMS } from "@omnitwin/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildShowcaseTour } from "../../../lib/camera-tour.js";
 import { resetAssemblyRecallForTests, useAssemblyRecallStore } from "../../../floor/assembly/recall.js";
@@ -7,6 +8,7 @@ import { useBookmarkStore } from "../../../stores/bookmark-store.js";
 import { useCockpitStore } from "../../../stores/cockpit-store.js";
 import { useEditorStore } from "../../../stores/editor-store.js";
 import { usePlacementStore } from "../../../stores/placement-store.js";
+import { usePlannerArrivalStore } from "../../../stores/planner-arrival-store.js";
 import { useRoomDimensionsStore } from "../../../stores/room-dimensions-store.js";
 import {
   PRESENT_KEPT_STILL,
@@ -50,6 +52,7 @@ function assemblyOnStageOverFurniture(): void {
 
 beforeEach(() => {
   resetAssemblyRecallForTests();
+  usePlannerArrivalStore.getState().reset();
   useEditorStore.getState().reset();
   useEditorStore.setState({ configId: "config-a" });
   useCockpitStore.getState().reset();
@@ -61,6 +64,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   resetAssemblyRecallForTests();
+  usePlannerArrivalStore.getState().reset();
   usePlacementStore.setState({ placedItems: [] });
   useBookmarkStore.setState({ tour: null });
 });
@@ -224,7 +228,7 @@ describe("Present, kept current", () => {
 
   it("asks for a layout over an empty drawn hall that has no tour", () => {
     useEditorStore.setState({ space: {
-      id: "hall", venueId: "venue", name: "Grand Hall", slug: "grand-hall", widthM: "21", lengthM: "10.5", heightM: "7", floorPlanOutline: [],
+      id: "hall", venueId: "venue", name: "Grand Hall", slug: "grand-hall", widthM: "21.14", lengthM: "10.59", heightM: "7", floorPlanOutline: [...TRADES_HALL_ROOMS[0].floorPlanOutline],
     } });
     act(() => { useAssemblyRecallStore.setState({ onStage: true }); });
     const { result } = renderHook(() => usePlannerPresent());
@@ -240,5 +244,31 @@ describe("Present, kept current", () => {
     // While it plays there, the next press ends it.
     act(() => { useAssemblyRecallStore.setState({ active: true }); });
     expect(result.current).toEqual({ kind: "playing", fast: false, pressEnds: true });
+  });
+
+  it("stays unavailable while the Living Threshold covers or dissolves over a mounted 3D scene and enables once revealed", () => {
+    asksForReducedMotion();
+    assemblyOnStageOverFurniture();
+    let releaseScene: (() => void) | null = null;
+    let session = 0;
+    act(() => {
+      releaseScene = usePlannerArrivalStore.getState().registerSceneMount();
+      session = usePlannerArrivalStore.getState().beginArrival({ stage: "surfaces" });
+    });
+    const { result } = renderHook(() => usePlannerPresent());
+    expect(result.current).toEqual({ kind: "unavailable", reason: PRESENT_NOT_READY });
+    expect(pressPlannerPresent(false)).toBeNull();
+    expect(useAssemblyRecallStore.getState().request).toBeNull();
+
+    // Still held during the exit dissolve so Present never triggers behind a fading curtain.
+    act(() => { usePlannerArrivalStore.getState().markRevealing(session); });
+    expect(result.current).toEqual({ kind: "unavailable", reason: PRESENT_NOT_READY });
+
+    act(() => { usePlannerArrivalStore.getState().finishReveal(session); });
+    expect(result.current).toEqual({ kind: "assembly" });
+    expect(pressPlannerPresent(false)).toBe("assembly");
+    expect(useAssemblyRecallStore.getState().request).toMatchObject({ configId: "config-a", reason: "replay", asked: true });
+
+    act(() => { releaseScene?.(); });
   });
 });

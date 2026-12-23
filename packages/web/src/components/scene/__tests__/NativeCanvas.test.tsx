@@ -201,7 +201,7 @@ vi.mock("@react-three/fiber", async () => {
   };
 });
 
-import { NATIVE_CAPTURE_RETURN_WAIT_MS, NativeCanvas } from "../NativeCanvas.js";
+import { NATIVE_CAPTURE_RETURN_WAIT_MS, NativeCanvas, type NativeLiveFrame } from "../NativeCanvas.js";
 import { nativePrecompilePending, PRECOMPILE_JOB_LIMIT_MS, requestNativePrecompile } from "../../../lib/native-precompile.js";
 import { PlannerWorkContext } from "../planner-work.js";
 import { isNativeCanvasRender } from "../../../lib/native-renderer.js";
@@ -550,6 +550,61 @@ describe("NativeCanvas", () => {
     expect(second.rawRender).toHaveBeenCalledOnce();
     expect(first.rawRender).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("makes no live-frame ticket and asks for no frame when nobody waits for live frames", async () => {
+    render(<NativeCanvas frameloop="demand"><span>Room geometry</span></NativeCanvas>);
+    await start(0);
+    automaticFrame();
+    // The pacer's own ticket only.
+    expect(gpuCompletion.create).toHaveBeenCalledOnce();
+  });
+
+  it("reports a draw once its own GPU work completes, with when it began and its renderer, and asks for the next while wanted", async () => {
+    const rafs: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { rafs.push(callback); return rafs.length; });
+    const onLiveFrame = vi.fn((_frame: NativeLiveFrame) => true);
+    render(<NativeCanvas frameloop="demand" onLiveFrame={onLiveFrame}><span>Room geometry</span></NativeCanvas>);
+    const instance = await start(0);
+    const before = performance.now();
+    automaticFrame();
+    // The pacer's ticket and the live frame's own.
+    expect(gpuCompletion.create).toHaveBeenCalledTimes(2);
+    expect(onLiveFrame, "not before the GPU has finished the draw").not.toHaveBeenCalled();
+    await act(() => { for (const ticket of gpuCompletion.tickets) ticket.finish(); return Promise.resolve(); });
+    expect(onLiveFrame).toHaveBeenCalledOnce();
+    const frame = onLiveFrame.mock.calls[0]?.[0];
+    expect(frame?.renderer).toBe(instance);
+    expect(frame?.createdAt).toBeGreaterThanOrEqual(before);
+    expect(frame?.createdAt).toBeLessThanOrEqual(performance.now());
+    // It wants another: the next frame is asked for, on the next animation frame.
+    fiber.invalidate.mockClear();
+    act(() => { for (const callback of rafs.splice(0)) callback(0); });
+    expect(fiber.invalidate).toHaveBeenCalledOnce();
+
+    // Once it has what it needs it answers false, and no further frame is asked for on its account.
+    onLiveFrame.mockImplementation(() => false);
+    automaticFrame();
+    await act(() => { for (const ticket of gpuCompletion.tickets) ticket.finish(); return Promise.resolve(); });
+    expect(onLiveFrame).toHaveBeenCalledTimes(2);
+    expect(rafs).toHaveLength(0);
+  });
+
+  it("reports no live frame drawn or completed while a precompile holds the frame loop", async () => {
+    const onLiveFrame = vi.fn((_frame: NativeLiveFrame) => true);
+    render(<NativeCanvas frameloop="demand" onLiveFrame={onLiveFrame}><span>Room geometry</span></NativeCanvas>);
+    const instance = await start(0);
+    automaticFrame();
+    let release: () => void = () => undefined;
+    act(() => { void requestNativePrecompile(instance, () => new Promise<void>((resolve) => { release = resolve; })); });
+    // That draw's work completes under the precompile: its shaders were not all ready, so it proves nothing.
+    await act(() => { for (const ticket of gpuCompletion.tickets) ticket.finish(); return Promise.resolve(); });
+    expect(onLiveFrame).not.toHaveBeenCalled();
+    gpuCompletion.create.mockClear();
+    automaticFrame();
+    expect(gpuCompletion.create, "the pacer's ticket only: no live-frame ticket under the precompile").toHaveBeenCalledOnce();
+    release();
+    await flush();
   });
 
   it("aborts pending draws at unmount without producing a late root invalidation", async () => {

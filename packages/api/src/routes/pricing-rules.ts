@@ -1,17 +1,22 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { eq, and, isNotNull, isNull } from "drizzle-orm";
-import { PricingAdviceKeySchema } from "@omnitwin/types";
+import { CreatePricingRuleSchema, PricingAdviceKeySchema, SavedPriceSchema } from "@omnitwin/types";
 import { pricingRules, spaces, venues } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { canAdministerVenue, canManageCommercial, canWritePricing } from "../utils/query.js";
+import { poundsToMinor } from "../services/money.js";
 import { calculatePrice } from "../services/price-calculator.js";
 import type { PricingRuleInput } from "../services/price-calculator.js";
 import {
+  findRateAddedFromAdvice,
+  holdSuggestion,
   listPricingRuleHistory,
   pricingWriteRefusal,
   recordPricingRuleChange,
+  suggestionRateWasAddedFrom,
+  type PricingRuleRow,
 } from "../services/pricing-rule-audit.js";
 
 /** A write by someone outside PRICING_WRITE_ROLES. The words say who can. */
@@ -36,20 +41,25 @@ function refusePricingRead(reply: FastifyReply): FastifyReply {
 // Zod schemas
 // ---------------------------------------------------------------------------
 
-const VenueIdParam = z.object({ venueId: z.uuid() });
-const RuleIdParam = z.object({ venueId: z.uuid(), id: z.uuid() });
+/** An id as PostgreSQL writes it, in lower case. PostgreSQL reads an id the
+ *  same however its letters are cased, and so does this route: one venue is
+ *  one suggestion to hold, and one room is one room to compare and to price. */
+const Id = z.uuid().transform((id) => id.toLowerCase());
 
-const PRICING_TYPES = ["flat_rate", "per_hour", "per_head", "tiered"] as const;
+const VenueIdParam = z.object({ venueId: Id });
+const RuleIdParam = z.object({ venueId: Id, id: Id });
 
 const EstimateBody = z.object({
-  spaceId: z.uuid(),
+  spaceId: Id,
   eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().regex(/^\d{2}:\d{2}$/),
   endTime: z.string().regex(/^\d{2}:\d{2}$/),
   guestCount: z.number().int().min(1).max(10000),
 });
 
-const TierSchema = z.object({ upTo: z.number().positive(), amount: z.number().nonnegative() });
+// A tier's price is a price: whole pence, and no more than the most a price
+// can be, as the rule's own amount.
+const TierSchema = z.object({ upTo: z.number().positive(), amount: SavedPriceSchema });
 
 /**
  * A calendar date that exists and a PostgreSQL date can hold: "2027-02-30",
@@ -64,20 +74,17 @@ function isStorableCalendarDate(value: string): boolean {
 const CalendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isStorableCalendarDate, { message: "Not a calendar date" });
 
-const CreateRuleBody = z.object({
-  spaceId: z.uuid().nullable().optional(),
-  name: z.string().trim().min(1).max(200),
-  type: z.enum(PRICING_TYPES),
-  amount: z.number().nonnegative(),
-  currency: z.string().length(3).default("GBP"),
-  minHours: z.number().int().positive().nullable().optional(),
-  minGuests: z.number().int().positive().nullable().optional(),
+// A rule's fields and their limits are the shared contract's
+// (@omnitwin/types CreatePricingRuleSchema): pounds only, and an amount,
+// least hours and least guests no greater than their columns hold. A write
+// past them is refused here with the field named, never by PostgreSQL. The
+// route adds what is its own: at most 50 tiers, dates that exist, the time of
+// day, and the suggestion a rate follows.
+const CreateRuleBody = CreatePricingRuleSchema.extend({
+  spaceId: Id.nullable().optional(),
   tiers: z.array(TierSchema).max(50).nullable().optional(),
-  dayOfWeekModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
-  seasonalModifiers: z.record(z.string(), z.number().positive()).nullable().optional(),
   validFrom: CalendarDate.nullable().optional(),
   validTo: CalendarDate.nullable().optional(),
-  isActive: z.boolean().default(true),
   // The time of day the rule is for (0089): "HH:MM", both or neither. An
   // until not after its from runs past midnight ("19:00" to "00:30").
   appliesFrom: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable().optional(),
@@ -110,6 +117,60 @@ async function adviceKeyIsThisVenues(db: Database, venueId: string, adviceKey: s
   return rule !== undefined;
 }
 const ADVICE_KEY_MESSAGE = "That suggestion is not one of this venue's";
+
+// One rate from one suggestion. Accepting a suggestion adds a rate for its
+// date; accepting it again would add a second, and both would be charged.
+// A repeat that asks for the rate already there is answered with that rate; a
+// repeat that asks for anything else is refused, with the rate that stands
+// named, so nobody is told a different price was saved.
+const SUGGESTION_ALREADY_FOLLOWED = "SUGGESTION_ALREADY_FOLLOWED";
+function alreadyFollowedWords(standing: PricingRuleRow): string {
+  return `“${standing.name}” is already on the price list from this suggestion, so nothing was added. Change that rate if it should be different.`;
+}
+/** An Undo of a rate whose suggestion has been accepted again since. */
+function notBroughtBackWords(standing: PricingRuleRow): string {
+  return `“${standing.name}” is on the price list from the same suggestion, so this rate was not brought back. Change that rate if it should be different.`;
+}
+
+/** The fields a person sets on a new rule, as the insert writes them. */
+type NewRuleFields = Pick<typeof pricingRules.$inferInsert,
+  "spaceId" | "name" | "type" | "currency" | "minHours" | "minGuests" | "tiers" | "dayOfWeekModifiers"
+  | "seasonalModifiers" | "validFrom" | "validTo" | "isActive" | "appliesFrom" | "appliesUntil"> & { readonly amount: number };
+
+/** JSON with its keys in one order, so two objects that say the same compare equal. */
+function inOneOrder(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(inOneOrder).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, inner]) => `${JSON.stringify(key)}:${inOneOrder(inner)}`).join(",")}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/** "19:00:00" as PostgreSQL holds a time, or "19:00" as it is sent. */
+function clockFace(time: string | null | undefined): string | null {
+  return time === null || time === undefined ? null : time.slice(0, 5);
+}
+
+/** Whether a rate on the list is the very rate a write asks for: every field
+ *  a person sets, the amount to the penny. */
+function isSameRate(standing: PricingRuleRow, asked: NewRuleFields): boolean {
+  return (standing.spaceId ?? null) === (asked.spaceId ?? null)
+    && standing.name === asked.name
+    && standing.type === asked.type
+    && poundsToMinor(Number(standing.amount)) === poundsToMinor(asked.amount)
+    && standing.currency === asked.currency
+    && (standing.minHours ?? null) === (asked.minHours ?? null)
+    && (standing.minGuests ?? null) === (asked.minGuests ?? null)
+    && inOneOrder(standing.tiers) === inOneOrder(asked.tiers)
+    && inOneOrder(standing.dayOfWeekModifiers) === inOneOrder(asked.dayOfWeekModifiers)
+    && inOneOrder(standing.seasonalModifiers) === inOneOrder(asked.seasonalModifiers)
+    && (standing.validFrom ?? null) === (asked.validFrom ?? null)
+    && (standing.validTo ?? null) === (asked.validTo ?? null)
+    && standing.isActive === asked.isActive
+    && clockFace(standing.appliesFrom) === clockFace(asked.appliesFrom)
+    && clockFace(standing.appliesUntil) === clockFace(asked.appliesUntil);
+}
 // A patch may send one side when the other is already stored; the handler
 // judges the pair as it will be stored.
 
@@ -242,13 +303,11 @@ export async function pricingRuleRoutes(
       return reply.status(400).send({ error: ADVICE_KEY_MESSAGE, code: "VALIDATION_ERROR" });
     }
 
-    const rule = await db.transaction(async (tx) => {
-      const [created] = await tx.insert(pricingRules).values({
-      venueId: params.data.venueId,
+    const asked: NewRuleFields = {
       spaceId: parsed.data.spaceId ?? null,
       name: parsed.data.name,
       type: parsed.data.type,
-      amount: String(parsed.data.amount),
+      amount: parsed.data.amount,
       currency: parsed.data.currency,
       minHours: parsed.data.minHours ?? null,
       minGuests: parsed.data.minGuests ?? null,
@@ -260,15 +319,34 @@ export async function pricingRuleRoutes(
       isActive: parsed.data.isActive,
       appliesFrom: parsed.data.appliesFrom ?? null,
       appliesUntil: parsed.data.appliesUntil ?? null,
-      }).returning();
+    };
+    const adviceKey = parsed.data.adviceKey ?? null;
+
+    const outcome = await db.transaction(async (tx) => {
+      if (adviceKey !== null) {
+        // A second press, another tab, or a colleague accepting the same
+        // suggestion at the same moment waits here, then finds the rate the
+        // first made.
+        await holdSuggestion(tx, params.data.venueId, adviceKey);
+        const standing = await findRateAddedFromAdvice(tx, params.data.venueId, adviceKey);
+        if (standing !== undefined) {
+          return isSameRate(standing, asked) ? { kind: "already" as const, rule: standing } : { kind: "differs" as const, rule: standing };
+        }
+      }
+      const [created] = await tx.insert(pricingRules)
+        .values({ ...asked, venueId: params.data.venueId, amount: String(asked.amount) })
+        .returning();
       if (created === undefined) throw new Error("Pricing rule insert returned no row");
       await recordPricingRuleChange(tx, {
-        kind: "created", actorUserId: request.user.id, before: null, after: created, adviceKey: parsed.data.adviceKey ?? null,
+        kind: "created", actorUserId: request.user.id, before: null, after: created, adviceKey,
       });
-      return created;
+      return { kind: "created" as const, rule: created };
     });
 
-    return reply.status(201).send({ data: rule });
+    if (outcome.kind === "differs") {
+      return reply.status(409).send({ error: alreadyFollowedWords(outcome.rule), code: SUGGESTION_ALREADY_FOLLOWED });
+    }
+    return reply.status(outcome.kind === "created" ? 201 : 200).send({ data: outcome.rule });
   });
 
   // PATCH /venues/:venueId/pricing/:id — PRICING_WRITE_ROLES only
@@ -417,19 +495,31 @@ export async function pricingRuleRoutes(
         .limit(1)
         .for("update");
       if (existing === undefined) return null;
+      // A rate added from a suggestion comes back only while no other rate
+      // from that suggestion is on the list: it may have been accepted again
+      // since this rate was deleted, and both would be charged.
+      const adviceKey = await suggestionRateWasAddedFrom(tx, existing.id);
+      if (adviceKey !== null) {
+        await holdSuggestion(tx, existing.venueId, adviceKey);
+        const standing = await findRateAddedFromAdvice(tx, existing.venueId, adviceKey);
+        if (standing !== undefined) return { kind: "followed_since" as const, rule: standing };
+      }
       const [back] = await tx.update(pricingRules)
         .set({ deletedAt: null, isActive: parsed.data.isActive, updatedAt: new Date() })
         .where(eq(pricingRules.id, existing.id))
         .returning();
       if (back === undefined) throw new Error("Pricing rule restore returned no row");
       await recordPricingRuleChange(tx, { kind: "restored", actorUserId: request.user.id, before: existing, after: back });
-      return back;
+      return { kind: "restored" as const, rule: back };
     });
     if (restored === null) {
       return reply.status(404).send({ error: "Deleted pricing rule not found", code: "NOT_FOUND" });
     }
+    if (restored.kind === "followed_since") {
+      return reply.status(409).send({ error: notBroughtBackWords(restored.rule), code: SUGGESTION_ALREADY_FOLLOWED });
+    }
 
-    return { data: restored };
+    return { data: restored.rule };
   });
 
   // POST /venues/:venueId/pricing/estimate — the venue's commercial team only.

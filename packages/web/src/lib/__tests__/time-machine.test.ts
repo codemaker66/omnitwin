@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { ActionSchema } from "@omnitwin/types";
-import type { AuditLogEntry } from "../../api/action-log.js";
-import type { ReplayObject } from "../action-log-replay.js";
+import { ActionSchema, type JsonValue } from "@omnitwin/types";
+import { AuditEntrySchema, type AuditLogEntry } from "../../api/action-log.js";
+import { replayActions, type ReplayObject } from "../action-log-replay.js";
 import { deriveBaseFromLive, documentAtOrdinal, planRestore, timelineMarkers } from "../time-machine.js";
 
 // ---------------------------------------------------------------------------
@@ -307,5 +308,161 @@ describe("planRestore", () => {
     const action = planRestore(documentAtOrdinal(long, 250).objects, deep.objects, CTX, { targetOrdinal: 5 });
     if (action === null) throw new Error("expected a restore action");
     expect((action.payload as { updated: { after: { positionX: number } }[] }).updated[0]?.after.positionX).toBe(5);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A trail the retention pass has been through. On a layout's allergy-note
+// date the API takes each piece's note out of every logged action and marks
+// the record that held it notesRedacted: true (api
+// services/piece-note-retention.ts). The planner records a piece whole, so
+// the mark travels as one of the piece's fields.
+// ---------------------------------------------------------------------------
+
+type RecordedPiece = {
+  readonly id: string;
+  readonly assetDefinitionId: string;
+  readonly positionX: number;
+  readonly positionY: number;
+  readonly positionZ: number;
+  readonly rotationY: number;
+  readonly scale: number;
+  readonly groupId: null;
+  readonly label: string;
+  readonly notesRedacted: boolean;
+};
+
+describe("a trail the retention pass has been through", () => {
+  const MARKED: RecordedPiece = {
+    id: "local-1", assetDefinitionId: "round-table-6ft", positionX: 1, positionY: 0, positionZ: 2, rotationY: 0, scale: 1,
+    groupId: null, label: "Table 5", notesRedacted: true,
+  };
+  const REDACTED_TRAIL: readonly AuditLogEntry[] = [
+    entry(10, {
+      intent: "object.place",
+      payload: { label: "Place 6ft Round Table", added: [{ object: MARKED, index: 0 }], removed: [], updated: [], selectionBefore: [], selectionAfter: [] },
+      inverse: { label: "Place 6ft Round Table", added: [], removed: [{ object: MARKED, index: 0 }], updated: [], selectionBefore: [], selectionAfter: [] },
+    }),
+    entry(20, {
+      intent: "object.update",
+      payload: { label: "Edit note", added: [], removed: [], updated: [{ id: "local-1", before: { notes: "" }, after: { notesRedacted: true } }] },
+      inverse: { label: "Edit note", added: [], removed: [], updated: [{ id: "local-1", before: { notesRedacted: true }, after: { notes: "" } }] },
+    }),
+    move(30, "local-1", 1, 6),
+  ];
+
+  it("still reads, travels, anchors and plans a restore", () => {
+    for (const item of REDACTED_TRAIL) {
+      expect(AuditEntrySchema.safeParse(item).success, String(item.ordinal)).toBe(true);
+    }
+    // The piece stands where it stood, without a note.
+    const atNoteEdit = documentAtOrdinal(REDACTED_TRAIL, 20);
+    expect(atNoteEdit.issues).toEqual([]);
+    expect(atNoteEdit.objects).toEqual([MARKED]);
+    // The live room (the editor holds an empty note, not the mark) walks back exactly.
+    const { notesRedacted: _mark, ...unmarked } = MARKED;
+    const live: readonly ReplayObject[] = [{ ...unmarked, positionX: 6, notes: "" }];
+    expect(deriveBaseFromLive(live, REDACTED_TRAIL)).toEqual({ base: [], exact: true });
+    // A restore across it is a valid action, and replays.
+    const restore = planRestore(documentAtOrdinal(REDACTED_TRAIL, 30).objects, atNoteEdit.objects, CTX, { targetOrdinal: 20 });
+    if (restore === null) throw new Error("expected a restore action");
+    expect(ActionSchema.safeParse(restore).success).toBe(true);
+    expect(restore.payload).toMatchObject({ added: [], removed: [], updated: [{ id: "local-1", before: { positionX: 6 }, after: { positionX: 1 } }] });
+    const replayed = documentAtOrdinal([...REDACTED_TRAIL, entry(40, { intent: restore.intent, payload: restore.payload, inverse: restore.inverse })], 40);
+    expect(replayed.issues).toEqual([]);
+    expect(replayed.objects).toEqual([MARKED]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The redactor's own output. The API's unit case (packages/api/src/__tests__/
+// piece-note-retention.test.ts) builds the unredacted trail below from the
+// planner's recorded shapes, runs the real redactor on it, and asserts that
+// the checksum of the two trails is REDACTED_TRAIL_SHA256 and that this file
+// declares that same value; this case asserts its own two copies hash to it.
+// A change to the redactor's output, or to either copy, fails one of them.
+// ---------------------------------------------------------------------------
+
+const REDACTED_TRAIL_SHA256 = "f738865ce3ad318139a2aa847e49777697378f65541d94371a59ff9f6e0c6ec7";
+
+/** sha256 of the value's JSON with every record's keys in order. */
+function trailChecksum(value: unknown): string {
+  const canonical = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(canonical);
+    if (typeof item !== "object" || item === null) return item;
+    return Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, inner]) => [key, canonical(inner)]));
+  };
+  return createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
+}
+
+type TrailPiece = { readonly id: string } & Readonly<Record<string, string | number | boolean | null>>;
+type TrailAction = { readonly intent: string; readonly payload: JsonValue; readonly inverse: JsonValue };
+
+/** A table as the editor store records it. */
+const TRAIL_TABLE: TrailPiece = {
+  id: "local-1", assetDefinitionId: "round-table-6ft", positionX: 1, positionY: 0, positionZ: 2, rotationX: 0, rotationY: 0, rotationZ: 0,
+  scale: 1, sortOrder: 0, clothed: false, clothStyle: null, tableSetting: null, chairStyle: null, centerpiece: null, groupId: null, label: "Table 5",
+};
+
+/** The piece deleted, the deletion undone and redone, then the layout restored to change 2. */
+function deleteUndoRedoRestore(piece: TrailPiece): readonly TrailAction[] {
+  const label = "Delete 6ft Round Table";
+  const unselected = { selectionBefore: [], selectionAfter: [] };
+  const restore = { label: "Restore to change 2", targetOrdinal: 2 };
+  return [
+    {
+      intent: "object.remove",
+      payload: { label, added: [], removed: [{ object: piece, index: 0 }], updated: [], ...unselected },
+      inverse: { label, added: [{ object: piece, index: 0 }], removed: [], updated: [], ...unselected },
+    },
+    { intent: "history.undo", payload: { label }, inverse: { intent: "history.redo", label } },
+    { intent: "history.redo", payload: { label }, inverse: { intent: "history.undo", label } },
+    {
+      intent: "layout.restore",
+      payload: { ...restore, added: [{ object: piece, index: 0 }], removed: [], updated: [] },
+      inverse: { ...restore, added: [], removed: [{ object: piece, index: 0 }], updated: [] },
+    },
+  ];
+}
+
+const UNREDACTED_PIECE_TRAIL = deleteUndoRedoRestore({ ...TRAIL_TABLE, notes: "Table 5: nut allergy" });
+const REDACTED_PIECE_TRAIL = deleteUndoRedoRestore({ ...TRAIL_TABLE, notesRedacted: true });
+
+function withoutNoteFields(objects: readonly ReplayObject[]): readonly Record<string, unknown>[] {
+  return objects.map(({ notes: _notes, notesRedacted: _mark, ...rest }) => rest);
+}
+
+describe("the redactor's own output for a deleted, undone, redone and restored piece", () => {
+  it("is the trail the API's redactor writes, and replays as the unredacted trail does", () => {
+    expect(trailChecksum({ unredacted: UNREDACTED_PIECE_TRAIL, redacted: REDACTED_PIECE_TRAIL })).toBe(REDACTED_TRAIL_SHA256);
+    const plain = UNREDACTED_PIECE_TRAIL.map((action, index) => entry(index + 1, action));
+    const redacted = REDACTED_PIECE_TRAIL.map((action, index) => entry(index + 1, action));
+    for (const item of redacted) {
+      expect(AuditEntrySchema.safeParse(item).success, String(item.ordinal)).toBe(true);
+    }
+
+    // The live room after the pass: the piece stands, its note empty.
+    const live: readonly ReplayObject[] = [{ ...TRAIL_TABLE, notes: "" }];
+    const plainAnchor = deriveBaseFromLive(live, plain);
+    const anchor = deriveBaseFromLive(live, redacted);
+    expect(anchor).toEqual({ base: [{ ...TRAIL_TABLE, notesRedacted: true }], exact: true });
+    expect(withoutNoteFields(anchor.base)).toEqual(withoutNoteFields(plainAnchor.base));
+
+    // The restore is the time machine's own: planned from the unredacted replay.
+    const planned = planRestore(documentAtOrdinal(plain, 3, plainAnchor.base).objects, documentAtOrdinal(plain, 2, plainAnchor.base).objects, CTX, { targetOrdinal: 2 });
+    expect({ payload: planned?.payload, inverse: planned?.inverse })
+      .toEqual({ payload: UNREDACTED_PIECE_TRAIL[3]?.payload, inverse: UNREDACTED_PIECE_TRAIL[3]?.inverse });
+
+    // Every point: no issues, and the same room as the unredacted trail gives.
+    for (const ordinal of [0, 1, 2, 3, 4]) {
+      const at = documentAtOrdinal(redacted, ordinal, anchor.base);
+      const plainAt = documentAtOrdinal(plain, ordinal, plainAnchor.base);
+      expect(at.issues, `ordinal ${String(ordinal)}`).toEqual([]);
+      expect(withoutNoteFields(at.objects), `ordinal ${String(ordinal)}`).toEqual(withoutNoteFields(plainAt.objects));
+    }
+    expect(documentAtOrdinal(redacted, 4, anchor.base).objects).toEqual([{ ...TRAIL_TABLE, notesRedacted: true }]);
+    const replay = replayActions(redacted, anchor.base);
+    expect({ applied: replay.applied, undone: replay.undone, redone: replay.redone, issues: replay.issues })
+      .toEqual({ applied: 2, undone: 1, redone: 1, issues: [] });
   });
 });

@@ -1,0 +1,78 @@
+import { StoredPlanDocumentV1Schema } from "@omnitwin/types/plan-document";
+import { planStoredContentDigest } from "@omnitwin/types/plan-held";
+import { rewritePlanRowTexts, rewriteStoredTexts } from "@omnitwin/types/plan-texts";
+import { isRecord } from "../lib/guest-plan-notes.js";
+import { deepWithoutNames, withoutNames } from "./people-erasure-text.js";
+
+// ---------------------------------------------------------------------------
+// An erased person's names out of a plan's own texts (T-993).
+//
+// A plan kept as one document holds its words twice: in the stored document
+// (plan_documents) and on the rows of its pieces, which are written from it.
+// An erasure rewords both, and they must still say the same afterwards: the
+// check of plans compares them (plan-verify.ts), and the next save writes the
+// rows from the document again.
+//
+// The word an erasure leaves can be longer than the name it stands for, so a
+// text at the most its field holds can come out over it. Such a text is cut
+// back to what its field holds, by one rule for the document and for the row:
+// the shared one (rewriteStoredTexts and rewritePlanRowTexts).
+//
+// Everything here is pure: people-erasure.ts reads the rows and writes them.
+// ---------------------------------------------------------------------------
+
+/** Their names taken out of one text; the text itself when it names nobody. */
+const without = (names: readonly string[]) => (text: string): string => withoutNames(text, names) ?? text;
+
+/**
+ * A row's details without their names, in every text at any depth, by the rule
+ * the stored document is held to; the same details when nothing changed. A
+ * text that fitted its field before still fits it, and a group's id is still
+ * one. A text over its field already is reworded and not cut: no document can
+ * hold it, so the document keeps it as another service's word (`carried`),
+ * which has no length, and the row must say the same. A note over its length
+ * stays the held note it was.
+ */
+export function pieceDetailsWithoutNames<T>(details: T, names: readonly string[]): T {
+  return rewritePlanRowTexts(details, without(names));
+}
+
+/** What an erasure writes of a stored document. */
+export interface RewordedPlanDocument {
+  readonly document: unknown;
+  /** The digest of the reworded document; null for one that cannot be read, which keeps the digest it has. */
+  readonly contentDigest: string | null;
+}
+
+/**
+ * A plan's stored document without their names, with its digest made again:
+ * every text a person wrote on a piece or on what is stacked on it, and every
+ * text at any depth of what the document keeps there for other services. The
+ * result is still a stored document. Null when it names them nowhere.
+ *
+ * One that cannot be read as this version's document (a later version's, or
+ * one damaged by hand) is reworded in every text at any depth, and no digest
+ * is made for it: what cannot be read cannot be digested, and an erasure must
+ * neither fail on it nor leave them named in it.
+ */
+export function planDocumentWithoutNames(document: unknown, names: readonly string[]): RewordedPlanDocument | null {
+  const read = StoredPlanDocumentV1Schema.safeParse(document);
+  if (!read.success) {
+    const reworded = deepWithoutNames(document, names);
+    return reworded === document ? null : { document: reworded, contentDigest: null };
+  }
+  const { stored, changed } = rewriteStoredTexts(read.data, without(names));
+  return changed ? { document: stored, contentDigest: planStoredContentDigest(stored) } : null;
+}
+
+/**
+ * A plan's saved revision, `reworded` being `payload` with their names out of
+ * every text already. When it holds the plan's stored document (`document`,
+ * beside the rows' `objects`), that document is reworded from the one it held
+ * by the rule of the plan's own, so that one that could be read still can.
+ */
+export function planRevisionWithoutNames<T>(payload: T, reworded: T, names: readonly string[]): T {
+  if (!isRecord(payload) || !isRecord(reworded)) return reworded;
+  const held = planDocumentWithoutNames(payload["document"], names);
+  return held === null ? reworded : { ...reworded, document: held.document };
+}

@@ -691,6 +691,198 @@ describe("saveToServer", () => {
   });
 });
 
+// Asking for the saved version after a save clash (the Reload a clash offers)
+// lets this person's unsaved work go. It used to stay in the page, unsaved,
+// until the read landed, with this device's copy already deleted and still
+// said to be kept. So it was sent once more as the planner gave way to the
+// loading screen, and a read that failed left it to be sent again, to the very
+// plan that could not be read, by whatever next settled the layout's work (T-837).
+describe("asking for the saved version after a save clash", () => {
+  const theirVersion = {
+    ...mockConfig,
+    revision: 2,
+    objects: [
+      {
+        id: "obj-1", configurationId: "cfg-1", assetDefinitionId: "a-1",
+        positionX: "5.0", positionY: "0.0", positionZ: "2.0",
+        rotationX: "0.0", rotationY: "0.0", rotationZ: "0.0",
+        scale: "1.0", sortOrder: 0, metadata: null,
+      },
+    ],
+  };
+
+  /** A plan read from the server and changed here, whose save is refused because someone else's change got there first. */
+  async function unsavedWorkMeetsAClash(): Promise<ReturnType<typeof useEditorStore.getState>["objects"]> {
+    configMock.getPublicConfig.mockResolvedValue(mockConfig);
+    await useEditorStore.getState().loadConfiguration("cfg-1", false);
+    const base = useEditorStore.getState().objects;
+    useEditorStore.getState().updateObject("obj-1", { positionX: 9 });
+    conflictApi.parseRevisionConflict.mockReturnValueOnce({
+      expectedRevision: 1, currentRevision: 2, message: "Layout changed on the server.", changedBy: null, changedAt: null,
+    });
+    configMock.publicBatchSave.mockRejectedValueOnce(new Error("stale"));
+    // The clash reads their version, to say what they changed.
+    configMock.getPublicConfig.mockResolvedValue(theirVersion);
+    await useEditorStore.getState().saveToServer(false);
+    expect(useEditorStore.getState()).toMatchObject({ isDirty: true, keptOnDevice: true, isSaving: false });
+    expect(useEditorStore.getState().saveConflict).not.toBeNull();
+    return base;
+  }
+
+  /** The person asks for the saved version, and its read fails. */
+  async function askForTheSavedVersionAndFail(): Promise<void> {
+    configMock.getPublicConfig.mockRejectedValue(new Error("Network failed"));
+    await useEditorStore.getState().reloadAfterConflict(false);
+    expect(useEditorStore.getState().error).toBe("Network failed");
+  }
+
+  it("lets the unsaved work go at once, so a read that then fails leaves nothing to send or to call kept", async () => {
+    const { saveBeforeLayoutChange, setEditorLiveHooks } = await import("../stores/editor-store.js");
+    const base = await unsavedWorkMeetsAClash();
+    const savesAtTheClash = configMock.publicBatchSave.mock.calls.length;
+    const toldTheRoom = vi.fn();
+    setEditorLiveHooks({ onLocalChange: toldTheRoom, onSaved: vi.fn() });
+
+    try {
+      await askForTheSavedVersionAndFail();
+
+      const after = useEditorStore.getState();
+      expect(after).toMatchObject({ isDirty: false, keptOnDevice: false, pendingChanges: 0, saveConflict: null });
+      expect(after.objects).toEqual(base);
+      expect(localStorage.getItem(anonymousPlannerDraftKey("cfg-1"))).toBeNull();
+      // Others in the room may hold the newer version: this page's older document is not sent to them as a change.
+      expect(toldTheRoom).not.toHaveBeenCalled();
+      // Neither a step back nor a step forward brings the work back.
+      after.undo();
+      useEditorStore.getState().redo();
+      expect(useEditorStore.getState().objects).toEqual(base);
+      expect(useEditorStore.getState().isDirty).toBe(false);
+      // Whatever settles this layout's work next sends nothing and notes nothing as kept.
+      await expect(saveBeforeLayoutChange()).resolves.toBe("saved");
+      expect(configMock.publicBatchSave.mock.calls.length).toBe(savesAtTheClash);
+      expect(useEditorStore.getState().leftBehind).toBeNull();
+    } finally {
+      setEditorLiveHooks(null);
+    }
+  });
+
+  it("keeps what was done in the action log, as a reload that works does, and goes on recording afterwards", async () => {
+    const { useActionLogStore } = await import("../stores/action-log-store.js");
+    await unsavedWorkMeetsAClash();
+    // A further change after the clash: its gesture is still open when the saved version is asked for.
+    useEditorStore.getState().bumpHistoryEpoch();
+    useEditorStore.getState().updateObject("obj-1", { positionZ: 7 });
+    const logged = useActionLogStore.getState().entries.length;
+
+    await askForTheSavedVersionAndFail();
+
+    // That gesture is sealed into the log before the timeline starts again.
+    expect(useActionLogStore.getState().entries.length).toBe(logged + 1);
+    // A gesture on the new timeline is recorded once the next one buries it.
+    useEditorStore.getState().updateObject("obj-1", { positionX: 3 });
+    useEditorStore.getState().bumpHistoryEpoch();
+    useEditorStore.getState().updateObject("obj-1", { positionZ: 4 });
+    expect(useActionLogStore.getState().entries.length).toBe(logged + 2);
+  });
+
+  it("ends a drag still in progress, whose document is gone", async () => {
+    await unsavedWorkMeetsAClash();
+    const drag = useEditorStore.getState().beginHistoryGesture();
+    if (drag === null) throw new Error("the drag did not begin");
+    expect(useEditorStore.getState().isHistoryGestureCurrent(drag)).toBe(true);
+
+    await askForTheSavedVersionAndFail();
+
+    expect(useEditorStore.getState().isHistoryGestureCurrent(drag)).toBe(false);
+  });
+
+  it("leaves a note about another layout's work standing", async () => {
+    await unsavedWorkMeetsAClash();
+    const note = { configId: "cfg-other", roomName: "Saloon", kept: true, savesOnReturn: true };
+    useEditorStore.setState({ leftBehind: note });
+
+    await askForTheSavedVersionAndFail();
+
+    expect(useEditorStore.getState().leftBehind).toEqual(note);
+  });
+
+  it("changes nothing under a save still in flight: Keep mine, pressed a moment before, finishes with the document it sent", async () => {
+    await unsavedWorkMeetsAClash();
+    let landKeepMine: (saved: Awaited<ReturnType<typeof configMock.publicBatchSave>>) => void = () => undefined;
+    configMock.publicBatchSave.mockReturnValueOnce(new Promise((resolve) => { landKeepMine = resolve; }));
+    const keeping = useEditorStore.getState().keepMine(false);
+    expect(useEditorStore.getState().isSaving).toBe(true);
+    const sent = useEditorStore.getState().objects;
+    const saves = configMock.publicBatchSave.mock.calls.length;
+
+    await askForTheSavedVersionAndFail();
+
+    // The document is the one that save carries: their version is not put under it as if it were a change made here.
+    expect(useEditorStore.getState().objects).toBe(sent);
+    landKeepMine({
+      revision: 3,
+      objects: [
+        {
+          id: "obj-1", configurationId: "cfg-1", assetDefinitionId: "a-1",
+          positionX: String(9 / RENDER_SCALE), positionY: "0.0", positionZ: "2.0",
+          rotationX: "0.0", rotationY: "0.0", rotationZ: "0.0",
+          scale: "1.0", sortOrder: 0, metadata: null,
+        },
+      ],
+    });
+    await expect(keeping).resolves.toBe(true);
+    expect(useEditorStore.getState()).toMatchObject({ isDirty: false, isSaving: false, configRevision: 3 });
+    expect(configMock.publicBatchSave.mock.calls.length).toBe(saves);
+  });
+});
+
+// A read that fails stays on record: which plan it was for, and whether it was
+// made as someone signed in. The planner's page says a plan would not open from
+// this record, and only at that plan's own address (T-837).
+describe("the record of a read that failed", () => {
+  it("names the plan, and says the read was made as a visitor", async () => {
+    configMock.getPublicConfig.mockRejectedValue(new Error("Network failed"));
+
+    await useEditorStore.getState().loadConfiguration("cfg-1", false);
+
+    expect(useEditorStore.getState()).toMatchObject({
+      isLoading: false, error: "Network failed", failedRead: { configId: "cfg-1", signedIn: false },
+    });
+  });
+
+  it("says when the read was made as someone signed in", async () => {
+    configMock.getConfig.mockRejectedValue(new Error("Network failed"));
+
+    await useEditorStore.getState().loadConfiguration("cfg-1", true);
+
+    expect(useEditorStore.getState().failedRead).toEqual({ configId: "cfg-1", signedIn: true });
+  });
+
+  it("is put away as the next read begins, before that read has its answer", async () => {
+    configMock.getPublicConfig.mockRejectedValue(new Error("Network failed"));
+    await useEditorStore.getState().loadConfiguration("cfg-1", false);
+    configMock.getPublicConfig.mockReturnValue(new Promise(() => undefined));
+
+    void useEditorStore.getState().loadConfiguration("cfg-2", false);
+
+    expect(useEditorStore.getState()).toMatchObject({ isLoading: true, failedRead: null });
+  });
+
+  it("is put away as a new plan is asked for, and none is made when that request fails", async () => {
+    configMock.getPublicConfig.mockRejectedValue(new Error("Network failed"));
+    await useEditorStore.getState().loadConfiguration("cfg-1", false);
+    let refuse: (reason: unknown) => void = () => undefined;
+    configMock.createPublicConfig.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+
+    const asked = useEditorStore.getState().createPublicConfig("s-1");
+    expect(useEditorStore.getState().failedRead).toBeNull();
+    refuse(new Error("No plan could be made"));
+    await expect(asked).rejects.toThrow("No plan could be made");
+
+    expect(useEditorStore.getState()).toMatchObject({ isLoading: false, error: "No plan could be made", failedRead: null });
+  });
+});
+
 describe("createPublicConfig", () => {
   it("creates config and stores in localStorage", async () => {
     configMock.createPublicConfig.mockResolvedValue({

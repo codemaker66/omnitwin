@@ -1,4 +1,4 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyGuestList, type Guest, type GuestList } from "../../../lib/guest-list/model.js";
 import { tablePlanAZ } from "../../../lib/guest-list/paper.js";
@@ -69,5 +69,31 @@ describe("GuestRows", () => {
     const duplicateKeys = errors.mock.calls.filter((call) => call.map(String).join(" ").includes("same key"));
     expect.soft(duplicateKeys, "React's duplicate-key warnings").toEqual([]);
     expect(letters).toEqual(["L", "Ł", "O", "Ø"]);
+  });
+
+  it("moves the keyboard to Add photo when Remove photo goes with the portrait", () => {
+    const seated = seatedList(["Ada Lamb"]);
+    const list: GuestList = { ...seated, guests: seated.guests.map((guest) => ({ ...guest, photoId: uuid(501) })) };
+    const onRemovePhoto = vi.fn<(guestId: string) => Promise<void>>().mockResolvedValue(undefined);
+    const rows = (photoUrls: ReadonlyMap<string, string>) => (
+      <GuestRows
+        list={list}
+        filter="all"
+        moving={null}
+        onChoose={() => undefined}
+        onChange={() => undefined}
+        photoUrls={photoUrls}
+        onAttachPhoto={() => Promise.resolve({ ok: true, photoId: uuid(502), kept: true })}
+        onRemovePhoto={onRemovePhoto}
+        onFocusHead={() => undefined}
+      />
+    );
+    const { rerender } = render(rows(new Map([[uuid(501), "blob:local-portrait-501"]])));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ada Lamb" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove photo" }));
+    expect(onRemovePhoto).toHaveBeenCalledWith(uuid(1000));
+    rerender(rows(new Map()));
+    expect(screen.queryByRole("button", { name: "Remove photo" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Add photo" }));
   });
 });

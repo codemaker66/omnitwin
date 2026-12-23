@@ -1,0 +1,165 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  EVENT_ARCHITECT_OPS_EVIDENCE_KINDS,
+  EVENT_ARCHITECT_OPS_REVIEW_SCHEMA_VERSION,
+  type EventArchitectOpsReviewArtifact,
+  type EventArchitectOpsReviewGate,
+} from "@omnitwin/types";
+import { ApiError } from "../../../api/client.js";
+import { EventArchitectOpsReviewPanel } from "../EventArchitectOpsReviewPanel.js";
+
+const { getReview, createReview } = vi.hoisted(() => ({ getReview: vi.fn(), createReview: vi.fn() }));
+vi.mock("../../../api/event-architect.js", () => ({ getEventArchitectOpsReview: getReview, createEventArchitectOpsReview: createReview }));
+
+const NOW = new Date("2026-12-22T10:00:00.000Z");
+const HOUR = 60 * 60 * 1000;
+const DIGEST = "a".repeat(64);
+const CANDIDATE = {
+  candidateId: "11111111-1111-4111-8111-111111111111", snapshotDigest: DIGEST,
+  validation: { proofDigest: DIGEST }, guestFlowEvidence: { artifactHash: DIGEST },
+};
+const id = (last: string): string => `11111111-1111-4111-8111-1111111111${last}`;
+
+function gate(status: EventArchitectOpsReviewGate["status"], validUntil: Date): EventArchitectOpsReviewGate {
+  const seen = new Date(NOW.getTime() - HOUR).toISOString();
+  const artifact: EventArchitectOpsReviewArtifact = {
+    schemaVersion: EVENT_ARCHITECT_OPS_REVIEW_SCHEMA_VERSION, artifactId: id("12"), artifactDigest: DIGEST,
+    candidateId: CANDIDATE.candidateId, runId: id("13"), venueId: id("14"), configurationId: id("15"),
+    decision: status === "rejected" ? "rejected" : "approved", reviewerUserId: id("16"), reviewerAuthority: "venue_manager",
+    requestDigest: DIGEST, snapshotDigest: DIGEST, proofDigest: DIGEST, guestFlowArtifactHash: DIGEST,
+    witnesses: EVENT_ARCHITECT_OPS_EVIDENCE_KINDS.map((kind) => ({ kind, sourceLabel: "Survey", sourceReference: "Sheet 4", contentDigest: DIGEST, observedAt: seen })),
+    note: "Measured and walked.", reviewedAt: seen, validUntil: validUntil.toISOString(),
+  };
+  return {
+    candidateId: CANDIDATE.candidateId, status, blockingForOpsCompilation: status !== "approved",
+    requiredData: ["surveyed_door_positions", "reviewed_route_model", "venue_operations_signoff"],
+    activeArtifact: status === "approved" ? artifact : null, history: [artifact],
+  };
+}
+
+async function open(): Promise<void> {
+  render(<EventArchitectOpsReviewPanel candidate={CANDIDATE} requestDigest={DIGEST} canReview />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+}
+
+function fillReview(): void {
+  for (const field of screen.getAllByLabelText("Source label")) fireEvent.change(field, { target: { value: "Survey of 2 December" } });
+  for (const field of screen.getAllByLabelText("Source reference")) fireEvent.change(field, { target: { value: "Survey folder, sheet 4" } });
+  for (const field of screen.getAllByLabelText("SHA-256 content digest")) fireEvent.change(field, { target: { value: DIGEST } });
+  fireEvent.change(screen.getByLabelText("Review note"), { target: { value: "Doors measured and the route walked." } });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOW });
+  getReview.mockReset();
+  createReview.mockReset();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("the operations sign-off on a screen left open", () => {
+  it("stops calling an approval current at the moment it runs out, and asks the server again", async () => {
+    getReview.mockResolvedValue(gate("approved", new Date(NOW.getTime() + 60_000)));
+    await open();
+    expect(screen.getByText("Current approval recorded")).toBeTruthy();
+    expect(screen.getByText("Ops evidence gate resolved")).toBeTruthy();
+    // The server's answer is slow this time: the screen does not wait for it.
+    getReview.mockReturnValue(new Promise(() => undefined));
+    await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+    expect(screen.queryByText("Current approval recorded")).toBeNull();
+    expect(screen.getByText("Latest review has expired")).toBeTruthy();
+    expect(screen.getByText("Ops compilation remains blocked")).toBeTruthy();
+    expect(getReview).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds an approval that lasts longer than a timer can be set for", async () => {
+    getReview.mockResolvedValue(gate("approved", new Date(NOW.getTime() + 80 * 24 * HOUR)));
+    await open();
+    await act(async () => { await vi.advanceTimersByTimeAsync(26 * 24 * HOUR); });
+    expect(screen.getByText("Current approval recorded")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(55 * 24 * HOUR); });
+    expect(screen.getByText("Latest review has expired")).toBeTruthy();
+  });
+
+  it("reads the gate again when the person comes back to the page, and keeps what they are writing", async () => {
+    getReview.mockResolvedValue(gate("approved", new Date(NOW.getTime() + 24 * HOUR)));
+    await open();
+    fireEvent.change(screen.getByLabelText("Review note"), { target: { value: "Half a note" } });
+    getReview.mockResolvedValue(gate("rejected", new Date(NOW.getTime() + 24 * HOUR)));
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText("Latest review rejected Ops admission")).toBeTruthy();
+    expect(screen.getByLabelText("Review note")).toHaveProperty("value", "Half a note");
+  });
+
+  it("does not put a first read that comes late over a review recorded meanwhile", async () => {
+    let first: (read: EventArchitectOpsReviewGate) => void = () => undefined;
+    getReview.mockReturnValueOnce(new Promise((resolve) => { first = resolve; }));
+    createReview.mockResolvedValue(gate("approved", new Date(NOW.getTime() + 24 * HOUR)));
+    await open();
+    fillReview();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Record review" })); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText("Current approval recorded")).toBeTruthy();
+    await act(async () => { first(gate("open", NOW)); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText("Current approval recorded")).toBeTruthy();
+  });
+
+  it("keeps what it last read when reading again fails", async () => {
+    getReview.mockResolvedValue(gate("approved", new Date(NOW.getTime() + 24 * HOUR)));
+    await open();
+    getReview.mockRejectedValue(new Error("offline"));
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByText("Current approval recorded")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("a sign-off the server does not take", () => {
+  it("says a date out of range is the reason, takes the person to it, and keeps the form", async () => {
+    getReview.mockResolvedValue(gate("open", NOW));
+    createReview.mockRejectedValue(new ApiError(400, "Ops review validity must be between one hour and 90 days", "INVALID_REVIEW_VALIDITY"));
+    await open();
+    fillReview();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Record review" })); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByRole("alert").textContent).toContain("Valid until must be between one hour and 90 days from now. Nothing was recorded.");
+    expect(document.activeElement).toBe(screen.getByLabelText("Valid until"));
+    expect(screen.getByLabelText("Review note")).toHaveProperty("value", "Doors measured and the route walked.");
+  });
+
+  it("names the evidence whose date is in the future, when that is the reason", async () => {
+    getReview.mockResolvedValue(gate("open", NOW));
+    createReview.mockRejectedValue(new ApiError(400, "Ops review validity must be between one hour and 90 days", "INVALID_REVIEW_VALIDITY"));
+    await open();
+    fillReview();
+    const seen = screen.getAllByLabelText<HTMLInputElement>("Observed at")[1];
+    if (seen === undefined) throw new Error("no second date");
+    fireEvent.change(seen, { target: { value: seen.value } });
+    // The computer's clock is put back after the date was typed.
+    vi.setSystemTime(new Date(NOW.getTime() - 2 * HOUR));
+    const form = seen.closest("form");
+    if (form === null) throw new Error("no form");
+    await act(async () => { fireEvent.submit(form); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByRole("alert").textContent).toContain("Surveyed door positions: Observed at cannot be later than now. Nothing was recorded.");
+    expect(document.activeElement).toBe(screen.getAllByLabelText("Observed at")[0]);
+  });
+
+  it("gives the server's own reason for any other refusal", async () => {
+    getReview.mockResolvedValue(gate("open", NOW));
+    createReview.mockRejectedValue(new ApiError(409, "Select this candidate before recording its Ops review", "CANDIDATE_NOT_SELECTED"));
+    await open();
+    fillReview();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Record review" })); await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByRole("alert").textContent).toContain("Select this candidate before recording its Ops review. Nothing was recorded.");
+  });
+
+  it("offers only the dates the server takes", async () => {
+    getReview.mockResolvedValue(gate("open", NOW));
+    await open();
+    const until = screen.getByLabelText<HTMLInputElement>("Valid until");
+    expect(Date.parse(until.min) - NOW.getTime()).toBeGreaterThanOrEqual(HOUR);
+    expect(Date.parse(until.max) - NOW.getTime()).toBeLessThanOrEqual(90 * 24 * HOUR);
+    for (const seen of screen.getAllByLabelText<HTMLInputElement>("Observed at")) expect(Date.parse(seen.max)).toBeLessThanOrEqual(NOW.getTime());
+  });
+});

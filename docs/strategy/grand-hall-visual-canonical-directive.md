@@ -40,7 +40,7 @@ As of 2026-08-24, verified directly:
   **Neither change reached this branch.**
 - A second branch exists that this document's first draft missed:
   **`codex/grand-hall-exact-runtime`** (worktree
-  `C:/Users/blake/omnitwin2-grand-hall-exact-runtime`), clean at `9937450a`,
+  `omnitwin2-grand-hall-exact-runtime`), clean at `9937450a`,
   already at true metres, consuming the new BIG Grand Hall capture. It is the
   staging candidate; the rebase guidance below applies to
   `codex/universal-foundry` only.
@@ -61,9 +61,9 @@ This has now been done for you:
 - All 104 files committed to `codex/universal-foundry` as
   `2ba77de2 wip(foundry): commit the universal-foundry working state`.
 - Uncommitted snapshot tarred to
-  `F:/omnitwin2-backups/universal-foundry-uncommitted-2026-08-24.tgz`.
+  `universal-foundry-uncommitted-2026-08-24.tgz`.
 - Full branch bundled and verified to
-  `F:/omnitwin2-backups/universal-foundry-branch-2026-08-24.bundle`.
+  `universal-foundry-branch-2026-08-24.bundle`.
 
 A local commit is not a push. Pushing remains Blake's call. Continue to commit
 in small, honest increments; do not sit on large uncommitted deltas again.
@@ -365,10 +365,10 @@ render in-app, reserve it as an external reference image tied to the same camera
 - The cockpit runtime is pinned to **`Grand_Hall_Small.lcc2`** (182 MB, 52 files,
   7 SOG members, desktop 2,482,968 splats). Its on-disk path is recorded nowhere
   in the repo — **find and record it first.** The gateway will *refuse*
-  `C:/GRAND_HALL_BIG_MODEL_VARIATIONS` at its manifest-name check
+  the local `GRAND_HALL_BIG_MODEL_VARIATIONS` folder at its manifest-name check
   (`local-sog-candidate-gateway.ts` ~1000-1006), so do not point the harness there
   expecting the current corridor to serve it.
-- `C:/GRAND_HALL_BIG_MODEL_VARIATIONS` holds **9 packaging combinations, not
+- The local `GRAND_HALL_BIG_MODEL_VARIATIONS` folder holds **9 packaging combinations, not
   nine independent reconstructions** (verified: the SOG cores in GH_1/2/3 are
   byte-identical, sha256 `ad9ee1a5…`; three identical SOG cores, three SPZ,
   three native-LCC, with optional OBJ/PLY additions — correction credited to

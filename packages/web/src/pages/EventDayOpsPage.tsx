@@ -5,7 +5,8 @@ import {
   eventDisplayName,
   MAX_EARLIER_PRESS_KEYS,
   UpdateOpsTaskStatusConflictSchema,
-  type ChangeFeedItem, type EventDayIssue, type EventDayIssueSeverity, type EventDayIssueStatus,
+  unstorableCharacter,
+  type ChangeFeedItem, type CreateEventDayIssueInput, type EventDayIssue, type EventDayIssueSeverity, type EventDayIssueStatus,
   type EventDayOpsBoard, type OpsTask, type OpsTaskStatus, type SupplierInstruction, type UpdateOpsTaskStatusInput,
 } from "@omnitwin/types";
 import { ZodError } from "zod";
@@ -26,6 +27,11 @@ import {
   type QueueAuthor,
   type QueuedEventDayOp,
 } from "../lib/event-day-offline-queue.js";
+import { deviceKeepsEventDayWork, deviceStamp, issueOperationId, issueQueueKey, keepIssueWhileSending, letGoKeptIssue } from "../lib/event-day-kept.js";
+import { answeredWithin, DEVICE_WAIT_AFTER_FAILED_SEND_MS, DEVICE_WAIT_BEFORE_SENDING_MS, heardByNow } from "../lib/device-answer.js";
+import { newOperationId } from "../lib/operation-id.js";
+import { openRefusedWork, type RefusedWork } from "../lib/refused-work.js";
+import { RefusedWorkLines, type RefusedLine } from "../components/shared/RefusedWorkLines.js";
 import { EventMissionControl } from "../components/mission-control/EventMissionControl.js";
 import "../styles/hallkeeper-register.css";
 import "./EventDayOpsPage.css";
@@ -39,6 +45,7 @@ import { isBoardWorthy } from "./hallkeeper/lib/day-board-state.js";
 import { useVenueClock } from "./hallkeeper/lib/use-venue-timezone.js";
 import { deviceZone, zoneNote } from "../components/hallkeeper/sheet-facts.js";
 import { eventDayKicker } from "../lib/event-day-words.js";
+import { statedGuestCount } from "../lib/stated-guest-count.js";
 
 // ---------------------------------------------------------------------------
 // The event-day board — the hallkeeper's surface while an event is running
@@ -81,6 +88,28 @@ const EMPTY_ISSUE_DRAFT: IssueDraft = {
   detail: "",
   severity: "attention",
 };
+
+/** One report, shared by every press of the same words on the same event
+ *  (submitIssue). Each press holds the report itself, so what one of them
+ *  learns of it the others see, however late they end. Logged counts before
+ *  kept, and kept before not saved. */
+interface IssueReport {
+  readonly id: string;
+  /** How many presses of it are on their way now. */
+  presses: number;
+  /** The server has it: a press of it was answered. */
+  logged: boolean;
+  /** Its row waits on the device to be sent: a press said it is saved there. */
+  kept: boolean;
+  /** The board was closed before a press could say that it is not saved: a row
+   *  the device keeps after all is left for the next sync. */
+  left: boolean;
+}
+
+/** What a report is known by while the form holds it: its event and its words. */
+function issueWords(eventId: string | undefined, draft: IssueDraft): string {
+  return JSON.stringify([eventId, draft.title, draft.detail, draft.severity]);
+}
 
 // Every clock face on this page is the VENUE's wall clock. An un-pinned
 // toLocaleString reads the tablet's zone, which is whatever the device was
@@ -211,10 +240,10 @@ async function readAcknowledgedChangeIds(eventId: string): Promise<ReadonlySet<s
  *  a lock conflict (409 with code RETRY, the API's RETRY_ANSWER; #247),
  *  which wrote nothing. In each a press keeps its row and its key for the
  *  next drain; a write that did land before its answer was lost is answered
- *  from its key. Not a request this page's own schema refuses before it is
- *  sent (api/event-day-ops.ts parses first): wording the issue rules do not
- *  allow, a blank title or an over-long detail is refused the same way
- *  however often it is tried. */
+ *  from its key, and an issue that did from the id this page made for it.
+ *  Not a request this page's own schema refuses before it is sent
+ *  (api/event-day-ops.ts parses first): a blank title or an over-long detail
+ *  is refused the same way however often it is tried. */
 function isRetriableError(err: unknown): boolean {
   if (err instanceof ZodError) return false;
   if (!(err instanceof ApiError)) return true;
@@ -222,19 +251,120 @@ function isRetriableError(err: unknown): boolean {
   return err.status === 409 && err.code === "RETRY";
 }
 
+/** An API that does not yet take staff's own words on the way in refuses them
+ *  in an issue's detail or a task's note with the public-wording rule: a 400
+ *  naming that field with the rule's own (custom) issue, which no other check
+ *  on either field raises. A page that takes them meets one while the web runs
+ *  minutes ahead of the API in a release, or after that API step is rolled
+ *  back; the row waits for the API that takes them. Only that answer: any
+ *  other refusal, of those fields (too long, say) or of another field (an
+ *  escalation note keeps the rule), can never change, and the row goes. */
+function refusedStaffWords(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 400 || err.code !== "VALIDATION_ERROR") return false;
+  const issues: unknown = err.details;
+  return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
+    && "code" in issue && issue.code === "custom"
+    && "path" in issue && Array.isArray(issue.path) && (issue.path[0] === "detail" || issue.path[0] === "note"));
+}
+
 /** Whether a queued change keeps its row after this failure: always, unless
  *  the server refused it for a reason that can never change. An expired
  *  session (401) is no such reason: the client asks for a fresh token for
  *  every request, so the same change may land once someone is signed in
- *  again, under whoever signs in next. Nor is this page's own schema
- *  refusing the row before it is sent (a ZodError): the row may have been
- *  written by another version of the page (both input schemas are strict,
- *  so one field more is refused), or be allowed once the wording rule for
- *  staff's own reports changes. A change pressed live that meets either is
- *  not queued; the page says at once that it was not saved. */
-function keepsQueuedRow(err: unknown): boolean {
-  if (err instanceof ZodError) return true;
-  return isRetriableError(err) || (err instanceof ApiError && err.status === 401);
+ *  again, under whoever signs in next. Nor is a refusal (403) of a person who
+ *  did not make the change: on a shared tablet a row is sent under the next
+ *  person on purpose, and it waits for someone the event's venue team
+ *  includes. The server's refusal (FORBIDDEN) of the very person who made it
+ *  is its answer to the change itself, and the row goes, as it always did
+ *  (sentByItsAuthor); a 403 from anything on the way there, a venue's content
+ *  filter say, is no answer of the server's. Nor is this page's own schema refusing the row before it
+ *  is sent (a ZodError): the row may have been written by another version of
+ *  the page (both input schemas are strict, so one field more is refused).
+ *  Nor is an API from before staff's own words refusing them
+ *  (refusedStaffWords). A change pressed live that meets any of these is not
+ *  queued; the page says at once that it was not saved. */
+function keepsQueuedRow(err: unknown, byItsAuthor: boolean): boolean {
+  if (err instanceof ZodError || refusedStaffWords(err)) return true;
+  if (isRetriableError(err)) return true;
+  if (!(err instanceof ApiError)) return false;
+  return err.status === 401 || (err.status === 403 && !(byItsAuthor && err.code === "FORBIDDEN"));
+}
+
+/** Whether the person signed in now is the one who made a queued row. A row
+ *  queued before rows carried an author is never taken for anybody's own.
+ *  Read as the row goes and again when its answer is in: the answer is about
+ *  whoever was signed in as it went, and where that may have changed on the
+ *  way the row is kept. */
+function sentByItsAuthor(authorUserId: string | undefined): boolean {
+  return authorUserId !== undefined && authorUserId === useAuthStore.getState().user?.id;
+}
+
+/** Whether a queued change the server refused for good waits for the person
+ *  who made it: sent under someone else, the refusal may be about them, not
+ *  the change, and it is theirs to see. Read as the row went
+ *  (`sentByAuthor`, sentByItsAuthor then) and again when the answer is in:
+ *  where either was someone else, it waits. A row with no author waits for
+ *  nobody. */
+function waitsForItsAuthor(authorUserId: string | undefined, sentByAuthor: boolean): boolean {
+  return authorUserId !== undefined && !(sentByAuthor && sentByItsAuthor(authorUserId));
+}
+
+/** Where the board sets aside queued changes the server refused for good. */
+const REFUSED_CHANGES_DB = "omnitwin-event-day-refused";
+
+/** A queued change the server refused for good, as it is kept on the
+ *  device: the row, and the task's title when the board knew it. */
+interface RefusedChange {
+  readonly op: QueuedTaskStatus | QueuedIssue;
+  readonly taskTitle?: string;
+}
+
+type QueuedIssue = Extract<QueuedEventDayOp, { readonly kind: "issue_create" }>;
+
+/** Sets a refused row aside on the device, then clears it from the queue
+ *  (`ack`). Resolves whether it was set aside: a row that could not be stays
+ *  queued, and is still unsent. */
+type SetAside = (op: QueuedTaskStatus | QueuedIssue, err: unknown, ack: () => Promise<unknown>) => Promise<boolean>;
+
+/** Whether a queued change holds text no API will store as written (a NUL
+ *  character, half of a split emoji: unstorableCharacter). This page's own
+ *  schema refuses it before it goes, which would keep it waiting for ever;
+ *  an API from before that check fails on a NUL at the database, an answer
+ *  worth trying again, and stores half an emoji altered. It is never sent;
+ *  it is set aside and named. */
+function holdsUnstorableText(op: QueuedTaskStatus | QueuedIssue): boolean {
+  const texts = op.kind === "issue_create"
+    ? [op.input.title, op.input.detail, op.input.escalationNote ?? ""]
+    : [op.input.note ?? ""];
+  return texts.some((text) => unstorableCharacter(text) !== null);
+}
+
+/** Words as Copy gives them, without the NUL characters no field takes. */
+function copyable(text: string): string {
+  return text.split("\u0000").join("");
+}
+
+/** A refused change, as its line names it. */
+function refusedChangeLine(row: RefusedWork<RefusedChange>, board: EventDayOpsBoard | null): RefusedLine {
+  const { op } = row.work;
+  const why = holdsUnstorableText(op)
+    ? { why: "holds a character that cannot be stored" }
+    : op.kind === "task_status" && row.status === 409
+      ? { why: "was not applied, because the task was changed elsewhere first" }
+      : {};
+  if (op.kind === "issue_create") {
+    const title = copyable(op.input.title);
+    return { key: row.key, item: `Issue “${title}”`, notDone: "logged", words: `${title}\n${copyable(op.input.detail)}`, ...why };
+  }
+  const title = row.work.taskTitle ?? board?.handoffPack?.opsTasks.find((task) => task.id === op.opsTaskId)?.title ?? "A task";
+  const status = statusLabel(op.input.status);
+  return {
+    key: row.key,
+    item: `“${title}” set to ${status}`,
+    notDone: "saved",
+    words: `${title}: ${status}${op.input.note === undefined || op.input.note === null ? "" : `\n${copyable(op.input.note)}`}`,
+    ...why,
+  };
 }
 
 /** What a failed send's answer says of the session: true when the server
@@ -287,6 +417,9 @@ interface TaskPress {
   /** When it was pressed, by this device's clock (every tab on the device
    *  reads the same one, and a queued row's queuedAt comes from it too). */
   readonly pressedAt: string;
+  /** When it was pressed, on the time a queued row's order is stamped with
+   *  (deviceStamp), which never runs backwards on the device. */
+  readonly order: string;
   /** The task as the server had last told this page when this was pressed. */
   readonly seen: ServerTaskWrite;
   /** Who pressed it, kept with its row if it is queued: the row is sent
@@ -370,12 +503,12 @@ function withRowKeys(input: UpdateOpsTaskStatusInput, row: UpdateOpsTaskStatusIn
  *  holds that press. A press made here before it is known by its key, and a
  *  press made here after it is never acked by it. A row from another tab,
  *  or from this page before a reload, is judged by the device's clock: it
- *  is acked when it was queued before this press was made. The ack is more
- *  than a saved request: a row pressed against the very status this press
- *  set would otherwise be written over it when it replays (review DQ7).
- *  Limit: a backward step of the device's clock between another tab's press
- *  and this one can make that tab's later row read as older, and ack it
- *  unsent (review DQ2). */
+ *  is acked when it was queued before this press was made, read from the
+ *  row's order and the press's (deviceStamp), which never run backwards on
+ *  the device whatever its clock does; a row from before rows carried one is
+ *  read from its queuedAt, by the clock. The ack is more than a saved
+ *  request: a row pressed against the very status this press set would
+ *  otherwise be written over it when it replays. */
 async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, landed: TaskPress): Promise<void> {
   const own = presses.get(opsTaskId) ?? [];
   const at = own.indexOf(landed);
@@ -383,12 +516,15 @@ async function ackOlderQueuedPresses(presses: TaskPresses, opsTaskId: string, la
   const earlier = keys(at < 0 ? [] : own.slice(0, at));
   const later = keys(at < 0 ? [] : own.slice(at + 1));
   const pressedAt = Date.parse(landed.pressedAt);
+  const queuedBefore = (op: QueuedTaskStatus): boolean => (op.order === undefined
+    ? Date.parse(op.queuedAt) < pressedAt
+    : op.order < landed.order);
   const queued = await listPendingEventDayOps();
   await Promise.all(queued.flatMap((op) => {
     if (op.kind !== "task_status" || op.opsTaskId !== opsTaskId) return [];
     const key = op.input.idempotencyKey;
     if (key === undefined || later.has(key)) return [];
-    return earlier.has(key) || Date.parse(op.queuedAt) < pressedAt ? [ackEventDayOpIf(op.queueKey, key)] : [];
+    return earlier.has(key) || queuedBefore(op) ? [ackEventDayOpIf(op.queueKey, key)] : [];
   }));
 }
 
@@ -412,6 +548,20 @@ async function rowHolds(opsTaskId: string, idempotencyKey: string): Promise<bool
     && op.opsTaskId === opsTaskId && op.input.idempotencyKey === idempotencyKey);
 }
 
+/** Whether an issue's row is still on the device. A sync reads the queue once
+ *  and then waits on the network for each change in it: by an issue's turn, a
+ *  row that a device slow to answer kept late may have been cleared, since the
+ *  server had taken the issue or the person was told it was not saved
+ *  (submitIssue). A device that does not answer, or cannot say, is no yes: the
+ *  issue is left where it is for the next sync, and this one goes on to the
+ *  changes behind it. It is given the longer wait (device-answer.ts): passed
+ *  over, an issue can wait long for that next sync. */
+async function issueStillQueued(queueKey: string): Promise<boolean> {
+  const asked = listPendingEventDayOps().then((ops) => ops.some((op) => op.queueKey === queueKey), () => false);
+  const device = await answeredWithin(asked, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
+  return device.answered && device.value;
+}
+
 /** The person signed in now, as a queued row names them: their id, and
  *  their name when the account has one. Never their sign-in email, which
  *  would sit on the device until the row is sent. */
@@ -430,16 +580,35 @@ function movedOnTo(err: ApiError): OpsTask | null {
   return parsed.success ? parsed.data.task : null;
 }
 
-/** An API from before replays carried expectedStatus answers it with a 400
- *  that names it as a key it does not know (its body schema is strict).
- *  Only that answer: any other 400 is a refusal like any other (#418,
- *  ruling C). */
-function refusedAsUnknownField(err: unknown): boolean {
+/** An API from before a field (a replay's expectedStatus, an issue's own id)
+ *  answers it with a 400 that names it as a key it does not know (its body
+ *  schema is strict). Only that answer: any other 400 is a refusal like any
+ *  other (#418, ruling C). */
+function refusedAsUnknownField(err: unknown, field: string): boolean {
   if (!(err instanceof ApiError) || err.status !== 400 || err.code !== "VALIDATION_ERROR") return false;
   const issues: unknown = err.details;
   return Array.isArray(issues) && issues.some((issue: unknown) => typeof issue === "object" && issue !== null
     && "code" in issue && issue.code === "unrecognized_keys"
-    && "keys" in issue && Array.isArray(issue.keys) && issue.keys.includes("expectedStatus"));
+    && "keys" in issue && Array.isArray(issue.keys) && issue.keys.includes(field));
+}
+
+/** Sends an issue under the id this page made for it: the one in the input
+ *  when pressed live, the one its queued row keeps beside the input
+ *  (issueId) when replayed. A bridge for a web that runs ahead of the API, as
+ *  sendQueuedStatus is: an API from before issues carried their own id
+ *  refuses the field, and the issue is sent once more without it, as it used
+ *  to be (a lost answer to that send can still log it twice, as before). To
+ *  be removed once the API that knows the id is live and no rollback to one
+ *  without it is planned. */
+async function sendIssue(eventId: string, input: CreateEventDayIssueInput, id: string | undefined = input.id): Promise<EventDayIssue> {
+  const { id: _sentBelow, ...asBefore } = input;
+  if (id === undefined) return createEventDayIssue(eventId, asBefore);
+  try {
+    return await createEventDayIssue(eventId, { ...asBefore, id });
+  } catch (err) {
+    if (!refusedAsUnknownField(err, "id")) throw err;
+    return createEventDayIssue(eventId, asBefore);
+  }
 }
 
 /** Sends a queued status. A bridge for a web that runs ahead of the API
@@ -457,7 +626,7 @@ async function sendQueuedStatus(opsTaskId: string, input: UpdateOpsTaskStatusInp
   try {
     return await updateOpsTaskStatus(opsTaskId, input);
   } catch (err) {
-    if (input.expectedStatus === undefined || !refusedAsUnknownField(err)) throw err;
+    if (input.expectedStatus === undefined || !refusedAsUnknownField(err, "expectedStatus")) throw err;
     const { expectedStatus: _unknownToTheOlderApi, earlierPressKeys: _alsoUnknown, ...asBefore } = input;
     return updateOpsTaskStatus(opsTaskId, asBefore);
   }
@@ -481,6 +650,7 @@ async function replayQueuedTaskStatus(
   presses: TaskPresses,
   op: QueuedTaskStatus,
   heard: (sessionEnded: boolean | null) => void,
+  setAside: SetAside,
 ): Promise<OpsTask | undefined> {
   const key = op.input.idempotencyKey;
   const ack = (): Promise<unknown> => (key === undefined ? ackEventDayOp(op.queueKey) : ackEventDayOpIf(op.queueKey, key));
@@ -501,21 +671,43 @@ async function replayQueuedTaskStatus(
     press.outcome = "sending";
     press.heldBack = false;
   }
+  const byItsAuthor = sentByItsAuthor(op.authorUserId);
   let answer: OpsTask;
   try {
     answer = await sendQueuedStatus(op.opsTaskId, input);
     heard(false);
   } catch (err) {
     heard(sessionEndedBy(err));
-    if (keepsQueuedRow(err)) {
+    if (keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId))) {
       if (press !== undefined) press.outcome = "unsent";
       return undefined;
     }
-    await ack();
     if (err instanceof ApiError && err.status === 409) {
-      // A later word stands on the server; nothing here takes the word back.
+      // A later word stands on the server, and the board shows it as it is;
+      // nothing here takes it back. This change was not applied: it is set
+      // aside and named to whoever made it (the refusal is about the task,
+      // not the person it went under), never dropped without a press. Not
+      // kept aside, it stays queued and unsent.
+      const standing = movedOnTo(err) ?? undefined;
+      if (!(await setAside(op, err, ack))) {
+        if (press !== undefined) press.outcome = "unsent";
+        return standing;
+      }
       if (press !== undefined) press.outcome = "refused";
-      return movedOnTo(err) ?? undefined;
+      return standing;
+    }
+    // Refused for good. Under someone else it waits for its author; for its
+    // author, or for anybody when it has none, it is set aside on the device
+    // and named, never dropped without a press.
+    if (waitsForItsAuthor(op.authorUserId, byItsAuthor)) {
+      if (press !== undefined) press.outcome = "unsent";
+      return undefined;
+    }
+    if (!(await setAside(op, err, ack))) {
+      // Not kept aside: its row is its only copy, and it is still unsent,
+      // so the next sync sends it again rather than take it as superseded.
+      if (press !== undefined) press.outcome = "unsent";
+      return undefined;
     }
     if (press !== undefined) await refusePress(presses, op.opsTaskId, press);
     return undefined;
@@ -596,7 +788,48 @@ export function EventDayOpsPage(): ReactElement {
   const [syncing, setSyncing] = useState(false);
   const [pendingWrites, setPendingWrites] = useState(0);
   const [pendingIssues, setPendingIssues] = useState(0);
+  // The reports on their way now, by their words (submitIssue), and one that
+  // nobody has yet while its words still stand in the form.
+  const issuesOut = useRef<Map<string, IssueReport>>(new Map());
+  // The queue rows of the reports this page is sending now, each with how
+  // many presses share it. Such a row is on the device while its report
+  // travels (submitIssue), but it is not waiting: it is neither counted as
+  // pending nor sent by a sync beside its own send. A press that says the
+  // report is saved on the device takes it out, for the presses of it that
+  // are still on their way too: from then on its row waits as any other does.
+  const issuesSending = useRef<Map<string, number>>(new Map());
+  // Whether this board is still open: what it says once closed reaches nobody.
+  const openRef = useRef(true);
+  useEffect(() => {
+    openRef.current = true;
+    return () => { openRef.current = false; };
+  }, []);
   const [issueDraft, setIssueDraft] = useState<IssueDraft>(EMPTY_ISSUE_DRAFT);
+  // A report that ended neither logged nor kept keeps its id for as long as
+  // the form holds its words as they were sent: pressed again, it is the same
+  // report (submitIssue). Once they are changed it is let go of here, and the
+  // same words typed another time are a report of their own. So are words typed
+  // again once a press of the first was logged or kept, while another press of
+  // it is still on its way: that press holds the report it was made with.
+  useEffect(() => {
+    const inForm = issueWords(eventId, issueDraft);
+    for (const [words, report] of issuesOut.current) {
+      if (words !== inForm && (report.presses === 0 || report.logged || report.kept)) issuesOut.current.delete(words);
+    }
+  }, [eventId, issueDraft, pendingIssues]);
+  // Queued changes the server refused for good, set aside on this device and
+  // named with Copy and Discard until the person discards them: nothing is
+  // dropped without a press (the owner's rule of 5 December 2026). Each is
+  // shown to the person who made it (anybody, for a row with no author).
+  const [refusedStore] = useState(() => openRefusedWork<RefusedChange>(REFUSED_CHANGES_DB));
+  const [refusedChanges, setRefusedChanges] = useState<readonly RefusedWork<RefusedChange>[]>([]);
+  const readRefused = useCallback((): void => {
+    void refusedStore.list().then(setRefusedChanges, () => undefined);
+  }, [refusedStore]);
+  useEffect(() => { readRefused(); }, [readRefused]);
+  const discardRefused = useCallback((key: string): void => {
+    void refusedStore.discard(key).then(readRefused, readRefused);
+  }, [refusedStore, readRefused]);
   const [notice, setNotice] = useState<string | null>(null);
   // The changes last read, or null before any read has landed; since when
   // the reads have been failing, until one lands; and a pressed retry that
@@ -641,6 +874,21 @@ export function EventDayOpsPage(): ReactElement {
   // the sheet printed from it is worse than a board with no time at all.
   const [bookedStartsAt, setBookedStartsAt] = useState<string | null>(null);
   const currentUserId = useAuthStore((store) => store.user?.id ?? null);
+  const boardRef = useRef<EventDayOpsBoard | null>(null);
+  boardRef.current = state.kind === "ready" ? state.board : null;
+  /** Sets aside a queued change the server refused for good (SetAside). */
+  const setAsideRefused = useCallback<SetAside>(async (op, err, ack) => {
+    const taskTitle = op.kind === "task_status"
+      ? boardRef.current?.handoffPack?.opsTasks.find((task) => task.id === op.opsTaskId)?.title
+      : undefined;
+    try {
+      await refusedStore.setAside(op.queueKey, { op, ...(taskTitle === undefined ? {} : { taskTitle }) }, err instanceof ApiError ? err.status : 0);
+    } catch {
+      return false;
+    }
+    await ack();
+    return true;
+  }, [refusedStore]);
   // One request at a time for the event on screen. Without this guard a slow
   // API turns a 10s tick into a queue of overlapping reads that each
   // overwrite the last; a Try again joins the read already out.
@@ -741,7 +989,11 @@ export function EventDayOpsPage(): ReactElement {
     void listPendingEventDayOps()
       // A fact about a room (goal 19 S5) and a step on a floor request (L9)
       // are the Day Board's to send; they are not this page's pending changes.
-      .then((ops) => { setPendingCount(ops.filter((op) => op.kind === "task_status" || op.kind === "issue_create").length); })
+      // Nor is a report this page is sending now.
+      .then((ops) => {
+        setPendingCount(ops.filter((op) => op.kind === "task_status"
+          || (op.kind === "issue_create" && !issuesSending.current.has(op.queueKey))).length);
+      })
       .catch(() => { setPendingCount(0); });
   }, []);
 
@@ -803,16 +1055,18 @@ export function EventDayOpsPage(): ReactElement {
       // A wall tablet left on overnight must not poll a hidden tab.
       if (typeof document !== "undefined" && document.hidden) return;
       void refreshBoard();
+      // A press of a board left before this one opened can have kept its issue, or its sync sent one, since.
+      refreshPendingCount();
     }, POLL_INTERVAL_MS);
     return () => { window.clearInterval(timer); };
-  }, [refreshBoard]);
+  }, [refreshBoard, refreshPendingCount]);
 
   // One drain at a time, guarded here rather than by the rendered `syncing`,
   // which a call made before the next render would not yet see. A drain
   // asked for while one was running, by a press that settled (DQ3) or for a
   // press held back behind that drain's own replay, runs once that one ends,
-  // whether or not the board is still on screen: a board does not sync when
-  // it is opened, so a take-back left queued would wait for a tap. Such a
+  // whether or not the board is still on screen: a take-back left queued
+  // would otherwise wait for the next opening, tap or reconnect. Such a
   // drain is asked for only by a press settling, or while the task's row
   // still holds a press held back here (rowHolds), so they stay bounded.
   const draining = useRef(false);
@@ -839,6 +1093,22 @@ export function EventDayOpsPage(): ReactElement {
         // are the Day Board's to replay; they stay queued here, untouched,
         // for that screen.
         if (op.kind !== "task_status" && op.kind !== "issue_create") continue;
+        // A report this page is sending now is its send's to settle, one
+        // whose row has gone since the queue was read is nobody's to send, and
+        // one the device does not answer for is the next sync's.
+        if (op.kind === "issue_create"
+          && (issuesSending.current.has(op.queueKey) || !(await issueStillQueued(op.queueKey)))) continue;
+        // Text no API will store is never sent: refused for good before it
+        // goes, set aside and named (or kept for its author).
+        if (holdsUnstorableText(op)) {
+          // Nothing goes out: only who is signed in now counts.
+          if (!waitsForItsAuthor(op.authorUserId, sentByItsAuthor(op.authorUserId))) {
+            const key = op.kind === "task_status" ? op.input.idempotencyKey : undefined;
+            await setAsideRefused(op, null, () => (key === undefined ? ackEventDayOp(op.queueKey) : ackEventDayOpIf(op.queueKey, key)));
+          }
+          continue;
+        }
+        const byItsAuthor = sentByItsAuthor(op.authorUserId);
         try {
           if (op.kind === "task_status") {
             // The rule at taskPresses: the server's answer is handled there,
@@ -848,7 +1118,7 @@ export function EventDayOpsPage(): ReactElement {
             replaying.current.add(op.opsTaskId);
             let answered: OpsTask | undefined;
             try {
-              answered = await replayQueuedTaskStatus(taskPresses.current, op, heard);
+              answered = await replayQueuedTaskStatus(taskPresses.current, op, heard, setAsideRefused);
             } finally {
               replaying.current.delete(op.opsTaskId);
             }
@@ -870,17 +1140,22 @@ export function EventDayOpsPage(): ReactElement {
             }
             continue;
           }
-          await createEventDayIssue(op.eventId, op.input);
+          // Under the id it was logged with, if its row has one: a report
+          // whose first answer never came is answered with the issue it made.
+          await sendIssue(op.eventId, op.input, op.issueId);
           heard(false);
           await ackEventDayOp(op.queueKey);
         } catch (err) {
           heard(sessionEndedBy(err));
-          if (!keepsQueuedRow(err)) {
-            await ackEventDayOp(op.queueKey);
+          // Refused for good: set aside and named, or, under someone else,
+          // waiting for its author.
+          if (!keepsQueuedRow(err, byItsAuthor && sentByItsAuthor(op.authorUserId)) && !waitsForItsAuthor(op.authorUserId, byItsAuthor)) {
+            await setAsideRefused(op, err, () => ackEventDayOp(op.queueKey));
           }
         }
       }
       refreshPendingCount();
+      readRefused();
       if (eventId !== undefined) {
         readAcknowledgements();
         readsIssuedRef.current += 1;
@@ -893,7 +1168,7 @@ export function EventDayOpsPage(): ReactElement {
       refreshPendingCount();
       drained();
     });
-  }, [eventId, landRead, readAcknowledgements, refreshPendingCount, heard]);
+  }, [eventId, landRead, readAcknowledgements, refreshPendingCount, heard, setAsideRefused, readRefused]);
   flushQueueRef.current = flushQueue;
 
   /** A press here has settled, landed or not: a later press of this page
@@ -917,6 +1192,22 @@ export function EventDayOpsPage(): ReactElement {
     window.addEventListener("online", flushQueue);
     return () => { window.removeEventListener("online", flushQueue); };
   }, [flushQueue]);
+
+  // Work an earlier visit left on this device (an issue, a task status) is
+  // sent as the board opens, as the hallkeeper sheet sends its ticks: not
+  // only at a tap on Sync or when the browser reports the connection back.
+  // Only on a device that keeps work between visits; nothing is ever left
+  // waiting on one that does not.
+  useEffect(() => {
+    if (eventId === undefined || !deviceKeepsEventDayWork()) return;
+    let open = true;
+    void listPendingEventDayOps()
+      .then((ops) => {
+        if (open && ops.some((op) => op.kind === "task_status" || op.kind === "issue_create")) flushQueueRef.current();
+      })
+      .catch(() => undefined);
+    return () => { open = false; };
+  }, [eventId]);
 
   const board = state.kind === "ready" ? state.board : null;
   const { timeZone, settled: clockSettled } = useVenueClock(board?.event.venueId ?? null);
@@ -1023,6 +1314,9 @@ export function EventDayOpsPage(): ReactElement {
     [board],
   );
   const syncLabel = pendingCount === 0 ? "Synced" : `${String(pendingCount)} pending sync`;
+  const refusedLines = useMemo(() => refusedChanges
+    .filter((row) => row.work.op.authorUserId === undefined || row.work.op.authorUserId === currentUserId)
+    .map((row) => refusedChangeLine(row, board)), [refusedChanges, currentUserId, board]);
   const askSignIn = pendingCount > 0 && sessionEnded;
   const requiredAcknowledgements = useMemo(
     () => (changeFeed ?? [])
@@ -1042,6 +1336,7 @@ export function EventDayOpsPage(): ReactElement {
     const press: TaskPress = {
       input,
       pressedAt: new Date().toISOString(),
+      order: deviceStamp(),
       seen: serverTasks.current.get(task.id) ?? { status: task.status, updatedAt: task.updatedAt },
       author: queueAuthor(),
       outcome: "sending",
@@ -1118,42 +1413,162 @@ export function EventDayOpsPage(): ReactElement {
   const submitIssue = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (eventId === undefined) return;
-    const input = {
+    // The issue's id is made here, in every browser, so that the same report
+    // sent again after an answer that never came (the page queues it then) is
+    // answered by the server with the issue it holds, never logged twice.
+    // A press of the very words still on their way from a press before it
+    // (a double tap: the draft stays until the first is answered) is that
+    // same report, and goes under its id, so the server logs it once. So is a
+    // press of words that could not be logged or saved and still stand in the
+    // form: the server may have taken them, and only its answer been lost. Any
+    // other press is a report of its own, under an id of its own, never
+    // answered with the first one's words; so is the same report on another
+    // event, which the draft can be carried to.
+    const words = issueWords(eventId, issueDraft);
+    const report: IssueReport = issuesOut.current.get(words) ?? { id: newOperationId(), presses: 0, logged: false, kept: false, left: false };
+    // Logged or kept a moment ago, and the form not drawn empty yet.
+    if (report.logged || report.kept) return;
+    report.presses += 1;
+    issuesOut.current.set(words, report);
+    const { id } = report;
+    const input: CreateEventDayIssueInput = {
+      id,
       title: issueDraft.title,
       detail: issueDraft.detail,
       severity: issueDraft.severity,
     };
     const author = queueAuthor();
+    // The form stays open while the report travels. What is typed into it
+    // meanwhile (a line added, the next report begun) is not this report's
+    // to clear: the form is cleared only while it still holds these words, and
+    // only by the press that logged or kept the report first. The same words
+    // standing there after that were typed again, for another.
+    const clearIfStillSent = (): void => {
+      if (report.logged || report.kept) return;
+      setIssueDraft((draft) => (draft.title === input.title && draft.detail === input.detail && draft.severity === input.severity
+        ? EMPTY_ISSUE_DRAFT
+        : draft));
+    };
     setPendingIssues((count) => count + 1);
-    void createEventDayIssue(eventId, input)
+    // On the device BEFORE it is sent, as the very row the queue keeps after
+    // a failure: a page closed, reloaded or discarded while the report is on
+    // its way leaves it there, and the next sync sends it under the same id.
+    // Cleared once the server has answered. Queued after a failure, it keeps
+    // the id: if this send did land, its replay is answered with the issue it
+    // made.
+    const sendingKey = issueQueueKey(issueOperationId(id));
+    issuesSending.current.set(sendingKey, (issuesSending.current.get(sendingKey) ?? 0) + 1);
+    // A device can also never answer (device-answer.ts). The issue is then sent
+    // without it after a moment, and if the send fails, its words are kept in
+    // the form after a longer wait, as when the device could not keep it. A row
+    // the device keeps later is cleared when it lands (letGo).
+    // `keeping` is the write the device was asked for last.
+    let keeping: Promise<QueuedIssue | null> = keepIssueWhileSending(eventId, input, author);
+    const keptBeforeSend = answeredWithin(keeping, DEVICE_WAIT_BEFORE_SENDING_MS);
+    const keptAfterAll = answeredWithin(keeping, DEVICE_WAIT_AFTER_FAILED_SEND_MS);
+    // Whether the report's row may go. What the report is by then decides, not
+    // how this press ended: unless the server has it, its row stays while
+    // another press of it is on its way, which counts on that row if its send
+    // fails, and once it is kept there for the next sync.
+    const mayGo = (): boolean => report.logged || (!report.kept && !report.left && report.presses === 0);
+    // Clears the report from the device: at once, for a row another press of it
+    // left there, and again when the device has answered for this one, whose row
+    // can land long after, or never. The count is read again after each.
+    const letGo = async (): Promise<void> => {
+      const clear = (): Promise<void> => letGoKeptIssue(id, mayGo).then(refreshPendingCount);
+      await Promise.all([clear(), keeping.then(clear)]);
+    };
+    // What is left to do on the device once this press has ended: done
+    // whenever the device answers. Until then the report's row is not taken for
+    // one that waits to be sent, unless it is kept; the form does not wait for
+    // it.
+    let onDevice = (): Promise<void> => Promise.resolve();
+    void keptBeforeSend.then(() => sendIssue(eventId, input))
       .then((issue) => {
         heard(false);
-        setIssueDraft(EMPTY_ISSUE_DRAFT);
+        clearIfStillSent();
+        report.logged = true;
         // The API records the issue as a plan change addressed to staff and
         // hallkeepers (createEventDayIssue, api services/event-day-ops.ts, in
         // the issue's own transaction), which is what raises their
         // notifications; say who hears, so nobody assumes more or less.
         setNotice("Issue logged. Staff and hallkeepers are notified.");
+        // Once, though a double tap answers it twice.
         setState((prev) => prev.kind === "ready"
-          ? { kind: "ready", board: { ...prev.board, issues: [issue, ...prev.board.issues] } }
+          ? { kind: "ready", board: { ...prev.board, issues: [issue, ...prev.board.issues.filter((row) => row.id !== issue.id)] } }
           : prev);
         void refreshBoard();
+        onDevice = letGo;
       })
       .catch((err: unknown) => {
         heard(sessionEndedBy(err));
         if (isRetriableError(err)) {
-          return enqueueEventDayIssueCreate(eventId, input, author)
+          // Already on the device from before the send, as the very row the
+          // queue keeps: it waits as it is. Written again, a write that did
+          // not commit would let the kept one go below.
+          return heardByNow(keeping, keptAfterAll)
+            .then(async (device) => {
+              if (!device.answered) throw new Error("The device never answered.");
+              // Kept, from this press or from another of it: there is nothing
+              // more to ask of the device.
+              if (device.value !== null || report.kept) return;
+              // The device could not keep it before the send. It is asked once
+              // more, and this wait has an end too, counted from here: the
+              // send can have taken longer than that to fail.
+              const again = enqueueEventDayIssueCreate(eventId, input, author);
+              keeping = again.catch(() => null);
+              if (!(await answeredWithin(again, DEVICE_WAIT_AFTER_FAILED_SEND_MS)).answered) throw new Error("The device never answered.");
+            })
             .then(() => {
-              setIssueDraft(EMPTY_ISSUE_DRAFT);
+              // Another press of it was answered first: it is logged, and is
+              // not said to wait.
+              if (report.logged) {
+                onDevice = letGo;
+                return;
+              }
+              // From here on it waits on the device for every press of it: it
+              // is counted, and the next sync's to send.
+              clearIfStillSent();
+              report.kept = true;
+              issuesSending.current.delete(sendingKey);
               refreshPendingCount();
               setNotice("Issue saved on this device and will sync when the connection returns.");
             });
-        } else {
-          setNotice("Issue could not be logged. Check the wording and try again.");
         }
+        // Another press of it was logged or kept: what that press said stands.
+        if (!report.logged && !report.kept) setNotice("Issue could not be logged. Check the wording and try again.");
+        onDevice = letGo;
       })
-      .catch(() => { setNotice("Issue could not be saved on this device. Please try again."); })
-      .finally(() => { setPendingIssues((count) => count - 1); });
+      .catch(() => {
+        // Another press of the very words may have settled the report while
+        // this one waited for the device, and what that press said stands:
+        // logged, it is only cleared from the device; saved there, it is left
+        // there too.
+        if (!report.logged) {
+          if (report.kept) return;
+          setNotice("Issue could not be saved on this device. Please try again.");
+          // Closed before it could say so, the board leaves what the device
+          // keeps in the end: the next sync sends it.
+          if (!openRef.current) {
+            report.left = true;
+            return;
+          }
+        }
+        onDevice = letGo;
+      })
+      .finally(() => {
+        setPendingIssues((count) => count - 1);
+        report.presses -= 1;
+        // Logged or kept, it is over once the form no longer holds its words,
+        // and the same words pressed again are another report. Otherwise it
+        // keeps its id while they stand there (above, where the draft is held).
+        void onDevice().then(() => {
+          const left = (issuesSending.current.get(sendingKey) ?? 1) - 1;
+          if (left === 0) issuesSending.current.delete(sendingKey);
+          else issuesSending.current.set(sendingKey, left);
+          refreshPendingCount();
+        });
+      });
   }, [eventId, issueDraft, refreshBoard, refreshPendingCount, heard]);
 
   const acknowledgeChange = useCallback((change: ChangeFeedItem) => {
@@ -1183,8 +1598,11 @@ export function EventDayOpsPage(): ReactElement {
     setIssueBusyId(issue.id);
     void updateEventDayIssue(eventId, issue.id, patch)
       .then((updated) => {
+        // A change never touches the detail. The answer gives it with each
+        // refused phrase held together for any page (api/event-day-ops.ts),
+        // so the detail shown stays the staff's own words, as last read.
         setState((prev) => prev.kind === "ready"
-          ? { kind: "ready", board: { ...prev.board, issues: prev.board.issues.map((row) => row.id === updated.id ? updated : row) } }
+          ? { kind: "ready", board: { ...prev.board, issues: prev.board.issues.map((row) => row.id === updated.id ? { ...updated, detail: row.detail } : row) } }
           : prev);
         setNotice(doneNotice);
         void refreshBoard();
@@ -1284,7 +1702,8 @@ export function EventDayOpsPage(): ReactElement {
             {formatEventDate(bookedStartsAt ?? readyBoard.event.startsAt, timeZone)}
             {" · "}{formatTime(bookedStartsAt ?? readyBoard.event.startsAt, timeZone)}
             {bookedStartsAt === null ? " (planned)" : ""}
-            {zone === null ? "" : ` · ${zone}`}{" · "}{readyBoard.event.guestCount} guests
+            {zone === null ? "" : ` · ${zone}`}
+            {statedGuestCount(readyBoard.event.guestCount) === null ? "" : ` · ${String(readyBoard.event.guestCount)} guests`}
           </p>
         </div>
         <div className="event-day-sync">
@@ -1303,6 +1722,7 @@ export function EventDayOpsPage(): ReactElement {
       <HallkeeperEventLinks board={readyBoard} />
 
       {notice !== null && <p className="event-day-notice">{notice}</p>}
+      <RefusedWorkLines lines={refusedLines} onDiscard={discardRefused} lineClassName="event-day-notice" buttonClassName="event-day-button secondary" />
       {pendingWrites > 0 && <ActivityStatus>Saving event-day changes…</ActivityStatus>}
 
       {/* Decision 7: this board owns tasks and issues. Mission Control keeps

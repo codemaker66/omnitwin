@@ -28,7 +28,7 @@ reference. No Salesforce code, screens or proprietary material enter the product
 Salesforce's standard records in a venue's daily use: Account, Contact, Lead, Opportunity (Venviewer already
 has deals), Task and Event activities and Notes, with the duplicate rules, related lists and activity timeline
 around them. Field names come from Salesforce's object reference
-(`D:/claude/replacement-map-20261017/research/r1-salesforce-objfields.json`). What Trades House actually uses,
+(`r1-salesforce-objfields.json`, in the replacement map's local research folder). What Trades House actually uses,
 including any custom objects for bookings, is unknown until its export and metadata arrive (section 11).
 
 A veteran refuses to lose: one record per client with every enquiry, deal and event beside it; the activity
@@ -225,8 +225,7 @@ Sales finally reaches the desk (`routes/clients.ts:59`, `lib/role-capabilities.t
 ### 6.8 The desk
 
 The Clients desk becomes the People Book, in the accepted desk grammar. The mockup is
-`docs/design/people-book-2026-10-18/mockup.html` (published for Blake as
-https://claude.ai/artifact/BdQYQKkAqUUEpNKGSVoWFk); its names and figures are illustrative:
+`docs/design/people-book-2026-10-18/mockup.html` (shown to Blake as a private page); its names and figures are illustrative:
 
 - an opening line with the date and a greeting, the title "People", and one sentence on what is owed ("2 possible
   duplicates to look at; 5 follow-ups due this week");
@@ -304,6 +303,6 @@ the desk's exact layout within the house grammar and the mockup.
   6. Also list any custom objects (names ending in `__c`, under Setup, Object Manager), the reports the office runs
      each week, the email templates it sends, and any flows or workflow rules.
   (Source: Salesforce's Data Export Service and Data Loader documentation, as read on 18 October 2026 in
-  `D:/claude/replacement-map-20261017/research/r1-salesforce.md`.)
+  `r1-salesforce.md`, in the replacement map's local research folder.)
 - Whether it sends marketing, and how any consent was collected.
 - Which staff own which client relationships (owners are matched by email).

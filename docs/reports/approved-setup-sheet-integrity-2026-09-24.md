@@ -41,7 +41,7 @@ against stale routes, retries and unmounts; downloads validate PDF media type.
   inventory; the original inventory and outcome requirements remain preserved.
 
 Evidence, screenshots, failed runs and the connected harness are retained at
-`D:/codex/saved-layout-review-proof-20260924/`. Local synthetic fixtures are
+the local evidence folder. Local synthetic fixtures are
 distinct from the existing founder-authenticated production demo inspected
 read-only. Provider and live release results are recorded separately once known.
 

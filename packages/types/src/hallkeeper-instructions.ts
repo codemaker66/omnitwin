@@ -184,6 +184,15 @@ export const PlacedObjectMetadataSchema = z.object({
   groupId: z.string().nullable().optional(),
   displayLabel: z.string().max(80).optional(),
   notes: z.string().max(500).optional(),
+  /**
+   * Written by the planner, new each time, when somebody puts a piece back
+   * after it was taken away (Undo, Redo or "Keep mine"): a page whose own
+   * removal of the piece was made without knowing of that put-back then gives
+   * the removal up. It says nothing of who or when, and is never shown.
+   * Whoever writes a layout whole hands back the mark each piece was read
+   * with; a save that drops one takes that protection off the piece.
+   */
+  putBackAs: z.string().optional(),
 }).loose();
 export type PlacedObjectMetadata = z.infer<typeof PlacedObjectMetadataSchema>;
 
@@ -213,10 +222,9 @@ export function emptyEventInstructions(): EventInstructions {
  * True if the instructions block contains actual content. Used by
  * renderers to skip the "no instructions" empty state cleanly.
  *
- * The live sheet path casts raw configurations.metadata JSONB without
- * parsing it, so `protectedPremises` may be an absent key; that reads as
- * empty. A block holding only Martyn's Law entries still counts as
- * content, otherwise the live sheet would drop them.
+ * `protectedPremises` may be an absent key, which the schema leaves absent;
+ * that reads as empty. A block holding only Martyn's Law entries still counts
+ * as content, otherwise the live sheet would drop them.
  */
 export function hasInstructionContent(i: EventInstructions): boolean {
   if (i.specialInstructions.trim().length > 0) return true;

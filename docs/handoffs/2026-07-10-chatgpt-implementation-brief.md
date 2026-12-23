@@ -6,7 +6,7 @@
 
 ---
 
-You are working on **Venviewer Twin** — a browser-based photorealistic walkthrough of Trades Hall Glasgow (a venue-booking product, like a luxury Matterport rival). The repo is a pnpm monorepo at `c:\Users\blake\omnitwin2`. You will implement three features. Read this entire brief before writing any code.
+You are working on **Venviewer Twin** — a browser-based photorealistic walkthrough of Trades Hall Glasgow (a venue-booking product, like a luxury Matterport rival). The repo is a pnpm monorepo in this repository's working copy. You will implement three features. Read this entire brief before writing any code.
 
 ## Non-negotiable engineering rules
 

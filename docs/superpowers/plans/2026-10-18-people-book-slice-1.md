@@ -96,7 +96,7 @@
 
 - [ ] **Step 1: Bring the branch up to date and build**
 
-Run: `git -C E:/claude/people-book-20261018 merge origin/master`, then `pnpm install --frozen-lockfile` and `pnpm --filter @omnitwin/types build`.
+Run: `git -C <task worktree> merge origin/master`, then `pnpm install --frozen-lockfile` and `pnpm --filter @omnitwin/types build`.
 Expected: a clean merge (the branch holds only design documents) and a green build. The uncommitted edit to the design file stays uncommitted; never stage it.
 
 - [ ] **Step 2: Write the failing test**
@@ -249,13 +249,13 @@ git commit -m "feat(types): the People Book's records, normalisers and merge con
 
 - [ ] **Step 1: Start the two disposable clusters (once; Tasks 4 to 14 reuse them)**
 
-On the fast drive, with the portable binaries at `C:/Users/blake/omnitwin2/.dev-db/pgsql/bin`. Check `netsh interface ipv4 show excludedportrange protocol=tcp` first; 55476 and 55477 must lie outside the reserved ranges.
+On the fast drive, with data folders under `<postgres data folder>` and the portable binaries at `.dev-db/pgsql/bin` in the repository's working copy (`<repository>` below). Check `netsh interface ipv4 show excludedportrange protocol=tcp` first; 55476 and 55477 must lie outside the reserved ranges.
 
 ```powershell
-$bin = "C:/Users/blake/omnitwin2/.dev-db/pgsql/bin"
+$bin = "<repository>/.dev-db/pgsql/bin"
 foreach ($c in @(@{ dir = "route"; port = 55476 }, @{ dir = "platform"; port = 55477 })) {
-  & "$bin/initdb.exe" -D "E:/claude/people-book-20261018-pg/$($c.dir)" -U postgres --auth=trust -E UTF8 --no-locale
-  Start-Process -FilePath "$bin/pg_ctl.exe" -WindowStyle Hidden -ArgumentList @('-D', "E:\claude\people-book-20261018-pg\$($c.dir)", '-o', "`"-p $($c.port) -c listen_addresses=127.0.0.1`"", '-l', "E:\claude\people-book-20261018-pg\$($c.dir).log", 'start')
+  & "$bin/initdb.exe" -D "<postgres data folder>/$($c.dir)" -U postgres --auth=trust -E UTF8 --no-locale
+  Start-Process -FilePath "$bin/pg_ctl.exe" -WindowStyle Hidden -ArgumentList @('-D', "<postgres data folder>/$($c.dir)", '-o', "`"-p $($c.port) -c listen_addresses=127.0.0.1`"", '-l', "<postgres data folder>/$($c.dir).log", 'start')
 }
 # once each port answers:
 & "$bin/psql.exe" -h 127.0.0.1 -p 55476 -U postgres -c "CREATE DATABASE venviewer_route_atomicity_test"
@@ -1200,7 +1200,7 @@ The chief of staff asked on 18 October, before the merge slot: run the migration
 - Create: `packages/api/src/scripts/check-people-book.ts`
 - Create: `packages/api/src/__tests__/check-people-book-postgres.test.ts`
 - Modify: `packages/api/src/scripts/run-platform-postgres-tests.ts` (add the test file)
-- Outside the repository: `D:/claude/people-book-rehearsal-20261018/` (the generator, the logs and `REHEARSAL.md`)
+- Outside the repository: the rehearsal folder (the generator, the logs and `REHEARSAL.md`)
 
 **Interfaces:**
 - Consumes: Task 2's migration and schema; Task 5's fixture for the test.
@@ -1221,11 +1221,11 @@ git commit -m "feat(api): a read-only check of the People Book's backfill (T-665
 
 - [ ] **Step 3: Prepare the rehearsal, safely**
 
-Make a detached worktree of origin/master at `E:/claude/people-book-rehearsal-master`, `pnpm install --frozen-lockfile` and build the API there and in this worktree. Create the database `venviewer_people_rehearsal` on 127.0.0.1:55477. Every command from here on carries `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_people_rehearsal` explicitly. Before the first one, read `src/scripts/migrate-before-deploy.ts`, `src/db/seed.ts` and `drizzle.config.ts`, confirm each takes only that variable, and confirm neither worktree has a `packages/api/.env` (`dotenv/config` never overrides a variable already set). Never run anything with any other database URL.
+Make a detached worktree of origin/master named `people-book-rehearsal-master`, `pnpm install --frozen-lockfile` and build the API there and in this worktree. Create the database `venviewer_people_rehearsal` on 127.0.0.1:55477. Every command from here on carries `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_people_rehearsal` explicitly. Before the first one, read `src/scripts/migrate-before-deploy.ts`, `src/db/seed.ts` and `drizzle.config.ts`, confirm each takes only that variable, and confirm neither worktree has a `packages/api/.env` (`dotenv/config` never overrides a variable already set). Never run anything with any other database URL.
 
 - [ ] **Step 4: Build master's state and give it production's shape**
 
-In the master worktree, run the production migrator exactly as Railway's pre-deploy step does (`node --conditions=omnitwin-dist dist/scripts/migrate-before-deploy.js`), then master's seed (`pnpm --filter @omnitwin/api db:seed`). Then a generator kept in `D:/claude/people-book-rehearsal-20261018/` writes fictional rows through SQL against the 0093 schema, at about twice Trades Hall's likely volume: 10,000 enquiries over three years at the seeded venue and 500 at a second venue; a quarter converted the way today's "Create opportunity" does (an account, a contact made from the enquiry, a deal, five activities, a proposal); repeat clients typing their email with other capitals and spaces; 300 couples sharing one email; 50 contacts whose email is blank; phones in every shape Task 1's `PHONE_CASES` lists; signed-in enquirers; 200 signed-in drafts never submitted; 50 access requests and 50 Venviewer pricing enquiries (`venue-access`, `venue-enquiry`); guest leads, some used at both venues; contacts with phones the live rule refuses ("+44", "TBC", "12345"); deleted contacts. Record each table's row count.
+In the master worktree, run the production migrator exactly as Railway's pre-deploy step does (`node --conditions=omnitwin-dist dist/scripts/migrate-before-deploy.js`), then master's seed (`pnpm --filter @omnitwin/api db:seed`). Then a generator kept in the rehearsal folder writes fictional rows through SQL against the 0093 schema, at about twice Trades Hall's likely volume: 10,000 enquiries over three years at the seeded venue and 500 at a second venue; a quarter converted the way today's "Create opportunity" does (an account, a contact made from the enquiry, a deal, five activities, a proposal); repeat clients typing their email with other capitals and spaces; 300 couples sharing one email; 50 contacts whose email is blank; phones in every shape Task 1's `PHONE_CASES` lists; signed-in enquirers; 200 signed-in drafts never submitted; 50 access requests and 50 Venviewer pricing enquiries (`venue-access`, `venue-enquiry`); guest leads, some used at both venues; contacts with phones the live rule refuses ("+44", "TBC", "12345"); deleted contacts. Record each table's row count.
 
 - [ ] **Step 5: Migrate it as production will**
 
@@ -1245,7 +1245,7 @@ Start the master worktree's API build against the same database on a free port (
 
 - [ ] **Step 9: Record it**
 
-Write `D:/claude/people-book-rehearsal-20261018/REHEARSAL.md`: the commands, the generator's counts, the timings, the checksums, the check's output and every answer in Step 8. Keep the generator and the master worktree for Task 14's rerun; drop the rehearsal database. Task 14 quotes the record in the pull request.
+Write `REHEARSAL.md` in the rehearsal folder: the commands, the generator's counts, the timings, the checksums, the check's output and every answer in Step 8. Keep the generator and the master worktree for Task 14's rerun; drop the rehearsal database. Task 14 quotes the record in the pull request.
 
 ---
 

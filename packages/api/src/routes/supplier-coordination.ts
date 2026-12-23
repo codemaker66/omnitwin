@@ -29,6 +29,8 @@ import {
   type EventPlanAudienceRole,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
+import { besideTheRequest } from "../db/connection-wait.js";
+import { oneAfterAnother } from "../db/one-after-another.js";
 import {
   configurations,
   events,
@@ -168,7 +170,7 @@ function serializeAcknowledgement(row: SupplierAcknowledgementRow): SupplierAckn
 }
 
 async function getSupplierCoordinationPackBundle(
-  db: Database,
+  db: Pick<Database, "select">,
   packId: string,
 ): Promise<SupplierCoordinationPackBundle | null> {
   const [packRow] = await db.select().from(supplierCoordinationPacks)
@@ -176,7 +178,8 @@ async function getSupplierCoordinationPackBundle(
     .limit(1);
   if (packRow === undefined) return null;
 
-  const [itemRows, shareTokenRows, acknowledgementRows] = await Promise.all([
+  // One after another: `db` may be a transaction, one client (oneAfterAnother).
+  const [itemRows, shareTokenRows, acknowledgementRows] = await oneAfterAnother([
     db.select().from(supplierCoordinationPackItems)
       .where(eq(supplierCoordinationPackItems.packId, packId))
       .orderBy(supplierCoordinationPackItems.sortOrder),
@@ -397,7 +400,7 @@ export async function supplierCoordinationRoutes(
     const expiresAt = passExpiryOrRefuse(reply, dateFromOptionalIso(parsed.data.expiresAt), moments.lastAt, now);
     if (expiresAt === null) return reply;
 
-    const insertedPack = await db.transaction(async (tx) => {
+    const created = await db.transaction(async (tx) => {
       const [pack] = await tx.insert(supplierCoordinationPacks).values({
         venueId: source.venueId,
         handoffPackId: source.handoffPackId,
@@ -429,12 +432,15 @@ export async function supplierCoordinationRoutes(
         sortOrder: index,
       })));
 
-      return pack;
+      // The answer, read on the pack's own connection before it commits. Read
+      // after, it could be refused in a full pool: the pack stood but was
+      // answered 503, and sending it again made a second draft pack.
+      const bundle = await getSupplierCoordinationPackBundle(tx, pack.id);
+      if (bundle === null) throw new Error("created supplier coordination pack could not be reloaded");
+      return bundle;
     });
 
-    const bundle = await getSupplierCoordinationPackBundle(db, insertedPack.id);
-    if (bundle === null) throw new Error("created supplier coordination pack could not be reloaded");
-    return reply.status(201).send({ data: bundle });
+    return reply.status(201).send({ data: created });
   });
 
   server.get("/packs/:id", { preHandler: [authenticate] }, async (request, reply) => {
@@ -951,7 +957,9 @@ export async function supplierShareRoutes(
     });
 
     // The response is saved whatever happens here: a notification that
-    // cannot be written is logged, never turned into a failed response.
+    // cannot be written is logged, never turned into a failed response. A
+    // busy minute delays it rather than dropping it, and it never holds the
+    // answer past the request's own time (db/connection-wait.ts).
     // The name is whatever the holder of the link typed, so it is reported as
     // given, never as a verified identity.
     const supplier = resolved.supplierName ?? resolved.pack.title;
@@ -960,20 +968,22 @@ export async function supplierShareRoutes(
       parsed.data.acknowledgedByEmail ?? null,
     ].filter((part): part is string => part !== null && part.length > 0).join(", ");
     const note = parsed.data.note ?? null;
-    try {
-      await notifyVenueRoles(db, {
-        venueId: resolved.pack.venueId,
-        audienceRoles: SUPPLIER_RESPONSE_AUDIENCE,
-        title: parsed.data.status === "needs_clarification"
-          ? `${supplier} has a question`
-          : `${supplier} has read their brief`,
-        body: `${resolved.pack.title}. ${who.length > 0 ? `Name given on the link: ${who}. ` : ""}${note === null ? "No note." : `"${note}"`}`,
-        severity: parsed.data.status === "needs_clarification" ? "attention" : "info",
-        actionPath: resolved.pack.eventId === null ? null : `/ops/events/${resolved.pack.eventId}`,
-      });
-    } catch (error: unknown) {
-      request.log.warn({ err: error, packId: resolved.pack.id }, "supplier response notification failed");
-    }
+    await besideTheRequest(async () => {
+      try {
+        await notifyVenueRoles(db, {
+          venueId: resolved.pack.venueId,
+          audienceRoles: SUPPLIER_RESPONSE_AUDIENCE,
+          title: parsed.data.status === "needs_clarification"
+            ? `${supplier} has a question`
+            : `${supplier} has read their brief`,
+          body: `${resolved.pack.title}. ${who.length > 0 ? `Name given on the link: ${who}. ` : ""}${note === null ? "No note." : `"${note}"`}`,
+          severity: parsed.data.status === "needs_clarification" ? "attention" : "info",
+          actionPath: resolved.pack.eventId === null ? null : `/ops/events/${resolved.pack.eventId}`,
+        });
+      } catch (error: unknown) {
+        request.log.warn({ err: error, packId: resolved.pack.id }, "supplier response notification failed");
+      }
+    });
 
     return reply.status(201).send({ data: serializeAcknowledgement(result) });
   });

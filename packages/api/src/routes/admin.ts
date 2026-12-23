@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { Database } from "../db/client.js";
 import { authenticate, authorizePlatformAdmin } from "../middleware/auth.js";
-import { cleanupPreviewConfigurations, cleanupOrphanedFiles } from "../services/cleanup.js";
+import { cleanupPreviewConfigurations, cleanupOrphanedFiles, type UploadObjectStore } from "../services/cleanup.js";
 import {
   DEFAULT_SNAPSHOT_RETENTION,
   pruneArchivedConfigSnapshots,
@@ -11,13 +11,15 @@ import {
 } from "../services/sheet-snapshot.js";
 import { runHoldReminderPass } from "../services/hold-reminders.js";
 import { isEmailDeliveryConfigured } from "../services/email.js";
-import { removeLapsedDietaryNotes } from "../services/dietary-retention.js";
+import { allergyFailureSentences, removeLapsedDietaryNotes } from "../services/dietary-retention.js";
 import {
   describePeopleRetentionStart,
   eraseLapsedPeople,
   PEOPLE_RETENTION_START_VARIABLE,
+  peopleFailureSentence,
   peopleRetentionSwitch,
 } from "../services/people-retention.js";
+import { pieceNoteFailureSentence } from "../services/piece-note-retention.js";
 import { removeUnusedRememberedNotes } from "../services/dietary-memory.js";
 import { clearLapsedSupplierContacts } from "../services/supplier-arrival-retention.js";
 import { runPageChecks } from "../services/competitor-watch-data.js";
@@ -38,6 +40,11 @@ import { createHttpsPageFetcher, type PageFetcher } from "../services/page-check
 /** The EnvSchema floor, repeated so a deployment that skipped startup
  *  validation still fails closed here. */
 const CRON_TOKEN_MIN_LENGTH = 32;
+
+/** A failure sentence as one more clause of a message; nothing on a clean run. */
+function sentence(failure: string | null): string {
+  return failure === null ? "" : `; ${failure}`;
+}
 
 /** Constant-time equality over the raw bytes. Lengths are compared first
  *  because `timingSafeEqual` throws on a length mismatch; the length of a
@@ -86,9 +93,15 @@ export class SentryVerificationError extends Error {
 
 export async function adminRoutes(
   server: FastifyInstance,
-  opts: { db: Database; pageFetcher?: PageFetcher },
+  opts: {
+    db: Database;
+    pageFetcher?: PageFetcher;
+    /** Where orphaned uploads' objects are deleted; without it, orphans wait. */
+    uploadObjects?: UploadObjectStore;
+  },
 ): Promise<void> {
   const { db } = opts;
+  const uploadObjects: UploadObjectStore = opts.uploadObjects ?? { remove: () => Promise.resolve(false) };
   const pageFetcher = opts.pageFetcher ?? createHttpsPageFetcher();
 
   // POST /admin/cleanup — trigger manual cleanup of stale preview configs,
@@ -99,7 +112,8 @@ export async function adminRoutes(
     preHandler: [authenticate, authorizePlatformAdmin()],
   }, async () => {
     const deletedConfigs = await cleanupPreviewConfigurations(db);
-    const deletedFiles = await cleanupOrphanedFiles(db);
+    const orphanedFiles = await cleanupOrphanedFiles(db, uploadObjects);
+    const deletedFiles = orphanedFiles.deleted;
     const dietaryNotes = await removeLapsedDietaryNotes(db);
     const rememberedNotes = await removeUnusedRememberedNotes(db);
     const people = await eraseLapsedPeople(db);
@@ -108,6 +122,7 @@ export async function adminRoutes(
       data: {
         deletedConfigs,
         deletedFiles,
+        keptOrphanedFiles: orphanedFiles.kept,
         dietaryNotes,
         rememberedNotes,
         people,
@@ -115,12 +130,15 @@ export async function adminRoutes(
         message: `Cleaned up ${String(deletedConfigs)} stale preview configuration(s) and ${String(deletedFiles)} orphaned file(s); `
           + `removed the allergy note from ${String(dietaryNotes.layouts)} layout(s) and ${String(dietaryNotes.sheets)} event sheet(s)`
           + ` past their retention, and from ${String(dietaryNotes.actionLog)} logged change(s)`
+          + allergyFailureSentences(dietaryNotes).map((kept) => `; ${kept}`).join("")
           + `; removed the notes on single pieces from ${String(dietaryNotes.pieceNotes.layouts)} layout(s)`
+          + sentence(pieceNoteFailureSentence(dietaryNotes.pieceNotes))
           + `; removed ${String(rememberedNotes.removed)} remembered note(s) unused for the agreed period`
           + (people.off
             ? `; the 24-month people pass is off (${describePeopleRetentionStart(process.env[PEOPLE_RETENTION_START_VARIABLE])})`
             : `; erased ${String(people.people)} person(s) and ${String(people.enquiries)} enquiry(ies) 24 months after the last contact`
-              + `, leaving ${String(people.deferred.people + people.deferred.enquiries)} for another run`)
+              + `, leaving ${String(people.deferred.people + people.deferred.enquiries)} for another run`
+              + sentence(peopleFailureSentence(people)))
           + `; cleared the contact and note from ${String(supplierContacts.arrivals)} supplier arrival(s) past their retention`,
       },
     };
@@ -223,9 +241,10 @@ export async function adminRoutes(
   // could never be sent afterwards. A dry run still reports, and says so.
   // -------------------------------------------------------------------------
 
+  // Strict: a misspelt `dryRun` must be refused, never taken for a real pass.
   const HoldRemindersBody = z.object({
     dryRun: z.boolean().optional(),
-  });
+  }).strict();
 
   // Two preHandlers rather than one wrapper: when `authenticate` answers 401
   // Fastify stops the lifecycle, so the second never runs. Nothing here

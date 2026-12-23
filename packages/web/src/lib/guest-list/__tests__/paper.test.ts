@@ -5,6 +5,7 @@ import {
   planLabel,
   tablePlanAZ,
   byTable,
+  hostGuide,
   covers,
   placeCards,
   markPrinted,
@@ -430,5 +431,22 @@ describe("markPrinted", () => {
     const before = JSON.stringify(changed);
     markPrinted(changed, NOW);
     expect(JSON.stringify(changed)).toBe(before);
+  });
+});
+
+describe("hostGuide", () => {
+  it("returns tables with shape, seats, initials, party and optional photoId ordered by seat", () => {
+    const base = threeGuests();
+    const photoId = "00000000-0000-4000-8000-000000009999";
+    const list: GuestList = {
+      ...base,
+      tables: base.tables.map((t, i) => (i === 0 ? { ...t, shape: "top-table" } : t)),
+      guests: base.guests.map((g, i) => (i === 0 ? { ...g, photoId } : g)),
+    };
+    const tables = hostGuide(list);
+    expect(tables).toHaveLength(base.tables.length);
+    expect(tables[0]?.shape).toBe("top-table");
+    expect(tables[0]?.guests[0]?.initials.length).toBeGreaterThan(0);
+    expect(tables.flatMap((t) => t.guests).some((g) => g.photoId === photoId)).toBe(true);
   });
 });

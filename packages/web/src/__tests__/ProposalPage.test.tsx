@@ -440,6 +440,39 @@ describe("the decision", () => {
     expect(await screen.findByText("Your changes went to the venue team. This version is on hold until they send the next one.")).toBeTruthy();
   });
 
+  it("holds the name still while the acceptance sends, and gives it back as typed when it does not arrive", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let refuse: (error: unknown) => void = () => undefined;
+    mockApproveProposalShare.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+    renderTokenPage();
+    const name = await screen.findByLabelText<HTMLInputElement>("Your name");
+    fireEvent.change(name, { target: { value: "Bea Crawford" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    await waitFor(() => { expect(mockApproveProposalShare).toHaveBeenCalledTimes(1); });
+    // The acceptance carries the name as pressed.
+    expect(name.readOnly).toBe(true);
+    refuse(new Error("network"));
+    await waitFor(() => { expect(screen.getByLabelText<HTMLInputElement>("Your name").readOnly).toBe(false); });
+    expect(screen.getByLabelText<HTMLInputElement>("Your name").value).toBe("Bea Crawford");
+  });
+
+  it("holds the request for changes still while it sends, and gives it back as typed when it does not arrive", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let refuse: (error: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((_resolve, reject) => { refuse = reject; }));
+    renderTokenPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask for changes…" }));
+    const note = screen.getByTestId<HTMLTextAreaElement>("changes-note");
+    fireEvent.change(note, { target: { value: "Could we seat 130?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to the venue team" }));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Could we seat 130?", kind: "request_changes", version: 1 }); });
+    // What is on its way is what the box shows; the form closes once it is in.
+    expect(note.readOnly).toBe(true);
+    refuse(new Error("network"));
+    await waitFor(() => { expect(screen.getByTestId<HTMLTextAreaElement>("changes-note").readOnly).toBe(false); });
+    expect(screen.getByTestId<HTMLTextAreaElement>("changes-note").value).toBe("Could we seat 130?");
+  });
+
   it("drops its answer at once when the answer's own read finds the version sent again", async () => {
     mockGetProposalShare
       .mockResolvedValueOnce(fixtureProposal())
@@ -619,6 +652,133 @@ describe("the conversation", () => {
     // A link reaches more than one person: a nameless client message is the
     // client's, not "You".
     expect(await thread.findByText("The client")).toBeTruthy();
+  });
+
+  it("keeps words typed while a message is on its way, and clears only the message that posted", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Can we add a cheese table?" } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Can we add a cheese table?", kind: "comment", version: 1 }); });
+    // A second thought, typed after the first while it travels.
+    fireEvent.change(box, { target: { value: "Can we add a cheese table? And a later finish, until 1am?" } });
+    posted({ kind: "comment" });
+    await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").textContent).toBe("Send the message"); });
+    expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe("And a later finish, until 1am?");
+    expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a new message typed over the one on its way whole, even where it begins with the same letters", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Yes" } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1); });
+    fireEvent.change(box, { target: { value: "Yesterday we agreed a later finish." } });
+    posted({ kind: "comment" });
+    await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").textContent).toBe("Send the message"); });
+    expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe("Yesterday we agreed a later finish.");
+  });
+
+  it("takes a sent message off the front of the box though it was sent with a space after it", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Yes " } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledWith("client-token", { body: "Yes", kind: "comment", version: 1 }); });
+    fireEvent.change(box, { target: { value: "Yes Please confirm the menu." } });
+    posted({ kind: "comment" });
+    await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").textContent).toBe("Send the message"); });
+    expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe("Please confirm the menu.");
+  });
+
+  it("keeps a new message whole when the sent one was cleared from the box and typed again as its start", async () => {
+    mockGetProposalShare.mockResolvedValue(fixtureProposal());
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "No" } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1); });
+    // The sent words are taken out of the box, then a new message is begun.
+    fireEvent.change(box, { target: { value: "" } });
+    fireEvent.change(box, { target: { value: "No stairs please" } });
+    posted({ kind: "comment" });
+    await waitFor(() => { expect(screen.getByTestId<HTMLButtonElement>("comment-submit").textContent).toBe("Send the message"); });
+    expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe("No stairs please");
+  });
+
+  it("takes a message that arrived off the box before the proposal is read again", async () => {
+    let reread: (proposal: PublicProposal) => void = () => undefined;
+    mockGetProposalShare
+      .mockResolvedValueOnce(fixtureProposal())
+      .mockReturnValueOnce(new Promise<PublicProposal>((resolve) => { reread = resolve; }));
+    mockCommentOnProposalShare.mockResolvedValue({ kind: "comment" });
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Thank you, that is all." } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    // Delivered: the box is cleared while the proposal is still being read.
+    await waitFor(() => { expect(mockGetProposalShare).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(screen.getByTestId<HTMLTextAreaElement>("comment-input").value).toBe(""); });
+    // Accepted meanwhile: the delivered message is never offered to send another way.
+    reread(fixtureProposal({ status: "accepted", accepted: { by: "Bea Crawford", at: "2026-06-12T09:00:00.000Z" } }));
+    await waitFor(() => { expect(screen.queryByTestId("comment-input")).toBeNull(); });
+    expect(screen.queryByTestId("kept-message")).toBeNull();
+  });
+
+  it("gives back a message typed while the last one posted when the link closes as it lands", async () => {
+    mockGetProposalShare
+      .mockResolvedValueOnce(fixtureProposal())
+      .mockRejectedValueOnce(new ApiError(410, "Gone", "GONE"));
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Can we add a cheese table?" } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1); });
+    fireEvent.change(box, { target: { value: "Can we add a cheese table? And a later finish, until 1am?" } });
+    posted({ kind: "comment" });
+
+    expect(await screen.findByText("This proposal link isn't available")).toBeTruthy();
+    expect(screen.getByTestId("kept-draft").textContent).toBe("And a later finish, until 1am?");
+  });
+
+  it("shows a message typed while the last one posted when the proposal closes as it lands, to send another way", async () => {
+    mockGetProposalShare
+      .mockResolvedValueOnce(fixtureProposal())
+      .mockResolvedValueOnce(fixtureProposal({ status: "accepted", accepted: { by: "Bea Crawford", at: "2026-06-12T09:00:00.000Z" } }));
+    let posted: (value: unknown) => void = () => undefined;
+    mockCommentOnProposalShare.mockReturnValue(new Promise((resolve) => { posted = resolve; }));
+    renderTokenPage();
+    const thread = within(await screen.findByTestId("proposal-comments"));
+    const box = thread.getByTestId<HTMLTextAreaElement>("comment-input");
+    fireEvent.change(box, { target: { value: "Can we add a cheese table?" } });
+    fireEvent.click(thread.getByTestId("comment-submit"));
+    await waitFor(() => { expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(1); });
+    fireEvent.change(box, { target: { value: "Can we add a cheese table? And a later finish, until 1am?" } });
+    posted({ kind: "comment" });
+    // Accepted meanwhile: the box has gone, and the words not yet sent are still on the page.
+    await waitFor(() => { expect(screen.queryByTestId("comment-input")).toBeNull(); });
+    expect(screen.queryByTestId("kept-message")?.textContent).toBe("And a later finish, until 1am?");
+    expect(within(screen.getByTestId("proposal-comments")).getByRole("alert").textContent).toBe("This proposal is no longer taking messages here.");
   });
 
   it("says whose each message is by where it came from, never by the name typed alone", async () => {

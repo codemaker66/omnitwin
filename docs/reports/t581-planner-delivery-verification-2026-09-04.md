@@ -4,7 +4,7 @@ Date: 2026-09-04. Scope: the planner progressive-loading slice of T-581, within 
 
 ## Source and checks
 
-The change is committed on `codex/t581-planner-ladder` at `6dad07fe27e22baba9b96b99c002fc3a880215f3`, in `D:/claude/venviewer-t581-20260904`. The unchanged baseline is `328880ca`, in `D:/claude/venviewer-t581-baseline-20260904`. The changed checkout remained clean during verification. No source edits occurred during a browser run. Neither branch was merged or deployed.
+The change is committed on `codex/t581-planner-ladder` at `6dad07fe27e22baba9b96b99c002fc3a880215f3`, in a separate worktree, `venviewer-t581-20260904`. The unchanged baseline is `328880ca`, in another worktree, `venviewer-t581-baseline-20260904`. The changed checkout remained clean during verification. No source edits occurred during a browser run. Neither branch was merged or deployed.
 
 The planner now shares the walkthrough's delivery state machine. Staged rooms load their coarse cover before refinement, retain that cover if fine tiles fail, use one renderer host and finish with the same final assets. Registered runtime packages keep their direct loading path. Stable callbacks and source identities avoid restarting requests during progress updates. A late retained-source progress defect found in independent review was fixed with a regression that failed before the correction.
 
@@ -24,7 +24,7 @@ Both local optimised builds used the same public draft, real staged tiles, a fre
 
 This is one comparison, not a distribution or a device qualification. The added coarse view costs 7.2 MB and the final response arrived later. Body measurements include browser-launch time. The changed build's first geometry decode callback occurred at 8.947 s from navigation, a different clock. Neither measurement establishes when pixels were presented. The byte-idle probe stopped at 10/11 decodes; the later explicit completion checks avoid treating network completion as decode completion.
 
-Artifacts: `D:/claude/ladder-sweep/codex-local-before-20260904.json`, `codex-local-after-20260904.json`, and the reproducible helper `D:/claude/ladder-sweep/delivery-probe.mjs`.
+Artifacts: `codex-local-before-20260904.json`, `codex-local-after-20260904.json`, and the reproducible helper `delivery-probe.mjs`.
 
 ## Browser environment and interaction
 
@@ -32,9 +32,9 @@ The initial stock headless Chromium 147.0.7727.15 used ANGLE/SwiftShader softwar
 
 The hardware run verified NVIDIA GeForce RTX 4090 / ANGLE D3D11 through browser-level CDP SystemInfo before loading the venue. The optimised planner responded to body reads, layer switches, entering the room, camera drag, Escape and return to the mesh view. There were zero page errors. The same three 401 responses occurred in both builds for anonymous access to truth-mode summary, layout timeline and latest runtime package; they are recorded, not labelled successful integrations.
 
-Diagnostics: `D:/claude/venviewer-t581-measurements/stall-diagnostic-{before,after}.json` and `stall-diagnostic-after-hardware.json`, with matching checkpoint `.jsonl` files and `stall-diagnostic.mjs`.
+Diagnostics: `stall-diagnostic-{before,after}.json` and `stall-diagnostic-after-hardware.json`, with matching checkpoint `.jsonl` files and `stall-diagnostic.mjs`.
 
-The final compiled qualification explicitly waited for `stage=sharp`, 11/11 settled, zero failed and complete=true before interaction. It waited for a nonnull initial camera and measured yaw 0 to 0.046669 radians after an actual drag. Containment, Escape returning to the plan, and Mesh selection all passed. The title/body were present and no development error overlay appeared. Page errors and request failures were empty; the browser closed cleanly. Evidence: `D:/claude/venviewer-t581-measurements/compiled-qualification.json`, with its `.jsonl` checkpoints and `.mjs` helper. An independent reviewer read this artifact and the controlled visual evidence and approved completion of the initial planner slice. No further source change was needed after the hardware environment correction.
+The final compiled qualification explicitly waited for `stage=sharp`, 11/11 settled, zero failed and complete=true before interaction. It waited for a nonnull initial camera and measured yaw 0 to 0.046669 radians after an actual drag. Containment, Escape returning to the plan, and Mesh selection all passed. The title/body were present and no development error overlay appeared. Page errors and request failures were empty; the browser closed cleanly. Evidence: `compiled-qualification.json`, with its `.jsonl` checkpoints and `.mjs` helper. An independent reviewer read this artifact and the controlled visual evidence and approved completion of the initial planner slice. No further source change was needed after the hardware environment correction.
 
 ## Visual coverage
 
@@ -44,9 +44,9 @@ Fine requests were held while the real coarse room and environment settled. The 
 
 Root inspected both images. The sampled view covers the visible floor, walls, window and ceiling in both stages, with no visible tile holes; the final image resolves finer wall-board and chandelier detail. This does not establish coverage at every viewpoint or PSNR fidelity. A subsequent drag changed yaw from 0 to 0.029684 radians; containment, return to plan and mesh selection passed. Page errors and failed requests were empty.
 
-- Coarse image: `D:/claude/venviewer-t581-measurements/coverage-diagnostic-coarse.png`; SHA256 `A7C564065CA962A9E9F78B6EE5000AE0F5174180C82EAA37B71EE781E2C81794`.
-- Final image: `D:/claude/venviewer-t581-measurements/coverage-diagnostic-full.png`; SHA256 `F0DFE2E341B602221E6E26F5D8C2836F5263F6696F9CF2EB90900F1A0079CEAE`.
-- Counters, camera, GPU and checks: `D:/claude/venviewer-t581-measurements/coverage-diagnostic.json`; reproduction: `coverage-diagnostic.mjs`; durable checkpoints: `coverage-diagnostic.jsonl`.
+- Coarse image: `coverage-diagnostic-coarse.png`; SHA256 `A7C564065CA962A9E9F78B6EE5000AE0F5174180C82EAA37B71EE781E2C81794`.
+- Final image: `coverage-diagnostic-full.png`; SHA256 `F0DFE2E341B602221E6E26F5D8C2836F5263F6696F9CF2EB90900F1A0079CEAE`.
+- Counters, camera, GPU and checks: `coverage-diagnostic.json`; reproduction: `coverage-diagnostic.mjs`; durable checkpoints: `coverage-diagnostic.jsonl`.
 
 ## Limits and next work
 

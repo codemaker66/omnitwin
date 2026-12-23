@@ -22,6 +22,7 @@ import {
   type Wall,
   type Walls,
 } from "./walls-the-slow-way.js";
+import { drawnPierRuns } from "./drawn-pier-runs.js";
 
 const SHAPED_ROOMS = ["Robert Adam Room", "Reception Room", "Saloon"] as const;
 
@@ -49,7 +50,7 @@ interface Room {
 function room(name: string): Room {
   const geometry = roomGeometries[name];
   if (geometry === undefined) throw new Error(`no geometry for ${name}`);
-  return { walls: geometry.wallPolygon, straight: straightWalls(geometry.wallPolygon), dims: plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight) };
+  return { walls: geometry.wallPolygon, straight: straightWalls(geometry.wallPolygon), dims: plannerRoomOf(geometry.wallPolygon, geometry.ceilingHeight, drawnPierRuns(name)) };
 }
 
 /** A placed piece as the slow way takes it: a round table a disc, anything else its box, from the catalogue's size and its turn. */

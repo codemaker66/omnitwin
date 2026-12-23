@@ -137,6 +137,62 @@ describe.skipIf(target === undefined)("a Diary move reaches its event, on the mi
     expect((await phaseAt(clearDown)).startsAt).toEqual(at("2026-11-07T22:30:00.000Z"));
   });
 
+  /** Where a phase stands: its start and length, and its room. */
+  async function placed(id: string): Promise<[string | null, number, string | null]> {
+    const [row] = await db.select({ startsAt: schema.eventPhases.startsAt, durationMinutes: schema.eventPhases.durationMinutes, spaceId: schema.eventPhases.spaceId })
+      .from(schema.eventPhases).where(eq(schema.eventPhases.id, id));
+    if (row === undefined) throw new Error("Phase missing");
+    return [row.startsAt?.toISOString() ?? null, row.durationMinutes, row.spaceId];
+  }
+
+  it("leaves the phases where they are when the booking's start edge moves, the Setup keeping its end, both ways and back", async () => {
+    // A wedding hired 09:00 to 01:00, its Setup from 09:00 to 13:00, its ceremony at 13:00, a delivery at 07:00.
+    const f = await venueWithInk(at("2026-11-21T09:00:00.000Z"), at("2026-11-22T01:00:00.000Z"));
+    const setup = await phase(f.eventId, "Setup", f.hallId, at("2026-11-21T09:00:00.000Z"), 240);
+    const ceremony = await phase(f.eventId, "Ceremony & reception", f.hallId, at("2026-11-21T13:00:00.000Z"), 600);
+    const delivery = await phase(f.eventId, "Delivery", f.hallId, at("2026-11-21T07:00:00.000Z"), 30);
+    const still = async (): Promise<unknown> => [await placed(ceremony), await placed(delivery)];
+    const unmoved = [["2026-11-21T13:00:00.000Z", 600, f.hallId], ["2026-11-21T07:00:00.000Z", 30, f.hallId]];
+
+    // An hour less set-up: the hire starts at 10:00, the Setup opens with it and still ends at 13:00.
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-21T10:00:00.000Z" })).ok).toBe(true);
+    expect(await placed(setup)).toEqual(["2026-11-21T10:00:00.000Z", 180, f.hallId]);
+    expect(await still()).toEqual(unmoved);
+    // Undone, everything is where it was.
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-21T09:00:00.000Z" })).ok).toBe(true);
+    expect(await placed(setup)).toEqual(["2026-11-21T09:00:00.000Z", 240, f.hallId]);
+    expect(await still()).toEqual(unmoved);
+    // An hour more: the Setup opens at 08:00 and still ends at 13:00.
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-21T08:00:00.000Z" })).ok).toBe(true);
+    expect(await placed(setup)).toEqual(["2026-11-21T08:00:00.000Z", 300, f.hallId]);
+    expect(await still()).toEqual(unmoved);
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-21T09:00:00.000Z" })).ok).toBe(true);
+    expect(await placed(setup)).toEqual(["2026-11-21T09:00:00.000Z", 240, f.hallId]);
+    // A later end moves nothing.
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { endsAt: "2026-11-22T02:00:00.000Z" })).ok).toBe(true);
+    expect(await placed(setup)).toEqual(["2026-11-21T09:00:00.000Z", 240, f.hallId]);
+    expect(await still()).toEqual(unmoved);
+  });
+
+  it("moves the phases by the move alone when the start moves past the Setup's end, or the room and the length change together", async () => {
+    const f = await venueWithInk(at("2026-11-28T09:00:00.000Z"), at("2026-11-29T01:00:00.000Z"));
+    const setup = await phase(f.eventId, "Setup", f.hallId, at("2026-11-28T09:00:00.000Z"), 240);
+    const ceremony = await phase(f.eventId, "Ceremony & reception", f.hallId, at("2026-11-28T13:00:00.000Z"), 600);
+    // The hire now starts after its Setup ends: the phases keep the planner's hours, and come back exactly.
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-28T14:00:00.000Z" })).ok).toBe(true);
+    expect([await placed(setup), await placed(ceremony)]).toEqual([["2026-11-28T09:00:00.000Z", 240, f.hallId], ["2026-11-28T13:00:00.000Z", 600, f.hallId]]);
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-28T09:00:00.000Z" })).ok).toBe(true);
+    expect([await placed(setup), await placed(ceremony)]).toEqual([["2026-11-28T09:00:00.000Z", 240, f.hallId], ["2026-11-28T13:00:00.000Z", 600, f.hallId]]);
+    // To the Saloon and an hour longer: the phases go to the Saloon at their hours.
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { spaceId: f.saloonId, endsAt: "2026-11-29T02:00:00.000Z" })).ok).toBe(true);
+    expect([await placed(setup), await placed(ceremony)]).toEqual([["2026-11-28T09:00:00.000Z", 240, f.saloonId], ["2026-11-28T13:00:00.000Z", 600, f.saloonId]]);
+    // Start and end both later, by different amounts: moved by the hour both share, the Setup opening with the start.
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-28T11:00:00.000Z", endsAt: "2026-11-29T03:00:00.000Z" })).ok).toBe(true);
+    expect([await placed(setup), await placed(ceremony)]).toEqual([["2026-11-28T11:00:00.000Z", 180, f.saloonId], ["2026-11-28T14:00:00.000Z", 600, f.saloonId]]);
+    expect((await updateBookingCore(db, f.actor, f.ink.id, { startsAt: "2026-11-28T09:00:00.000Z", endsAt: "2026-11-29T02:00:00.000Z" })).ok).toBe(true);
+    expect([await placed(setup), await placed(ceremony)]).toEqual([["2026-11-28T09:00:00.000Z", 240, f.saloonId], ["2026-11-28T13:00:00.000Z", 600, f.saloonId]]);
+  });
+
   it("carries the phases across midnight", async () => {
     const f = await venueWithInk(at("2026-11-13T21:00:00.000Z"), at("2026-11-13T23:30:00.000Z"));
     const clearDown = await phase(f.eventId, "Clear-down", f.hallId, at("2026-11-13T23:00:00.000Z"), 30);

@@ -6,11 +6,11 @@ Updated 6 September 2026. This is an iteration record, not an accepted design or
 
 ## Source and comparison
 
-- Source visual truth: `C:/Users/blake/.codex/attachments/16436b31-b213-45d4-8621-15a82b03ddf0/image-1.png`, 1672×941 pixels. The founder selected its viewer composition, richness, depth and editing experience, while explicitly requiring the real Trades Hall instead of its fictional room. Image 2 is a further overhead-view target, still open.
-- Actual implementation: `D:/claude/reference-viewer-20260906/viewer-native-unselected.png`, 1672×941 pixels; in-app Chromium, CSS viewport 1672×941, devicePixelRatio 1, actual canvas buffer 1672×941. No density normalization or image alteration. Source and this actual screenshot were opened together in one comparison input.
+- Source visual truth: `image-1.png` from Codex's local attachments, 1672×941 pixels. The founder selected its viewer composition, richness, depth and editing experience, while explicitly requiring the real Trades Hall instead of its fictional room. Image 2 is a further overhead-view target, still open.
+- Actual implementation: `viewer-native-unselected.png`, 1672×941 pixels; in-app Chromium, CSS viewport 1672×941, devicePixelRatio 1, actual canvas buffer 1672×941. No density normalization or image alteration. Source and this actual screenshot were opened together in one comparison input.
 - Selected state: `viewer-foreground-dressed-1672.png`, same viewport. Real table 15 is in the foreground, dressed with ivory linen and dinner settings through the actual editor. Only that table's metadata changed in saved revision 10; all 162 object positions stayed unchanged. The reference's room, camera and table geometry differ, so this supports a composition comparison rather than pixel equality.
 - Additional responsive evidence: initial failures `viewer-native-1100.png` and `viewer-native-884-settled.png` are retained. `viewer-fidelity-884.png` verifies detailed furniture, restored navigation and separated controls at 884×800. `viewer-fidelity-390.png` exposes a remaining mobile notes/actions collision; its correction awaits a new browser pass.
-- All screenshots are under `D:/claude/reference-viewer-20260906/`. Main target route is `/plan/3b18bfc3-4a40-4723-8130-13134c80e16e` on the isolated local candidate at port 5202, reading the actual explicitly labelled public demo draft. Anonymous schedule requests return an honest sign-in state. This is not a signed-in admin journey.
+- All screenshots are in the local reference-viewer evidence folder. Main target route is `/plan/3b18bfc3-4a40-4723-8130-13134c80e16e` on the isolated local candidate at port 5202, reading the actual explicitly labelled public demo draft. Anonymous schedule requests return an honest sign-in state. This is not a signed-in admin journey.
 
 ## Findings
 

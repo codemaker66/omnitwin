@@ -1,0 +1,367 @@
+import {
+  contractDocumentDigest, normaliseEmail, normalisePhone, polygonBoundingBox, proposalVersionPayloadDigest,
+  PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, type ClientFileEntryKind, type FloorPlanPoint, type ProposalVersionPayload,
+} from "@omnitwin/types";
+import type { Database } from "../db/client.js";
+import {
+  activities, bookings, contactPoints, contacts, enquiries, followUpTasks, guestLeads, opportunities, pricingRules, proposalContractSignatures,
+  proposalContractVersions, proposals, proposalVersions, spaces, users, venues,
+} from "../db/schema.js";
+import { contractDocument } from "../services/contracts.js";
+import { insertBoundBookings } from "../services/event-binding.js";
+
+// ---------------------------------------------------------------------------
+// The journeys' venue: the records each journey starts from, and nothing more.
+//
+// One venue, marked as a fixture, with three rooms, a rate list, one member of
+// staff for each role, a client, the Diary records the first four journeys
+// start from, and one client with a history, who is on record three times over.
+// Every person is on a reserved example.test address. Every id is fixed but the
+// events' own, which the Diary's writer gives; the manifest returned here is
+// what the stack hands the journeys, so the web side holds no id of its own.
+//
+// Two journeys read a date, so their records sit on fixed dates (June 2031),
+// and the manifest names the clock their browser is set to. The client's
+// history sits on fixed dates too, but is read on the day it is run: what is
+// past is in 2025 and 2026, and what is to come is in 2031. Two read the
+// present (today's events, a fact about a room now): the API refuses a fact
+// ahead of its own clock, so their records are anchored on the clock the seed
+// is given, from an hour before it to five hours after.
+//
+// Bookings are written through insertBoundBookings, so each hold and each
+// confirmed booking has its event exactly as the API would have made it.
+// ---------------------------------------------------------------------------
+
+/** The mark on every booking and event this seed writes (bookings.fixture_source). */
+export const JOURNEYS_FIXTURE_SOURCE = "journeys:stack";
+
+const id = (n: number): string => `7a000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+const VENUE_ID = id(1);
+const ROOMS = {
+  assemblyHall: { id: id(21), name: "Assembly Hall", slug: "assembly-hall", widthM: 21, lengthM: 10, heightM: 7 },
+  gardenRoom: { id: id(22), name: "Garden Room", slug: "garden-room", widthM: 12, lengthM: 7, heightM: 4 },
+  library: { id: id(23), name: "Library", slug: "library", widthM: 8, lengthM: 6, heightM: 3 },
+} as const;
+
+export interface JourneyPerson {
+  readonly id: string;
+  readonly email: string;
+  readonly name: string;
+  readonly role: string;
+  /** The venue the person works at; null for the client, who belongs to none. */
+  readonly venueId: string | null;
+}
+
+const person = (n: number, role: string, name: string, venueId: string | null): JourneyPerson =>
+  ({ id: id(n), email: `${name.toLowerCase().replace(/\s+/gu, ".")}@example.test`, name, role, venueId });
+
+const PEOPLE = {
+  admin: person(11, "admin", "Ada Admin", VENUE_ID),
+  manager: person(12, "manager", "Morag Manager", VENUE_ID),
+  staff: person(13, "staff", "Stuart Staff", VENUE_ID),
+  sales: person(14, "sales", "Sorcha Sales", VENUE_ID),
+  hallkeeper: person(15, "hallkeeper", "Hamish Hallkeeper", VENUE_ID),
+  client: person(16, "client", "Catriona Client", null),
+} as const;
+
+/** One Diary record a journey starts from. */
+export interface JourneyBooking {
+  readonly bookingId: string;
+  readonly title: string;
+  readonly kind: "ink" | "hold";
+  readonly roomId: string;
+  readonly roomName: string;
+  readonly startsAt: string;
+  readonly endsAt: string;
+  /** A hold's place on its date's ladder; null for a confirmed booking. */
+  readonly rank: number | null;
+}
+
+/** What the stack hands the journeys: who to sign in as and which records each job starts from. */
+export interface JourneysManifest {
+  readonly venue: { readonly id: string; readonly name: string; readonly slug: string; readonly timeZone: string };
+  readonly rooms: readonly { readonly id: string; readonly name: string }[];
+  readonly people: Readonly<Record<keyof typeof PEOPLE, JourneyPerson>>;
+  /** Job 3: one day across the rooms. The browser's clock is set to `clock`. */
+  readonly checkADate: {
+    readonly clock: string;
+    readonly date: string;
+    readonly confirmed: JourneyBooking;
+    readonly hold: JourneyBooking;
+    readonly freeRoom: { readonly id: string; readonly name: string };
+  };
+  /** Job 5: a hold in the week of `clock`, moved later by `moveMinutes`. */
+  readonly moveAHold: { readonly clock: string; readonly hold: JourneyBooking; readonly moveMinutes: number };
+  /** Jobs 16 and 17: today, as the stack's own clock had it when it seeded. */
+  readonly today: {
+    readonly anchoredAt: string;
+    readonly confirmed: JourneyBooking;
+    readonly hold: JourneyBooking;
+    readonly emptyRoom: { readonly id: string; readonly name: string };
+  };
+  /** Job 10: one client who is on record three times, and every record of their history. */
+  readonly findAClient: {
+    readonly name: string;
+    readonly email: string;
+    readonly phone: string;
+    /** The People Book person, the account and the guest record that are all this one client. */
+    readonly standsAs: { readonly contactId: string; readonly userId: string; readonly leadId: string };
+    readonly history: ClientHistory;
+    /** Someone else of the same surname, who is nobody's second record. */
+    readonly namesake: { readonly contactId: string; readonly name: string };
+  };
+}
+
+/** One record of a client's history, by the kind their file gives it. */
+export interface FiledRecord { readonly kind: ClientFileEntryKind; readonly id: string }
+
+const HISTORY = {
+  dinnerEnquiry: { kind: "enquiry", id: id(51) },
+  weddingEnquiry: { kind: "enquiry", id: id(52) },
+  deal: { kind: "deal", id: id(53) },
+  call: { kind: "deal-note", id: id(54) },
+  followUp: { kind: "follow-up", id: id(55) },
+  proposal: { kind: "proposal", id: id(56) },
+  proposalVersion: { kind: "proposal-version", id: id(57) },
+  agreement: { kind: "agreement", id: id(58) },
+  signature: { kind: "signature", id: id(59) },
+  dinnerBooking: { kind: "booking", id: id(36) },
+  weddingBooking: { kind: "booking", id: id(37) },
+} as const satisfies Readonly<Record<string, FiledRecord>>;
+
+/** Every record the venue has of the client, the two events the bookings brought with them among them. */
+export type ClientHistory = Readonly<Record<keyof typeof HISTORY | "dinnerEvent" | "weddingEvent", FiledRecord>>;
+
+const CLIENT = {
+  name: "Elspeth Drummond", email: "elspeth.drummond@example.test", phone: "07700 900412",
+  standsAs: { userId: id(41), leadId: id(42), contactId: id(43) },
+} as const;
+const NAMESAKE = { contactId: id(44), name: "Ewan Drummond" } as const;
+
+function rectangle(widthM: number, lengthM: number): FloorPlanPoint[] {
+  const halfWidth = widthM / 2;
+  const halfLength = lengthM / 2;
+  return [{ x: -halfWidth, y: -halfLength }, { x: halfWidth, y: -halfLength }, { x: halfWidth, y: halfLength }, { x: -halfWidth, y: halfLength }];
+}
+
+const QUARTER_HOUR_MS = 15 * 60_000;
+const HOUR_MS = 60 * 60_000;
+const DAY_MS = 24 * HOUR_MS;
+
+type BookingInsert = typeof bookings.$inferInsert;
+
+function described(row: BookingInsert & { readonly id: string }, room: { readonly id: string; readonly name: string }): JourneyBooking {
+  if (row.kind !== "ink" && row.kind !== "hold") throw new Error("A journey starts from a hold or a confirmed booking");
+  return {
+    bookingId: row.id, title: row.title, kind: row.kind, roomId: room.id, roomName: room.name,
+    startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString(), rank: row.rank ?? null,
+  };
+}
+
+/** Made at one moment and not touched since. */
+const madeAt = (at: string): { readonly createdAt: Date; readonly updatedAt: Date } => ({ createdAt: new Date(at), updatedAt: new Date(at) });
+
+/**
+ * Job 10. Elspeth Drummond gave a dinner at the venue in 2025 and is to be
+ * married there in August 2031. She is on record three times, as people come to
+ * be: the guest record her first enquiry made on the website, the account she
+ * signed in with later, and the People Book person the office made from that
+ * enquiry. Only the first enquiry names all three; the second was sent from the
+ * account and names no person, so a file that misses a link misses half of her.
+ *
+ * Her bookings are not written here: insertBoundBookings writes every booking.
+ */
+async function seedTheClientsHistory(db: Database): Promise<void> {
+  const { name, email, phone, standsAs } = CLIENT;
+  await db.insert(users).values({ id: standsAs.userId, email, name, role: "client", ...madeAt("2026-10-14T19:00:00+01:00") });
+  await db.insert(enquiries).values([
+    {
+      id: HISTORY.dinnerEnquiry.id, venueId: VENUE_ID, spaceId: ROOMS.library.id, userId: standsAs.userId, name, email,
+      guestName: name, guestEmail: email, guestPhone: phone, state: "archived", eventType: "dinner", preferredDate: "2025-09-20",
+      estimatedGuests: 40, fixtureSource: JOURNEYS_FIXTURE_SOURCE, ...madeAt("2025-02-03T10:20:00Z"),
+    },
+    {
+      id: HISTORY.weddingEnquiry.id, venueId: VENUE_ID, spaceId: ROOMS.assemblyHall.id, userId: standsAs.userId, name, email,
+      state: "approved", eventType: "wedding", preferredDate: "2031-08-30", estimatedGuests: 120,
+      fixtureSource: JOURNEYS_FIXTURE_SOURCE, ...madeAt("2026-10-14T19:05:00+01:00"),
+    },
+  ]);
+  await db.insert(guestLeads).values({
+    id: standsAs.leadId, email, phone, name, firstEnquiryId: HISTORY.dinnerEnquiry.id, convertedToUserId: standsAs.userId,
+    ...madeAt("2025-02-03T10:20:00Z"),
+  });
+  await db.insert(contacts).values([
+    { id: standsAs.contactId, venueId: VENUE_ID, name, email, phone, sourceEnquiryId: HISTORY.dinnerEnquiry.id, ...madeAt("2025-02-04T09:30:00Z") },
+    { id: NAMESAKE.contactId, venueId: VENUE_ID, name: NAMESAKE.name, email: "ewan.drummond@example.test", ...madeAt("2024-05-07T11:00:00+01:00") },
+  ]);
+  await db.insert(contactPoints).values([
+    { venueId: VENUE_ID, contactId: standsAs.contactId, kind: "email", value: normaliseEmail(email) ?? email, displayValue: email, isPrimary: true },
+    { venueId: VENUE_ID, contactId: standsAs.contactId, kind: "phone", value: normalisePhone(phone) ?? phone, displayValue: phone, isPrimary: true },
+  ]);
+
+  await db.insert(opportunities).values({
+    id: HISTORY.deal.id, venueId: VENUE_ID, title: "Drummond wedding", primaryContactId: standsAs.contactId, sourceEnquiryId: HISTORY.weddingEnquiry.id,
+    ownerUserId: PEOPLE.sales.id, stage: "won", eventType: "wedding", preferredDate: "2031-08-30", guestCount: 120, estimatedValueMinor: 480_000,
+    closedAt: new Date("2026-11-25T16:40:00Z"), ...madeAt("2026-10-15T09:10:00+01:00"),
+  });
+  await db.insert(activities).values({
+    id: HISTORY.call.id, opportunityId: HISTORY.deal.id, type: "call", body: "Rang about the ceilidh band: they finish at midnight",
+    createdBy: PEOPLE.sales.id, createdAt: new Date("2026-10-21T14:00:00+01:00"),
+  });
+  await db.insert(followUpTasks).values({
+    id: HISTORY.followUp.id, opportunityId: HISTORY.deal.id, assignedTo: PEOPLE.staff.id, title: "Send the menu choices",
+    dueAt: new Date("2031-04-15T12:00:00+01:00"), ...madeAt("2026-12-01T11:00:00Z"),
+  });
+
+  const payload: ProposalVersionPayload = {
+    schemaVersion: PROPOSAL_VERSION_PAYLOAD_SCHEMA_VERSION, title: "Drummond wedding", clientMessage: null,
+    configurationId: null, layoutRevision: null, capacityNote: null,
+    quote: {
+      quoteId: null, currency: "GBP", subtotalMinor: 480_000, totalMinor: 480_000,
+      lineItems: [{ description: "Assembly Hall, wedding", quantity: 1, unitAmountMinor: 480_000, lineTotalMinor: 480_000 }],
+    },
+    facts: { eventDate: "2031-08-30", guestCount: 120, occasion: "wedding", roomName: ROOMS.assemblyHall.name, roomSlug: ROOMS.assemblyHall.slug },
+  };
+  const proposalVersionHash = proposalVersionPayloadDigest(payload);
+  await db.insert(proposals).values({
+    id: HISTORY.proposal.id, venueId: VENUE_ID, opportunityId: HISTORY.deal.id, enquiryId: HISTORY.weddingEnquiry.id, title: payload.title,
+    status: "accepted", currentVersion: 1, sentVersion: 1, sentAt: new Date("2026-11-04T10:00:00Z"), acceptedName: name,
+    createdBy: PEOPLE.sales.id, ...madeAt("2026-11-03T15:00:00Z"),
+  });
+  await db.insert(proposalVersions).values({
+    id: HISTORY.proposalVersion.id, proposalId: HISTORY.proposal.id, version: 1, payload, sourceHash: proposalVersionHash,
+    createdBy: PEOPLE.sales.id, createdAt: new Date("2026-11-03T15:30:00Z"),
+  });
+  // Her agreement as the API makes one: a document whose stored hash it can check, without which no read shows it.
+  const preparedAt = new Date("2026-11-18T09:00:00Z");
+  const document = contractDocument(
+    { proposalTitle: payload.title, proposalVersion: 1, proposalVersionHash, payload, venue: { name: "Journey House", address: "A fixture for the journeys suite; not a real venue" } },
+    { name, email }, "Fixture terms for the journeys suite.", 1, preparedAt,
+  );
+  const documentHash = contractDocumentDigest(document);
+  await db.insert(proposalContractVersions).values({
+    id: HISTORY.agreement.id, venueId: VENUE_ID, proposalId: HISTORY.proposal.id, version: 1, proposalVersion: 1, proposalVersionHash,
+    document, documentHash, createdBy: PEOPLE.sales.id, createdAt: preparedAt,
+  });
+  await db.insert(proposalContractSignatures).values({
+    id: HISTORY.signature.id, venueId: VENUE_ID, contractVersionId: HISTORY.agreement.id, documentHash, signerName: name, signerEmail: email,
+    consentStatement: "A fixture's consent for the journeys suite.", signedAt: new Date("2026-11-25T16:40:00Z"),
+  });
+}
+
+/**
+ * Writes the journeys' venue into an empty, migrated database and returns its
+ * manifest. `nowMs` is the clock today's records are anchored on.
+ */
+export async function seedJourneys(db: Database, nowMs: number): Promise<JourneysManifest> {
+  await db.insert(venues).values({
+    id: VENUE_ID,
+    name: "Journey House",
+    slug: "journey-house",
+    address: "A fixture for the journeys suite; not a real venue",
+    timezone: "Europe/London",
+  });
+
+  await db.insert(spaces).values(Object.values(ROOMS).map((room, index) => {
+    const outline = rectangle(room.widthM, room.lengthM);
+    const box = polygonBoundingBox(outline);
+    return {
+      id: room.id, venueId: VENUE_ID, name: room.name, slug: room.slug,
+      widthM: String(box.widthM), lengthM: String(box.lengthM), heightM: String(room.heightM),
+      floorPlanOutline: outline, sortOrder: index,
+    };
+  }));
+
+  await db.insert(users).values(Object.values(PEOPLE).map((one) => ({
+    id: one.id, email: one.email, name: one.name, role: one.role, venueId: one.venueId,
+  })));
+
+  await db.insert(pricingRules).values(([[ROOMS.assemblyHall, "1200"], [ROOMS.gardenRoom, "600"], [ROOMS.library, "350"]] as const)
+    .map(([room, amount]) => ({
+      venueId: VENUE_ID, spaceId: room.id, name: `${room.name} — Full day`, type: "flat_rate", amount, currency: "GBP", isActive: true,
+    })));
+
+  // A hold always carries a decision date, an owner and a dated next action, as the API requires of one.
+  const held = (decisionAt: Date, owner: JourneyPerson, nextAction: string): Pick<BookingInsert, "rank" | "decisionAt" | "ownerUserId" | "nextAction" | "nextActionDueAt"> =>
+    ({ rank: 1, decisionAt, ownerUserId: owner.id, nextAction, nextActionDueAt: new Date(decisionAt.getTime() - 2 * DAY_MS) });
+  const base = { venueId: VENUE_ID, createdBy: PEOPLE.admin.id, fixtureSource: JOURNEYS_FIXTURE_SOURCE } as const;
+
+  // Job 3. Saturday 14 June 2031 (British Summer Time): the hall confirmed, the Garden Room held, the Library free.
+  const dateConfirmed = {
+    ...base, id: id(31), spaceId: ROOMS.assemblyHall.id, kind: "ink", title: "Fraser wedding", eventType: "wedding",
+    startsAt: new Date("2031-06-14T13:00:00+01:00"), endsAt: new Date("2031-06-14T23:00:00+01:00"),
+  } satisfies BookingInsert;
+  const dateHold = {
+    ...base, id: id(32), spaceId: ROOMS.gardenRoom.id, kind: "hold", title: "Lindsay dinner", eventType: "dinner",
+    startsAt: new Date("2031-06-14T18:00:00+01:00"), endsAt: new Date("2031-06-14T23:00:00+01:00"),
+    ...held(new Date("2031-05-30T12:00:00+01:00"), PEOPLE.sales, "Ring the client about numbers"),
+  } satisfies BookingInsert;
+
+  // Job 5. A hold on Tuesday 17 June 2031, in the week the journey's clock (Monday 16 June) opens the Diary on.
+  const movedHold = {
+    ...base, id: id(33), spaceId: ROOMS.gardenRoom.id, kind: "hold", title: "Hartley reception", eventType: "reception",
+    startsAt: new Date("2031-06-17T12:00:00+01:00"), endsAt: new Date("2031-06-17T17:00:00+01:00"),
+    ...held(new Date("2031-06-20T12:00:00+01:00"), PEOPLE.staff, "Send the menu choices"),
+  } satisfies BookingInsert;
+
+  // Jobs 16 and 17. Today, whatever day the stack is started on: a dinner under way in the hall and a hold later
+  // in the Garden Room. Both span the present, so they are on today's board wherever the venue's day begins.
+  const anchor = Math.floor(nowMs / QUARTER_HOUR_MS) * QUARTER_HOUR_MS;
+  const todayConfirmed = {
+    ...base, id: id(34), spaceId: ROOMS.assemblyHall.id, kind: "ink", title: "Stewart anniversary dinner", eventType: "dinner",
+    startsAt: new Date(anchor - HOUR_MS), endsAt: new Date(anchor + 5 * HOUR_MS),
+  } satisfies BookingInsert;
+  const todayHold = {
+    ...base, id: id(35), spaceId: ROOMS.gardenRoom.id, kind: "hold", title: "Guild committee meeting", eventType: "meeting",
+    startsAt: new Date(anchor - HOUR_MS), endsAt: new Date(anchor + 3 * HOUR_MS),
+    ...held(new Date(anchor + 7 * DAY_MS), PEOPLE.sales, "Confirm the room layout"),
+  } satisfies BookingInsert;
+
+  // Job 10. The client's two functions, each booked from the enquiry that asked for it: one past, one to come.
+  await seedTheClientsHistory(db);
+  const clientDinner = {
+    ...base, id: HISTORY.dinnerBooking.id, spaceId: ROOMS.library.id, enquiryId: HISTORY.dinnerEnquiry.id, kind: "ink",
+    title: "Drummond anniversary dinner", eventType: "dinner", ...madeAt("2025-03-10T12:00:00Z"),
+    startsAt: new Date("2025-09-20T18:00:00+01:00"), endsAt: new Date("2025-09-20T23:00:00+01:00"),
+  } satisfies BookingInsert;
+  const clientWedding = {
+    ...base, id: HISTORY.weddingBooking.id, spaceId: ROOMS.assemblyHall.id, enquiryId: HISTORY.weddingEnquiry.id, kind: "ink",
+    title: "Drummond wedding", eventType: "wedding", ...madeAt("2026-11-26T09:00:00Z"),
+    startsAt: new Date("2031-08-30T14:00:00+01:00"), endsAt: new Date("2031-08-31T00:30:00+01:00"),
+  } satisfies BookingInsert;
+
+  const rows = [dateConfirmed, dateHold, movedHold, todayConfirmed, todayHold, clientDinner, clientWedding];
+  const written = await insertBoundBookings(db, rows);
+  if (written.length !== rows.length) throw new Error("The journeys' seed did not write every Diary record");
+  const eventOf = (bookingId: string): FiledRecord => {
+    const eventId = written.find((row) => row.id === bookingId)?.eventId ?? null;
+    if (eventId === null) throw new Error("A confirmed booking of the journeys' client has no event");
+    return { kind: "event", id: eventId };
+  };
+
+  return {
+    venue: { id: VENUE_ID, name: "Journey House", slug: "journey-house", timeZone: "Europe/London" },
+    rooms: Object.values(ROOMS).map((room) => ({ id: room.id, name: room.name })),
+    people: PEOPLE,
+    checkADate: {
+      clock: "2031-03-03T10:00:00.000Z",
+      date: "2031-06-14",
+      confirmed: described(dateConfirmed, ROOMS.assemblyHall),
+      hold: described(dateHold, ROOMS.gardenRoom),
+      freeRoom: { id: ROOMS.library.id, name: ROOMS.library.name },
+    },
+    moveAHold: { clock: "2031-06-16T08:00:00.000Z", hold: described(movedHold, ROOMS.gardenRoom), moveMinutes: 120 },
+    today: {
+      anchoredAt: new Date(anchor).toISOString(),
+      confirmed: described(todayConfirmed, ROOMS.assemblyHall),
+      hold: described(todayHold, ROOMS.gardenRoom),
+      emptyRoom: { id: ROOMS.library.id, name: ROOMS.library.name },
+    },
+    findAClient: {
+      ...CLIENT,
+      history: { ...HISTORY, dinnerEvent: eventOf(clientDinner.id), weddingEvent: eventOf(clientWedding.id) },
+      namesake: NAMESAKE,
+    },
+  };
+}

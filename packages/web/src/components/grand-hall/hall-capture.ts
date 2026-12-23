@@ -94,7 +94,7 @@ export class HallEnvironmentCapture {
       await compileEach(this.renderer, room, camera, this.stage, signal, () => {
         this.stage.remove(room);
         if (parent !== null) parent.add(room);
-      });
+      }, 8);
     });
   }
 

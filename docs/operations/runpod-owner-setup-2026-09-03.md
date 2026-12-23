@@ -8,9 +8,9 @@ The runbook's design pulls a dataset from Cloudflare R2 into an 80 GB container 
 
 ## The five owner steps (about fifteen minutes)
 
-1. **Credits.** Billing → Load credits. Suggested opening balance: **$150**. Reference prices (Community Cloud, per hour): A100 80 GB PCIe $1.19, H100 80 GB PCIe $1.99, H200 $3.59, L40S $0.79, RTX 4090 $0.34; Secure Cloud is 15 to 45 % more. A whole-hall COLMAP run is about an hour on an A100; a 30,000-step training run two to four hours; the storage below about $35 a month. The agent reports spend per run in `state/training_runs.jsonl`.
-2. **API key.** Settings → API Keys → Create API Key, permission **All** (or Restricted with Read/Write on pods, volumes and GPU types). The key is shown once. Save it to `C:\Users\blake\deploy-secrets\runpod-api-key.txt` (the same folder and convention as the production database URL). Never paste it into chat; the agent reads the file into an environment variable and never prints it.
-3. **SSH key.** Settings → SSH Public Keys → add this public key (generated on this machine on 2026-09-03; the private half stays in `C:\Users\blake\.ssh\omnitwin_runpod`):
+1. **Credits.** Billing → Load credits, enough for the planned runs. Reference prices (Community Cloud, per hour): A100 80 GB PCIe $1.19, H100 80 GB PCIe $1.99, H200 $3.59, L40S $0.79, RTX 4090 $0.34; Secure Cloud is 15 to 45 % more. A whole-hall COLMAP run is about an hour on an A100; a 30,000-step training run two to four hours; the storage below about $35 a month. The agent reports spend per run in `state/training_runs.jsonl`.
+2. **API key.** Settings → API Keys → Create API Key, permission **All** (or Restricted with Read/Write on pods, volumes and GPU types). The key is shown once. Save it to a file in the local secrets folder, outside the repository (the same folder and convention as the production database URL). Never paste it into chat; the agent reads the file into an environment variable and never prints it.
+3. **SSH key.** Settings → SSH Public Keys → add this public key (generated on this machine on 2026-09-03; the private half stays in the SSH tool's local data folder):
 
    ```
    ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEbrBk2Zr8vwv1C4FoRtiXKZZp8vbnIe02ay7YIL+0Fc omnitwin-runpod-2026-09
@@ -30,4 +30,4 @@ The runbook's design pulls a dataset from Cloudflare R2 into an 80 GB container 
 
 ## What still needs a written decision from the owner before training
 
-The rights record (`D:\claude\colmap-gh\rights-record-DRAFT.json`), the governing policy for dispatch (runbook path or Foundry gate), and the spend cap. The credits step above is authorisation to spend; the rights and policy lines are in the T-572 report's last section.
+The rights record (`rights-record-DRAFT.json`), the governing policy for dispatch (runbook path or Foundry gate), and the spend cap. The credits step above is authorisation to spend; the rights and policy lines are in the T-572 report's last section.

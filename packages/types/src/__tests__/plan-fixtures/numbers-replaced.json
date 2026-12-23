@@ -1,0 +1,62 @@
+{
+  "about": "Nine pieces: three whose stored numbers no writer makes (a turn and a place that are no number, and a scale below nothing), one for each of five other reports (a sort order below 0, a label too long, details that are no record and a group that is no text, each kept on the server, and a note that cannot be read), and one read as stored. Only a hand puts those numbers there.",
+  "room": {"venueSlug":"trades-hall-glasgow","spaceSlug":"grand-hall"},
+  "plan": {"id":"8b1d5f3e-0c7a-4e26-b9d4-37a2e6c1f085","name":"Numbers replaced","guestCount":8},
+  "rows": [
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e00","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"-4.000","positionY":"0.000","positionZ":"-3.000","rotationX":"0.00000","rotationY":"3.14159","rotationZ":"0.00000","scale":"1.000","sortOrder":-1,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null}},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e01","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"-3.000","positionY":"0.000","positionZ":"-3.000","rotationX":"0.00000","rotationY":"3.14159","rotationZ":"0.00000","scale":"1.000","sortOrder":1,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null}},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e02","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"-2.000","positionY":"0.000","positionZ":"-3.000","rotationX":"0.00000","rotationY":"NaN","rotationZ":"0.00000","scale":"1.000","sortOrder":2,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null}},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e03","assetDefinitionId":"a1ef4d89-7786-5878-bee1-87b3fac28200","positionX":"-1.000","positionY":"0.000","positionZ":"-3.000","rotationX":"0.00000","rotationY":"0.00000","rotationZ":"0.00000","scale":"-0.500","sortOrder":3,"metadata":{"clothed":true,"clothStyle":"white","tableSetting":"dinner","chairStyle":null,"centerpiece":null}},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e04","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"0.000","positionY":"0.000","positionZ":"NaN","rotationX":"0.00000","rotationY":"3.14159","rotationZ":"0.00000","scale":"1.000","sortOrder":4,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null}},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e05","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"1.000","positionY":"0.000","positionZ":"-3.000","rotationX":"0.00000","rotationY":"3.14159","rotationZ":"0.00000","scale":"1.000","sortOrder":5,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"notes":"An invented note that runs on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and on. It runs on and"}},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e06","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"2.000","positionY":"0.000","positionZ":"-3.000","rotationX":"0.00000","rotationY":"3.14159","rotationZ":"0.00000","scale":"1.000","sortOrder":6,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"displayLabel":"An invented name that runs on and on and on and on and on and on and on and on an"}},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e07","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"3.000","positionY":"0.000","positionZ":"-3.000","rotationX":"0.00000","rotationY":"3.14159","rotationZ":"0.00000","scale":"1.000","sortOrder":7,"metadata":["a","list","of","details"]},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e08","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":"4.000","positionY":"0.000","positionZ":"-3.000","rotationX":"0.00000","rotationY":"3.14159","rotationZ":"0.00000","scale":"1.000","sortOrder":8,"metadata":{"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"groupId":7}}
+  ],
+  "document": {
+    "schema": "plan-document.v1",
+    "frame": "real_m_v1",
+    "room": {
+      "pieces": [
+        {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e00","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-4,"positionY":0,"positionZ":-3,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null},
+        {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e01","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-3,"positionY":0,"positionZ":-3,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"sortOrder":1,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null},
+        {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e02","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":-2,"positionY":0,"positionZ":-3,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"sortOrder":2,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null},
+        {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e03","assetDefinitionId":"a1ef4d89-7786-5878-bee1-87b3fac28200","positionX":-1,"positionY":0,"positionZ":-3,"rotationX":0,"rotationY":0,"rotationZ":0,"scale":1,"sortOrder":3,"clothed":true,"clothStyle":"white","tableSetting":"dinner","chairStyle":null,"centerpiece":null},
+        {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e04","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":0,"positionY":0,"positionZ":0,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"sortOrder":4,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null},
+        {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e05","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":1,"positionY":0,"positionZ":-3,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"sortOrder":5,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null,"noteHeld":true},
+        {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e06","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":2,"positionY":0,"positionZ":-3,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"sortOrder":6,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null},
+        {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e07","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":3,"positionY":0,"positionZ":-3,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"sortOrder":7},
+        {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e08","assetDefinitionId":"ea8b110e-b4a6-5185-8ee3-932d77508721","positionX":4,"positionY":0,"positionZ":-3,"rotationX":0,"rotationY":3.14159,"rotationZ":0,"scale":1,"sortOrder":8,"clothed":false,"clothStyle":null,"tableSetting":null,"chairStyle":null,"centerpiece":null}
+      ],
+      "tableSets": null
+    },
+    "rigidGroups": null,
+    "counts": {"plannedGuests":null},
+    "brief": null
+  },
+  "carried": [
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e06","carried":{"displayLabel":"An invented name that runs on and on and on and on and on and on and on and on an"}},
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e07","carried":{"metadata":["a","list","of","details"]}},
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e08","carried":{"groupId":7}}
+  ],
+  "unfit": [
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e00","field":"sortOrder","value":-1},
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e02","field":"rotationY","value":"NaN"},
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e03","field":"scale","value":"-0.500"},
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e04","field":"positionZ","value":"NaN"},
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e05","field":"notes"},
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e06","field":"displayLabel","value":"An invented name that runs on and on and on and on and on and on and on and on an"},
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e07","field":"metadata","value":["a","list","of","details"]},
+    {"pieceId":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e08","field":"groupId","value":7}
+  ],
+  "decisions": [
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e00","kind":"kept-on-server","field":"sortOrder"},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e02","kind":"number-replaced","field":"rotationY"},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e03","kind":"number-replaced","field":"scale"},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e04","kind":"number-replaced","field":"positionZ"},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e05","kind":"note-unreadable","field":"notes"},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e06","kind":"kept-on-server","field":"label"},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e07","kind":"kept-on-server","field":"details"},
+    {"id":"2f8e6c1a-4b7d-4a90-8c3e-5d1b9f0a7e08","kind":"kept-on-server","field":"groupId"}
+  ]
+}

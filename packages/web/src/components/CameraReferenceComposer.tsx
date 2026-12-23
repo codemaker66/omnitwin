@@ -16,6 +16,7 @@ import {
 } from "../lib/camera-animation.js";
 import { useBookmarkStore } from "../stores/bookmark-store.js";
 import { useCameraReferenceStore } from "../stores/camera-reference-store.js";
+import { currentPieceId } from "../stores/editor-store.js";
 import { usePlacementStore } from "../stores/placement-store.js";
 import { useEscapeLayer } from "../lib/planner-keys.js";
 import "./CameraReferenceComposer.css";
@@ -149,6 +150,18 @@ function sourceCopy(
     : "Floor grid viewpoint";
 }
 
+/**
+ * The id the right-clicked piece goes by as the name is saved. A piece placed
+ * moments before has a local id until its first save lands and gives it the
+ * server's, which can happen while the name is typed: the name follows it to
+ * that id. Null when the piece is no longer in the room.
+ */
+function pieceNamedNow(heldId: string): string | null {
+  const items = usePlacementStore.getState().placedItems;
+  const id = items.some((item) => item.id === heldId) ? heldId : currentPieceId(heldId);
+  return items.some((item) => item.id === id) ? id : null;
+}
+
 function labelEyebrow(
   source: "floor" | "furniture",
   furnitureCategory: "chair" | "table" | "other" | undefined,
@@ -178,6 +191,8 @@ export function CameraReferenceComposer(): React.ReactElement | null {
   const [customHeightM, setCustomHeightM] = useState(DEFAULT_CUSTOM_EYE_HEIGHT_M);
   const [dialogPosition, setDialogPosition] = useState<CameraReferenceDialogPosition | null>(null);
   const [isDraggingDialog, setIsDraggingDialog] = useState(false);
+  /** Save was refused: no piece in the room goes by the id the form holds. */
+  const [nameNotSaved, setNameNotSaved] = useState(false);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLFormElement>(null);
   const dragStateRef = useRef<DragState | null>(null);
@@ -188,6 +203,7 @@ export function CameraReferenceComposer(): React.ReactElement | null {
       return;
     }
     setName(draft.suggestedName);
+    setNameNotSaved(false);
     setIncludeCameraReference(draft.source === "floor");
     setHeightMode(draft.source === "furniture" ? "sitting" : "standing");
     setCustomHeightM(DEFAULT_CUSTOM_EYE_HEIGHT_M);
@@ -238,8 +254,16 @@ export function CameraReferenceComposer(): React.ReactElement | null {
   const cleanName = name.trim().length > 0 ? name.trim() : activeDraft.suggestedName;
 
   function commitComposer(): void {
+    const heldId = activeDraft.placedItemId ?? null;
+    const pieceId = heldId === null ? null : pieceNamedNow(heldId);
     if (isFurnitureLabelMode) {
-      usePlacementStore.getState().setItemLabel(activeDraft.placedItemId ?? "", cleanName);
+      // A piece that has gone (or that a first save renamed without saying
+      // to what) keeps the form open, with the name in it, and says so.
+      if (pieceId === null) {
+        setNameNotSaved(true);
+        return;
+      }
+      usePlacementStore.getState().setItemLabel(pieceId, cleanName);
     }
     if (!cameraControlsVisible) {
       closeDraft();
@@ -249,7 +273,7 @@ export function CameraReferenceComposer(): React.ReactElement | null {
       name: cleanName,
       source: activeDraft.source,
       sourceLabel: activeDraft.sourceLabel,
-      placedItemId: activeDraft.placedItemId ?? null,
+      placedItemId: pieceId ?? heldId,
       point: activeDraft.point,
       baseY: activeDraft.baseY,
       yaw: activeDraft.yaw,
@@ -516,6 +540,14 @@ export function CameraReferenceComposer(): React.ReactElement | null {
           )}
         </div>
       )}
+
+      <p
+        role="status"
+        data-testid="camera-reference-not-saved"
+        style={{ margin: nameNotSaved ? "12px 0 0" : 0, fontSize: 13, lineHeight: 1.4, color: "#f4f0e8", ...nonSelectableChromeStyle }}
+      >
+        {nameNotSaved ? "The name was not saved: this piece could not be found." : ""}
+      </p>
 
       <button
         type="submit"

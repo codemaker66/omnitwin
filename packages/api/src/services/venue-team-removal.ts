@@ -104,13 +104,13 @@ async function lockVenueTeam(tx: OffboardingTransaction, venueId: string): Promi
  * The row lock is FOR NO KEY UPDATE, not FOR UPDATE, because the removal
  * changes no key column (it writes role, venue_id and updated_at). It still
  * waits for, and holds off, every writer that takes the row FOR UPDATE (a
- * first sign-in, the user.deleted webhook, an invitation) or FOR SHARE (a live
- * layout flush), but not a transaction that only needs the row to exist: a
- * foreign key to users takes FOR KEY SHARE. The person's own layout save holds
- * their layout and then records its revision under their id (that foreign
- * key); under FOR UPDATE it would wait on the removal while the removal waits
- * on that layout, a deadlock. Under FOR NO KEY UPDATE the save finishes and
- * the removal follows.
+ * first sign-in, the user.deleted webhook, an invitation) or FOR SHARE (the
+ * Foundry rights triggers of migrations 0055 and 0057), but not a transaction
+ * that only needs the row to exist: a foreign key to users takes FOR KEY
+ * SHARE. The person's own layout save holds their layout and then records its
+ * revision under their id (that foreign key); under FOR UPDATE it would wait
+ * on the removal while the removal waits on that layout, a deadlock. Under FOR
+ * NO KEY UPDATE the save finishes and the removal follows.
  * The Clerk account's lock (lockClerkAccount) is not taken. It serialises
  * linking and unlinking an account, and a removal does neither: the row keeps
  * its clerk_id. A sign-in under a newer email than the row's (profile sync

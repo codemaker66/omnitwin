@@ -32,6 +32,7 @@ const TABLE_CANARY = "Morag Quillfeather";
 const TITLE = "Fraser and Okafor";
 const REMOVED_ELSEWHERE_WORDS = "This list is no longer kept in this browser. It was deleted in another tab, or this browser's stored data was cleared.";
 const ADDED_AFTER_DELETE_WORDS = "This list was changed in another tab after it was deleted here. It is kept in this browser again.";
+const REPLACED_ELSEWHERE_WORDS = "This list was deleted in another tab, and the list started there since is shown here instead. Your last change here was not kept.";
 const PRINT_OF_OLDER_COPY_WORDS = "That printout was made from an older copy of this list, which was changed in another tab. Do not use that printout: print it again.";
 const REMOVED_BY_RULE_WORDS ="This list was removed from this browser: a list is removed 30 days after its event, or 90 days after its last change.";
 const OTHER_TAB_BUSY_WORDS = "Another tab is busy with this list, so your last change is not kept yet. It is tried again while this page is open. Stay on this page until it is kept.";
@@ -42,6 +43,7 @@ const SHEET_LINKS = [
   ["Table plan", "table-plan"],
   ["Guests by table", "by-table"],
   ["Place cards", "place-cards"],
+  ["Host & VIP guide", "host-guide"],
   ["Covers for the caterer", "covers"],
 ] as const;
 
@@ -530,10 +532,21 @@ describe("the guest paper page: the other sheets", () => {
     expect(page).not.toContain(TABLE_CANARY);
     expect(page).not.toContain("Top table");
     expect(page).not.toContain(TITLE);
+    expect(sheet.querySelectorAll("img")).toHaveLength(0);
     expect(within(tools()).getByText("172 covers")).toBeTruthy();
   });
 
-  it("the four sheet links change only the sheet, and every link carries the switch", async () => {
+  it("the host and VIP guide renders private table rings and names without touching covers", async () => {
+    open(`${PAPER}?kit=on&sheet=host-guide`, await storeHolding(list180()));
+    const sheet = await paper("host-guide");
+    expect(within(sheet).getByRole("heading", { level: 2 }).textContent).toBe("Host & VIP table guide");
+    expect(within(sheet).getByText(/Private · Host & front-of-house only/)).toBeTruthy();
+    expect(sheet.querySelectorAll(".gp-ring")).toHaveLength(18);
+    expect(within(sheet).getByText("Top table")).toBeTruthy();
+    expect(within(tools()).getByText("172 names")).toBeTruthy();
+  });
+
+  it("the five sheet links change only the sheet, and every link carries the switch", async () => {
     open(`${PAPER}?kit=on`, await storeHolding(list180()));
     await paper("table-plan");
     for (const [name, sheet] of SHEET_LINKS) {
@@ -905,6 +918,8 @@ describe("the guest paper page: printing", () => {
   it("says when the browser is not keeping the list", async () => {
     const refusing: GuestListStore = {
       open: () => Promise.resolve({ kind: "no-storage" }),
+      adoptView: () => undefined,
+      forgetPortraits: () => Promise.resolve(),
       save: () => Promise.resolve({ kind: "not-kept" }),
       erase: () => Promise.resolve(),
       eraseUnreadable: () => Promise.resolve(),
@@ -932,6 +947,8 @@ describe("the guest paper page: printing", () => {
   it("says, as an alert, when the list kept here could not be opened just now", async () => {
     const unread: GuestListStore = {
       open: () => Promise.resolve({ kind: "not-kept" }),
+      adoptView: () => undefined,
+      forgetPortraits: () => Promise.resolve(),
       save: () => Promise.resolve({ kind: "not-kept" }),
       erase: () => Promise.resolve(),
       eraseUnreadable: () => Promise.resolve(),
@@ -1386,6 +1403,29 @@ describe("the guest paper page: the Print button's sheet has a number no other s
     await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
     expect(printSpy).not.toHaveBeenCalled();
     expect((await memoryStore(backend).open(PLAN_ID)).kind).toBe("new");
+  });
+
+  it("stops when keeping a change still waiting finds the list deleted and another started in another tab: that list is shown, nothing is printed, and nothing is stored over it", async () => {
+    const backend = memoryBackend();
+    // This page's saves hold the cross-tab lock, so a save reads the stored list's count.
+    const store = createGuestListStore(withBackend<unknown>(backend), async (work) => ({ ran: true, value: await work(true) }));
+    expect((await store.save(list180(), null)).kind).toBe("saved");
+    open(`${PAPER}?kit=on`, store);
+    await paper("table-plan");
+    // Another tab deletes the list and starts a new one; this page has had no focus or visibility event.
+    const other = memoryStore(backend);
+    await other.erase(PLAN_ID);
+    expect((await other.save({ ...emptyGuestList(PLAN_ID, "2026-11-14T10:00:00.000Z"), title: "Started there" }, null)).kind).toBe("saved");
+    changeStillWaiting();
+
+    const button = within(tools()).getByRole("button", { name: "Print" });
+    fireEvent.click(button);
+    expect(await within(tools()).findByText(REPLACED_ELSEWHERE_WORDS)).toBeTruthy();
+    await waitFor(() => { expect(button.getAttribute("aria-busy")).toBe("false"); });
+    expect(printSpy).not.toHaveBeenCalled();
+    const kept = await memoryStore(backend).open(PLAN_ID);
+    expect(kept.kind === "ready" ? kept.list.title : null).toBe("Started there");
+    expect(text(tools().querySelector(".gp-tools__count"))).toBe("0 names");
   });
 });
 
@@ -2760,6 +2800,9 @@ describe("the guest paper page: the notices that have a second form", () => {
     expect(noticeWords({ kind: "print-of-older-copy" })).toBe(PRINT_OF_OLDER_COPY_WORDS);
     expect(noticeWords({ kind: "print-of-older-copy", byBrowserPrint: false })).toBe(PRINT_OF_OLDER_COPY_WORDS);
     expect(noticeWords({ kind: "print-of-older-copy", byBrowserPrint: true })).toBe(BROWSER_PRINT_OF_OLDER_COPY_WORDS);
+    // A removal taken up has its own words when the list started in another tab is shown in its place.
+    expect(noticeWords({ kind: "removed-elsewhere" })).toBe(REMOVED_ELSEWHERE_WORDS);
+    expect(noticeWords({ kind: "replaced-elsewhere" })).toBe(REPLACED_ELSEWHERE_WORDS);
   });
 
   it("after a dialog during whose press the browser's own Print command printed, the word of an older printout names that printout, so the sheet just printed is not doubted", async () => {

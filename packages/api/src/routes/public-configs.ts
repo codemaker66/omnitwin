@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyRequest, RouteShorthandOptions } from "fastify";
 import { z } from "zod";
 import { eq, and, isNull, inArray, sql } from "drizzle-orm";
 import { buildLayoutPathKey, ConfigurationReviewStatusSchema, isPlannerEditable } from "@omnitwin/types";
@@ -13,7 +13,7 @@ import {
   venues,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
-import { syncPlacedObjectBatch, type PlacedObjectRow } from "../lib/placed-object-batch.js";
+import { identityTakenRefusal, NAMED_BOTH_WAYS, namedOneWay, ownIdentities, syncPlacedObjectBatch, underIdentity, type PlacedObjectRow } from "../lib/placed-object-batch.js";
 import {
   HELD_PIECE_OMITTED_REFUSAL,
   NOTE_HELD_REFUSAL,
@@ -31,8 +31,10 @@ import {
   generateClaimSecret,
   hashClaimSecret,
 } from "../services/configuration-claim-secrets.js";
-import { GuestSaveBudget } from "../services/guest-save-budget.js";
+import { sharedGuestSaveBudget, type GuestSaveBudget } from "../services/guest-save-budget.js";
 import { placementOutOfBoundsBody, refusedPlacements } from "../lib/placement-validation.js";
+import { PLAN_FORMAT_NEWER_REFUSAL, isRowPlanFormat, planFormatOf, rowPlanAtWrite } from "../lib/plan-format.js";
+import { configurationAnswer } from "../lib/configuration-answer.js";
 import {
   configurationRevisionEtag,
   loadRevisionChange,
@@ -43,6 +45,7 @@ import {
   loadVisitorPlan,
   visitorPlanFilename,
 } from "../services/visitor-plan-pdf.js";
+import type { RequestLimiter } from "./layouts.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -149,7 +152,14 @@ function withoutVenueNotes<T extends { readonly reviewNote: string | null; reado
 }
 
 const BatchObjectItem = z.object({
-  id: z.uuid().optional(),
+  // In small letters, as the database answers it: the rules below look a piece
+  // up by its id as sent (a guest plan's notes, a row named twice), while the
+  // database takes an id in any letters for the same row.
+  id: z.uuid().toLowerCase().optional(),
+  // For a piece without an id: the identity its planner made for it, which it
+  // is stored under (lib/placed-object-batch.ts ownIdentities). In small
+  // letters too.
+  newId: z.uuid().toLowerCase().optional(),
   assetDefinitionId: z.uuid(),
   positionX: z.number(),
   positionY: z.number(),
@@ -163,7 +173,7 @@ const BatchObjectItem = z.object({
   // The note this piece's note replaces, as its sender last had it confirmed
   // (settledNotes). Read for the save, never stored.
   replacesNote: z.string().max(MAX_PUBLIC_OBJECT_METADATA_BYTES).optional(),
-});
+}).refine(namedOneWay, { message: NAMED_BOTH_WAYS, path: ["newId"] });
 
 type IncomingPiece = z.infer<typeof BatchObjectItem>;
 
@@ -188,7 +198,10 @@ function withoutUnsentNotes(
 ): readonly PlacedObjectRow[] {
   const sent = new Map<string, string | null>();
   for (const piece of incoming) {
-    if (piece.id !== undefined) sent.set(piece.id, noteOf(piece.metadata));
+    // A piece sent under an identity that was already a row here is that row:
+    // its note shows only if this save sent that very note.
+    const id = piece.id ?? piece.newId;
+    if (id !== undefined) sent.set(id, noteOf(piece.metadata));
   }
   return saved.map((row) => {
     // A piece this save placed holds exactly what the save sent.
@@ -200,10 +213,12 @@ function withoutUnsentNotes(
 /** How a guest save ends. Only "saved" keeps anything it wrote. */
 type GuestSaveOutcome =
   | { readonly status: "saved"; readonly objects: readonly PlacedObjectRow[]; readonly revision: number }
+  | { readonly status: "format-newer" }
   | { readonly status: "conflict"; readonly currentRevision: number }
   | { readonly status: "locked"; readonly reviewStatus: string }
   | { readonly status: "note-held" }
-  | { readonly status: "held-piece-omitted" };
+  | { readonly status: "held-piece-omitted" }
+  | { readonly status: "identity-taken"; readonly identities: readonly string[] };
 
 // Punch list #24: accepts a data URL (PNG or JPEG) as the thumbnail for a
 // public preview config. The .max() checks the data URL's length; every
@@ -253,19 +268,25 @@ function lockedFor(reviewStatus: string): { error: string; code: "CONFIG_LOCKED"
 
 export async function publicConfigRoutes(
   server: FastifyInstance,
-  opts: { db: Database; saveBudget?: GuestSaveBudget },
+  opts: { db: Database; saveBudget?: GuestSaveBudget; createLimit?: RequestLimiter },
 ): Promise<void> {
   const { db } = opts;
-  const saveBudget = opts.saveBudget ?? new GuestSaveBudget();
+  // The process's one allowance unless a test brings its own (services/guest-save-budget.ts).
+  const saveBudget = opts.saveBudget ?? sharedGuestSaveBudget;
 
   // POST /public/configurations — create anonymous preview config. Sixty an
   // hour per address (Blake, 12 November 2026, "Plans 60/h, enquiries 10/h"):
   // the planner makes one on a new visitor's first open, so ten locked out the
   // eleventh visitor on one shared connection. A plan sends no email; the
   // enquiry route keeps its ten.
-  server.post("/configurations", {
-    config: { rateLimit: { max: 60, timeWindow: "1 hour" } },
-  }, async (request, reply) => {
+  //
+  // Given a limiter (`createLimit`), the route counts on that one in place of
+  // its own sixty, so that whoever registers the routes can count every way of
+  // making a plan against one allowance. Given none it is limited as it was.
+  const createLimited: RouteShorthandOptions = opts.createLimit === undefined
+    ? { config: { rateLimit: { max: 60, timeWindow: "1 hour" } } }
+    : { onRequest: opts.createLimit };
+  server.post("/configurations", createLimited, async (request, reply) => {
     const parsed = CreatePublicConfigBody.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ error: "Validation failed", code: "VALIDATION_ERROR", details: parsed.error.issues });
@@ -351,7 +372,7 @@ export async function publicConfigRoutes(
 
     reply.header("ETag", configurationRevisionEtag(config.revision));
     // A new plan holds no note, so the browser that made it has them all.
-    return reply.status(201).send({ data: { ...config, claimSecret, notesIncluded: true } });
+    return reply.status(201).send({ data: { ...configurationAnswer(config), claimSecret, notesIncluded: true } });
   });
 
   // POST /public/configurations/:configId/objects/batch — save objects to preview config
@@ -377,8 +398,8 @@ export async function publicConfigRoutes(
     }
 
     // Only allow saving to public preview configs. Guest autosaves need the
-    // revision and room only — never the stored thumbnail data URL.
-    const [config] = await db.select({ revision: configurations.revision, spaceId: configurations.spaceId, reviewStatus: configurations.reviewStatus })
+    // revision, room and format only — never the stored thumbnail data URL.
+    const [config] = await db.select({ revision: configurations.revision, spaceId: configurations.spaceId, reviewStatus: configurations.reviewStatus, planFormat: configurations.planFormat })
       .from(configurations)
       .where(and(
         eq(configurations.id, params.data.configId),
@@ -390,6 +411,10 @@ export async function publicConfigRoutes(
     if (config === undefined) {
       return reply.status(404).send({ error: "Public preview configuration not found", code: "NOT_FOUND" });
     }
+    // A plan kept as one document is not saved from here. Said before the lock
+    // and the revision, so nobody is offered a choice that cannot work. This
+    // answer is only the early one: the write below makes the test itself.
+    if (!isRowPlanFormat(config.planFormat)) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
     const locked = lockedFor(config.reviewStatus);
     if (locked !== null) return reply.status(409).send(locked);
 
@@ -429,7 +454,7 @@ export async function publicConfigRoutes(
     // a stale save answers 409 first and a refused one costs nothing. A piece
     // of this plan re-sent where it stands is not judged again
     // (lib/placement-validation.ts).
-    const invalid = await refusedPlacements(db, config.spaceId, params.data.configId, parsed.data.objects);
+    const invalid = await refusedPlacements(db, config.spaceId, params.data.configId, parsed.data.objects.map(underIdentity));
     if (invalid === null) {
       return reply.status(500).send({ error: "Space outline missing for configuration", code: "INTERNAL_ERROR" });
     }
@@ -470,11 +495,17 @@ export async function publicConfigRoutes(
           eq(configurations.isPublicPreview, true),
           // Still in the editable state read above: a review begun since holds it.
           eq(configurations.reviewStatus, config.reviewStatus),
+          // Still a row plan: the test is part of the write, so a plan turned
+          // into a document plan since the read above is not written.
+          rowPlanAtWrite(),
           isNull(configurations.deletedAt),
         ))
         .returning({ revision: configurations.revision });
 
       if (advanced === undefined) {
+        // The format first: a plan that became a document plan is why nothing
+        // was saved, whatever its review or its revision did meanwhile.
+        if (await planFormatOf(tx, configId) === 2) return { status: "format-newer" as const };
         const [current] = await tx.select({ revision: configurations.revision, reviewStatus: configurations.reviewStatus })
           .from(configurations)
           .where(and(
@@ -494,14 +525,17 @@ export async function publicConfigRoutes(
         };
       }
 
+      // A piece sent under an identity that is a row here is that row first.
+      const pieces = await ownIdentities(tx, configId, parsed.data.objects);
       const settled: SettledNotes = notesAsSent
-        ? { pieces: parsed.data.objects, refused: [], omitted: [] }
-        : await settledNotes(tx, configId, parsed.data.objects);
+        ? { pieces, refused: [], omitted: [] }
+        : await settledNotes(tx, configId, pieces);
       // A save that would remove a held note is answered for that first: the
       // planner's resend after NOTE_HELD would still leave the piece out.
       if (settled.omitted.length > 0) return refuse({ status: "held-piece-omitted" });
       if (settled.refused.length > 0) return refuse({ status: "note-held" });
-      txResults.push(...await syncPlacedObjectBatch(tx, configId, settled.pieces));
+      txResults.push(...await syncPlacedObjectBatch(tx, configId, settled.pieces,
+        (identities) => refuse({ status: "identity-taken", identities })));
 
       await tx.insert(configurationLayoutRevisions).values({
         configurationId: configId,
@@ -521,6 +555,9 @@ export async function publicConfigRoutes(
       };
     });
 
+    if (saveResult.status === "format-newer") {
+      return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
+    }
     if (saveResult.status === "locked") {
       return reply.status(409).send(lockedFor(saveResult.reviewStatus));
     }
@@ -529,6 +566,9 @@ export async function publicConfigRoutes(
     }
     if (saveResult.status === "held-piece-omitted") {
       return reply.status(409).send(HELD_PIECE_OMITTED_REFUSAL);
+    }
+    if (saveResult.status === "identity-taken") {
+      return reply.status(409).send(identityTakenRefusal(saveResult.identities));
     }
     if (saveResult.status === "conflict") {
       const change = await loadRevisionChange(db, configId, saveResult.currentRevision,
@@ -621,7 +661,8 @@ export async function publicConfigRoutes(
     }
     reply.header("ETag", configurationRevisionEtag(updated.revision));
     const madeHere = await presentsClaimSecret(db, params.data.configId, request);
-    return { data: madeHere ? updated : withoutVenueNotes(updated) };
+    const answered = configurationAnswer(updated);
+    return { data: madeHere ? answered : withoutVenueNotes(answered) };
   });
 
   // GET /public/configurations/:configId — get a PUBLIC PREVIEW config with objects
@@ -665,10 +706,11 @@ export async function publicConfigRoutes(
     // between here and the reader may keep either to hand to the other.
     reply.header("Cache-Control", "private, no-store");
     const madeHere = await presentsClaimSecret(db, params.data.configId, request);
+    const answered = configurationAnswer(config);
     return {
       data: madeHere
-        ? { ...config, objects, notesIncluded: true }
-        : { ...withoutVenueNotes(config), objects: objects.map(withoutNote), notesIncluded: false },
+        ? { ...answered, objects, notesIncluded: true }
+        : { ...withoutVenueNotes(answered), objects: objects.map(withoutNote), notesIncluded: false },
     };
   });
 

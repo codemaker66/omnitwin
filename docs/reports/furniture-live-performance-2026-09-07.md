@@ -73,10 +73,10 @@ does not make the interrupted motion sample valid.
 ## Evidence locations
 
 Raw probes, inputs, compositor traces, parser fixtures and host counters are in
-`D:/claude/venviewer-planner-branding-20260907/output/playwright/furniture-performance/`.
+the local `furniture-performance` evidence folder.
 Publication and guarded scene receipts are in
-`D:/claude/furniture-followup-20260907/live-furniture-publication.json` and
-`D:/claude/furniture-followup-20260907/live-showcase-render-receipt.json`.
+`live-furniture-publication.json` and
+`live-showcase-render-receipt.json`, both kept outside the repository.
 
 ## Final bounded timing attempt: inconclusive
 
@@ -117,7 +117,7 @@ of the additional native input was not established.
 The furniture task separately completed placement, rotation, save and reload
 checks in private QA configuration `ccb80d7c-2bb7-4c7f-a8c3-bb4804eaeb76`.
 The inspected receipt is
-`D:/claude/furniture-followup-20260907/live-qa-render-receipt.json`.
+`live-qa-render-receipt.json`, kept outside the repository.
 Its final persisted
 state is 22 objects at revision 6, including two imported rounds, 18 Turini
 chairs and one each of the new black and white 4ft tables. Four visible batches
@@ -132,7 +132,7 @@ overlays → Guest flow toggle in both directions, with the control hit target
 and panel bounds checked at the actual native viewport. These functional
 checks carry no FPS or operational-approval claim.
 The independently captured 90-object screenshot was inspected from
-`D:/claude/venviewer-presentation-readiness-20260907/navigation-live/planner-design-7f2a701.jpg`.
+`planner-design-7f2a701.jpg`, kept outside the repository.
 The QA receipt retains read-only timeout and stale-locator attempts, subsequently
 resolved, and separate follow-ups for an unknown 2D capacity label and oversized
 chair-round capacity. These checks do not certify the full capacity-planning UI.

@@ -2,12 +2,16 @@ import { and, eq, sql } from "drizzle-orm";
 import { Resend } from "resend";
 import { emailSends } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { keptUntilClosed, unattended } from "../db/connection-wait.js";
 import { scrubErrorMessage } from "../observability/redact.js";
+import { captureBackgroundError } from "../observability/sentry.js";
+import { testMailAddressFor } from "./email-venue.js";
+import { TEST_MAIL_ADDRESS } from "./test-venue.js";
 
 // ---------------------------------------------------------------------------
 // Email service
 //
-// Transactional sends go through four guarantees:
+// Transactional sends go through five guarantees:
 //
 //   1. Idempotency. Every send has an `idempotencyKey` that the caller
 //      derives from the business event ("enquiry-approved:{id}",
@@ -39,6 +43,14 @@ import { scrubErrorMessage } from "../observability/redact.js";
 //   4. Audit trail. The `email_sends` row is updated with final status
 //      ("sent" / "failed" / "dev_mode"), the provider message id, and
 //      the attempt count. A reviewer can reconstruct every send.
+//
+//   5. A test venue's email reaches nobody else. Before anything is
+//      written, the venue the email is about is read from the record its key
+//      names (services/email-venue.ts). When that is a marked test venue the
+//      email goes to the venue's one controlled address, its subject says so
+//      and its row names that address. Without an address it could go to,
+//      the row says "not_sent" and no provider is called. When the venue
+//      cannot be read, nothing goes: not knowing is no reason to send.
 //
 // Known gaps (documented rather than hidden):
 //   - If a process crashes between the INSERT and the Resend call, the
@@ -103,6 +115,16 @@ export interface SendOptions {
   readonly limit?: SendLimit;
   /** Test hook — override the retry sleep so tests don't burn real ms. */
   readonly sleep?: (ms: number) => Promise<void>;
+  /** Asked again before each retry after a failure the provider may recover
+   *  from: false when the email is no longer to go (its recipient is no
+   *  longer the one to tell). The send stops there, recorded as failed, so a
+   *  later replay decides afresh. Absent, every retry goes. */
+  readonly stillWanted?: () => Promise<boolean>;
+  /** Told when an earlier send under this key had already settled it (sent,
+   *  begun and not finished, or held back), so nothing went this time. Not
+   *  finished may mean never: see the known gaps above. The answer stays
+   *  true; a caller that counts what it sent needs the difference. */
+  readonly onSettledBefore?: () => void;
 }
 
 const RETRY_DELAYS_MS: readonly number[] = [250, 500, 1000, 2000];
@@ -245,13 +267,36 @@ function isUniqueViolation(err: unknown): boolean {
 // Main send routine
 // ---------------------------------------------------------------------------
 
+/** How a test venue's email says what it is, before its own subject. */
+const TEST_VENUE_SUBJECT = "[Test venue]";
+
 export async function sendEmail(
-  payload: EmailPayload,
+  asked: EmailPayload,
   options: SendOptions,
 ): Promise<boolean> {
   const { db, idempotencyKey } = options;
   const logger = options.logger ?? NOOP_LOGGER;
   const sleep = options.sleep ?? defaultSleep;
+
+  // 0. Whose email this is, and where a test venue's goes instead (guarantee
+  // 5). From here on `payload` is the only one there is to send.
+  let testMailTo: string | null;
+  try {
+    testMailTo = await testMailAddressFor(db, idempotencyKey);
+  } catch (err) {
+    logger.error({
+      event: "email.venue_unread",
+      idempotencyKey,
+      error: errorMessage(err),
+    }, "email.venue_unread");
+    return false;
+  }
+  if (testMailTo !== null && !TEST_MAIL_ADDRESS.test(testMailTo)) {
+    return recordNotSent(db, logger, asked, idempotencyKey);
+  }
+  const payload: EmailPayload = testMailTo === null
+    ? asked
+    : { to: testMailTo, subject: `${TEST_VENUE_SUBJECT} ${asked.subject}`, html: asked.html };
 
   // 1. Atomic dedup via the UNIQUE(idempotency_key) constraint. A send under
   // a limit is decided and recorded in one transaction (SendLimit).
@@ -287,6 +332,7 @@ export async function sendEmail(
         event: "email.dedup_skip",
         idempotencyKey,
       }, "email.dedup_skip");
+      options.onSettledBefore?.();
       return true;
     }
     recorded = reclaimed;
@@ -371,13 +417,18 @@ export async function sendEmail(
         transient,
         error: lastError,
       }, event);
-      if (!transient || attempt >= RETRY_DELAYS_MS.length) {
-        await recordFailure(db, logger, idempotencyKey, lastError, attempt);
-        return false;
+      // Why the send ends here, or null while another try is to come.
+      let ended = !transient || attempt >= RETRY_DELAYS_MS.length ? lastError : null;
+      if (ended === null) {
+        const delay = RETRY_DELAYS_MS[attempt];
+        if (delay !== undefined) await sleep(delay);
+        if (options.stillWanted !== undefined && !(await options.stillWanted())) {
+          ended = "No longer to be sent: asked again before a retry";
+        }
       }
-      const delay = RETRY_DELAYS_MS[attempt];
-      if (delay !== undefined) await sleep(delay);
-      continue;
+      if (ended === null) continue;
+      await recordFailure(db, logger, idempotencyKey, ended, attempt);
+      return false;
     }
 
     const messageId = (result as { data?: { id?: string } | null }).data?.id ?? null;
@@ -415,6 +466,35 @@ export async function sendEmail(
 
   // Unreachable — every iteration either returns or continues.
   return false;
+}
+
+/** A test venue's email with no address it may go to: its row says so, and no
+ *  provider is called. The column's check stores no such address; this holds if
+ *  one is ever there all the same. */
+async function recordNotSent(
+  db: Database,
+  logger: EmailLogger,
+  asked: EmailPayload,
+  idempotencyKey: string,
+): Promise<boolean> {
+  try {
+    await db.insert(emailSends).values({
+      idempotencyKey, recipient: asked.to, subject: asked.subject, status: "not_sent",
+      lastError: "The test venue has no address its email may go to",
+    }).onConflictDoNothing({ target: emailSends.idempotencyKey });
+  } catch (err) {
+    logger.error({
+      event: "email.audit_insert_failed",
+      idempotencyKey,
+      error: errorMessage(err),
+    }, "email.audit_insert_failed");
+    return false;
+  }
+  logger.warn({
+    event: "email.not_sent_test_venue",
+    idempotencyKey,
+  }, "email.not_sent_test_venue");
+  return true;
 }
 
 /** How a send's row was first written. */
@@ -511,13 +591,32 @@ async function recordFailure(
 // shipping business (customer emails, hallkeeper notifications) this is
 // acceptable: the API's 200 means "the transition is recorded", not "the
 // email has landed in the inbox".
+//
+// Nobody waits for it, so its waits for a database connection take the
+// pool's own limit, not the request's (db/connection-wait.ts): a busy minute
+// delays the email instead of dropping it, and a closing pool waits for it.
 // ---------------------------------------------------------------------------
 
 export function sendEmailAsync(payload: EmailPayload, options: SendOptions): void {
-  setImmediate(() => {
-    void sendEmail(payload, options).catch(() => {
-      /* errors are already logged by sendEmail; the .catch here only
-       * prevents an unhandled-rejection warning from bubbling. */
-    });
-  });
+  // Kept at once, before its next tick: a pool that closes in between still
+  // waits for it, where one registered in the next tick could be cut off.
+  void keptUntilClosed(unattended(() => new Promise<void>((resolve) => { setImmediate(resolve); })
+    .then(() => sendEmail(payload, options)).catch((err: unknown) => {
+      // sendEmail answers false for every failure it logs, so one that
+      // rejects is one it did not (the dev-mode record, a throwing logger).
+      // It is reported to error monitoring and logged here, never left as a
+      // rejection nobody catches. The report goes first, as the logger may be
+      // what failed; it never throws, and a logger that throws again is
+      // caught, as there is nowhere left to say so.
+      captureBackgroundError(err, { "email.event": "email.send_threw", "email.key": options.idempotencyKey });
+      try {
+        (options.logger ?? NOOP_LOGGER).error({
+          event: "email.send_threw",
+          idempotencyKey: options.idempotencyKey,
+          error: errorMessage(err),
+        }, "email.send_threw");
+      } catch {
+        // Nothing left to log with.
+      }
+    })));
 }

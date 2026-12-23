@@ -217,7 +217,7 @@ export async function proposeWindowCore(
           bookingId: lockedHold.id,
           eventId,
           from: { spaceId: lockedHold.spaceId, startsAt: lockedHold.startsAt, endsAt: lockedHold.endsAt },
-          to: { spaceId: space.id, startsAt },
+          to: { spaceId: space.id, startsAt, endsAt },
         });
         await syncEventStatus(tx, eventId);
         // Its suppliers' planned times follow the hold from where it stood

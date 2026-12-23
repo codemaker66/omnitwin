@@ -79,7 +79,7 @@ export async function referenceLoadoutRoutes(
       // Only photos uploaded into this loadout's own scope count or cover it;
       // the outer row is named in full (outerColumn) inside each subquery.
       photoCount: sql<number>`(SELECT count(*)::int FROM reference_photos rp JOIN files f ON f.id = rp.file_id AND f.context = 'loadout' AND f.context_id = ${outerColumn(referenceLoadouts.id)} WHERE rp.loadout_id = ${outerColumn(referenceLoadouts.id)})`,
-      coverFileKey: sql<string | null>`(SELECT f.file_key FROM reference_photos rp JOIN files f ON f.id = rp.file_id AND f.context = 'loadout' AND f.context_id = ${outerColumn(referenceLoadouts.id)} WHERE rp.loadout_id = ${outerColumn(referenceLoadouts.id)} ORDER BY rp.sort_order LIMIT 1)`,
+      coverFileKey: sql<string | null>`(SELECT f.file_key FROM reference_photos rp JOIN files f ON f.id = rp.file_id AND f.context = 'loadout' AND f.context_id = ${outerColumn(referenceLoadouts.id)} WHERE rp.loadout_id = ${outerColumn(referenceLoadouts.id)} ORDER BY rp.sort_order, rp.created_at, rp.id LIMIT 1)`,
     })
       .from(referenceLoadouts)
       .where(and(
@@ -152,7 +152,7 @@ export async function referenceLoadoutRoutes(
         eq(files.contextId, params.data.id),
       ))
       .where(eq(referencePhotos.loadoutId, params.data.id))
-      .orderBy(referencePhotos.sortOrder);
+      .orderBy(referencePhotos.sortOrder, referencePhotos.createdAt, referencePhotos.id);
 
     const photos = await Promise.all(rows.map(async ({ visibility, ...photo }) => ({
       ...photo,
