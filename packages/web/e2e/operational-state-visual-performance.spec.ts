@@ -1365,7 +1365,8 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
     await expect(page.getByRole("heading", { name: "Wilson wedding" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Start Mission Control" })).toBeVisible();
     await page.getByRole("button", { name: "Acknowledge change" }).click();
-    const acknowledgementError = page.getByText("Change acknowledgement could not be saved.");
+    // The server broke off without saying what it did, so the board does not either.
+    const acknowledgementError = page.getByText("No answer came, so that change may or may not be acknowledged. It leaves this list once it is.");
     await expect(acknowledgementError).toBeVisible();
     // Clicking the lower acknowledgement action can scroll the failure out of view.
     // Frame the actual error, including the current dashboard shell, for this state.
