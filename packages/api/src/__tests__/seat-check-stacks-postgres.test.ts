@@ -638,8 +638,8 @@ describe.skipIf(target === undefined)("the layout check at a phase freeze, on di
     const roomSlug = `hall-${randomUUID()}`;
     const elsewhere = `elsewhere-${randomUUID()}`;
     const halls = [
-      { venueSlug: TRADES_HALL_ENQUIRY_VENUE_SLUG, filedUnder: TRADES_HALL_ASSET_SLUG, revision: 2 },
-      { venueSlug: elsewhere, filedUnder: elsewhere, revision: 1 },
+      { venueSlug: TRADES_HALL_ENQUIRY_VENUE_SLUG, filedUnder: TRADES_HALL_ASSET_SLUG, revisions: [1, 2] },
+      { venueSlug: elsewhere, filedUnder: elsewhere, revisions: [1] },
     ].map((one) => ({ ...one, venueId: randomUUID(), spaceId: randomUUID(), staffId: randomUUID(), eventId: randomUUID(), drawnPhaseId: randomUUID(), generatedPhaseId: randomUUID(), configurationId: randomUUID() }));
     // The hall's slug is one of a kind, and another file may hold it on a fixture of its own: all of this is taken back at the end.
     const undo = new Error("take it all back");
@@ -677,17 +677,20 @@ describe.skipIf(target === undefined)("the layout check at a phase freeze, on di
             r2Key: `test-only/${h.filedUnder}/${roomSlug}/room.spz`, runtimeStatus: "usable",
           }).returning({ id: schema.assetVersions.id });
           if (visual === undefined) throw new Error("the visual was not written");
-          const [filed] = await tx.insert(schema.runtimePackages).values({
-            venueSlug: h.filedUnder, roomSlug, revision: h.revision, identityKind: "content_sha256", contentDigest: sha256Hex(`${h.filedUnder}/${roomSlug}`),
-            primaryVisualAssetVersionId: visual.id, runtimeStatus: "internal_ready",
-            manifestJson: {
-              schemaVersion: "venviewer.runtime-package.v1", venueSlug: h.filedUnder, roomSlug, packageType: "room-runtime",
-              assets: { primaryVisualAssetVersionId: visual.id, semanticMeshAssetVersionId: null, collisionAssetVersionId: null, pointCloudAssetVersionId: null },
-            },
-          }).returning({ id: schema.runtimePackages.id, manifest: schema.runtimePackages.manifestJson });
-          if (filed === undefined) throw new Error("the package was not written");
-          packages.set(h.venueSlug, filed.id);
-          digests.set(h.venueSlug, sha256Hex(stableCanonicalJson(CanonicalJsonValueSchema.parse(filed.manifest))));
+          // The database numbers a room's packages from 1 without a gap; the newest is the one in use, and stays in the maps.
+          for (const revision of h.revisions) {
+            const [filed] = await tx.insert(schema.runtimePackages).values({
+              venueSlug: h.filedUnder, roomSlug, revision, identityKind: "content_sha256", contentDigest: sha256Hex(`${h.filedUnder}/${roomSlug}/${String(revision)}`),
+              primaryVisualAssetVersionId: visual.id, runtimeStatus: "internal_ready",
+              manifestJson: {
+                schemaVersion: "venviewer.runtime-package.v1", venueSlug: h.filedUnder, roomSlug, packageType: "room-runtime",
+                assets: { primaryVisualAssetVersionId: visual.id, semanticMeshAssetVersionId: null, collisionAssetVersionId: null, pointCloudAssetVersionId: null },
+              },
+            }).returning({ id: schema.runtimePackages.id, manifest: schema.runtimePackages.manifestJson });
+            if (filed === undefined) throw new Error("the package was not written");
+            packages.set(h.venueSlug, filed.id);
+            digests.set(h.venueSlug, sha256Hex(stableCanonicalJson(CanonicalJsonValueSchema.parse(filed.manifest))));
+          }
         }
         expect(new Set(packages.values()).size).toBe(2);
 
