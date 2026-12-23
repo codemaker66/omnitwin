@@ -74,7 +74,7 @@ async function letterheadEmails(): Promise<readonly { readonly name: string; rea
     newEnquiryNotification({
       roomName: "Grand Hall", source: "website", eventType: "Wedding", contactName: "Jane Smith",
       contactEmail: "jane@example.test", contactPhone: null, eventDate: "2027-05-14", guestCount: 120,
-      message: "A reception for 120.", dashboardUrl: "https://example.test/dashboard",
+      message: "A reception for 120.", enquiryUrl: "https://example.test/dashboard?view=enquiries&enquiry=1", layoutSent: true,
     }),
     enquiryAcknowledgement({
       venueName: "Trades Hall Glasgow", roomName: "Grand Hall", organiserName: "Jane Smith", eventType: "Wedding",

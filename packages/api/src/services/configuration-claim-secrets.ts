@@ -1,4 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import type { IncomingHttpHeaders } from "node:http";
 
 // ---------------------------------------------------------------------------
 // Claim secrets — proof that a browser created a public plan (migration 0102,
@@ -27,6 +28,15 @@ export function generateClaimSecret(): string {
 
 export function hashClaimSecret(secret: string): string {
   return createHash("sha256").update(secret, "utf8").digest("hex");
+}
+
+/** The claim secret a request presents, or null when its header holds none
+ *  that could be one (a secret is 43 characters; anything outside 16 to 256 is
+ *  refused before any hashing). Both the plan routes and the enquiry route,
+ *  which counts a plan's own browser as a sender of its own, read it here. */
+export function presentedClaimSecret(headers: IncomingHttpHeaders): string | null {
+  const presented = headers[PLAN_CLAIM_SECRET_HEADER];
+  return typeof presented === "string" && presented.length >= 16 && presented.length <= 256 ? presented : null;
 }
 
 /** Whether a presented secret is the one whose hash was stored. */

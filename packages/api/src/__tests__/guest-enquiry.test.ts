@@ -108,8 +108,8 @@ describe("POST /public/enquiries", () => {
   });
 
   // Twin (venue-context) path — exactly one anchor is required. Distinct
-  // remoteAddress per case so each gets a fresh rate-limit bucket (the shared
-  // default bucket is spent by the config-path cases above; max 10/hour).
+  // remoteAddress per case so that none of them shares another's counts: the
+  // route's limits go by the network address (services/enquiry-limits.ts).
   it("returns 400 when both configurationId and venueSlug are given (xor)", async () => {
     const res = await server.inject({
       method: "POST", url: "/public/enquiries", remoteAddress: "10.20.0.1",

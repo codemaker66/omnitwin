@@ -402,6 +402,7 @@
   color: var(--fr-paper);
   background: var(--fr-green);
   padding: 12px 26px;
+  border: 0; /* Send is a button: without this it wears the browser's own two-tone edge */
   border-radius: 999px;
   text-decoration: none;
   transition: transform 140ms var(--fr-ease), background-color 180ms var(--fr-ease);

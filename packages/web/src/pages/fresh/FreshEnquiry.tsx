@@ -12,11 +12,11 @@ import {
   GUEST_ENQUIRY_LIMITS,
   TRADES_HALL_ENQUIRY_VENUE_SLUG,
 } from "@omnitwin/types";
-import { z } from "zod";
 import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
-import { ApiError, reachedButUnread } from "../../api/client.js";
+import { reachedButUnread } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
+import { enquiryFailureTeller } from "../../api/enquiry-limit-words.js";
 import { isValidEmail } from "../../lib/email-validation.js";
 import { guestToday } from "../../lib/guest-today.js";
 import {
@@ -32,7 +32,6 @@ import {
   FRESH_ENQUIRY_EMAIL_INVALID,
   FRESH_ENQUIRY_EMAIL_LABEL,
   FRESH_ENQUIRY_EMAIL_REQUIRED,
-  FRESH_ENQUIRY_EARLIER,
   FRESH_ENQUIRY_EVENT_LABEL,
   FRESH_ENQUIRY_GUESTS_LABEL,
   FRESH_ENQUIRY_GUESTS_PROMPT,
@@ -49,7 +48,6 @@ import {
   FRESH_ENQUIRY_SENT_TITLE,
   FRESH_ENQUIRY_SUBMIT,
   FRESH_ENQUIRY_UNANSWERED,
-  freshEnquiryTooMany,
 } from "./fresh-copy.js";
 import {
   ENQUIRY_EVENT_TYPES,
@@ -82,30 +80,6 @@ import { roomFromQuery } from "./enquiry-room.js";
 // -----------------------------------------------------------------------------
 
 type EnquirySendState = "idle" | "sending" | "sent" | "error";
-
-/** The details of the API's answer when the form has taken all it takes from
- *  one place in an hour: how long until it takes another. */
-const HourlyLimitSchema = z.object({ retryAfterSeconds: z.number().int().positive() });
-
-/** Whether the API refused an enquiry. It answers in the 400s only before it
- *  stores one; a timeout (408), a server's failure, no answer and an answer
- *  that cannot be read can each follow one that was stored. */
-function enquiryRefused(error: unknown): error is ApiError {
-  return error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
-}
-
-/** What the front door says when its Send did not go, in its own words and
- *  never the API's.
- *  - Not refused: it may have reached the hall, and the guest is asked to
- *    call before sending it again.
- *  - The hourly limit: when the next will be taken.
- *  - Any other refusal, which another Send would meet again: the telephone. */
-function sendFailureWords(error: unknown): string {
-  if (!enquiryRefused(error)) return FRESH_ENQUIRY_UNANSWERED;
-  if (error.status !== 429) return FRESH_ENQUIRY_REFUSED;
-  const limit = HourlyLimitSchema.safeParse(error.details);
-  return freshEnquiryTooMany(limit.success ? limit.data.retryAfterSeconds : null);
-}
 
 /** A Craft's name as the quiz sends it: words of letters joined by spaces,
  *  ampersands, apostrophes or hyphens ("THE BONNETMAKERS & DYERS"). */
@@ -185,8 +159,8 @@ export function FreshEnquiry(): ReactElement {
   const [sendState, setSendState] = useState<EnquirySendState>("idle");
   /** What the last Send that did not go is told, while sendState is "error". */
   const [sendProblem, setSendProblem] = useState("");
-  /** Whether an earlier Send had no answer: a refusal after it is of the later one alone. */
-  const unanswered = useRef(false);
+  /** Gives those words; it remembers a Send with no answer, which a later refusal must not call unsent. */
+  const failureWords = useRef(enquiryFailureTeller({ refused: FRESH_ENQUIRY_REFUSED, unanswered: FRESH_ENQUIRY_UNANSWERED }));
   /** Whether a Send is under way: set as it starts, before the page draws
    *  it, so a second Enter or press while it works sends nothing more. Send
    *  stays a button the keyboard holds meanwhile, only said to be busy. */
@@ -355,9 +329,8 @@ export function FreshEnquiry(): ReactElement {
             return;
           }
           sending.current = false;
-          const words = sendFailureWords(error);
-          if (!enquiryRefused(error)) unanswered.current = true;
-          setSendProblem(enquiryRefused(error) && unanswered.current ? `${words} ${FRESH_ENQUIRY_EARLIER}` : words);
+          // Not sent only where the API refused it; a refusal for one of its limits says which, and when (T-963).
+          setSendProblem(failureWords.current(error));
           setSendState("error");
         });
     },

@@ -237,25 +237,14 @@ export const FRESH_ENQUIRY_SENT_LINE =
 /** Said when the API refused the enquiry in a way another Send would meet
  *  again (what it was sent, or the venue it names): another go cannot help.
  *  The phone number sits on screen beside this line and is the fallback that
- *  actually reaches a person. */
+ *  actually reaches a person. One of the route's own limits says which it was,
+ *  and when to send again, instead (api/enquiry-limit-words.ts). */
 export const FRESH_ENQUIRY_REFUSED = "Enquiry not sent. Please call the hall.";
-/** Said when no answer came to say how the enquiry went (the connection
- *  dropped, the server or what stands in front of it failed, or a page came
- *  back that is not the API's): the API stores an enquiry before it answers,
- *  so this one may have reached the hall, and a second Send could make it twice. */
+/** Said when no answer came back to say how the enquiry went: the API stores
+ *  one before it answers, so this one may have reached the hall, and a second
+ *  Send would make another. */
 export const FRESH_ENQUIRY_UNANSWERED =
   "No answer came back to say whether this enquiry reached the hall. Please call before you send it again.";
-/** Said after a refusal, of a Send before it that had no answer. */
-export const FRESH_ENQUIRY_EARLIER = "An earlier one you sent may have arrived.";
-/** Said when the form has taken all the enquiries it takes from one place in
- *  an hour: when the next will be taken, from the API's own count of seconds
- *  (its refusal's details), rounded up to the minute; "in an hour", which is
- *  never too soon, when it gave none. */
-export function freshEnquiryTooMany(retryAfterSeconds: number | null): string {
-  const minutes = retryAfterSeconds === null ? null : Math.max(1, Math.ceil(retryAfterSeconds / 60));
-  const when = minutes === null ? "in an hour" : `in ${String(minutes)} ${minutes === 1 ? "minute" : "minutes"}`;
-  return `Enquiry not sent: too many enquiries have come from here in the last hour. Send it again ${when}, or call the hall.`;
-}
 
 /** Prefix for the Craft the Discover Your Craft quiz drew, carried into the
  *  message so an introduction request does not reach the team looking like an
@@ -376,11 +365,8 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_DATE_NOT_A_DATE,
     FRESH_ENQUIRY_SENT_TITLE,
     FRESH_ENQUIRY_SENT_LINE,
-    FRESH_ENQUIRY_EARLIER,
     FRESH_ENQUIRY_REFUSED,
     FRESH_ENQUIRY_UNANSWERED,
-    freshEnquiryTooMany(720),
-    freshEnquiryTooMany(null),
     FRESH_ENQUIRY_CRAFT_PREFIX,
     FRESH_ENQUIRY_PRIVACY_NOTE,
     FRESH_ENQUIRY_PRIVACY_LINK,

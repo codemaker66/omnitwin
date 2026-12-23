@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { GUEST_ENQUIRY_LATEST_EVENT_DATE, GUEST_ENQUIRY_LIMITS, TRADES_HALL_ENQUIRY_VENUE_SLUG } from "@omnitwin/types";
+import { ApiError } from "../../../api/client.js";
 import { pressEnterIn } from "../../../test/implicit-submit.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../../test/enquiry-trap.js";
 import type * as Configurations from "../../../api/configurations.js";
-import { ApiError } from "../../../api/client.js";
 
 const mocks = vi.hoisted(() => ({
   submitGuestEnquiry: vi.fn<(input: unknown) => Promise<unknown>>(),
@@ -170,12 +170,50 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(field.getAttribute("aria-invalid")).toBe("true");
   });
 
-  it("keeps the draft and the telephone when the post fails", async () => {
-    mocks.submitGuestEnquiry.mockRejectedValueOnce(new Error("offline"));
+  it("says which limit was met and when the visitor can send again, in its own words, when the route refuses for its limits, and keeps what they typed (T-963)", async () => {
+    const words = "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes.";
+    // The route's refusal: its details name the limit and the wait; its message is never shown.
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "network", max: 60, retryAfterSeconds: 40 * 60 }));
     render(<FreshEnquiry />);
-    send();
-    // Not an answer of the API's: the enquiry may have reached the hall.
-    expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
+    send("couple@example.test");
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("couple@example.test");
+    expect(screen.getByRole("button", { name: "Send enquiry" })).toBeTruthy();
+    expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
+  });
+
+  it("says beside a refusal that the send before it, which had no answer, may have arrived (T-963)", async () => {
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "network", max: 60, retryAfterSeconds: 40 * 60 }));
+    render(<FreshEnquiry />);
+    send("couple@example.test");
+    await screen.findByText(/^No answer came back/u);
+    fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
+    await screen.findByText(/^This enquiry was not sent\./u);
+    expect(screen.getByRole("alert").textContent).toBe("This enquiry was not sent. Many enquiries have been sent from this network in the last hour. "
+      + "You can send it again in 40 minutes. An earlier one you sent may have arrived.");
+    expect(mocks.submitGuestEnquiry).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["the API refused it", new ApiError(400, "Validation failed", "VALIDATION_ERROR", []), "Enquiry not sent. Please call the hall."],
+    ["a limit's refusal does not say which it was", new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED"),
+      "Enquiry not sent. Please call the hall."],
+    // It may have been stored before the answer was lost: never "not sent" (T-963).
+    ["no answer came", new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"),
+      "No answer came back to say whether this enquiry reached the hall. Please call before you send it again."],
+    ["the server failed", new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR"),
+      "No answer came back to say whether this enquiry reached the hall. Please call before you send it again."],
+    ["the answer could not be read", new SyntaxError("Unexpected end of JSON input"),
+      "No answer came back to say whether this enquiry reached the hall. Please call before you send it again."],
+  ])("keeps the draft and the telephone when %s, and says no more than it knows", async (_case, failure, words) => {
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(failure);
+    render(<FreshEnquiry />);
+    send("couple@example.test");
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("couple@example.test");
     expect(screen.getByRole("button", { name: "Send enquiry" })).toBeTruthy();
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
     expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
@@ -243,38 +281,16 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
   });
 
-  it.each([
-    [720, "in 12 minutes"],
-    [59, "in 1 minute"],
-    [61, "in 2 minutes"],
-  ])("says when the next enquiry will be taken once the hour's are used (%i seconds)", async (seconds, when) => {
-    // The limiter's answer as the API sends it: the wait in its details (rate-limit-identity.test.ts in the API).
-    await answeredWith(json({ error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: seconds } }, 429));
-    render(<FreshEnquiry />);
-    send();
-    expect((await screen.findByRole("alert")).textContent)
-      .toBe(`Enquiry not sent: too many enquiries have come from here in the last hour. Send it again ${when}, or call the hall.`);
-  });
-
-  it("says an hour at most when the limit's answer gives no time", async () => {
-    // As the API answered before it gave the wait in the body.
-    await answeredWith(json({ error: "Too many requests — please slow down.", code: "RATE_LIMITED" }, 429));
-    render(<FreshEnquiry />);
-    send();
-    expect((await screen.findByRole("alert")).textContent)
-      .toBe("Enquiry not sent: too many enquiries have come from here in the last hour. Send it again in an hour, or call the hall.");
-  });
-
   // The API answers in the 400s only before it stores an enquiry. Anything else can come after: a server's failure, a
-  // proxy that gives up on it, a timeout, a page that is not the API's answer.
+  // proxy that gives up on it, a page that is not the API's answer, one cut short.
   it.each([
     ["the route's own failure (500)", () => json({ error: "Failed to create enquiry", code: "INTERNAL_ERROR" }, 500)],
     ["the API's own failure (500)", () => json({ error: "Internal server error.", code: "INTERNAL_ERROR" }, 500)],
     ["no database connection in time (503)", () => json({ error: "Venviewer is too busy to do this just now. Try again in a moment.", code: "DB_POOL_FULL" }, 503)],
-    ["a timeout (408)", () => new Response(null, { status: 408 })],
     ["a bare 502 from the proxy in front of it", () => new Response(null, { status: 502 })],
     ["a bare 504 from the proxy in front of it", () => new Response(null, { status: 504 })],
     ["a 200 that is a page, not the API's answer", () => new Response("<!doctype html><title>Gateway</title>", { status: 200, headers: { "content-type": "text/html" } })],
+    ["a 201 cut short as it came", () => new Response("{\"data\":{\"enquiryId\":", { status: 201, headers: { "content-type": "application/json" } })],
   ])("says no answer came to say whether the enquiry reached the hall, and to call before sending again, after %s", async (_what, answer) => {
     await answeredWith(answer());
     render(<FreshEnquiry />);
@@ -282,20 +298,6 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
     expect(FRESH_ENQUIRY_UNANSWERED).toBe("No answer came back to say whether this enquiry reached the hall. Please call before you send it again.");
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
-  });
-
-  it("says that an earlier one may have arrived when a Send after one with no answer is refused", async () => {
-    render(<FreshEnquiry />);
-    await answeredWith(new Response(null, { status: 502 }));
-    send();
-    expect((await screen.findByRole("alert")).textContent).toBe(FRESH_ENQUIRY_UNANSWERED);
-    await answeredWith(json({ error: "Too many requests — please slow down.", code: "RATE_LIMITED", details: { retryAfterSeconds: 720 } }, 429));
-    fireEvent.click(screen.getByRole("button", { name: "Send enquiry" }));
-    // "Not sent" is true of this Send alone: the one before it may be with the hall.
-    await waitFor(() => {
-      expect(screen.getByRole("alert").textContent).toBe("Enquiry not sent: too many enquiries have come from here in the last hour. "
-        + "Send it again in 12 minutes, or call the hall. An earlier one you sent may have arrived.");
-    });
   });
 
   it("says no answer came to say whether the enquiry reached the hall when the connection drops", async () => {
@@ -342,6 +344,11 @@ describe("FreshEnquiry — what a Send that did not plainly go is told", () => {
     expect(css).not.toMatch(/\.fr-cta:active\s*\{/u);
     expect(css).toMatch(/\.fr-cta:hover:not\(\[aria-disabled="true"\]\)\s*\{\s*background:/u);
     expect(css).not.toMatch(/\.fr-cta:hover\s*\{/u);
+  });
+
+  it("draws Send as the page's other green buttons, which are links: without the browser's own border", () => {
+    const css = readFileSync("src/pages/fresh/fresh.css", "utf8");
+    expect(/^\.fr-cta \{[^}]*\}/mu.exec(css)?.[0]).toMatch(/^ {2}border: 0;$/mu);
   });
 });
 
