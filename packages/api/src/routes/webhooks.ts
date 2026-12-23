@@ -8,6 +8,7 @@ import {
   CLERK_ACCOUNT_DELETED, clerkAccountDeleted, getUserByClerkId, lockAuthEmail, lockClerkAccount, normalizeAuthEmail,
 } from "../middleware/auth.js";
 import { evictClerkEmailCacheEntry } from "../middleware/clerk-email.js";
+import { endRememberedNotesWithAccount } from "../services/dietary-memory.js";
 import { emailKey, releaseOwnedWork, removeMemberships, revokePendingInvitations } from "../services/offboarding.js";
 import { isClientSideRole } from "../utils/query.js";
 
@@ -62,7 +63,7 @@ export interface ClerkUserUpdate {
   readonly email?: string;
   readonly name?: string;
   readonly displayName?: string;
-  readonly phone?: string | null;
+  readonly phone?: string;
   readonly username?: string | null;
   readonly clerkId?: null;
   readonly updatedAt: Date;
@@ -80,8 +81,10 @@ export type ClerkWebhookProcessingResult =
   | {
       readonly status: "ignored";
       readonly clerkId: string;
+      // Never the address: this result is written to the server's log, and
+      // the person signed up without being invited, so nothing else here
+      // holds it. The Clerk id finds them at Clerk.
       readonly reason: "verified_email_required" | "invitation_required";
-      readonly email?: string;
     };
 
 const USERNAME_SHAPE = /^[a-z0-9]([a-z0-9-]{1,28}[a-z0-9])?$/;
@@ -112,6 +115,12 @@ function getFullName(data: ClerkUserData): string | null {
   return parts.length > 0 ? parts.join(" ") : null;
 }
 
+/** The phone number Clerk holds, or null when it holds none. */
+function getPhone(data: ClerkUserData): string | null {
+  const phone = data.phone_numbers[0]?.phone_number.trim() ?? "";
+  return phone.length > 0 ? phone : null;
+}
+
 export function parseClerkWebhookPayload(payload: unknown): ParsedClerkWebhookPayload {
   const envelope = ClerkWebhookEnvelopeSchema.safeParse(payload);
   if (!envelope.success) return { kind: "invalid", issues: envelope.error.issues };
@@ -131,12 +140,15 @@ export function parseClerkWebhookPayload(payload: unknown): ParsedClerkWebhookPa
 function profileUpdate(data: ClerkUserData, updatedAt: Date, email?: string): ClerkUserUpdate {
   // With no name at Clerk the account keeps the name it has: the one made at
   // first sign-in, or an earlier Clerk name. A placeholder is never written
-  // over it.
+  // over it. The same for a phone number: Venviewer's sign-in asks nobody for
+  // one, so none at Clerk says nothing about the person, and the number the
+  // venue recorded (a supplier is given it to ring) stays.
   const name = getFullName(data);
+  const phone = getPhone(data);
   return {
     ...(email === undefined ? {} : { email }),
     ...(name === null ? {} : { name, displayName: name }),
-    phone: data.phone_numbers[0]?.phone_number ?? null,
+    ...(phone === null ? {} : { phone }),
     username: normaliseUsername(data.username),
     updatedAt,
   };
@@ -165,7 +177,7 @@ export async function processClerkWebhookEvent(
   // receives the supplied name rather than waiting for another profile edit.
   const localUser = await persistence.resolveCreatedUser(event.data.id, email);
   if (localUser === null) {
-    return { status: "ignored", clerkId: event.data.id, email, reason: "invitation_required" };
+    return { status: "ignored", clerkId: event.data.id, reason: "invitation_required" };
   }
   await persistence.updateUserById(localUser.id, profileUpdate(event.data, updatedAt, email));
   return { status: "processed", clerkId: event.data.id };
@@ -202,7 +214,9 @@ const NOTHING_TAKEN: TakenAway = { layoutIds: [], enquiryIds: [], membershipIds:
 
 /**
  * Takes away everything the row held beyond a customer's access. The row
- * becomes a customer with no venue. A row that held a venue or platform role
+ * becomes a customer with no venue. The allergy notes it asked us to remember
+ * end with it: they are kept with the account, and with the account gone
+ * nobody could see or remove them. A row that held a venue or platform role
  * gives up the layouts and enquiries it owns (releaseOwnedWork says why);
  * a customer's own layouts and enquiries stay theirs. The email's pending
  * invitations are revoked and the row's active and invited memberships, and
@@ -218,6 +232,7 @@ async function takeAccessAway(tx: WebhookTransaction, row: DeletedAccountRow, up
   const work = heldAccess ? await releaseOwnedWork(tx, row.id) : { layoutIds: [], enquiryIds: [] };
   const invitationIds = await revokePendingInvitations(tx, email, updatedAt);
   const membershipIds = await removeMemberships(tx, row.id, email, updatedAt);
+  await endRememberedNotesWithAccount(tx, row.id, updatedAt);
   return { layoutIds: work.layoutIds, enquiryIds: work.enquiryIds, membershipIds, invitationIds };
 }
 

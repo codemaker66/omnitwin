@@ -60,6 +60,17 @@ describe("event plan lifecycle contracts", () => {
     }).success).toBe(false);
   });
 
+  it("lets a change ring for some of its audience, or for none, and still name whom it is for", () => {
+    const change = {
+      eventId: EVENT_ID, venueId: VENUE_ID, actorRole: "staff", actorLabel: "Staff", sourceKind: "proposal", sourceId: "proposal-1",
+      title: "Proposal updated", summary: "The layout changed.", affectedSurfaces: ["proposal"], audienceRoles: ["staff", "hallkeeper"],
+    };
+    expect(RecordEventPlanChangeInputSchema.parse(change).noticeRoles).toBeUndefined();
+    expect(RecordEventPlanChangeInputSchema.parse({ ...change, noticeRoles: ["hallkeeper"] }).noticeRoles).toEqual(["hallkeeper"]);
+    expect(RecordEventPlanChangeInputSchema.parse({ ...change, noticeRoles: [] })).toMatchObject({ noticeRoles: [], audienceRoles: ["staff", "hallkeeper"] });
+    expect(RecordEventPlanChangeInputSchema.safeParse({ ...change, audienceRoles: [], noticeRoles: [] }).success).toBe(false);
+  });
+
   it("models per-user notification read state without making unsafe public claims", () => {
     const notification: Notification = {
       id: "00000000-0000-4000-8000-000000004007",

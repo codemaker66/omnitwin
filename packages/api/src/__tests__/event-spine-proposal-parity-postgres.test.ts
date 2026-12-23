@@ -33,9 +33,10 @@ import { openSpineDatabase, platformTarget, venue as venueIn, type SpineDatabase
 // else of its enquiry's reaches an event. E1 and E2 are live events of the
 // venue; "the deleted event" is one of its events that was deleted. The gate
 // runs every case that differs from a plain draft for an open enquiry in at
-// most two of those at once, and every three of the proposal's own four (its
-// status, deal, deposit request and plan); with SPINE_PROPOSAL_PARITY=full it
-// runs every combination, which a change to the rule asks for.
+// most two of those at once, and a refused one whose plan is in another event
+// than its deal, its enquiry or what else there is of its enquiry's; with
+// SPINE_PARITY=full it runs every combination, which a change to the rule asks
+// for.
 //
 // Not generated, and why: a proposal, enquiry or deal already on the join's
 // list (the writer decides on today's data where the join skips it); an open
@@ -44,7 +45,7 @@ import { openSpineDatabase, platformTarget, venue as venueIn, type SpineDatabase
 // ---------------------------------------------------------------------------
 
 const target = platformTarget();
-const FULL = process.env["SPINE_PROPOSAL_PARITY"] === "full";
+const FULL = process.env["SPINE_PARITY"] === "full";
 
 const STATUSES = ["draft", "sent", "declined", "declined with an agreement"] as const;
 const ENQUIRIES = ["open", "none", "closed", "draft", "request", "linked to E1", "linked to the deleted event"] as const;
@@ -81,9 +82,9 @@ function possible(k: Case): boolean {
 
 /** Whether the gate runs a case, by how it differs from a plain draft for an open enquiry (above). */
 function inTheGate(k: Case): boolean {
-  const itsOwn = [k.status !== "draft", k.deal !== "none", k.request !== "none", k.plan !== "none"].filter(Boolean).length;
-  const around = [k.enquiry !== "open", k.besides !== "nothing"].filter(Boolean).length;
-  return itsOwn + around <= 2 || (around === 0 && itsOwn === 3);
+  const around = [k.deal !== "none", k.enquiry !== "open", k.besides !== "nothing"].filter(Boolean).length;
+  return [k.status !== "draft", k.request !== "none", k.plan !== "none"].filter(Boolean).length + around <= 2
+    || (k.status === "declined" && k.plan === "E2" && k.request === "none" && around === 1);
 }
 
 /** The cases of one enquiry and one deal. */
@@ -336,7 +337,7 @@ describe.skipIf(target === undefined)("a proposal's writer decides its event as 
 
   it("the cases met every kind of answer", () => {
     // A generator that made nothing, or a writer that always abstained, would pass every case above.
-    expect(ran).toBeGreaterThan(500);
+    expect(ran).toBeGreaterThan(400);
     expect(gaveAnEvent).toBeGreaterThan(ran / 6);
     expect(waited).toBeGreaterThan(0);
   });

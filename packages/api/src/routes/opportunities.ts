@@ -54,6 +54,7 @@ import {
   type DealEnquiry,
 } from "../services/event-links.js";
 import { followRecordsEnquiry } from "../services/people-erasure.js";
+import { keepWhoseItWas } from "../services/records-given-on.js";
 import type { PeopleConn, PeopleTx } from "../services/people-records.js";
 import { mergedPerson } from "./people.js";
 import { lostToRefusal, recordLoss } from "../services/competitor-watch-data.js";
@@ -693,6 +694,10 @@ export async function opportunityRoutes(
           .filter((field) => setting[field] !== undefined);
         if (fields.length > 0) return { kind: "changed_since_seen", fields, opportunity: locked };
       }
+      // Whose the deal is as this change finds it, read under the same lock.
+      const [whose] = enquiryId === undefined && parsed.data.primaryContactId === undefined ? [] : await tx
+        .select({ enquiryId: opportunities.sourceEnquiryId, contactId: opportunities.primaryContactId }).from(opportunities)
+        .where(eq(opportunities.id, opportunity.id)).limit(1).for("no key update");
       // A stage is written only over the stage it was judged from: a move
       // that landed since (a colleague's, or the client's acceptance) stands,
       // and this one writes nothing, neither its history nor who won.
@@ -720,6 +725,16 @@ export async function opportunityRoutes(
           record: { kind: "opportunity", id: updated.id, eventId: updated.eventId },
           from: leftEnquiry,
           to: namedEnquiry ?? null,
+        });
+      }
+      // Given to another client, the deal keeps its title and its story: whose it was is kept beside it.
+      if (whose !== undefined) {
+        await keepWhoseItWas(tx, {
+          venueId: opportunity.venueId, kind: "opportunity", id: updated.id, actorUserId: request.user.id,
+          from: {
+            enquiryId: whose.enquiryId === updated.sourceEnquiryId ? null : whose.enquiryId,
+            contactId: whose.contactId === updated.primaryContactId ? null : whose.contactId,
+          },
         });
       }
 

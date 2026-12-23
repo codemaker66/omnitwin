@@ -151,8 +151,12 @@ export async function recordEventPlanChange(
     // history and rings no bell.
     if (parsed.bookingMove?.told === false) return serializeEventPlanChange(change);
 
+    // The bell rings for the audience, or for those of it the change names.
+    const told = audienceRoles.filter((role) => parsed.noticeRoles?.includes(role) ?? true);
+    if (told.length === 0) return serializeEventPlanChange(change);
+
     const severity = notificationSeverityForRisk(parsed.riskLevel);
-    await tx.insert(eventPlanNotifications).values(audienceRoles.map((audienceRole) => ({
+    await tx.insert(eventPlanNotifications).values(told.map((audienceRole) => ({
       changeId: change.id,
       eventId: parsed.eventId,
       venueId: parsed.venueId,

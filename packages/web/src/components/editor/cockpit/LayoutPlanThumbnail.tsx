@@ -111,7 +111,8 @@ function paintPlan(
     const objectDepth = Math.max(2.5, object.assetDefinition.depthM * object.scale * scale);
     context.save();
     context.translate(x(object.position.x), y(object.position.z));
-    context.rotate(object.rotation.y);
+    // +Z runs down here, so the room's turn is anticlockwise; a canvas turns clockwise.
+    context.rotate(-object.rotation.y);
     context.fillStyle = objectColour(object);
     context.globalAlpha = object.assetDefinition.category === "chair" ? 0.78 : 0.9;
     if (isRoundTimelineCollision(object.assetDefinition.collisionType)) {
