@@ -1,6 +1,6 @@
 # T-1028: the row of chairs shown is the row set, and a slanted row is not crossed out
 
-- Status: in review.
+- Status: live since 23 December 2026 (#764).
 - Impact: 4. Effort: half a day. Dependencies: T-1027, which put slanted rows under the pointer.
 - Source: seen on the live planner on 23 December 2026, while T-1027 was looked at there. Both faults are older.
 
@@ -27,6 +27,10 @@
 - What the held piece says when it will not fit, and the small push that sets it down clear, measure a slanted piece the
   same way (`placementIntrusion`). Before, a chair a few centimetres into a slanted table could be told a far larger
   figure and refused instead of moved clear.
+
+The preview used to work the row out by itself wherever the shared answer was "none", which was every room with one
+rectangle for a floor. `chairBrushInRoom` always answers, in every room and with the grid on or off, and its type has no
+"none", so that second way could no longer be reached and is gone from `PlacementGhost.tsx`.
 
 No saved layout is changed. The red cross is worked out from the layout each time it is drawn, so a slanted row that
 somebody made before loses it.
@@ -65,3 +69,5 @@ Not run here: the graphics check on a real card, which the pull request runs.
   stepped wall a slanted piece can be called through the wall a little too soon.
 - The small lines that help a piece line up with its neighbours, and a door's clear space, still use the upright box.
 - The check the server keeps with a frozen layout is its own rule and changes with T-926.
+- #243, set aside for now, meets this change in the imports of `PlacementGhost.tsx`: it changes the line below the one for
+  `chairBrushInRoom`. Nothing else of the two overlaps there.
