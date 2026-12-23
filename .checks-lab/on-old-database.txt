@@ -1,0 +1,20 @@
+a request reaches the right person and stays with them > an escalation waits for the event with the request still free, and both writers finish
+a request reaches the right person and stays with them > a reopening waits for the event with the request still free, and both writers finish
+a request reaches the right person and stays with them > a reopening kept on a phone and sent later waits for the event with the request still free, and both writers finish
+a request reaches the right person and stays with them > finishes nothing for somebody who took the request over in the same moment
+a request reaches the right person and stays with them > hands nothing over to somebody the request was not handed to by then
+a request reaches the right person and stays with them > does not let a step pressed before the request was finished finish it a second time
+a request reaches the right person and stays with them > finishes nothing that was finished and opened again in the same moment
+a request reaches the right person and stays with them > hands over everything the person holds, however much that is
+a request reaches the right person and stays with them > leaves a request that moved on while the shift was being handed over, and counts it
+a request reaches the right person and stays with them > sends nothing to a room the booking has left, and says where it is now
+a request reaches the right person and stays with them > reads the list page by page to its last request, none twice and none left out
+a request reaches the right person and stays with them > tells each reader whether an escalated request was escalated to them
+a request reaches the right person and stays with them > escalates a request that was only seen, on the window it already had
+a request reaches the right person and stays with them > counts the wait in the letter since it was asked for
+a request reaches the right person and stays with them > counts the wait in the letter since it was handed over
+a request reaches the right person and stays with them > counts the wait in the letter since it was reopened
+a request reaches the right person and stays with them > tells the floor again when a finished request is reopened, once, by whichever door
+a request reaches the right person and stays with them > sends a reopened request to every phone on the floor but the one that reopened it, each time it is reopened
+offline request steps replayed on migrated PostgreSQL > tells the floor's inbox once when a request is reopened, pressed now or kept and sent later, and of no other step (T-1034)
+requests on migrated PostgreSQL > never escalates a request somebody has taken

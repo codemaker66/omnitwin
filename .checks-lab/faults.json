@@ -1,0 +1,377 @@
+{
+ "a-colleagues-work-is-finished": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "        row.ownerUserId === null ? isNull(requests.ownerUserId) : eq(requests.ownerUserId, row.ownerUserId),\n",
+  "to": ""
+ },
+ "handed-to-somebody-it-was-not": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "        row.handoverToUserId === null ? isNull(requests.handoverToUserId) : eq(requests.handoverToUserId, row.handoverToUserId),\n",
+  "to": ""
+ },
+ "a-step-finishes-the-round-opened-meanwhile": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "        row.reopenedAt === null ? isNull(requests.reopenedAt) : eq(requests.reopenedAt, row.reopenedAt),\n",
+  "to": ""
+ },
+ "a-new-wait-is-cut-short": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "            lte(candidate.state === \"handed-over\" ? requests.handoverDueAt : requests.escalationDueAt, now),\n",
+  "to": ""
+ },
+ "an-old-done-finishes-the-new-round": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "  if (movedOn || changedHands || openedAgain) {\n",
+  "to": "  if (movedOn || changedHands) {\n"
+ },
+ "a-shift-hands-over-a-hundred": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "    .orderBy(asc(requests.createdAt), asc(requests.id));\n  if (held.length",
+  "to": "    .orderBy(asc(requests.createdAt), asc(requests.id)).limit(100);\n  if (held.length"
+ },
+ "a-shift-hands-over-a-colleagues": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "      expectedOwnerUserId: actor.id,\n",
+  "to": ""
+ },
+ "sent-to-the-room-that-was-left": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "    if (booking.deletedAt !== null || booking.roomId !== room.id) {\n",
+  "to": "    if (booking.deletedAt !== null) {\n"
+ },
+ "sent-for-a-booking-that-is-gone": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "    if (booking.deletedAt !== null || booking.roomId !== room.id) {\n",
+  "to": "    if (booking.roomId !== room.id) {\n"
+ },
+ "an-answered-press-is-refused": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "      if (standing !== null) return standing;\n",
+  "to": ""
+ },
+ "a-page-cut-before-the-audience": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "      isPlatformAdmin(actor) ? undefined : sql`${requests.audienceRoles} @> ${JSON.stringify([actor.role])}::jsonb`,\n",
+  "to": ""
+ },
+ "asked-in-one-moment-left-out": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "sql`(${requests.createdAt}, ${requests.id}) < (\n        select last_read.created_at, last_read.id from",
+  "to": "sql`${requests.createdAt} < (\n        select last_read.created_at from"
+ },
+ "another-venues-request-ends-the-list": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "    if (last === undefined) return deny(400, \"REQUEST_NOT_IN_VENUE\", \"That request is not one of this venue's.\");\n",
+  "to": ""
+ },
+ "escalated-to-everybody": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "row.request.escalatedAt !== null && escalationsReachMe,",
+  "to": "row.request.escalatedAt !== null,"
+ },
+ "seen-ends-the-wait": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "    and(eq(requests.state, \"acknowledged\"), gt(since, new Date(nowMs - SEEN_ESCALATES_FOR_MS))),\n",
+  "to": ""
+ },
+ "woken-for-what-was-seen-long-ago": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "gt(since, new Date(nowMs - SEEN_ESCALATES_FOR_MS))",
+  "to": "gt(since, new Date(0))"
+ },
+ "managers-are-not-told": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "  for (const role of [\"admin\", \"manager\"] as const) {\n",
+  "to": "  for (const role of [\"admin\"] as const) {\n"
+ },
+ "told-nobody-and-marked-as-written": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "    if (admins.length === 0) {\n",
+  "to": "    if (admins.length < 0) {\n"
+ },
+ "woken-for-a-venue-with-nobody": {
+  "file": "packages/api/src/services/escalation-scheduler.ts",
+  "from": "      venueHasSomebodyToTell(),\n",
+  "to": ""
+ },
+ "a-check-takes-the-request-first": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "        await holdRequestEvent(tx, candidate.eventId);\n",
+  "to": ""
+ },
+ "a-reopening-takes-the-request-first": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "    if (transition.to === \"reopened\") await holdRequestEvent(tx, row.eventId);\n",
+  "to": ""
+ },
+ "a-kept-reopening-takes-the-request-first": {
+  "file": "packages/api/src/services/conversation-commands.ts",
+  "from": "        await holdRequestEvent(tx, about?.eventId ?? null);\n",
+  "to": ""
+ },
+ "a-letter-counts-from-the-first-ask": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "requestWaitingSince(target.row).getTime()",
+  "to": "target.row.createdAt.getTime()"
+ },
+ "reopened-and-the-inbox-is-not-told": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "transition.to !== \"reopened\" ? [] : await insertNotifications",
+  "to": "transition.to !== \"sent\" ? [] : await insertNotifications"
+ },
+ "reopened-and-no-phone-is-told": {
+  "file": "packages/api/src/services/request-announcements.ts",
+  "from": "  if (request.state !== \"reopened\") return;\n",
+  "to": "  if (request.state !== \"sent\") return;\n"
+ },
+ "the-one-who-reopened-is-told": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "userIds: await audienceLess(db, request, reopenedBy.id),",
+  "to": "userIds: await audienceLess(db, request, null),"
+ },
+ "reopened-twice-and-told-once": {
+  "file": "packages/api/src/services/push-triggers.ts",
+  "from": "push:request.reopened:${request.id}:${String(Date.parse(reopenedAt))}",
+  "to": "push:request.reopened:${request.id}"
+ },
+ "a-kept-reopening-is-not-news": {
+  "file": "packages/api/src/services/conversation-commands.ts",
+  "from": "notificationIds: run.notificationIds }",
+  "to": "notificationIds: [] }"
+ },
+ "seen-ends-the-wait-in-the-rule": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "  if (candidate.state === \"acknowledged\") {\n",
+  "to": "  if (candidate.state === \"acknowledged\") return false;\n  if (candidate.state === \"acknowledged\") {\n"
+ },
+ "every-old-seen-one-falls-due": {
+  "file": "packages/api/src/services/requests.ts",
+  "from": "candidate.escalationDueAt.getTime() > nowMs - SEEN_ESCALATES_FOR_MS",
+  "to": "candidate.escalationDueAt.getTime() > 0"
+ },
+ "an-escalation-tells-the-whole-floor": {
+  "file": "packages/api/src/services/request-announcements.ts",
+  "from": "    audienceRoles: [],\n",
+  "to": "    audienceRoles: item.request.audienceRoles,\n"
+ },
+ "an-escalation-names-nobody": {
+  "file": "packages/api/src/services/request-announcements.ts",
+  "from": "    recipientUserIds: item.recipientUserIds,\n",
+  "to": "    recipientUserIds: [],\n"
+ },
+ "a-round-begins-when-it-was-made": {
+  "file": "packages/types/src/requests.ts",
+  "from": "  return request.reopenedAt ?? request.createdAt;\n",
+  "to": "  return request.createdAt;\n"
+ },
+ "handed-on-waits-since-it-was-asked": {
+  "file": "packages/types/src/requests.ts",
+  "from": "  return request.state === \"handed-over\" && request.handedOverAt !== null\n    ? request.handedOverAt\n",
+  "to": "  return request.state === \"handed-over\" && request.handedOverAt !== null\n    ? requestRoundStart(request)\n"
+ },
+ "send-it-is-switched-off": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "aria-disabled={asking} aria-busy={asking}>",
+  "to": "disabled={asking} aria-busy={asking}>"
+ },
+ "an-answer-closes-another-form": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "          if (!onScreen.current) {\n",
+  "to": "          if (!onScreen.current && made === null) {\n"
+ },
+ "a-failure-unsaid-once-the-form-is-gone": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "            if (made === null) {\n              const what",
+  "to": "            if (made !== null) {\n              const what"
+ },
+ "a-failure-said-to-whoever-is-signed-in": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "        const person = useAuthStore.getState().user?.id ?? null;\n        void ask(slot, { ...asked, idempotencyKey }).then((answer) => {\n",
+  "to": "        void ask(slot, { ...asked, idempotencyKey }).then((answer) => {\n          const person = useAuthStore.getState().user?.id ?? null;\n"
+ },
+ "a-lost-answer-said-as-a-refusal": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "  if (answer.unsure) {\n    return `No clear answer",
+  "to": "  if (answer.unsure && answer.why !== null) {\n    return `No clear answer"
+ },
+ "a-correction-is-taken-for-a-resend": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "          if (now.kind === made.kind && now.urgency === made.urgency && now.quantity === made.quantity && now.detail === made.detail) {\n",
+  "to": "          if (made.id !== \"\") {\n"
+ },
+ "only-the-fields-as-they-were-pressed": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "          const now = askedFor(latest.current);\n",
+  "to": "          const now = askedFor(draft);\n"
+ },
+ "a-corrected-request-keeps-the-old-key": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "          setIdempotencyKey(mintRequestKey());\n",
+  "to": ""
+ },
+ "a-refusal-forgets-the-try-before-it": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "            if (answer.unsure) setUnsure(true);\n",
+  "to": ""
+ },
+ "a-lost-answer-is-called-a-failure": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "const why = unsure ? null : messageFor(cause);",
+  "to": "const why = messageFor(cause);"
+ },
+ "a-press-names-no-owner": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "      expectedOwnerUserId: request.ownerUserId,\n      ...(round === null",
+  "to": "      ...(round === null"
+ },
+ "a-press-names-no-round": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "      expectedOwnerUserId: request.ownerUserId,\n      ...(round === null ? {} : { expectedRoundStartedAt: round }),\n",
+  "to": "      expectedOwnerUserId: request.ownerUserId,\n"
+ },
+ "a-kept-press-loses-its-round": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "        ...(op.expectedRoundStartedAt === undefined ? {} : { expectedRoundStartedAt: op.expectedRoundStartedAt }),\n",
+  "to": ""
+ },
+ "an-old-list-stands": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "    if (readingRef.current !== null || listLandedSince) void refresh();\n",
+  "to": ""
+ },
+ "an-older-answer-wins": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "      if (known !== undefined && Date.parse(known.updatedAt) > Date.parse(updated.updatedAt)) return current;\n",
+  "to": ""
+ },
+ "a-finished-one-comes-back": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "      if (known === undefined && listLandedSince && !made) return current;\n",
+  "to": ""
+ },
+ "one-just-made-is-hidden": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "known === undefined && listLandedSince && !made",
+  "to": "known === undefined && listLandedSince"
+ },
+ "by-the-tablets-own-clock": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "    const tell = (): void => { setNowMs(correctedNowMs()); };\n",
+  "to": "    const tell = (): void => { setNowMs(Date.now()); };\n"
+ },
+ "the-venues-time-is-taken-late": {
+  "file": "packages/web/src/components/requests/RequestsProvider.tsx",
+  "from": "    const leave = subscribeClock(tell);\n",
+  "to": "    const leave = (): void => undefined;\n"
+ },
+ "now-until-it-is-seen": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "request.urgency === \"now\" && isUnownedRequest(request)",
+  "to": "request.urgency === \"now\" && request.state === \"sent\""
+ },
+ "handed-on-and-not-said-to-be-theirs": {
+  "file": "packages/web/src/components/requests/SlotRequests.tsx",
+  "from": "  if (meId !== null && request.ownerUserId === meId) return",
+  "to": "  if (meId !== null && request.ownerUserId === \"\") return"
+ },
+ "it-cannot-be-taken-back": {
+  "file": "packages/web/src/components/requests/requests-context.ts",
+  "from": "(request.handoverToUserId === meId || request.ownerUserId === meId)",
+  "to": "request.handoverToUserId === meId"
+ },
+ "a-round-not-begun-is-named": {
+  "file": "packages/web/src/components/requests/requests-context.ts",
+  "from": "  return reopens ? null : request.roundStartedAt;\n",
+  "to": "  return request.roundStartedAt;\n"
+ },
+ "the-keyboard-is-sent-to-the-top": {
+  "file": "packages/web/src/components/requests/use-kept-focus.ts",
+  "from": "if (active === null || active === document.body) place()",
+  "to": "if (active === null) place()"
+ },
+ "the-keyboard-is-taken-from-somebody": {
+  "file": "packages/web/src/components/requests/use-kept-focus.ts",
+  "from": "    if (!inside.current) return;\n",
+  "to": ""
+ },
+ "deaf-until-the-line-drops": {
+  "file": "packages/web/src/lib/requests-live.ts",
+  "from": "    announce({ kind: \"reconnected\" });\n",
+  "to": ""
+ },
+ "one-page-is-all": {
+  "file": "packages/web/src/api/requests.ts",
+  "from": "page.length < REQUEST_PAGE ||",
+  "to": "page.length <= REQUEST_PAGE ||"
+ },
+ "half-a-list-is-the-list": {
+  "file": "packages/web/src/api/requests.ts",
+  "from": "      if (olderThan !== null && cannotReadOn(cause)) break;\n",
+  "to": "      if (olderThan !== null) break;\n"
+ },
+ "an-older-server-shows-nothing": {
+  "file": "packages/web/src/api/requests.ts",
+  "from": "      if (olderThan !== null && cannotReadOn(cause)) break;\n",
+  "to": ""
+ },
+ "every-page-of-every-booking": {
+  "file": "packages/web/src/api/requests.ts",
+  "from": "    if (options.bookingId !== undefined) params.set(\"bookingId\", options.bookingId);\n",
+  "to": "    if (options.bookingId !== undefined && olderThan === null) params.set(\"bookingId\", options.bookingId);\n"
+ },
+ "administrators-only-are-chimed": {
+  "file": "packages/web/src/lib/sound-registry.ts",
+  "from": "    const escalatedToMe = request.escalatedToYou ?? me.role === \"admin\";\n",
+  "to": "    const escalatedToMe = me.role === \"admin\";\n"
+ },
+ "seen-is-not-waiting": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "  const waiting = open.filter(unowned);\n",
+  "to": "  const waiting = open.filter((request) => request.state === \"sent\" || request.state === \"reopened\");\n"
+ },
+ "reopened-does-not-arrive": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "requestRoundStart({ createdAt: request.createdAt, reopenedAt: request.reopenedAt ?? null })",
+  "to": "request.createdAt"
+ },
+ "handed-on-has-waited-for-hours": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "    handedOverAt: request.handedOverAt ?? null,\n",
+  "to": "    handedOverAt: null,\n"
+ },
+ "everybody-is-told-to-take-it": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "forReader: request.state !== \"handed-over\" || handedTo(request, readerId),",
+  "to": "forReader: true,"
+ },
+ "the-relief-is-not-told": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "  return readerId !== null && request.handoverToUserId === readerId;\n",
+  "to": "  return false;\n"
+ },
+ "a-colleagues-comes-before-mine": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "  const first = pressing.find((item) => item.forReader) ?? pressing[0]\n    ?? unownedRail.find((item) => item.forReader) ?? unownedRail[0];\n",
+  "to": "  const first = pressing[0] ?? unownedRail[0];\n"
+ },
+ "the-longest-wait-by-its-first-ask": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-state.ts",
+  "from": "      return byUrgency !== 0 ? byUrgency : a.waitingSinceMs - b.waitingSinceMs;\n",
+  "to": "      return byUrgency;\n"
+ },
+ "handed-on-has-no-one-on-it": {
+  "file": "packages/web/src/pages/hallkeeper/lib/day-board-rooms.ts",
+  "from": "  const handedOn = unowned.some((request) => request.state === \"handed-over\");\n",
+  "to": "  const handedOn = false;\n"
+ },
+ "the-wall-says-to-you": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "  const readerId = wall ? null : user?.id ?? null;\n",
+  "to": "  const readerId = user?.id ?? null;\n"
+ },
+ "the-top-one-is-anybodys": {
+  "file": "packages/web/src/pages/hallkeeper/DayBoardPage.tsx",
+  "from": "?.forReader === false ? \"the one named at the top\"",
+  "to": "?.forReader === null ? \"the one named at the top\""
+ }
+}
