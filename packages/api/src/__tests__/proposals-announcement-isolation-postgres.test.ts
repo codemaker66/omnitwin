@@ -90,6 +90,8 @@ describe.skipIf(testUrl === undefined)("proposal announcements cannot fail a sav
     // for a reason that has nothing to do with announcements, and the suite
     // would have "passed" its own premise while proving nothing.
     schema.spaces, schema.placedObjects, schema.assetDefinitions,
+    // A proposal sent is answered as its row on the desk, with its client's name.
+    schema.contacts,
   ]);
 
   beforeAll(async () => {
