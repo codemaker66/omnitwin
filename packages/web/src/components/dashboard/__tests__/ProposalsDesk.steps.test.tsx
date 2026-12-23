@@ -477,7 +477,7 @@ describe("a proposal, or the desk, left before a step has its answer", () => {
     expect(words(await back.findByRole("alert"))).toBe("That did not go through. The proposal is as it was.");
     expect(back.getByTestId<HTMLTextAreaElement>("answer-note").value).toBe("Rang on Friday morning.");
     expect(back.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(true);
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Autumn gala" }));
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Autumn gala" })); });
   });
 
   it("puts the question away once the step it was opened again over is made", async () => {
@@ -641,12 +641,12 @@ describe("an answer the client gave away from their link", () => {
     fireEvent.click(opener);
     fireEvent.keyDown(await panel.findByTestId("answer-form"), { key: "Escape" });
     expect(panel.queryByTestId("answer-form")).toBeNull();
-    expect(document.activeElement).toBe(opener);
+    await waitFor(() => { expect(document.activeElement).toBe(opener); });
     // Escape put the question away, not the proposal behind it.
     expect(screen.getByRole("heading", { level: 2, name: "Autumn gala" })).toBeDefined();
     fireEvent.click(opener);
     fireEvent.click(within(await panel.findByTestId("answer-form")).getByRole("button", { name: "Not yet" }));
-    expect(document.activeElement).toBe(opener);
+    await waitFor(() => { expect(document.activeElement).toBe(opener); });
   });
 });
 
