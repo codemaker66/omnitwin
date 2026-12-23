@@ -33,7 +33,31 @@ somebody made before loses it.
 
 ## Proof
 
-PROOF
+On hosted Linux runners, on this change as it stood on master 270033cb5:
+
+- **Failing first.** 29 new cases: on the code before, 26 fail, 19 of them for the two faults themselves and 7 only because
+  they call what did not exist yet. All 29 pass on this change. One of them makes 20,000 pairs of
+  chairs and trestle tables, turned any way, and compares the verdict with the floor each pair really shares, worked out
+  in the test from the pieces' corners: the old code is wrong 2,469 times, the new never.
+- **In a browser.** `planner-turned-pieces.spec.ts` drags a row of turned chairs in the Grand Hall, compares the chairs
+  that stand with the row that was shown, and finds no red cross in the room. It fails on the code before, and passes five
+  times in five (12 to 13 s).
+- **Under load.** Ten runs of the 29 cases beside three busy processes: none fails.
+- **Planted faults.** Ten, one decision of the change turned at a time: each is caught by a case.
+- **Beside it.** Lint, both type checks, 36 browser cases of the planner on a phone, a tablet and a desktop, and the 387
+  test files that reach what changed. Two of those 8,552 cases failed, and each held the old answer as a record:
+  - `PlacementGhost.chair-brush-floor.test.tsx` said that ten chairs were shown and nine set. It now holds the nine for
+    both.
+  - `grand-hall-placement-baseline.test.ts` holds 1,275 verdicts for a held piece. Nine are different, all for a chair
+    beside the slanted chairs of a round. At four of them a chair that touches nothing was pushed aside; at five the
+    refusal is right and its depth was up to 4 cm too large. All nine were checked against the corners of the pieces,
+    worked out apart from the planner's code, and only those nine figures were changed. The walls, the fills, the tables and
+    everything else that test holds are the same to the last digit.
+- **Looked at** before and after, on a desktop and a phone: a slanted row of six chairs and a slanted table with two chairs
+  lose their red crosses, and two chairs that do stand in each other keep theirs. At the phone's opening view no cross
+  is in sight either way.
+
+Not run here: the graphics check on a real card, which the pull request runs.
 
 ## Open
 
