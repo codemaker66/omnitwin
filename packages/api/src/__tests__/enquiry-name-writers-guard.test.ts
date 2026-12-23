@@ -4,6 +4,7 @@ import { getTableName, is } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import * as planSchema from "../db/plan-schema.js";
 import * as schema from "../db/schema.js";
 
 // ---------------------------------------------------------------------------
@@ -35,7 +36,8 @@ import * as schema from "../db/schema.js";
 
 const SRC = resolve(import.meta.dirname, "..");
 const MIGRATIONS = resolve(import.meta.dirname, "../../drizzle");
-const TABLES = new Map(Object.entries(schema).flatMap(([name, value]) => (is(value, PgTable) ? [[name, getTableName(value)] as const] : [])));
+/** Every table the code can name: a stored plan's are in a file of their own. */
+const TABLES = new Map(Object.entries({ ...schema, ...planSchema }).flatMap(([name, value]) => (is(value, PgTable) ? [[name, getTableName(value)] as const] : [])));
 const ENQUIRIES = "enquiries";
 
 /** Writes that may set the name, and carry the copies: the file, and the function they sit in (keysOffItsChanges). */
