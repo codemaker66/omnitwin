@@ -1826,6 +1826,30 @@ describe("the guest list page: the focus is kept", () => {
     expect(currentList().guests[1]?.name).toBe("Morag Kerr-Shaw");
   });
 
+  it("keeps what is typed for a guest while the tables are looked at, and moves the keyboard nowhere on the way back", async () => {
+    const { store } = await storeHolding(listOf({
+      tables: [table(1, 4)],
+      guests: [guest(1, "Ailsa Fraser"), guest(2, "Morag Kerr")],
+    }));
+    open(PAGE, store);
+    await desk();
+
+    fireEvent.click(screen.getByRole("button", { name: "Guests 2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Morag Kerr" }));
+    fireEvent.change(within(screen.getByRole("form", { name: "Edit a guest" })).getByLabelText("Party"), { target: { value: "College" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tables 1" }));
+    expect(screen.queryByRole("form", { name: "Edit a guest" })).toBeNull();
+
+    const back = screen.getByRole("button", { name: "Guests 2" });
+    back.focus();
+    fireEvent.click(back);
+    const form = screen.getByRole("form", { name: "Edit a guest" });
+    expect(within(form).getByLabelText<HTMLInputElement>("Party").value).toBe("College");
+    expect(document.activeElement).toBe(back);
+    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(currentList().guests[1]).toMatchObject({ name: "Morag Kerr", party: "College" });
+  });
+
   it("closing a notice: back to the control in use when it appeared, else the sheet's heading", async () => {
     const { store } = await storeHolding(listOf({
       tables: [table(1, 4)],

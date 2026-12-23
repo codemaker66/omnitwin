@@ -766,8 +766,7 @@
 
 @media print {
   /* No margin: a browser prints its own header and footer there, with this
-     page's address, and whoever holds that address can open the plan. Each
-     sheet leaves its own 14 mm instead. */
+     page's web address. Each sheet leaves its own 14 mm instead. */
   @page { size: A4; margin: 0; }
 
   /* The body's ivory, on this page only. */

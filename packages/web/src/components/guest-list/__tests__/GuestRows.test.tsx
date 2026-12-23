@@ -3,7 +3,7 @@ import { useState, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { emptyGuestList, type Guest, type GuestList } from "../../../lib/guest-list/model.js";
 import { tablePlanAZ } from "../../../lib/guest-list/paper.js";
-import { GuestRows } from "../GuestRows.js";
+import { GuestRows, type Editing, type GuestRowsProps } from "../GuestRows.js";
 
 // ---------------------------------------------------------------------------
 // The ledger by guest, A to Z under their letters: it groups its letters
@@ -36,6 +36,12 @@ function sectionsShown(container: HTMLElement): readonly (readonly [string, read
   });
 }
 
+/** The rows with what is typed held above them, as the page holds it. */
+function Rows(props: Omit<GuestRowsProps, "edits" | "onEdits">): ReactElement {
+  const [edits, setEdits] = useState<readonly Editing[]>([]);
+  return <GuestRows {...props} edits={edits} onEdits={setEdits} />;
+}
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -45,7 +51,7 @@ describe("GuestRows", () => {
   it("keeps every row's name from a browser's translation, with one translate=\"no\" round them all", () => {
     const list = seatedList(["Ada Lamb", "Per Olsen"]);
     const { container } = render(
-      <GuestRows list={list} filter="all" moving={null} onChoose={() => undefined} onChange={() => undefined} onFocusHead={() => undefined} />,
+      <Rows list={list} filter="all" moving={null} onChoose={() => undefined} onChange={() => undefined} onFocusHead={() => undefined} />,
     );
     const regions = container.querySelectorAll("[translate='no']");
     expect(regions).toHaveLength(1);
@@ -59,7 +65,7 @@ describe("GuestRows", () => {
     const list = seatedList(["Ada Lamb", "Mary Łoś", "Ada Lowe", "Per Olsen", "Kari Øvergaard", "Ola Owen"]);
 
     const { container } = render(
-      <GuestRows list={list} filter="all" moving={null} onChoose={() => undefined} onChange={() => undefined} onFocusHead={() => undefined} />,
+      <Rows list={list} filter="all" moving={null} onChoose={() => undefined} onChange={() => undefined} onFocusHead={() => undefined} />,
     );
 
     // Soft, so a failure reports each of the three at once.
@@ -113,7 +119,7 @@ describe("GuestRows: a guest edited while the list changes", () => {
       held.list = list;
       held.set = setList;
       return (
-        <GuestRows list={list} filter={filter} moving={null} onChoose={() => undefined} onChange={setList} onFocusHead={() => undefined} />
+        <Rows list={list} filter={filter} moving={null} onChoose={() => undefined} onChange={setList} onFocusHead={() => undefined} />
       );
     }
     render(<Held />);
@@ -237,6 +243,31 @@ describe("GuestRows: a guest edited while the list changes", () => {
     expect(screen.getByText("Samuel Kerr")).toBeTruthy();
     change(() => before);
     expect(within(form()).getByLabelText("Name")).toHaveProperty("value", "Samuel Kerr");
+  });
+
+  it("keeps the words typed for one guest when Edit is pressed on another, and saves each under its own guest", () => {
+    const { now } = live(["Sam Kerr", "Ada Lamb"]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Sam Kerr" }));
+    type("Party", "College");
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ada Lamb" }));
+    const [sam, ada] = screen.getAllByRole("form", { name: "Edit a guest" });
+    if (sam === undefined || ada === undefined) throw new Error("both forms are open");
+    expect(within(sam).getByLabelText("Party")).toHaveProperty("value", "College");
+    // The keyboard is in the form just opened, not in the one that stayed.
+    expect(document.activeElement).toBe(within(ada).getByLabelText("Name"));
+    fireEvent.change(within(ada).getByLabelText("Name"), { target: { value: "Ada Lambert" } });
+    fireEvent.click(within(sam).getByRole("button", { name: "Save" }));
+    expect(now().guests.map((guest) => [guest.name, guest.party])).toEqual([["Sam Kerr", "College"], ["Ada Lamb", ""]]);
+    expect(within(form()).getByLabelText("Name")).toHaveProperty("value", "Ada Lambert");
+    press("Save");
+    expect(now().guests.map((guest) => [guest.name, guest.party])).toEqual([["Sam Kerr", "College"], ["Ada Lambert", ""]]);
+  });
+
+  it("closes a form nothing was typed in when Edit is pressed on another guest", () => {
+    live(["Sam Kerr", "Ada Lamb"]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit Sam Kerr" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit Ada Lamb" }));
+    expect(within(form()).getByLabelText("Name")).toHaveProperty("value", "Ada Lamb");
   });
 
   it("says nothing when a guest goes while nothing had been typed", () => {

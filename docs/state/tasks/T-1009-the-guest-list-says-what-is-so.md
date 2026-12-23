@@ -9,8 +9,8 @@
 ## Repaired
 
 - **Editing a guest while another tab changes them.** Save wrote over the other tab's words without a sign. Both are now
-  shown whole, and the planner chooses. What is typed also survives a move to another letter or filter, and a guest removed
-  meanwhile is said, with what was typed.
+  shown whole, and the planner chooses. What is typed also survives a move to another letter or filter, a look at the tables, and
+  Edit pressed on another guest; and a guest removed meanwhile is said, with what was typed.
 - **Set the tables.** A number typed while another tab added tables took the new ones away, and their guests' seats. Such a
   number is not used: the form shows how many there are now and says why.
 - **Delete.** The question named the guests on the screen, not the ones another tab had added. The list is read again first,
@@ -26,8 +26,8 @@
 - **The paper.** The covers sheet and the plans say how many guests have no table. "Ian Smith OBE", "Callum Reid Jr" and
   "Ailsa Fraser (plus one)" are filed under Smith, Reid and Fraser. The sheet on the screen says when it has changed since the
   version it names. Print prints only the sheet it was pressed on. A list that could not be read is not printed as
-  "0 covers": the page offers to try again. And the pages have no margin of their own, where a browser prints the page's
-  address: whoever holds that address can open the plan.
+  "0 covers": the page offers to try again. And the pages have no margin of their own, so the browser no longer prints the
+  page's web address there.
 - **Smaller things.** Two guests of the same name are told apart by their party. A plan's id typed in capitals opens the same
   list. A warning is no longer inside a region that would read it twice. The tab's title and the site's referrer policy come
   back when the page is left. A tidy-up that does not load never reloads the page.

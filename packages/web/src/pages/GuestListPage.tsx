@@ -4,7 +4,7 @@ import { getPublicConfig } from "../api/configurations.js";
 import { BulkPhotoMatch, type BulkOutcome, type BulkProgress } from "../components/guest-list/BulkPhotoMatch.js";
 import { GuestPanel, useHeldStill, type Erased, type RoomState } from "../components/guest-list/GuestPanel.js";
 import { GuestPaste, type PastedGuest } from "../components/guest-list/GuestPaste.js";
-import { GuestRows, type GuestFilter } from "../components/guest-list/GuestRows.js";
+import { GuestRows, type Editing, type GuestFilter } from "../components/guest-list/GuestRows.js";
 import { GuestTables } from "../components/guest-list/GuestTables.js";
 import { KitGate } from "../components/guest-list/KitGate.js";
 import {
@@ -361,6 +361,8 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
   const [view, setView] = useState<View>(() => (list.tables.length > 0 ? "tables" : "all"));
   const [openTableId, setOpenTableId] = useState<string | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
+  /** What is typed for the guests being edited: held here, so that a look at the tables does not lose it. */
+  const [edits, setEdits] = useState<readonly Editing[]>([]);
   const [returnView, setReturnView] = useState<View | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [said, setSaid] = useState("");
@@ -978,6 +980,8 @@ function ReadyDesk({ planId, list, room, photoStore, onErase, afterErase }: Read
                   moving={movingId}
                   onChoose={choose}
                   onChange={(change) => { apply(change); }}
+                  edits={edits}
+                  onEdits={setEdits}
                   photoUrls={photos.urls}
                   onAttachPhoto={attachGuestPhoto}
                   onRemovePhoto={removeGuestPhoto}
