@@ -686,6 +686,23 @@ describe("ops compiler services", () => {
       expect(numbered(draft.beoBody, "Instruction").length).toBeGreaterThan(30);
     });
 
+    it.each([
+      ["special instructions and no client's notes", "special"],
+      ["client's notes and no special instructions", "client"],
+    ])("keeps the document's last lines whole with long %s", (_which, long) => {
+      // Words without a full stop fill the document to its last character.
+      const text = "carry the gold chairs up by the north stair ".repeat(90).trim();
+      const draft = compile(wordy({ special: long === "special" ? text : "" }), long === "client" ? text : undefined);
+      expect(draft.beoBody).toContain(long === "special"
+        ? "Client/event notes: none supplied for this compiler run."
+        : "Special instructions: none captured in the approved snapshot.");
+      expect(draft.beoBody.split("\n").slice(-2)).toEqual([expect.stringMatching(/^Review note: .+\.$/u), `Compiler digest: ${draft.digest}.`]);
+      expect(draft.beoBody.length).toBeLessThanOrEqual(3800);
+      const here = /^(?:Special instructions|Client\/event notes) \(the rest is in the setup tasks\): (?<words>.+)$/mu.exec(draft.beoBody)?.groups?.["words"];
+      const further = draft.opsTasks.filter((task) => task.title.startsWith("Read the rest of the ")).map((task) => task.detail);
+      expect([here, ...further].join(" ")).toBe(text);
+    });
+
     it("adds no task where the document holds both texts", () => {
       const draft = compile(wordy({ special: sentences("Instruction", 15) }), sentences("Wish", 15));
       expect(draft.opsTasks.some((task) => task.title.startsWith("Read the rest"))).toBe(false);

@@ -983,13 +983,16 @@ export function compileOpsHandoffDraft(input: {
     pickList: pickListItems,
     supplierInstructionCount: supplierInstructions.length,
   };
-  const texts = partInstructions(
-    opsWording(input.snapshot.payload.instructions?.specialInstructions ?? ""),
-    opsWording(input.clientNotes ?? ""),
-    // The document without either text: a digest is 64 characters, and a few
-    // tasks to read can add a figure to the count of them.
-    opsWording(beoBodyOf({ ...beo, specialInstructions: [""], clientNotes: [""], digest: "0".repeat(64), setupTaskCount: rowTasks.length })).length + 4,
-  );
+  const special = opsWording(input.snapshot.payload.instructions?.specialInstructions ?? "");
+  const notes = opsWording(input.clientNotes ?? "");
+  // The document without either text, but with what it says of one that is
+  // missing: a digest is 64 characters, and a few tasks to read can add a
+  // figure to the count of them.
+  const others = opsWording(beoBodyOf({
+    ...beo, specialInstructions: special === "" ? [] : [""], clientNotes: notes === "" ? [] : [""],
+    digest: "0".repeat(64), setupTaskCount: rowTasks.length,
+  })).length + 4;
+  const texts = partInstructions(special, notes, others);
   const setupTasks = [
     ...compileReadingTasks("special instructions", texts.special, SPECIAL_INSTRUCTIONS_SOURCE),
     ...compileReadingTasks("client's notes", texts.notes, CLIENT_NOTES_SOURCE),

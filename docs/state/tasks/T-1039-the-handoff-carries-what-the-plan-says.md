@@ -41,7 +41,7 @@ at tables, or of a plan with Chiavari chairs and nothing technical makes a new p
 ## Tests
 
 - `packages/api/src/__tests__/ops-compiler.test.ts`: nine long notes to the last word; the longest special instructions
-  and client's notes; one long and one short; two that fit; where a text is parted; the older plan's chairs; the
+  and client's notes; one long and one short; one long and none of the other; two that fit; where a text is parted; the older plan's chairs; the
   technical supplier.
 - `packages/api/src/__tests__/ops-handoff-recompile-postgres.test.ts`: the marks on both kinds of further task, on
   PostgreSQL, over the same plan, a newly approved one, and one with a word changed.
@@ -52,3 +52,5 @@ at tables, or of a plan with Chiavari chairs and nothing technical makes a new p
   reworded). A layout's owner may read a pack bound to no event, so the rule stays until who may read it is decided.
 - A name that falls exactly where a text is parted at a space would be in two tasks. The removal of a person's details
   looks for the name in one text.
+- An instruction whose own words hold " Notes: " and that goes on in a task to read is cut there by the nightly removal of
+  piece notes, after the event. The plan keeps the words.
