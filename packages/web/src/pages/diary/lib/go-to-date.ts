@@ -95,13 +95,13 @@ export interface RoomAnswer {
   readonly roomId: string;
   readonly room: string;
   /** What holds the room that day, by start time: confirmed bookings, the
-   *  holds no confirmed booking overlaps (each with its own place on its
-   *  ladder), and house blocks. None when the room is free. Interest only
-   *  and viewings never hold a room, so they are never here. */
+   *  holds that still want time no confirmed booking has (each with its own
+   *  place on its ladder), and house blocks. None when the room is free.
+   *  Interest only and viewings never hold a room, so they are never here. */
   readonly bookings: readonly CalendarBookingEntry[];
-  /** Another event's timed phases in the room that day, when that event has
-   *  no booking there (the board's occupancy footprint), by start time. A
-   *  room with any is not free. */
+  /** The events' timed phases in the room that day that their own event's
+   *  bookings there do not cover (the board's occupancy footprint), by start
+   *  time. A room with any is not free. */
   readonly phases: readonly CalendarPhaseEntry[];
   /** On a free day, the interest only there is, by title. */
   readonly interest: readonly string[];
