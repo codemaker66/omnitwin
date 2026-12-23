@@ -2309,7 +2309,7 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     if (by === "enquiry") await link(pool, "enquiries", lone, its);
     if (by === "deal") await link(pool, "opportunities", itsDeal, its);
     if (by === "proposal") await link(pool, "proposals", await proposal(v, { title: "TEST ONLY its offer", status: "draft", dealId: itsDeal, at: longAgo }), its);
-    if (by === "made") await link(pool, "enquiries", lone, null);
+    if (by === "made") await link(pool, "enquiries", lone, await event(v, "TEST ONLY where its link went", null));
     if (by === "booking") await booking(v, { eventId: its, enquiryId: lone, kind: "hold", status: "released", at: longAgo });
     await longSince("enquiries", lone);
     const listed = async (): Promise<number> => (await eraseLapsedPeople(db, { now: passNow, dryRun: true, limits: { examined: 0 } })).deferred.enquiries;
@@ -2326,7 +2326,7 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     [v.venueId, on.event ?? null, on.enquiry ?? null, on.booking ?? null, on.person ?? null, words, longAgo]);
   }
 
-  /** What a note is on now, and what it says; null when it has gone. */
+  /** What a note is on now, and what it says; undefined when it has gone. */
   async function noteNow(noteId: string): Promise<unknown> {
     return value(`SELECT row_to_json(a) AS value FROM (SELECT contact_id, event_id, enquiry_id, booking_id, body FROM activities WHERE id = $1) a`, [noteId]);
   }
