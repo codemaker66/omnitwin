@@ -17,7 +17,8 @@ CREATE TABLE venues (
   address varchar(500) NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  deleted_at timestamptz
+  deleted_at timestamptz,
+  test_mail_to varchar(255)
 );
 
 CREATE TABLE users (
@@ -89,6 +90,8 @@ CREATE TABLE enquiries (
   utm_medium varchar(100),
   utm_campaign varchar(100),
   acquisition_channel varchar(20),
+  -- The spine's links migration (`*_event_spine_links`): the event the venue files it under; its key needs events, absent here.
+  event_id uuid,
   CONSTRAINT enquiries_state_check CHECK (state IN ('draft', 'submitted', 'under_review', 'approved', 'rejected', 'withdrawn', 'archived')),
   CONSTRAINT enquiries_source_check CHECK (source IS NULL OR source IN ('website', 'walkthrough', 'planner', 'phone', 'email', 'listing', 'assistant'))
 );
