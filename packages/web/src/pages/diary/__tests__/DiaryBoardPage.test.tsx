@@ -3413,4 +3413,24 @@ describe("DiaryBoardPage — focus after a save", () => {
     await screen.findByText("Saved MacLeod ceilidh.");
     await waitFor(() => { expect(document.activeElement?.id).toBe(`diary-block-${HOLD_ID}`); });
   });
+
+  // Opened from the decisions due, the way back would be the list's own row.
+  it("goes to the booking on the board, wherever its drawer was opened from", async () => {
+    const macleod = fixture().entries.find((entry) => entry.id === HOLD_ID);
+    if (macleod?.entryType !== "booking") throw new Error("fixture changed");
+    getCalendarMock.mockResolvedValue({
+      ...fixture(),
+      decisionsDue: { holds: [{ ...macleod, decisionAt: "2026-09-15T12:00:00.000Z", ownerName: null }], total: 1 },
+    });
+    updateBookingAsSeenMock.mockReset().mockResolvedValue(macleodSavedAs("MacLeod ceilidh"));
+    renderPage();
+    const due = await screen.findByRole("region", { name: /Decisions due/ });
+    const row = within(due).getByRole("button", { name: /MacLeod wedding/ });
+    row.focus();
+    fireEvent.click(row);
+    fireEvent.change(await screen.findByDisplayValue("MacLeod wedding"), { target: { value: "MacLeod ceilidh" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText("Saved MacLeod ceilidh.");
+    await waitFor(() => { expect(document.activeElement?.id).toBe(`diary-block-${HOLD_ID}`); });
+  });
 });
