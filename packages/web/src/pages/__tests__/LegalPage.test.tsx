@@ -24,6 +24,10 @@ import { LegalPage } from "../LegalPage.js";
 
 const TYPES = ["accessibility", "privacy", "terms"] as const;
 
+/** Where the API keeps the public enquiry route's limits, which the privacy
+ *  policy states to the people whose details that route takes. */
+const API_ENQUIRY_LIMITS = resolve(import.meta.dirname, "../../../../api/src/services/enquiry-limits.ts");
+
 /** Language that promises a document instead of being one. */
 const PLACEHOLDER_PHRASES = [
   "will be updated",
@@ -124,12 +128,13 @@ describe("every document", () => {
     // 18 November, when the tool hints its More panel cut off left its known
     // problems; and the privacy policy on the day it went live, when it
     // described the page-speed measurements, their lawful basis and their
-    // switch (T-685), and again on 22 November, when it said what the Day Board
-    // keeps of suppliers and for how long (T-692).
+    // switch (T-685), again on 22 November, when it said what the Day Board
+    // keeps of suppliers and for how long (T-692), and on 23 December, when it
+    // gave the enquiry form's limits as they are now (T-963).
     const expected = {
       terms: { iso: "2026-11-11", text: "11 November 2026" },
       accessibility: { iso: "2026-11-18", text: "18 November 2026" },
-      privacy: { iso: "2026-11-22", text: "22 November 2026" },
+      privacy: { iso: "2026-12-23", text: "23 December 2026" },
     }[type];
     expect(time?.getAttribute("datetime")).toBe(expected.iso);
     expect(time?.textContent).toBe(expected.text);
@@ -523,6 +528,26 @@ describe("the privacy policy", () => {
     const text = textOf("privacy");
     expect(text).toContain("to a client who made the enquiry from their own account, and to the people at Venviewer who run the service");
     expect(text).not.toContain("visible only to signed-in venue staff who hold the events role");
+  });
+
+  // T-963: the route came to take sixty an hour from one address while the page
+  // still promised ten. The page's two numbers are the route's own, so a change
+  // of either there fails here until the policy says it (and is re-dated).
+  it("says of the enquiry form's limits what the route keeps", () => {
+    const limits = readFileSync(API_ENQUIRY_LIMITS, "utf8").replace(/\r\n/gu, "\n");
+    const inWords: Readonly<Record<string, string>> = { "10": "ten", "60": "sixty" };
+    const kept = (name: "perSender" | "perNetwork"): string => {
+      const max = new RegExp(`^  ${name}: (\\d+),$`, "mu").exec(limits)?.[1];
+      if (max === undefined) throw new Error(`${name} is not where the route's limits kept it`);
+      return inWords[max] ?? max;
+    };
+    // Both are counted over an hour.
+    expect(limits).toContain("\n  windowMs: 60 * 60 * 1000,\n");
+    const text = textOf("privacy");
+    expect(text).toContain(
+      `The public enquiry form is rate-limited to ${kept("perSender")} enquiries an hour from one sender and ${kept("perNetwork")} an hour from one internet address,`,
+    );
+    expect(text).not.toContain("from one source");
   });
 
   it("lists every field the public enquiry endpoint accepts", () => {

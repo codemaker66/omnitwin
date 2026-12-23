@@ -1,0 +1,1 @@
+{ "the-clean-up-takes-venues-before-enquiries": { "file": "packages/api/src/__tests__/enquiries-acknowledgement-postgres.test.ts", "from": "`TRUNCATE enquiries, venues, spaces,", "to": "`TRUNCATE venues, enquiries, spaces," } }

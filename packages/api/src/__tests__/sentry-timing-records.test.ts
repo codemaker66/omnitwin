@@ -21,7 +21,7 @@ import { initSentry } from "../observability/sentry.js";
 // and what the SDK sent is read from the stand-in ingest. The tests' own
 // requests carry no trace headers: the API's options send none
 // (tracePropagationTargets), so they reach it as a browser's do. A path no
-// route matches meets the API's own limiter on such paths, as in index.ts.
+// route matches meets the API's own limiter on such paths, as in middleware/rate-limits.ts.
 // ---------------------------------------------------------------------------
 
 const MARKED_AGENT = "ProbeBrowser/9.9 (timing-record-marker-5ad1)";
@@ -153,7 +153,7 @@ describe("the API's timing records (the real SDK and server)", () => {
       // Work the route started that ends after its reply, as a push or an email would.
       void fetch(`${providerBase}/v1/late/${LATE_ID}`).then((call) => call.arrayBuffer(), () => undefined);
     });
-    // As index.ts: a path no route matches draws on the limiter's budget, and
+    // As middleware/rate-limits.ts: a path no route matches draws on the limiter's budget, and
     // past it is answered 429, a code the SDK does not drop. A budget of one,
     // and for those paths alone, so the routes above are not limited.
     await server.register(rateLimit, { global: false, max: 1, timeWindow: "1 minute" });

@@ -326,8 +326,15 @@ export interface NewEnquiryData {
   readonly eventDate: string | null;
   readonly guestCount: number | null;
   readonly message: string | null;
-  readonly dashboardUrl: string;
+  /** Where the team opens this enquiry, behind their sign-in (routes/public-enquiries.ts
+   *  enquiryDeskUrl): never a guest's own or public address, never a secret. */
+  readonly enquiryUrl: string;
+  /** The guest sent their layout with it from the planner: it opens from the enquiry. */
+  readonly layoutSent: boolean;
 }
+
+/** The note under the team's button: where it leads, and that a sign-in comes first. */
+export const ENQUIRY_LINK_NOTE = "Opens in Venviewer. Sign in if you are asked.";
 
 export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
   return (
@@ -363,10 +370,14 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
           <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{props.message}</Text>
         </Section>
       )}
+      {props.layoutSent && (
+        <Text style={paragraphStyle}>They sent their layout with it. It opens from the enquiry.</Text>
+      )}
       <Section style={{ marginTop: 20 }}>
-        <Button href={props.dashboardUrl} style={buttonStyle}>
-          View in Dashboard
+        <Button href={props.enquiryUrl} style={buttonStyle}>
+          {props.layoutSent ? "Open the enquiry and layout" : "Open the enquiry"}
         </Button>
+        <Text style={{ margin: "10px 0 0", fontSize: 13, lineHeight: 1.5, color: HOUSE.forest }}>{ENQUIRY_LINK_NOTE}</Text>
       </Section>
     </Layout>
   );
