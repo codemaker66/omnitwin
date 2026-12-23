@@ -1,0 +1,52 @@
+{
+ "preview-asks-from-another-point": {
+  "file": "packages/web/src/components/PlacementGhost.tsx",
+  "from": "chairBrushInRoom(item, start.x, start.z, hit.x, hit.z, rotation)",
+  "to": "chairBrushInRoom(item, start.x + 0.6, start.z, hit.x, hit.z, rotation)"
+ },
+ "a-drag-of-one-chair-counts-as-a-row": {
+  "file": "packages/web/src/components/PlacementGhost.tsx",
+  "from": "      if (brush.brushing) {\n",
+  "to": "      if (brush.brushing || Math.hypot(hit.x - start.x, hit.z - start.z) > 0.8) {\n"
+ },
+ "the-grid-left-out": {
+  "file": "packages/web/src/stores/placement-store.ts",
+  "from": "floor, usePlacementStore.getState().snapEnabled);",
+  "to": "floor, false);"
+ },
+ "the-door-left-out": {
+  "file": "packages/web/src/stores/placement-store.ts",
+  "from": "    for (const door of doors) doorsKept.add(door);\n    return doors.length === 0;\n  });\n  return { brushing",
+  "to": "    for (const door of doors) doorsKept.add(door);\n    return true;\n  });\n  return { brushing"
+ },
+ "the-room-floor-left-out": {
+  "file": "packages/web/src/stores/placement-store.ts",
+  "from": "endX, endZ, rotationY, floor, usePlacementStore",
+  "to": "endX, endZ, rotationY, undefined, usePlacementStore"
+ },
+ "nothing-said-of-a-row-all-in-a-doorway": {
+  "file": "packages/web/src/stores/placement-store.ts",
+  "from": "    if (chairs.length === 0) {\n      if (doorsKept.size > 0) postPlacementNotice(",
+  "to": "    if (chairs.length === 0) {\n      if (doorsKept.size > 99) postPlacementNotice("
+ },
+ "slant-turned-the-other-way": {
+  "file": "packages/web/src/lib/placement.ts",
+  "from": "{ halfW, halfD, cos, sin };",
+  "to": "{ halfW, halfD, cos, sin: -sin };"
+ },
+ "a-round-turned-like-a-box": {
+  "file": "packages/web/src/lib/placement.ts",
+  "from": "item.tableShape === \"round\" ?",
+  "to": "item.tableShape === \"rectangular\" ?"
+ },
+ "only-one-piece-asked": {
+  "file": "packages/web/src/lib/placement.ts",
+  "from": "\n    && !(b.slant !== null && partedAlong(b.slant, a, b, allowance));",
+  "to": ";"
+ },
+ "the-way-out-on-the-far-side": {
+  "file": "packages/web/src/lib/placement.ts",
+  "from": "gap < 0 ? -into : into",
+  "to": "gap < 0 ? into : -into"
+ }
+}

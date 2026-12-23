@@ -1,0 +1,6 @@
+src/components/__tests__/PlacementGhost.brush-preview.test.tsx
+src/lib/__tests__/placement-slanted-overlap.test.ts
+src/stores/__tests__/placement-store-doors.test.ts
+src/stores/__tests__/placement-store.chair-brush-floor.test.ts
+src/lib/__tests__/ghost-truth.test.ts
+src/components/__tests__/placement-violation-sweep.equivalence.test.ts
