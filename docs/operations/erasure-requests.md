@@ -56,7 +56,7 @@ bookings: only the erased person's name leaves it.
 | `booking_supplier_arrivals`, `booking_supplier_arrival_events` | who comes to the building for a booking: the supplier's name, times and door, who to ring on the day (`contact`) and the office's note (free text that can name the client or a supplier's person), and the door's marks, with the names of the staff who marked a supplier in and out (`arrived_by_name`, `left_by_name`, the history's `actor_name`) | by `booking_id`: the bookings above. A supplier's own contact who asks is not in the People Book: find their arrivals by the name or number in `contact` | contact and note: name taken out, the revision moved so a form opened before cannot save them back (the nightly clean-up clears both a year after the booking ends in any case). The supplier's name, times and door, and the staff names on the door's marks, are **kept** as the venue's record of who was in the building (Blake, 12 November 2026), after a member of staff's account is deleted too. A supplier's own contact: clear their `contact` and any `note` naming them **by hand**, or with the office's Change |
 | `threads`, `messages`, `requests`, `request_status_history`, `event_plan_change_acknowledgements`, `event_day_issues`, `task_completion_events`, `ops_status_updates`, `layout_variants` | the team's conversations and requests (with their resolve notes), acknowledgements, issues logged on the day (with their escalation notes), task notes, the day's status lines (a task's move quotes its title) and layout variants (name and notes) about those bookings and events | by booking, event or request | name taken out; a message's author that is only their full name, in any case and spacing, becomes "Erased" |
 | `handoff_packs`, `beo_documents`, `ops_tasks`, `snapshot_diffs` | a handoff pack's summary and label, the BEO compiled from it (title and body copy the event's name and notes), its tasks (they copy access and phase notes) and the diffs between its versions | packs compiled for their events or from their layouts | name taken out |
-| `configurations`, `placed_objects`, `configuration_layout_revisions`, `configuration_sheet_snapshots` | a layout's name and planner instructions: the day-of contact the hallkeeper rings (name, role, phone, email), special instructions, access and accessibility notes, phase-deadline reasons; the pieces placed on it (a piece's note and label) and the layout's saved revisions; each event sheet freezes a copy, its layout's name with it, and a legacy sheet may hold a public PDF address | the layouts of their enquiries, of the proposals around them, and of their events and the nearby ones (a staff link, a layout variant) | a day-of contact who is them (their full name in any case, an address, or a phone number of theirs, from their record, their points or their enquiries, that no other live person at the venue holds: an office line or a household landline identifies nobody alone) cleared; their name out of every other text, the pieces' notes and labels, the revisions and the layout's name; a changed sheet loses its PDF address and keeps its source hash |
+| `configurations`, `placed_objects`, `plan_documents`, `configuration_layout_revisions`, `configuration_sheet_snapshots` | a layout's name and planner instructions: the day-of contact the hallkeeper rings (name, role, phone, email), special instructions, access and accessibility notes, phase-deadline reasons; the pieces placed on it (a piece's note, label, chair style and centrepiece, and what other parts of the platform keep on it); for a layout kept as one stored document (`plan_documents`; none is yet) the same words, all but the notes, again in that document, with the account that saved it last (`updated_by`, an id); the layout's saved revisions; each event sheet freezes a copy, its layout's name with it, and a legacy sheet may hold a public PDF address | the layouts of their enquiries, of the proposals around them, and of their events and the nearby ones (a staff link, a layout variant) | a day-of contact who is them (their full name in any case, an address, or a phone number of theirs, from their record, their points or their enquiries, that no other live person at the venue holds: an office line or a household landline identifies nobody alone) cleared; their name out of every other text, the pieces' texts, the stored document, the revisions and the layout's name. "Erased" can be longer than the name it stands for: a piece's text that fitted its field is cut to fit it still, and the stored document and the pieces still say the same. The document's digest is made again (one that cannot be read keeps its own); when it was saved, and by whom, stay: an account is emptied in place (step 3's last item), so its id then names nobody. Each layout changed has its count of removals (`configurations.removals`) moved on by one, by which a save made from an older copy can be told that words have gone (no save asks yet); a changed sheet loses its PDF address and keeps its source hash |
 | `decisions` | the reason given for a prepared decision about a booking (free text) | `subject_kind = 'booking'` and `subject_id` one of their bookings, or a booking of a deal another live person leads that was made from their enquiry | erased (set to null), the only change a decision allows (migration 0108): always on a booking pencilled from their enquiries; on the other bookings, when it names them |
 | `proposal_contract_versions`, `proposal_contract_signatures` | the client's name and email in the contract, the signer's name, email and browser | on their proposals | **kept**: a contract is kept with the booking's records for six years and no statement can change it (migration 0104). The route refuses (`PERSON_HAS_CONTRACT`) |
 | `proposal_deposit_requests`, `deposit_payments` | the deposit and its payment record | on their proposals or events | **kept** for six years with the booking's records; the route refuses |
@@ -104,6 +104,14 @@ keeps the erased person past the privacy page's promise that backups lose them w
   on unbooked proposals.
 - **Notices:** delete the enquiry's in-app notice and the notices about their proposals.
 - **Staff text:** edit any free text that names the person in the stores above.
+- **A layout kept as one document** (`plan_format` 2; none is yet) says a piece's words, all but its note, twice: on
+  the piece (`placed_objects.metadata`) and in `plan_documents.document`. Do not change it with SQL alone: the
+  document's digest has to be made again by the platform's own code (`planStoredContentDigest` in `packages/types`),
+  and the check that would report a layout whose pieces and document differ (`scripts/run-plan-nightly.ts`) runs on no
+  schedule yet. Use the route, or have a developer change both in one transaction that also adds one to
+  `configurations.removals`. The database refuses a change to such a layout's
+  pieces (`VP001`) unless the transaction has first said which writer it is:
+  `select set_config('venviewer.plan_rows_writer', 'erasure', true)`.
 - **An account, if they have one:**
   1. delete the user in Clerk (the webhook only unlinks it);
   2. then set the `users` row's `email` to `erased-<user id>@erased.invalid`, `name` to `Erased`, and
@@ -148,7 +156,10 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
   decision is erased on a booking pencilled from their enquiries, and on their other bookings and the nearby deal's
   where it names them. A full name is two words or more; it matches as written, in every casing
   it was written in ("isla erasable" typed into an enquiry as well as "Isla Erasable" on the record); an address
-  matches in any case. A full name another live person at the venue also goes by is left: that text may be theirs.
+  matches in any case, and only where it stands by itself: `smith@example.test` leaves `anna.smith@example.test`,
+  which is somebody else's. A full name another live person at the venue also goes by is left: that text may be theirs.
+  "Erased" can be longer than the name, so a text that filled its field is cut at its end to fit it still: a layout's
+  event details, a sheet and a proposal sent can be opened afterwards as before.
   Their answers on someone else's proposal are found by their address, by their full name typed to accept or to sign
   a comment (in any case), or by their full name on the client's change in the feed, so a client who is not in the
   People Book and has the same full name loses it there too.
@@ -169,7 +180,8 @@ The erasure finds what is theirs with plain reads, then locks it in the house or
 same rows: decisions, bookings, proposals, enquiries, deals, events, layouts, the layouts' pieces and saved revisions
 whose text names them, sheets (as a decision's approval, a Diary transition, a proposal's send, save, acceptance,
 contract or deposit, a layout link, a phase freeze, a sheet's submission or approval, the handoff compile, a
-hallkeeper's sheet tick, the planner and the piece-note retention each take them). A hallkeeper's update of an
+hallkeeper's sheet tick, the planner and the piece-note retention each take them). A layout's stored document is
+taken after its sheets; nothing takes one without its layout. A hallkeeper's update of an
 issue writes only what it changes, so one that waited on the erasure leaves its words reworded. A client's comment or acceptance that
 waited on the erasure finds their link revoked and is refused. Every announcement of a proposal's change (the change
 feed, the team's notices) is written in a transaction that first holds the proposal. One whose change committed a
@@ -201,8 +213,9 @@ made, an issue update applies the same change again), except for a logged issue:
 issue, with its own change-feed copy and notices, so look at the event's issues before logging it again.
 
 The nightly note removal waits at most five seconds for a row. Past that it leaves the layout to the next run and
-the job ends red. So run an erasure by hand or a rehearsal only while no Scheduled Cleanup run is queued or under
-way, and run the clean-up again after one that overlapped.
+the job ends red. While it takes one layout's notes it holds that layout as a save does, so a save of the layout
+waits for it, and so does an erasure. So run an erasure by hand or a rehearsal only while no Scheduled Cleanup run is
+queued or under way, and run the clean-up again after one that overlapped.
 
 Then erase by hand what the booking or the contract does not need (section 3).
 
@@ -221,9 +234,13 @@ too; a full name another live person at the venue also goes by; a name typed dif
 an enquiry's in-app notice another enquiry kept here could equally have written (the same name within the same
 minutes, a partner's from the shared inbox), or written under an address since corrected on the enquiry (the notice
 holds no enquiry id); the planner's change log of a layout's event details (`action_log` payload and inverse), which
-can repeat a day-of contact and piece notes; an event's mission (`event_mission_tasks`, `event_mission_incidents`,
+can repeat a day-of contact and pieces' labels and notes; an event's mission (`event_mission_tasks`, `event_mission_incidents`,
 `event_mission_acknowledgements`), whose tasks are replayed from a baseline the mission checks by its digest, so the
-route leaves those copies as they are: read them; a field that holds only their name, typed in a casing written
+route leaves those copies as they are: read them; a layout frozen for one of their events' phases, with the evidence kept
+beside it (`phase_layout_snapshots`, `canonical_layout_snapshots`: the layout's name, its instructions and its pieces'
+labels, chair words and centrepieces), which takes no change at all (T-912): count it among what is kept when you reply;
+a reviewer's note on a layout (`configurations.review_note`, `configuration_review_history.note`); their layouts once more, some days later (a planner who had one open
+before the erasure can still save the name back: no save compares `configurations.removals` yet); a name that stands as what a field on a piece is called, and not as what the field holds (the route rewords what fields hold); a field that holds only their name, typed in a casing written
 nowhere else, other than an event's client name or a message's author; a decision prepared on one of their bookings at the very moment of the erasure (it
 takes no lock the erasure holds, so its reason can stay: read the decisions on their bookings afterwards); an enquiry
 they sent from their own public-preview layout while the erasure ran, kept with no person when PostgreSQL rolled its

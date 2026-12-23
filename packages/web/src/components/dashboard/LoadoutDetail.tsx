@@ -631,7 +631,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
       {showDeletePhoto !== null && (
         <ConfirmModal
           title="Remove Photo"
-          message="Remove this photo from the loadout? Its file is then deleted for good, within two days."
+          message="Remove this photo from the loadout? Its file is then deleted for good, within a few days."
           confirmLabel="Remove"
           inFlight={busyAction?.startsWith("delete-photo:") === true}
           waitingMessage={busy && busyAction?.startsWith("delete-photo:") !== true ? OTHER_CHANGE_SAVING : null}

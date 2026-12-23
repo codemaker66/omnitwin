@@ -3,6 +3,7 @@ import { OPPORTUNITY_STAGES, type OpportunityStage, type QuoteStatus } from "@om
 import { opportunities, opportunityStatusHistory } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { outerColumn } from "../utils/outer-column.js";
+import { outsideTestVenues } from "./test-venue.js";
 
 // ---------------------------------------------------------------------------
 // Pipeline value — ONE definition, shared by every surface that shows it.
@@ -57,7 +58,8 @@ export function dealWasWonSql(): SQL<boolean> {
 /**
  * Sum of the estimated value of every OPEN opportunity, in minor units.
  * `venueId === null` means platform-wide (platform admins only — callers are
- * responsible for having resolved authority before asking).
+ * responsible for having resolved authority before asking), and a test venue's
+ * made-up deals are not part of that.
  */
 export async function loadPipelineValueMinor(db: Database, venueId: string | null): Promise<number> {
   const conditions = [
@@ -65,8 +67,8 @@ export async function loadPipelineValueMinor(db: Database, venueId: string | nul
     inArray(opportunities.stage, [...OPEN_PIPELINE_STAGES]),
     // The total is labelled pounds: a deal held in another currency is never added to it.
     eq(opportunities.currency, PIPELINE_VALUE_CURRENCY),
+    venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, venueId),
   ];
-  if (venueId !== null) conditions.push(eq(opportunities.venueId, venueId));
 
   // sum() of an integer column is a bigint. Read it whole and map it to a
   // number: a pipeline is many amounts, so the total is bounded by exact

@@ -507,13 +507,13 @@ export async function placedObjectRoutes(
       // A save that will be settled note by note (a guest plan's, not saying
       // it was read with the notes) holds the layout FOR UPDATE first, before
       // it reads the stored notes. The retention pass
-      // (services/piece-note-retention.ts) takes the layout FOR KEY SHARE,
-      // which the revision advance below (FOR NO KEY UPDATE) does not wait on,
-      // so a note the pass took off between this save's read and its write
-      // was written back. FOR UPDATE conflicts with FOR KEY SHARE: the pass
-      // waits for this save, or this save for the pass, and the note this save
-      // reads is the one it writes. Taken first, so this save never holds a
-      // weaker lock on the row while it waits for the stronger.
+      // (services/piece-note-retention.ts) takes the layout FOR NO KEY UPDATE,
+      // as an update of its row does, and FOR UPDATE conflicts with that: the
+      // pass waits for this save, or this save for the pass, and the note this
+      // save reads is the one it writes. The revision advance below (FOR NO
+      // KEY UPDATE) waits for the pass as well. This lock is taken first, so
+      // this save never holds a weaker lock on the row while it waits for the
+      // stronger.
       //
       // So this save takes the layout's row before migration 0058's root lock,
       // which the advance's statement trigger takes, as a submit, a claim and

@@ -54,3 +54,17 @@ All with made-up data on a development build; nothing on the live service.
   5.15 to 1 for the small words (4.5 needed) and 4.05 to 1 for the large names (3 needed).
 - Thirty requests, all shown: the list scrolls to its last line and the picture gives way.
 - Printed to A4: an empty, a quiet and a busy day are one page each, words only.
+
+## After it went live
+
+#749 merged on 22 December 2026 as c9501c88e and was looked at on the live site the same evening, signed in, at
+office, wall and phone size.
+
+One point left from the release reviews of the Day Board follows in its own change: the day's sentence counted anything
+whose time had come as a function, so an option nobody had taken up read "One function is live." The sentence now holds
+to the rule the pictures follow. Only a confirmed booking, or a room a hallkeeper has seen in use, is a function. What
+else has its time now is named for what it is: "One option is down for this time." An option in the hour before its
+doors is "still to come", not "getting ready", and once its time has passed no room is said to be clearing down.
+
+The counts under the sentence ("1 live") are as they were: they filter the cards by the clock's state, and each card
+carries its own words, "Provisional · 1st option".
