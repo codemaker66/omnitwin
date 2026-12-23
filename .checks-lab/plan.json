@@ -1,0 +1,86 @@
+{
+  "parts": {
+    "1": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "own",
+          "tests": "own.txt",
+          "pkg": "web"
+        },
+        {
+          "name": "beside",
+          "tests": "beside.txt",
+          "pkg": "web"
+        }
+      ]
+    },
+    "2": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "typecheck-every-package",
+          "dir": ".",
+          "run": "pnpm -r typecheck"
+        },
+        {
+          "name": "typecheck-the-browser-specs",
+          "dir": "packages/web",
+          "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+        },
+        {
+          "name": "lint-web",
+          "dir": "packages/web",
+          "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/support/diary-live.ts src/api/__tests__/spaces-shared-lists.test.ts src/api/client.ts src/api/spaces.ts src/api/turnaround-rules.ts src/components/dashboard/AdminPanel.tsx src/components/dashboard/PolygonEditor.tsx src/components/dashboard/SavedOrYours.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/__tests__/PolygonEditor.test.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/registry-lost-answer.test.ts src/components/dashboard/__tests__/venue-settings-form.test.ts src/components/dashboard/changeovers/ChangeoverSettings.tsx src/components/dashboard/changeovers/__tests__/ChangeoverSettings.test.tsx src/components/dashboard/forward-book/ForwardBookSettings.tsx src/components/dashboard/forward-book/__tests__/ForwardBookSettings.test.tsx src/components/dashboard/forward-book/__tests__/forward-book-format.test.ts src/components/dashboard/forward-book/forward-book-format.ts src/components/dashboard/registry-lost-answer.ts src/components/dashboard/venue-settings-form.ts src/lib/__tests__/saved-or-yours.test.ts src/lib/may-have-landed.ts src/lib/saved-or-yours.ts src/lib/unheard-save.ts"
+        },
+        {
+          "name": "lint-api",
+          "dir": "packages/api",
+          "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/admin-hold-reminders.test.ts src/__tests__/email.test.ts src/__tests__/enquiry-name-writers-guard.test.ts src/__tests__/eval-proposal-drafts.test.ts src/__tests__/eval-results.test.ts src/__tests__/event-brief-eval.test.ts src/__tests__/event-spine-proposal-parity-postgres.test.ts src/__tests__/event-spine-reach-parity-postgres.test.ts src/__tests__/event-spine-writers-postgres.test.ts src/__tests__/forward-book-postgres.test.ts src/__tests__/generate-sky-normals.test.ts src/__tests__/operator-script.test.ts src/__tests__/opportunity-merge-race-postgres.test.ts src/__tests__/people-erasure-given-on-postgres.test.ts src/__tests__/people-erasure-spine-links-postgres.test.ts src/__tests__/platform-admin-bootstrap.test.ts src/__tests__/proposals-announcement-isolation-postgres.test.ts src/__tests__/reception-frontier-contract-postgres.test.ts src/__tests__/register-reception-room-quality-frontier-script.test.ts src/__tests__/required-postgres-suites-check.test.ts src/__tests__/room-delete-writers-postgres.test.ts src/__tests__/rooms-and-venues-postgres.test.ts src/__tests__/services/hold-reminders.test.ts src/__tests__/shown-values.test.ts src/__tests__/support/people-platform-fixture.ts src/__tests__/trades-hall-floors-migration-postgres.test.ts src/__tests__/turnaround-rules-postgres.test.ts src/__tests__/verify-venue-site.test.ts src/evals/eval-results.ts src/evals/event-brief-cases.ts src/lib/operator-script.ts src/routes/admin.ts src/routes/forward-book.ts src/routes/opportunities.ts src/routes/proposals.ts src/routes/spaces.ts src/routes/turnaround-rules.ts src/routes/venues.ts src/scripts/__tests__/configure-splat-cors.test.ts src/scripts/__tests__/import-venue-stock.test.ts src/scripts/__tests__/publish-splat-tiles.test.ts src/scripts/bootstrap-platform-admin.ts src/scripts/check-people-book.ts src/scripts/check-required-postgres-suites.ts src/scripts/configure-splat-cors.ts src/scripts/eval-proposal-drafts.ts src/scripts/generate-sky-normals.ts src/scripts/import-venue-stock.ts src/scripts/journeys-stack.ts src/scripts/move-private-uploads.ts src/scripts/publish-splat-tiles.ts src/scripts/register-reception-room-mobile-frontier.ts src/scripts/register-reception-room-quality-frontier.ts src/scripts/reverse-data-migration.ts src/scripts/run-cleanup.ts src/scripts/run-event-access-postgres-tests.ts src/scripts/run-event-brief-eval.ts src/scripts/run-integration-postgres-tests.ts src/scripts/run-plan-nightly.ts src/scripts/run-platform-postgres-tests.ts src/scripts/seed-crowded-day-local.ts src/scripts/verify-venue-site.ts src/scripts/web-vitals-report.ts src/services/booked-ahead.ts src/services/booking-mutations.ts src/services/email.ts src/services/event-binding.ts src/services/event-plan-lifecycle.ts src/services/events-made-for.ts src/services/hold-reminders.ts src/services/people-erasure.ts src/services/proposal-event.ts src/services/proposal-message-draft.ts src/services/records-given-on.ts src/services/room-liveness.ts src/utils/shown-values.ts"
+        },
+        {
+          "name": "lint-types",
+          "dir": "packages/types",
+          "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/event-plan-lifecycle.test.ts src/booking.ts src/event-plan-lifecycle.ts src/forward-book.ts"
+        },
+        {
+          "name": "types",
+          "tests": "types.txt",
+          "pkg": "types"
+        },
+        {
+          "name": "api",
+          "tests": "api.txt",
+          "pkg": "api"
+        }
+      ]
+    },
+    "3": {
+      "steps": [
+        {
+          "name": "types-built",
+          "dir": ".",
+          "run": "pnpm --filter @omnitwin/types build"
+        },
+        {
+          "name": "route",
+          "tests": "route.txt",
+          "pkg": "api"
+        },
+        {
+          "name": "route-beside",
+          "tests": "route-beside.txt",
+          "pkg": "api"
+        }
+      ]
+    }
+  }
+}

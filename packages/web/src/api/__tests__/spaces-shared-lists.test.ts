@@ -170,3 +170,43 @@ describe("lists read without { shared: true }", () => {
     expect(venueReads()).toBe(2);
   });
 });
+
+// The API gives twenty venues to a page, so a registry of more showed only
+// the first twenty, with nothing to say that there were others.
+describe("a venue list longer than one page", () => {
+  const many = Array.from({ length: 245 }, (_unused, index) => ({ ...venue, id: `venue-${String(index + 1)}`, slug: `venue-${String(index + 1)}` }));
+
+  function answerPages(rows: readonly (typeof venue)[], total = rows.length): void {
+    fetchMock.mockImplementation((url) => {
+      const query = new URL(url, "https://api.example.test").searchParams;
+      const offset = Number(query.get("offset") ?? "0");
+      const page = rows.slice(offset, offset + Number(query.get("limit") ?? "20"));
+      return Promise.resolve(jsonResponse({ data: page, meta: { total, limit: page.length, offset } }));
+    });
+  }
+
+  it.each([false, true])("is read to its end (shared: %s), each venue once and in order", async (shared) => {
+    answerPages(many);
+    const venues = await spaces.listVenues({ shared });
+    expect(venues.map((one) => one.id)).toEqual(many.map((one) => one.id));
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("asks once while everything fits in the first answer", async () => {
+    answerPages(many.slice(0, 20));
+    expect(await spaces.listVenues()).toHaveLength(20);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops when a page comes back empty, though the count says there is more", async () => {
+    answerPages(many.slice(0, 30), 40);
+    expect(await spaces.listVenues()).toHaveLength(30);
+  });
+
+  it("fails as a whole when a later page fails: a short list never passes for all of it", async () => {
+    answerPages(many);
+    const paged = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation((url, init) => url.includes("offset=120") ? Promise.resolve(jsonResponse({ error: "Unavailable" }, 503)) : paged?.(url, init) ?? Promise.reject(new Error("no answer")));
+    await expect(spaces.listVenues()).rejects.toMatchObject({ status: 503 });
+  });
+});
