@@ -426,7 +426,8 @@ test.describe("named guest seating rings and local portraits", () => {
     // 8. Return to list and delete everything; verify both lists & photos DBs are wiped.
     await page.getByRole("link", { name: "Back to the list", exact: true }).click();
     await page.getByRole("button", { name: "Delete the list from this device", exact: true }).click();
-    await page.getByRole("button", { name: "Delete 12 names for good", exact: true }).click();
+    // By the keys: for half a second after the question is put, the red button takes no press of a pointer, and this comes sooner.
+    await page.getByRole("button", { name: "Delete 12 names for good", exact: true }).press("Enter");
     await expect(page.getByText("There are no guests on this list yet.", { exact: true })).toBeVisible();
     await expect.poll(() => photoRecordsInIdb(page, PLAN_ID)).toEqual({ count: 0, maxBytes: 0, types: [] });
     await expect.poll(() => listKept(page, PLAN_ID)).toBe(false);
