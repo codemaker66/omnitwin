@@ -131,9 +131,11 @@ const ACCESSIBILITY_UPDATED = { text: "18 November 2026", iso: "2026-11-18" } as
  *  event, for how long and on what basis (T-692; Blake, 12 November 2026),
  *  and what the opening and lock-up checks keep of the staff who tick them,
  *  on what basis and for how long (T-693; Blake, 12 November 2026).
+ *  And on 23 December, when it gave the enquiry form's limits as they are
+ *  now, one for a sender and one for an internet address (T-963).
  *  Re-date it, and the sitemap's /privacy date, to the day a change goes
  *  live. */
-const PRIVACY_UPDATED = { text: "22 November 2026", iso: "2026-11-22" } as const;
+const PRIVACY_UPDATED = { text: "23 December 2026", iso: "2026-12-23" } as const;
 
 /** The allergy note's keeping period, from the one definition the API's
  *  retention pass and the planner also read. */
@@ -643,7 +645,9 @@ const PRIVACY: LegalDocument = {
           items: [
             "Everything you send travels over an encrypted connection (HTTPS).",
             "Enquiry records are visible only to signed-in members of the venue's team who work its enquiries, to a client who made the enquiry from their own account, and to the people at Venviewer who run the service. They are not public, and they are not reachable without an account.",
-            "The public enquiry form is rate-limited to ten submissions an hour from one source, which limits both abuse and bulk harvesting.",
+            // The numbers are the route's own (ENQUIRY_LIMITS in the API's
+            // services/enquiry-limits.ts); this page's tests hold them to it.
+            "The public enquiry form is rate-limited to ten enquiries an hour from one sender and sixty an hour from one internet address, which limits both abuse and bulk harvesting.",
             "Database access is restricted to the application itself and to the people who maintain it.",
             "No system is perfectly secure. If we become aware of a breach of your personal information that is likely to put you at risk, we will tell you, and we will report it to the Information Commissioner's Office where the law requires.",
           ],

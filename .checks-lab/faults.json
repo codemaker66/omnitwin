@@ -227,7 +227,7 @@
  "walkthrough-limit-in-fixed-words": {
   "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
   "from": "setError(enquiryFailureWords(err, { refused: TWIN_ENQUIRE_GENERIC_ERROR, unanswered: TWIN_ENQUIRE_UNANSWERED }));",
-  "to": "setError(enquiryWasRefused(err) ? TWIN_ENQUIRE_GENERIC_ERROR : TWIN_ENQUIRE_UNANSWERED);"
+  "to": "const said = enquiryFailureWords(err, { refused: TWIN_ENQUIRE_GENERIC_ERROR, unanswered: TWIN_ENQUIRE_UNANSWERED });\n          setError(said.startsWith(\"This enquiry was not sent.\") ? TWIN_ENQUIRE_GENERIC_ERROR : said);"
  },
  "email-number-of-its-own-later": {
   "file": "packages/web/src/api/enquiry-limit-words.ts",
@@ -383,6 +383,26 @@
   "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
   "from": "enquirySendAgainWhen(met, said.at)",
   "to": "enquirySendAgainWhen(met, met.clearsAt - 2_220_000)"
+ },
+ "policy-keeps-the-old-limit": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "rate-limited to ten enquiries an hour from one sender and sixty an hour from one internet address,",
+  "to": "rate-limited to ten submissions an hour from one source,"
+ },
+ "policy-gives-the-network-the-senders-ten": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "and sixty an hour from one internet address,",
+  "to": "and ten an hour from one internet address,"
+ },
+ "policy-not-re-dated": {
+  "file": "packages/web/src/pages/LegalPage.tsx",
+  "from": "{ text: \"23 December 2026\", iso: \"2026-12-23\" }",
+  "to": "{ text: \"22 November 2026\", iso: \"2026-11-22\" }"
+ },
+ "route-takes-more-than-the-policy-says": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "  perNetwork: 60,",
+  "to": "  perNetwork: 90,"
  },
  "planner-forgets-which-limit": {
   "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",

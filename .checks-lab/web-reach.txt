@@ -291,6 +291,7 @@ src/lib/__tests__/replacement-identity.test.ts
 src/lib/__tests__/role-capabilities.test.ts
 src/lib/__tests__/room-edge-keys.test.tsx
 src/lib/__tests__/rota-capabilities.test.ts
+src/lib/__tests__/route-documents.test.tsx
 src/lib/__tests__/saved-as-drawn.test.ts
 src/lib/__tests__/seat-shortfall-doors.test.ts
 src/lib/__tests__/seat-shortfall.test.ts
@@ -324,6 +325,7 @@ src/pages/__tests__/HallkeeperPage.release.test.tsx
 src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx
 src/pages/__tests__/HallkeeperPage.test.tsx
 src/pages/__tests__/HallkeeperPage.work-kept.test.tsx
+src/pages/__tests__/LegalPage.test.tsx
 src/pages/__tests__/RoomsHomePage.test.tsx
 src/pages/__tests__/home-copy.test.ts
 src/pages/fresh/__tests__/FreshEnquiry.test.tsx

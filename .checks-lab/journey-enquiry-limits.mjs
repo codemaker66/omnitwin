@@ -5,7 +5,8 @@
 // error, after which nobody can tell whether the enquiry arrived, or with that error and then, to a second press, a refusal,
 // which must not say that nothing arrived. Every form's words are the page's own: the API's sentence must
 // never be on the screen. What was typed must still be in the fields. On the older build the same screens are photographed as
-// they are, and nothing is expected of their words.
+// they are, and nothing is expected of their words. The privacy policy is photographed too, where it states the form's limits
+// and where it gives its own date.
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { photograph, roundsOfTen, PLAN } from "./frames-lib.mjs";
@@ -141,6 +142,48 @@ const ACCESS = {
   alert: (page) => page.locator(".workspace-access__request").getByRole("alert").first(),
 };
 
+/** The privacy policy: the sentence about the form's limits, and the date the policy gives itself. */
+async function policy(session, device) {
+  const name = `policy-limits-${device}`;
+  const api = new PublicApi(session.build, [], null);
+  const run = await Run.start({ build: session.build, device, out: session.out, label: `${session.label}-${name}`, video: false, gpu: false, api });
+  let failed = null;
+  try {
+    await run.goto("/privacy");
+    const { page } = run;
+    const line = page.getByRole("listitem").filter({ hasText: "The public enquiry form is rate-limited" });
+    await line.waitFor({ state: "visible", timeout: 30000 });
+    const dated = page.locator("time").first();
+    const shots = [["", line], ["-date", dated]];
+    const facts = { said: (await line.innerText()).replace(/\s+/gu, " ").trim(), date: (await dated.innerText()).trim(), iso: await dated.getAttribute("datetime"), sideways: await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth) };
+    for (const [suffix, part] of shots) {
+      await part.evaluate((node) => { node.scrollIntoView({ block: "center" }); });
+      await page.waitForTimeout(500);
+      const file = `${session.label}-${name}${suffix}.png`;
+      await page.screenshot({ path: join(session.out, file), animations: "disabled", timeout: 60000 });
+      session.frames.push({ file, ...facts });
+      session.say(`  ${file}: ${JSON.stringify(facts)}`);
+    }
+    if (facts.sideways) throw new Error("the page scrolls sideways");
+    if (session.label === "after") {
+      const words = "The public enquiry form is rate-limited to ten enquiries an hour from one sender and sixty an hour from one internet address, which limits both abuse and bulk harvesting.";
+      if (facts.said !== words) throw new Error(`the policy says "${facts.said}", not "${words}"`);
+      if (facts.date !== "23 December 2026" || facts.iso !== "2026-12-23") throw new Error(`the policy is dated ${facts.date} (${String(facts.iso)})`);
+    }
+  } catch (error) {
+    failed = String(error?.message ?? error).slice(0, 600);
+    await run.page.screenshot({ path: join(session.out, `FAILED-${session.label}-${name}.png`), timeout: 30000 }).catch(() => undefined);
+  }
+  const elsewhere = [...new Set([...api.elsewhere, ...api.unknown.map((one) => `${one.method} ${one.path} (answered as missing)`)])];
+  const errors = [...run.pageErrors];
+  await run.finish();
+  session.screens.push({ name, as: "visitor", size: device, failed, refused: [], unused: [], errors, consoleErrors: [] });
+  if (failed !== null) session.faults.push(`${name}: ${failed}`);
+  for (const one of errors) session.faults.push(`${name}: the page threw: ${one}`);
+  for (const one of elsewhere) session.say(`    read elsewhere, not answered: ${one}`);
+  session.say(`${session.label} ${name} (${device}): ${failed === null && errors.length === 0 ? "ok" : "NOT OK"}`);
+}
+
 /** The planner's form: opened from the planner's own button, filled and sent. */
 async function sendFromPlanner(page) {
   await page.getByRole("button", { name: "Send to Events Team" }).first().click();
@@ -184,6 +227,7 @@ async function planner(session, { name, device, body, words, delayMs = 0, later 
 await photograph(async (session) => {
   mkdirSync(session.out, { recursive: true });
   for (const device of ["phone-390", "desk-1366"]) {
+    await policy(session, device);
     await publicPage(session, { name: `front-door-limit-${device}`, device, ...FRONT_DOOR, body: NETWORK,
       words: "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes." });
     await publicPage(session, { name: `front-door-no-details-${device}`, device, ...FRONT_DOOR, body: LIMITER, words: "Enquiry not sent. Try again, or call the hall." });

@@ -195,6 +195,15 @@
         "const API_ERROR_NORMALIZER = resolve(import.meta.dirname, \"../../../../../api/src/middleware/error-normalizer.ts\");"
       ]
     },
+    "packages/web/src/pages/__tests__/LegalPage.test.tsx": {
+      "why": "Reads how many enquiries the public route takes in an hour from one sender and from one network address, to hold the privacy policy's sentence about them to the route's own numbers.",
+      "reads": [
+        "packages/api/src/services/enquiry-limits.ts"
+      ],
+      "lines": [
+        "const API_ENQUIRY_LIMITS = resolve(import.meta.dirname, \"../../../../api/src/services/enquiry-limits.ts\");"
+      ]
+    },
     "packages/web/src/pages/TradesHallVisualPage.tsx": {
       "why": "A state of the replay panel, named after where its data came from. It is a word, not a path.",
       "lines": [

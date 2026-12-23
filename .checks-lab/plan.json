@@ -23,11 +23,13 @@
      "old": {
       "commit": "6038c470d647f6cae11eabb1d5b27517bb86391c",
       "paths": [
+       "packages/web/public/sitemap.xml",
        "packages/web/src/api/configurations.ts",
        "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
        "packages/web/src/components/editor/GuestEnquiryModal.tsx",
        "packages/web/src/components/editor/review-move-refusal.ts",
        "packages/web/src/pages/DashboardPage.tsx",
+       "packages/web/src/pages/LegalPage.tsx",
        "packages/web/src/pages/PricingPage.tsx",
        "packages/web/src/pages/fresh/FreshEnquiry.tsx",
        "packages/web/src/twin/TwinEnquiryModal.tsx"
@@ -49,12 +51,12 @@
     {
      "name": "api-lint",
      "dir": "packages/api",
-     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/index.ts src/middleware/rate-limit-identity.ts src/middleware/rate-limits.ts src/routes/plans.ts src/routes/public-configs.ts src/routes/public-enquiries.ts src/scripts/check-required-postgres-suites.ts src/scripts/run-platform-postgres-tests.ts src/services/configuration-claim-secrets.ts src/services/email-templates.tsx src/services/enquiry-limits.ts src/__tests__/email-palette.test.ts src/__tests__/email.test.ts src/__tests__/enquiry-limits.test.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/public-intake-limits-postgres.test.ts src/__tests__/rate-limit-identity.test.ts src/__tests__/sentry-timing-records.test.ts"
+     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/index.ts src/middleware/rate-limit-identity.ts src/middleware/rate-limits.ts src/routes/plans.ts src/routes/public-configs.ts src/routes/public-enquiries.ts src/scripts/check-required-postgres-suites.ts src/scripts/run-platform-postgres-tests.ts src/services/configuration-claim-secrets.ts src/services/email-templates.tsx src/services/enquiry-limits.ts src/__tests__/email-palette.test.ts src/__tests__/email.test.ts src/__tests__/enquiry-limits.test.ts src/__tests__/guest-enquiry.test.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/public-intake-limits-postgres.test.ts src/__tests__/rate-limit-identity.test.ts src/__tests__/sentry-timing-records.test.ts"
     },
     {
      "name": "web-lint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/configurations.ts src/api/enquiry-limit-words.ts src/components/auth/WorkspaceAccessGate.tsx src/components/editor/GuestEnquiryModal.tsx src/components/editor/review-move-refusal.ts src/pages/DashboardPage.tsx src/pages/PricingPage.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/fresh-copy.ts src/twin/TwinEnquiryModal.tsx src/twin/twin-copy.ts src/__tests__/pricing-dead-end.test.tsx src/api/__tests__/enquiry-limit-words.test.ts src/api/__tests__/guest-enquiry-sender.test.ts src/components/auth/__tests__/WorkspaceAccess.test.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/__tests__/GuestEnquiryModal.refusal.test.tsx src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx src/components/editor/__tests__/GuestEnquiryModal.test.tsx src/components/editor/__tests__/review-move-refusal.test.ts src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/pages/__tests__/DashboardPage.enquiry-link.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/twin/__tests__/TwinEnquiryModal.test.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/configurations.ts src/api/enquiry-limit-words.ts src/components/auth/WorkspaceAccessGate.tsx src/components/editor/GuestEnquiryModal.tsx src/components/editor/review-move-refusal.ts src/pages/DashboardPage.tsx src/pages/LegalPage.tsx src/pages/PricingPage.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/fresh-copy.ts src/twin/TwinEnquiryModal.tsx src/twin/twin-copy.ts src/__tests__/pricing-dead-end.test.tsx src/api/__tests__/enquiry-limit-words.test.ts src/api/__tests__/guest-enquiry-sender.test.ts src/components/auth/__tests__/WorkspaceAccess.test.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/__tests__/GuestEnquiryModal.refusal.test.tsx src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx src/components/editor/__tests__/GuestEnquiryModal.test.tsx src/components/editor/__tests__/review-move-refusal.test.ts src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/pages/__tests__/DashboardPage.enquiry-link.test.tsx src/pages/__tests__/LegalPage.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/twin/__tests__/TwinEnquiryModal.test.tsx"
     },
     {
      "name": "typecheck-types",
@@ -245,7 +247,9 @@
      "pricing-forgets-the-send-before",
      "planner-limit-not-named",
      "planner-later-words-speak-of-now",
-     "planner-wait-not-counted-down"
+     "planner-wait-not-counted-down",
+     "policy-gives-the-network-the-senders-ten",
+     "route-takes-more-than-the-policy-says"
     ]
    }
   },
@@ -313,6 +317,8 @@
      "access-forgets-the-request-before",
      "planner-plan-limit-says-the-layout-did-not-go",
      "planner-promises-a-wait-nobody-gave",
+     "policy-keeps-the-old-limit",
+     "policy-not-re-dated",
      "planner-forgets-which-limit"
     ]
    }
