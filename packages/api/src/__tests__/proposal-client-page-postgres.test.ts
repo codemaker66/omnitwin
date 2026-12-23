@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance } from "fastify";
+import rateLimit from "@fastify/rate-limit";
 import { createHash, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -527,6 +528,102 @@ describe.skipIf(testUrl === undefined)("the client's proposal page on isolated P
     const [first, second] = await Promise.all([ask("A later finish?"), ask("And a piper?")]);
     expect([first?.statusCode, second?.statusCode], `${first?.body ?? ""} ${second?.body ?? ""}`).toEqual([201, 201]);
     expect(await stored()).toEqual({ status: "changes_requested", moves: ["changes_requested"], notes: ["request_changes", "request_changes"] });
+  });
+
+  // -------------------------------------------------------------------------
+  // A message whose answer was lost. The page cannot tell whether it landed,
+  // so it sends it again under the id it gave it: the message is kept once.
+  // -------------------------------------------------------------------------
+
+  const write = (payload: Record<string, unknown>) => server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/comment`, payload });
+  const kept = async (): Promise<{ id: string; body: string }[]> =>
+    (await pool.query<{ id: string; body: string }>("SELECT id, body FROM proposal_comments ORDER BY created_at")).rows;
+
+  it("keeps a message sent again under its id once, tells the team once, and answers it as the first time, even once accepted", async () => {
+    const message = { messageId: randomUUID(), kind: "comment", authorName: "Elaine Crawford", body: "Is there parking nearby?", version: 1 };
+    const first = await write(message);
+    expect(first.statusCode, first.body).toBe(201);
+    const again = await write(message);
+    expect([again.statusCode, again.json()]).toEqual([200, first.json()]);
+    await pool.query("UPDATE proposals SET status = 'accepted', sent_version = 1 WHERE id = $1", [PROPOSAL]);
+    const later = await write(message);
+    expect([later.statusCode, later.json()]).toEqual([200, first.json()]);
+    expect(await kept()).toEqual([{ id: message.messageId, body: message.body }]);
+    expect(await notices()).toHaveLength(1);
+    // The same words without the id are another message, and wait for the proposal to be open to them.
+    expect((await write({ kind: "comment", body: message.body, version: 1 })).statusCode).toBe(422);
+  });
+
+  it("does not move a proposal sent again since when an earlier request for changes is repeated", async () => {
+    const message = { messageId: randomUUID(), kind: "request_changes", body: "A later finish?", version: 1 };
+    expect((await write(message)).statusCode).toBe(201);
+    await pool.query("UPDATE proposals SET status = 'sent', current_version = 2, sent_version = 2 WHERE id = $1", [PROPOSAL]);
+    const again = await write(message);
+    expect(again.statusCode, again.body).toBe(200);
+    expect(await stored()).toEqual({ status: "sent", moves: ["changes_requested"], notes: ["request_changes"] });
+  });
+
+  it("keeps one of two of the same message sent at once", async () => {
+    const message = { messageId: randomUUID(), kind: "request_changes", body: "A later finish?" };
+    const answers = await Promise.all([write(message), write(message), write(message)]);
+    expect(answers.map((answer) => answer.statusCode).sort(), answers.map((answer) => answer.body).join(" ")).toEqual([200, 200, 201]);
+    expect(await stored()).toEqual({ status: "changes_requested", moves: ["changes_requested"], notes: ["request_changes"] });
+    expect(await notices()).toHaveLength(1);
+  });
+
+  it("refuses an id that any other message holds, keeps nothing under it, and says nothing of what it holds", async () => {
+    const message = { messageId: randomUUID(), kind: "comment", body: "Is there parking nearby?", version: 1 };
+    expect((await write(message)).statusCode).toBe(201);
+    // Another proposal's message, and the venue's own words on this one.
+    const [elsewhere, ours] = [randomUUID(), randomUUID()];
+    await pool.query("INSERT INTO proposal_comments (id, proposal_id, kind, body, is_client_visible, author_type) VALUES ($1, $2, 'comment', 'Theirs', true, 'client')", [elsewhere, randomUUID()]);
+    await pool.query("INSERT INTO proposal_comments (id, proposal_id, kind, body, is_client_visible, author_type) VALUES ($1, $2, 'comment', 'Ours', true, 'staff')", [ours, PROPOSAL]);
+    const others = [
+      { ...message, body: "Is there parking for sixty?" },
+      { ...message, kind: "request_changes" },
+      { ...message, messageId: elsewhere, body: "Theirs" },
+      { ...message, messageId: ours, body: "Ours" },
+    ];
+    for (const other of others) {
+      const refused = await write(other);
+      expect([refused.statusCode, refused.json<{ code: string }>().code], refused.body).toEqual([409, "MESSAGE_ID_TAKEN"]);
+      expect(refused.body).not.toContain("Theirs");
+    }
+    expect((await kept()).map((comment) => comment.body).sort()).toEqual(["Is there parking nearby?", "Ours", "Theirs"]);
+    expect((await stored()).status).toBe("sent");
+    expect((await write({ ...message, messageId: "not-an-id" })).statusCode).toBe(400);
+  });
+
+  it("gives a connection its own hourly allowance for messages and for accepting", async () => {
+    const limited = Fastify();
+    try {
+      await limited.register(rateLimit, { max: 100, timeWindow: "1 minute" });
+      await limited.register(proposalShareRoutes, { db: drizzle(pool, { schema }), prefix: "/proposal-share" });
+      await limited.ready();
+      const allowance = async (method: "GET" | "POST", path: string): Promise<unknown> =>
+        (await limited.inject({ method, url: `/proposal-share/${TOKEN}${path}`, ...(method === "POST" ? { payload: { body: "" } } : {}) })).headers["x-ratelimit-limit"];
+      expect([await allowance("POST", "/comment"), await allowance("POST", "/approve"), await allowance("GET", "")]).toEqual(["60", "30", "100"]);
+      for (let sent = 1; sent < 60; sent += 1) await allowance("POST", "/comment");
+      const over = await limited.inject({ method: "POST", url: `/proposal-share/${TOKEN}/comment`, payload: { body: "One more?" } });
+      expect(over.statusCode).toBe(429);
+      expect(await kept()).toEqual([]);
+    } finally {
+      await limited.close();
+    }
+  });
+
+  it("sends the client the quote without the id the venue's own record has", async () => {
+    const quote = {
+      quoteId: randomUUID(), currency: "GBP", subtotalMinor: 250_000, totalMinor: 250_000,
+      lineItems: [{ description: "Grand Hall hire", quantity: 1, unitAmountMinor: 250_000, lineTotalMinor: 250_000 }],
+    };
+    await pool.query("UPDATE proposal_versions SET payload = $2 WHERE proposal_id = $1", [PROPOSAL, JSON.stringify({ ...VERSION_PAYLOAD, quote })]);
+    for (const url of [`/proposal-share/${TOKEN}`, `/public/proposals/${SHARE_CODE}`]) {
+      const page = await server.inject({ method: "GET", url });
+      expect(page.statusCode, page.body).toBe(200);
+      expect(page.json<{ data: { quote: unknown } }>().data.quote).toEqual({ ...quote, quoteId: null });
+      expect(page.body).not.toContain(quote.quoteId);
+    }
   });
 
   it("answers a second acceptance as the first, and records it once", async () => {

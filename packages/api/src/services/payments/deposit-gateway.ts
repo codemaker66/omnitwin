@@ -1,5 +1,5 @@
 import Stripe from "stripe";
-import type { Currency } from "@omnitwin/types";
+import { DEPOSIT_PAGE_LIFETIME_MS, type Currency } from "@omnitwin/types";
 import { isStripeTestSecretKey } from "./stripe-mode.js";
 
 // ---------------------------------------------------------------------------
@@ -12,7 +12,9 @@ import { isStripeTestSecretKey } from "./stripe-mode.js";
 // here as well as at startup (env.ts), so a configuration that slipped past
 // startup still opens no payment route: depositPaymentsFrom answers
 // "refused" and every payment route says so. STRIPE_LIVE_PAYMENTS_ALLOWED is
-// the only way past it, and nothing in this lane sets it.
+// the only way past it, and nothing in this lane sets it. Even then no live
+// payment is offered while the payments table takes test payments alone: a
+// page Stripe opened and we could not record would take money nobody sees.
 //
 // Checkout (Stripe's hosted page), not the Payment Element: the card number
 // never reaches a Venviewer page, so the web app loads no Stripe script and
@@ -23,8 +25,15 @@ import { isStripeTestSecretKey } from "./stripe-mode.js";
 /** Stripe API version this code is written against (stripe-node 22.6.2). */
 export const STRIPE_API_VERSION = "2026-08-26.dahlia";
 
-/** How long a client's checkout page stays open (Stripe allows 30 min to 24 h). */
-export const CHECKOUT_SESSION_LIFETIME_MS = 60 * 60 * 1000;
+/**
+ * Whether a live payment can be kept. deposit_payments has a rule of its own
+ * that `livemode` is false (deposit_payments_test_mode_only, 0104). The
+ * migration that lifts it is the one that turns this to true.
+ */
+export const LIVE_DEPOSITS_CAN_BE_KEPT: boolean = false;
+
+/** How long a client's checkout page stays open. */
+export const CHECKOUT_SESSION_LIFETIME_MS = DEPOSIT_PAGE_LIFETIME_MS;
 
 export interface CheckoutSessionRequest {
   readonly amountMinor: number;
@@ -91,14 +100,18 @@ export interface DepositPaymentsConfig {
   readonly FRONTEND_URL?: string | undefined;
 }
 
+const LIVE_NOT_KEPT = "The payments table takes test payments only (deposit_payments_test_mode_only), so a live payment could not be recorded.";
+
 /**
  * Deposits as the environment allows them: off without all three Stripe
  * variables, refused with a key that is not a test key (unless the live flag
- * is set), else ready. The gateway is built only when ready.
+ * is set and a live payment can be kept), else ready. The gateway is built
+ * only when ready.
  */
 export function depositPaymentsFrom(
   config: DepositPaymentsConfig,
   build: (secretKey: string, webhookSecret: string) => DepositGateway = (secretKey, webhookSecret) => new StripeDepositGateway(secretKey, webhookSecret),
+  liveCanBeKept: boolean = LIVE_DEPOSITS_CAN_BE_KEPT,
 ): DepositPayments {
   const secretKey = config.STRIPE_SECRET_KEY;
   const webhookSecret = config.STRIPE_WEBHOOK_SECRET;
@@ -108,10 +121,12 @@ export function depositPaymentsFrom(
   if (!isStripeTestSecretKey(secretKey) && !liveAllowed) {
     return { status: "refused", reason: "The Stripe secret key is not a test-mode key, and live payments are not allowed." };
   }
+  if (!isStripeTestSecretKey(secretKey) && !liveCanBeKept) return { status: "refused", reason: LIVE_NOT_KEPT };
   const gateway = build(secretKey, webhookSecret);
   if (gateway.mode === "live" && !liveAllowed) {
     return { status: "refused", reason: "The Stripe gateway is in live mode, and live payments are not allowed." };
   }
+  if (gateway.mode === "live" && !liveCanBeKept) return { status: "refused", reason: LIVE_NOT_KEPT };
   return { status: "ready", gateway, venueSlug, frontendUrl: (config.FRONTEND_URL ?? "http://localhost:5173").replace(/\/+$/u, "") };
 }
 

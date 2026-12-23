@@ -1203,6 +1203,7 @@ export {
   PROPOSAL_LAYOUT_ITEM_SHAPES,
   ProposalLayoutItemShapeSchema,
   MAX_PROPOSAL_LAYOUT_ITEMS,
+  MAX_PROPOSAL_ROOM_OUTLINE_POINTS,
   ProposalLayoutItemSchema,
   ProposalLayoutSnapshotSchema,
   ProposalFactsSchema,
