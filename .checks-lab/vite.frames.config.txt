@@ -1,0 +1,9 @@
+// Bridge checks lab: the app's own build, with the sign-in provider replaced by the stand-in beside this file.
+import { fileURLToPath } from "node:url";
+import { defineConfig, mergeConfig, type ConfigEnv, type UserConfig } from "vite";
+import app from "./vite.config";
+
+export default defineConfig(async (env: ConfigEnv) => mergeConfig(
+  await (app as (env: ConfigEnv) => UserConfig | Promise<UserConfig>)(env),
+  { resolve: { alias: [{ find: /^@clerk\/react$/u, replacement: fileURLToPath(new URL("./src/clerk-stand-in.tsx", import.meta.url)) }] } },
+));

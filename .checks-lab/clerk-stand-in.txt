@@ -1,0 +1,19 @@
+// Bridge checks lab: a stand-in for the sign-in provider, used only in the build the photographs are taken of. Somebody is
+// signed in, with a made-up address, so the access card can be opened; nothing here is ever part of the app.
+import type { ReactNode } from "react";
+
+const signedIn = window as Window & { __LAB_SIGNED_IN__?: string };
+const email = signedIn.__LAB_SIGNED_IN__;
+const user = email === undefined ? null : {
+  id: "user_lab_guest", primaryEmailAddress: { emailAddress: email, verification: { status: "verified" } }, publicMetadata: {},
+};
+const getToken = (): Promise<string | null> => Promise.resolve(email === undefined ? null : "lab");
+const clerk = { status: "ready", user, signOut: () => Promise.resolve(), openUserProfile: () => undefined };
+const auth = { isLoaded: true, isSignedIn: user !== null, getToken };
+const held = { isLoaded: true, isSignedIn: user !== null, user };
+
+const Children = ({ children }: { readonly children?: ReactNode }) => <>{children}</>;
+const Nothing = () => null;
+export const ClerkProvider = Children, ClerkLoaded = Children, Show = Children;
+export const ClerkLoading = Nothing, ClerkFailed = Nothing, SignIn = Nothing, SignUp = Nothing, OAuthConsent = Nothing;
+export const useClerk = () => clerk, useAuth = () => auth, useUser = () => held;

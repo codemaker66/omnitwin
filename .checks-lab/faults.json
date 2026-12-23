@@ -1,0 +1,392 @@
+{
+ "plan-key-as-typed": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "sender = { kind: \"plan\", configurationId: planned.configurationId };",
+  "to": "sender = { kind: \"plan\", configurationId: parsed.data.configurationId };"
+ },
+ "token-gets-own-posts": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "keyGenerator: (request) => `ip:${request.ip}`,",
+  "to": ""
+ },
+ "network-count-per-sender": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "const networkKey = `network:${address}`;",
+  "to": "const networkKey = `network:${ownKey}`;"
+ },
+ "refused-sends-counted": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "if (latest !== null) return { allowed: false, ...latest };",
+  "to": "if (latest !== null) { counted(networkKey, network, at); return { allowed: false, ...latest }; }"
+ },
+ "posts-refused-for-an-hour": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "timeWindow: ENQUIRY_LIMITS.postsWindowMs,",
+  "to": "timeWindow: ENQUIRY_LIMITS.windowMs,"
+ },
+ "posts-held-to-sixty": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "max: ENQUIRY_LIMITS.postsPerMinute,",
+  "to": "max: ENQUIRY_LIMITS.perNetwork,"
+ },
+ "earlier-wait-named": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "one.retryAfterSeconds > latest.retryAfterSeconds",
+  "to": "one.retryAfterSeconds < latest.retryAfterSeconds"
+ },
+ "plan-less-senders-share-the-address": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "let sender: EnquirySender = { kind: \"email\", address: request.ip, email: parsed.data.email };",
+  "to": "let sender: EnquirySender = { kind: \"email\", address: request.ip, email: \"\" };"
+ },
+ "email-letter-case-counted-apart": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "${sender.address}\\n${sender.email.toLowerCase()}",
+  "to": "${sender.address}\\n${sender.email}"
+ },
+ "email-counted-on-every-network": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "${sender.address}\\n${sender.email.toLowerCase()}",
+  "to": "${sender.email.toLowerCase()}"
+ },
+ "secret-trusted-unchecked": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "if (presented !== null && planned.claimSecretHash !== null && claimSecretMatches(planned.claimSecretHash, presented)) {",
+  "to": "if (presented !== null) {"
+ },
+ "layout-not-mentioned": {
+  "file": "packages/api/src/services/email-templates.tsx",
+  "from": "{props.layoutSent && (",
+  "to": "{false && ("
+ },
+ "link-to-the-public-plan": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "enquiryUrl: enquiryDeskUrl(process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\", enquiry.id),",
+  "to": "enquiryUrl: `${process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\"}/plan/${anchor.configurationId ?? enquiry.id}`,"
+ },
+ "link-holds-the-secret": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "enquiryUrl: enquiryDeskUrl(process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\", enquiry.id),",
+  "to": "enquiryUrl: `${enquiryDeskUrl(process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\", enquiry.id)}&secret=${presentedClaimSecret(request.headers) ?? \"\"}`,"
+ },
+ "refusal-without-the-wait": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "You can send it again ${when}.",
+  "to": "Please try again later."
+ },
+ "posts-refusal-in-the-old-words": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "enquiryRefusalBody(\"posts\", minute)",
+  "to": "{ error: \"Too many requests — please slow down.\", code: \"RATE_LIMITED\" }"
+ },
+ "refused-enquiry-kept": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "if (taken !== null && !taken.allowed) {",
+  "to": "if (taken !== null && !taken.allowed && taken.retryAfterSeconds < 0) {"
+ },
+ "limits-off-in-the-app": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "const limits = server.hasDecorator(\"rateLimit\") ? createEnquiryLimits() : null;",
+  "to": "const limits = server.hasDecorator(\"rateLimit\") ? null : createEnquiryLimits();"
+ },
+ "window-never-ends": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "held.startedAtMs + ENQUIRY_LIMITS.windowMs <= at ? null : held",
+  "to": "held.startedAtMs + ENQUIRY_LIMITS.windowMs <= at && at < 0 ? null : held"
+ },
+ "wait-rounded-down": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "const minutes = Math.ceil(retryAfterSeconds / 60);",
+  "to": "const minutes = Math.floor(retryAfterSeconds / 60);"
+ },
+ "no-retry-after-header": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": ".header(\"Retry-After\", String(taken.retryAfterSeconds))",
+  "to": ".header(\"X-Retry-After\", String(taken.retryAfterSeconds))"
+ },
+ "planner-sends-no-secret": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "const maker = input.configurationId === undefined ? {} : asMaker(input.configurationId);",
+  "to": "const maker = {};"
+ },
+ "enquiry-sends-a-token": {
+  "file": "packages/web/src/api/configurations.ts",
+  "from": "return api.post(\"/public/enquiries\", input, true, GuestEnquiryResponseSchema, maker);",
+  "to": "return api.post(\"/public/enquiries\", input, false, GuestEnquiryResponseSchema, maker);"
+ },
+ "dashboard-ignores-the-link": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "initialSelectedId={enquiryReturnContext?.enquiryId ?? requestedEnquiryId}",
+  "to": "initialSelectedId={enquiryReturnContext?.enquiryId ?? null}"
+ },
+ "dashboard-takes-any-text": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "() => configIdFromSearchValue(searchParams.get(\"enquiry\")),",
+  "to": "() => searchParams.get(\"enquiry\"),"
+ },
+ "link-kept-on-another-desk": {
+  "file": "packages/web/src/pages/DashboardPage.tsx",
+  "from": "nextParams.delete(\"enquiry\");",
+  "to": ""
+ },
+ "front-door-fixed-words": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "setSendProblem(failureWords.current(error));",
+  "to": "setSendProblem(FRESH_ENQUIRY_ERROR);"
+ },
+ "pricing-fixed-words": {
+  "file": "packages/web/src/pages/PricingPage.tsx",
+  "from": "        {problem}\n",
+  "to": "        That enquiry did not send. Please try again.\n"
+ },
+ "access-request-fixed-words": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "{limitWords ?? \"Please try again.\"}",
+  "to": "Please try again."
+ },
+ "any-failure-read-as-a-limit": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "if (!enquiryWasRefused(error) || error.status !== 429 || error.code !== \"RATE_LIMITED\") return null;",
+  "to": "if (!enquiryWasRefused(error)) return null;"
+ },
+ "thank-you-names-the-field": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "<p className=\"vv-twin-enq-email\">{sentTo}</p>",
+  "to": "<p className=\"vv-twin-enq-email\">{email}</p>"
+ },
+ "unkept-enquiry-still-counted": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "const giveBack = (): void => { if (taken?.allowed === true) taken.release(); };",
+  "to": "const giveBack = (): void => undefined;"
+ },
+ "release-gives-nothing-back": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "released = true;",
+  "to": "released = true; return;"
+ },
+ "release-into-a-later-hour": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "held.startedAtMs === startedAtMs && ",
+  "to": ""
+ },
+ "counts-dropped-in-order-made": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "    windows.delete(key);\n",
+  "to": ""
+ },
+ "minute-named-when-the-hour-is-full": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "const hour = limits?.networkWait(request.ip) ?? null;",
+  "to": "const hour: number | null = null;"
+ },
+ "hour-wait-without-its-header": {
+  "file": "packages/api/src/routes/public-enquiries.ts",
+  "from": "if (hour !== undefined) reply.header(\"Retry-After\", String(hour));",
+  "to": ""
+ },
+ "refusal-details-left-out": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "    details: { limit, max: LIMIT_MAX[limit], retryAfterSeconds },\n",
+  "to": ""
+ },
+ "refusal-details-wait-in-minutes": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "details: { limit, max: LIMIT_MAX[limit], retryAfterSeconds },",
+  "to": "details: { limit, max: LIMIT_MAX[limit], retryAfterSeconds: Math.ceil(retryAfterSeconds / 60) },"
+ },
+ "posts-said-to-take-the-network-s-sixty": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "posts: ENQUIRY_LIMITS.postsPerMinute,",
+  "to": "posts: ENQUIRY_LIMITS.perNetwork,"
+ },
+ "limit-words-from-the-api": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "`This enquiry was not sent. ${enquiryLimitWords(refusal, \"now\", now)}`",
+  "to": "error.message"
+ },
+ "limit-without-details-in-the-api-words": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "refusal === null ? words.refused",
+  "to": "refusal === null ? error.message"
+ },
+ "limit-number-of-its-own": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "`This email address has sent ${String(max)} enquiries in the last hour.`",
+  "to": "`This email address has sent 10 enquiries in the last hour.`"
+ },
+ "limit-wait-rounded-down-on-the-page": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "Math.ceil((clearsAt - at) / 60_000)",
+  "to": "Math.floor((clearsAt - at) / 60_000)"
+ },
+ "walkthrough-shows-the-api-words": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "setError(enquiryFailureWords(err, { refused: TWIN_ENQUIRE_GENERIC_ERROR, unanswered: TWIN_ENQUIRE_UNANSWERED }));",
+  "to": "setError(err instanceof Error ? err.message : TWIN_ENQUIRE_GENERIC_ERROR);"
+ },
+ "walkthrough-limit-in-fixed-words": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "setError(enquiryFailureWords(err, { refused: TWIN_ENQUIRE_GENERIC_ERROR, unanswered: TWIN_ENQUIRE_UNANSWERED }));",
+  "to": "setError(enquiryWasRefused(err) ? TWIN_ENQUIRE_GENERIC_ERROR : TWIN_ENQUIRE_UNANSWERED);"
+ },
+ "email-number-of-its-own-later": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "The email address it gave had sent ${String(max)} enquiries",
+  "to": "The email address it gave had sent 10 enquiries"
+ },
+ "plan-number-of-its-own-later": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "it had been sent ${String(max)} times in an hour.",
+  "to": "it had been sent 10 times in an hour."
+ },
+ "plan-number-of-its-own": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "it has been sent ${String(max)} times in the last hour.",
+  "to": "it has been sent 10 times in the last hour."
+ },
+ "every-limit-said-as-the-networks": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "  switch (limit) {",
+  "to": "  switch (\"network\" as typeof limit) {"
+ },
+ "run-out-wait-still-promised": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "if (minutes <= 0) return \"now\";",
+  "to": "if (minutes <= 0) return \"in a minute\";"
+ },
+ "wait-past-the-hour-promised": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": ".positive().max(LONGEST_WAIT_SECONDS)",
+  "to": ".positive()"
+ },
+ "wait-of-nothing-promised": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "retryAfterSeconds: z.number().int().positive()",
+  "to": "retryAfterSeconds: z.number().int()"
+ },
+ "lost-answer-said-as-not-sent": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "if (!enquiryWasRefused(error)) return words.unanswered;",
+  "to": "if (!enquiryWasRefused(error)) return words.refused;"
+ },
+ "server-failure-read-as-a-refusal": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "error.status >= 400 && error.status < 500",
+  "to": "error.status >= 400"
+ },
+ "not-sent-left-unsaid": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "`This enquiry was not sent. ${enquiryLimitWords(refusal, \"now\", now)}`",
+  "to": "enquiryLimitWords(refusal, \"now\", now)"
+ },
+ "later-words-speak-of-now": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "const now = said === \"now\";",
+  "to": "const now = said === \"now\" || said === \"before\";"
+ },
+ "front-door-lost-answer-said-as-not-sent": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "unanswered: FRESH_ENQUIRY_UNANSWERED }",
+  "to": "unanswered: FRESH_ENQUIRY_ERROR }"
+ },
+ "pricing-lost-answer-said-as-not-sent": {
+  "file": "packages/web/src/pages/PricingPage.tsx",
+  "from": "\"We could not confirm that this enquiry arrived. Sending it again may send it twice.\"",
+  "to": "\"That enquiry did not send. Please try again.\""
+ },
+ "access-refusal-kept-as-it-stood": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "openedAt > limited.at",
+  "to": "openedAt < 0"
+ },
+ "access-wait-not-counted-down": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "enquiryLimitWords(limited.refusal, \"before\", openedAt)",
+  "to": "enquiryLimitWords(limited.refusal, \"before\", limited.at)"
+ },
+ "access-refusal-not-said-to-be-unsent": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "That request did not send. {limitWords",
+  "to": "{limitWords"
+ },
+ "walkthrough-lost-answer-said-as-a-failure": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "unanswered: TWIN_ENQUIRE_UNANSWERED }",
+  "to": "unanswered: TWIN_ENQUIRE_GENERIC_ERROR }"
+ },
+ "walkthrough-typing-written-to-the-browser": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "setName(event.target.value);",
+  "to": "setName(event.target.value); window.sessionStorage.setItem(\"venviewer.twin-enquiry-draft\", event.target.value);"
+ },
+ "walkthrough-sends-no-time": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "useEnquiryTrap();",
+  "to": "useEnquiryTrap(false);"
+ },
+ "earlier-send-left-unsaid": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "return unanswered ? `${said} ${EARLIER_MAY_HAVE_ARRIVED}` : said;",
+  "to": "return said;"
+ },
+ "earlier-send-made-up": {
+  "file": "packages/web/src/api/enquiry-limit-words.ts",
+  "from": "  let unanswered = false;\n",
+  "to": "  let unanswered = true;\n"
+ },
+ "front-door-forgets-the-send-before": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "setSendProblem(failureWords.current(error));",
+  "to": "setSendProblem(enquiryFailureTeller({ refused: FRESH_ENQUIRY_ERROR, unanswered: FRESH_ENQUIRY_UNANSWERED })(error));"
+ },
+ "pricing-forgets-the-send-before": {
+  "file": "packages/web/src/pages/PricingPage.tsx",
+  "from": "      setProblem(failureWords.current(error));\n",
+  "to": "      failureWords.current = enquiryFailureTeller({\n        refused: \"That enquiry did not send. Please try again.\",\n        unanswered: \"We could not confirm that this enquiry arrived. Sending it again may send it twice.\",\n      });\n      setProblem(failureWords.current(error));\n"
+ },
+ "access-forgets-the-request-before": {
+  "file": "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+  "from": "unanswered: unanswered || answered === \"unconfirmed\"",
+  "to": "unanswered: answered === \"unconfirmed\""
+ },
+ "network-held-to-ten": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "  perNetwork: 60,",
+  "to": "  perNetwork: 10,"
+ },
+ "sender-given-the-networks-sixty": {
+  "file": "packages/api/src/services/enquiry-limits.ts",
+  "from": "  perSender: 10,",
+  "to": "  perSender: 60,"
+ },
+ "planner-limit-not-named": {
+  "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+  "from": "met === null ? \"A limit on enquiries was reached.\" : enquiryLimitMet(met, said.own ? \"now\" : \"before\")",
+  "to": "\"A limit on enquiries was reached.\""
+ },
+ "planner-plan-limit-says-the-layout-did-not-go": {
+  "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+  "from": "const outcome = planLimit ? refusedLead(false, said.own, true) : refusedLead(",
+  "to": "const outcome = refusedLead("
+ },
+ "planner-later-words-speak-of-now": {
+  "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+  "from": "enquiryLimitMet(met, said.own ? \"now\" : \"before\")",
+  "to": "enquiryLimitMet(met, \"now\")"
+ },
+ "planner-promises-a-wait-nobody-gave": {
+  "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+  "from": "\"Send it again later, or ring the venue\"",
+  "to": "\"You can send it again in an hour, or ring the venue\""
+ },
+ "planner-wait-not-counted-down": {
+  "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+  "from": "enquirySendAgainWhen(met, said.at)",
+  "to": "enquirySendAgainWhen(met, met.clearsAt - 2_220_000)"
+ },
+ "planner-forgets-which-limit": {
+  "file": "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+  "from": "return { kind, met: met.success ? met.data : null };",
+  "to": "return { kind, met: null };"
+ }
+}

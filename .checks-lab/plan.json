@@ -1,0 +1,317 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "api-new-cases-on-masters-sources",
+     "tests": "api-new.txt",
+     "pkg": "api",
+     "workers": 1,
+     "old": {
+      "commit": "270033cb5e9dec3a5d7124c766c1db022f5ce437",
+      "paths": [
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/services/email-templates.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-new-cases-on-masters-sources",
+     "tests": "web-new.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "270033cb5e9dec3a5d7124c766c1db022f5ce437",
+      "paths": [
+       "packages/web/src/api/configurations.ts",
+       "packages/web/src/components/auth/WorkspaceAccessGate.tsx",
+       "packages/web/src/components/editor/GuestEnquiryModal.tsx",
+       "packages/web/src/components/editor/review-move-refusal.ts",
+       "packages/web/src/pages/DashboardPage.tsx",
+       "packages/web/src/pages/PricingPage.tsx",
+       "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+       "packages/web/src/twin/TwinEnquiryModal.tsx"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "api-cases",
+     "tests": "api-cases.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "web-cases",
+     "tests": "web-cases.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ../../node_modules/eslint/bin/eslint.js src/index.ts src/middleware/rate-limits.ts src/routes/plans.ts src/routes/public-configs.ts src/routes/public-enquiries.ts src/scripts/check-required-postgres-suites.ts src/scripts/run-platform-postgres-tests.ts src/services/configuration-claim-secrets.ts src/services/email-templates.tsx src/services/enquiry-limits.ts src/__tests__/email-palette.test.ts src/__tests__/email.test.ts src/__tests__/enquiry-limits.test.ts src/__tests__/public-enquiry-open-evening-postgres.test.ts src/__tests__/public-intake-limits-postgres.test.ts src/__tests__/rate-limit-identity.test.ts src/__tests__/sentry-timing-records.test.ts"
+    },
+    {
+     "name": "web-lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/api/configurations.ts src/api/enquiry-limit-words.ts src/components/auth/WorkspaceAccessGate.tsx src/components/editor/GuestEnquiryModal.tsx src/components/editor/review-move-refusal.ts src/pages/DashboardPage.tsx src/pages/PricingPage.tsx src/pages/fresh/FreshEnquiry.tsx src/pages/fresh/fresh-copy.ts src/twin/TwinEnquiryModal.tsx src/twin/twin-copy.ts src/__tests__/pricing-dead-end.test.tsx src/api/__tests__/enquiry-limit-words.test.ts src/api/__tests__/guest-enquiry-sender.test.ts src/components/auth/__tests__/WorkspaceAccess.test.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/__tests__/GuestEnquiryModal.refusal.test.tsx src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx src/components/editor/__tests__/GuestEnquiryModal.test.tsx src/components/editor/__tests__/review-move-refusal.test.ts src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/pages/__tests__/DashboardPage.enquiry-link.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/twin/__tests__/TwinEnquiryModal.test.tsx"
+    },
+    {
+     "name": "typecheck-types",
+     "dir": "packages/types",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "typecheck-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "package-scope",
+     "run": "node --test .github/scripts/package-scope.test.mjs"
+    },
+    {
+     "name": "required-suites-receipts",
+     "run": "node --test .github/scripts/api-required-suites.test.mjs"
+    },
+    {
+     "name": "platform-postgres-gate-half-1-of-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test pnpm run test:platform-db --shard 1/2; s=$?; kill $P; exit $s"
+    },
+    {
+     "name": "whole-app-limits",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test node node_modules/vitest/vitest.mjs run src/__tests__/public-intake-limits-postgres.test.ts; s=$?; kill $P; exit $s"
+    },
+    {
+     "name": "whole-app-limits-on-masters-route",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test node node_modules/vitest/vitest.mjs run src/__tests__/public-intake-limits-postgres.test.ts; s=$?; kill $P; exit $s",
+     "old": {
+      "commit": "270033cb5e9dec3a5d7124c766c1db022f5ce437",
+      "paths": [
+       "packages/api/src/routes/public-enquiries.ts",
+       "packages/api/src/services/email-templates.tsx"
+      ]
+     },
+     "expect": "fail"
+    }
+   ],
+   "faults": {
+    "against": "api-cases.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "plan-key-as-typed",
+     "network-count-per-sender",
+     "posts-refused-for-an-hour",
+     "earlier-wait-named",
+     "email-letter-case-counted-apart",
+     "secret-trusted-unchecked",
+     "link-to-the-public-plan",
+     "refusal-without-the-wait",
+     "refused-enquiry-kept",
+     "window-never-ends",
+     "no-retry-after-header",
+     "release-gives-nothing-back",
+     "counts-dropped-in-order-made",
+     "hour-wait-without-its-header",
+     "refusal-details-wait-in-minutes",
+     "network-held-to-ten"
+    ]
+   }
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "platform-postgres-gate-half-2-of-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test pnpm run test:platform-db --shard 2/2; s=$?; kill $P; exit $s"
+    },
+    {
+     "name": "integration-postgres-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_INTEGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_integration_test pnpm run test:integration-db; s=$?; kill $P; exit $s"
+    },
+    {
+     "name": "event-access-postgres-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_event_access_test pnpm run test:event-access-db; s=$?; kill $P; exit $s"
+    },
+    {
+     "name": "api-reach-1",
+     "tests": "api-reach-1.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-under-load",
+     "tests": "api-load.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "api-cases.txt",
+    "pkg": "api",
+    "workers": 1,
+    "names": [
+     "token-gets-own-posts",
+     "refused-sends-counted",
+     "posts-held-to-sixty",
+     "plan-less-senders-share-the-address",
+     "email-counted-on-every-network",
+     "layout-not-mentioned",
+     "link-holds-the-secret",
+     "posts-refusal-in-the-old-words",
+     "limits-off-in-the-app",
+     "wait-rounded-down",
+     "unkept-enquiry-still-counted",
+     "release-into-a-later-hour",
+     "minute-named-when-the-hour-is-full",
+     "refusal-details-left-out",
+     "posts-said-to-take-the-network-s-sixty",
+     "sender-given-the-networks-sixty"
+    ]
+   }
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "api-reach-2",
+     "tests": "api-reach-2.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "api-readers",
+     "tests": "api-readers.txt",
+     "pkg": "api",
+     "workers": 2
+    },
+    {
+     "name": "web-reach",
+     "tests": "web-reach.txt",
+     "pkg": "web",
+     "workers": 4
+    },
+    {
+     "name": "web-guards",
+     "tests": "guards.txt",
+     "pkg": "web",
+     "workers": 4
+    }
+   ],
+   "faults": {
+    "against": "web-cases.txt",
+    "pkg": "web",
+    "names": [
+     "planner-sends-no-secret",
+     "dashboard-ignores-the-link",
+     "link-kept-on-another-desk",
+     "pricing-fixed-words",
+     "any-failure-read-as-a-limit",
+     "limit-words-from-the-api",
+     "limit-number-of-its-own",
+     "walkthrough-shows-the-api-words",
+     "email-number-of-its-own-later",
+     "plan-number-of-its-own",
+     "run-out-wait-still-promised",
+     "wait-of-nothing-promised",
+     "server-failure-read-as-a-refusal",
+     "later-words-speak-of-now",
+     "pricing-lost-answer-said-as-not-sent",
+     "access-wait-not-counted-down",
+     "walkthrough-lost-answer-said-as-a-failure",
+     "walkthrough-sends-no-time",
+     "earlier-send-made-up",
+     "pricing-forgets-the-send-before",
+     "planner-limit-not-named",
+     "planner-later-words-speak-of-now",
+     "planner-wait-not-counted-down"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-after",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-enquiry-limits.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+    },
+    {
+     "name": "build-before",
+     "run": "bash .checks-lab/build-frames.sh 270033cb5e9dec3a5d7124c766c1db022f5ce437 \"$RUNNER_TEMP/builds/before\""
+    },
+    {
+     "name": "frames-before",
+     "run": "QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-enquiry-limits.mjs --build \"$RUNNER_TEMP/builds/before\" --label before --out \"$LAB_OUT/frames\""
+    },
+    {
+     "name": "specs-first",
+     "run": "PART=4 SPECS=\"button-action-audit public-config-flow front-door-responsive keyboard-focus-performance sspp-hardening hallkeeper proposal-share-link\" bash .checks-lab/e2e.sh specs-first"
+    },
+    {
+     "name": "specs-beside",
+     "run": "PART=4 SPECS=\"accessibility-route-audit editor-mobile-shell planner-submit public-acquisition-visual-performance enquiries-desk-truth enquiries-list-paging enquiries-hand-offs enquiries-diary-answer proposals-desk staff-shell\" bash .checks-lab/e2e.sh specs-beside"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web-cases.txt",
+     "pkg": "web",
+     "times": 10,
+     "busy": 3
+    }
+   ],
+   "faults": {
+    "against": "web-cases.txt",
+    "pkg": "web",
+    "names": [
+     "enquiry-sends-a-token",
+     "dashboard-takes-any-text",
+     "front-door-fixed-words",
+     "access-request-fixed-words",
+     "thank-you-names-the-field",
+     "limit-without-details-in-the-api-words",
+     "limit-wait-rounded-down-on-the-page",
+     "walkthrough-limit-in-fixed-words",
+     "plan-number-of-its-own-later",
+     "every-limit-said-as-the-networks",
+     "wait-past-the-hour-promised",
+     "lost-answer-said-as-not-sent",
+     "not-sent-left-unsaid",
+     "front-door-lost-answer-said-as-not-sent",
+     "access-refusal-kept-as-it-stood",
+     "access-refusal-not-said-to-be-unsent",
+     "walkthrough-typing-written-to-the-browser",
+     "earlier-send-left-unsaid",
+     "front-door-forgets-the-send-before",
+     "access-forgets-the-request-before",
+     "planner-plan-limit-says-the-layout-did-not-go",
+     "planner-promises-a-wait-nobody-gave",
+     "planner-forgets-which-limit"
+    ]
+   }
+  }
+ }
+}
