@@ -22,13 +22,17 @@ const isBlankEvent = ({ at, kind, note }: DoorEvent): boolean =>
   kind === NEW_DOOR_EVENT.kind && at === NO_TIME_YET && note.trim() === "";
 
 /**
- * A door with no label and nothing else on it, added on this sheet. One of the
+ * A door with no label and nothing else on it, added on this sheet. One nobody has
+ * touched since is still NEW_DOOR itself, as every change to a door makes a new
+ * object, so it is known wherever it stands: a door below it may have been saved
+ * since, or one above it taken off. Any other is told by its place. One of the
  * stored doors, which `opened` counts, is none: its label has been taken out, and
  * it is asked for. (Doors are added at the end, so a stored one stands no further
  * down than it was stored.)
  */
 function isBlankDoor(door: DoorScheduleEntry, index: number, opened: EventInstructions | null): boolean {
-  return door.label.trim() === "" && door.events.every(isBlankEvent) && index >= (opened?.doorSchedule?.entries.length ?? 0);
+  return door === NEW_DOOR
+    || (door.label.trim() === "" && door.events.every(isBlankEvent) && index >= (opened?.doorSchedule?.entries.length ?? 0));
 }
 
 /**

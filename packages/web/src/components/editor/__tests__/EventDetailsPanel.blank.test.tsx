@@ -152,4 +152,33 @@ describe("a door with no label (T-1016)", () => {
     await savesWith();
     expect(layout.details().doorSchedule?.entries.map(({ label }) => label)).toEqual(["Front door", "Side door"]);
   });
+
+  // The blank one then stands where the layout holds its first door: it was taken for that door with its label taken
+  // out, and a save that had landed read as one that still waited.
+  it("is still left out above one that has since been saved, and the save that landed is called saved", async () => {
+    const onClose = await openSheet();
+    add("+ Add door schedule");
+    add("+ Add door");
+    add("+ Add door");
+    type(labels()[1], "Side door");
+    press("Save");
+    await waitFor(() => { expect(layout.details().doorSchedule?.entries).toEqual([{ label: "Side door", events: [] }]); });
+    await within(footer()).findByText(/^Saved at /u);
+    expect(saidOf(labels()[0])).toBe("Left out until it has a label.");
+    expect(save()).toHaveProperty("disabled", false);
+    press("Close");
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("is still left out where a stored door above it was taken off", async () => {
+    holding({ doorSchedule: { entries: [{ label: "Front door", events: [] }, { label: "Side door", events: [] }] } });
+    await openSheet();
+    add("+ Add door");
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove door" })[0] ?? document.body);
+    expect(labels()).toHaveLength(2);
+    expect(labels()[0]).toHaveProperty("value", "Side door");
+    expect(saidOf(labels()[1])).toBe("Left out until it has a label.");
+    await savesWith();
+    expect(layout.details().doorSchedule?.entries.map(({ label }) => label)).toEqual(["Side door"]);
+  });
 });

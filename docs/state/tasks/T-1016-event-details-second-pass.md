@@ -75,7 +75,9 @@ does: a plain emoji is one, not two.
 **A section only added is not a change.** Dietary counts, accessibility or doors added with nothing entered, and a door,
 a deadline or a time added and left alone, counted as unsaved and were saved. The save, the footer's words, Close and
 the notice now all leave them out. A section the layout already has is sent as it stands, however empty, so that a
-colleague's change in it still merges. A new door begins with no label. With anything else on it, it needs one.
+colleague's change in it still merges. A new door begins with no label. With anything else on it, it needs one. A new door
+that nobody has touched is known wherever it stands in the list, so a save of the door below it does not turn it into one
+that is asked for its label.
 
 **What the API would refuse is said beside the field.** An unfinished email address: "Not a whole email address yet.
 Finish it, or leave this empty.", once the field is left. A door with no label: "Needs a label." Both hold Save, and the
@@ -111,7 +113,8 @@ pass, its periods and the wording a client agrees to (which is recorded with the
 ## Checked
 
 On hosted runners at ceecea6a1, joined with master at da3cb9d89 (run 51256976402). The commits after it change
-comments and this record alone. One of its steps did not finish; it is the last point here.
+comments, this record and one line of `event-details-draft.ts` (the point before the last). One of its steps did
+not finish; it is the last point here.
 
 - The faults on master first: 73 of 206 cases of the sheet fail on master's sheet, and 2 of 15 of the concurrent saves on
   master's route. The rest are controls, most of them that nobody is asked, and cases master already met. With master's
@@ -131,12 +134,17 @@ comments and this record alone. One of its steps did not finish; it is the last 
 - 285 planted faults, one changed decision each, all caught.
 - 12,000 random layouts through the sheet's rule and the API's merge, and 960 random walks of a person, a colleague and lost
   answers, none of them wrong. An earlier run called two of the 960 wrong: one was a mistake of the walks' own judge, the
-  other is the sheet's own late save, under "Open". With the question taken out the judge finds 97 of 960 wrong.
+  other is the sheet's own late save, under "Open". The same judge finds master's sheet wrong in 32 of 480. With only the
+  question taken out it finds this one wrong in 97 of 960, counted on our own computer before the last join with master.
 - The files about times pass with the computer's own zone in Auckland, London and New York, across both changes of the
   clocks.
 - In Chromium, 61 pictures at 1366 by 768, 390 by 844, 320 by 568 and on a phone on its side (run 51201854298, at
   3397647b2, after which this sheet is drawn the same but for how an emoji is counted), and 15 more, nine of them
   on a device in New York (run 51225463741), each looked at. In those nine a stored 16:30 reads "04:30" ("Open").
+- After the hosted run: a door added and left blank, above one that was then saved, was taken for a stored door whose label
+  had been taken out. The sheet then said that a save which had landed could not be made. Two cases hold it, that one and a
+  stored door taken off above it. Both fail without the line, and pass with it here, with every other case of the sheet's
+  files.
 - Not finished: the platform's PostgreSQL suites were run as one list, which with #436's suites takes longer than the eight
   minutes their script allows. 47 of the 97 files ran, 1,189 cases, none failed; the other 50 had no turn. CI deals the
   list out to two jobs, so the pull request's own run is the one to read for them. The 90 files of the list as it was all
@@ -182,8 +190,9 @@ comments and this record alone. One of its steps did not finish; it is the last 
 - A stored briefing time of the team that is half taken out is dropped by the next save; a deadline's or a door's holds it.
 - Two unfinished times in one door: the rows go by their place, so after the first is removed what was half typed in it can
   show in the one that moves up.
-- A door added where a stored one was taken off stands in that one's place in the list, so it is asked for its label even
-  while nothing else is on it, and holds Save until it has one or is removed.
+- A new door that was typed in and emptied again, or given a time that is still empty, is told from a stored one by its
+  place in the list. Where a stored door above it was taken off, or one below it has since been saved, it is asked for its
+  label and holds Save until it has one or is removed.
 - Twelve one-line fields and shorter notes still stop at their limit without a word, a deadline's reason (200) and the
   notes on a Martyn's Law procedure (300) among them, which people do paste into.
 - Changing a deadline's phase draws its row again, so the keyboard leaves it. It is among the points above.
