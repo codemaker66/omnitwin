@@ -370,12 +370,10 @@ describe("ChangeoverSettings when an answer never comes, or a colleague was ther
   it("keeps the keyboard's place for a press made the instant the times appear", async () => {
     let answer: (saved: TurnaroundRuleSetting) => void = () => undefined;
     mocks.update.mockImplementation(() => new Promise<TurnaroundRuleSetting>((resolve) => { answer = resolve; }));
-    // Straight after the times are on the page, before anything that waits for a quiet moment has run.
+    // In the very step that puts the times on the page, so before anything that waits for a quiet moment has run.
     const pressAtOnce = (): void => {
-      queueMicrotask(() => {
-        if (mocks.update.mock.calls.length > 0) return;
-        screen.queryByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" })?.click();
-      });
+      if (mocks.update.mock.calls.length > 0) return;
+      screen.queryByRole("button", { name: "Keep 1 hour 30 minutes for All rooms, any event" })?.click();
     };
     render(<Profiler id="changeovers" onRender={pressAtOnce}><ChangeoverSettings venueId={VENUE} canEdit /></Profiler>);
     await waitFor(() => { expect(mocks.update).toHaveBeenCalledOnce(); });

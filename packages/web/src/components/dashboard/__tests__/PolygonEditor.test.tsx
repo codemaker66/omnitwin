@@ -462,6 +462,15 @@ describe("PolygonEditor", () => {
     expect([said(), save()]).toEqual(["", "may go"]);
   });
 
+  it("takes what cannot be read out with its corner, though the next one stands at the same distance", () => {
+    render(<TestHarness initial={RECTANGLE_10X10} />);
+    type(box(2, "across"), "12ft");
+    fireEvent.blur(box(2, "across"));
+    expect(save()).toBe("waits");
+    fireEvent.click(screen.getByRole("button", { name: "Remove corner 2" }));
+    expect([box(2, "across").value, said(), save()]).toEqual(["5", "", "may go"]);
+  });
+
   it.each(["Reset to rectangle", "Clear"])("has nothing left to put right after %s", (name) => {
     render(<TestHarness initial={RECTANGLE_10X10} />);
     type(box(1, "down"), "12ft");
@@ -565,8 +574,8 @@ describe("PolygonEditor", () => {
   });
 
   it("gives the keyboard to a corner added the instant the plan appears", async () => {
-    // The plan arrives as a room's does, from an answer, and the press comes straight after it is on the page, before
-    // anything that waits for a quiet moment has run.
+    // The plan arrives as a room's does, from an answer, and the press comes in the very step that puts it on the page,
+    // so before anything that waits for a quiet moment has run.
     function Arriving(): React.ReactElement {
       const [value, setValue] = useState<readonly FloorPlanPoint[]>([]);
       useEffect(() => { void Promise.resolve().then(() => { setValue(RECTANGLE_10X10); }); }, []);
@@ -574,11 +583,9 @@ describe("PolygonEditor", () => {
     }
     let pressed = false;
     const pressAtOnce = (): void => {
-      queueMicrotask(() => {
-        if (pressed || screen.queryByLabelText("Corner 4, across") === null) return;
-        pressed = true;
-        screen.getByRole("button", { name: "Add a corner" }).click();
-      });
+      if (pressed || screen.queryByLabelText("Corner 4, across") === null) return;
+      pressed = true;
+      screen.getByRole("button", { name: "Add a corner" }).click();
     };
     render(<Profiler id="plan" onRender={pressAtOnce}><Arriving /></Profiler>);
     const fifth = await screen.findByLabelText("Corner 5, across");
