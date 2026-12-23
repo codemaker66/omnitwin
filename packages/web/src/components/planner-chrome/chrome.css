@@ -567,6 +567,8 @@
 
 .pc-notice__actions {
   display: flex;
+  /* On a phone of 320 px two keys with a room's name in one of them are wider than the notice. */
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 2px;
 }
