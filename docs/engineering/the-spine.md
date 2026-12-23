@@ -594,7 +594,10 @@ join has no name to copy back.
   linked to it, a booking of their enquiry in it, or it is their deal's); then it is
   near them, as the event of a deal another live person leads is. An event made for
   the person's record, with nothing tying it to another live person, is theirs. Own
-  or near, the event is kept and loses only the erased person's names.
+  or near, the event is kept and loses only the erased person's names. The rule is
+  written once (`whoseEvents`): the person's file, and so their calls and notes, ask
+  erasure which of the events found through a link are theirs (`eventsTheyPointAt`,
+  read by `recordsOfPerson` in `services/client-file.ts`).
 - What refuses the erasure is read apart from own and near, and the links never
   make it refuse less than before them: a confirmed booking or live hold, or a
   deposit request naming the event, in an event of theirs (an own event, or any
@@ -633,8 +636,9 @@ join has no name to copy back.
   (below; the other maker's form on an event can only have been typed by a person):
   - an event made for an enquiry that no longer exists, that nothing points at any
     more (no row of a table with a key to it or to one of its phases, its own phases
-    apart, and no deal or client account of its own), loses its name and its client
-    name, whatever they hold;
+    and the calls and notes on it apart, and no deal or client account of its own),
+    loses its name and its client name, whatever they hold. The calls and notes on it
+    alone are deleted, by the pass and by an erasure alike (`eventsLeftUnused`);
   - one something still points at may be in use, so a name typed on it since stays:
     it loses its name while that holds a copy of the removed enquiry's name, and its
     client name while that is a copy;
@@ -644,7 +648,9 @@ join has no name to copy back.
   An event the join made is then named `Event`, as the join names one; an event a
   live writer made takes the house's own name for an event with no title, its
   occasion and the venue's day of its start (or the occasion alone), as
-  `eventNameFor` makes it.
+  `eventNameFor` makes it. An occasion typed in free that holds an email address
+  counts as none there and wherever a made name is shown. The rota, the stock pages
+  and the client's own file show the name as it is stored.
 - An edit of an enquiry's name (`PATCH /enquiries/:id`) carries the copies with it,
   in the edit's one transaction (`writeEnquiryEdit` takes only a transaction, and
   reads the name from the changes it writes): the enquiry row is locked `FOR NO KEY
@@ -758,7 +764,8 @@ does to an event made for a removed enquiry it does to these. The join keeps its
   in-force made row of `event_link_joins`, of the venue it is given. The venue is a
   required argument and is tested inside, on the event and on the join's row, so an
   id that names another venue's record never selects an event. Erasure's finder
-  (`linkedEvents`), the pass's reading (`lapsedPeople`), the pass's rename
+  (`linkedEvents`), the pass's readings (`lapsedPeople`, and `loneEnquiryDue` for an
+  enquiry with no person), the pass's rename
   (`unnameLeftEvents`), an edit's carry (`followEnquiryName`, and
   `followRecordsEnquiry` when a record changes enquiry) and a proposal's edit asking
   whether its event is its alone (`isItsAlone`) all read through it, and it tells each which source made an event (`made_by`: the writer or the

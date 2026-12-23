@@ -5,6 +5,7 @@ import type { Booking, CalendarBookingEntry, CalendarResponse } from "@omnitwin/
 import type { Enquiry, EnquiryListQuery, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { Space, VenueDetail } from "../../../api/spaces.js";
 import { ApiError, api } from "../../../api/client.js";
+import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 
 // ---------------------------------------------------------------------------
@@ -258,6 +259,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -724,7 +726,7 @@ describe("EnquiriesView decisions", () => {
         render(<EnquiriesView />);
         fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
         expect(offered(), `${role} at ${venueId}, submitted`).toEqual([]);
-        expect(screen.queryByText("Only your team sees this stage. Nothing is sent to the client.")).toBeNull();
+        expect(screen.queryByText(/sees this stage|review has started/u)).toBeNull();
         fireEvent.click(screen.getByRole("button", { name: /^Client 5,/u }));
         expect(offered(), `${role} at ${venueId}, under review`).toEqual([]);
         fireEvent.click(screen.getByRole("button", { name: /^uninvited@example\.test,/u }));
@@ -740,6 +742,22 @@ describe("EnquiriesView decisions", () => {
     } finally {
       actAs("staff", "venue-1", "none");
     }
+  });
+
+  // An enquiry sent from an account shows its stage there (never the team's
+  // note), so "only your team sees this stage" was untrue of it.
+  it.each([
+    ["a guest with no account", null, "Only your team sees this stage. Nothing is sent to the client.",
+      "Only your team sees this stage and the note. Nothing is sent to the client."],
+    ["an account", "user-1", "The account that sent this enquiry sees that its review has started. Nothing is emailed to the client.",
+      "Only your team sees the note. The account that sent this enquiry sees that its review has started. Nothing is emailed to the client."],
+  ] as const)("says who learns that a review has started, for an enquiry from %s", async (_from, userId, hint, consequence) => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...enquiry(3), userId }], {}));
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 3,/u }));
+    expect(screen.getByText(hint)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Start review with a note" }));
+    expect(within(screen.getByRole("group", { name: "Start reviewing Client 3’s enquiry?" })).getByText(consequence)).toBeDefined();
   });
 
   // A read landing while the confirmation is open (a colleague declined it)
@@ -852,7 +870,7 @@ describe("EnquiriesView decisions", () => {
     expect(working.getAttribute("aria-busy")).toBe("true");
     expect(working.querySelector("svg[data-activity-indicator]")).not.toBeNull();
 
-    await act(async () => { saving.reject(new Error("Unavailable")); await saving.promise.catch(() => undefined); });
+    await act(async () => { saving.reject(new ApiError(403, "Not allowed", "FORBIDDEN")); await saving.promise.catch(() => undefined); });
     expect(screen.getByRole("alert").textContent).toBe("The status could not be changed. Try again.");
     expect(screen.getByRole("button", { name: "Start review" }).hasAttribute("disabled")).toBe(false);
     expect(mocks.addToast).not.toHaveBeenCalled();

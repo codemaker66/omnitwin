@@ -121,11 +121,14 @@ const client: Access = { role: "client", platformRole: "none" };
 const planner: Access = { role: "planner", platformRole: "none" };
 const venueAdmin: Access = { role: "admin", platformRole: "none" };
 const staff: Access = { role: "staff", platformRole: "none" };
+/** One of Venviewer's own administrators, whatever their venue role. */
+const platformAdmin: Access = { role: "staff", platformRole: "admin" };
 const DENIED: readonly DeniedRoute[] = [
   { path: "/hallkeeper/today", page: "DayBoardRoute", allowed: { role: "hallkeeper", platformRole: "none" }, denied: client, heading: "Access needed" },
   { path: "/hallkeeper/rooms", page: "HallkeeperRoomPlansPage", allowed: planner, denied: client, heading: "Access needed" },
-  // T-616: the fictional workflow walkthrough is admin-only under /dev.
-  { path: "/dev/hallkeeper-walkthrough", page: "HallkeeperWalkthroughPage", allowed: venueAdmin, denied: staff, heading: "Access needed" },
+  // T-616: the fictional workflow walkthrough is Venviewer's own, under /dev.
+  // A venue's administrator is a customer, so it turns them away too.
+  { path: "/dev/hallkeeper-walkthrough", page: "HallkeeperWalkthroughPage", allowed: platformAdmin, denied: venueAdmin, heading: "Platform access needed" },
   { path: "/hallkeeper/config-1", page: "HallkeeperPage", allowed: { role: "hallkeeper", platformRole: "none" }, denied: client, heading: "Access needed" },
   { path: "/diary", page: "DiaryBoardPage", allowed: { role: "staff", platformRole: "none" }, denied: planner, heading: "Access needed" },
   { path: "/dashboard", page: "DashboardPage", allowed: { role: "manager", platformRole: "none" }, denied: client, heading: "Access needed" },
@@ -135,10 +138,11 @@ const DENIED: readonly DeniedRoute[] = [
   { path: "/event-architect/runs/run-1", page: "EventArchitectPage", allowed: { role: "client", platformRole: "admin" }, denied: planner, heading: "Access needed" },
   { path: "/dev/assets/rooms", page: "TradesHallAssetStatusPage", allowed: { role: "admin", platformRole: "admin" }, denied: { role: "admin", platformRole: "none" }, heading: "Platform access needed" },
   { path: "/dev/capture-intake", page: "CaptureIntakePage", allowed: { role: "admin", platformRole: "admin" }, denied: { role: "staff", platformRole: "admin" }, heading: "Access needed" },
-  // Blake, 26 September 2026: the internal sales deck is admin-only. The
-  // subscription page is too, but its visitors read a plain notice instead
-  // of a guard (fix-first item 19): see "the subscription page" below.
-  { path: "/demo", page: "DemoShowcasePage", allowed: venueAdmin, denied: staff, heading: "Access needed" },
+  // Decided on 26 September 2026: the internal sales deck is admin-only, and the
+  // admins are Venviewer's. The subscription page is too, but its visitors
+  // read a plain notice instead of a guard (fix-first item 19): see "the
+  // subscription page" below.
+  { path: "/demo", page: "DemoShowcasePage", allowed: platformAdmin, denied: venueAdmin, heading: "Platform access needed" },
   // Fix-first 12: the client's own home admits the client's side only.
   { path: "/events", page: "ClientHomePage", allowed: planner, denied: staff, heading: "Access needed" },
 ];
@@ -268,8 +272,13 @@ describe("the subscription page (admin-only until billing exists)", () => {
     expect(probe.rendered).toEqual([]);
   });
 
-  it("shows a signed-in account that is not an admin the same notice, never the price list", async () => {
-    authStore.getState().setUser(account(staff));
+  // A venue's own administrator is who the prices would be sold to.
+  it.each([
+    ["a venue's staff", staff],
+    ["a venue's administrator", venueAdmin],
+    ["a venue's administrator who is a Venviewer operator", { role: "admin", platformRole: "operator" }],
+  ] as const)("shows %s the same notice, never the price list", async (_who, access) => {
+    authStore.getState().setUser(account(access));
     show("/pricing");
     expect(await screen.findByRole("heading", { name: NOTICE })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "sign in" })).toBeNull();
@@ -277,13 +286,13 @@ describe("the subscription page (admin-only until billing exists)", () => {
     expect(probe.fetched).toEqual([]);
   });
 
-  it("checks a likely signed-in browser first, then opens the price list for an admin", async () => {
+  it("checks a likely signed-in browser first, then opens the price list for a Venviewer admin", async () => {
     probe.sessionHint = true;
     authStore.setState({ user: null, isAuthenticated: false, isLoading: true, accessStatus: "checking" });
     show("/pricing");
     expect(await screen.findByText("Checking who is signed in…")).toBeTruthy();
     expect(probe.rendered).toEqual([]);
-    act(() => { authStore.getState().setUser(account(venueAdmin)); });
+    act(() => { authStore.getState().setUser(account(platformAdmin)); });
     expect(await screen.findByRole("heading", { name: "PricingPage ready" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: NOTICE })).toBeNull();
   });
@@ -291,7 +300,7 @@ describe("the subscription page (admin-only until billing exists)", () => {
 
 describe("the walkthrough's old address", () => {
   it("forwards to its admin-only home rather than opening a hallkeeper sheet called \"walkthrough\"", async () => {
-    authStore.getState().setUser(account(venueAdmin));
+    authStore.getState().setUser(account(platformAdmin));
     const memoryRouter = show("/hallkeeper/walkthrough");
     expect(await screen.findByRole("heading", { name: "HallkeeperWalkthroughPage ready" })).toBeTruthy();
     expect(memoryRouter.state.location.pathname).toBe("/dev/hallkeeper-walkthrough");
