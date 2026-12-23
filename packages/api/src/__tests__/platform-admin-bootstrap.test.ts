@@ -1,40 +1,73 @@
+import { PassThrough, Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
   assertBootstrapSecret,
   parseBootstrapPlatformAdminArgs,
+  readBootstrapSecret,
 } from "../scripts/bootstrap-platform-admin.js";
 
 describe("platform admin bootstrap CLI parsing", () => {
   it("parses and normalizes a valid bootstrap request", () => {
     const parsed = parseBootstrapPlatformAdminArgs([
       "--email",
-      "  Blake@Venviewer.COM ",
+      "  Casey@Example.test ",
       "--name",
       "Blake Faraway",
-      "--secret",
-      "x".repeat(32),
     ]);
 
     expect(parsed).toEqual({
-      email: "blake@venviewer.com",
+      email: "casey@example.test",
       name: "Blake Faraway",
-      secret: "x".repeat(32),
     });
   });
 
   it("rejects missing required arguments and unknown flags", () => {
-    expect(() => parseBootstrapPlatformAdminArgs(["--secret", "x".repeat(32)])).toThrow("--email is required");
-    expect(() => parseBootstrapPlatformAdminArgs(["--email", "admin@venviewer.com"])).toThrow("--secret is required");
-    expect(() => parseBootstrapPlatformAdminArgs(["--email", "admin@venviewer.com", "--secret"])).toThrow("--secret requires a value");
-    expect(() => parseBootstrapPlatformAdminArgs(["--email", "admin@venviewer.com", "--secret", "x".repeat(32), "--role", "admin"]))
+    expect(() => parseBootstrapPlatformAdminArgs([])).toThrow("--email is required");
+    expect(() => parseBootstrapPlatformAdminArgs(["--email"])).toThrow("--email requires a value");
+    expect(() => parseBootstrapPlatformAdminArgs(["--email", "admin@example.test", "--role", "admin"]))
       .toThrow("Unknown argument: --role");
   });
 
+  it.each([[["--secret", "typed-in-the-open"]], [["--secret=typed-in-the-open"]]])("refuses a secret on the command line, and never repeats it: %j", (typed) => {
+    const parse = (): unknown => parseBootstrapPlatformAdminArgs(["--email", "admin@example.test", ...typed]);
+    expect(parse).toThrow(/not taken on the command line/u);
+    expect(parse).not.toThrow(/typed-in-the-open/u);
+  });
+
   it("rejects invalid email and blank names", () => {
-    expect(() => parseBootstrapPlatformAdminArgs(["--email", "not-an-email", "--secret", "x".repeat(32)]))
+    expect(() => parseBootstrapPlatformAdminArgs(["--email", "not-an-email"]))
       .toThrow("--email must be a valid email address");
-    expect(() => parseBootstrapPlatformAdminArgs(["--email", "admin@venviewer.com", "--name", "   ", "--secret", "x".repeat(32)]))
+    expect(() => parseBootstrapPlatformAdminArgs(["--email", "admin@example.test", "--name", "   "]))
       .toThrow("--name must be 1-200 characters when provided");
+  });
+});
+
+describe("reading the bootstrap secret", () => {
+  it("takes the first line of a pipe, whole, and asks for nothing", async () => {
+    const said: string[] = [];
+    await expect(readBootstrapSecret(Readable.from(["  a secret with spaces \r\nand another line\n"]), (words) => { said.push(words); }))
+      .resolves.toBe("  a secret with spaces ");
+    expect(said).toEqual([]);
+  });
+
+  it("says so when nothing comes", async () => {
+    await expect(readBootstrapSecret(Readable.from([]), () => undefined)).rejects.toThrow("No secret was given");
+  });
+
+  it("asks at a terminal and never shows what is typed", async () => {
+    const said: string[] = [];
+    const keyboard = Object.assign(new PassThrough(), { isTTY: true });
+    const secret = readBootstrapSecret(keyboard, (words) => { said.push(words); });
+    keyboard.write("typed-by-hand\r");
+    await expect(secret).resolves.toBe("typed-by-hand");
+    expect(said).toEqual(["Bootstrap secret (not shown): ", "\n"]);
+  });
+
+  it("stops at Ctrl+C", async () => {
+    const keyboard = Object.assign(new PassThrough(), { isTTY: true });
+    const secret = readBootstrapSecret(keyboard, () => undefined);
+    keyboard.write("\u0003");
+    await expect(secret).rejects.toThrow("Stopped; nothing was changed");
   });
 });
 

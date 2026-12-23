@@ -220,6 +220,24 @@ describe("the live evaluation script", () => {
     expect(JSON.stringify(results)).not.toContain(FAKE_KEY);
   });
 
+  it("keeps each reading as it finishes, and never spends on a folder that holds an earlier run", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const said = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubEnv("CI", undefined);
+    const keyFile = join(dir, "batch.key");
+    await writeFile(keyFile, FAKE_KEY);
+    const provider = fakeProvider();
+    const ids = EVENT_BRIEF_EVAL_CASES.slice(0, 2).map((candidate) => candidate.id);
+    const out = join(dir, "out");
+    const args = ["--key-file", keyFile, "--out", out, ...ids];
+    expect(await runEventBriefEval(args, { send: provider.send })).toBe(0);
+    const lines = (await readFile(join(out, "readings.jsonl"), "utf8")).trimEnd().split("\n").map((line) => (JSON.parse(line) as { id: string }).id);
+    expect(lines).toEqual(ids);
+    expect(await runEventBriefEval(args, { send: provider.send })).toBe(2);
+    expect(provider.calls()).toBe(2);
+    expect(said.mock.calls.flat().join(" ")).toContain("already holds an earlier run's results");
+  });
+
   it("stops, with nothing more sent, once the next read could pass the spending stop", async () => {
     vi.spyOn(console, "info").mockImplementation(() => undefined);
     vi.stubEnv("CI", undefined);

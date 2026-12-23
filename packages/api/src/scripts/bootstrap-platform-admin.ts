@@ -1,10 +1,22 @@
 import "dotenv/config";
-import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
 import { eq } from "drizzle-orm";
 import { EmailSchema } from "@omnitwin/types";
 import { createDb, type Database } from "../db/client.js";
 import { users } from "../db/schema.js";
+import { operatorArguments, startedWithThisFile } from "../lib/operator-script.js";
+
+// ---------------------------------------------------------------------------
+// Make somebody a Venviewer platform administrator, by email:
+//
+//   pnpm --filter @omnitwin/api platform-admin:bootstrap -- --email <address> [--name <name>]
+//
+// VENVIEWER_PLATFORM_ADMIN_BOOTSTRAP_SECRET must be set, and the same secret is
+// then asked for and not shown, or read from a pipe. It is never taken on the
+// command line, where the shell's history keeps it and anybody signed in to the
+// computer can read it in the list of running programs.
+// ---------------------------------------------------------------------------
 
 const BOOTSTRAP_SECRET_ENV = "VENVIEWER_PLATFORM_ADMIN_BOOTSTRAP_SECRET";
 const MIN_BOOTSTRAP_SECRET_LENGTH = 32;
@@ -12,7 +24,6 @@ const MIN_BOOTSTRAP_SECRET_LENGTH = 32;
 export interface BootstrapPlatformAdminArgs {
   readonly email: string;
   readonly name: string | null;
-  readonly secret: string;
 }
 
 export interface BootstrapPlatformAdminResult {
@@ -40,7 +51,10 @@ function readFlagValue(argv: readonly string[], flag: string): string | null {
 }
 
 export function parseBootstrapPlatformAdminArgs(argv: readonly string[]): BootstrapPlatformAdminArgs {
-  const allowedFlags = new Set(["--email", "--name", "--secret"]);
+  if (argv.some((arg) => arg === "--secret" || arg.startsWith("--secret="))) {
+    throw new Error("--secret is not taken on the command line, where the shell keeps it. Leave it out: it is asked for next. The one just typed is in the shell's history now, so choose another");
+  }
+  const allowedFlags = new Set(["--email", "--name"]);
   for (const arg of argv) {
     if (arg.startsWith("--") && !allowedFlags.has(arg)) {
       throw new Error(`Unknown argument: ${arg}`);
@@ -48,10 +62,8 @@ export function parseBootstrapPlatformAdminArgs(argv: readonly string[]): Bootst
   }
 
   const rawEmail = readFlagValue(argv, "--email");
-  const secret = readFlagValue(argv, "--secret");
   const rawName = readFlagValue(argv, "--name");
   if (rawEmail === null) throw new Error("--email is required");
-  if (secret === null) throw new Error("--secret is required");
 
   const emailResult = EmailSchema.safeParse(rawEmail);
   if (!emailResult.success) throw new Error("--email must be a valid email address");
@@ -64,8 +76,29 @@ export function parseBootstrapPlatformAdminArgs(argv: readonly string[]): Bootst
   return {
     email: emailResult.data.toLowerCase(),
     name,
-    secret,
   };
+}
+
+/** The first line of `input`: asked for and not shown at a terminal, read as it comes from a pipe. */
+export async function readBootstrapSecret(
+  input: NodeJS.ReadableStream & { readonly isTTY?: boolean },
+  prompt: (words: string) => void,
+): Promise<string> {
+  const terminal = input.isTTY === true;
+  if (terminal) prompt("Bootstrap secret (not shown): ");
+  // At a terminal readline writes back what is typed: here, to nowhere.
+  const nowhere = new Writable({ write: (_chunk, _encoding, done) => { done(); } });
+  const lines = createInterface({ input, output: nowhere, terminal });
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      lines.once("line", resolve);
+      lines.once("SIGINT", () => { reject(new Error("Stopped; nothing was changed")); });
+      lines.once("close", () => { reject(new Error("No secret was given")); });
+    });
+  } finally {
+    lines.close();
+    if (terminal) prompt("\n");
+  }
 }
 
 export function assertBootstrapSecret(
@@ -141,19 +174,13 @@ export async function bootstrapPlatformAdmin(
   };
 }
 
-function isDirectRun(): boolean {
-  const entrypoint = process.argv[1];
-  if (entrypoint === undefined) return false;
-  return resolve(entrypoint) === fileURLToPath(import.meta.url);
-}
-
 async function main(): Promise<void> {
-  const args = parseBootstrapPlatformAdminArgs(process.argv.slice(2));
-  assertBootstrapSecret(args.secret, process.env);
+  const args = parseBootstrapPlatformAdminArgs(operatorArguments(process.argv));
   const databaseUrl = process.env["DATABASE_URL"];
   if (databaseUrl === undefined || databaseUrl.trim().length === 0) {
     throw new Error("DATABASE_URL is required");
   }
+  assertBootstrapSecret(await readBootstrapSecret(process.stdin, (words) => { process.stderr.write(words); }), process.env);
 
   const db = createDb(databaseUrl);
   const result = await bootstrapPlatformAdmin(db, args);
@@ -168,7 +195,7 @@ async function main(): Promise<void> {
   process.stdout.write("\n");
 }
 
-if (isDirectRun()) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   main().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`Platform admin bootstrap failed: ${message}\n`);

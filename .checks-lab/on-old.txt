@@ -1,0 +1,6 @@
+runHoldReminderPassOnHolds > counts a reminder an earlier pass already sent apart from the ones it sent
+POST /admin/diary/hold-reminders > refuses a misspelt dry run, which would otherwise be a real pass
+Reception Room Quality fine-frontier registration preparation > prints the whole report before it stops at a failed check, with when it ran
+the live evaluation script > keeps each reading as it finishes, and never spends on a folder that holds an earlier run
+the proposal draft evaluation script > gives the model the name and the occasion as the product would: cleaned of anybody's contact details
+the proposal draft evaluation script > keeps each draft as it finishes, and never spends on a folder that holds an earlier run

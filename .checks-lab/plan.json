@@ -1,0 +1,223 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/support/diary-live.ts"
+    },
+    {
+     "name": "the-api-builds",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build && pnpm --filter @omnitwin/api build"
+    },
+    {
+     "name": "cases-on-old-code",
+     "tests": "old.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "paths": [
+       "packages/api/src/services/email.ts",
+       "packages/api/src/services/hold-reminders.ts",
+       "packages/api/src/routes/admin.ts",
+       "packages/api/src/scripts/verify-venue-site.ts",
+       "packages/api/src/scripts/register-reception-room-quality-frontier.ts",
+       "packages/api/src/scripts/run-event-brief-eval.ts",
+       "packages/api/src/scripts/eval-proposal-drafts.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-new-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/cases-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old.txt"
+    },
+    {
+     "name": "faults-in-what-goes-to-the-bucket-part-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-the-stock-and-the-first-administrator-part-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "faults-in-the-evaluations-and-the-start-part-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "faults-in-the-checks-part-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "on-the-platform-database-part-e",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs e"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "files.txt",
+    "pkg": "api",
+    "names": [
+     "a-file-with-other-bytes-is-published",
+     "a-missing-file-is-passed-over",
+     "a-link-is-followed",
+     "a-package-that-is-not-whole-is-published",
+     "any-failure-means-not-there",
+     "what-is-published-is-written-over",
+     "a-write-does-not-ask-that-nothing-stands-there",
+     "somebody-elses-same-file-is-a-failure",
+     "the-manifest-goes-up-before-its-files",
+     "a-file-changed-since-the-check-is-sent",
+     "a-failed-publish-ends-green",
+     "an-option-it-does-not-know-is-taken",
+     "the-checksum-is-not-kept",
+     "uploads-are-taken-away",
+     "a-policy-that-could-not-be-read-is-none",
+     "the-policy-is-set-without-apply"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "stock.txt",
+    "pkg": "api",
+    "names": [
+     "a-number-nobody-counted-is-stock",
+     "one-item-counted-twice-is-taken",
+     "what-the-service-refuses-is-planned",
+     "a-faulty-intake-is-imported-in-part",
+     "the-account-is-read-once",
+     "the-plan-goes-over-the-intake",
+     "only-the-same-spelling-is-the-intake",
+     "a-secret-is-taken-on-the-command-line",
+     "nothing-asks-for-the-secret",
+     "no-secret-is-waited-for-without-end",
+     "a-stop-is-not-a-stop"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "answers.txt",
+    "pkg": "api",
+    "names": [
+     "an-earlier-runs-report-is-not-looked-for",
+     "an-earlier-runs-readings-are-written-over",
+     "the-clients-name-is-sent-as-typed",
+     "the-occasion-is-sent-as-typed",
+     "a-draft-is-not-kept-as-it-comes",
+     "a-reading-is-not-kept-as-it-comes",
+     "a-start-through-a-linked-folder-does-nothing",
+     "the-dashes-are-handed-on"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "checks.txt",
+    "pkg": "api",
+    "names": [
+     "an-earlier-pass-counts-as-sent-now",
+     "nobody-is-told-it-went-before",
+     "a-misspelt-dry-run-is-a-real-pass",
+     "any-503-is-the-sky-resting",
+     "half-a-site-is-taken",
+     "an-empty-degree-is-nought",
+     "the-failed-checks-are-not-shown",
+     "the-report-says-july"
+    ]
+   }
+  },
+  "e": {
+   "steps": [
+    {
+     "name": "database-cases-on-old-code",
+     "tests": "database.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "da3cb9d898a4021fef7d51b9dc9ffe88ddf3f075",
+      "paths": [
+       "packages/api/src/scripts/register-reception-room-quality-frontier.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "the-new-database-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/database-cases-on-old-code.json\" \"$LAB_OUT/results-e.txt\" on-old-database.txt"
+    },
+    {
+     "name": "database-cases",
+     "tests": "database.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-database-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^database-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-e.txt\""
+    }
+   ],
+   "faults": {
+    "against": "database.txt",
+    "pkg": "api",
+    "names": [
+     "another-files-row-is-reversed",
+     "a-trigger-is-looked-for-where-it-is-never-listed",
+     "a-trigger-switched-off-counts"
+    ]
+   }
+  }
+ }
+}

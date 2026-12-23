@@ -1,0 +1,2 @@
+src/scripts/__tests__/publish-splat-tiles.test.ts
+src/scripts/__tests__/configure-splat-cors.test.ts

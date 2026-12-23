@@ -21,6 +21,7 @@ const SUMMARY = {
   scanned: 3,
   due: 1,
   sent: 1,
+  settledBefore: 0,
   failed: 0,
   noOwner: 0,
   dryRun: false,
@@ -126,6 +127,18 @@ describe("POST /admin/diary/hold-reminders", () => {
       payload: { dryRun: "yes-please" },
     });
     expect(res.statusCode).toBe(400);
+  });
+
+  it("refuses a misspelt dry run, which would otherwise be a real pass", async () => {
+    runHoldReminderPass.mockClear();
+    const res = await server.inject({
+      method: "POST",
+      url: "/admin/diary/hold-reminders",
+      headers: { authorization: `Bearer ${adminToken()}`, "content-type": "application/json" },
+      payload: { dryrun: true },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(runHoldReminderPass).not.toHaveBeenCalled();
   });
 });
 

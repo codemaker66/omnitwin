@@ -1,0 +1,2 @@
+src/scripts/__tests__/import-venue-stock.test.ts
+src/__tests__/platform-admin-bootstrap.test.ts

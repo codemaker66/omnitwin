@@ -10,6 +10,7 @@ import {
   hadukUrl,
   locateCell,
   monthsFromTime,
+  parseSkyNormalsArguments,
   sanityCheck,
 } from "../scripts/generate-sky-normals.js";
 import { AIRY_1830, type TransverseMercator } from "../scripts/sky-normals/osgb.js";
@@ -37,6 +38,26 @@ const NATIONAL_GRID: TransverseMercator = {
 function kmAxis(from: number, count: number): ReturnType<typeof axisFrom> {
   return axisFrom(Array.from({ length: count }, (_, i) => from + 500 + i * 1000), null);
 }
+
+describe("the command's options", () => {
+  it("takes the inputs folder, and the Trades Hall site unless both halves of another are given", () => {
+    expect(parseSkyNormalsArguments(["--inputs", "grids"])).toEqual({ inputs: "grids", site: { latitude: 55.8593, longitude: -4.2491 }, out: undefined });
+    expect(parseSkyNormalsArguments(["--inputs", "grids", "--latitude", "56", "--longitude=-3.5", "--out", "x.json"]))
+      .toEqual({ inputs: "grids", site: { latitude: 56, longitude: -3.5 }, out: "x.json" });
+  });
+
+  it.each([
+    ["no inputs", []],
+    ["inputs without a folder", ["--inputs"]],
+    ["one half of a site", ["--inputs", "grids", "--latitude", "56"]],
+    ["a blank half", ["--inputs", "grids", "--latitude", "", "--longitude", "-3"]],
+    ["a site that is not a number", ["--inputs", "grids", "--latitude", "56N", "--longitude", "3"]],
+    ["a misspelt option", ["--inputs", "grids", "--lattitude", "56"]],
+    ["a blank file name", ["--inputs", "grids", "--out", ""]],
+  ])("refuses %s", (_what, argv) => {
+    expect(() => parseSkyNormalsArguments(argv)).toThrow();
+  });
+});
 
 describe("pinned inputs", () => {
   it("pins the five variables by sha256 and names their CEDA URLs", () => {
