@@ -2319,6 +2319,73 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect(await listed()).toBe(before - 1);
   });
 
+  /** A call kept on these long ago, as the notes' route writes one. */
+  async function rang(v: SpineVenue, words: string, on: { readonly event?: string; readonly enquiry?: string; readonly booking?: string; readonly person?: string }): Promise<string> {
+    return id(`INSERT INTO activities (venue_id, event_id, enquiry_id, booking_id, contact_id, type, direction, body, created_at)
+      VALUES ($1, $2, $3, $4, $5, 'call', 'in', $6, $7) RETURNING id`,
+    [v.venueId, on.event ?? null, on.enquiry ?? null, on.booking ?? null, on.person ?? null, words, longAgo]);
+  }
+
+  /** What a note is on now, and what it says; null when it has gone. */
+  async function noteNow(noteId: string): Promise<unknown> {
+    return value(`SELECT row_to_json(a) AS value FROM (SELECT contact_id, event_id, enquiry_id, booking_id, body FROM activities WHERE id = $1) a`, [noteId]);
+  }
+
+  it("a kept person's enquiry goes with the notes on the event it leaves to nobody; a note on one still in use is put on the person, and their own erasure finds it", async () => {
+    const v = await venueIn(pool, "retention, notes on a made event");
+    const { personId: una, booked } = await keptByAnInk(v, "Una Keptwell");
+    // Nothing but notes is left on this one. Staff typed its name, which a note must not keep on it.
+    const { made: alone } = await spareAndMade(v, una, "Una Keptwell");
+    await pool.query("UPDATE events SET name = 'TEST ONLY Una K party' WHERE id = $1", [alone]);
+    const onItAlone = await rang(v, "Una Keptwell asked about the side door", { event: alone });
+    const onHerToo = await rang(v, "Una Keptwell prefers mornings", { event: alone, person: una });
+    // A hold that was released is left on this one.
+    const { spare, made: inUse } = await spareAndMade(v, una, "Una Keptwell");
+    const hold = await booking(v, { eventId: inUse, enquiryId: spare, kind: "hold", status: "released", at: longAgo });
+    const onEvent = await rang(v, "Una Keptwell asked for a quieter room", { event: inUse });
+    const onHold = await rang(v, "Una Keptwell let the date go", { booking: hold });
+    const onEnquiryToo = await rang(v, "Una Keptwell wants the same again", { enquiry: spare, event: inUse });
+
+    await passKeeps(v, una);
+    expect(await noteNow(onItAlone)).toBeUndefined();
+    expect(await names(alone)).toEqual({ name: "Event", client_name: null });
+    expect(await noteNow(onHerToo)).toMatchObject({ contact_id: una, event_id: null });
+    // Nothing takes a kept person's name out, so each that stays leads back to her.
+    expect(await noteNow(onEvent)).toMatchObject({ contact_id: una, event_id: inUse });
+    expect(await noteNow(onHold)).toMatchObject({ contact_id: una, booking_id: hold });
+    expect(await noteNow(onEnquiryToo)).toMatchObject({ contact_id: una, enquiry_id: null, event_id: inUse });
+
+    // Her booking falls through and she asks to be erased.
+    await pool.query("UPDATE bookings SET deleted_at = now() WHERE enquiry_id = $1", [booked]);
+    expect(await erase(v, una)).toMatchObject({ ok: true });
+    expect(await count("activities WHERE venue_id = $1 AND body LIKE '%Una%'", [v.venueId])).toBe(0);
+    expect(await noteNow(onHerToo)).toBeUndefined();
+    expect(await noteNow(onEvent)).toMatchObject({ event_id: inUse, body: "Erased asked for a quieter room" });
+  });
+
+  it("an erasure, and the pass for an enquiry with no person, take the notes on an event they leave to nobody, and only the name from those on one in use", async () => {
+    const v = await venueIn(pool, "erasure, notes on a made event");
+    for (const whose of ["person", "nobody"] as const) {
+      const name = whose === "person" ? "Vera Goeswell" : "Xena Goeswell";
+      const theirs = whose === "person" ? await person(v, name, longAgo) : null;
+      const asked = async (): Promise<string> => enquiry(v, { ...(theirs === null ? {} : { contactId: theirs }), name, at: longAgo });
+      const left = await openAsEvent(v, await asked());
+      const inUse = await openAsEvent(v, await asked());
+      await planOn(v, inUse);
+      const goes = await rang(v, "Rang about the side door", { event: left });
+      const stays = await rang(v, `${name} rang about the side door`, { event: inUse });
+      if (theirs === null) {
+        for (const made of [left, inUse]) await pool.query("UPDATE enquiries SET created_at = $2, updated_at = $2 WHERE event_id = $1", [made, longAgo]);
+        expect(await eraseLapsedPeople(db, { now: passNow, startsOn: new Date("2024-01-01T00:00:00Z") })).toMatchObject({ enquiries: 2, failed: 0 });
+      } else {
+        // The one that goes is counted as deleted and not as reworded.
+        expect(await erase(v, theirs)).toMatchObject({ ok: true, counts: { notes: 1, enquiries: 2 } });
+      }
+      expect(await noteNow(goes), whose).toBeUndefined();
+      expect(await noteNow(stays), whose).toMatchObject({ event_id: inUse, body: "Erased rang about the side door" });
+    }
+  });
+
   /** How many people, at every venue, the pass reads as due before any step (a dry run that looks at nobody). */
   async function dueByReading(): Promise<number> {
     return (await eraseLapsedPeople(db, { now: passNow, dryRun: true, limits: { examined: 0 } })).deferred.people;

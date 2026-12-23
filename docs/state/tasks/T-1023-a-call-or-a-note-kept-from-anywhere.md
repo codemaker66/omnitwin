@@ -41,6 +41,10 @@
 - **An erasure reaches a note by whatever it is on.** One about the person alone (on them, on an enquiry that goes, on
   their own household) is deleted with them; one that is also on something the venue keeps stays there without their
   name. Every kind of thing a note can be on is asked for in one list there, by the compiler.
+- **Nothing about them is left where nobody will look.** An event made for an enquiry that goes, with nothing but notes
+  left on it, is in use no more: a note does not keep the name on it, and the notes on it alone go too. When the
+  24-month pass keeps the person and removes only their old enquiry, a note that stays on what that enquiry led to is
+  put on the person, so that their own erasure finds it.
 - **A note is no contact.** The privacy page promises that somebody is deleted 24 months after our last contact with
   them. A call kept on anything of theirs counts as that (and an email or a meeting, which the page does not write yet);
   a remark about them does not, as an edit to their record does not. A deal's own notes count as they always did,

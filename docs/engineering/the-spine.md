@@ -636,8 +636,9 @@ join has no name to copy back.
   (below; the other maker's form on an event can only have been typed by a person):
   - an event made for an enquiry that no longer exists, that nothing points at any
     more (no row of a table with a key to it or to one of its phases, its own phases
-    apart, and no deal or client account of its own), loses its name and its client
-    name, whatever they hold;
+    and the calls and notes on it apart, and no deal or client account of its own),
+    loses its name and its client name, whatever they hold. The calls and notes on it
+    alone are deleted, by the pass and by an erasure alike (`eventsLeftUnused`);
   - one something still points at may be in use, so a name typed on it since stays:
     it loses its name while that holds a copy of the removed enquiry's name, and its
     client name while that is a copy;
