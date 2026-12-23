@@ -1,0 +1,174 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "changed-cases-on-old-code",
+     "tests": "old.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "c4b58ebdd46e795e8b664551016cc9b3267f8c0c",
+      "paths": [
+       "packages/web/src/lib/use-focus-trap.ts",
+       "packages/web/src/twin/DollhouseStage.tsx",
+       "packages/web/src/twin/TravelControls.tsx",
+       "packages/web/src/twin/TwinEnquiryModal.tsx",
+       "packages/web/src/twin/TwinViewer.tsx",
+       "packages/web/src/twin/TwinViewerControls.tsx",
+       "packages/web/src/twin/WalkControls.tsx",
+       "packages/web/src/twin/measure/MeasureLayer.tsx",
+       "packages/web/src/twin/reduced-motion.ts",
+       "packages/web/src/twin/shell/RoomSelector.tsx",
+       "packages/web/src/twin/travel-route.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-named-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/changed-cases-on-old-code.json\" \"$LAB_OUT/results-1.txt\" must-fail-on-old-code.names"
+    },
+    {
+     "name": "changed-cases",
+     "tests": "changed.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "changed-cases-under-load",
+     "tests": "changed.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "suites-beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    }
+   ]
+  },
+  "2": {
+   "steps": [],
+   "faults": {
+    "against": "tour.txt",
+    "pkg": "web",
+    "names": [
+     "d-walks-left",
+     "cmd-shortcut-taken",
+     "a-used-press-taken",
+     "a-lists-keys-taken",
+     "a-dialogs-keys-taken",
+     "open-dialog-not-heeded",
+     "press-on-the-window-not-read-by-focus",
+     "walking-does-not-ask",
+     "looking-does-not-ask",
+     "escape-wipes-the-measurement",
+     "shift-tab-leaves-a-dialog",
+     "shift-tab-held-at-every-heading",
+     "shift-tab-leaves-the-rooms-panel",
+     "route-from-the-viewpoint-being-left",
+     "jump-to-where-the-glide-is-going",
+     "second-pick-queues",
+     "reduced-motion-is-glided",
+     "the-ride-is-not-told-where-the-glide-lands",
+     "still-dot-asks-for-frames",
+     "dot-left-mid-breath",
+     "dot-still-for-everybody",
+     "the-answer-held-not-the-query",
+     "another-matchmedia-not-asked"
+    ]
+   }
+  },
+  "3": {
+   "steps": [],
+   "faults": {
+    "against": "form-and-rail.txt",
+    "pkg": "web",
+    "names": [
+     "guests-read-digit-by-digit",
+     "receipt-names-the-field",
+     "no-focus-on-the-outcome",
+     "outcome-not-spoken",
+     "escape-dead-after-a-send",
+     "closes-while-sending",
+     "close-looks-alive-while-sending",
+     "a-drag-onto-the-margin-closes",
+     "a-press-from-the-margin-closes",
+     "form-keys-reach-the-tour",
+     "a-minute-without-an-answer",
+     "the-clock-runs-on-after-an-answer",
+     "an-earlier-send-lets-go",
+     "a-late-refusal-unsaid",
+     "a-lost-connection-is-a-refusal",
+     "a-send-not-answered-in-time-is-forgotten",
+     "not-sent-is-said-of-both",
+     "an-earlier-one-that-ended-is-still-not-known",
+     "an-earlier-arrival-hides-the-later-send",
+     "the-result-out-of-view",
+     "no-keyboard-after-no-answer",
+     "a-kept-draft-sends-its-open-time",
+     "an-earlier-refusal-said-after-a-later-send",
+     "opens-empty",
+     "still-there-after-a-send",
+     "sent-words-come-back",
+     "changed-words-thrown-away",
+     "arrival-unsaid",
+     "arrival-said-twice",
+     "the-next-guest-reads-it",
+     "a-refusal-after-closing-unsaid",
+     "a-refusal-said-at-every-opening",
+     "an-old-refusal-said-after-a-new-send",
+     "an-arrival-does-not-settle-what-went-before",
+     "the-last-persons-sends-are-the-next-ones",
+     "the-wait-is-not-the-one-at-the-opening",
+     "the-next-opening-speaks-of-no-earlier-one",
+     "the-next-opening-always-speaks-of-an-earlier-one",
+     "an-arrival-over-a-form-that-sent-is-the-last-ones",
+     "count-in-the-form",
+     "earlier-called-the-last",
+     "earlier-written-over-the-last",
+     "the-last-unsaid-after-an-earlier",
+     "an-earlier-arrival-unsaid",
+     "arrival-kept-after-close",
+     "arrival-outlives-the-words",
+     "refusal-outlives-the-words"
+    ]
+   }
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "twin-tour",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 timeout --kill-after=10 420 xvfb-run --auto-servernum pnpm exec playwright test e2e/twin-tour.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "twin-tour-responsive",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 timeout --kill-after=10 420 xvfb-run --auto-servernum pnpm exec playwright test e2e/twin-tour-responsive.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "twin-visual",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 timeout --kill-after=10 420 xvfb-run --auto-servernum pnpm exec playwright test e2e/twin-visual.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "twin-walk",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 timeout --kill-after=10 420 xvfb-run --auto-servernum pnpm exec playwright test e2e/twin-walk.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "the-built-site-and-its-size-limits",
+     "dir": "packages/web",
+     "run": "VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=8192 pnpm exec vite build && REQUIRE_WEB_DIST=1 node node_modules/vitest/vitest.mjs run src/__tests__/twin-chunk-budget.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/hud-chunk-isolation.test.ts"
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,352 @@
+{
+ "d-walks-left": {
+  "file": "packages/web/src/twin/TravelControls.tsx",
+  "from": "(-fz / flat) * move.right;\n      const dirZ = (fz / flat) * move.forward + (fx / flat) * move.right;",
+  "to": "(-fz / flat) * -move.right;\n      const dirZ = (fz / flat) * move.forward + (fx / flat) * -move.right;"
+ },
+ "cmd-shortcut-taken": {
+  "file": "packages/web/src/twin/tour-keys.ts",
+  "from": "event.ctrlKey || event.metaKey || event.altKey",
+  "to": "event.ctrlKey || event.altKey"
+ },
+ "a-used-press-taken": {
+  "file": "packages/web/src/twin/tour-keys.ts",
+  "from": "if (event.defaultPrevented) {",
+  "to": "if (event.defaultPrevented && event.repeat) {"
+ },
+ "a-lists-keys-taken": {
+  "file": "packages/web/src/twin/tour-keys.ts",
+  "from": "element instanceof HTMLTextAreaElement ||\n    element instanceof HTMLSelectElement",
+  "to": "element instanceof HTMLTextAreaElement"
+ },
+ "a-dialogs-keys-taken": {
+  "file": "packages/web/src/twin/tour-keys.ts",
+  "from": "takesItsOwnKeys(at) || at.closest(DIALOG) !== null",
+  "to": "takesItsOwnKeys(at)"
+ },
+ "open-dialog-not-heeded": {
+  "file": "packages/web/src/twin/tour-keys.ts",
+  "from": "return document.querySelector(OPEN_MODAL) !== null;",
+  "to": "return false;"
+ },
+ "press-on-the-window-not-read-by-focus": {
+  "file": "packages/web/src/twin/tour-keys.ts",
+  "from": "event.target : document.activeElement;",
+  "to": "event.target : null;"
+ },
+ "walking-does-not-ask": {
+  "file": "packages/web/src/twin/TravelControls.tsx",
+  "from": "travelKeyToDirection(event.key) === null || pressBelongsElsewhere(event)",
+  "to": "travelKeyToDirection(event.key) === null"
+ },
+ "looking-does-not-ask": {
+  "file": "packages/web/src/twin/WalkControls.tsx",
+  "from": "if (pressBelongsElsewhere(event)) {",
+  "to": "if (pressBelongsElsewhere(event) && event.repeat) {"
+ },
+ "escape-wipes-the-measurement": {
+  "file": "packages/web/src/twin/measure/MeasureLayer.tsx",
+  "from": "event.key !== \"Escape\" || pressBelongsElsewhere(event)",
+  "to": "event.key !== \"Escape\""
+ },
+ "shift-tab-leaves-a-dialog": {
+  "file": "packages/web/src/lib/use-focus-trap.ts",
+  "from": "if (active === first || beforeFirst) {",
+  "to": "if (active === first) {"
+ },
+ "shift-tab-held-at-every-heading": {
+  "file": "packages/web/src/lib/use-focus-trap.ts",
+  "from": "(first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING) !== 0;",
+  "to": "active.getAttribute(\"tabindex\") === \"-1\";"
+ },
+ "shift-tab-leaves-the-rooms-panel": {
+  "file": "packages/web/src/twin/shell/RoomSelector.tsx",
+  "from": "          active === headingRef.current ||\n",
+  "to": ""
+ },
+ "route-from-the-viewpoint-being-left": {
+  "file": "packages/web/src/twin/travel-route.ts",
+  "from": "shortestRoute(pick.landingId ?? pick.fromId, pick.toId, edges)",
+  "to": "shortestRoute(pick.fromId, pick.toId, edges)"
+ },
+ "jump-to-where-the-glide-is-going": {
+  "file": "packages/web/src/twin/travel-route.ts",
+  "from": "if (route === null || route.length > MAX_USHER_HOPS) {",
+  "to": "if (route === null || route.length === 0 || route.length > MAX_USHER_HOPS) {"
+ },
+ "second-pick-queues": {
+  "file": "packages/web/src/twin/travel-route.ts",
+  "from": "if (pick.ridePending) {",
+  "to": "if (pick.ridePending && pick.landingId === null) {"
+ },
+ "reduced-motion-is-glided": {
+  "file": "packages/web/src/twin/travel-route.ts",
+  "from": "if (pick.reducedMotion) {",
+  "to": "if (pick.reducedMotion && pick.ridePending) {"
+ },
+ "the-ride-is-not-told-where-the-glide-lands": {
+  "file": "packages/web/src/twin/TwinViewer.tsx",
+  "from": "landingId: walk.targetId,",
+  "to": "landingId: null,"
+ },
+ "still-dot-asks-for-frames": {
+  "file": "packages/web/src/twin/DollhouseStage.tsx",
+  "from": "          invalidate();\n        }\n        return;",
+  "to": "          invalidate();\n        }\n        invalidate();\n        return;"
+ },
+ "dot-left-mid-breath": {
+  "file": "packages/web/src/twin/DollhouseStage.tsx",
+  "from": "if (material.emissiveIntensity !== DOLLHOUSE_DOT_PULSE_BASE) {",
+  "to": "if (material.emissiveIntensity === undefined) {"
+ },
+ "dot-still-for-everybody": {
+  "file": "packages/web/src/twin/DollhouseStage.tsx",
+  "from": "if (prefersReducedMotion()) {",
+  "to": "if (prefersReducedMotion() || isCurrent) {"
+ },
+ "the-answer-held-not-the-query": {
+  "file": "packages/web/src/twin/reduced-motion.ts",
+  "from": "    held = { askedOf, query: window.matchMedia(\"(prefers-reduced-motion: reduce)\") };\n",
+  "to": "    const asked = window.matchMedia(\"(prefers-reduced-motion: reduce)\");\n    held = { askedOf, query: { ...asked, matches: asked.matches } };\n"
+ },
+ "another-matchmedia-not-asked": {
+  "file": "packages/web/src/twin/reduced-motion.ts",
+  "from": "if (held === null || held.askedOf !== askedOf) {",
+  "to": "if (held === null) {"
+ },
+ "guests-read-digit-by-digit": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "Math.trunc(Number(guestCount))",
+  "to": "Number.parseInt(guestCount, 10)"
+ },
+ "receipt-names-the-field": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "<p className=\"vv-twin-enq-email\">{sentTo}</p>",
+  "to": "<p className=\"vv-twin-enq-email\">{email.trim()}</p>"
+ },
+ "no-focus-on-the-outcome": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "if (submitted) successHeadingRef.current?.focus();",
+  "to": "if (submitted) successHeadingRef.current?.getAttribute(\"id\");"
+ },
+ "outcome-not-spoken": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "aria-atomic=\"true\">\n          {outcome}",
+  "to": "aria-atomic=\"true\">\n          {\"\"}"
+ },
+ "escape-dead-after-a-send": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "useEscapeToClose(close, !isSubmitting);",
+  "to": "useEscapeToClose(close, !isSubmitting && !submitted);"
+ },
+ "closes-while-sending": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "if (!isSubmitting) onClose();",
+  "to": "onClose();"
+ },
+ "close-looks-alive-while-sending": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "disabled={isSubmitting}\n              style",
+  "to": "disabled={false}\n              style"
+ },
+ "a-drag-onto-the-margin-closes": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "marginPress.current === \"ended\" && event.target === event.currentTarget;",
+  "to": "event.target === event.currentTarget;"
+ },
+ "a-press-from-the-margin-closes": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "marginPress.current === \"began\" && event.target === event.currentTarget ? \"ended\" : null;",
+  "to": "marginPress.current === \"began\" ? \"ended\" : null;"
+ },
+ "form-keys-reach-the-tour": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "if (event.key !== \"Escape\") event.stopPropagation();",
+  "to": "if (event.key === \"Unidentified\") event.stopPropagation();"
+ },
+ "a-minute-without-an-answer": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "const ANSWER_LIMIT_MS = 35_000;",
+  "to": "const ANSWER_LIMIT_MS = 60_000;"
+ },
+ "the-clock-runs-on-after-an-answer": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "window.clearTimeout(limit);\n        });",
+  "to": "window.clearTimeout(0);\n        });"
+ },
+ "an-earlier-send-lets-go": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "        if (latestSend.current !== thisSend) return;\n        setError(words);\n",
+  "to": "        if (latestSend.current < thisSend) return;\n        setError(words);\n"
+ },
+ "a-late-refusal-unsaid": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "          isAnswered();\n          if (latestSend.current !== thisSend) return;\n          const others = unansweredTwinEnquiries.size > 0;\n",
+  "to": "          if (unansweredTwinEnquiries.has(thisSend)) return;\n          isAnswered();\n          if (latestSend.current !== thisSend) return;\n          const others = unansweredTwinEnquiries.size > 0;\n"
+ },
+ "a-lost-connection-is-a-refusal": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "if (!enquiryWasRefused(err)) {",
+  "to": "if (err === undefined) {"
+ },
+ "a-send-not-answered-in-time-is-forgotten": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "        unansweredTwinEnquiries.add(thisSend);\n        giveBack(TWIN_ENQUIRE_UNANSWERED);\n",
+  "to": "        giveBack(TWIN_ENQUIRE_UNANSWERED);\n"
+ },
+ "not-sent-is-said-of-both": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "const others = unansweredTwinEnquiries.size > 0;",
+  "to": "const others = false;"
+ },
+ "an-earlier-one-that-ended-is-still-not-known": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "        if (unansweredTwinEnquiries.size === 0) setEarlierUnanswered(false);\n",
+  "to": ""
+ },
+ "an-earlier-arrival-hides-the-later-send": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "if (latestSend.current !== thisSend) {",
+  "to": "if (latestSend.current < thisSend) {"
+ },
+ "the-result-out-of-view": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "errorRef.current?.scrollIntoView({ block: \"nearest\" });",
+  "to": ""
+ },
+ "no-keyboard-after-no-answer": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "sendRef.current?.focus({ preventScroll: true });",
+  "to": ""
+ },
+ "a-kept-draft-sends-its-open-time": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "    isEmptyTwinEnquiryDraft(opening),\n",
+  "to": "    true,\n"
+ },
+ "an-earlier-refusal-said-after-a-later-send": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "          if (latestSend.current !== thisSend) return;\n          const others = unansweredTwinEnquiries.size > 0;\n",
+  "to": "          const others = unansweredTwinEnquiries.size > 0;\n"
+ },
+ "opens-empty": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "          draft={enquiryDraft}\n",
+  "to": ""
+ },
+ "still-there-after-a-send": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "sameTwinEnquiryDraft(typed, sent) ? EMPTY_TWIN_ENQUIRY_DRAFT : typed,",
+  "to": "typed,"
+ },
+ "sent-words-come-back": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "    if (submitted) return;\n",
+  "to": ""
+ },
+ "changed-words-thrown-away": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "sameTwinEnquiryDraft(typed, sent) ? EMPTY_TWIN_ENQUIRY_DRAFT : typed,",
+  "to": "EMPTY_TWIN_ENQUIRY_DRAFT,"
+ },
+ "arrival-unsaid": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "            if (unsaid !== null) setArrivedUnsaid((before) => (before === \"last\" ? before : unsaid));\n",
+  "to": ""
+ },
+ "arrival-said-twice": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "            if (unsaid !== null) setArrivedUnsaid((before) => (before === \"last\" ? before : unsaid));\n",
+  "to": "            setArrivedUnsaid((before) => (before === \"last\" ? before : (unsaid ?? \"last\")));\n"
+ },
+ "the-next-guest-reads-it": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "        setEnquiryDraft(EMPTY_TWIN_ENQUIRY_DRAFT);\n",
+  "to": ""
+ },
+ "a-refusal-after-closing-unsaid": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "          onRefused={setRefusedUnsaid}\n",
+  "to": ""
+ },
+ "a-refusal-said-at-every-opening": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "            setRefusedUnsaid(null);\n",
+  "to": ""
+ },
+ "an-old-refusal-said-after-a-new-send": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "    refused === null || hasSent\n",
+  "to": "    refused === null\n"
+ },
+ "an-arrival-does-not-settle-what-went-before": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "          unansweredTwinEnquiries.clear();\n          setSentTo(address);\n",
+  "to": "          setSentTo(address);\n"
+ },
+ "the-last-persons-sends-are-the-next-ones": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "        unansweredTwinEnquiries.clear();\n      }\n",
+  "to": "      }\n"
+ },
+ "the-wait-is-not-the-one-at-the-opening": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "refusedBeforeWords(refusedBefore, Date.now())",
+  "to": "refusedBeforeWords(refusedBefore, 0)"
+ },
+ "the-next-opening-speaks-of-no-earlier-one": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "earlierUnanswered: unansweredTwinEnquiries.size > 0 }",
+  "to": "earlierUnanswered: false }"
+ },
+ "the-next-opening-always-speaks-of-an-earlier-one": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "earlierUnanswered: unansweredTwinEnquiries.size > 0 }",
+  "to": "earlierUnanswered: true }"
+ },
+ "an-arrival-over-a-form-that-sent-is-the-last-ones": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "ARRIVED_BEFORE_WORDS[hasSent ? \"earlier\" : arrivedBefore]",
+  "to": "ARRIVED_BEFORE_WORDS[arrivedBefore]"
+ },
+ "count-in-the-form": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "  const onScreen = useRef(true);\n",
+  "to": "  const latestSend = useRef(0);\n  const onScreen = useRef(true);\n"
+ },
+ "earlier-called-the-last": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "onSent?.(asSent, \"earlier\");",
+  "to": "onSent?.(asSent, \"last\");"
+ },
+ "earlier-written-over-the-last": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "            if (unsaid !== null) setArrivedUnsaid((before) => (before === \"last\" ? before : unsaid));\n",
+  "to": "            if (unsaid !== null) setArrivedUnsaid(unsaid);\n"
+ },
+ "the-last-unsaid-after-an-earlier": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "            if (unsaid !== null) setArrivedUnsaid((before) => (before === \"last\" ? before : unsaid));\n",
+  "to": "            if (unsaid !== null) setArrivedUnsaid((before) => before ?? unsaid);\n"
+ },
+ "an-earlier-arrival-unsaid": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "            if (unsaid !== null) setArrivedUnsaid((before) => (before === \"last\" ? before : unsaid));\n",
+  "to": "            if (unsaid === \"last\") setArrivedUnsaid(unsaid);\n"
+ },
+ "arrival-kept-after-close": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "            setArrivedUnsaid(null);\n            setRefusedUnsaid(null);\n            setEnquireOpen(false);\n",
+  "to": "            setRefusedUnsaid(null);\n            setEnquireOpen(false);\n"
+ },
+ "arrival-outlives-the-words": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "        // What became of a send goes with the words that were sent.\n        setArrivedUnsaid(null);\n",
+  "to": "        // What became of a send goes with the words that were sent.\n"
+ },
+ "refusal-outlives-the-words": {
+  "file": "packages/web/src/twin/TwinViewerControls.tsx",
+  "from": "        setRefusedUnsaid(null);\n        unansweredTwinEnquiries.clear();\n",
+  "to": "        unansweredTwinEnquiries.clear();\n"
+ }
+}
