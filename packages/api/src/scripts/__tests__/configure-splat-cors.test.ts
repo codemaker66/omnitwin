@@ -6,6 +6,9 @@ import { TILE_READING_RULES, configureTileReading, methodsLost } from "../config
 // browser, and setting a policy replaces the whole of the old one.
 
 const UPLOADS: CORSRule = { AllowedOrigins: ["https://example.test"], AllowedMethods: ["PUT", "GET"] };
+/** `rules` as the bucket gives them back: with a mark of its own, so an answer is never mistaken for what was sent. */
+const asHeld = (rules: readonly CORSRule[]): CORSRule[] => rules.map((rule) => ({ ...rule, ID: "as-the-bucket-holds-it" }));
+const shown = (rules: readonly CORSRule[]): string => JSON.stringify(rules, null, 2);
 
 /**
  * A bucket whose policy is `rules`; null for one that has none, an error for one that cannot be read. `atWrite`
@@ -18,7 +21,7 @@ function bucket(rules: CORSRule[] | null | Error, faults: { readonly atWrite?: E
     if (command instanceof PutBucketCorsCommand) {
       const given = command.input.CORSConfiguration?.CORSRules ?? [];
       puts.push(given);
-      held = faults.afterWrite ?? given;
+      held = faults.afterWrite ?? asHeld(given);
       return faults.atWrite === undefined ? Promise.resolve({}) : Promise.reject(faults.atWrite);
     }
     if (!(command instanceof GetBucketCorsCommand)) return Promise.reject(new Error("unexpected command"));
@@ -46,6 +49,8 @@ describe("configureTileReading", () => {
     const store = bucket([UPLOADS]);
     const { code, said } = await configure(store, { apply: false });
     expect(code).toBe(0);
+    expect(said).toContain(`current CORS: ${shown([UPLOADS])}`);
+    expect(said).toContain(`proposed: ${shown(TILE_READING_RULES)}`);
     expect(said).toContain("This would take away PUT");
     expect(said).toContain("Nothing was changed.");
     expect(store.puts).toEqual([]);
@@ -66,7 +71,7 @@ describe("configureTileReading", () => {
     const { code, said } = await configure(store, { apply: true });
     expect(code).toBe(0);
     expect(said).toContain("current CORS: none");
-    expect(said).toContain("applied. now:");
+    expect(said).toContain(`applied. now: ${shown(asHeld(TILE_READING_RULES))}`);
     expect(store.puts).toEqual([TILE_READING_RULES]);
   });
 
