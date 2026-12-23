@@ -600,6 +600,21 @@ describe("taking it back", () => {
     expect(patchMock).not.toHaveBeenCalled();
   });
 
+  it("says that the removal went through when the API took it and only its answer could not be read", async () => {
+    getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
+    listMock.mockResolvedValue([remembered()]);
+    removeMock.mockRejectedValueOnce(await clientFailure(unreadableAnswer(), "DELETE"));
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    await screen.findByDisplayValue(NOTE);
+
+    fireEvent.click(box());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const alert = await screen.findByRole("alert");
+    // This save wrote nothing to the layout, so it says nothing of saving it.
+    expect(alert.textContent).toBe("The removal reached us, but the answer could not be read. Reload to see whether the note is still remembered before you save again.");
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+
   it("says the layout is saved when it was, and that the remembered note may not have been removed", async () => {
     getConfigMock.mockResolvedValue(layout({ dietaryNote: NOTE }));
     listMock.mockResolvedValue([remembered()]);

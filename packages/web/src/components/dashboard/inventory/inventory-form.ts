@@ -56,7 +56,7 @@ export function inventoryErrorMessage(error: unknown): string {
  *  step (the same command again, which the API answers once) is said first:
  *  nothing when the API took the change and only its answer could not be read,
  *  as that step asks for the recorded result; otherwise its words, without the
- *  client's own "Try again in a moment.", so nobody is asked twice. */
+ *  client's own last sentence ("Try again in a moment."), so nothing is said twice. */
 export function afterOwnStep(error: unknown): string {
   return reachedButUnread(error) ? "" : ` ${withoutAnotherGo(inventoryErrorMessage(error))}`;
 }

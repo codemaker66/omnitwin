@@ -250,6 +250,42 @@ describe("a failure in plain words", () => {
     expect(failure.request?.startsWith(`${method} /`)).toBe(true);
   });
 
+  // The connection drops as the API answers, or something in front of it answers with a page of its own: the change may
+  // be made or never have come to the API. What the browser says of such an answer is for nobody to read.
+  const CUT_SHORT = [
+    ["cut off", () => new TypeError("network error")],
+    ["empty", () => new SyntaxError("Unexpected end of JSON input")],
+    ["as a page", () => new SyntaxError("Unexpected token '<'")],
+  ] as const;
+  function cutShort(cause: Error): Response {
+    return { ok: true, status: 200, json: () => Promise.reject(cause), headers: new Headers() } as Response;
+  }
+
+  it.each(CUT_SHORT)("says that a change whose answer came %s may or may not have gone through, never that it reached us", async (_how, cause) => {
+    for (const call of [() => api.post("/test", {}), () => api.put("/test", {}), () => api.patch("/test", {}), () => api.delete("/test")]) {
+      fetchMock.mockResolvedValue(cutShort(cause()));
+      const failure: unknown = await call().then(() => null, (error: unknown) => error);
+      expect(failure).not.toBeInstanceOf(ApiError);
+      expect(failure).toMatchObject({ message: "No clear answer came back. It may or may not have gone through." });
+      expect(reachedButUnread(failure)).toBe(false);
+      expect(saysItMayHaveGoneThrough(failure)).toBe(true);
+    }
+  });
+
+  it.each(CUT_SHORT)("says an answer to a read that came %s in plain words, and leaves it one that can be asked again", async (_how, cause) => {
+    fetchMock.mockResolvedValue(cutShort(cause()));
+    const failure: unknown = await api.get("/test").then(() => null, (error: unknown) => error);
+    expect(failure).not.toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ message: UNREADABLE });
+  });
+
+  it("leaves a change that its own page stopped as it was, whatever part of the answer had come", async () => {
+    const stopped = new AbortController();
+    const cause = new DOMException("The user aborted a request.", "AbortError");
+    fetchMock.mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: () => { stopped.abort(); return Promise.reject(cause); } } as unknown as Response);
+    await expect(api.post("/test", {}, false, undefined, { signal: stopped.signal })).rejects.toBe(cause);
+  });
+
   it.each([408, 425, 429, 500, 503])("gives the number of a failure that came with no words, and another go after a moment (%i)", async (status) => {
     fetchMock.mockResolvedValue(jsonResponse({ code: "LIMITED", details: { id: 7 } }, status));
     expect(await failureOf(api.get("/test"))).toMatchObject({

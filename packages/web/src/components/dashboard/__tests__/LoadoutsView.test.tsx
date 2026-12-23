@@ -5,7 +5,7 @@ import type { Space } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
 import { LoadoutDetail } from "../LoadoutDetail.js";
 import { LoadoutsView } from "../LoadoutsView.js";
-import { bareAnswer, clientFailure, jsonAnswer, unreadableAnswer } from "../../../test/client-failure.js";
+import { bareAnswer, clientFailure, cutOffFailure, jsonAnswer, unreadableAnswer } from "../../../test/client-failure.js";
 
 const VENUE_ID = "00000000-0000-4000-8000-000000008001";
 const SPACE_ID = "00000000-0000-4000-8000-000000008002";
@@ -292,6 +292,7 @@ describe("LoadoutsView", () => {
     it.each([
       ["a bare 502", () => clientFailure(bareAnswer(502), "POST")],
       ["a dropped connection", () => Promise.resolve(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))],
+      ["a page that is not the API's, or an answer cut off", () => cutOffFailure("POST")],
     ])("goes on as made when the list has it after %s", async (_case, failure) => {
       mocks.createLoadout.mockRejectedValueOnce(await failure());
       mocks.listLoadouts.mockResolvedValueOnce([loadoutFixture()]).mockResolvedValue([loadoutFixture(), MADE]);
@@ -346,7 +347,7 @@ describe("LoadoutsView", () => {
   });
 
   it("keeps create-loadout failures inside the modal", async () => {
-    mocks.createLoadout.mockRejectedValueOnce(new Error("create rejected"));
+    mocks.createLoadout.mockRejectedValueOnce(new ApiError(400, "create rejected", "VALIDATION_ERROR"));
 
     render(<LoadoutsView />);
 
@@ -387,7 +388,7 @@ describe("LoadoutDetail", () => {
   });
 
   it("keeps failed detail mutations visible", async () => {
-    mocks.updatePhoto.mockRejectedValueOnce(new Error("caption write rejected"));
+    mocks.updatePhoto.mockRejectedValueOnce(new ApiError(400, "caption write rejected", "VALIDATION_ERROR"));
 
     render(
       <LoadoutDetail
@@ -500,6 +501,17 @@ describe("LoadoutDetail looks before it says how a change without a clear answer
     open();
     await change();
     expect((await screen.findByTestId("loadout-action-error")).textContent).toContain(said);
+    expect(errorToasts()).toEqual([]);
+  });
+
+  it.each(CHANGES)("looks for %s in the loadout when a page that is not the API's came back, or an answer cut off", async (_change, call, method, change, after) => {
+    mocks.getLoadout.mockResolvedValueOnce(before).mockResolvedValue(after);
+    mocks[call].mockRejectedValueOnce(await cutOffFailure(method));
+    open();
+    await change();
+    await waitFor(() => { expect(mocks.getLoadout).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(screen.queryByRole("button", { name: "Save" })).toBeNull(); });
+    expect(screen.queryByTestId("loadout-action-error")).toBeNull();
     expect(errorToasts()).toEqual([]);
   });
 

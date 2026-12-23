@@ -5,6 +5,7 @@ import { FileUploader } from "../shared/FileUploader.js";
 import { ConfirmModal } from "../shared/ConfirmModal.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { ApiError, reachedButUnread, withoutAnotherGo } from "../../api/client.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
 
@@ -76,11 +77,6 @@ function PreviewFallback({ filename }: { readonly filename: string }): React.Rea
 // Said in a confirm that is open while another change saves (an upload
 // linking, a reorder, a caption): the confirm waits instead of being dropped.
 const OTHER_CHANGE_SAVING = "Waiting for the other change to save";
-
-/** Whether a change that failed may have been made all the same: no answer came, or the server failed on the way to one. */
-function mayHaveLanded(error: unknown): boolean {
-  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500;
-}
 
 /** A change that no clear answer came to, and that the loadout read again does not show: it may land yet, or have been
  *  made while the loadout could not be read. Every such change is only made once, however often it is sent, so what is
@@ -158,7 +154,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
   const changeAndRead = (send: () => Promise<unknown>, isMade: (now: LoadoutDetailData) => boolean, inDoubt: InDoubt): Promise<void> => inTurn(async () => {
     const unheard = await send().then(() => false, (error: unknown) => {
       if (reachedButUnread(error)) return false;
-      if (error instanceof ApiError && mayHaveLanded(error)) return true;
+      if (saveMayHaveLanded(error)) return true;
       throw error;
     });
     await refresh();
@@ -284,7 +280,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
           }
           await loadoutsApi.addPhoto(loadoutId, fileId).then(() => undefined, async (error: unknown) => {
             const refused = new Error(`Uploaded, but not on this loadout. ${reasonOf(error)}`);
-            if (!mayHaveLanded(error)) throw refused;
+            if (!saveMayHaveLanded(error)) throw refused;
             const now = await loadoutsApi.getLoadout(venueId, spaceId, loadoutId).catch(() => null);
             if (now === null) throw new Error("No answer came, so this photo may or may not be on this loadout. Trying again adds it only once.");
             if (!now.photos.some((photo) => photo.fileId === fileId)) throw refused;
@@ -359,7 +355,7 @@ export function LoadoutDetail({ venueId, spaceId, loadoutId, onBack, onDeleted }
     try {
       await inTurn(() => loadoutsApi.deleteLoadout(venueId, spaceId, loadoutId).catch(async (error: unknown) => {
         if (isGone(error)) return;
-        if (!(error instanceof ApiError) || !mayHaveLanded(error)) throw error;
+        if (!saveMayHaveLanded(error)) throw error;
         // No clear answer came: it is deleted if the API no longer has it.
         if (!await loadoutsApi.getLoadout(venueId, spaceId, loadoutId).then(() => false, isGone)) {
           throw new InDoubt("this loadout", "deleted. You can delete it again.");

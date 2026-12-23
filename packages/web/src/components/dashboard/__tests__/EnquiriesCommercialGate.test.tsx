@@ -5,7 +5,7 @@ import { ApiError } from "../../../api/client.js";
 import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { VenueDetail } from "../../../api/spaces.js";
 import { EnquiriesView } from "../EnquiriesView.js";
-import { clientFailure, unreadableAnswer } from "../../../test/client-failure.js";
+import { bareAnswer, clientFailure, cutOffFailure, unreadableAnswer } from "../../../test/client-failure.js";
 import { canOpenDashboardView } from "../../../pages/DashboardPage.js";
 
 // ---------------------------------------------------------------------------
@@ -195,11 +195,24 @@ describe("Create opportunity lands on the deal", () => {
 
   it("says beside the button when the deal could not be made, and goes nowhere", async () => {
     const onOpenOpportunity = vi.fn<(opportunityId: string) => void>();
-    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(new Error("Unavailable"));
+    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
     await openAlice("under_review", { canCreateOpportunity: true, onOpenOpportunity });
     fireEvent.click(screen.getByTestId("create-opportunity-from-enquiry"));
     expect((await screen.findByRole("alert")).textContent).toBe("The opportunity could not be created. Nothing was changed; try again.");
     expect(onOpenOpportunity).not.toHaveBeenCalled();
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+
+  // No clear answer: the deal may be made. Pressing again is safe, as the API answers with the one it made.
+  it.each([
+    ["a bare 502", () => clientFailure(bareAnswer(502), "POST")],
+    ["a page that is not the API's, or an answer cut off", () => cutOffFailure("POST")],
+  ])("says the opportunity may or may not be created after %s, never that nothing was changed", async (_case, failure) => {
+    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(await failure());
+    await openAlice("under_review", { canCreateOpportunity: true, onOpenOpportunity: vi.fn() });
+    fireEvent.click(screen.getByTestId("create-opportunity-from-enquiry"));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("No clear answer came, so the opportunity may or may not have been created. Try again: one already created is opened, never made twice.");
     expect(mocks.addToast).not.toHaveBeenCalled();
   });
 

@@ -4,7 +4,7 @@ import { recordFirstResponse, type Enquiry } from "../../../api/enquiries.js";
 import { ApiError, reachedButUnread } from "../../../api/client.js";
 import { ActivityIndicator } from "../../shared/Activity.js";
 import { useToastStore } from "../../../stores/toast-store.js";
-import { saveMayHaveLanded } from "../../../lib/unheard-save.js";
+import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { msToWallInput, wallInputToMs } from "../../../pages/diary/lib/board-time.js";
 import { REPLY_CHANNEL_CHOICES, replyRecordLine, waitedFor } from "./reply-format.js";
 import { enquiryName } from "./EnquiryLedger.js";
@@ -181,7 +181,7 @@ function ReplyForm({ enquiry, recordedAt, viewerId, onDone }: {
       // answer at all it may be recorded too, and recording it again is safe:
       // the enquiry keeps the earliest reply it is given.
       const unread = reachedButUnread(error);
-      const unheard = !unread && error instanceof ApiError && saveMayHaveLanded(error);
+      const unheard = !unread && saveMayHaveLanded(error);
       if (!mounted.current) {
         if (!unread) {
           addToast(unheard ? `No clear answer came to say whether the reply to ${enquiryName(enquiry)} was recorded`

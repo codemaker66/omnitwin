@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { DIETARY_MEMORY_CONSENT, DIETARY_NOTE_RETENTION, type RememberedDietaryNote } from "@omnitwin/types";
 import { RememberedNotesPage } from "../RememberedNotesPage.js";
 import { ApiError } from "../../api/client.js";
-import { bareAnswer, clientFailure, jsonAnswer } from "../../test/client-failure.js";
+import { bareAnswer, clientFailure, jsonAnswer, unreadableAnswer } from "../../test/client-failure.js";
 
 // The client's own page for remembered allergy notes: they can see what is
 // kept, from which layout, what they agreed to and when, and remove it at
@@ -98,6 +98,15 @@ describe("remembered allergy notes", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove this note" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(said);
+  });
+
+  it("never says that the note was not removed when the API took the removal and its answer could not be read", async () => {
+    listMock.mockResolvedValue([note()]);
+    removeMock.mockRejectedValue(await clientFailure(unreadableAnswer(), "DELETE"));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove this note" }));
+    expect((await screen.findByRole("alert")).textContent)
+      .toBe("It reached us, but the answer could not be read. Reload to see where it stands before you try again.");
   });
 
   it("asks only for the sign-in again when it has run out, which another go would meet the same", async () => {

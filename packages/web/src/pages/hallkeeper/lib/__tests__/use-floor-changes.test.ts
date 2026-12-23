@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { EventAwaitingAcknowledgement, FloorChange } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
-import { bareAnswer, clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
-import { changesForDay, failureWords, floorChangesBySlot, movedOffDay, seenWith, unsentWords, useFloorChanges, type FloorChangesApi } from "../use-floor-changes.js";
+import { bareAnswer, clientFailure, cutOffFailure, unreadableAnswer } from "../../../../test/client-failure.js";
+import { changesForDay, floorChangesBySlot, movedOffDay, seenWith, unsentWords, useFloorChanges, type FloorChangesApi } from "../use-floor-changes.js";
 
 // The floor's two calls, answered case by case: the read of what waits, and a Got it.
 const floor = vi.hoisted(() => ({
@@ -160,20 +160,25 @@ describe("a function that has left the day", () => {
 
 describe("a Got it that did not go", () => {
   it.each([
-    ["a bare 502, as a proxy gives while the API restarts", () => clientFailure(bareAnswer(502), "POST"), "Couldn’t send that: That did not work (error 502). Try again in a moment."],
-    ["an answer to a read it cannot read", () => clientFailure(unreadableAnswer(), "GET"), "Couldn’t send that: Something went wrong at our end. Try again in a moment."],
+    ["a bare 502, as a proxy gives while the API restarts", () => clientFailure(bareAnswer(502), "POST"), "No clear answer came back (error 502). It may or may not have gone through. Try again."],
+    ["a dropped connection", () => Promise.resolve(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")), "That may not have gone through: Network error — check your connection. Try again."],
+    ["a limit met", () => clientFailure(bareAnswer(429), "POST"), "Couldn’t send that: That did not work (error 429). Try again in a moment."],
   ])("asks for another go once after %s", async (_case, failure, said) => {
     const error = await failure();
     expect(error).toBeInstanceOf(ApiError);
-    expect(unsentWords(failureWords(error))).toBe(said);
+    expect(unsentWords(error)).toBe(said);
+  });
+
+  it("asks for another go after a page that is not the API's, never in the browser's words for it", async () => {
+    expect(unsentWords(await cutOffFailure("POST"))).toBe("No clear answer came back. It may or may not have gone through. Try again.");
   });
 
   it("asks for another go after words that do not ask for one", () => {
-    expect(unsentWords(failureWords(new Error("the connection dropped.")))).toBe("Couldn’t send that: the connection dropped. Try again.");
+    expect(unsentWords(new Error("the connection dropped."))).toBe("Couldn’t send that: the connection dropped. Try again.");
   });
 
   it("leaves the server's own ask as it came", () => {
-    expect(unsentWords(failureWords(new ApiError(409, "Someone else changed this at the same moment. Please try again.", "RETRY_ANSWER"))))
+    expect(unsentWords(new ApiError(409, "Someone else changed this at the same moment. Please try again.", "RETRY_ANSWER")))
       .toBe("Couldn’t send that: Someone else changed this at the same moment. Please try again.");
   });
 });

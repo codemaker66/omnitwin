@@ -263,7 +263,7 @@ describe("InventoryDemand", () => {
 
   it.each([
     ["the API took it and only its answer could not be read", () => clientFailure(unreadableAnswer(), "POST"), "The result is not confirmed."],
-    ["a bare 502", () => clientFailure(bareAnswer(502), "POST"), "The result is not confirmed. That did not work (error 502)."],
+    ["a bare 502", () => clientFailure(bareAnswer(502), "POST"), "The result is not confirmed. No clear answer came back (error 502)."],
   ])("leaves the next step to its own Check recorded result when %s", async (_case, failure, said) => {
     mocks.assess.mockResolvedValue(demandAssessment);
     mocks.reserve.mockRejectedValueOnce(await failure());

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import type { BuildingCheck, BuildingCheckKind, BuildingChecksDay, ReplaceBuildingChecks } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
-import { clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
+import { bareAnswer, clientFailure, unreadableAnswer } from "../../../../test/client-failure.js";
 import { listKey, useBuildingChecks, type CheckOutcome } from "../use-building-checks.js";
 
 // ---------------------------------------------------------------------------
@@ -136,15 +136,35 @@ describe("useBuildingChecks", () => {
     expect([...result.current.failures]).toEqual([[ALARM, "It reached us, but the answer could not be read. Reload to see where it stands before you try again."]]);
   });
 
+  it("says a tick that no clear answer came to may have gone through, and reads the list again", async () => {
+    api.get.mockResolvedValue(day("2026-11-14", [check(ALARM, "Alarm set")]));
+    api.mark.mockRejectedValue(await clientFailure(bareAnswer(502), "PUT"));
+    const { result } = renderHook(() => useBuildingChecks(VENUE, "2026-11-14", true));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    const reads = api.get.mock.calls.length;
+    await act(async () => { await result.current.tick(check(ALARM, "Alarm set"), true); });
+    expect([...result.current.failures]).toEqual([[ALARM, "No clear answer came back (error 502). It may or may not have gone through."]]);
+    await waitFor(() => { expect(api.get.mock.calls.length).toBeGreaterThan(reads); });
+  });
+
+  it("says a tick the API refused could not be made", async () => {
+    api.get.mockResolvedValue(day("2026-11-14", [check(ALARM, "Alarm set")]));
+    api.mark.mockRejectedValue(new ApiError(403, "Only the venue's team can tick this.", "FORBIDDEN"));
+    const { result } = renderHook(() => useBuildingChecks(VENUE, "2026-11-14", true));
+    await waitFor(() => { expect(result.current.status).toBe("ready"); });
+    await act(async () => { await result.current.tick(check(ALARM, "Alarm set"), true); });
+    expect([...result.current.failures]).toEqual([[ALARM, "Couldn’t tick that: Only the venue's team can tick this."]]);
+  });
+
   it("keeps why a tick failed against its own check, and forgets it on another day", async () => {
     api.get.mockImplementation((_venue, date) => Promise.resolve(day(date, [check(ALARM, "Alarm set")])));
-    api.mark.mockRejectedValue(new Error("Network error — check your connection"));
+    api.mark.mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
     const { result, rerender } = renderHook(({ date }) => useBuildingChecks(VENUE, date, true), { initialProps: { date: "2026-11-14" } });
     await waitFor(() => { expect(result.current.status).toBe("ready"); });
     let outcome: CheckOutcome | null = null;
     await act(async () => { outcome = await result.current.tick(check(ALARM, "Alarm set"), true); });
     expect(outcome).toBe("failed");
-    expect([...result.current.failures]).toEqual([[ALARM, "Couldn’t tick that: Network error — check your connection."]]);
+    expect([...result.current.failures]).toEqual([[ALARM, "That may not have gone through: Network error — check your connection."]]);
     rerender({ date: "2026-11-15" });
     await waitFor(() => { expect(result.current.day?.day).toBe("2026-11-15"); });
     expect(result.current.failures.size).toBe(0);

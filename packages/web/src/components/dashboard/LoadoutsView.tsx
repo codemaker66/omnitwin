@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as spacesApi from "../../api/spaces.js";
 import * as loadoutsApi from "../../api/loadouts.js";
-import { ApiError, reachedButUnread } from "../../api/client.js";
-import { saveMayHaveLanded } from "../../lib/unheard-save.js";
+import { reachedButUnread } from "../../api/client.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import type { Space } from "../../api/spaces.js";
 import type { Loadout } from "../../api/loadouts.js";
 import { LoadoutDetail } from "./LoadoutDetail.js";
@@ -204,7 +204,7 @@ export function LoadoutsView(): React.ReactElement {
       // failure over a filled form that a second press would make twice. With
       // no answer at all, the list says whether it was.
       if (!reachedButUnread(error)) {
-        const unheard = error instanceof ApiError && saveMayHaveLanded(error);
+        const unheard = saveMayHaveLanded(error);
         onTheList = unheard && await foundSince(sending) === true;
         if (!onTheList) {
           if (unheard) unheardCreate.current = sending;

@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { DIETARY_MEMORY_CONSENT, DIETARY_NOTE_RETENTION, type RememberedDietaryNote } from "@omnitwin/types";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
 import { ApiError, plainFailureWords, reachedButUnread, withoutAnotherGo } from "../api/client.js";
-import { saveMayHaveLanded } from "../lib/unheard-save.js";
+import { saveMayHaveLanded } from "../lib/may-have-landed.js";
 import { listRememberedDietaryNotes, removeRememberedDietaryNote } from "../api/dietary-memory.js";
 import { longDate } from "../lib/dietary-memory.js";
 import "./RememberedNotesPage.css";

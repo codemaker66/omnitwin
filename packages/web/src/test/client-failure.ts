@@ -13,6 +13,20 @@ const ANSWER = z.object({ id: z.string() });
  * person reads come from the client itself, never from a test's own copy.
  */
 export async function clientFailure(answer: Response, method: ClientMethod = "POST"): Promise<ApiError> {
+  const failure = await failureOf(answer, method);
+  if (failure instanceof ApiError) return failure;
+  throw failure;
+}
+
+/** What the client makes of an answer that is not JSON, as when the connection drops while the API answers or something
+ *  in front of it sends a page of its own: an error, though no ApiError. */
+export async function cutOffFailure(method: ClientMethod = "POST"): Promise<Error> {
+  const failure = await failureOf(new Response("<!doctype html>", { status: 200, headers: { "content-type": "text/html" } }), method);
+  if (failure instanceof ApiError) throw new Error("the client read a page as the API's answer");
+  return failure;
+}
+
+async function failureOf(answer: Response, method: ClientMethod): Promise<Error> {
   const before = globalThis.fetch;
   globalThis.fetch = () => Promise.resolve(answer);
   try {
@@ -23,7 +37,7 @@ export async function clientFailure(answer: Response, method: ClientMethod = "PO
     else if (method === "PATCH") await api.patch(path, {}, ANSWER);
     else await api.delete(path, ANSWER);
   } catch (error) {
-    if (error instanceof ApiError) return error;
+    if (error instanceof Error) return error;
     throw error;
   } finally {
     globalThis.fetch = before;

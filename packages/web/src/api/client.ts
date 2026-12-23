@@ -131,6 +131,9 @@ const UNREADABLE_ANSWER = `Something went wrong at our end. ${ANOTHER_GO}`;
  *  2xx): the API has it, so sending it again could make it twice. */
 const UNREADABLE_CHANGE = "It reached us, but the answer could not be read. Reload to see where it stands before you try again.";
 
+/** What came back to a change is no answer of the API's, or only the start of one. */
+const UNHEARD_CHANGE = `No clear answer came back. ${IN_DOUBT}`;
+
 /** The methods that only read. Any other one asks the API to change something. */
 const READ_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
 
@@ -172,8 +175,8 @@ export function reachedButUnread(error: unknown): error is ApiError {
  * screen with no next step of its own shows them alone, never after its own
  * "Couldn't…".
  */
-export function saysItMayHaveGoneThrough(error: unknown): error is ApiError {
-  return reachedButUnread(error) || (error instanceof ApiError && error.message.endsWith(IN_DOUBT));
+export function saysItMayHaveGoneThrough(error: unknown): error is Error {
+  return reachedButUnread(error) || (error instanceof Error && error.message.endsWith(IN_DOUBT));
 }
 
 /**
@@ -281,7 +284,19 @@ async function request<T>(opts: RequestOptions, schema?: ResponseSchema<T>): Pro
     throw responseError(res.status, body, opts.method, opts.path);
   }
 
-  const json = (await res.json()) as { data?: unknown };
+  // An answer cut short, or one that is not JSON: a change may be made (the
+  // connection dropped as the API answered) or never have reached the API
+  // (something in front of it answered with a page of its own). What the
+  // browser says of it ("Unexpected end of JSON input") is for nobody to read.
+  // It stays no ApiError, which callers go by; a request that its caller
+  // stopped fails as it did.
+  let json: { data?: unknown };
+  try {
+    json = (await res.json()) as { data?: unknown };
+  } catch (cause) {
+    if (opts.signal?.aborted === true) throw cause;
+    throw new Error(READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNHEARD_CHANGE, { cause });
+  }
 
   // CRUD endpoints use { data } envelope; some endpoints return raw JSON.
   const payload = opts.keepEnvelope !== true && json.data !== undefined ? json.data : json;

@@ -4,7 +4,7 @@ import type { RecordFirstResponseResult, ReplyAlarm } from "@omnitwin/types";
 import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { VenueDetail } from "../../../api/spaces.js";
 import { ApiError } from "../../../api/client.js";
-import { clientFailure, unreadableAnswer } from "../../../test/client-failure.js";
+import { bareAnswer, clientFailure, cutOffFailure, unreadableAnswer } from "../../../test/client-failure.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 
 // ---------------------------------------------------------------------------
@@ -516,6 +516,35 @@ describe("recording a reply made outside Venviewer", () => {
     expect(mocks.addToast).not.toHaveBeenCalled();
   });
 
+  // No clear answer: the reply may be recorded, and recording it again is safe, as the enquiry keeps the earliest.
+  it.each([
+    ["a bare 502", () => clientFailure(bareAnswer(502), "POST")],
+    ["a dropped connection", () => Promise.resolve(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))],
+    ["the server's own failure", () => Promise.resolve(new ApiError(500, "Internal server error.", "INTERNAL_ERROR"))],
+    ["a page that is not the API's, or an answer cut off", () => cutOffFailure("POST")],
+  ])("says a reply may or may not be recorded after %s, never that nothing was changed", async (_case, failure) => {
+    mocks.recordFirstResponse.mockRejectedValue(await failure());
+    const { form } = await recordACall();
+    expect((await within(form).findByRole("alert")).textContent)
+      .toBe("No clear answer came, so this reply may or may not be recorded. You can record it again: only the earliest is kept.");
+    expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+
+  it("says that nobody can tell, not that it failed, when no clear answer comes after the desk has moved on", async () => {
+    const saving = deferred<RecordFirstResponseResult>();
+    mocks.recordFirstResponse.mockReturnValue(saving.promise);
+    render(<EnquiriesView replyVenueId="venue-1" />);
+    const reply = await openClient(3);
+    fireEvent.click(within(reply).getByRole("button", { name: "Record a reply" }));
+    fireEvent.click(within(reply).getByRole("radio", { name: "Email" }));
+    fireEvent.click(within(reply).getByRole("button", { name: "Record reply" }));
+    fireEvent.click(row("Client 1"));
+    await screen.findByRole("heading", { name: "Client 1", level: 2 });
+    const unheard = await clientFailure(bareAnswer(502), "POST");
+    await act(async () => { saving.reject(unheard); await saving.promise.catch(() => undefined); });
+    expect(mocks.addToast.mock.calls).toEqual([["No clear answer came to say whether the reply to Client 3 was recorded", "error", { person: "user-elaine" }]]);
+  });
+
   it("shows the reply being recorded, then what was recorded", async () => {
     const saving = deferred<RecordFirstResponseResult>();
     mocks.recordFirstResponse.mockReturnValue(saving.promise);
@@ -540,7 +569,7 @@ describe("recording a reply made outside Venviewer", () => {
     expect((await within(form).findByRole("button", { name: "Recording…" })).getAttribute("aria-busy")).toBe("true");
     expect(heldWhileRecording(form)).toEqual([true, true, true, true]);
 
-    await act(async () => { saving.reject(new ApiError(503, "Unavailable", "SERVICE_UNAVAILABLE")); await saving.promise.catch(() => undefined); });
+    await act(async () => { saving.reject(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED")); await saving.promise.catch(() => undefined); });
     expect((await within(form).findByRole("alert")).textContent).toBe("The reply could not be recorded. Nothing was changed; try again.");
     expect(within(form).getByRole("button", { name: "Record reply" }).getAttribute("aria-busy")).toBe("false");
     expect(heldWhileRecording(form)).toEqual([false, false, false, false]);
@@ -574,8 +603,8 @@ describe("recording a reply made outside Venviewer", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Record reply" }));
     expect((await within(form).findByRole("alert")).textContent).toBe("A reply more than 7 days ago is recorded by the venue's admin or manager.");
 
-    // Anything else is said without the server's words, and nothing changed.
-    mocks.recordFirstResponse.mockRejectedValue(new ApiError(500, "Internal", "SERVER_ERROR"));
+    // Any other refusal is said without the server's words, and nothing changed.
+    mocks.recordFirstResponse.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
     fireEvent.click(within(form).getByRole("button", { name: "Record reply" }));
     await waitFor(() => { expect(within(form).getByRole("alert").textContent).toBe("The reply could not be recorded. Nothing was changed; try again."); });
 

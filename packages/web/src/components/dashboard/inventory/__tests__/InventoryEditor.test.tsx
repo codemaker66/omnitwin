@@ -212,7 +212,7 @@ describe("InventoryEditor presentations and requested navigation", () => {
 
   it.each([
     ["the API took it and only its answer could not be read", () => clientFailure(unreadableAnswer(), "PUT"), "The result is not confirmed. Retry this save before making another change."],
-    ["a bare 502", () => clientFailure(bareAnswer(502), "PUT"), "The result is not confirmed. Retry this save before making another change. That did not work (error 502)."],
+    ["a bare 502", () => clientFailure(bareAnswer(502), "PUT"), "The result is not confirmed. Retry this save before making another change. No clear answer came back (error 502)."],
   ])("gives its own safe step alone when %s", async (_case, failure, said) => {
     mocks.write.mockRejectedValueOnce(await failure());
     render(<InventoryEditor actorId={actorId} venueId={venueId} item={item} presentation="inline" onClose={vi.fn()} onSaved={vi.fn()} />);

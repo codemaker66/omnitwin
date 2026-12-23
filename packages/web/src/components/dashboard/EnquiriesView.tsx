@@ -6,7 +6,7 @@ import type {
 } from "../../api/enquiries.js";
 import { ApiError, reachedButUnread } from "../../api/client.js";
 import { createOpportunityFromEnquiry } from "../../api/crm.js";
-import { saveMayHaveLanded } from "../../lib/unheard-save.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useToastStore } from "../../stores/toast-store.js";
@@ -569,7 +569,7 @@ export function EnquiriesView({
         panelHeadingRef.current?.focus();
       }
     } catch (error) {
-      if (error instanceof ApiError && saveMayHaveLanded(error)) {
+      if (saveMayHaveLanded(error)) {
         // Answered 2xx, though its answer could not be read, or no answer came
         // at all: the status may have changed, so it is not told as failed. The
         // enquiry is read again and shown where it is now. Still where it was
@@ -719,7 +719,7 @@ export function EnquiriesView({
       // words say what does.
       const message = reachedButUnread(error) || (error instanceof ApiError && error.code === "EVENT_HAS_OPEN_DEAL")
         ? error.message
-        : error instanceof ApiError && saveMayHaveLanded(error)
+        : saveMayHaveLanded(error)
           ? "No clear answer came, so the opportunity may or may not have been created. Try again: one already created is opened, never made twice."
           : "The opportunity could not be created. Nothing was changed; try again.";
       setOpportunityFailure({ enquiryId: enquiry.id, message });
