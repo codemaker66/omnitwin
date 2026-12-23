@@ -91,6 +91,8 @@ interface Pair {
   readonly e1: string;
   readonly e2: string;
   readonly d1: string;
+  /** A note the office kept on L. */
+  readonly n1: string;
   readonly sharedEmail: string;
   readonly workEmail: string;
 }
@@ -103,12 +105,13 @@ interface PointingAt {
   deals: number;
   accounts: number;
   tombstones: number;
+  notes: number;
 }
 
-const NOTHING: PointingAt = { points: 0, memberships: 0, enquiries: 0, deals: 0, accounts: 0, tombstones: 0 };
+const NOTHING: PointingAt = { points: 0, memberships: 0, enquiries: 0, deals: 0, accounts: 0, tombstones: 0, notes: 0 };
 
 /** What points at L in each case's pair before any merge. */
-const L_HOLDS: PointingAt = { points: 3, memberships: 2, enquiries: 2, deals: 1, accounts: 1, tombstones: 1 };
+const L_HOLDS: PointingAt = { points: 3, memberships: 2, enquiries: 2, deals: 1, accounts: 1, tombstones: 1, notes: 1 };
 
 /** A record_merges row as stored. */
 interface MergeRecordRow {
@@ -206,12 +209,21 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
     )).id;
   }
 
+  /** A note on a person, and on nothing else. */
+  async function noteOn(personId: string, body = "Prefers the Saloon"): Promise<string> {
+    return (await one<{ id: string }>(
+      "INSERT INTO activities (venue_id, contact_id, type, body, created_by) VALUES ($1, $2, 'note', $3, $4) RETURNING id",
+      [f.venueId, personId, body, f.users.staff],
+    )).id;
+  }
+
   /**
    * S "Aileen Murray": the shared email, primary; member of X, primary; no job
    * title. L "A. Murray": the shared email too, a work email and a phone,
    * primary; member of X (also held) and of household Y; job title
    * "Secretary". E1 and E2 are L's enquiries, D1 L's deal, Y's primary contact
-   * is L, and T is an earlier tombstone merged into L by an earlier merge.
+   * is L, N1 a note on L, and T is an earlier tombstone merged into L by an
+   * earlier merge.
    */
   async function pair(): Promise<Pair> {
     pairs += 1;
@@ -225,11 +237,12 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
     const e1 = await enquiryFor(l, workEmail);
     const e2 = await enquiryFor(l, workEmail);
     const d1 = await dealWith(l);
+    const n1 = await noteOn(l);
     await f.pool.query("UPDATE client_accounts SET primary_contact_id = $2 WHERE id = $1", [y, l]);
     const t = await f.addPerson({ name: "Aileen M." });
     const earlier = await merge(t, l);
     expect(earlier.statusCode, earlier.body).toBe(201);
-    return { s, l, t, x, y, e1, e2, d1, sharedEmail, workEmail };
+    return { s, l, t, x, y, e1, e2, d1, n1, sharedEmail, workEmail };
   }
 
   async function pointingAt(personId: string): Promise<PointingAt> {
@@ -239,7 +252,8 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
               (SELECT count(*)::int FROM enquiries WHERE contact_id = $1) AS enquiries,
               (SELECT count(*)::int FROM opportunities WHERE primary_contact_id = $1) AS deals,
               (SELECT count(*)::int FROM client_accounts WHERE primary_contact_id = $1) AS accounts,
-              (SELECT count(*)::int FROM contacts WHERE merged_into_id = $1) AS tombstones`,
+              (SELECT count(*)::int FROM contacts WHERE merged_into_id = $1) AS tombstones,
+              (SELECT count(*)::int FROM activities WHERE contact_id = $1) AS notes`,
       [personId],
     );
   }
@@ -331,7 +345,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
   async function bookState(): Promise<Record<string, unknown[]>> {
     const tables = [
       "contacts", "contact_points", "account_memberships", "contact_kept_apart",
-      "enquiries", "opportunities", "client_accounts",
+      "enquiries", "opportunities", "client_accounts", "activities",
     ] as const;
     const state: Record<string, unknown[]> = {};
     for (const table of tables) {
@@ -412,7 +426,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
   async function venueRows(): Promise<Record<string, unknown[]>> {
     const tables = [
       "contacts", "contact_points", "account_memberships", "contact_kept_apart",
-      "enquiries", "opportunities", "client_accounts", "record_merges",
+      "enquiries", "opportunities", "client_accounts", "activities", "record_merges",
     ] as const;
     const rows: Record<string, unknown[]> = {};
     for (const table of tables) {
@@ -488,6 +502,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
         "opportunities.primary_contact_id": 1,
         "client_accounts.primary_contact_id": 1,
         "contacts.merged_into_id": 1,
+        "activities.contact_id": 1,
       },
       alreadyHeld: { contactPoints: 1, memberships: 1 },
     });
@@ -519,6 +534,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
     expect((await one<{ primary_contact_id: string }>("SELECT primary_contact_id FROM opportunities WHERE id = $1", [p.d1])).primary_contact_id).toBe(p.s);
     expect((await one<{ primary_contact_id: string }>("SELECT primary_contact_id FROM client_accounts WHERE id = $1", [p.y])).primary_contact_id).toBe(p.s);
     expect((await personRow(p.t)).merged_into_id).toBe(p.s);
+    expect(await one("SELECT contact_id, body FROM activities WHERE id = $1", [p.n1])).toEqual({ contact_id: p.s, body: "Prefers the Saloon" });
 
     expect(await pointsOf(p.s)).toEqual([
       { kind: "email", value: p.sharedEmail, is_primary: true },
@@ -572,6 +588,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
     expect(idsOf("opportunities.primary_contact_id")).toEqual([p.d1]);
     expect(idsOf("client_accounts.primary_contact_id")).toEqual([p.y]);
     expect(idsOf("contacts.merged_into_id")).toEqual([p.t]);
+    expect(idsOf("activities.contact_id")).toEqual([p.n1]);
 
     // Ids and the outcome only, never a name, an email or a phone.
     const lines = logged.filter(([fields]) => typeof fields === "object" && fields !== null && "event" in fields);
@@ -850,6 +867,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
         "opportunities.primary_contact_id": 1,
         "client_accounts.primary_contact_id": 1,
         "contacts.merged_into_id": 1,
+        "activities.contact_id": 1,
       },
       skipped: [],
       replayed: false,
@@ -904,6 +922,38 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
     expect(previewed(await preview(p.l, p.s)).alreadyHeld).toEqual({ contactPoints: 1, memberships: 1 });
   });
 
+  it("gives each of the two their own notes back, and leaves the survivor what was written since", async () => {
+    const p = await pair();
+    const theirs = await noteOn(p.s, "Prefers the Grand Hall");
+    const made = await mergeOf(p.l, p.s);
+    const since = await noteOn(p.s, "Rang after the merge");
+    undone(await undo(made.mergeId));
+    const { rows } = await f.pool.query<{ id: string; contact_id: string }>("SELECT id, contact_id FROM activities WHERE id = ANY($1::uuid[])", [[p.n1, theirs, since]]);
+    expect(Object.fromEntries(rows.map((row) => [row.id, row.contact_id]))).toEqual({ [p.n1]: p.l, [theirs]: p.s, [since]: p.s });
+  });
+
+  it("reads and undoes a merge made before a note could be on a person", async () => {
+    const p = await pair();
+    // As such a merge was: no note on anybody, and a record of six moves.
+    await f.pool.query("DELETE FROM activities WHERE id = $1", [p.n1]);
+    const made = await mergeOf(p.l, p.s);
+    await f.pool.query(
+      `UPDATE record_merges SET moves = (SELECT jsonb_agg(move) FROM jsonb_array_elements(moves) AS move WHERE move->>'target' <> 'activities.contact_id')
+       WHERE id = $1`, [made.mergeId],
+    );
+    expect(RecordMergeMoveSchema.array().parse((await recordOf(made.mergeId)).moves)).toHaveLength(MERGE_MOVE_TARGETS.length - 1);
+
+    const pressedAgain = await merge(p.l, p.s);
+    expect(pressedAgain.statusCode, pressedAgain.body).toBe(200);
+    expect(merged(pressedAgain)).toEqual({ ...made, replayed: true });
+    const first = undone(await undo(made.mergeId));
+    expect(first).toMatchObject({ skipped: [], restored: { "enquiries.contact_id": 2, "activities.contact_id": 0 } });
+    expect(await pointingAt(p.l)).toEqual({ ...L_HOLDS, notes: 0 });
+    // Its report as it was kept then, read back by a second press.
+    await f.pool.query("UPDATE record_merges SET undo_report = undo_report #- '{restored,activities.contact_id}' WHERE id = $1", [made.mergeId]);
+    expect(undone(await undo(made.mergeId))).toEqual({ ...first, replayed: true });
+  });
+
   // Review Focus 5.
   it("leaves what a colleague changed since, and says so", async () => {
     const p = await pair();
@@ -928,6 +978,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("merging two people on the migrat
       "opportunities.primary_contact_id": 0,
       "client_accounts.primary_contact_id": 1,
       "contacts.merged_into_id": 1,
+      "activities.contact_id": 1,
     });
 
     // What the colleague changed stays as they left it.
