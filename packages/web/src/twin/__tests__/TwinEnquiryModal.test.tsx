@@ -330,6 +330,23 @@ describe("TwinEnquiryModal", () => {
       });
     });
 
+    // Send at once on a form that opened with this guest's own words is a person, not a script: with the time sent, the
+    // API would keep the enquiry and email nobody. The hidden field still goes.
+    it("sends no time for a form that opened with what the guest typed before, and still sends the hidden field", async () => {
+      render(
+        <TwinEnquiryModal
+          venueName="Trades Hall Glasgow"
+          onClose={vi.fn()}
+          draft={{ email: "guest@example.test", phone: "", name: "", eventDate: "", eventType: "", guestCount: "", message: "" }}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(1); });
+      expect(submitMock).toHaveBeenCalledWith(expect.objectContaining({ email: "guest@example.test", trap: "" }));
+      // Absent, as JSON sends an undefined field: not posted at all.
+      expect(submitMock).toHaveBeenCalledWith(expect.not.objectContaining({ openMs: expect.anything() as unknown }));
+    });
+
     it("keeps the hidden field out of a person's reach by eye, keyboard and screen reader, and carries nothing in its attributes that autofill or a password manager reads", () => {
       renderModal();
       const form = screen.getByTestId("twin-enquiry-form");

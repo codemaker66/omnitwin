@@ -35,16 +35,18 @@
   `lib/__tests__/use-focus-trap`.
 - No browser case is new. The tour's browser specs were read against each name, key and focus the change moves, and none needed a change.
 
+## What ran
+
+- On hosted runners, 23 December, on the code as it stands: the cases that changed, on master's code, where each of the 60 named to
+  fail there fails, and on this code, 227 green; nineteen suites beside them, 501 green, and the 5 that need a built site run with it;
+  61 planted faults, 59 caught; four of the tour's five browser specs; and the production build with its size limits. Of the other two
+  faults, one changes nothing a visitor can meet; the other, the tour's page not telling a ride where the glide before it lands, has no
+  case, because no test here draws that page and picks a room.
+- In a browser on a desk, with made-up answers: the enquiry form at 1440 and 390 wide, with one send and with two.
+
 ## Open
 
-- Run on 23 December, on the code as it stands: the ten test files of this change and two beside them, 265 cases, all green; the tour's
-  five other test files that put their own `matchMedia` in the page, 120 cases, all green; the cases of the form, the rail and the
-  dollhouse on master's code, 35 of 67 red; 36 of the 56 planted faults, every one in the form and the rail among them, each caught; the
-  web app's types; lint on the changed web files; and the enquiry form, walked through in a browser at 1440 and 390 wide with made-up
-  answers to one send and to two.
-- The hosted checks run the rest before review: the other cases on master's code, the other twenty faults, the suites beside these, the
-  production build and four of the tour's five browser specs. The fifth measures the tour's speed, and the graphics check runs it once
-  the pull request is open.
+- The fifth browser spec measures the tour's speed. The graphics check runs it once the pull request is open.
 - For visitors who have not asked for reduced motion the dot still glows and fades, which redraws the dollhouse without pause. What that
   costs a phone has not been measured.
 - A send that fails before the 35 seconds shows the server's sentence, the app's own, such as "Network error — check your connection",
