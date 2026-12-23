@@ -365,7 +365,7 @@ describe("LoadoutsView", () => {
       fireEvent.change(screen.getByLabelText("Name *"), { target: { value: "Wedding reset" } });
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
       await waitFor(() => { expect(mocks.addToast.mock.calls).toEqual([["Loadout created", "success"]]); });
-      expect(mocks.createLoadout.mock.calls.map(([, room, name]) => [room, name])).toEqual([[SPACE_ID, "Wedding reset"], [OTHER_ROOM_ID, "Wedding reset"]]);
+      expect(mocks.createLoadout.mock.calls.map((call): unknown[] => call.slice(1, 3))).toEqual([[SPACE_ID, "Wedding reset"], [OTHER_ROOM_ID, "Wedding reset"]]);
     });
 
     // The one of that name that stood there before is not the one sent.
