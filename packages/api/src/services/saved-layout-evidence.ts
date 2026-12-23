@@ -21,6 +21,7 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { canonicalLayoutSnapshots, layoutValidationRuns, runtimePackages, spaces, venues } from "../db/schema.js";
+import { assetSlugOfVenue } from "../lib/asset-venue-slug.js";
 import { withDetailsToRead } from "../lib/stored-event-details.js";
 import {
   PhaseLayoutSnapshotConflictError,
@@ -141,7 +142,7 @@ async function loadRoomSource(tx: Transaction, configuration: SavedConfiguration
   if (source === undefined) throw new PhaseLayoutSnapshotConflictError("CONFIGURATION_PLANNING_SOURCE_INVALID");
   const outline = FloorPlanOutlineSchema.parse(source.space.floorPlanOutline);
   const [runtime] = await tx.select().from(runtimePackages).where(and(
-    eq(runtimePackages.venueSlug, source.venue.slug), eq(runtimePackages.roomSlug, source.space.slug),
+    eq(runtimePackages.venueSlug, assetSlugOfVenue(source.venue.slug)), eq(runtimePackages.roomSlug, source.space.slug),
     or(eq(runtimePackages.runtimeStatus, "internal_ready"), eq(runtimePackages.runtimeStatus, "published")),
   )).orderBy(desc(runtimePackages.revision), desc(runtimePackages.id)).limit(1);
   return {

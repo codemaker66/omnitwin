@@ -30,6 +30,7 @@ import {
   type GuestFlowReplayInput,
 } from "./guest-flow-replay.js";
 import { runLayoutValidator, type LayoutValidatorWitness } from "./layout-validator.js";
+import { layoutObjectCorners, turnedCorners } from "./turned-footprint.js";
 
 const ENGINE_DOMAIN_PREFIX = "venviewer.event-architect-engine.v0\n";
 const REQUEST_DOMAIN_PREFIX = "venviewer.event-architect-request.v0\n";
@@ -85,7 +86,7 @@ const ENGINE_DEFINITION: CanonicalJsonValue = {
     strategy,
     parameters: toCanonicalJson(STRATEGY_PARAMETERS[strategy]),
   })),
-  generators: ["dinner_round_grid_v0", "theatre_split_aisle_grid_v0"],
+  generators: ["dinner_round_grid_v1", "theatre_split_aisle_grid_v0"],
   pricing: "integer_minor_units_v0",
   repairs: "witness_causal_hints_v0",
   guestFlow: "deterministic_replay_summary_with_explicit_assumptions_v0",
@@ -174,35 +175,8 @@ function footprint(
   point: Point2,
   rotationY: number,
 ): readonly Point2[] {
-  const halfWidth = asset.widthM / 2;
-  const halfDepth = asset.depthM / 2;
-  const cosine = Math.cos(rotationY);
-  const sine = Math.sin(rotationY);
-  return [
-    { x: -halfWidth, y: -halfDepth },
-    { x: halfWidth, y: -halfDepth },
-    { x: halfWidth, y: halfDepth },
-    { x: -halfWidth, y: halfDepth },
-  ].map((corner) => ({
-    x: point.x + corner.x * cosine - corner.y * sine,
-    y: point.y + corner.x * sine + corner.y * cosine,
-  }));
-}
-
-function placedObjectFootprint(object: LayoutSnapshotPlacedObject): readonly Point2[] {
-  const halfWidth = (object.assetDefinition.widthM * object.scale) / 2;
-  const halfDepth = (object.assetDefinition.depthM * object.scale) / 2;
-  const cosine = Math.cos(object.rotation.y);
-  const sine = Math.sin(object.rotation.y);
-  return [
-    { x: -halfWidth, y: -halfDepth },
-    { x: halfWidth, y: -halfDepth },
-    { x: halfWidth, y: halfDepth },
-    { x: -halfWidth, y: halfDepth },
-  ].map((corner) => ({
-    x: object.position.x + corner.x * cosine - corner.y * sine,
-    y: object.position.z + corner.x * sine + corner.y * cosine,
-  }));
+  return turnedCorners({ x: point.x, z: point.y, rotationY, widthM: asset.widthM, depthM: asset.depthM, scale: 1 })
+    .map((corner) => ({ x: corner.x, y: corner.z }));
 }
 
 function assetFits(
@@ -298,7 +272,8 @@ function dinnerRoundObjects(
           x: centre.x + Math.cos(angle) * chairRadiusM,
           y: centre.y + Math.sin(angle) * chairRadiusM,
         },
-        rotationY: angle + Math.PI,
+        // Its front, its own -Z, to the table: the planner's own ring (web lib/table-group.ts).
+        rotationY: Math.PI / 2 - angle,
       };
     });
     const groupFits = assetFits(table, centre, 0, request.room.floorPlanOutline, parameters.minWallOffsetM)
@@ -477,7 +452,7 @@ function guestFlowInput(
       .map((object, index) => ({
         id: object.objectId,
         label: `${object.assetDefinition.category} ${String(index + 1)}`,
-        polygon: placedObjectFootprint(object),
+        polygon: layoutObjectCorners(object),
       })),
     entrances: [{
       id: "assumed-entrance",

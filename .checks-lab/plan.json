@@ -1,0 +1,102 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "platform-gate-half-1",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 1/2"
+    },
+    {
+     "name": "cases-on-the-code-before",
+     "dir": "packages/api",
+     "old": {
+      "commit": "4071ba3f3c9503a4a217078f075f500e8452172e",
+      "paths": [
+       "packages/api/src/services/saved-layout-evidence.ts",
+       "packages/api/src/services/event-architect.ts"
+      ]
+     },
+     "expect": "fail",
+     "run": "EXPECT=fail bash ../../.checks-lab/platform-db.sh package-old 1 0 src/__tests__/seat-check-stacks-postgres.test.ts"
+    },
+    {
+     "name": "cases",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/platform-db.sh package-new 1 0 src/__tests__/seat-check-stacks-postgres.test.ts"
+    },
+    {
+     "name": "cases-under-load",
+     "dir": "packages/api",
+     "run": "bash ../../.checks-lab/platform-db.sh package-load 10 3 src/__tests__/seat-check-stacks-postgres.test.ts"
+    },
+    {
+     "name": "api-fault-only-the-event-architect-finds-it",
+     "run": "bash .checks-lab/api-fault.sh only-the-event-architect-finds-it src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-only-the-freeze-finds-it",
+     "run": "bash .checks-lab/api-fault.sh only-the-freeze-finds-it src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-every-venue-gets-trades-halls",
+     "run": "bash .checks-lab/api-fault.sh every-venue-gets-trades-halls src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-freeze-keeps-the-filing-slug",
+     "run": "bash .checks-lab/api-fault.sh the-freeze-keeps-the-filing-slug src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    },
+    {
+     "name": "api-fault-the-event-architect-keeps-the-filing-slug",
+     "run": "bash .checks-lab/api-fault.sh the-event-architect-keeps-the-filing-slug src/__tests__/seat-check-stacks-postgres.test.ts",
+     "expect": "fail"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "platform-gate-half-2",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/platform-gate.mjs --shard 2/2"
+    },
+    {
+     "name": "api-suites-on-databases-of-their-own",
+     "tests": "api-own-databases.txt",
+     "pkg": "api",
+     "workers": 1
+    },
+    {
+     "name": "event-access-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-event-access-postgres-tests.ts venviewer_event_access_test VENVIEWER_EVENT_ACCESS_TEST_DATABASE_URL"
+    },
+    {
+     "name": "integration-gate",
+     "dir": "packages/api",
+     "run": "node ../../.checks-lab/db-gate.mjs src/scripts/run-integration-postgres-tests.ts venviewer_integration_test VENVIEWER_INTEGRATION_TEST_DATABASE_URL"
+    },
+    {
+     "name": "api-importers",
+     "tests": "api-importers.txt",
+     "pkg": "api",
+     "workers": 4
+    },
+    {
+     "name": "api-lint",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/seat-check-stacks-postgres.test.ts src/services/saved-layout-evidence.ts src/services/event-architect.ts"
+    },
+    {
+     "name": "api-typecheck",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc --noEmit"
+    }
+   ]
+  }
+ }
+}
