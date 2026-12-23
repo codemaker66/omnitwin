@@ -121,8 +121,9 @@ export interface SendOptions {
    *  later replay decides afresh. Absent, every retry goes. */
   readonly stillWanted?: () => Promise<boolean>;
   /** Told when an earlier send under this key had already settled it (sent,
-   *  still on its way, or held back), so nothing went this time. The answer
-   *  stays true; a caller that counts what it sent needs the difference. */
+   *  begun and not finished, or held back), so nothing went this time. Not
+   *  finished may mean never: see the known gaps above. The answer stays
+   *  true; a caller that counts what it sent needs the difference. */
   readonly onSettledBefore?: () => void;
 }
 

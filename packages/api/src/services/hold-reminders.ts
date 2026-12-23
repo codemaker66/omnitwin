@@ -93,7 +93,8 @@ export function selectOwnerlessDueReminders(
 /** `changed`: the hold was confirmed, released, deleted or given another
  *  decision date after the pass read it and before its reminder was to go,
  *  so the reminder as read was not sent. `settled_before`: an earlier pass
- *  had already sent it, so this one sent nothing. */
+ *  had already settled it, so this one sent nothing. That pass sent it, or
+ *  began it and did not finish: its `email_sends` row says which. */
 export type ReminderOutcome = "sent" | "settled_before" | "failed" | "dry_run" | "no_owner" | "changed";
 
 /** One due reminder as the pass reports it — everything a person checking a

@@ -3,7 +3,7 @@
 - Status: In review
 - In the pull request that adds this file. API scripts, two workflows, the local database helpers and their notes. No
   database change, and no change to a page. One answer of the API changes: the hold-reminder pass counts a reminder an
-  earlier pass had sent apart from its own, and refuses a field it does not know.
+  earlier pass had settled (sent, or begun and not finished) apart from its own, and refuses a field it does not know.
 - Impact: 2. Effort: one day. Dependencies: none. Part of T-924 (goal 23).
 - Source: the December 2026 review of the whole repository. Each finding was read again on the code of 23 December.
 
@@ -35,7 +35,7 @@ Git history at `da3cb9d89` holds them all. The three admin routes the June comma
   it comes, and never write over an earlier run. The proposal one cleans the name and the occasion as the product does and
   uses the product's own model setting.
 - **The hold-reminder and page-check workflows** no longer say "nothing was sent" when the connection was lost, and their
-  figures add up. A page-check that failed is not tried again at once, which could end green with no pages read.
+  figures add up. The first says that email is off only when the API gives that as its reason. A page-check that failed is not tried again at once, which could end green with no pages read.
 - **The room-floor reverse** checks the forward file's checksum in the ledger, not only its time.
 - The two Reception checks see all four safety triggers they look for, one of which the old question could never find, print
   the whole report before stopping, and say when they ran. The site check takes a 503 only with the API's own code. The sky figures' script refuses half a site or a misspelt

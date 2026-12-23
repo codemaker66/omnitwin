@@ -120,10 +120,10 @@ jobs:
           if [ "${http_status}" != "200" ]; then
             # Only the API's error code and message: never the raw body.
             reason=$(jq -r '[.code, .error] | map(select(type == "string")) | join(": ")' response.json 2>/dev/null || true)
-            case "${http_status}" in
-              401) hint="The API did not accept the token. DIARY_CRON_TOKEN must be set on the Railway API service and match this repository's secret exactly." ;;
-              403) hint="The API read the request as a signed-in user without platform-admin rights." ;;
-              503) hint="The API cannot deliver email (RESEND_API_KEY is unset), so it refused a real pass. Nothing was sent or marked as sent." ;;
+            case "${http_status}:${reason}" in
+              401:*) hint="The API did not accept the token. DIARY_CRON_TOKEN must be set on the Railway API service and match this repository's secret exactly." ;;
+              403:*) hint="The API read the request as a signed-in user without platform-admin rights." ;;
+              503:EMAIL_NOT_CONFIGURED*) hint="The API cannot deliver email (RESEND_API_KEY is unset), so it refused a real pass. Nothing was sent or marked as sent." ;;
               *) hint="The API refused or failed the pass." ;;
             esac
             echo "::error title=Hold-reminder pass failed (HTTP ${http_status})::${hint} ${reason:-No reason given.}"
@@ -149,8 +149,8 @@ jobs:
               "| Reminders due | \($d.due) |",
               ( $d.reminders | map(select(.outcome != "no_owner" and .outcome != "changed")) | group_by(.daysBefore) | sort_by(-(.[0].daysBefore))[]
                 | "| Due \(.[0].daysBefore | stage) | \(length) |" ),
-              "| Sent by this run | \($d.sent) |",
-              ( if ($d.settledBefore // 0) > 0 then "| Already sent by an earlier run | \($d.settledBefore) |" else empty end ),
+              "| Sent by this pass | \($d.sent) |",
+              ( if ($d.settledBefore // 0) > 0 then "| Settled by an earlier pass: sent, or begun and not finished (see email_sends) | \($d.settledBefore) |" else empty end ),
               "| Failed | \($d.failed) |",
               "| Due, but nobody owns the hold | \($d.noOwner // 0) |",
               ( if ($d.changed // 0) > 0 then "| Due, but the hold changed before its reminder went | \($d.changed) |" else empty end ),
