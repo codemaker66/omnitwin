@@ -4,7 +4,8 @@
 - In the pull request that adds this file. Web only: no server, database or stored-format change.
 - Impact: 3. Effort: one day. Dependencies: none. Part of T-924 (goal 23).
 - Source: the December 2026 review of the whole repository. Each finding was read again on the code of 23 December. The
-  guest list and its paper are the planner's kit: they answer only with `?kit=on`, and every name stays on the device.
+  guest list and its paper are the planner's kit: they answer only on a device that has been given `?kit=on`, and every
+  name stays on the device.
 
 ## Repaired
 
@@ -33,9 +34,10 @@
   version it names. Print prints only the sheet it was pressed on. A list that could not be read is not printed as
   "0 covers": the page offers to try again. And the pages have no margin of their own, so the browser no longer prints the
   page's web address there.
-- **Smaller things.** Two guests of the same name are told apart by their party. A plan's id typed in capitals opens the same
-  list. A warning is no longer inside a region that would read it twice. The tab's title and the site's referrer policy come
-  back when the page is left. A tidy-up that does not load never reloads the page.
+- **Smaller things.** Two guests of the same name are told apart while one is being picked or moved: by their party, or as
+  "1 of 2" where the parties do not tell them apart. A plan's id typed in capitals opens the same list. A warning is no
+  longer inside a region that would read it twice. The tab's title and the site's referrer policy come back when the page
+  is left. A tidy-up that does not load never reloads the page.
 
 ## Decided here
 
