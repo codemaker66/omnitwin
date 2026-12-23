@@ -1,0 +1,107 @@
+{
+ "an-undo-stands-after-a-save": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "setRemovals((all) => all.filter((one) => !carriedOff.includes(one)));",
+  "to": "setRemovals((all) => all.filter((one) => all.includes(one)));"
+ },
+ "a-save-forgets-what-went-while-it-was-on-its-way": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "setRemovals((all) => all.filter((one) => !carriedOff.includes(one)));",
+  "to": "setRemovals([]);"
+ },
+ "an-undo-stands-over-what-a-colleague-saved": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "setRemovals((all) => all.filter((one) => !collided.some(({ section }) => section === one.section)));",
+  "to": "void collided;"
+ },
+ "a-sheet-opened-again-still-offers-undo": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    setLanded(null);\n    setRemovals([]);\n",
+  "to": "    setLanded(null);\n"
+ },
+ "the-keyboard-is-dropped-when-a-thing-goes": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    goToRef.current = [`[data-part=\"${sectionOf(what)}\"] ${removal === null ? \"[data-adds]\" : \"[data-puts-back]\"}`];",
+  "to": "    void section;"
+ },
+ "the-keyboard-is-dropped-when-it-comes-back": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "    goToRef.current = [removal.what.kind === \"section\" ? `[data-part=\"${removal.section}\"] [data-title]` : `[data-takes-off=\"${removalMark(removal.what)}\"]`];",
+  "to": "    void removalMark;"
+ },
+ "a-row-comes-back-at-the-foot": {
+  "file": "packages/web/src/lib/event-details-undo.ts",
+  "from": "return [...list.slice(0, index), item, ...list.slice(index)];",
+  "to": "return [...list, item].slice(index - index);"
+ },
+ "an-undo-wipes-a-contact-begun-again": {
+  "file": "packages/web/src/lib/event-details-undo.ts",
+  "from": "putBack: (now) => (isBare(now, section) ? { ...now, [section]: held } : null),",
+  "to": "putBack: (now) => ({ ...now, [section]: held }),"
+ },
+ "a-save-is-announced-over-what-is-typed-since": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "landed === null || landed !== state || saving",
+  "to": "landed === null || saving"
+ },
+ "what-was-typed-during-a-save-is-called-saved": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "unsavedOrUnknown ? SAVED_BUT_NOT_SINCE : SAVED;",
+  "to": "unsavedOrUnknown && landed !== state ? SAVED_BUT_NOT_SINCE : SAVED;"
+ },
+ "rows-are-known-by-their-number": {
+  "file": "packages/web/src/lib/row-keys.ts",
+  "from": "  if (rows.list === list) return rows.keys;\n",
+  "to": "  if (rows.list === list) return rows.keys.map((_, at) => at);\n"
+ },
+ "the-events-count-before-the-planners": {
+  "file": "packages/web/src/components/editor/EventDetailsDietaryTotal.tsx",
+  "from": "if (planned !== null) return",
+  "to": "if (planned !== null && !onAPage) return"
+ },
+ "no-guests-told-as-nought": {
+  "file": "packages/web/src/components/editor/EventDetailsDietaryTotal.tsx",
+  "from": "graph.event.guestCount > 0 ?",
+  "to": "graph.event.guestCount >= 0 ?"
+ },
+ "an-example-too-faint-to-read": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.css",
+  "from": "::placeholder { color: #9a9690;",
+  "to": "::placeholder { color: #6a6660;"
+ },
+ "a-client-is-told-nobody-recorded-the-guests": {
+  "file": "packages/web/src/components/editor/EventDetailsDietaryTotal.tsx",
+  "from": "guests={status === \"error\" ? \"not read\" : \"unknown\"}",
+  "to": "guests={status === \"error\" ? \"not read\" : \"not recorded\"}"
+ },
+ "a-double-press-brings-it-straight-back": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "state === null || isASecondPress ? null : removal.putBack(state)",
+  "to": "state === null ? null : removal.putBack(state)"
+ },
+ "a-double-press-on-undo-takes-it-off-again": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "state === null || isASecondPress ? null : takeOff(state, what)",
+  "to": "state === null ? null : takeOff(state, what)"
+ },
+ "the-keyboard-is-dropped-when-a-save-lands": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "      if (part !== undefined) goToRef.current =",
+  "to": "      if (part === \"\") goToRef.current ="
+ },
+ "the-keyboard-leaves-an-undo-that-still-stands": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "goToRef.current = [`[data-part=\"${part}\"] [data-puts-back]`, ",
+  "to": "goToRef.current = ["
+ },
+ "a-press-on-anything-else-after-an-undo-is-lost": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "!last.takenOff && isPartOf(what, last.what)",
+  "to": "!last.takenOff"
+ },
+ "a-double-press-on-undo-takes-off-a-part-of-it": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "!last.takenOff && isPartOf(what, last.what)",
+  "to": "!last.takenOff && removalMark(what) === removalMark(last.what)"
+ }
+}

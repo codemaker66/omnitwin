@@ -1,0 +1,7 @@
+src/components/editor/__tests__/EventDetailsPanel.undo.test.tsx
+src/components/editor/__tests__/EventDetailsPanel.easy.test.tsx
+src/lib/__tests__/event-details-undo.test.ts
+src/lib/__tests__/row-keys.test.ts
+src/lib/__tests__/event-details-names.test.ts
+src/lib/__tests__/event-details-dietary-total.test.ts
+src/components/editor/__tests__/EventDetailsDietaryTotal.test.tsx

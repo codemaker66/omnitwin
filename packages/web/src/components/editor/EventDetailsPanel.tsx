@@ -7,6 +7,7 @@ import type {
   DoorEvent,
   DoorEventType,
   DoorSchedule,
+  DoorScheduleEntry,
   EventInstructions,
   PhaseDeadline,
   ProcedureBriefing,
@@ -84,6 +85,10 @@ import { layoutReading, putBackSince, type LayoutReading } from "../../lib/event
 import { KEPT_AFTER_THE_EVENT, KEPT_FOR_A_LATER_DATE, KEPT_WITHOUT_AN_EVENT } from "../../lib/allergy-note-kept.js";
 import { NEW_DEADLINE, NEW_DOOR, NEW_DOOR_EVENT, draftNotes, whySaveWaits, withoutWhatIsBlank } from "../../lib/event-details-draft.js";
 import { NO_WHOLE_TIME, isWholeTime, venueClockOf } from "../../lib/event-details-times.js";
+import { deadlineName, doorName, doorTimeName } from "../../lib/event-details-names.js";
+import { DIETARY_FIELDS } from "../../lib/event-details-dietary-total.js";
+import { MOST_DEADLINES, MOST_DOORS, MOST_DOOR_TIMES, isPartOf, lastRemoved, removalMark, sectionOf, takeOff, type Removal, type Removed } from "../../lib/event-details-undo.js";
+import { useRowKeys } from "../../lib/row-keys.js";
 import { hidesWhatWasSent, unreadOutcome, unreadToReplace, unreadWords } from "../../lib/event-details-unread.js";
 import {
   UNANSWERED_SAVE_MAY_LAND_MS,
@@ -98,9 +103,12 @@ import { RememberDietaryNote } from "./RememberDietaryNote.js";
 import { EventDetailsCloseQuestion } from "./EventDetailsCloseQuestion.js";
 import { EventDetailsLeavingGuard } from "./EventDetailsLeavingGuard.js";
 import { EventDetailsConflictNotice } from "./EventDetailsConflictNotice.js";
-import { fieldNotes, goldNoteStyle, type FieldNote, type FieldNotes } from "./EventDetailsFieldNotes.js";
+import { ERROR_INK, fieldNotes, goldNoteStyle, type FieldNote, type FieldNotes } from "./EventDetailsFieldNotes.js";
+import { EventDetailsDietaryTotal } from "./EventDetailsDietaryTotal.js";
+import { EventDetailsTakenOff } from "./EventDetailsTakenOff.js";
 import { EventDetailsTimeField } from "./EventDetailsTimeField.js";
-import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_MUT, TEXT_SEC } from "../../constants/ui-palette.js";
+import { GOLD, BORDER, CARD_BG, INPUT_BG, TEXT_SEC } from "../../constants/ui-palette.js";
+import "./EventDetailsPanel.css";
 
 // ---------------------------------------------------------------------------
 // EventDetailsPanel — modal-style drawer for event-level instructions.
@@ -220,6 +228,22 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // null when it filled in nothing.
   const [filledIn, setFilledIn] = useState<EventInstructions | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
+  // The draft on show when a save landed: that it did is said once, until something more is typed or saved.
+  const [landed, setLanded] = useState<EventInstructions | null>(null);
+  // What was taken off this sheet since its last save, each to be put back as it was (T-1029).
+  const [removals, setRemovals] = useState<readonly Removal[]>([]);
+  // When something was last taken off, or put back, and what. The second press of a double press lands on what stands there
+  // now, and is not taken for a press of its own: after a removal on an Undo, and after an Undo on the thing that came
+  // back, or a part of it. A press on anything else is meant, however soon it comes.
+  const pressedRef = useRef<{ readonly takenOff: boolean; readonly what: Removed; readonly at: number } | null>(null);
+  const pressedJustNow = (): typeof pressedRef.current => (pressedRef.current !== null && performance.now() - pressedRef.current.at < DOUBLE_PRESS_MS ? pressedRef.current : null);
+  // Where the keyboard goes when what it was on has just gone from the page: the first of these that is in the form.
+  const goToRef = useRef<readonly string[]>([]);
+  useLayoutEffect(() => {
+    const to = goToRef.current;
+    goToRef.current = [];
+    to.map((one) => formRef.current?.querySelector<HTMLElement>(one)).find((one) => one instanceof HTMLElement)?.focus();
+  }, [state, removals]);
   // What the sheet's edits are made from: the layout as it was read at
   // hydration, then each copy this sheet saved or took from a save's answer. A
   // save sends it, and the API takes only what differs from it for this
@@ -267,6 +291,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     setUnanswered(null);
     setTaken(null);
     setSavedAt(null);
+    setLanded(null);
+    setRemovals([]);
     setState(null);
     // A client's remembered notes load beside the layout. Failing to load
     // them never stops the layout opening: the box then starts unticked.
@@ -631,9 +657,20 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     // it is not this save's to call saved, nor to put its failure on.
     const stillThisSheet = (): boolean => serverStateRef.current === before || serverStateRef.current === payload
       || (adopted !== null && serverStateRef.current === adopted);
+    // What this save carries off for good once it lands. Taken off while it is on its way, a thing can still be put back.
+    const carriedOff = removals;
+    const hasLanded = (): void => {
+      setSavedAt(new Date());
+      setLanded(adopted ?? shownRef.current);
+      const undo = document.activeElement?.closest("[data-puts-back]");
+      const part = undo?.closest<HTMLElement>("[data-part]")?.dataset["part"];
+      if (part !== undefined) goToRef.current = [`[data-part="${part}"] [data-puts-back]`, `[data-part="${part}"] [data-title]`];
+      setRemovals((all) => all.filter((one) => !carriedOff.includes(one)));
+    };
     setSaving(true);
     setError(null);
     setTaken(null);
+    setLanded(null);
     // The sheet does not close over a save that has no answer, and no request
     // has a time limit of its own: every save from this sheet has one. It is
     // begun again after a wait for an earlier save (below), which is not the
@@ -782,7 +819,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           if (serverStateRef.current === before) {
             readingRef.current = layoutReading(answer, saved);
             standOn(saved ?? null);
-            setSavedAt(new Date());
+            hasLanded();
           }
           // The note is on this layout now, whether or not it came from memory.
           setMemory((m) => (m.prefilled ? { ...m, prefilled: false } : m));
@@ -797,7 +834,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
       // saved once that step is done, never when it was refused, and only on
       // the sheet it was saved from.
       // So is an earlier save found on the layout with nothing left to add to it.
-      } else if (!changed && (memoryStep !== "none" || foundStored) && stillThisSheet()) setSavedAt(new Date());
+      } else if (!changed && (memoryStep !== "none" || foundStored) && stillThisSheet()) hasLanded();
     } catch (err) {
       const refusal = instructionsConflictOf(err);
       const reason = err instanceof Error ? err.message : "Failed to save";
@@ -846,6 +883,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     setUnread(unsettledApartFrom(unread, settled));
     setState(draft);
     setTaken({ draft, titles: sectionTitlesOf(collided) });
+    // The saved values stand there now: what was taken off before them has no place among them.
+    setRemovals((all) => all.filter((one) => !collided.some(({ section }) => section === one.section)));
     // The note is the layout's own now, not one filled in from memory, and the box stands as it would had the sheet opened on it.
     if (collided.some(({ at }) => at === "dietary" || at === "dietary.otherAllergies")) {
       setMemory((m) => {
@@ -868,8 +907,27 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     });
   };
 
-  const clearContact = (): void => {
-    setState((prev) => prev === null ? prev : { ...prev, dayOfContact: null });
+  // Taken off in one press, and put back in one (T-1029). The button pressed goes with what it takes off, so the keyboard
+  // goes to the way back: Undo, or the Add button of a section that had nothing in it.
+  const remove = (what: Removed): void => {
+    const last = pressedJustNow();
+    const isASecondPress = last !== null && !last.takenOff && isPartOf(what, last.what);
+    const after = state === null || isASecondPress ? null : takeOff(state, what);
+    if (after === null) return;
+    pressedRef.current = { takenOff: true, what, at: performance.now() };
+    const { draft, removal } = after;
+    setState(draft);
+    if (removal !== null) setRemovals((all) => [...all, removal]);
+    goToRef.current = [`[data-part="${sectionOf(what)}"] ${removal === null ? "[data-adds]" : "[data-puts-back]"}`];
+  };
+  const putBack = (removal: Removal): void => {
+    const isASecondPress = pressedJustNow()?.takenOff === true;
+    const draft = state === null || isASecondPress ? null : removal.putBack(state);
+    if (draft === null) return;
+    pressedRef.current = { takenOff: false, what: removal.what, at: performance.now() };
+    setState(draft);
+    setRemovals((all) => all.filter((one) => one !== removal));
+    goToRef.current = [removal.what.kind === "section" ? `[data-part="${removal.section}"] [data-title]` : `[data-takes-off="${removalMark(removal.what)}"]`];
   };
 
   const updateDeadline = (index: number, patch: Partial<PhaseDeadline>): void => {
@@ -885,20 +943,10 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const addDeadline = (): void => {
     setState((prev) => {
       if (prev === null) return prev;
-      if (prev.phaseDeadlines.length >= SETUP_PHASES.length) return prev;
+      if (prev.phaseDeadlines.length >= MOST_DEADLINES) return prev;
       return {
         ...prev,
         phaseDeadlines: [...prev.phaseDeadlines, NEW_DEADLINE],
-      };
-    });
-  };
-
-  const removeDeadline = (index: number): void => {
-    setState((prev) => {
-      if (prev === null) return prev;
-      return {
-        ...prev,
-        phaseDeadlines: prev.phaseDeadlines.filter((_, i) => i !== index),
       };
     });
   };
@@ -916,9 +964,6 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const addAccessibility = (): void => {
     setState((prev) => (prev === null ? prev : { ...prev, accessibility: emptyAccessibilityRequirements() }));
   };
-  const clearAccessibility = (): void => {
-    setState((prev) => (prev === null ? prev : { ...prev, accessibility: null }));
-  };
   const updateAccessibility = (patch: Partial<AccessibilityRequirements>): void => {
     setState((prev) => {
       if (prev === null || prev.accessibility === null) return prev;
@@ -932,9 +977,6 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
   const addDietary = (): void => {
     setState((prev) => (prev === null ? prev : { ...prev, dietary: emptyDietarySummary() }));
-  };
-  const clearDietary = (): void => {
-    setState((prev) => (prev === null ? prev : { ...prev, dietary: null }));
   };
   const updateDietary = (patch: Partial<DietarySummary>): void => {
     setState((prev) => {
@@ -959,6 +1001,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   };
   const setRememberTicked = (ticked: boolean): void => {
     setCloseAsked(null);
+    setLanded(null);
     setMemory((m) => ({ ...m, ticked }));
   };
   const memoryControl = (
@@ -983,27 +1026,13 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const addDoorSchedule = (): void => {
     setState((prev) => (prev === null ? prev : { ...prev, doorSchedule: emptyDoorSchedule() }));
   };
-  const clearDoorSchedule = (): void => {
-    setState((prev) => (prev === null ? prev : { ...prev, doorSchedule: null }));
-  };
   const addDoor = (): void => {
     setState((prev) => {
       if (prev === null || prev.doorSchedule === null) return prev;
-      if (prev.doorSchedule.entries.length >= 12) return prev;
+      if (prev.doorSchedule.entries.length >= MOST_DOORS) return prev;
       return {
         ...prev,
         doorSchedule: { entries: [...prev.doorSchedule.entries, NEW_DOOR] },
-      };
-    });
-  };
-  const removeDoor = (doorIdx: number): void => {
-    setState((prev) => {
-      if (prev === null || prev.doorSchedule === null) return prev;
-      return {
-        ...prev,
-        doorSchedule: {
-          entries: prev.doorSchedule.entries.filter((_, i) => i !== doorIdx),
-        },
       };
     });
   };
@@ -1027,23 +1056,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
         ...prev,
         doorSchedule: {
           entries: prev.doorSchedule.entries.map((e, i) =>
-            i === doorIdx && e.events.length < 10
+            i === doorIdx && e.events.length < MOST_DOOR_TIMES
               ? { ...e, events: [...e.events, NEW_DOOR_EVENT] }
-              : e,
-          ),
-        },
-      };
-    });
-  };
-  const removeDoorEvent = (doorIdx: number, eventIdx: number): void => {
-    setState((prev) => {
-      if (prev === null || prev.doorSchedule === null) return prev;
-      return {
-        ...prev,
-        doorSchedule: {
-          entries: prev.doorSchedule.entries.map((e, i) =>
-            i === doorIdx
-              ? { ...e, events: e.events.filter((_, j) => j !== eventIdx) }
               : e,
           ),
         },
@@ -1085,9 +1099,6 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   const addProtectedPremises = (): void => {
     setState((prev) => (prev === null ? prev : { ...prev, protectedPremises: {} }));
   };
-  const clearProtectedPremises = (): void => {
-    setState((prev) => (prev === null ? prev : { ...prev, protectedPremises: undefined }));
-  };
   const updateProtectedPremises = (change: (current: ProtectedPremises) => ProtectedPremises): void => {
     setState((prev) => {
       if (prev === null || prev.protectedPremises === undefined || prev.protectedPremises === null) return prev;
@@ -1114,6 +1125,14 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   // Only this layout's failure: another layout's is not this one's to show.
   const failedLoad = loadError !== null && loadError.configId === configId ? loadError : null;
   const onceSaved = leavingAsked ? LEAVING_ONCE_SAVED : CLOSING_ONCE_SAVED;
+  // For somebody who can't see the footer turn to "Saved at": once, and not beside a failure, which is said by itself.
+  const landedWords = landed === null || landed !== state || saving || error !== null ? null : unsavedOrUnknown ? SAVED_BUT_NOT_SINCE : SAVED;
+  const takenOff = (part: SectionKey): Removal | null => (state === null ? null : lastRemoved(removals, part, state));
+  /** What was taken off a section as a whole, or off a door schedule that has gone since: said where the section begins. */
+  const wayBack = (part: SectionKey): React.ReactElement | null => {
+    const removal = takenOff(part);
+    return removal === null || (removal.what.kind !== "section" && state?.[part] !== null) ? null : <EventDetailsTakenOff removal={removal} onPutBack={putBack} />;
+  };
 
   const sheet = (
     <div
@@ -1131,6 +1150,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     >
       <div
         ref={dialogRef}
+        className="event-details"
         onClick={(e) => { e.stopPropagation(); }}
         style={{
           width: 640, maxWidth: "calc(100% - 32px)",
@@ -1161,15 +1181,17 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
             type="button"
             onClick={requestClose}
             aria-label="Close"
-            style={{ padding: 6, fontSize: 18, background: "transparent", color: TEXT_SEC, border: "none", cursor: "pointer" }}
+            className="event-details__close"
+            style={{ background: "transparent", color: TEXT_SEC, border: "none", cursor: "pointer" }}
           >
             ×
           </button>
         </header>
 
         <div ref={formRef} style={{
-          // It gives way before the footer does.
-          flex: "1 1000 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",
+          // It gives way before the footer does. What is hidden for the eye alone (vv-sr-only) is placed absolutely: without a
+          // position of its own here it would reach past the sheet, and the whole sheet, its heading too, would scroll away.
+          position: "relative", flex: "1 1000 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain",
           padding: FORM_PADDING, display: "flex", flexDirection: "column", gap: 18,
         }}>
           {signInRequired && (
@@ -1181,7 +1203,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           )}
           {!signInRequired && loading && failedLoad === null && <ActivityStatus style={{ fontSize: 12, color: TEXT_SEC }}>Loading…</ActivityStatus>}
           {!signInRequired && failedLoad !== null && (
-            <div role="alert" style={{ fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6, display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
+            <div role="alert" style={{ fontSize: 12, color: ERROR_INK, background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6, display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
               <span>
                 This layout's event details couldn't be loaded, so they can't be edited or saved here until they load. Nothing here can overwrite them.
                 {failedLoad.reason === "" ? "" : ` (${failedLoad.reason})`}
@@ -1191,7 +1213,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                 onClick={() => { setLoadAttempt((n) => n + 1); }}
                 disabled={loading}
                 aria-busy={loading}
-                style={{ ...secondaryBtnStyle, display: "inline-flex", alignItems: "center", gap: 6 }}
+                className="event-details__quiet"
+                style={{ ...quietButton.style, display: "inline-flex", alignItems: "center", gap: 6 }}
               >
                 {loading && <ActivityIndicator size={16} />}
                 {loading ? "Trying again…" : "Try again"}
@@ -1206,20 +1229,21 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                   onChange={(e) => { setState((s) => s === null ? s : ({ ...s, specialInstructions: e.target.value })); }}
                   rows={5}
                   placeholder="e.g. Fire exits must remain clear. Board arriving at 6:45pm. Bride's family seated at table 3."
-                  style={textareaStyle}
+                  aria-label={SECTION_TITLES.specialInstructions}
+                  {...field}
                   {...notes.ties("specialInstructions")}
                 />
                 {notes.under("specialInstructions")}
               </Section>
 
-              <Section part="dayOfContact" notes={notes}>
+              <Section part="dayOfContact" notes={notes} wayBack={wayBack("dayOfContact")}>
                 {state.dayOfContact !== null ? (
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <div className="event-details__pair">
                     <Field label="Name" error={state.dayOfContact.name.trim().length === 0 ? "Required" : null}>
                       <input
                         type="text" value={state.dayOfContact.name}
                         onChange={(e) => { updateContact({ name: cutToLength(e.target.value, 120) }); }}
-                        style={inputStyle}
+                        {...field}
                         aria-invalid={state.dayOfContact.name.trim().length === 0}
                       />
                     </Field>
@@ -1228,7 +1252,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                         type="text" value={state.dayOfContact.role}
                         onChange={(e) => { updateContact({ role: cutToLength(e.target.value, 120) }); }}
                         placeholder="Planner, MOH, best man…"
-                        style={inputStyle}
+                        {...field}
                         {...notes.ties("dayOfContact.role")}
                       />
                     </Field>
@@ -1237,7 +1261,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                         type="tel" value={state.dayOfContact.phone}
                         onChange={(e) => { updateContact({ phone: cutToLength(e.target.value, 40) }); }}
                         placeholder="+44 …"
-                        style={inputStyle}
+                        {...field}
                         {...notes.ties("dayOfContact.phone")}
                       />
                     </Field>
@@ -1247,17 +1271,18 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                         onChange={(e) => { updateContact({ email: cutToLength(e.target.value, 255) }); }}
                         onFocus={() => { setEmailInHand(true); }}
                         onBlur={() => { setEmailInHand(false); }}
-                        style={inputStyle}
+                        {...field}
                         {...notes.ties("dayOfContact.email")}
                       />
                     </Field>
-                    <button type="button" onClick={clearContact} style={secondaryBtnStyle}>Remove contact</button>
+                    <button type="button" onClick={() => { remove({ kind: "section", section: "dayOfContact" }); }} {...quietButton}>Remove contact</button>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => { updateContact({ name: "", role: "", phone: "", email: "" }); }}
-                    style={secondaryBtnStyle}
+                    data-adds=""
+                    {...quietButton}
                   >
                     + Add day-of contact
                   </button>
@@ -1270,45 +1295,29 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                   onChange={(e) => { setState((s) => s === null ? s : ({ ...s, accessNotes: e.target.value })); }}
                   rows={3}
                   placeholder="Service entrance at south door. Parking in cobbled yard. No vehicles after 15:00."
-                  style={textareaStyle}
+                  aria-label={SECTION_TITLES.accessNotes}
+                  {...field}
                   {...notes.ties("accessNotes")}
                 />
                 {notes.under("accessNotes")}
               </Section>
 
               <Section part="phaseDeadlines" notes={notes} hint={["Overrides the default setup deadline.", byTheVenuesClock].filter((line) => line !== undefined).join(" ")}>
-                {state.phaseDeadlines.map((d, i) => (
-                  <div key={`${String(i)}-${d.phase}`} style={{ marginBottom: 6 }}>
-                    <div style={{ display: "grid", gridTemplateColumns: "120px 160px 1fr 28px", gap: 6, alignItems: "center" }}>
-                      <select value={d.phase} onChange={(e) => { updateDeadline(i, { phase: e.target.value as SetupPhase }); }} style={inputStyle}>
-                        {SETUP_PHASES.map((p) => <option key={p} value={p}>{PHASE_METADATA[p].label}</option>)}
-                      </select>
-                      <EventDetailsTimeField
-                        value={d.deadline}
-                        timeZone={timeZone}
-                        onChange={(deadline) => { updateDeadline(i, { deadline }); }}
-                        style={inputStyle}
-                        {...notes.ties(`phaseDeadlines.${String(i)}.deadline`)}
-                      />
-                      <input
-                        type="text" value={d.reason}
-                        onChange={(e) => { updateDeadline(i, { reason: cutToLength(e.target.value, 200) }); }}
-                        placeholder="Reason (optional)"
-                        style={inputStyle}
-                      />
-                      <button type="button" onClick={() => { removeDeadline(i); }} aria-label="Remove deadline" style={iconBtnStyle}>×</button>
-                    </div>
-                    {notes.under(`phaseDeadlines.${String(i)}.deadline`)}
-                  </div>
-                ))}
-                {state.phaseDeadlines.length < SETUP_PHASES.length && (
-                  <button type="button" onClick={addDeadline} style={secondaryBtnStyle}>+ Add deadline</button>
-                )}
+                <PhaseDeadlineEditor
+                  value={state.phaseDeadlines}
+                  timeZone={timeZone}
+                  notes={notes}
+                  takenOff={takenOff("phaseDeadlines")}
+                  onPutBack={putBack}
+                  onAdd={addDeadline}
+                  onUpdate={updateDeadline}
+                  onRemove={remove}
+                />
               </Section>
 
-              <Section part="accessibility" notes={notes}>
+              <Section part="accessibility" notes={notes} wayBack={wayBack("accessibility")}>
                 {state.accessibility === null ? (
-                  <button type="button" onClick={addAccessibility} style={secondaryBtnStyle}>
+                  <button type="button" onClick={addAccessibility} data-adds="" {...quietButton}>
                     + Add accessibility requirements
                   </button>
                 ) : (
@@ -1316,15 +1325,15 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     value={state.accessibility}
                     notes={notes}
                     onChange={updateAccessibility}
-                    onClear={clearAccessibility}
+                    onClear={() => { remove({ kind: "section", section: "accessibility" }); }}
                   />
                 )}
               </Section>
 
-              <Section part="dietary" notes={notes}>
+              <Section part="dietary" notes={notes} wayBack={wayBack("dietary")}>
                 {state.dietary === null ? (
                   <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
-                    <button type="button" onClick={addDietary} style={secondaryBtnStyle}>
+                    <button type="button" onClick={addDietary} data-adds="" {...quietButton}>
                       + Add dietary counts
                     </button>
                     {memoryControl}
@@ -1334,15 +1343,15 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     value={state.dietary}
                     notes={notes}
                     onChange={updateDietary}
-                    onClear={clearDietary}
+                    onClear={() => { remove({ kind: "section", section: "dietary" }); }}
                     memoryControl={memory.status === "off" ? undefined : memoryControl}
                   />
                 )}
               </Section>
 
-              <Section part="doorSchedule" notes={notes} hint={state.doorSchedule === null ? undefined : byTheVenuesClock}>
+              <Section part="doorSchedule" notes={notes} wayBack={wayBack("doorSchedule")} hint={state.doorSchedule === null ? undefined : byTheVenuesClock}>
                 {state.doorSchedule === null ? (
-                  <button type="button" onClick={addDoorSchedule} style={secondaryBtnStyle}>
+                  <button type="button" onClick={addDoorSchedule} data-adds="" {...quietButton}>
                     + Add door schedule
                   </button>
                 ) : (
@@ -1351,12 +1360,12 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     timeZone={timeZone}
                     notes={notes}
                     onAddDoor={addDoor}
-                    onRemoveDoor={removeDoor}
+                    takenOff={takenOff("doorSchedule")}
+                    onPutBack={putBack}
+                    onRemove={remove}
                     onUpdateDoorLabel={updateDoorLabel}
                     onAddEvent={addDoorEvent}
-                    onRemoveEvent={removeDoorEvent}
                     onUpdateEvent={updateDoorEvent}
-                    onClear={clearDoorSchedule}
                   />
                 )}
               </Section>
@@ -1364,10 +1373,11 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
               <Section
                 part="protectedPremises"
                 notes={notes}
+                wayBack={wayBack("protectedPremises")}
                 hint="Prompts for the hallkeeper sheet, from what you enter here. Not a legal assessment: the venue's responsible person decides what the Act requires."
               >
                 {state.protectedPremises === undefined || state.protectedPremises === null ? (
-                  <button type="button" onClick={addProtectedPremises} style={secondaryBtnStyle}>
+                  <button type="button" onClick={addProtectedPremises} data-adds="" {...quietButton}>
                     + Add Martyn's Law readiness
                   </button>
                 ) : (
@@ -1377,7 +1387,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                     byTheVenuesClock={byTheVenuesClock}
                     notes={notes}
                     onChange={updateProtectedPremises}
-                    onClear={clearProtectedPremises}
+                    onClear={() => { remove({ kind: "section", section: "protectedPremises" }); }}
                   />
                 )}
               </Section>
@@ -1387,12 +1397,12 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
 
         {/* What the footer asks, and why a save was refused, are said where the person is, and Save is always in reach. */}
         <footer ref={footerRef} onScroll={lookBelow} style={{
-          display: "flex", flexDirection: "column", gap: 12,
+          position: "relative", display: "flex", flexDirection: "column", gap: 12,
           padding: FOOTER_PADDING, borderTop: `1px solid ${BORDER}`, borderRadius: "0 0 12px 12px", background: "#17171a",
           ...(choosing ? { flex: "0 1 auto", minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" } : {}),
         }}>
           {/* In the page before it has anything to say: a region that arrives already holding its words is not reliably announced. */}
-          <p className="vv-sr-only" role="status">{closing === "saving" ? onceSaved : checking ? CHECKING_LAST_SAVE : choosing && noticeSaid ? noticeWords : takenWords ?? heldWords ?? ""}</p>
+          <p className="vv-sr-only" role="status">{closing === "saving" ? onceSaved : checking ? CHECKING_LAST_SAVE : choosing && noticeSaid ? noticeWords : takenWords ?? heldWords ?? landedWords ?? ""}</p>
           {choosing && (
             <EventDetailsConflictNotice
               noticeRef={noticeRef}
@@ -1413,7 +1423,7 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
           )}
           {/* While the notice stands, under its answers: where the person pressed (T-935). */}
           {error !== null && (
-            <div ref={failureRef} role="alert" style={{ flexShrink: 0, fontSize: 12, color: "#ef4444", background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
+            <div ref={failureRef} role="alert" style={{ flexShrink: 0, fontSize: 12, color: ERROR_INK, background: "rgba(239,68,68,0.1)", padding: 10, borderRadius: 6 }}>
               {error}
             </div>
           )}
@@ -1442,7 +1452,8 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
                   type="button"
                   onClick={requestClose}
                   aria-disabled={closing === "saving"}
-                  style={{ ...secondaryBtnStyle, ...footerButtonSize, ...(closing === "saving" ? { opacity: 0.6, cursor: "default" } : {}) }}
+                  className="event-details__quiet"
+                  style={{ ...quietButton.style, ...footerButtonSize, ...(closing === "saving" ? { opacity: 0.6, cursor: "default" } : {}) }}
                 >
                   Close
                 </button>
@@ -1492,11 +1503,15 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
   );
 }
 
+/** Two presses this close together are one double press, and the second is not meant for what the first brought there. */
+const DOUBLE_PRESS_MS = 500;
 const CONTACT_NEEDS_A_NAME = "The day-of contact needs a name before this can be saved.";
 const NO_SAVING_IN_A_PREVIEW = "A room timeline preview is showing, and nothing can be saved until it ends.";
 const CHOICE_STILL_TO_MAKE = "What you typed is not saved. Keep editing to choose between yours and what is saved now.";
 const LAST_SAVE_UNKNOWN = "Your last save had no answer, so it may or may not be on the layout. Saving now checks that first.";
 const CHECKING_LAST_SAVE = "Checking your last save first…";
+const SAVED = "Event details saved.";
+const SAVED_BUT_NOT_SINCE = "Saved. What you have typed since is not saved yet.";
 /** The footer's own buttons are pressed by thumb too. */
 const footerButtonSize: React.CSSProperties = { minHeight: 44, minWidth: 64 };
 const CLOSING_ONCE_SAVED = "Closing once this is saved.";
@@ -1615,14 +1630,20 @@ export function normalizeForSave(state: EventInstructions, opened: EventInstruct
 // Section / Field wrappers
 // ---------------------------------------------------------------------------
 
-function Section({ part, hint, notes, children }: { part: SectionKey; hint?: string; notes: FieldNotes; children: React.ReactNode }): React.ReactElement {
+function Section({ part, hint, notes, wayBack, children }: {
+  part: SectionKey; hint?: string; notes: FieldNotes; children: React.ReactNode;
+  /** What was just taken off it, with its Undo. */
+  wayBack?: React.ReactElement | null;
+}): React.ReactElement {
+  const titleId = useId();
   return (
-    <section data-part={part}>
-      <div style={{ fontSize: 11, fontWeight: 700, color: "#fff", letterSpacing: "0.04em", textTransform: "uppercase" }}>
+    <section data-part={part} aria-labelledby={titleId}>
+      <h3 id={titleId} data-title="" tabIndex={-1} className="event-details__title" style={{ color: "#fff" }}>
         {SECTION_TITLES[part]}
-      </div>
-      {hint !== undefined && <div style={{ fontSize: 11, color: TEXT_MUT, margin: "2px 0 6px" }}>{hint}</div>}
+      </h3>
+      {hint !== undefined && <div className="event-details__label" style={{ color: TEXT_SEC, margin: "2px 0 6px" }}>{hint}</div>}
       {notes.atHead(part)}
+      {wayBack}
       {children}
     </section>
   );
@@ -1633,29 +1654,26 @@ function Field({ label, children, error, under }: {
   /** What the sheet says about the field, outside its label: in it, that would be part of the field's name. */
   under?: readonly React.ReactElement[];
 }): React.ReactElement {
-  const field = (
+  const labelled = (
     <label style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-      <span style={{ fontSize: 11, color: TEXT_MUT, textTransform: "uppercase", letterSpacing: "0.04em" }}>{label}</span>
+      <span className="event-details__label" style={{ color: TEXT_SEC, textTransform: "uppercase", letterSpacing: "0.04em" }}>{label}</span>
       {children}
       {error !== undefined && error !== null && (
-        <span style={{ fontSize: 11, color: "#ef4444" }}>{error}</span>
+        <span className="event-details__label" style={{ color: ERROR_INK }}>{error}</span>
       )}
     </label>
   );
-  return under === undefined ? field : <div>{field}{under}</div>;
+  return under === undefined ? labelled : <div>{labelled}{under}</div>;
 }
 
-const inputStyle: React.CSSProperties = {
-  padding: "6px 8px", borderRadius: 4,
-  background: INPUT_BG, color: "#eee",
-  border: `1px solid ${BORDER}`,
-  fontSize: 13, fontFamily: "inherit",
-  width: "100%", boxSizing: "border-box",
-};
+/** The edge that shows where a field is: 3 to 1 on the card and on the field. */
+const FIELD_EDGE = "#77736c";
 
-const textareaStyle: React.CSSProperties = {
-  ...inputStyle, resize: "vertical", minHeight: 60,
-};
+/** What every field on the sheet carries. Its sizes, which touch changes, are in EventDetailsPanel.css. */
+const field = {
+  className: "event-details__field",
+  style: { borderRadius: 4, background: INPUT_BG, color: "#eee", border: `1px solid ${FIELD_EDGE}`, fontFamily: "inherit" },
+} as const;
 
 const primaryBtnStyle: React.CSSProperties = {
   padding: "8px 16px", fontSize: 13, fontWeight: 600,
@@ -1664,20 +1682,15 @@ const primaryBtnStyle: React.CSSProperties = {
   fontFamily: "inherit",
 };
 
-const secondaryBtnStyle: React.CSSProperties = {
-  padding: "6px 12px", fontSize: 12,
-  background: "transparent", color: TEXT_SEC,
-  border: `1px solid ${BORDER}`, borderRadius: 6,
-  cursor: "pointer", fontFamily: "inherit",
-};
+const quietButton = {
+  className: "event-details__quiet",
+  style: { background: "transparent", color: TEXT_SEC, border: `1px solid ${BORDER}`, borderRadius: 6, cursor: "pointer", fontFamily: "inherit" },
+} as const;
 
-const iconBtnStyle: React.CSSProperties = {
-  width: 28, height: 28, padding: 0,
-  background: "transparent", color: TEXT_SEC,
-  border: `1px solid ${BORDER}`, borderRadius: 4,
-  cursor: "pointer", fontSize: 14,
-  fontFamily: "inherit",
-};
+const removeButton = {
+  className: "event-details__remove",
+  style: { background: "transparent", color: TEXT_SEC, border: `1px solid ${BORDER}`, borderRadius: 4, cursor: "pointer", fontFamily: "inherit" },
+} as const;
 
 // ---------------------------------------------------------------------------
 // Accessibility editor — flags, hearing-loop zone, wheelchair spaces,
@@ -1720,7 +1733,7 @@ function AccessibilityEditor({ value, notes, onChange, onClear }: AccessibilityE
                   const zone: Zone | null = raw === "" ? null : (raw as Zone);
                   onChange({ hearingLoopZone: zone });
                 }}
-                style={inputStyle}
+                {...field}
               >
                 <option value="">Not set — planner action required</option>
                 {ZONES.map((z) => <option key={z} value={z}>{z}</option>)}
@@ -1740,21 +1753,21 @@ function AccessibilityEditor({ value, notes, onChange, onClear }: AccessibilityE
         />
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+      <div className="event-details__pair">
         <Field label="Wheelchair spaces (0–50)">
           <input
-            type="number" min={0} max={50}
+            type="number" inputMode="numeric" min={0} max={50}
             value={value.wheelchairSpaces}
             onChange={(e) => { onChange({ wheelchairSpaces: clampInt(e.target.value, 50) }); }}
-            style={inputStyle}
+            {...field}
           />
         </Field>
         <Field label="Large-print programmes (0–500)">
           <input
-            type="number" min={0} max={500}
+            type="number" inputMode="numeric" min={0} max={500}
             value={value.largePrintProgrammes}
             onChange={(e) => { onChange({ largePrintProgrammes: clampInt(e.target.value, 500) }); }}
-            style={inputStyle}
+            {...field}
           />
         </Field>
       </div>
@@ -1765,13 +1778,13 @@ function AccessibilityEditor({ value, notes, onChange, onClear }: AccessibilityE
           onChange={(e) => { onChange({ notes: e.target.value }); }}
           rows={3}
           placeholder="BSL interpreter stage-left. Assistance dogs welcome."
-          style={textareaStyle}
+          {...field}
           {...notes.ties("accessibility.notes")}
         />
       </Field>
       {notes.under("accessibility.notes")}
 
-      <button type="button" onClick={onClear} style={secondaryBtnStyle}>
+      <button type="button" onClick={onClear} {...quietButton}>
         Remove accessibility block
       </button>
     </div>
@@ -1794,17 +1807,9 @@ interface DietaryEditorProps {
   readonly memoryControl?: React.ReactNode;
 }
 
-const DIETARY_FIELDS: readonly { readonly key: keyof DietarySummary; readonly label: string }[] = [
-  { key: "vegetarian", label: "Vegetarian" },
-  { key: "vegan", label: "Vegan" },
-  { key: "glutenFree", label: "Gluten-free" },
-  { key: "nutFree", label: "Nut-free" },
-  { key: "halal", label: "Halal" },
-  { key: "kosher", label: "Kosher" },
-];
-
 function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: DietaryEditorProps): React.ReactElement {
   const allergyHintId = useId();
+  const totalId = useId();
   const clampInt = (raw: string): number => {
     const n = Number.parseInt(raw, 10);
     if (Number.isNaN(n) || n < 0) return 0;
@@ -1813,19 +1818,20 @@ function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: Dieta
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+      <div role="group" aria-label="Dietary counts" aria-describedby={totalId} className="event-details__counts">
         {DIETARY_FIELDS.map(({ key, label }) => (
           <Field key={key} label={label}>
             <input
-              type="number" min={0} max={10000}
-              value={typeof value[key] === "number" ? value[key] : 0}
+              type="number" inputMode="numeric" min={0} max={10000}
+              value={value[key]}
               onChange={(e) => { onChange({ [key]: clampInt(e.target.value) } as Partial<DietarySummary>); }}
-              style={inputStyle}
+              {...field}
               {...notes.ties(`dietary.${key}`)}
             />
           </Field>
         ))}
       </div>
+      <EventDetailsDietaryTotal id={totalId} counts={value} />
 
       <Field label="Other allergies / notes">
         <textarea
@@ -1833,7 +1839,7 @@ function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: Dieta
           onChange={(e) => { onChange({ otherAllergies: e.target.value }); }}
           rows={2}
           placeholder="One guest: shellfish, severe. Two guests: sesame intolerance."
-          style={textareaStyle}
+          {...field}
           {...notes.ties("dietary.otherAllergies", allergyHintId)}
         />
       </Field>
@@ -1857,7 +1863,7 @@ function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: Dieta
       </p>
       {memoryControl}
 
-      <button type="button" onClick={onClear} style={secondaryBtnStyle}>
+      <button type="button" onClick={onClear} {...quietButton}>
         Remove dietary block
       </button>
     </div>
@@ -1865,132 +1871,194 @@ function DietaryEditor({ value, notes, onChange, onClear, memoryControl }: Dieta
 }
 
 // ---------------------------------------------------------------------------
-// Door schedule editor — add doors, add events per door, tune labels/kinds.
-// Caps mirror the Zod schema: 12 doors, 10 events/door.
+// Phase deadline editor: one row for each deadline, named by its number.
 // ---------------------------------------------------------------------------
 
-interface DoorScheduleEditorProps {
+/** What a list on the sheet needs to say what was just taken off it, and to put it back. */
+interface TakesOff {
+  /** What was last taken off this section, while there is a place for it. */
+  readonly takenOff: Removal | null;
+  readonly onPutBack: (removal: Removal) => void;
+  readonly onRemove: (what: Removed) => void;
+}
+
+/** The rows of a list, with what was taken off it said where it stood. */
+function withWayBack(rows: readonly React.ReactElement[], at: number | null, removal: Removal | null, onPutBack: (removal: Removal) => void): readonly React.ReactElement[] {
+  if (at === null || removal === null) return rows;
+  return [...rows.slice(0, at), <EventDetailsTakenOff key="taken-off" removal={removal} onPutBack={onPutBack} />, ...rows.slice(at)];
+}
+
+interface PhaseDeadlineEditorProps extends TakesOff {
+  readonly value: readonly PhaseDeadline[];
+  /** The venue's. */
+  readonly timeZone: string;
+  readonly notes: FieldNotes;
+  readonly onAdd: () => void;
+  readonly onUpdate: (index: number, patch: Partial<PhaseDeadline>) => void;
+}
+
+function PhaseDeadlineEditor({ value, timeZone, notes, takenOff, onPutBack, onAdd, onUpdate, onRemove }: PhaseDeadlineEditorProps): React.ReactElement {
+  const keys = useRowKeys(value);
+  const rows = value.map((d, i) => (
+    <div key={keys[i]} className="event-details__item">
+      <div className="event-details__row event-details__row--deadline">
+        <select
+          value={d.phase} aria-label={`${deadlineName(i)}, phase`} data-cell="kind"
+          onChange={(e) => { onUpdate(i, { phase: e.target.value as SetupPhase }); }}
+          {...field}
+        >
+          {SETUP_PHASES.map((p) => <option key={p} value={p}>{PHASE_METADATA[p].label}</option>)}
+        </select>
+        <EventDetailsTimeField
+          value={d.deadline} aria-label={`${deadlineName(i)}, date and time`} data-cell="at"
+          timeZone={timeZone}
+          onChange={(deadline) => { onUpdate(i, { deadline }); }}
+          {...field}
+          {...notes.ties(`phaseDeadlines.${String(i)}.deadline`)}
+        />
+        <input
+          type="text" value={d.reason} aria-label={`${deadlineName(i)}, reason`} data-cell="words"
+          onChange={(e) => { onUpdate(i, { reason: cutToLength(e.target.value, 200) }); }}
+          placeholder="Reason (optional)"
+          {...field}
+        />
+        <button
+          type="button" aria-label={`Remove ${deadlineName(i)}`} data-cell="remove" data-takes-off={removalMark({ kind: "deadline", index: i })}
+          onClick={() => { onRemove({ kind: "deadline", index: i }); }}
+          {...removeButton}
+        >
+          ×
+        </button>
+      </div>
+      {notes.under(`phaseDeadlines.${String(i)}.deadline`)}
+    </div>
+  ));
+  return (
+    <>
+      {withWayBack(rows, takenOff?.what.kind === "deadline" ? takenOff.what.index : null, takenOff, onPutBack)}
+      {value.length < MOST_DEADLINES && (
+        <button type="button" onClick={onAdd} data-adds="" {...quietButton}>+ Add deadline</button>
+      )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Door schedule editor — add doors, add events per door, tune labels/kinds.
+// ---------------------------------------------------------------------------
+
+interface DoorScheduleEditorProps extends TakesOff {
   readonly value: DoorSchedule;
   /** The venue's. */
   readonly timeZone: string;
   readonly notes: FieldNotes;
   readonly onAddDoor: () => void;
-  readonly onRemoveDoor: (doorIdx: number) => void;
   readonly onUpdateDoorLabel: (doorIdx: number, label: string) => void;
   readonly onAddEvent: (doorIdx: number) => void;
-  readonly onRemoveEvent: (doorIdx: number, eventIdx: number) => void;
   readonly onUpdateEvent: (
     doorIdx: number,
     eventIdx: number,
     patch: Partial<DoorEvent>,
   ) => void;
-  readonly onClear: () => void;
 }
 
 function DoorScheduleEditor(props: DoorScheduleEditorProps): React.ReactElement {
+  const { value, takenOff } = props;
+  const keys = useRowKeys(value.entries);
+  const doors = value.entries.map((door, doorIdx) => <DoorEditor key={keys[doorIdx]} {...props} door={door} doorIdx={doorIdx} />);
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      {props.value.entries.map((door, doorIdx) => (
-        <div
-          key={doorIdx}
-          style={{
-            padding: 10,
-            border: `1px solid ${BORDER}`,
-            borderRadius: 6,
-            background: "rgba(255,255,255,0.02)",
-          }}
-        >
-          <div style={{ marginBottom: 8 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 28px", gap: 6, alignItems: "center" }}>
-              <input
-                type="text"
-                value={door.label}
-                onChange={(e) => { props.onUpdateDoorLabel(doorIdx, e.target.value); }}
-                placeholder="Door label — e.g. Front door, Side door (Garthamlock St)"
-                style={inputStyle}
-                {...props.notes.ties(`doorSchedule.entries.${String(doorIdx)}.label`)}
-              />
-              <button
-                type="button"
-                onClick={() => { props.onRemoveDoor(doorIdx); }}
-                aria-label="Remove door"
-                style={iconBtnStyle}
-              >
-                ×
-              </button>
-            </div>
-            {props.notes.under(`doorSchedule.entries.${String(doorIdx)}.label`)}
-          </div>
+      {withWayBack(doors, takenOff?.what.kind === "door" ? takenOff.what.index : null, takenOff, props.onPutBack)}
 
-          {door.events.map((ev, eventIdx) => (
-            <div key={eventIdx} style={{ marginBottom: 6 }}>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "90px 160px 1fr 28px",
-                  gap: 6,
-                  alignItems: "center",
-                }}
-              >
-                <select
-                  value={ev.kind}
-                  onChange={(e) => {
-                    props.onUpdateEvent(doorIdx, eventIdx, { kind: e.target.value as DoorEventType });
-                  }}
-                  style={inputStyle}
-                >
-                  {DOOR_EVENT_TYPES.map((k) => (
-                    <option key={k} value={k}>{k === "open" ? "Open" : "Lock"}</option>
-                  ))}
-                </select>
-                <EventDetailsTimeField
-                  value={ev.at}
-                  timeZone={props.timeZone}
-                  onChange={(at) => { props.onUpdateEvent(doorIdx, eventIdx, { at }); }}
-                  style={inputStyle}
-                  {...props.notes.ties(`doorSchedule.entries.${String(doorIdx)}.events.${String(eventIdx)}.at`)}
-                />
-                <input
-                  type="text"
-                  value={ev.note}
-                  onChange={(e) => { props.onUpdateEvent(doorIdx, eventIdx, { note: cutToLength(e.target.value, 200) }); }}
-                  placeholder="Note (optional) — e.g. after VIP arrival"
-                  style={inputStyle}
-                />
-                <button
-                  type="button"
-                  onClick={() => { props.onRemoveEvent(doorIdx, eventIdx); }}
-                  aria-label="Remove event"
-                  style={iconBtnStyle}
-                >
-                  ×
-                </button>
-              </div>
-              {props.notes.under(`doorSchedule.entries.${String(doorIdx)}.events.${String(eventIdx)}.at`)}
-            </div>
-          ))}
-
-          {door.events.length < 10 && (
-            <button
-              type="button"
-              onClick={() => { props.onAddEvent(doorIdx); }}
-              style={{ ...secondaryBtnStyle, marginTop: 4 }}
-            >
-              + Add open / lock event
-            </button>
-          )}
-        </div>
-      ))}
-
-      {props.value.entries.length < 12 && (
-        <button type="button" onClick={props.onAddDoor} style={secondaryBtnStyle}>
+      {value.entries.length < MOST_DOORS && (
+        <button type="button" onClick={props.onAddDoor} {...quietButton}>
           + Add door
         </button>
       )}
 
-      <button type="button" onClick={props.onClear} style={secondaryBtnStyle}>
+      <button type="button" onClick={() => { props.onRemove({ kind: "section", section: "doorSchedule" }); }} {...quietButton}>
         Remove door schedule
       </button>
+    </div>
+  );
+}
+
+function DoorEditor({ door, doorIdx, timeZone, notes, takenOff, onPutBack, onRemove, onUpdateDoorLabel, onAddEvent, onUpdateEvent }: DoorScheduleEditorProps & {
+  readonly door: DoorScheduleEntry;
+  readonly doorIdx: number;
+}): React.ReactElement {
+  const keys = useRowKeys(door.events);
+  const name = doorName(door, doorIdx);
+  const labelAt = `doorSchedule.entries.${String(doorIdx)}.label`;
+  const times = door.events.map((ev, eventIdx) => {
+    const called = doorTimeName(door, doorIdx, eventIdx);
+    const heldAt = `doorSchedule.entries.${String(doorIdx)}.events.${String(eventIdx)}.at`;
+    return (
+      <div key={keys[eventIdx]} className="event-details__item">
+        <div className="event-details__row event-details__row--time">
+          <select
+            value={ev.kind} aria-label={`${called}, open or lock`} data-cell="kind"
+            onChange={(e) => { onUpdateEvent(doorIdx, eventIdx, { kind: e.target.value as DoorEventType }); }}
+            {...field}
+          >
+            {DOOR_EVENT_TYPES.map((k) => (
+              <option key={k} value={k}>{k === "open" ? "Open" : "Lock"}</option>
+            ))}
+          </select>
+          <EventDetailsTimeField
+            value={ev.at} aria-label={`${called}, date and time`} data-cell="at"
+            timeZone={timeZone}
+            onChange={(at) => { onUpdateEvent(doorIdx, eventIdx, { at }); }}
+            {...field}
+            {...notes.ties(heldAt)}
+          />
+          <input
+            type="text" value={ev.note} aria-label={`${called}, note`} data-cell="words"
+            onChange={(e) => { onUpdateEvent(doorIdx, eventIdx, { note: cutToLength(e.target.value, 200) }); }}
+            placeholder="Note (optional) — e.g. after VIP arrival"
+            {...field}
+          />
+          <button
+            type="button" aria-label={`Remove ${called}`} data-cell="remove" data-takes-off={removalMark({ kind: "doorTime", door: doorIdx, index: eventIdx })}
+            onClick={() => { onRemove({ kind: "doorTime", door: doorIdx, index: eventIdx }); }}
+            {...removeButton}
+          >
+            ×
+          </button>
+        </div>
+        {notes.under(heldAt)}
+      </div>
+    );
+  });
+  return (
+    <div style={{ padding: 10, border: `1px solid ${BORDER}`, borderRadius: 6, background: "rgba(255,255,255,0.02)" }}>
+      <div style={{ marginBottom: 8 }}>
+        <div className="event-details__row event-details__row--door">
+          <input
+            type="text" value={door.label} aria-label={`Door ${String(doorIdx + 1)}, label`}
+            onChange={(e) => { onUpdateDoorLabel(doorIdx, e.target.value); }}
+            placeholder="Door label — e.g. Front door, Side door (Garthamlock St)"
+            {...field}
+            {...notes.ties(labelAt)}
+          />
+          <button
+            type="button" aria-label={`Remove ${name}`} data-takes-off={removalMark({ kind: "door", index: doorIdx })}
+            onClick={() => { onRemove({ kind: "door", index: doorIdx }); }}
+            {...removeButton}
+          >
+            ×
+          </button>
+        </div>
+        {notes.under(labelAt)}
+      </div>
+
+      {withWayBack(times, takenOff?.what.kind === "doorTime" && takenOff.what.door === doorIdx ? takenOff.what.index : null, takenOff, onPutBack)}
+
+      {door.events.length < MOST_DOOR_TIMES && (
+        <button type="button" onClick={() => { onAddEvent(doorIdx); }} className={quietButton.className} style={{ ...quietButton.style, marginTop: 4 }}>
+          + Add open / lock event<span className="vv-sr-only"> to {name}</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -2039,18 +2107,18 @@ function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onC
           type="text" value={value.responsiblePerson ?? ""}
           onChange={(e) => { const next = cutToLength(e.target.value, 200); onChange((current) => ({ ...current, responsiblePerson: next })); }}
           placeholder="Person or organisation in control of the premises for this event"
-          style={inputStyle}
+          {...field}
           {...notes.ties("protectedPremises.responsiblePerson")}
         />
       </Field>
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+      <div className="event-details__pair">
         <Field label="Lead on duty">
           <input
             type="text" value={value.dutyLead?.name ?? ""}
             onChange={(e) => { const name = cutToLength(e.target.value, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, name } })); }}
             placeholder="Who leads the procedures"
-            style={inputStyle}
+            {...field}
             {...notes.ties("protectedPremises.dutyLead.name")}
           />
         </Field>
@@ -2059,14 +2127,14 @@ function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onC
             type="text" value={value.dutyLead?.role ?? ""}
             onChange={(e) => { const role = cutToLength(e.target.value, 120); onChange((current) => ({ ...current, dutyLead: { ...current.dutyLead, role } })); }}
             placeholder="Duty manager, head of security…"
-            style={inputStyle}
+            {...field}
             {...notes.ties("protectedPremises.dutyLead.role")}
           />
         </Field>
       </div>
 
       <div>
-        <div style={{ fontSize: 11, color: TEXT_MUT, textTransform: "uppercase", letterSpacing: "0.04em" }}>Staff briefed on</div>
+        <div className="event-details__label" style={{ color: TEXT_SEC, textTransform: "uppercase", letterSpacing: "0.04em" }}>Staff briefed on</div>
         <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 6 }}>
           {PROTECTION_PROCEDURES.map((procedure) => {
             const briefing = value.procedures?.[procedure];
@@ -2089,7 +2157,8 @@ function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onC
                   aria-label={`${copy.label} note or document reference`}
                   onChange={(e) => { updateProcedure(procedure, { note: cutToLength(e.target.value, PROCEDURE_NOTE_MAX) }); }}
                   placeholder="Note or document reference (optional)"
-                  style={{ ...inputStyle, marginTop: 8 }}
+                  className={field.className}
+                  style={{ ...field.style, marginTop: 8 }}
                   {...notes.ties(`protectedPremises.procedures.${procedure}.note`)}
                 />
               </div>
@@ -2105,12 +2174,12 @@ function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onC
             timeZone={timeZone}
             onChange={(at) => { onChange((current) => ({ ...current, briefingAt: isWholeTime(at) ? at : undefined })); }}
             onLeft={setBriefingUnfinished}
-            style={inputStyle}
+            {...field}
             aria-describedby={briefingLine === undefined ? undefined : briefingLineId}
           />
         </Field>
         {value.briefingAt !== undefined && (
-          <button type="button" onClick={() => { onChange((current) => ({ ...current, briefingAt: undefined })); }} style={secondaryBtnStyle}>
+          <button type="button" onClick={() => { onChange((current) => ({ ...current, briefingAt: undefined })); }} {...quietButton}>
             Clear time
           </button>
         )}
@@ -2133,7 +2202,8 @@ function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onC
           aria-label="Door supervision note"
           onChange={(e) => { const note = cutToLength(e.target.value, PROCEDURE_NOTE_MAX); onChange((current) => ({ ...current, doorSupervision: { ...current.doorSupervision, note } })); }}
           placeholder="Note (optional)"
-          style={{ ...inputStyle, marginTop: 8 }}
+          className={field.className}
+                  style={{ ...field.style, marginTop: 8 }}
           {...notes.ties("protectedPremises.doorSupervision.note")}
         />
       </div>
@@ -2143,13 +2213,13 @@ function ProtectedPremisesEditor({ value, timeZone, byTheVenuesClock, notes, onC
           value={value.notes ?? ""}
           onChange={(e) => { const typed = e.target.value; onChange((current) => ({ ...current, notes: typed })); }}
           rows={3}
-          style={textareaStyle}
+          {...field}
           {...notes.ties("protectedPremises.notes")}
         />
       </Field>
       {notes.under("protectedPremises.notes")}
 
-      <button type="button" onClick={onClear} style={secondaryBtnStyle}>
+      <button type="button" onClick={onClear} {...quietButton}>
         Remove Martyn's Law block
       </button>
     </div>
@@ -2179,7 +2249,7 @@ function ChoiceGroup<T extends string>({ legend, description, value, options, on
     >
       <legend style={{ padding: 0, fontSize: 13, fontWeight: 600, color: "#eee" }}>{legend}</legend>
       {description !== undefined && (
-        <div id={descriptionId} style={{ fontSize: 11, color: TEXT_MUT, marginTop: 1 }}>{description}</div>
+        <div id={descriptionId} className="event-details__label" style={{ color: TEXT_SEC, marginTop: 1 }}>{description}</div>
       )}
       <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
         {options.map((option) => {
@@ -2187,9 +2257,9 @@ function ChoiceGroup<T extends string>({ legend, description, value, options, on
           return (
             <label
               key={option.value}
+              className="event-details__choice"
               style={{
-                display: "inline-flex", alignItems: "center", gap: 6,
-                padding: "4px 10px", borderRadius: 999, fontSize: 12, cursor: "pointer",
+                borderRadius: 999, cursor: "pointer",
                 border: `1px solid ${checked ? GOLD : BORDER}`,
                 background: checked ? "rgba(201, 138, 91,0.12)" : "transparent",
                 color: checked ? "#fff" : TEXT_SEC,
@@ -2221,7 +2291,7 @@ interface CheckboxFieldProps {
 
 function CheckboxField({ label, checked, onChange }: CheckboxFieldProps): React.ReactElement {
   return (
-    <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "#eee", cursor: "pointer" }}>
+    <label className="event-details__check" style={{ color: "#eee", cursor: "pointer" }}>
       <input
         type="checkbox"
         checked={checked}
