@@ -238,12 +238,12 @@ export async function lockDealEnquiry(conn: BindConn, enquiryId: string, venueId
 }
 
 /** The one rule (enquiryMayBecomeEvent): not a draft, and asks to book. */
-function mayBecomeEvent(enquiry: DealEnquiry): boolean {
+export function mayBecomeEvent(enquiry: DealEnquiry): boolean {
   const state = EnquiryStatusSchema.safeParse(enquiry.state);
   return state.success && enquiryMayBecomeEvent({ state: state.data, eventType: enquiry.eventType });
 }
 
-async function isLiveEvent(conn: BindConn, eventId: string, venueId: string): Promise<boolean> {
+export async function isLiveEvent(conn: BindConn, eventId: string, venueId: string): Promise<boolean> {
   const [event] = await conn.select({ id: events.id })
     .from(events)
     .where(and(eq(events.id, eventId), eq(events.venueId, venueId), isNull(events.deletedAt)))
@@ -252,7 +252,7 @@ async function isLiveEvent(conn: BindConn, eventId: string, venueId: string): Pr
 }
 
 /** An occasion that says something, as the join's nullif(btrim(...), '') reads one. */
-function statedOccasion(eventType: string | null): string | null {
+export function statedOccasion(eventType: string | null): string | null {
   return eventType !== null && eventType.trim() !== "" ? eventType : null;
 }
 
@@ -346,8 +346,10 @@ export async function eventForNewDeal(conn: BindConn, deal: NewDeal): Promise<De
 
 /**
  * A deal's edit named this enquiry (locked by lockDealEnquiry before the
- * deal's row was written). When the enquiry may become an event and has no
- * link, it takes the deal's live event, because a child of it now has one;
+ * deal's row was written), or a proposal's did (settleEditedProposal in
+ * services/proposal-event.ts; read "the proposal" for "the deal" below). When
+ * the enquiry may become an event and has no link, it takes the deal's live
+ * event, because a child of it now has one;
  * unless something else of its own reaches a different live event, when the
  * link is left empty for the join's list. The deal's event is
  * never moved. Call after the deal's row is written, so its reach counts the

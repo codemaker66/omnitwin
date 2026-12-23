@@ -44,6 +44,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/event-spine-writers-postgres.test.ts",
   // ...and the writers beside the join, on every combination of what an enquiry reaches: never a step the join would not take.
   "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+  // ...and a proposal's writer, beside the join in the same way.
+  "src/__tests__/event-spine-proposal-parity-postgres.test.ts",
+  // ...and that writer through the routes: made, sent, edited, announced, and beside other acts at the same moment.
+  "src/__tests__/event-spine-proposal-writers-postgres.test.ts",
   // ...and the count: records without their event, nine numbers that must read zero.
   "src/__tests__/event-spine-invariant-postgres.test.ts",
   // ...and what an event was made for (`*_event_made_for`), on a database of its own: its locks, its columns, its check.
