@@ -1,0 +1,6 @@
+src/__tests__/proposal-send-records-postgres.test.ts
+src/__tests__/opportunities-postgres.test.ts
+src/__tests__/proposals-client-response-postgres.test.ts
+src/__tests__/proposal-templates-postgres.test.ts
+src/__tests__/proposals-desk-postgres.test.ts
+src/__tests__/deal-stage-from-proposal-postgres.test.ts

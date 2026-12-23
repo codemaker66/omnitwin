@@ -5,7 +5,7 @@ import {
   composerLayoutLine, composerStartWords, draftChanges, draftDiffers, draftFromVersion, dueSentences, dueStillStanding, groupOf, layoutChoice, layoutFact, groupRows, historyMoments,
   linkVersionWords, recordsShown, savedLayoutWords,
   listWords, droppedChanges, notCarriedWords, proposalTone, proposalsSummary, putAsideWords, rowDetails, rowWhen, sameWords, startedAgainWords,
-  takenChanges, aiWordsWatch, noteWithGuidance,
+  takenChanges, aiWordsWatch, noteWithGuidance, answerConsequence, elsewhereWords, nameChange, replyReadWords, sendConsequence, versionSays,
 } from "../proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -545,5 +545,93 @@ describe("putting the venue's capacity guidance into the note", () => {
     expect(answer.ok ? "" : answer.problem).toBe(
       `Nothing was put in: the note holds 500 characters, and the guidance after the words already there would come to ${String(451 + GUIDANCE.length)}. Shorten the note first.`,
     );
+  });
+});
+
+describe("what making the link does", () => {
+  const MARKS = "Making the link marks the proposal Sent.";
+  const NOT_EMAILED = "Nothing is emailed; you send the link.";
+
+  it("says it for a first send, and for one asked to change with a newer version to send", () => {
+    expect(sendConsequence(row({ status: "draft", currentVersion: 1 }))).toBe(`${MARKS} ${NOT_EMAILED}`);
+    expect(sendConsequence(row({ status: "changes_requested", currentVersion: 2, sentVersion: 1 })))
+      .toBe(`${MARKS} Links the client already has will show version 2 too. ${NOT_EMAILED}`);
+  });
+
+  it("says when nothing has been saved since the version the client asked to change", () => {
+    expect(sendConsequence(row({ status: "changes_requested", currentVersion: 1, sentVersion: 1 })))
+      .toBe(`No version has been saved since the one they asked you to change, so they will see version 1 again. ${MARKS} ${NOT_EMAILED}`);
+  });
+
+  it("says what a new link opens once it is with the client, or accepted", () => {
+    expect(sendConsequence(row({ status: "sent", currentVersion: 1, sentVersion: 1 }))).toBe(`Links the client already has keep working. ${NOT_EMAILED}`);
+    expect(sendConsequence(row({ status: "sent", currentVersion: 2, sentVersion: 1 })))
+      .toBe(`Links the client already has will show version 2 too. ${NOT_EMAILED}`);
+    expect(sendConsequence(row({ status: "accepted", currentVersion: 1, sentVersion: 1 })))
+      .toBe(`It opens the version the client accepted, with its contract and deposit. Links they already have keep working. ${NOT_EMAILED}`);
+  });
+});
+
+describe("what recording an answer does", () => {
+  it("says what happens to the proposal, to the client's link and, where there is one, to the deal", () => {
+    expect(answerConsequence("accepted", 2, true))
+      .toBe("Version 2 is marked accepted, with no name against it, and their link shows it as accepted. Its deal is marked won. You can then prepare the contract and ask for the deposit here.");
+    expect(answerConsequence("declined", 2, true)).toBe("Version 2 is marked declined, and their link says so. Its deal is marked lost. It cannot be sent again.");
+    expect(answerConsequence("changes_requested", 2, true))
+      .toBe("You can write the next version here. Until you send it, their link shows version 2, on hold. Its deal moves to Negotiation.");
+    for (const answer of ["accepted", "declined", "changes_requested"] as const) expect(answerConsequence(answer, 1, false)).not.toContain("deal");
+  });
+});
+
+describe("where the client reads a reply", () => {
+  it("is their link while it opens, once it is sent, or nowhere", () => {
+    expect(replyReadWords(row({ status: "sent" }))).toBe("The client reads it on their link. Nothing is emailed.");
+    expect(replyReadWords(row({ status: "draft", linkOpen: false }))).toBe("The client reads it on their link, once the proposal is sent.");
+    expect(replyReadWords(row({ status: "withdrawn", linkOpen: false }))).toBe("Their link no longer opens, so the client will not see it.");
+  });
+});
+
+describe("a failure on a proposal since left", () => {
+  it("names the proposal, and says did not only where that is known", () => {
+    expect(elsewhereWords("Autumn gala", "version", false)).toBe("The version of “Autumn gala” did not save. Open it to see why.");
+    expect(elsewhereWords("Autumn gala", "version", true)).toBe("We could not confirm whether the version of “Autumn gala” saved. Open it to see where it stands.");
+    for (const where of ["step", "version", "reply", "layout", "title"] as const) {
+      expect(elsewhereWords("Autumn gala", where, true)).toMatch(/^We could not confirm whether .*“Autumn gala”/u);
+      expect(elsewhereWords("Autumn gala", where, false)).toMatch(/did not|was not/u);
+    }
+  });
+});
+
+describe("a proposal renamed since the version it starts from", () => {
+  it("is one of the changes the next version makes, for the client reads the name it is saved under", () => {
+    expect(nameChange(payload(), "Winter gala")).toEqual(["the name from “Autumn gala” to “Winter gala”"]);
+    expect(nameChange(payload(), "Autumn gala")).toEqual([]);
+    expect(nameChange(null, "Winter gala")).toEqual([]);
+  });
+});
+
+describe("a save whose answer was lost, looked for among the versions", () => {
+  const LINES = [
+    { description: "Grand Hall hire", quantity: 1, unitAmountMinor: 440_000 },
+    { description: "Piper", quantity: 1, unitAmountMinor: 12_050 },
+  ];
+
+  it("is known by its words and its lines, all of them", () => {
+    const sent = payload();
+    expect(versionSays(payload(), sent, LINES)).toBe(true);
+    expect(versionSays(payload({ clientMessage: "Another's words." }), sent, LINES)).toBe(false);
+    expect(versionSays(payload({ capacityNote: "Up to 180." }), sent, LINES)).toBe(false);
+    expect(versionSays(payload({ title: "Winter gala" }), sent, LINES)).toBe(false);
+    expect(versionSays(payload(), sent, LINES.slice(0, 1))).toBe(false);
+    expect(versionSays(payload(), sent, LINES.map((line) => ({ ...line, unitAmountMinor: line.unitAmountMinor + 1 })))).toBe(false);
+    expect(versionSays(payload({ quote: null }), sent, [])).toBe(true);
+  });
+});
+
+describe("a line priced by the hour, in what the next version changes", () => {
+  it("counts its part hours exactly, as the save will", () => {
+    const draft = draftFromVersion(payload());
+    const engineer = { description: "Sound engineer", quantity: "2.5", pounds: "120", listed: { pricingRuleId: "r1", ruleType: "per_hour" as const, description: "Sound engineer" } };
+    expect(draftChanges(payload(), { ...draft, lines: [...draft.lines, engineer] })).toEqual(["the quote from £4,520.50 to £4,820.50"]);
   });
 });

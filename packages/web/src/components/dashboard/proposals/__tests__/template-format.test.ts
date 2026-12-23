@@ -389,6 +389,17 @@ describe("saving the composer as a template", () => {
     expect(kept.said).toContain("Dinner is priced differently since it was added, so its quantity is not kept.");
   });
 
+  it("says that part hours are not kept, instead of leaving them out without a word", () => {
+    const listed = { pricingRuleId: BAR, ruleType: "per_hour", description: "Late bar" } as const;
+    const kept = templateFromDraft({ ...EMPTY_DRAFT, lines: [{ description: "Late bar", quantity: "3.5", pounds: "180", listed }] }, RULES, EVENT, GRAND_HALL, roomName);
+    expect(kept.lines).toEqual([priceList(BAR, "Late bar", "per_hour", null)]);
+    expect(kept.said).toContain("A template keeps whole hours, so Late bar's 3.5 are not kept: enter them each time.");
+    // Whole hours are kept, and nothing is said of them.
+    const whole = templateFromDraft({ ...EMPTY_DRAFT, lines: [{ description: "Late bar", quantity: "4", pounds: "180", listed }] }, RULES, EVENT, GRAND_HALL, roomName);
+    expect(whole.lines).toEqual([priceList(BAR, "Late bar", "per_hour", 4)]);
+    expect(whole.said.some((said) => said.includes("whole hours"))).toBe(false);
+  });
+
   it("lists a line repriced from a head to an hour by its name alone, keeping no hours", () => {
     const hourly = RULES.map((one) => (one.id === DINNER ? { ...one, type: "per_hour" as const, minGuests: null } : one));
     const listed = { pricingRuleId: DINNER, ruleType: "per_head", description: "Dinner" } as const;

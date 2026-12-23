@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProposalFacts, ProposalLayoutItem, ProposalLayoutSnapshot } from "@omnitwin/types";
+import { MAX_PROPOSAL_LAYOUT_ITEMS, type ProposalFacts, type ProposalLayoutItem, type ProposalLayoutSnapshot } from "@omnitwin/types";
 import { layoutChange, nextVersionBasis } from "../services/proposal-taken.js";
 
 // The composer's check compares the drawing a version saved now would take
@@ -46,6 +46,27 @@ describe("layoutChange", () => {
     expect(layoutChange(drawing, drawn([table, chair, stage], { roomLengthM: 12.5 }))).toBe("changed");
   });
 
+  const corners = [{ xM: 0, zM: 0 }, { xM: 20, zM: 0 }, { xM: 20, zM: 12 }, { xM: 0, zM: 12 }];
+  const alcove = [{ xM: 0, zM: 0 }, { xM: 20, zM: 0 }, { xM: 20, zM: 12 }, { xM: 6, zM: 12 }, { xM: 6, zM: 9 }, { xM: 0, zM: 9 }];
+
+  it("sees the room's corners moved, and does not take corners an older version never kept for a change", () => {
+    const boxed = drawn([table, chair, stage], { outline: corners });
+    expect(layoutChange(boxed, drawn([table, chair, stage], { outline: corners.map((c) => ({ ...c, xM: c.xM + 1e-9 })) }))).toBe("same");
+    expect(layoutChange(boxed, drawn([table, chair, stage], { outline: alcove }))).toBe("changed");
+    expect(layoutChange(boxed, drawn([table, chair, stage], { outline: corners.map((c) => ({ ...c, zM: c.zM === 12 ? 11.9 : 0 })) }))).toBe("changed");
+    expect(layoutChange(drawing, drawn([table, chair, stage], { outline: alcove }))).toBe("same");
+    expect(layoutChange(drawing, drawn([table, chair], { outline: alcove }))).toBe("changed");
+  });
+
+  it("sees pieces added past the most a drawing holds, where both versions counted them", () => {
+    const full = Array.from({ length: MAX_PROPOSAL_LAYOUT_ITEMS }, () => chair);
+    expect(layoutChange(drawn(full, { itemsOmitted: 0 }), drawn(full, { itemsOmitted: 12 }))).toBe("changed");
+    expect(layoutChange(drawn(full, { itemsOmitted: 12 }), drawn(full, { itemsOmitted: 12 }))).toBe("same");
+    // A full drawing saved before the rest were counted cannot be told from one that leaves some out.
+    expect(layoutChange(drawn(full), drawn(full, { itemsOmitted: 12 }))).toBe("same");
+    expect(layoutChange(drawing, drawn([table, chair, stage], { itemsOmitted: 0 }))).toBe("same");
+  });
+
   it("says a drawing is added, removed or absent on both sides", () => {
     expect(layoutChange(null, drawing)).toBe("added");
     expect(layoutChange(undefined, drawing)).toBe("added");
@@ -77,6 +98,8 @@ describe("nextVersionBasis", () => {
       nextVersionBasis(2, { ...links, opportunityId: null }, { layoutSnapshot: drawing, facts }),
       nextVersionBasis(2, { ...links, enquiryId: "e2" }, { layoutSnapshot: drawing, facts }),
       nextVersionBasis(2, links, { layoutSnapshot: drawn([table, chair]), facts }),
+      nextVersionBasis(2, links, { layoutSnapshot: drawn([table, chair, stage], { outline: [{ xM: 0, zM: 0 }, { xM: 20, zM: 0 }, { xM: 0, zM: 12 }] }), facts }),
+      nextVersionBasis(2, links, { layoutSnapshot: drawn([table, chair, stage], { itemsOmitted: 5 }), facts }),
       nextVersionBasis(2, links, { layoutSnapshot: null, facts }),
       nextVersionBasis(2, links, { facts }),
       nextVersionBasis(2, links, { layoutSnapshot: drawing, facts: { ...facts, eventDate: "2027-06-12" } }),

@@ -89,7 +89,7 @@ describe("the contract on the desk", () => {
     refuse(new Error("offline"));
     await waitFor(() => { expect(terms.disabled).toBe(false); });
     expect(terms.value).toBe("1. Deposit 30%.");
-    expect(screen.getByRole("alert").textContent).toBe("The contract did not save. Please try again.");
+    expect(screen.getByRole("alert").textContent).toBe("No answer came back, and no version on record has these terms. Please save them again.");
   });
 
   it("shows the first version as soon as it is prepared, leaving no form open to type into", async () => {
@@ -111,7 +111,7 @@ describe("the contract on the desk", () => {
     fireEvent.click(await screen.findByTestId("contract-change"));
     fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
     fireEvent.click(screen.getByTestId("contract-save"));
-    expect((await screen.findByRole("alert")).textContent).toBe("The contract did not save. Please try again.");
+    expect((await screen.findByRole("alert")).textContent).toBe("No answer came back, and no version on record has these terms. Please save them again.");
     // Another proposal opened, and this one again.
     first.unmount();
     render(<ContractPanel proposal={PROPOSAL} />);
@@ -299,8 +299,100 @@ describe("a save over a version this page has not read", () => {
     fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
     fireEvent.click(screen.getByTestId("contract-save"));
     await waitFor(() => { expect(mockGet).toHaveBeenCalledTimes(2); });
-    await waitFor(() => { expect(alerts()).toEqual([refusal(2).message]); });
+    await waitFor(() => { expect(alerts()).toEqual(["The contract could not be read again just now, so what shows here may be out of date.", refusal(2).message]); });
     expect(words()).toBe("1. Deposit 30%.");
+  });
+});
+
+describe("a save whose answer was lost", () => {
+  const MADE: StaffContractVersion = { ...VERSION, id: "1f2e3d4c-5b6a-4798-8a9b-0c1d2e3f4a5b", version: 2, document: { ...VERSION.document, contractVersion: 2, terms: "1. Deposit 30%." } };
+  const alerts = (): readonly (string | null)[] => screen.queryAllByRole("alert").map((alert) => alert.textContent);
+  const STALE = "The contract could not be read again just now, so what shows here may be out of date.";
+  const CANNOT_TELL = "No answer came back, so this page cannot tell whether these terms were saved. They are still here, and saving them again never makes a second version of the same terms.";
+
+  async function save(terms: string): Promise<void> {
+    fireEvent.click(await screen.findByTestId("contract-change"));
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: terms } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+  }
+
+  it("shows the version it made, closes the form and forgets the words, when the contract read again has it", async () => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockResolvedValue(view([MADE, VERSION]));
+    mockPrepare.mockRejectedValue(new ApiError(504, "Gateway timeout", "UPSTREAM"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await save("  1. Deposit 30%. ");
+    await waitFor(() => { expect(screen.queryByTestId("contract-terms")).toBeNull(); });
+    expect(screen.getByTestId("contract-version").textContent).toContain("Version 2, prepared");
+    expect(alerts()).toEqual([]);
+    cleanup();
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await screen.findByTestId("contract-change");
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+  });
+
+  it("says it cannot tell while the contract cannot be read, and settles once it can", async () => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(view([MADE, VERSION]));
+    mockPrepare.mockRejectedValue(new Error("offline"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await save("1. Deposit 30%.");
+    await waitFor(() => { expect(alerts()).toEqual([STALE, CANNOT_TELL]); });
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    await waitFor(() => { expect(mockGet).toHaveBeenCalledTimes(3); });
+    await waitFor(() => { expect(screen.getByRole("button", { name: "Read it again" }).getAttribute("aria-disabled")).toBe("false"); });
+    expect(alerts()).toEqual([STALE, CANNOT_TELL]);
+    fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
+    await waitFor(() => { expect(screen.getByTestId("contract-version").textContent).toContain("Version 2, prepared"); });
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+    expect(alerts()).toEqual([]);
+  });
+
+  it("does not take a colleague's newer version for the one it sent", async () => {
+    const theirs: StaffContractVersion = { ...MADE, document: { ...MADE.document, terms: "1. Deposit 20%." } };
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockResolvedValue(view([theirs, VERSION]));
+    mockPrepare.mockRejectedValue(new Error("offline"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await save("1. Deposit 30%.");
+    await waitFor(() => { expect(alerts()).toContain("No answer came back, and no version on record has these terms. Please save them again."); });
+    const terms = screen.getByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
+  });
+});
+
+describe("a version read whole", () => {
+  const QUOTED: StaffContractVersion = {
+    ...SIGNED,
+    document: {
+      ...SIGNED.document, terms: "1. Deposit 25%.\n2. Cancel by 1 March.",
+      event: { eventDate: "2027-06-12", guestCount: 120, occasion: null, roomName: "Grand Hall", roomSlug: "grand-hall" },
+      quote: {
+        quoteId: null, currency: "GBP", subtotalMinor: 250_000, totalMinor: 250_000,
+        lineItems: [
+          { description: "Grand Hall hire", quantity: 1, unitAmountMinor: 190_000, lineTotalMinor: 190_000 },
+          { description: "Chairs", quantity: 120, unitAmountMinor: 500, lineTotalMinor: 60_000 },
+        ],
+      },
+    },
+  };
+  const NEWER: StaffContractVersion = { ...VERSION, id: "1f2e3d4c-5b6a-4798-8a9b-0c1d2e3f4a5b", version: 2, document: { ...VERSION.document, contractVersion: 2, terms: "1. Deposit 30%." } };
+
+  it("gives an earlier signed version's own words, parties, event and price beside the newer one", async () => {
+    mockGet.mockResolvedValue(view([NEWER, QUOTED]));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    const earlier = await screen.findByTestId("contract-text-1");
+    expect(earlier.querySelector("summary")?.textContent).toBe("Read version 1, as signed");
+    expect([...earlier.querySelectorAll("dl > div")].map((row) => `${row.querySelector("dt")?.textContent ?? ""}: ${row.querySelector("dd")?.textContent ?? ""}`)).toEqual([
+      "Between: Trades Hall Glasgow, 85 Glassford Street", "And: Ada Client (ada@example.test)", "Date: Saturday 12 June 2027", "Guests: 120", "Room: Grand Hall",
+      "Price: £2,500.00, as quoted in version 1Grand Hall hire: £1,900.00Chairs × 120: £600.00", "Terms: 1. Deposit 25%.\n2. Cancel by 1 March.",
+    ]);
+    const latest = screen.getByTestId("contract-text-2");
+    expect(latest.querySelector("summary")?.textContent).toBe("Read version 2");
+    expect(latest.textContent).toContain("1. Deposit 30%.");
+  });
+
+  it("can be read on an archived proposal too, where nothing can be changed", async () => {
+    mockGet.mockResolvedValue(view([QUOTED], { acceptedVersion: null }));
+    render(<ContractPanel proposal={{ ...PROPOSAL, status: "archived" }} readOnly />);
+    expect((await screen.findByTestId("contract-text-1")).textContent).toContain("2. Cancel by 1 March.");
   });
 });
 

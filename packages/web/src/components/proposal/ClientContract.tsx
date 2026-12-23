@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
 import type { ClientContractView, ContractDocument } from "@omnitwin/types";
 import { ApiError } from "../../api/client.js";
-import { getShareContract, signShareContract } from "../../api/contracts.js";
+import { getShareContract, signShareContract, type ContractSigned } from "../../api/contracts.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
 import { documentFacts, documentMoney, venueLongDate } from "./proposal-document-format.js";
@@ -15,6 +16,16 @@ import { documentFacts, documentMoney, venueLongDate } from "./proposal-document
 // its fingerprint: if the venue changes the contract while the page is open,
 // the signature is refused, the new version is shown, and the typed name
 // stays.
+//
+// A signature is said to be there or not only as the venue's record says it:
+// the answer to signing is itself that record, so it is shown even when the
+// contract cannot be read again after it; and when that answer is lost, the
+// contract is read again and says which. When it cannot be read either, the
+// page says it cannot tell. A version keeps one signature, the first, so
+// signing again after a lost answer never makes a second.
+//
+// On paper the contract prints on pages of its own, whole, with who signed it
+// and when, or that it is not signed: never the form, and never in silence.
 // ---------------------------------------------------------------------------
 
 /** Why a signature was refused, for what changed since the page was read. */
@@ -23,6 +34,14 @@ const SIGN_REFUSAL_WORDS: Readonly<Record<string, string>> = {
   CONSENT_STATEMENT_CHANGED: "The statement you agree to changed after you opened this page. It is shown above now; please read it before ticking it again.",
   CONTRACT_NOT_SIGNABLE: "This contract can no longer be signed here. Please contact the venue team.",
 };
+
+const NOT_SIGNED = "Your signature did not reach the venue team. Nothing was signed. Please try again.";
+const SIGN_LIMIT = "Nothing was signed: too many tries were made from your connection in the last hour. Please try again later, or contact the venue team.";
+const CANNOT_TELL = "This page lost its connection, so it cannot tell whether your signature reached the venue team. Check again once you are back online. A version can only be signed once.";
+
+/** Where an unsigned contract stands, on paper, where there is no form to show it. */
+const PRINTED_UNSIGNED = "Not signed when this was printed.";
+const PRINTED_UNHEARD = "When this was printed, the page could not tell whether this contract had been signed.";
 
 type Load =
   | { readonly kind: "loading" }
@@ -63,6 +82,9 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
   const [consent, setConsent] = useState(false);
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A signature whose answer was lost, and the contract not read since.
+  const [unheard, setUnheard] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<"name" | "consent" | null>(null);
   const reads = useLatestRequest();
   const outcomeRef = useRef<HTMLParagraphElement | null>(null);
@@ -70,11 +92,12 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
   const consentRef = useRef<HTMLInputElement | null>(null);
   const justSigned = useRef(false);
 
-  const read = useCallback((): Promise<void> => {
+  /** The contract as it now stands, or null when it could not be read. */
+  const read = useCallback((): Promise<{ readonly view: ClientContractView | null } | null> => {
     const owns = reads.begin();
     return getShareContract(token).then(
-      (view) => { if (owns()) setLoad({ kind: "ready", view }); },
-      () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); },
+      (view) => { if (owns()) setLoad({ kind: "ready", view }); return { view }; },
+      () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); return null; },
     );
   }, [reads, token]);
   useEffect(() => { void read(); }, [read]);
@@ -89,15 +112,44 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
   if (load.kind === "loading") return <p className="pd-settle__loading"><ActivityStatus>Checking for a contract…</ActivityStatus></p>;
   if (load.kind === "error") {
     return (
-      <section className="pd-decision pd-settle" data-register="forest" aria-labelledby={headingId}>
+      <section className="pd-decision pd-settle pd-settle--prints" data-register="forest" aria-labelledby={headingId}>
         <h2 id={headingId}>Your contract</h2>
-        <p role="alert" className="pd-decision__error">The contract could not be loaded.</p>
+        <p role="alert" className="pd-decision__error pd-prints">The contract could not be loaded.</p>
         <div className="pd-actions"><button type="button" className="pd-quiet" onClick={() => { setLoad({ kind: "loading" }); void read(); }}>Try again</button></div>
       </section>
     );
   }
   if (load.view === null || contract === null) return null;
   const statement = load.view.consentStatement;
+
+  /** What the contract, read again, says of a signature nobody answered. */
+  const heardFrom = (found: { readonly view: ClientContractView | null } | null): void => {
+    setUnheard(found === null);
+    if (found === null) { setFailure(CANNOT_TELL); return; }
+    const now = found.view?.contract ?? null;
+    if (now !== null && now.signature !== null) { justSigned.current = true; setFailure(null); return; }
+    // The tick stays only for the document and the statement it was given to.
+    const changed = now?.documentHash !== contract.documentHash ? "CONTRACT_VERSION_CHANGED"
+      : found.view?.consentStatement !== statement ? "CONSENT_STATEMENT_CHANGED" : null;
+    if (changed !== null) setConsent(false);
+    setFailure(SIGN_REFUSAL_WORDS[changed ?? ""] ?? NOT_SIGNED);
+  };
+
+  const checkAgain = (): void => {
+    if (checking || working) return;
+    setChecking(true);
+    void read().then(heardFrom).finally(() => { setChecking(false); });
+  };
+
+  /** The answer to signing is the record itself: it shows at once, whether or not the contract can be read again. */
+  const showSigned = (kept: ContractSigned): void => {
+    justSigned.current = true;
+    setUnheard(false);
+    setLoad((current) => current.kind !== "ready" || current.view?.contract?.version !== contract.version ? current : {
+      kind: "ready",
+      view: { ...current.view, contract: { ...current.view.contract, signature: { signerName: kept.signerName, signedAt: kept.signedAt } } },
+    });
+  };
 
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -110,19 +162,23 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
     signShareContract(token, {
       contractVersion: contract.version, documentHash: contract.documentHash, signerName: name.trim(), consent: true, consentStatement: statement,
     })
-      .then(() => { justSigned.current = true; return read(); })
+      .then((kept) => { showSigned(kept); return read(); })
       .catch(async (error: unknown) => {
+        if (saveMayHaveLanded(error)) { heardFrom(await read()); return; }
+        setUnheard(false);
         const code = error instanceof ApiError ? error.code : null;
-        setFailure(SIGN_REFUSAL_WORDS[code ?? ""] ?? "Your signature did not reach the venue team. Nothing was signed. Please try again.");
-        setConsent(false);
+        setFailure(SIGN_REFUSAL_WORDS[code ?? ""] ?? (code === "RATE_LIMITED" ? SIGN_LIMIT : NOT_SIGNED));
         // Refused for something that changed: the page reads it again and shows it.
-        if (code !== null && code in SIGN_REFUSAL_WORDS) await read();
+        if (code !== null && code in SIGN_REFUSAL_WORDS) {
+          setConsent(false);
+          await read();
+        }
       })
       .finally(() => { setWorking(false); });
   };
 
   return (
-    <section className="pd-decision pd-settle" data-register="forest" aria-labelledby={headingId} data-testid="client-contract">
+    <section className="pd-decision pd-settle pd-settle--prints" data-register="forest" aria-labelledby={headingId} data-testid="client-contract">
       <h2 id={headingId}>Your contract</h2>
       <p className="pd-decision__what">{contractPreparedWords(contract.version, contract.document)}</p>
       <ContractDocumentView document={contract.document} hash={contract.documentHash} />
@@ -147,7 +203,7 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
           {problem === "name" && <p role="alert" className="pd-decision__error">Please type your full name to sign.</p>}
           {problem === "consent" && <p role="alert" className="pd-decision__error">Please tick the statement to sign.</p>}
           <div className="pd-actions">
-            <button type="submit" className="pd-button" disabled={working} aria-busy={working} data-testid="sign-contract">
+            <button type="submit" className="pd-button" disabled={working || checking} aria-busy={working} data-testid="sign-contract">
               {working && <ActivityIndicator size={18} />}
               {working ? "Signing…" : `Sign version ${String(contract.version)}`}
             </button>
@@ -159,7 +215,16 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
           </p>
         </form>
       )}
+      {signed === null && <p className="pd-printed-standing">{unheard ? PRINTED_UNHEARD : PRINTED_UNSIGNED}</p>}
       {failure !== null && <p role="alert" className="pd-decision__error">{failure}</p>}
+      {failure !== null && unheard && (
+        <div className="pd-actions">
+          <button type="button" className="pd-quiet" onClick={checkAgain} aria-disabled={checking || working} aria-busy={checking} data-testid="contract-check-again">
+            {checking && <ActivityIndicator size={18} />}
+            {checking ? "Checking…" : "Check again"}
+          </button>
+        </div>
+      )}
     </section>
   );
 }
