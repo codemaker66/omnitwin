@@ -26,7 +26,7 @@ export interface SharePress {
 /** A link that stopped: what to say, and whether a proposal now waits, or may wait, in Proposals. */
 export interface ShareFailure {
   readonly words: string;
-  /** A proposal is, or may be, in Proposals: the next step is there, and another press makes a new one. */
+  /** A proposal is, or may be, in Proposals, left by this press or by one before it: the next step is there, and another press makes a new one. */
   readonly inProposals: boolean;
   readonly proposalId: string | null;
 }

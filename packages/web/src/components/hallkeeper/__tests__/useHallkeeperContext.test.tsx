@@ -88,7 +88,7 @@ beforeEach(() => {
   vi.mocked(getVenue).mockResolvedValue(venue);
   vi.mocked(getEventPhaseGraph).mockResolvedValue(graph());
   vi.mocked(getEventDayOpsBoard).mockResolvedValue(board());
-  vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomName: null, unavailableCount: 0,
+  vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomId: null, roomName: null, unavailableCount: 0,
     layouts: [{ configurationId: CONFIG_A, name: "North lunch", spaceName: "North Gallery" }, { configurationId: CONFIG_B, name: "South reception", spaceName: "South Gallery" }] });
 });
 
@@ -151,7 +151,7 @@ describe("useHallkeeperContext", () => {
   });
 
   it("rejects an arbitrary same-venue event when neither graph references nor handoff link the configuration", async () => {
-    vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomName: null, unavailableCount: 0, layouts: [] });
+    vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomId: null, roomName: null, unavailableCount: 0, layouts: [] });
     const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
     await waitFor(() => { expect(result.current.status).toBe("error"); });
     expect(result.current.context).toBeNull();
@@ -159,7 +159,7 @@ describe("useHallkeeperContext", () => {
   });
 
   it("accepts the exact configuration-event handoff relation when a graph configuration link is absent", async () => {
-    vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomName: null, unavailableCount: 0, layouts: [] });
+    vi.mocked(resolveEventLinkedLayouts).mockResolvedValue({ eventName: "Gallery event", roomId: null, roomName: null, unavailableCount: 0, layouts: [] });
     vi.mocked(getEventDayOpsBoard).mockResolvedValue(packedBoard());
     const { result } = renderHook(() => useHallkeeperContext(CONFIG_A, EVENT_ID));
     await waitFor(() => { expect(result.current.status).toBe("ready"); });

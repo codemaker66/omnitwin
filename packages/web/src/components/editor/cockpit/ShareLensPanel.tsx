@@ -101,8 +101,8 @@ const SHARE_STEP_ERRORS: Readonly<Record<ShareStep, { readonly refused: string; 
     unanswered: "No link was made. It is not known whether a proposal was made: check Proposals before making another.",
   },
   version: {
-    refused: "No link was made. The proposal was made without its layout and waits in Proposals as a draft.",
-    unanswered: "No link was made. The proposal waits in Proposals as a draft; it is not known whether its layout was added.",
+    refused: "No link was made. The proposal waits in Proposals as a draft, with nothing written in it yet.",
+    unanswered: "No link was made. The proposal waits in Proposals as a draft; it is not known whether anything was written in it.",
   },
   sent: {
     refused: "No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent.",
@@ -307,7 +307,10 @@ function StaffShareLens(): ReactElement {
 
   const handleCreate = (): void => {
     // Asked of the store, not of this render: two presses in the same moment are one.
-    if (useShareStore.getState().making !== null || !canShare) return;
+    const { making: underWay, failure: lastStop } = useShareStore.getState();
+    if (underWay !== null || !canShare) return;
+    /** What an earlier press left in Proposals: still there, and still the way on, if this one stops before it makes a proposal of its own. */
+    const leftBefore = { inProposals: lastStop?.inProposals === true, proposalId: lastStop?.proposalId ?? null };
     const press: SharePress = { pressedAs: createName };
     startMaking(press);
     setCopied(false);
@@ -319,7 +322,7 @@ function StaffShareLens(): ReactElement {
       // The claim guard runs here, client-side, so unsupported certainty
       // wording in the title/message is explained before anything is posted,
       // in the lens's own words and naming the field: never the schema's.
-      endMaking(press, { words: wordingRefused(candidate.title, candidate.clientMessage), inProposals: false, proposalId: null });
+      endMaking(press, { words: wordingRefused(candidate.title, candidate.clientMessage), ...leftBefore });
       return;
     }
 
@@ -364,10 +367,10 @@ function StaffShareLens(): ReactElement {
       const refused = error instanceof ApiError && !saveMayHaveLanded(error);
       const words = SHARE_STEP_ERRORS[step];
       const because = refused && step === "proposal" ? PROPOSAL_REFUSED_BECAUSE[error.status] : undefined;
+      const madeNone = step === "save" || (step === "proposal" && refused);
       endMaking(press, {
         words: !refused ? words.unanswered : because ?? words.refused,
-        inProposals: step !== "save" && !(step === "proposal" && refused),
-        proposalId,
+        ...(madeNone ? leftBefore : { inProposals: true, proposalId }),
       });
     });
   };

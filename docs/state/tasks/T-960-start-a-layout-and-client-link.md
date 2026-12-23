@@ -25,11 +25,19 @@ The event link (`/plan?eventId=…&space=…`, `components/editor/EventLinkedPla
     minute with no answer waits for it. After that it looks in the person's own plans (`GET /client-home`) for a plan
     that was not there before the first press, in this room, under the name it was given and linked to no other event:
     that is the one it made, and it is linked and opened.
-  - A layout linked to the event meanwhile, by a colleague or another tab, is opened instead.
+  - A layout linked to the event meanwhile, by a colleague or another tab, is opened instead: of making another, and of
+    linking one this person made earlier beside it. Where several are linked, the choice is offered.
 - When a press stops, the screen says in its own words what is true and what to do: nothing was made; it is not known
-  whether it was made; it was made and is not linked yet; the event or its room has changed; the account may not; the
-  session has run out. The words come from the status the routes answer, never the API's text (`STOP_WORDS`,
-  `refusalOf`). If the stop takes away the control that had the keyboard, the keyboard goes to the way on.
+  whether it was made; it was made, and it is not known whether it is linked; it was made and could not be linked; the
+  event or its room has changed; the account may not; the session has run out. The words come from the status the routes
+  answer, never the API's text (`STOP_WORDS`, `refusalOf`).
+- What an earlier press left is part of that. A press reads what is kept on the device before its first request, so one
+  that stops early never says that no layout was made when an earlier one made it or may have (`AFTER_EARLIER`). It says
+  that the layout was made, or that this is not known, and says beside it where the event or its room has changed. The
+  same holds after the page was loaded again, once another tab has settled the press this screen spoke of, and for a press
+  that waited for another tab's. A press kept for another room or event, or by another person, changes nothing.
+- If the stop takes away the control that had the keyboard, the keyboard goes to the way on, which is the control the
+  words name.
 
 What is kept on the device, and when it goes (`lib/event-layout-starts.ts`):
 
@@ -61,7 +69,8 @@ The Share lens (`components/editor/cockpit/ShareLensPanel.tsx`):
   was made: the layout is not confirmed as saved yet. Once it has saved, try again."
 - A title or message with a certainty the venue cannot show a client is named, with its phrase, before anything is sent.
 - A failure names the step it stopped at and what is true after it (`SHARE_STEP_ERRORS`). Where a proposal waits, or
-  may wait, in Proposals, "Open Proposals" leads and the button reads "Make a new proposal".
+  may wait, in Proposals, "Open Proposals" leads and the button reads "Make a new proposal". A further press that stops
+  before it makes a proposal of its own leaves both as they were, and "Open Proposals" still opens the one left before.
 - The link being made, and why the last one stopped, are kept with the layout (`stores/share-store.ts`), beside the last
   link made. Someone who opens another lens meanwhile and comes back finds the button still at work, or what the press
   came to. Another layout opened in the tab clears both. A press that ends after its layout was opened again changes
@@ -128,11 +137,23 @@ hallkeeper's sheet, came between the two commits.
 ## Open
 
 - A second layout can still be made in four cases. Only a key on the create route would close them.
-  - Its person presses on another device while the first start is still out.
+  - Someone presses on another device while the first start is still out: the same person, or a colleague at another
+    computer in the same moment. Both layouts are linked to the event, and its link then offers the choice.
   - Its person signs out before a start is settled, then presses again. The first layout stays in their plans, linked to
     no event.
   - The API is still working on the first ask more than a minute later.
   - The page is not served securely, so the browser has no Web Locks, and two tabs press in the same moment.
+- A lost answer is settled by name, so it can take the wrong layout of the same person's. Two events of one name in one
+  room, both starts failed: the second can take the first one's layout, and that one's next press links it to its own event
+  too. A plan its person made by hand since the press, in that room and under that name, is taken for the one it made.
+- A start whose person's sign-in changed while it was under way says nothing when it ends. If it had made the layout, the
+  next press by that person links it, unless they signed out.
+- A start whose request gets no answer at all reads "Starting the layout…" until the browser gives the request up. The app
+  sets no limit of its own on a request.
+- A layout deleted after its link failed would leave that start stuck for a day, as its link then answers "not found". No
+  screen deletes a layout today.
+- The privacy page says of local storage that it holds view preferences which do not identify anyone. A kept start holds an
+  account id and the event's name, and the planner's drafts were there before it. Its wording is for the page's owner.
 - At a shared desk, a start that was never settled can still be on the device for up to a day, and until the app next
   starts after that, when its person did not sign out (their session ran out, or they walked away) or left by the
   access card after a reload. It names the event. The next person's screen does not use it or show it.
@@ -147,7 +168,8 @@ hallkeeper's sheet, came between the two commits.
   nowhere; its proposal, if one was made, is in Proposals. Both were so before this change.
 - A client link whose request gets no answer at all reads "Creating link…" until the browser gives the request up, also
   after the lens was left. Reloading the page clears it; the proposal, if one was made, is in Proposals.
-- A session that runs out while a client link is made is told to sign in again, with no link on the lens to do it.
+- A session that has run out is told to sign in again only when the first request for a client link meets it, and the lens
+  has no link to do it. At a later step, or at the save before it, the words say what was left and not why.
 - No screen reader has read these screens.
 - A signed-in client or planner on their own saved plan gets the staff lens, without the visitor's PDF and view-only
   link. Which lens a customer gets is a question of its own.
