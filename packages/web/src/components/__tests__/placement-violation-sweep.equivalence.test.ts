@@ -20,6 +20,11 @@
 // (1 mm), so pieces laid flush, trestles end to end in separate groups, are not
 // refused for a float's rounding. The reference takes the same tolerance: it
 // stays the O(n²) form of today's rule.
+//
+// 23 Dec 2026 (T-1028): a slanted piece is judged as it stands, no longer by the
+// upright box round it. The reference takes that too, worked out another way:
+// from the pieces' corners. What the rule should say of two slanted pieces is
+// lib/__tests__/placement-slanted-overlap.test.ts; here, that the index agrees.
 // ---------------------------------------------------------------------------
 
 import { describe, expect, it } from "vitest";
@@ -73,6 +78,31 @@ function referenceFurnitureVerticalInterval(
   };
 }
 
+type ReferenceCorner = readonly [x: number, z: number];
+
+/** A piece's corners where it stands, the first two along its own width. A round is the same however it is turned. */
+function referenceCorners(x: number, z: number, item: CatalogueItem, rotationY: number, scale?: number): readonly [ReferenceCorner, ReferenceCorner, ReferenceCorner, ReferenceCorner] {
+  const size = normalizeFurnitureScale(scale) / 2;
+  const [w, d] = [toRenderSpace(item.width) * size, toRenderSpace(item.depth) * size];
+  const turn = item.tableShape === "round" ? 0 : rotationY;
+  const at = (u: number, v: number): ReferenceCorner => [x + u * Math.cos(turn) + v * Math.sin(turn), z - u * Math.sin(turn) + v * Math.cos(turn)];
+  return [at(-w, -d), at(w, -d), at(w, d), at(-w, d)];
+}
+
+/** Whether a line along a side of either piece runs between the two. */
+function referenceParted(a: ReturnType<typeof referenceCorners>, b: ReturnType<typeof referenceCorners>, allowance: number): boolean {
+  for (const [corner, along, down] of [[a[0], a[1], a[3]], [b[0], b[1], b[3]]] as const) {
+    for (const end of [along, down]) {
+      const length = Math.hypot(end[0] - corner[0], end[1] - corner[1]);
+      const [nx, nz] = [(end[0] - corner[0]) / length, (end[1] - corner[1]) / length];
+      const ofA = a.map(([px, pz]) => px * nx + pz * nz);
+      const ofB = b.map(([px, pz]) => px * nx + pz * nz);
+      if (Math.max(Math.min(...ofB) - Math.max(...ofA), Math.min(...ofA) - Math.max(...ofB)) >= allowance) return true;
+    }
+  }
+  return false;
+}
+
 function referenceGetPlacementViolations(
   x: number,
   z: number,
@@ -119,7 +149,11 @@ function referenceGetPlacementViolations(
     const overlapX = Math.abs(x - other.x) < (aHalfW + bHalfW + effectivePadding - PLACEMENT_TOUCH);
     const overlapZ = Math.abs(z - other.z) < (aHalfD + bHalfD + effectivePadding - PLACEMENT_TOUCH);
 
-    if (overlapX && overlapZ) {
+    if (overlapX && overlapZ && !referenceParted(
+      referenceCorners(x, z, item, rotationY, scale),
+      referenceCorners(other.x, other.z, otherItem, other.rotationY, other.scale),
+      effectivePadding - PLACEMENT_TOUCH,
+    )) {
       violations.push({
         kind: "overlap",
         message: `Overlaps ${otherItem.name}`,
