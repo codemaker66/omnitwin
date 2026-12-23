@@ -622,7 +622,7 @@ describe("TwinEnquiryModal — a send with no answer", () => {
 
     expect(screen.getByRole("heading", { name: "Enquiry sent" })).toBeTruthy();
     expect(screen.queryByText(UNANSWERED)).toBeNull();
-    expect(onSent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ email: "guest@example.com" }), true);
+    expect(onSent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ email: "guest@example.com" }), null);
   });
 
   it("keeps saying that nobody can tell when the connection then fails, and says a refusal when one comes", async () => {
@@ -672,8 +672,8 @@ describe("TwinEnquiryModal — a send with no answer", () => {
 
     expect(screen.queryByRole("heading", { name: "Enquiry sent" })).toBeNull();
     expect(screen.getByRole("button", { name: /sending/i })).toBeTruthy();
-    // Told to the page around it as an arrival this form has not said.
-    expect(onSent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guestCount: "120" }), false);
+    // Told to the page around it as an arrival this form has not said, and not the last one's.
+    expect(onSent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ guestCount: "120" }), "earlier");
 
     await answer(1, (request) => { request.fail(new ApiError(429, "Too many enquiries", "RATE_LIMITED")); });
     expect(screen.queryByRole("heading", { name: "Enquiry sent" })).toBeNull();

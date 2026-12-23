@@ -111,10 +111,10 @@ export function TwinViewerControls({
   const [enquiryDraft, setEnquiryDraft] = useState<TwinEnquiryDraft>(EMPTY_TWIN_ENQUIRY_DRAFT);
   /** When the form was put away; null while it is open, and before the first time. */
   const enquiryPutAwayAt = useRef<number | null>(null);
-  /** An enquiry arrived that no form has said: the form open now, or the next
-   *  one, says it, and then it is let go. Said again later, it would be read as
-   *  the answer to whatever was sent since. */
-  const [arrivedUnsaid, setArrivedUnsaid] = useState(false);
+  /** An enquiry arrived that no form has said, the last one sent or an earlier
+   *  one: the form open now, or the next one, says it, and then it is let go.
+   *  Said again later, it would be read as the answer to whatever was sent since. */
+  const [arrivedUnsaid, setArrivedUnsaid] = useState<"last" | "earlier" | null>(null);
   /** Why the latest send was refused, when that came after its form was closed:
    *  the form open now, or the next one, says it, and then it is let go. */
   const [refusedUnsaid, setRefusedUnsaid] = useState<string | null>(null);
@@ -145,7 +145,7 @@ export function TwinViewerControls({
       if (putAwayAt !== null && Date.now() - putAwayAt >= TWIN_ENQUIRY_DRAFT_KEPT_MS) {
         setEnquiryDraft(EMPTY_TWIN_ENQUIRY_DRAFT);
         // What became of a send goes with the words that were sent.
-        setArrivedUnsaid(false);
+        setArrivedUnsaid(null);
         setRefusedUnsaid(null);
       }
       enquiryPutAwayAt.current = null;
@@ -185,16 +185,17 @@ export function TwinViewerControls({
           arrivedBefore={arrivedUnsaid}
           refusedBefore={refusedUnsaid}
           onRefused={setRefusedUnsaid}
-          onSent={(sent, saidHere) => {
+          onSent={(sent, unsaid) => {
             // What was changed since that Send has not been sent: it is kept.
             setEnquiryDraft((typed) =>
               sameTwinEnquiryDraft(typed, sent) ? EMPTY_TWIN_ENQUIRY_DRAFT : typed,
             );
-            if (!saidHere) setArrivedUnsaid(true);
+            // Once the last one is in, an earlier one's arrival adds nothing.
+            if (unsaid !== null) setArrivedUnsaid((before) => (before === "last" ? before : unsaid));
           }}
           onClose={() => {
             enquiryPutAwayAt.current = Date.now();
-            setArrivedUnsaid(false);
+            setArrivedUnsaid(null);
             setRefusedUnsaid(null);
             setEnquireOpen(false);
           }}

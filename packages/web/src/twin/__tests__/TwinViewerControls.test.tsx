@@ -234,6 +234,8 @@ describe("TwinViewerControls — what the guest typed", () => {
 
     const ARRIVED =
       "An enquiry you sent before has arrived, and the events team will reply to the address you gave. Sending now sends another.";
+    const EARLIER_ARRIVED =
+      "An enquiry you sent before your last one has arrived, and the events team will reply to the address you gave. Sending now sends another.";
 
     it("says so at the next opening, which starts empty, when the form was closed before it came", async () => {
       renderControls();
@@ -262,8 +264,7 @@ describe("TwinViewerControls — what the guest typed", () => {
       expect(typedMessage(), "the form open now is left as it is").toBe(MESSAGE);
     });
 
-    // At the next opening the sentence would be read as the answer to the later
-    // enquiry, which was refused.
+    // Both outcomes were said. At the next opening the arrival would stand alone.
     it("lets go of an earlier arrival with the form that said it, so nobody takes it for the later enquiry", async () => {
       renderControls();
       const enquire = await openForm();
@@ -273,7 +274,7 @@ describe("TwinViewerControls — what the guest typed", () => {
       fireEvent.change(guests(), { target: { value: "140" } });
       fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
       await theAnswerComes(theFirstArrives);
-      expect(screen.getByRole("status").textContent).toBe(ARRIVED);
+      expect(screen.getByRole("status").textContent).toBe(EARLIER_ARRIVED);
       await theAnswerComes(refuse);
       expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
 
@@ -281,7 +282,57 @@ describe("TwinViewerControls — what the guest typed", () => {
       fireEvent.click(enquire);
       expect(guests().value).toBe("140");
       expect(screen.getByRole("status").textContent).toBe("");
-      expect(screen.queryByText(ARRIVED)).toBeNull();
+      expect(screen.queryByText(EARLIER_ARRIVED)).toBeNull();
+    });
+
+    // The corrected words stand in the form, and the venue has only the first
+    // ones: the sentence over them must not pass for the last one's answer.
+    it.each([
+      { from: "the same form", openedAgain: false },
+      { from: "the form opened next", openedAgain: true },
+    ])("calls an earlier enquiry one sent before the last when it arrives after the last, sent from $from, was refused", async ({ openedAgain }) => {
+      renderControls();
+      const enquire = await openForm();
+      fireEvent.change(guests(), { target: { value: "120" } });
+      sendAndWait();
+      const theFirstArrives = arrive;
+      if (openedAgain) {
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+        fireEvent.click(enquire);
+      }
+      fireEvent.change(guests(), { target: { value: "140" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      await theAnswerComes(refuse);
+      expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes(theFirstArrives);
+
+      fireEvent.click(enquire);
+      expect(guests().value).toBe("140");
+      expect(screen.getByRole("status").textContent).toBe(EARLIER_ARRIVED);
+      expect(screen.getByRole("dialog", { name: "Enquire about Trades Hall Glasgow", description: EARLIER_ARRIVED })).toBeTruthy();
+    });
+
+    it.each([
+      { order: "the earlier one first", lastFirst: false },
+      { order: "the last one first", lastFirst: true },
+    ])("says that the last enquiry has arrived when both came after the form was closed, $order", async ({ lastFirst }) => {
+      renderControls();
+      const enquire = await openForm();
+      fireEvent.change(guests(), { target: { value: "120" } });
+      sendAndWait();
+      const theFirstArrives = arrive;
+      fireEvent.change(guests(), { target: { value: "140" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      act(() => { vi.advanceTimersByTime(35_000); });
+      const theLastArrives = arrive;
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes(lastFirst ? theLastArrives : theFirstArrives);
+      await theAnswerComes(lastFirst ? theFirstArrives : theLastArrives);
+
+      fireEvent.click(enquire);
+      expect(guests().value).toBe("");
+      expect(screen.getByRole("status").textContent).toBe(ARRIVED);
     });
 
     const REFUSED = "An enquiry you sent before did not reach the events team: Too many enquiries";

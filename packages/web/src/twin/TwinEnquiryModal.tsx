@@ -85,10 +85,16 @@ const UNANSWERED_WORDS =
 
 /** Said when an enquiry arrives after the form that sent it was closed, by the
  *  next one to open; or while a later send holds that form, by the form itself.
- *  "An enquiry", so that it is never read as the answer to that later one. */
-const ARRIVED_BEFORE_WORDS =
-  "An enquiry you sent before has arrived, and the events team will reply to the address you gave. "
-  + "Sending now sends another.";
+ *  One that the guest has sent again since is called so: said alone, over the
+ *  words of the last one, it must not be read as the answer to that. */
+const ARRIVED_BEFORE_WORDS = {
+  last:
+    "An enquiry you sent before has arrived, and the events team will reply to the address you gave. "
+    + "Sending now sends another.",
+  earlier:
+    "An enquiry you sent before your last one has arrived, and the events team will reply to the address you gave. "
+    + "Sending now sends another.",
+} as const;
 
 /** Said by the next form to open when the latest send was refused after the
  *  form that made it was closed, with the reason that form would have shown. */
@@ -109,13 +115,15 @@ export interface TwinEnquiryModalProps {
   readonly draft?: TwinEnquiryDraft;
   /** Told each change to what the guest has typed, until a send succeeds. */
   readonly onDraftChange?: (draft: TwinEnquiryDraft) => void;
-  /** The enquiry reached the venue: what was sent, and whether this form says
-   *  so. It does not once it is closed, or once a later send holds it. */
-  readonly onSent?: (sent: TwinEnquiryDraft, saidHere: boolean) => void;
+  /** The enquiry reached the venue: what was sent, and null when this form says
+   *  so. It does not once it is closed, or once the guest has sent again: then
+   *  whether it was the last one sent, or an earlier one. */
+  readonly onSent?: (sent: TwinEnquiryDraft, unsaid: keyof typeof ARRIVED_BEFORE_WORDS | null) => void;
   /** The latest send was refused after this form was closed: the reason. */
   readonly onRefused?: (reason: string) => void;
-  /** An enquiry arrived that no form has said, so this one says it. */
-  readonly arrivedBefore?: boolean;
+  /** An enquiry arrived that no form has said, so this one says it: the last
+   *  one sent, or an earlier one. */
+  readonly arrivedBefore?: keyof typeof ARRIVED_BEFORE_WORDS | null;
   /** Why an enquiry was refused after its form was closed, so this one says it,
    *  until it has sent one of its own. */
   readonly refusedBefore?: string | null;
@@ -128,7 +136,7 @@ export function TwinEnquiryModal({
   onDraftChange,
   onSent,
   onRefused,
-  arrivedBefore = false,
+  arrivedBefore = null,
   refusedBefore = null,
 }: TwinEnquiryModalProps): ReactElement {
   // Read once, as the form opens; from then on the fields are the form's own.
@@ -289,13 +297,13 @@ export function TwinEnquiryModal({
       })
         .then(() => {
           if (latestSend.current !== thisSend) {
-            onSent?.(asSent, false);
+            onSent?.(asSent, "earlier");
             return;
           }
           setSentTo(address);
           setSubmitted(true);
           setIsSubmitting(false);
-          onSent?.(asSent, onScreen.current);
+          onSent?.(asSent, onScreen.current ? null : "last");
         })
         .catch((err: unknown) => {
           // Once the form has said that nobody can tell, only a refusal says more.
@@ -352,13 +360,14 @@ export function TwinEnquiryModal({
   // region says, in the success screen's own words, who has the enquiry and
   // where they will reply. What became of an earlier enquiry is said there too,
   // over the open form.
+  const arrivedShown = arrivedBefore !== null ? ARRIVED_BEFORE_WORDS[arrivedBefore] : "";
   const refusedShown =
     refusedBefore !== null && !isSubmitting && givenBack === 0 ? refusedBeforeWords(refusedBefore) : "";
   const outcome = submitted
     ? `${twinEnquireSuccessBody(venueName)} ${sentTo}`
-    : `${arrivedBefore ? ARRIVED_BEFORE_WORDS : ""} ${refusedShown}`.trim();
+    : `${arrivedShown} ${refusedShown}`.trim();
   const beforeIds =
-    `${arrivedBefore ? "vv-twin-enq-arrived-before" : ""} ${refusedShown !== "" ? "vv-twin-enq-refused-before" : ""}`.trim();
+    `${arrivedShown !== "" ? "vv-twin-enq-arrived-before" : ""} ${refusedShown !== "" ? "vv-twin-enq-refused-before" : ""}`.trim();
 
   return (
     <div
@@ -419,9 +428,9 @@ export function TwinEnquiryModal({
               {twinEnquireTitle(venueName)}
             </h2>
             <p className="vv-twin-enq-sub">{TWIN_ENQUIRE_SUBHEAD}</p>
-            {arrivedBefore && (
+            {arrivedShown !== "" && (
               <p id="vv-twin-enq-arrived-before" className="vv-twin-enq-sub">
-                {ARRIVED_BEFORE_WORDS}
+                {arrivedShown}
               </p>
             )}
             {refusedShown !== "" && (

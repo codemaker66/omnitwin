@@ -23,7 +23,8 @@
   that nobody can tell whether it arrived. An answer that comes later is still shown, or said when the form is next opened within
   the ten minutes. When the guest has sent again by then, the form waits for the later answer, says above it that the earlier one
   arrived, and says nothing of a refusal of the earlier one, nor of its arrival while the later one's sent screen is open. The sentence
-  about an arrival goes with the form that said it, so nobody reads it at the next opening as the answer to the later one.
+  about an arrival goes with the form that said it, and calls the earlier enquiry one sent before the last, so nobody reads it at the
+  next opening as the answer to the later one. When both arrived after the form was closed, the next opening speaks of the last one only.
 - **Reduced motion.** The gold dot in the dollhouse keeps still, and the view comes to rest. The tour asks the browser for that
   preference once and reads it from there, so the dot no longer asks anew in every frame; a change of it still counts at once.
 
