@@ -78,7 +78,6 @@ src/components/editor/cockpit/__tests__/AutoFillPrompt.room-floor.test.tsx
 src/components/editor/cockpit/__tests__/CanvasLayerControls.device-day.test.tsx
 src/components/editor/cockpit/__tests__/CanvasLayerControls.test.tsx
 src/components/editor/cockpit/__tests__/ChromeFold.test.tsx
-src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx
 src/components/editor/cockpit/__tests__/CockpitMinimap.test.tsx
 src/components/editor/cockpit/__tests__/CockpitRightDock.test.tsx
 src/components/editor/cockpit/__tests__/CockpitTopBar.test.tsx
@@ -95,7 +94,6 @@ src/components/editor/cockpit/__tests__/LensSheet.test.tsx
 src/components/editor/cockpit/__tests__/OpsLensPanel.test.tsx
 src/components/editor/cockpit/__tests__/PhaseLayoutSnapshotAction.test.tsx
 src/components/editor/cockpit/__tests__/PlannerCockpit.lenses.test.tsx
-src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx
 src/components/editor/cockpit/__tests__/PowerLensPanel.test.tsx
 src/components/editor/cockpit/__tests__/ReferencePanels.test.tsx
 src/components/editor/cockpit/__tests__/ReferenceRoomHeader.test.tsx
@@ -105,6 +103,7 @@ src/components/editor/cockpit/__tests__/RoomResolveCaption.test.tsx
 src/components/editor/cockpit/__tests__/ToolPill.test.tsx
 src/components/editor/cockpit/__tests__/WhenRibbon.client.test.tsx
 src/components/editor/cockpit/__tests__/WhenRibbon.clock-change.test.tsx
+src/components/editor/cockpit/__tests__/WhenRibbon.fold.test.tsx
 src/components/editor/cockpit/__tests__/WhenRibbon.question-keys.test.tsx
 src/components/editor/cockpit/__tests__/WhenRibbon.question-place.test.tsx
 src/components/editor/cockpit/__tests__/WhenRibbon.question-sweep.test.tsx
@@ -194,6 +193,7 @@ src/pages/__tests__/HallkeeperPage.away-tablet.test.tsx
 src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx
 src/pages/__tests__/HallkeeperPage.scope-moved.test.tsx
 src/pages/__tests__/HallkeeperPage.test.tsx
+src/pages/__tests__/HallkeeperPage.work-kept.test.tsx
 src/pages/fresh/__tests__/fresh.test.tsx
 src/pages/hallkeeper/__tests__/DayBoardChangeover.test.tsx
 src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx

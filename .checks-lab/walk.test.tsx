@@ -373,6 +373,38 @@ async function walk(seed: number, steps: number): Promise<readonly string[]> {
     look();
     const q = question();
     const asked = notice();
+    // In the walks where fields are put back: after a save with no answer, often at once what may have undone it, and then
+    // the next save. Left to chance alone, the two hardly ever met.
+    if (putting && lost !== null && q === null && asked === null && !saving() && pick() < 0.6) {
+      const { fields, from } = lost;
+      const landed = fields.filter((field) => layout[field] !== from[field]);
+      const chance = pick();
+      if (looked === null && chance < 0.45 && fields.length > 0) {
+        const field = one(landed.length > 0 ? landed : fields);
+        const mine = json(from[field]);
+        step = `${log.length} colleague puts back ${field}=${mine}`;
+        log.push(step);
+        if (layout[field] === mine) { writes += 1; others.push({ field, back: false }); }
+        layout = { ...layout, [field]: mine };
+        writes += 1;
+        by[field] = "colleague";
+        others.push({ field, back: true });
+        met.putBack += 1;
+      } else if (chance < 0.55) {
+        step = `${log.length} a table is moved`;
+        log.push(step);
+        writes += 1;
+        revision += 1;
+        others.push({ field: null, back: false });
+      } else {
+        await send("Save");
+        await quiesce();
+      }
+      look();
+      judge();
+      if (violations.length > 0) break;
+      continue;
+    }
     const choice = pick();
     if (q !== null) {
       const name = one(["Keep editing", "Discard changes", "Save and close"]);

@@ -10,12 +10,13 @@ import { EventInstructionsSchema, emptyEventInstructions, type EventInstructions
 // Stored event details, read field by field (T-1016)
 //
 // What a layout holds under metadata.instructions was checked by the API when it
-// was saved, and can stop reading as event details afterwards: a person's
-// erasure takes a name out of a text that was at its full length and puts a
-// longer word there, or takes it out of the middle of somebody else's email
-// address. Read as one, the whole set is then no set at all: the Event details
-// sheet opened empty and offered Save, and the save wrote over everything there
-// was, the guests' allergies included.
+// was saved, and can stop reading as event details afterwards. Until T-993 a
+// person's erasure took a name out of a text that was at its full length and put
+// a longer word there, or took it out of the middle of somebody else's email
+// address. It now puts right what it rewords, and does not mend details that
+// already did not read. Read as one, the whole set is then no set at all: the
+// Event details sheet opened empty and offered Save, and the save wrote over
+// everything there was, the guests' allergies included.
 //
 // Read field by field, what reads is itself, and a field that does not is named
 // and kept as it is stored. The sheet shows the first and names the second, and

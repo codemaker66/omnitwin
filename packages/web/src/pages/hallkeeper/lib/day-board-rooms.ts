@@ -8,6 +8,7 @@ import {
   type DayBoardTone,
   type UnownedRequest,
 } from "./day-board-state.js";
+import { certain } from "./pictured-room.js";
 
 // ---------------------------------------------------------------------------
 // The rooms board (the Day Board in the desks' register, read room by room
@@ -246,23 +247,47 @@ function crewParts(rooms: readonly string[]): readonly SummaryPart[] {
   return [{ strong: `${countWord(rooms.length)} turn-rounds`, tone: "copper" }, ` have nobody on setup: ${listed([...new Set(rooms)])}.`];
 }
 
-/** Functions, as the plane counts them: a room can hold a live function and
- *  the next one getting ready, and both are said. */
+/** What the sentence calls a slot that is not a confirmed booking. */
+const NOT_BOOKED: readonly (readonly [Exclude<DayBoardSlot["kind"], "ink">, string, string])[] = [
+  ["hold", "option", "options"], ["viewing", "viewing", "viewings"],
+  ["internal_block", "house block", "house blocks"], ["prospect", "enquiry", "enquiries"],
+];
+
+/** What has its time now and is no function: "One option is down for this
+ *  time." The clock alone does not say that anyone came. */
+function downForNow(slots: readonly DayBoardSlot[]): readonly SummaryPart[] {
+  const now = slots.filter((slot) => slot.state === "live" && !certain(slot));
+  if (now.length === 0) return [];
+  const named = NOT_BOOKED.flatMap(([kind, one, many]) => {
+    const count = now.filter((slot) => slot.kind === kind).length;
+    return count === 0 ? [] : [`${countWord(count)} ${plural(count, one, many)}`];
+  });
+  const [first = "", ...rest] = named;
+  return [`${listed([first, ...rest.map((name) => name.toLowerCase())])} ${plural(now.length, "is", "are")} down for this time.`];
+}
+
+/** Functions, as the rooms hold them: a room can have a live function and the
+ *  next one getting ready, and both are said. Only a confirmed booking, or a
+ *  room seen in use, is a function: an option may never be taken up. */
 function activityParts(lanes: readonly DayBoardLane[]): readonly SummaryPart[] {
   const slots = lanes.flatMap((lane) => lane.slots);
-  const live = slots.filter((slot) => slot.state === "live").length;
-  const ready = slots.filter((slot) => GETTING_READY.has(slot.state)).length;
+  const functions = slots.filter(certain);
+  const live = functions.filter((slot) => slot.state === "live").length;
+  const ready = functions.filter((slot) => GETTING_READY.has(slot.state)).length;
+  const others = downForNow(slots);
   if (live > 0 && ready > 0) {
-    return [`${countWord(live)} ${plural(live, "function is", "functions are")} live and ${countWord(ready).toLowerCase()} ${plural(ready, "is", "are")} getting ready.`];
+    return sentences([[`${countWord(live)} ${plural(live, "function is", "functions are")} live and ${countWord(ready).toLowerCase()} ${plural(ready, "is", "are")} getting ready.`], others]);
   }
-  if (live > 0) return [`${countWord(live)} ${plural(live, "function is", "functions are")} live.`];
-  if (ready > 0) return [`${countWord(ready)} ${plural(ready, "function is", "functions are")} getting ready.`];
-  const ahead = slots.filter((slot) => slot.state === "scheduled").length;
-  if (ahead > 0) return [`${countWord(ahead)} ${plural(ahead, "booking is", "bookings are")} still to come.`];
-  const clearing = lanes.filter((lane) => lane.slots.some((slot) => slot.state === "clear-down")).length;
-  if (clearing > 0) return [`${countWord(clearing)} ${plural(clearing, "room is", "rooms are")} clearing down.`];
-  const busy = lanes.some((lane) => lane.slots.some((slot) => slot.state !== "done"));
-  return busy ? [] : ["Every room is done for the day."];
+  if (live > 0) return sentences([[`${countWord(live)} ${plural(live, "function is", "functions are")} live.`], others]);
+  if (ready > 0) return sentences([[`${countWord(ready)} ${plural(ready, "function is", "functions are")} getting ready.`], others]);
+  // An option's setup hour is not a function getting ready: it is still to come.
+  const ahead = slots.filter((slot) => slot.state === "scheduled" || GETTING_READY.has(slot.state)).length;
+  if (ahead > 0) return sentences([others, [`${countWord(ahead)} ${plural(ahead, "booking is", "bookings are")} still to come.`]]);
+  const clearing = lanes.filter((lane) => lane.slots.some((slot) => slot.state === "clear-down" && certain(slot))).length;
+  if (clearing > 0) return sentences([others, [`${countWord(clearing)} ${plural(clearing, "room is", "rooms are")} clearing down.`]]);
+  // Nobody clears down after an option that was not taken up.
+  const busy = slots.some((slot) => slot.state !== "done" && (slot.state !== "clear-down" || certain(slot)));
+  return busy ? others : ["Every room is done for the day."];
 }
 
 /** Clauses one after another, a space between each. */
@@ -272,10 +297,10 @@ function sentences(clauses: readonly (readonly SummaryPart[])[]): readonly Summa
 
 /**
  * One sentence of what matters on the day shown, or null when nothing is
- * booked (the board says that in its own words). Today it names the rooms at
- * risk, the rooms with a change to read, the requests nobody has and how
- * many rooms are live or getting ready; another day says how much is booked,
- * anything already at risk and any change to read.
+ * booked (the board says that in its own words) and nobody waits. Today it
+ * names the rooms at risk, the rooms with a change to read, the requests
+ * nobody has and how many rooms are live or getting ready; another day says
+ * how much is booked, anything already at risk and any change to read.
  */
 export function boardSummary(input: {
   readonly lanes: readonly DayBoardLane[];
@@ -295,7 +320,8 @@ export function boardSummary(input: {
   const late = input.arrivals?.late ?? [];
   const soon = input.arrivals?.soon ?? [];
   const bookings = lanes.reduce((sum, lane) => sum + lane.slots.length, 0);
-  if (bookings === 0) return null;
+  // A request can wait on a day with nothing booked, and is said first there too.
+  if (bookings === 0) return today && unowned.length > 0 ? sentences([requestParts(lanes, unowned, nowMs), ["Nothing scheduled today."]]) : null;
   const risk = riskParts(lanes, today);
   if (!today) {
     const rooms = lanes.filter((lane) => lane.slots.length > 0).length;

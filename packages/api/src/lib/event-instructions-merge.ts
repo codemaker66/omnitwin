@@ -48,13 +48,13 @@ import {
 // defaults, the Martyn's Law record normalised, so a key that an older record
 // lacks is never taken for a change.
 //
-// A stored field that no longer reads as event details (a person's erasure can
-// leave one, event-instructions-read.ts) is kept as it is stored: every sheet
-// has it blank, so a save that leaves it alone changes nothing there, and one
-// that puts something in its place is a collision like any other. A sheet that
-// told the person which field it is sends that collision with the save (T-1016).
-// One such field used to make the whole stored set read as empty, and any save
-// wrote over all of it.
+// A stored field that no longer reads as event details (a person's erasure left
+// some until T-993, event-instructions-read.ts) is kept as it is stored: every
+// sheet has it blank, so a save that leaves it alone changes nothing there, and
+// one that puts something in its place is a collision like any other. A sheet
+// that told the person which field it is sends that collision with the save
+// (T-1016). One such field used to make the whole stored set read as empty, and
+// any save wrote over all of it.
 // ---------------------------------------------------------------------------
 
 /** One value changed on the sheet and elsewhere, differently. */

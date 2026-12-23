@@ -1271,8 +1271,8 @@
  },
  "blank-sections-sent": {
   "file": "packages/web/src/lib/event-details-draft.ts",
-  "from": "(opened?.[key] ?? null) === null && readsTheSame(held, AS_FIRST_ADDED[key]) ? null : held;",
-  "to": "held;"
+  "from": "(opened?.[key] ?? null) === null && readsTheSame(held, AS_FIRST_ADDED[key]);",
+  "to": "false;"
  },
  "emptied-section-removed-whole": {
   "file": "packages/web/src/lib/event-details-draft.ts",
@@ -1321,8 +1321,8 @@
  },
  "email-line-in-its-name": {
   "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
-  "from": "  return under === undefined ? field : <div>{field}{under}</div>;",
-  "to": "  return under === undefined ? field : <label>{label}{under}{field}</label>;"
+  "from": "      {children}\n      {error !== undefined && error !== null && (\n        <span style={{ fontSize: 11, color: \"#ef4444\" }}>{error}</span>",
+  "to": "      {children}{under}\n      {error !== undefined && error !== null && (\n        <span style={{ fontSize: 11, color: \"#ef4444\" }}>{error}</span>"
  },
  "period-without-an-event-wrong": {
   "file": "packages/web/src/lib/allergy-note-kept.ts",
@@ -1343,5 +1343,10 @@
   "file": "packages/web/src/components/editor/RememberDietaryNote.tsx",
   "from": " or, with no dated event, until {KEPT_WITHOUT_AN_EVENT}.",
   "to": "."
+ },
+ "an-emoji-counted-as-two": {
+  "file": "packages/web/src/lib/event-details-draft.ts",
+  "from": "Array.from(text).length;",
+  "to": "text.length;"
  }
 }

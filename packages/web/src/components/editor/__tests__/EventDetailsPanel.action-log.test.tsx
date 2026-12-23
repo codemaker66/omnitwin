@@ -78,8 +78,8 @@ describe("event details save actions", () => {
 
   it("logs nothing of instructions past their length, which are kept and not cut, and logs them whole once shortened", async () => {
     const textarea = await openPanelAndAwaitHydration();
-    // An emoji takes two of the 4,000 units, and stands across the last of them.
-    const tooLong = `${"a".repeat(3999)}\u{1F95C}`;
+    // An emoji is one character, as the API counts, and here the one too many.
+    const tooLong = `${"a".repeat(4000)}\u{1F95C}`;
     fireEvent.change(textarea, { target: { value: tooLong } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await new Promise((resolve) => { setTimeout(resolve, 0); });

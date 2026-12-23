@@ -8,7 +8,7 @@
      "pkg": "api",
      "workers": 1,
      "old": {
-      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
+      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
       "paths": [
        "packages/api/src/lib/event-instructions-merge.ts",
        "packages/api/src/routes/configurations.ts"
@@ -69,7 +69,7 @@
      "dir": "packages/api",
      "run": "node ../../.checks-lab/pg-port-55477.mjs & P=$!; sleep 1; VENVIEWER_PLATFORM_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55477/venviewer_platform_test node node_modules/vitest/vitest.mjs run src/__tests__/remembered-dietary-notes-postgres.test.ts; s=$?; kill $P; exit $s",
      "old": {
-      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
+      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
       "paths": [
        "packages/api/src/lib/event-instructions-merge.ts",
        "packages/api/src/routes/configurations.ts"
@@ -101,6 +101,21 @@
      "name": "types-faults",
      "dir": ".",
      "run": "node .checks-lab/run.mjs types"
+    },
+    {
+     "name": "faults-sheet-concurrent-save",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-concurrent-save"
+    },
+    {
+     "name": "faults-event-details-saved-values",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-event-details-saved-values"
+    },
+    {
+     "name": "faults-event-details-unanswered-save",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-event-details-unanswered-save"
     }
    ],
    "faults": {
@@ -157,7 +172,7 @@
      "tests": "sheet-cases.txt",
      "pkg": "web",
      "old": {
-      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
+      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
       "paths": [
        "packages/web/src/api/configurations.ts",
        "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -206,95 +221,38 @@
      "name": "typecheck-web-e2e",
      "dir": "packages/web",
      "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "faults-sheet-conflict-notice",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-conflict-notice"
+    },
+    {
+     "name": "faults-sheet-leaving",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-leaving"
+    },
+    {
+     "name": "faults-sheet-unanswered-save",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-unanswered-save"
+    },
+    {
+     "name": "faults-sheet-action-log",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-action-log"
+    },
+    {
+     "name": "faults-sheet-dietary",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-dietary"
+    },
+    {
+     "name": "faults-sheet-remember",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-remember"
     }
-   ],
-   "faults": {
-    "against": "new.txt",
-    "pkg": "web",
-    "names": [
-     "base-not-sent",
-     "collision-shown-as-failure",
-     "close-ignores-collision",
-     "remember-trusts-any-save",
-     "collision-notice-stays",
-     "collision-code-misread",
-     "stored-copy-not-shown",
-     "typing-replaced-by-stored-copy",
-     "close-called-off-by-stored-copy",
-     "choice-not-sent",
-     "base-moved-by-the-choice",
-     "failure-takes-the-choice-away",
-     "second-refusal-keeps-the-first-copy",
-     "replace-without-a-name",
-     "replace-pressable-while-saving",
-     "use-saved-pressable-while-saving",
-     "notice-outlives-a-reopening",
-     "base-moved-to-a-copy-never-shown",
-     "ordinary-save-goes-over",
-     "saved-not-in-the-opening-copy",
-     "saved-not-in-the-draft",
-     "other-typing-dropped",
-     "reload-though-the-fields-would-do",
-     "no-reload-where-a-value-does-not-read",
-     "old-failure-stays",
-     "venue-note-called-remembered",
-     "venue-note-would-be-remembered",
-     "taken-words-outlive-typing",
-     "taken-words-outlive-a-save",
-     "removed-block-comes-back-blank",
-     "added-contact-without-its-name",
-     "added-contact-with-the-name-of-now",
-     "misplaced-value-taken-as-read",
-     "removed-value-left-in",
-     "put-back-still-asked-about",
-     "saved-words-typed-still-asked-about",
-     "added-block-read-as-nothing",
-     "unknown-place-called-settled",
-     "a-refusal-of-nothing-shown-as-a-choice",
-     "second-change-not-said",
-     "whole-list-not-said",
-     "emptying-not-said",
-     "empty-shown-as-nothing",
-     "out-of-the-sheets-order",
-     "long-text-never-cut",
-     "long-text-never-whole",
-     "fields-answer-says-one",
-     "reload-does-not-say-so",
-     "wait-for-the-name-not-said",
-     "answers-too-small",
-     "save-beside-the-notice",
-     "closing-offers-a-save",
-     "notice-beside-the-question",
-     "keyboard-not-moved",
-     "keyboard-taken-from-the-fields",
-     "keyboard-left-behind-on-closing",
-     "notice-not-said",
-     "notice-read-twice",
-     "field-not-brought-into-view",
-     "keyboard-lost-after-the-answer",
-     "whole-value-not-focused",
-     "unanswered-not-kept",
-     "refusal-taken-as-unanswered",
-     "gateway-taken-as-refusal",
-     "no-read-before-save",
-     "unread-layout-saved-anyway",
-     "unreadable-layout-saved-anyway",
-     "read-not-saved-against",
-     "unanswered-called-saved",
-     "found-stored-not-called-saved",
-     "found-stored-not-logged",
-     "found-stored-not-shown",
-     "unanswered-outlives-reopening",
-     "read-takes-no-time-limit",
-     "unanswered-sections-not-looked-into",
-     "unanswered-stored-not-seen",
-     "unanswered-added-block-kept-blank",
-     "section-title-wrong",
-     "collision-put-on-another-sheet",
-     "unreadable-answer-taken-as-empty",
-     "keyboard-lost-after-a-failed-answer"
-    ]
-   }
+   ]
   },
   "3": {
    "steps": [
@@ -306,14 +264,14 @@
     {
      "name": "probe-walks",
      "dir": "packages/web",
-     "run": "cp ../../.checks-lab/walk.test.tsx src/components/editor/__tests__/zz-walk.test.tsx && WALKS=480 node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-walk.test.tsx; s=$?; rm -f src/components/editor/__tests__/zz-walk.test.tsx; exit $s"
+     "run": "cp ../../.checks-lab/walk.test.tsx src/components/editor/__tests__/zz-walk.test.tsx && WALKS=960 node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-walk.test.tsx; s=$?; rm -f src/components/editor/__tests__/zz-walk.test.tsx; exit $s"
     },
     {
      "name": "probe-walks-on-masters-sheet",
      "dir": "packages/web",
      "run": "mkdir -p \"$LAB_OUT/before\"; export LAB_OUT=\"$LAB_OUT/before\"; cp ../../.checks-lab/walk.test.tsx src/components/editor/__tests__/zz-walk.test.tsx && WALKS=480 node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/zz-walk.test.tsx; s=$?; rm -f src/components/editor/__tests__/zz-walk.test.tsx; exit $s",
      "old": {
-      "commit": "7c2f43602aba5feffa4ce972b71b9bf1102114ce",
+      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
       "paths": [
        "packages/web/src/api/configurations.ts",
        "packages/web/src/components/editor/EventDetailsPanel.tsx",
@@ -339,75 +297,347 @@
      "name": "clock-in-new-york",
      "dir": "packages/web",
      "run": "sed -i 's#process.env.TZ = \"UTC\"#process.env.TZ = \"America/New_York\"#' vitest.config.ts && grep -q '\"America/New_York\"' vitest.config.ts && node node_modules/vitest/vitest.mjs run $(cat ../../.checks-lab/clock.txt | tr '\\n' ' '); s=$?; sed -i 's#process.env.TZ = \"America/New_York\"#process.env.TZ = \"UTC\"#' vitest.config.ts; exit $s"
+    },
+    {
+     "name": "faults-sheet-limits",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-limits"
+    },
+    {
+     "name": "faults-sheet-put-back",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-put-back"
+    },
+    {
+     "name": "faults-sheet-times",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-times"
+    },
+    {
+     "name": "faults-event-details-put-back",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-event-details-put-back"
+    },
+    {
+     "name": "faults-every-new-case",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-every-new-case"
     }
-   ],
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "build-for-frames",
+     "dir": ".",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-of-the-times",
+     "dir": ".",
+     "run": "QOL_SOFTWARE=1 SHEET_SIZES=desk,phone-390,phone-320 SHEET_SCREENS=times,only-added FRAMES_RESULTS=\"$LAB_OUT/results-4.txt\" node .checks-lab/journey-event-details-t1016.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
+    },
+    {
+     "name": "under-load",
+     "tests": "new.txt",
+     "pkg": "web",
+     "times": 20,
+     "busy": 3
+    },
+    {
+     "name": "api-under-load",
+     "tests": "api-cases.txt",
+     "pkg": "api",
+     "workers": 1,
+     "times": 20,
+     "busy": 3
+    },
+    {
+     "name": "faults-sheet-contact-email",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-contact-email"
+    },
+    {
+     "name": "faults-sheet-unread",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-unread"
+    },
+    {
+     "name": "faults-event-details-unread",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-event-details-unread"
+    },
+    {
+     "name": "faults-sheet-blank",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-sheet-blank"
+    },
+    {
+     "name": "faults-event-details-times",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs w-event-details-times"
+    }
+   ]
+  },
+  "types": {
+   "steps": [],
    "faults": {
-    "against": "new.txt",
+    "against": "types-new.txt",
+    "pkg": "types",
+    "workers": 2,
+    "names": [
+     "one-unread-field-empties-all",
+     "unread-not-named",
+     "a-section-is-one-place",
+     "a-nameless-person-read-in-parts"
+    ]
+   }
+  },
+  "w-sheet-concurrent-save": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-concurrent-save.txt",
     "pkg": "web",
     "names": [
-     "keyboard-never-to-save",
-     "notice-beside-an-unanswered-answer",
-     "browser-not-asked-after-unanswered",
-     "closing-question-silent-on-unanswered",
-     "back-ignores-unanswered",
-     "read-settles-while-it-could-land",
-     "second-read-skipped",
-     "late-landing-never-said",
-     "taken-back-never-waited-for",
-     "waits-for-the-same-words",
-     "too-late-taken-as-unanswered",
-     "unsettled-not-kept",
-     "replace-from-the-fixed-copy",
-     "unsaved-from-the-fixed-copy",
-     "unsettled-kept-after-taking",
-     "unsettled-outlives-a-landed-save",
-     "unsettled-outlives-reopening",
-     "yours-not-shown",
+     "close-ignores-collision",
+     "remember-trusts-any-save",
+     "collision-notice-stays",
+     "typing-replaced-by-stored-copy",
+     "close-called-off-by-stored-copy",
+     "choice-not-sent",
+     "base-moved-by-the-choice",
+     "failure-takes-the-choice-away",
+     "second-refusal-keeps-the-first-copy",
+     "replace-pressable-while-saving",
+     "use-saved-pressable-while-saving",
+     "notice-outlives-a-reopening",
+     "base-moved-to-a-copy-never-shown",
+     "ordinary-save-goes-over",
+     "save-beside-the-notice",
+     "collision-put-on-another-sheet",
+     "answer-dropped-from-the-keyboard"
+    ]
+   }
+  },
+  "w-event-details-saved-values": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-event-details-saved-values.txt",
+    "pkg": "web",
+    "names": [
+     "removed-block-comes-back-blank",
+     "added-contact-without-its-name",
+     "misplaced-value-taken-as-read",
+     "removed-value-left-in",
+     "put-back-still-asked-about",
+     "added-block-read-as-nothing",
+     "unknown-place-called-settled",
+     "whole-list-not-said",
+     "emptying-not-said",
+     "empty-shown-as-nothing",
+     "out-of-the-sheets-order",
+     "long-text-never-cut",
+     "section-title-wrong",
      "yours-from-the-saved-copy",
-     "values-not-described",
-     "answer-dropped-from-the-keyboard",
-     "answer-pressable-while-held",
-     "values-cut-short",
-     "footer-not-scrolling",
-     "close-too-small",
      "absent-part-brings-back-its-neighbours",
-     "saved-copy-from-every-collision",
-     "backdrop-ignores-unanswered",
-     "read-guard-dropped",
-     "found-stored-trusted",
-     "late-reading-trusted",
-     "found-there-trusted",
-     "failure-above-the-notice",
-     "footer-left-where-it-stood",
-     "footer-left-for-someone-typing",
-     "notice-focus-scrolls-the-footer",
-     "kept-refusal-outlives-the-read",
-     "save-switched-off-while-it-works",
-     "save-not-said-busy",
-     "save-pressable-while-it-works",
-     "replace-over-what-is-not-shown",
-     "api-words-shown",
-     "field-of-a-refusal-not-named",
-     "wait-not-said",
-     "server-error-said-as-nothing-saved",
-     "approved-said-as-in-review",
      "list-place-not-named",
-     "failed-answer-focus-scrolls-the-footer",
      "difference-left-out",
      "difference-in-yours-left-out",
      "short-values-called-cut",
      "yours-never-cut",
-     "a-lost-save-is-forgotten",
-     "a-lost-save-is-kept-in-mind-whole",
      "a-space-still-asked-about",
-     "an-emptied-section-still-asked-about",
      "put-back-with-a-space-still-asked-about",
      "nothing-against-nothing-asked",
+     "a-line-break-is-only-a-space-on-the-sheet"
+    ]
+   }
+  },
+  "w-event-details-unanswered-save": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-event-details-unanswered-save.txt",
+    "pkg": "web",
+    "names": [
+     "saved-words-typed-still-asked-about",
+     "refusal-taken-as-unanswered",
+     "gateway-taken-as-refusal",
+     "unanswered-sections-not-looked-into",
+     "unanswered-stored-not-seen",
+     "unanswered-added-block-kept-blank",
+     "late-landing-never-said",
+     "taken-back-never-waited-for",
+     "waits-for-the-same-words",
+     "too-late-taken-as-unanswered",
+     "found-there-trusted",
+     "a-lost-save-is-forgotten",
+     "a-lost-save-is-kept-in-mind-whole",
+     "an-emptied-section-still-asked-about",
      "taken-out-exactly-only",
      "a-spaced-name-is-another-person-kept-in-mind",
      "a-spaced-name-is-another-person-found",
-     "a-space-is-kept-in-mind",
-     "a-line-break-is-only-a-space-on-the-sheet",
+     "a-space-is-kept-in-mind"
+    ]
+   }
+  },
+  "w-sheet-conflict-notice": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-conflict-notice.txt",
+    "pkg": "web",
+    "names": [
+     "other-typing-dropped",
+     "no-reload-where-a-value-does-not-read",
+     "old-failure-stays",
+     "venue-note-called-remembered",
+     "venue-note-would-be-remembered",
+     "taken-words-outlive-typing",
+     "taken-words-outlive-a-save",
+     "added-contact-with-the-name-of-now",
+     "a-refusal-of-nothing-shown-as-a-choice",
+     "second-change-not-said",
+     "long-text-never-whole",
+     "fields-answer-says-one",
+     "reload-does-not-say-so",
+     "answers-too-small",
+     "notice-beside-the-question",
+     "keyboard-taken-from-the-fields",
+     "keyboard-left-behind-on-closing",
+     "notice-not-said",
+     "notice-read-twice",
+     "field-not-brought-into-view",
+     "whole-value-not-focused",
+     "keyboard-lost-after-a-failed-answer",
+     "values-not-described",
+     "values-cut-short",
+     "footer-not-scrolling",
+     "close-too-small",
+     "saved-copy-from-every-collision",
+     "failure-above-the-notice",
+     "footer-left-where-it-stood",
+     "footer-left-for-someone-typing",
+     "notice-focus-scrolls-the-footer",
+     "replace-over-what-is-not-shown",
+     "wait-not-said",
+     "server-error-said-as-nothing-saved",
+     "approved-said-as-in-review",
+     "failed-answer-focus-scrolls-the-footer"
+    ]
+   }
+  },
+  "w-sheet-leaving": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-leaving.txt",
+    "pkg": "web",
+    "names": [
+     "closing-offers-a-save",
+     "unanswered-called-saved",
+     "closing-question-silent-on-unanswered",
+     "back-ignores-unanswered"
+    ]
+   }
+  },
+  "w-sheet-unanswered-save": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-unanswered-save.txt",
+    "pkg": "web",
+    "names": [
+     "keyboard-not-moved",
+     "keyboard-lost-after-the-answer",
+     "unread-layout-saved-anyway",
+     "found-stored-not-logged",
+     "found-stored-not-shown",
+     "unanswered-outlives-reopening",
+     "read-takes-no-time-limit",
+     "keyboard-never-to-save",
+     "browser-not-asked-after-unanswered",
+     "unsettled-not-kept",
+     "replace-from-the-fixed-copy",
+     "unsaved-from-the-fixed-copy",
+     "unsettled-kept-after-taking",
+     "unsettled-outlives-reopening",
+     "backdrop-ignores-unanswered",
+     "read-guard-dropped",
+     "found-stored-trusted",
+     "late-reading-trusted",
+     "kept-refusal-outlives-the-read",
+     "save-switched-off-while-it-works",
+     "save-not-said-busy",
+     "save-pressable-while-it-works"
+    ]
+   }
+  },
+  "w-sheet-action-log": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-action-log.txt",
+    "pkg": "web",
+    "names": [
+     "special-instructions-cut",
+     "limit-one-too-far"
+    ]
+   }
+  },
+  "w-sheet-dietary": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-dietary.txt",
+    "pkg": "web",
+    "names": [
+     "period-without-an-event-wrong",
+     "period-without-an-event-not-said"
+    ]
+   }
+  },
+  "w-sheet-remember": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-remember.txt",
+    "pkg": "web",
+    "names": [
+     "client-not-told-of-no-event",
+     "unticking-leaves-it-out"
+    ]
+   }
+  },
+  "w-sheet-limits": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-limits.txt",
+    "pkg": "web",
+    "names": [
+     "collision-shown-as-failure",
+     "collision-code-misread",
+     "replace-without-a-name",
+     "wait-for-the-name-not-said",
+     "answer-pressable-while-held",
+     "closing-offers-a-held-save",
+     "notice-does-not-say-what-it-waits-for",
+     "access-notes-cut",
+     "allergies-cut",
+     "a-wrong-limit",
+     "a-text-box-left-out",
+     "counted-from-the-first-letter",
+     "never-counted",
+     "one-characters",
+     "an-emoji-counted-as-two"
+    ]
+   }
+  },
+  "w-sheet-put-back": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-put-back.txt",
+    "pkg": "web",
+    "names": [
+     "saved-not-in-the-opening-copy",
+     "unreadable-layout-saved-anyway",
+     "found-stored-not-called-saved",
+     "notice-beside-an-unanswered-answer",
+     "read-settles-while-it-could-land",
+     "second-read-skipped",
+     "unsettled-outlives-a-landed-save",
      "put-back-never-asked",
      "put-back-asked-at-once",
      "put-back-kept-unsettled",
@@ -416,13 +646,57 @@
      "put-back-from-before-a-refusal",
      "put-back-forgotten-once-answered",
      "put-back-said-as-a-refusal",
-     "put-back-asked-though-settled",
+     "put-back-asked-though-settled"
+    ]
+   }
+  },
+  "w-sheet-times": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-times.txt",
+    "pkg": "web",
+    "names": [
+     "yours-not-shown",
+     "times-by-the-house-always",
+     "clock-not-said",
+     "clock-said-to-everyone",
+     "a-new-deadline-starts-at-a-time",
+     "blank-deadline-sent",
+     "blank-door-time-sent",
+     "touched-deadline-dropped",
+     "touched-door-time-dropped",
+     "chosen-phase-dropped",
+     "chosen-kind-dropped",
+     "half-a-time-taken-away",
+     "a-begun-time-left-out",
+     "left-out-not-said",
+     "half-a-briefing-not-said",
+     "notice-times-by-the-device",
+     "blank-row-shown-as-theirs"
+    ]
+   }
+  },
+  "w-event-details-put-back": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-event-details-put-back.txt",
+    "pkg": "web",
+    "names": [
      "written-time-not-looked-at",
      "other-changes-not-looked-at",
      "other-details-not-looked-at",
      "the-rest-not-looked-at",
      "landed-beside-it-not-counted",
-     "read-otherwise-not-counted",
+     "read-otherwise-not-counted"
+    ]
+   }
+  },
+  "w-every-new-case": {
+   "steps": [],
+   "faults": {
+    "against": "new.txt",
+    "pkg": "web",
+    "names": [
      "only-written-not-counted",
      "untouched-fields-asked-about",
      "not-looked-inside-sections",
@@ -443,63 +717,56 @@
     ]
    }
   },
-  "4": {
-   "steps": [
-    {
-     "name": "under-load",
-     "tests": "new.txt",
-     "pkg": "web",
-     "times": 20,
-     "busy": 3
-    },
-    {
-     "name": "api-under-load",
-     "tests": "api-cases.txt",
-     "pkg": "api",
-     "workers": 1,
-     "times": 20,
-     "busy": 3
-    }
-   ],
+  "w-sheet-contact-email": {
+   "steps": [],
    "faults": {
-    "against": "new.txt",
+    "against": "caught-by-sheet-contact-email.txt",
     "pkg": "web",
     "names": [
-     "times-by-the-house-always",
-     "clock-not-said",
-     "clock-said-to-everyone",
-     "a-new-deadline-starts-at-a-time",
-     "a-new-door-time-starts-at-a-time",
-     "blank-deadline-sent",
-     "blank-door-time-sent",
-     "touched-deadline-dropped",
-     "touched-door-time-dropped",
-     "chosen-phase-dropped",
-     "chosen-kind-dropped",
-     "a-time-taken-out-is-dropped",
-     "a-time-taken-out-is-kept",
-     "the-year-two-taken",
-     "the-hour-given-twice-moves",
-     "half-a-time-taken-away",
-     "a-begun-time-left-out",
+     "base-not-sent",
+     "api-words-shown",
+     "field-of-a-refusal-not-named",
      "save-not-held",
      "reason-not-by-save",
-     "closing-offers-a-held-save",
-     "notice-does-not-say-what-it-waits-for",
-     "left-out-not-said",
      "hold-not-tied-as-invalid",
-     "half-a-briefing-not-said",
-     "notice-times-by-the-device",
-     "blank-row-shown-as-theirs",
-     "special-instructions-cut",
-     "access-notes-cut",
-     "allergies-cut",
-     "limit-one-too-far",
-     "a-wrong-limit",
-     "a-text-box-left-out",
-     "counted-from-the-first-letter",
-     "never-counted",
-     "one-characters",
+     "email-not-looked-at",
+     "email-said-while-typing",
+     "email-line-in-its-name"
+    ]
+   }
+  },
+  "w-sheet-unread": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-unread.txt",
+    "pkg": "web",
+    "names": [
+     "stored-copy-not-shown",
+     "saved-not-in-the-draft",
+     "reload-though-the-fields-would-do",
+     "unanswered-not-kept",
+     "no-read-before-save",
+     "read-not-saved-against"
+    ]
+   }
+  },
+  "w-event-details-unread": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-event-details-unread.txt",
+    "pkg": "web",
+    "names": [
+     "unreadable-answer-taken-as-empty"
+    ]
+   }
+  },
+  "w-sheet-blank": {
+   "steps": [],
+   "faults": {
+    "against": "caught-by-sheet-blank.txt",
+    "pkg": "web",
+    "names": [
+     "a-new-door-time-starts-at-a-time",
      "blank-sections-sent",
      "emptied-section-removed-whole",
      "blank-door-sent",
@@ -507,28 +774,20 @@
      "door-dropped-with-its-times",
      "a-door-starts-with-a-label",
      "save-and-footer-disagree",
-     "label-not-asked-for",
-     "email-not-looked-at",
-     "email-said-while-typing",
-     "email-line-in-its-name",
-     "period-without-an-event-wrong",
-     "period-without-an-event-not-said",
-     "client-not-told-of-no-event",
-     "unticking-leaves-it-out"
+     "label-not-asked-for"
     ]
    }
   },
-  "types": {
+  "w-event-details-times": {
    "steps": [],
    "faults": {
-    "against": "types-new.txt",
-    "pkg": "types",
-    "workers": 2,
+    "against": "caught-by-event-details-times.txt",
+    "pkg": "web",
     "names": [
-     "one-unread-field-empties-all",
-     "unread-not-named",
-     "a-section-is-one-place",
-     "a-nameless-person-read-in-parts"
+     "a-time-taken-out-is-dropped",
+     "a-time-taken-out-is-kept",
+     "the-year-two-taken",
+     "the-hour-given-twice-moves"
     ]
    }
   }

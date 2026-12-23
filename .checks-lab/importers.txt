@@ -63,9 +63,11 @@ src/components/editor/__tests__/GuestEnquiryModal.sending.test.tsx
 src/components/editor/__tests__/GuestEnquiryModal.test.tsx
 src/components/editor/__tests__/ObjectNotePanel.leaving.test.tsx
 src/components/editor/__tests__/ObjectNotePanel.test.tsx
+src/components/editor/__tests__/SubmitForReviewPanel.venue-answer.test.tsx
 src/components/editor/__tests__/VerticalToolbox.test.tsx
 src/components/editor/__tests__/restored-work-autosave.test.tsx
 src/components/editor/__tests__/send-layout-request-ownership.test.ts
+src/components/editor/__tests__/submit-what-is-on-screen.test.tsx
 src/components/editor/__tests__/visitor-plan-pdf-as-drawn.test.tsx
 src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx
 src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx
@@ -107,4 +109,5 @@ src/stores/__tests__/editor-store-request-ownership.test.ts
 src/stores/__tests__/editor-store-save-facts.test.ts
 src/stores/__tests__/editor-store-startup-handoff.test.ts
 src/stores/__tests__/editor-store-whole-characters.test.ts
+src/stores/__tests__/plan-format-newer.test.ts
 src/twin/__tests__/TwinEnquiryModal.test.tsx

@@ -45,14 +45,14 @@ export function withoutWhatIsBlank(draft: EventInstructions, opened: EventInstru
       .filter((door, i) => !isBlankDoor(door, i, opened))
       .map((door): DoorScheduleEntry => ({ ...door, events: door.events.filter((one) => !isBlankEvent(one)) })),
   };
-  const added = <K extends "accessibility" | "dietary" | "doorSchedule">(key: K, held: EventInstructions[K]): EventInstructions[K] | null =>
-    (opened?.[key] ?? null) === null && readsTheSame(held, AS_FIRST_ADDED[key]) ? null : held;
+  const onlyAdded = (key: "accessibility" | "dietary" | "doorSchedule", held: unknown): boolean =>
+    (opened?.[key] ?? null) === null && readsTheSame(held, AS_FIRST_ADDED[key]);
   return {
     ...draft,
     phaseDeadlines: draft.phaseDeadlines.filter((one) => !isBlankDeadline(one)),
-    accessibility: added("accessibility", draft.accessibility),
-    dietary: added("dietary", draft.dietary),
-    doorSchedule: added("doorSchedule", doors),
+    accessibility: onlyAdded("accessibility", draft.accessibility) ? null : draft.accessibility,
+    dietary: onlyAdded("dietary", draft.dietary) ? null : draft.dietary,
+    doorSchedule: onlyAdded("doorSchedule", doors) ? null : doors,
   };
 }
 
@@ -78,6 +78,9 @@ export const TEXT_BOXES: readonly { readonly at: string; readonly max: number; r
 
 const figures = (count: number): string => count.toLocaleString("en-GB");
 const characters = (count: number): string => `${figures(count)} ${count === 1 ? "character" : "characters"}`;
+
+/** A text's length as the API's limits count it: an emoji is one character, where String.length has two. */
+const lengthOf = (text: string): number => Array.from(text).length;
 
 /**
  * What a text box says as it fills. Everything typed or pasted stays in it: text
@@ -118,7 +121,7 @@ export function draftNotes(draft: EventInstructions, opened: EventInstructions |
   };
   return [
     ...emailNote(draft.dayOfContact),
-    ...TEXT_BOXES.flatMap(({ at, max, sent }) => lengthNote(at, sent(draft).length, max)),
+    ...TEXT_BOXES.flatMap(({ at, max, sent }) => lengthNote(at, lengthOf(sent(draft)), max)),
     ...draft.phaseDeadlines.flatMap((one, i) =>
       time(`phaseDeadlines.${String(i)}.deadline`, one.deadline, isBlankDeadline(one), "A phase deadline needs a date and a time before this can be saved.")),
     ...(draft.doorSchedule?.entries ?? []).flatMap((door, i) => [

@@ -6,13 +6,14 @@ import { AS_FIRST_ADDED, fieldLabel, isRecord, readsTheSameAt, sameValue } from 
 // Fields of a layout's event details that can't be shown (T-1016)
 //
 // A stored field can stop reading as event details after it was saved
-// (packages/types event-instructions-read): a person's erasure makes a text at
-// its full length longer still, or takes a name out of the middle of an email
-// address. The sheet shows every other field, leaves that one blank, and names
-// it. Left blank, it stays on the layout as it is stored. Where the person puts
-// something in its place, having been told, the save says so to the API, which
-// would otherwise refuse it: it carries what the sheet was told is stored there,
-// so the API writes over that and nothing else.
+// (packages/types event-instructions-read): until T-993 a person's erasure made
+// a text at its full length longer still, or took a name out of the middle of an
+// email address, and it mends none that it finds so. The sheet shows every other
+// field, leaves that one blank, and names it. Left blank, it stays on the layout
+// as it is stored. Where the person puts something in its place, having been
+// told, the save says so to the API, which would otherwise refuse it: it carries
+// what the sheet was told is stored there, so the API writes over that and
+// nothing else.
 // ---------------------------------------------------------------------------
 
 /** What saving the sheet as it stands does to a field that can't be shown. */

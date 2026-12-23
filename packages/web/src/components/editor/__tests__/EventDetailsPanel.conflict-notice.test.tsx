@@ -225,7 +225,8 @@ describe("what the sheet shows when a save meets a change made since it was open
     ]);
   });
 
-  const onTheDay = (hour: number): string => new Date(2026, 11, 12, hour).toISOString();
+  // By the venue's clock, which in December is UTC (T-1016).
+  const onTheDay = (hour: number): string => new Date(Date.UTC(2026, 11, 12, hour)).toISOString();
   const doors = (lastNote: string): object => ({ entries: ["Front door", "Side door", "Service door", "Courtyard gate"].map((label, i) => ({
     label, events: [{ at: onTheDay(15), kind: "open", note: "" }, { at: onTheDay(19), kind: "lock", note: i === 3 ? lastNote : "" }],
   })) });

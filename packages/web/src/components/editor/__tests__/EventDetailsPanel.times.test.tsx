@@ -29,6 +29,8 @@ const holding = (details: Partial<EventInstructions>): void => { layout = layout
 const before = process.env["TZ"];
 
 beforeEach(() => {
+  // A device on no venue's clock, unless a case says where it is.
+  process.env["TZ"] = "UTC";
   vi.clearAllMocks();
   holding(HELD);
   getConfigMock.mockReset().mockImplementation(() => layout.read());

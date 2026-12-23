@@ -6,4 +6,4 @@ The Event details sheet: what a save with no answer may write over, stored field
 texts past their limit, sections only added, an address half typed. The new cases on master's own route and sheet, and as changed;
 every test file that reaches a changed module and every web test that reads source files (lists read from the merged tree); lint,
 typechecks, the platform and integration PostgreSQL gates, planted faults, twenty repeats beside busy processes, the clock cases in
-three zones, and probes of the sheet against the API's own merge.
+three zones, probes of the sheet against the API's own merge, and photographs of the times on a device abroad.

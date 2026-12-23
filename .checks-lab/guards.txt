@@ -60,8 +60,11 @@ src/components/editor/__tests__/PlacementNotice.test.tsx
 src/components/editor/__tests__/PlannerScene.surveyed-room.test.tsx
 src/components/editor/__tests__/PlannerScene.test.tsx
 src/components/editor/__tests__/SaveSendPanel.test.tsx
+src/components/editor/__tests__/review-move-refusal.test.ts
+src/components/editor/cockpit/__tests__/CockpitBottom.test.tsx
 src/components/editor/cockpit/__tests__/CockpitNavRail.lenses.test.tsx
 src/components/editor/cockpit/__tests__/CostsLensPanel.test.tsx
+src/components/editor/cockpit/__tests__/PlannerCockpit.test.tsx
 src/components/editor/cockpit/__tests__/chrome-fold-css.test.ts
 src/components/editor/cockpit/__tests__/when-ribbon-drawing.test.ts
 src/components/editor/cockpit/__tests__/when-ribbon-foot-style.test.ts

@@ -7,7 +7,7 @@ import {
 import { mergeInstructions, settledInstructions, unreadIn, type InstructionsCollision } from "../../../../api/src/lib/event-instructions-merge.js";
 import { normalizeForSave } from "../../components/editor/EventDetailsPanel.js";
 import { detailsIn } from "../event-details-conflict.js";
-import { NEW_DEADLINE, NEW_DOOR, NEW_DOOR_EVENT, withoutWhatIsBlank } from "../event-details-draft.js";
+import { NEW_DEADLINE, NEW_DOOR, NEW_DOOR_EVENT, draftNotes, whySaveWaits, withoutWhatIsBlank } from "../event-details-draft.js";
 import { AS_FIRST_ADDED, cutWhereAlike, draftWithSaved, openedWithSaved, savedFields, stillCollides } from "../event-details-saved-values.js";
 import { unreadOutcome, unreadToReplace } from "../event-details-unread.js";
 
@@ -79,10 +79,15 @@ function put(copy: unknown, [key, ...rest]: readonly string[], value: unknown): 
   return out;
 }
 
-/** The draft with something added to it and not touched: a section, a door, a deadline, a door's time. */
-function withBlanks(draft: EventInstructions): EventInstructions {
+/** Whether the sheet holds Save over the draft as it stands: nothing is sent then. */
+const heldBack = (draft: EventInstructions, opened: EventInstructions): boolean => whySaveWaits(draftNotes(draft, opened)) !== null;
+/**
+ * The draft with something added to it and not touched: a section the layout has not got (one it has, taken off and added
+ * again, is that section emptied, and is sent so), a door, a deadline, a door's time.
+ */
+function withBlanks(draft: EventInstructions, opened: EventInstructions): EventInstructions {
   const some = <T>(held: readonly T[], blank: T): T[] => random() < 0.4 ? [...held, blank] : [...held];
-  const section = <K extends "accessibility" | "dietary" | "doorSchedule">(key: K): EventInstructions[K] => draft[key] ?? (random() < 0.4 ? structuredClone(AS_FIRST_ADDED[key]) as EventInstructions[K] : draft[key]);
+  const section = <K extends "accessibility" | "dietary" | "doorSchedule">(key: K): EventInstructions[K] => draft[key] ?? (opened[key] === null && random() < 0.4 ? structuredClone(AS_FIRST_ADDED[key]) as EventInstructions[K] : draft[key]);
   const doorSchedule = section("doorSchedule");
   return {
     ...draft, phaseDeadlines: some(draft.phaseDeadlines, { ...NEW_DEADLINE }), accessibility: section("accessibility"), dietary: section("dietary"),
@@ -92,19 +97,21 @@ function withBlanks(draft: EventInstructions): EventInstructions {
 
 describe("a refused save, answered with what is saved, against the API's own merge", () => {
   it("loses no typing, overwrites nothing, and does not collide there again", { timeout: 170000 }, () => {
-    const count = { layouts: 0, refused: 0, collisions: 0, cutShort: 0, longAndWhole: 0, nothingLeft: 0, changedBetween: 0, askedAgain: 0, typedOn: 0, settledByTyping: 0, askedForNothing: 0, withBlanks: 0 };
+    const count = { layouts: 0, refused: 0, collisions: 0, cutShort: 0, longAndWhole: 0, nothingLeft: 0, changedBetween: 0, askedAgain: 0, typedOn: 0, settledByTyping: 0, askedForNothing: 0, withBlanks: 0, heldBack: 0 };
     const places = new Set<string>();
     for (let n = 0; n < 12000; n += 1) {
       count.layouts += 1;
       const opened = changed(changed(emptyEventInstructions(), 0.6), 0.2);
       const stored = changed(opened, 0.35);
       const typedIn = changed(opened, 0.35);
-      const draft = withBlanks(typedIn);
+      const draft = withBlanks(typedIn, opened);
+      // A new door where a stored one was taken off stands in its place, and is asked for its label.
+      if (heldBack(draft, opened)) { count.heldBack += 1; expect(draft.doorSchedule?.entries.some((door) => door.label === ""), JSON.stringify({ n, opened, draft })).toBe(true); continue; }
       const sent = normalizeForSave(draft, opened);
       // What was only added and not touched is no part of a save: the same save goes without it.
       if (JSON.stringify(draft) !== JSON.stringify(typedIn)) count.withBlanks += 1;
       expect(JSON.stringify(sent), JSON.stringify({ n, opened, draft })).toBe(JSON.stringify(normalizeForSave(typedIn, opened)));
-      expect(JSON.stringify(normalizeForSave(withBlanks(opened), opened)), JSON.stringify({ n, opened })).toBe(JSON.stringify(normalizeForSave(opened, opened)));
+      expect(JSON.stringify(normalizeForSave(withBlanks(opened, opened), opened)), JSON.stringify({ n, opened })).toBe(JSON.stringify(normalizeForSave(opened, opened)));
       const first = mergeInstructions(opened, sent, stored);
       if (first.kind === "merged") continue;
       const told = plain(first.collisions) as readonly InstructionsCollision[];
@@ -158,7 +165,9 @@ describe("a refused save, answered with what is saved, against the API's own mer
 
       // The person types on before answering. A field the sheet calls settled is one the API would not refuse, and what is
       // used is then only what still stands.
-      const typed = withBlanks(changed(typedIn, 0.25));
+      const typedNext = changed(typedIn, 0.25);
+      const dressed = withBlanks(typedNext, opened);
+      const typed = heldBack(dressed, opened) ? typedNext : dressed;
       count.typedOn += 1;
       const standing = told.filter((one) => stillCollides(one, opened, normalizeForSave(typed, opened)));
       if (standing.length < told.length) count.settledByTyping += 1;
@@ -220,7 +229,9 @@ describe("a stored field that can't be shown", () => {
       const stillThere = unread.filter((one) => unreadOutcome(one, opened, colleagues) === "kept" && at(colleagues, one.at.split(".").slice(0, -1).join(".") || one.at) !== null);
       const stored = plain(alone ? raw : instructionsAsStored(colleagues, stillThere));
 
-      const draft = withBlanks(changed(opened, 0.3));
+      const typedIn = changed(opened, 0.3);
+      const dressed = withBlanks(typedIn, opened);
+      const draft = heldBack(dressed, opened) ? typedIn : dressed;
       const sent = normalizeForSave(draft, opened);
       const seen = JSON.stringify({ n, raw, stored, draft }).replaceAll(TOO_LONG, "<too long>");
       const answer = mergeInstructions(opened, sent, settledInstructions(stored), unreadToReplace(unread, opened, sent), unreadIn(stored));
