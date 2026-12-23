@@ -217,6 +217,43 @@ describe("GapSheet", () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
+  // The first save landed and its answer was lost. Saved again, the Diary
+  // refuses it over that same time, which was put down to someone else.
+  it("says a time saved again is what stands, when the first save had landed unheard", async () => {
+    const stands = { ...WEDDING, minutes: 150, updatedAt: "2026-09-26T10:00:00.000Z" };
+    mocks.update.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockRejectedValueOnce(new ApiError(409, "Someone changed this", "RULE_CHANGED", stands));
+    const { onChanged } = renderSheet();
+    await ruleCard();
+    fireEvent.click(screen.getByRole("button", { name: "Change the time for Grand Hall, wedding" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, wedding" }), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/^The Diary did not say whether that time was saved\./u)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Grand Hall, wedding now needs 2 h 30.")).toBeDefined();
+    expect(within(await ruleCard()).getByText("2 h 30")).toBeDefined();
+    expect(screen.queryByText(/Someone changed this/u)).toBeNull();
+    expect(screen.queryByText(/did not say/u)).toBeNull();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the same of the room's own time, set again after its first answer was lost", async () => {
+    mocks.list.mockResolvedValue(response([ALL]));
+    const stands = rule("00000000-0000-4000-8000-00000000a009", HALL, null, 60);
+    mocks.create.mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
+      .mockRejectedValueOnce(new ApiError(409, "Already set", "RULE_EXISTS", stands));
+    renderSheet();
+    fireEvent.click(await screen.findByRole("button", { name: "Set a time for Grand Hall" }));
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Minutes for Grand Hall, any event" }), { target: { value: "60" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/^The Diary did not say whether that time was saved\./u);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Grand Hall, any event now needs 1 h.")).toBeDefined();
+    expect(screen.queryByText(/already has its own time/u)).toBeNull();
+  });
+
   it("gives the room its own time where only the every-room time applies", async () => {
     mocks.list.mockResolvedValue(response([ALL]));
     const own = rule("00000000-0000-4000-8000-00000000a004", HALL, null, 120, { confirmedAt: "2026-09-26T21:00:00.000Z", updatedByName: "Elaine Gray" });

@@ -124,7 +124,7 @@ export function GapSheet({ venueId, room, gap, standing, opened, canEdit, onClos
     onChanged();
   };
 
-  const refused = (error: unknown, words: (duration: string) => string): void => {
+  const refused = (error: unknown, asked: number, words: (duration: string) => string): void => {
     const current = ruleFromRefusal(error);
     if (current === null) {
       setNotice(saveMayHaveLanded(error) ? COPY.unheard : COPY.saveFailed);
@@ -134,7 +134,10 @@ export function GapSheet({ venueId, room, gap, standing, opened, canEdit, onClos
       : { status: "ready", data: { ...previous.data, rules: upsert(previous.data.rules, current) } });
     refocus.current = true;
     setEditing({ kind: "none" });
-    setNotice(words(changeoverDuration(current.minutes)));
+    // The time asked for may be the one that stands: an earlier save landed
+    // and its answer was lost, or a colleague has set the same.
+    const stands = changeoverDuration(current.minutes);
+    setNotice(current.minutes === asked ? COPY.saved(scopeOf(current), stands) : words(stands));
     onChanged();
   };
 
@@ -144,7 +147,7 @@ export function GapSheet({ venueId, room, gap, standing, opened, canEdit, onClos
     try {
       finish(await updateTurnaroundRule(venueId, target, minutes));
     } catch (error) {
-      refused(error, COPY.stale);
+      refused(error, minutes, COPY.stale);
     } finally {
       setBusy(false);
     }
@@ -156,7 +159,7 @@ export function GapSheet({ venueId, room, gap, standing, opened, canEdit, onClos
     try {
       finish(await createTurnaroundRule(venueId, { spaceId: room.id, eventType: null, minutes }));
     } catch (error) {
-      refused(error, COPY.exists);
+      refused(error, minutes, COPY.exists);
     } finally {
       setBusy(false);
     }
