@@ -1,0 +1,24 @@
+marking a venue as a test venue > is done by a platform admin, as the venue is made, with the address its email goes to
+marking a venue as a test venue > never makes a real venue out of a mark it could not read
+marking a venue as a test venue > cannot be given, taken away or moved once the venue exists, by anybody
+marking a venue as a test venue > never shows its address in the answer a venue's own administrator reads
+the public lists > leave a test venue out of the rows and the count, whoever asks
+the public lists > tell an assistant or a search engine nothing of one, even under a slug they may ask for
+the unattended look at competitors' pages > leaves out a test venue's made-up competitors
+the figures and lists over every venue > /crm/pipeline leaves a test venue's opportunities out of every count, total and row a platform admin reads
+the figures and lists over every venue > /opportunities leaves a test venue's opportunities out of every count, total and row a platform admin reads
+the figures and lists over every venue > /proposals leaves a test venue's proposals out of every count, total and row a platform admin reads
+the figures and lists over every venue > /proposals/desk leaves a test venue's proposals out of every count, total and row a platform admin reads
+the figures and lists over every venue > /quotes leaves a test venue's quotes out of every count, total and row a platform admin reads
+the figures and lists over every venue > /enquiries leaves a test venue's enquiries out of every count, total and row a platform admin reads
+the figures and lists over every venue > /clients/recent leaves a test venue's enquiries out of every count, total and row a platform admin reads
+the figures and lists over every venue > /clients/upcoming leaves a test venue's enquiries out of every count, total and row a platform admin reads
+money > is never taken at a test venue, with a test key or a live one, though the payment account is set to its slug
+a test venue's email > goes to the one controlled address and never to the person it was for, and says what it is
+a test venue's email > is redirected again when a send that failed is replayed
+a test venue's email > is not sent, and its row says so, when the address is not one it could go to
+a test venue's email > is not sent while whose email it is cannot be read
+a test venue's notices > are recorded as not sent and handed to no push service
+enquiry inbox count and row authority > retains explicit platform administrator scope: every venue but a test one, for rows and count alike
+the figures and lists over every venue > /notifications leaves a test venue's event_plan_notifications out of every count, total and row a platform admin reads
+the figures and lists over every venue > /notifications/unread-count leaves a test venue's event_plan_notifications out of every count, total and row a platform admin reads

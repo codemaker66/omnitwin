@@ -1,0 +1,426 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "unit-cases-on-old-code",
+     "tests": "unit.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "1e9ffcd0f6ce43f63478e9d42c0aa3caf529ec22",
+      "paths": [
+       "packages/api/drizzle/meta/_journal.json",
+       "packages/api/src/db/schema.ts",
+       "packages/api/src/routes/clients.ts",
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/enquiries.ts",
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/quotes.ts",
+       "packages/api/src/routes/venues.ts",
+       "packages/api/src/services/commercial-pipeline.ts",
+       "packages/api/src/services/competitor-watch-data.ts",
+       "packages/api/src/services/deposits.ts",
+       "packages/api/src/services/email.ts",
+       "packages/api/src/services/public-discovery.ts",
+       "packages/api/src/services/push.ts",
+       "packages/api/src/routes/event-plan-lifecycle.ts",
+       "packages/api/src/services/client-file.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-changed-unit-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/unit-cases-on-old-code.json\" \"$LAB_OUT/results-1.txt\" on-old-unit.txt only"
+    },
+    {
+     "name": "unit-cases-on-old-routes-with-the-new-schema",
+     "tests": "unit.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "1e9ffcd0f6ce43f63478e9d42c0aa3caf529ec22",
+      "paths": [
+       "packages/api/src/routes/clients.ts",
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/enquiries.ts",
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/quotes.ts",
+       "packages/api/src/routes/venues.ts",
+       "packages/api/src/services/commercial-pipeline.ts",
+       "packages/api/src/services/competitor-watch-data.ts",
+       "packages/api/src/services/deposits.ts",
+       "packages/api/src/services/email.ts",
+       "packages/api/src/services/public-discovery.ts",
+       "packages/api/src/services/push.ts",
+       "packages/api/src/routes/event-plan-lifecycle.ts",
+       "packages/api/src/services/client-file.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-unit-case-failed-for-what-the-old-routes-do",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/unit-cases-on-old-routes-with-the-new-schema.json\" \"$LAB_OUT/results-1.txt\" on-old-routes-unit.txt only"
+    },
+    {
+     "name": "unit-cases",
+     "tests": "unit.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-unit-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^unit-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-1.txt\""
+    },
+    {
+     "name": "unit-cases-under-load",
+     "tests": "unit.txt",
+     "pkg": "api",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "faults-in-the-lists-the-mark-and-money-part-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-what-it-sends-part-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "db-cases-on-old-code-and-old-tables",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh bash -c 'cd packages/api && exec node node_modules/vitest/vitest.mjs run src/__tests__/test-venue-postgres.test.ts --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/db-cases-on-old-code.json\"'",
+     "old": {
+      "commit": "1e9ffcd0f6ce43f63478e9d42c0aa3caf529ec22",
+      "paths": [
+       "packages/api/drizzle/meta/_journal.json",
+       "packages/api/src/db/schema.ts",
+       "packages/api/src/routes/clients.ts",
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/enquiries.ts",
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/quotes.ts",
+       "packages/api/src/routes/venues.ts",
+       "packages/api/src/services/commercial-pipeline.ts",
+       "packages/api/src/services/competitor-watch-data.ts",
+       "packages/api/src/services/deposits.ts",
+       "packages/api/src/services/email.ts",
+       "packages/api/src/services/public-discovery.ts",
+       "packages/api/src/services/push.ts",
+       "packages/api/src/routes/event-plan-lifecycle.ts",
+       "packages/api/src/services/client-file.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-db-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/db-cases-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-db.txt only"
+    },
+    {
+     "name": "the-migration-on-tables-in-use-then-part-c",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "a-fault-in-a-persons-file-part-e",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "the-migration-from-nothing-and-its-faults",
+     "dir": ".",
+     "run": "node .checks-lab/migration-faults.mjs \"$LAB_OUT/results-2.txt\" db.txt mi-no-check-on-the-address mi-the-check-lets-a-second-address-through mi-nothing-stops-the-mark-changing mi-the-mark-can-be-taken-away mi-a-notice-held-back-cannot-be-recorded"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "deposits-on-old-code-and-new-tables",
+     "tests": "deposits.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "1e9ffcd0f6ce43f63478e9d42c0aa3caf529ec22",
+      "paths": [
+       "packages/api/src/db/schema.ts",
+       "packages/api/src/routes/clients.ts",
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/enquiries.ts",
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/quotes.ts",
+       "packages/api/src/routes/venues.ts",
+       "packages/api/src/services/commercial-pipeline.ts",
+       "packages/api/src/services/competitor-watch-data.ts",
+       "packages/api/src/services/deposits.ts",
+       "packages/api/src/services/email.ts",
+       "packages/api/src/services/public-discovery.ts",
+       "packages/api/src/services/push.ts",
+       "packages/api/src/routes/event-plan-lifecycle.ts",
+       "packages/api/src/services/client-file.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "only-the-new-deposit-case-failed-on-old-code",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/deposits-on-old-code-and-new-tables.json\" \"$LAB_OUT/results-3.txt\" on-old-deposits.txt only"
+    },
+    {
+     "name": "deposits",
+     "tests": "deposits.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-deposit-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^deposits exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-3.txt\""
+    },
+    {
+     "name": "payments-set-up-and-push-around",
+     "tests": "around-db.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-case-around-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^payments-set-up-and-push-around exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-3.txt\""
+    },
+    {
+     "name": "deposits-under-load",
+     "tests": "deposits.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "a-fault-in-the-deposits-part-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    },
+    {
+     "name": "platform-gate-shard-1-of-2",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 1/2"
+    },
+    {
+     "name": "platform-gate-receipt-1",
+     "dir": ".",
+     "run": "node .checks-lab/gate-receipt.mjs \"$LAB_OUT/results-3.txt\" test-venue-postgres.test.ts"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "platform-gate-shard-2-of-2",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated pnpm --filter @omnitwin/api run test:platform-db --shard 2/2"
+    },
+    {
+     "name": "platform-gate-receipt-2",
+     "dir": ".",
+     "run": "node .checks-lab/gate-receipt.mjs \"$LAB_OUT/results-4.txt\" public-enquiry-venue-slug-postgres.test.ts correlated-subqueries-postgres.test.ts notices-after-a-move-postgres.test.ts"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "mark.txt",
+    "pkg": "api",
+    "names": [
+     "the-public-list-shows-a-test-venue",
+     "the-public-rows-show-what-the-count-leaves-out",
+     "the-public-count-takes-in-what-the-rows-leave-out",
+     "discovery-answers-for-a-test-venue",
+     "the-unattended-checks-visit-made-up-competitors",
+     "the-pipeline-counts-made-up-deals",
+     "the-tasks-due-of-a-test-venue-are-listed",
+     "the-pipeline-value-adds-made-up-deals",
+     "the-deals-list-holds-made-up-deals",
+     "the-proposals-list-holds-a-test-venues",
+     "the-proposals-desk-holds-a-test-venues",
+     "the-quotes-list-holds-a-test-venues",
+     "a-named-proposals-quotes-are-hidden",
+     "the-enquiries-list-holds-a-test-venues",
+     "a-named-venues-enquiries-are-hidden",
+     "the-latest-clients-hold-a-test-venues",
+     "the-coming-events-hold-a-test-venues",
+     "the-mark-can-be-given-later",
+     "a-mark-sent-later-is-dropped-without-a-word",
+     "the-venues-own-administrator-reads-the-address",
+     "a-misspelt-mark-makes-a-real-venue",
+     "a-mark-that-is-no-address-is-taken",
+     "the-mark-is-taken-and-not-stored",
+     "the-public-answers-carry-the-address",
+     "a-test-venue-takes-a-deposit",
+     "the-migrations-check-is-looser-than-the-code",
+     "the-codes-rule-is-looser-than-the-migration",
+     "the-schema-forgets-the-check",
+     "the-migration-lets-the-mark-be-taken-away",
+     "the-bell-lists-a-test-venues-notices",
+     "the-bells-number-counts-a-test-venues-notices"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "messages.txt",
+    "pkg": "api",
+    "names": [
+     "the-email-goes-to-the-guest",
+     "the-email-does-not-say-it-is-a-test",
+     "an-email-goes-though-its-venue-cannot-be-read",
+     "an-address-that-is-not-one-is-written-to",
+     "an-email-held-back-is-recorded-as-failed",
+     "one-kind-of-email-has-no-venue",
+     "one-kind-of-email-reads-the-wrong-record",
+     "any-enquirys-venue-is-taken-for-this-ones",
+     "a-key-that-names-no-record-is-looked-up",
+     "a-notice-is-pushed-to-a-device",
+     "a-notice-held-back-is-recorded-as-on-its-way",
+     "a-second-way-out-for-email",
+     "a-plain-request-to-the-mail-provider",
+     "a-plain-request-to-the-payment-provider",
+     "a-plain-request-from-an-email-template",
+     "a-new-kind-of-email-from-a-deeper-folder",
+     "a-new-kind-of-email-named-by-one-word"
+    ]
+   }
+  },
+  "c": {
+   "steps": [
+    {
+     "name": "db-cases-on-old-routes-with-the-new-tables",
+     "tests": "db.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "1e9ffcd0f6ce43f63478e9d42c0aa3caf529ec22",
+      "paths": [
+       "packages/api/src/routes/clients.ts",
+       "packages/api/src/routes/crm.ts",
+       "packages/api/src/routes/enquiries.ts",
+       "packages/api/src/routes/opportunities.ts",
+       "packages/api/src/routes/proposals.ts",
+       "packages/api/src/routes/quotes.ts",
+       "packages/api/src/routes/venues.ts",
+       "packages/api/src/services/commercial-pipeline.ts",
+       "packages/api/src/services/competitor-watch-data.ts",
+       "packages/api/src/services/deposits.ts",
+       "packages/api/src/services/email.ts",
+       "packages/api/src/services/public-discovery.ts",
+       "packages/api/src/services/push.ts",
+       "packages/api/src/routes/event-plan-lifecycle.ts",
+       "packages/api/src/services/client-file.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "each-db-case-failed-for-what-the-old-routes-do",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/db-cases-on-old-routes-with-the-new-tables.json\" \"$LAB_OUT/results-c.txt\" on-old-db.txt only"
+    },
+    {
+     "name": "db-cases",
+     "tests": "db.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-db-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^db-cases exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-c.txt\""
+    },
+    {
+     "name": "db-cases-under-load",
+     "tests": "db.txt",
+     "pkg": "api",
+     "times": 4,
+     "busy": 3
+    },
+    {
+     "name": "a-persons-file-on-the-old-lookup",
+     "tests": "client-file.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "1e9ffcd0f6ce43f63478e9d42c0aa3caf529ec22",
+      "paths": [
+       "packages/api/src/services/client-file.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "only-the-venue-case-failed-on-the-old-lookup",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/a-persons-file-on-the-old-lookup.json\" \"$LAB_OUT/results-c.txt\" on-old-client-file.txt only"
+    },
+    {
+     "name": "a-persons-file",
+     "tests": "client-file.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "no-file-case-was-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^a-persons-file exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-c.txt\""
+    }
+   ],
+   "faults": {
+    "against": "db.txt",
+    "pkg": "api",
+    "names": [
+     "db-one-test-venue-hides-every-venue",
+     "db-the-rule-leaves-nothing-out",
+     "db-the-pipeline-value-adds-made-up-deals",
+     "db-the-pipeline-counts-made-up-deals",
+     "db-the-public-list-shows-a-test-venue",
+     "db-discovery-answers-for-a-test-venue",
+     "db-the-unattended-checks-visit-made-up-competitors",
+     "db-one-kind-of-email-reads-the-wrong-record",
+     "db-any-enquirys-venue-is-taken-for-this-ones",
+     "db-the-email-goes-to-the-guest",
+     "db-a-notice-is-pushed-to-a-device",
+     "db-the-venues-own-administrator-reads-the-address",
+     "db-the-mark-is-taken-and-not-stored",
+     "db-a-named-venues-enquiries-are-hidden",
+     "db-the-bells-number-counts-a-test-venues-notices"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "deposits.txt",
+    "pkg": "api",
+    "names": [
+     "db-a-test-venue-takes-a-deposit"
+    ]
+   }
+  },
+  "e": {
+   "faults": {
+    "against": "client-file.txt",
+    "pkg": "api",
+    "names": [
+     "db-a-test-venue-makes-a-real-person-a-question",
+     "db-a-person-only-the-test-venue-holds-is-nobodys"
+    ]
+   }
+  }
+ }
+}

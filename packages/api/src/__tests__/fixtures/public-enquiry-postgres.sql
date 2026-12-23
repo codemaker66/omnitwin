@@ -17,7 +17,8 @@ CREATE TABLE venues (
   address varchar(500) NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  deleted_at timestamptz
+  deleted_at timestamptz,
+  test_mail_to varchar(255)
 );
 
 CREATE TABLE users (

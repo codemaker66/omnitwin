@@ -1,0 +1,357 @@
+{
+ "the-public-list-shows-a-test-venue": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "const listed = and(isNull(venues.deletedAt), isNull(venues.testMailTo));",
+  "to": "const listed = isNull(venues.deletedAt);"
+ },
+ "the-public-rows-show-what-the-count-leaves-out": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "      .where(listed)\n      .limit(pq.data.limit)",
+  "to": "      .where(isNull(venues.deletedAt))\n      .limit(pq.data.limit)"
+ },
+ "the-public-count-takes-in-what-the-rows-leave-out": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "      .where(listed);\n",
+  "to": "      .where(isNull(venues.deletedAt));\n"
+ },
+ "discovery-answers-for-a-test-venue": {
+  "file": "packages/api/src/services/public-discovery.ts",
+  "from": ", isNull(venues.deletedAt), isNull(venues.testMailTo)))",
+  "to": ", isNull(venues.deletedAt)))"
+ },
+ "the-unattended-checks-visit-made-up-competitors": {
+  "file": "packages/api/src/services/competitor-watch-data.ts",
+  "from": "lte(competitorVenues.nextCheckAfter, now)),\n      isNull(venues.testMailTo),\n",
+  "to": "lte(competitorVenues.nextCheckAfter, now)),\n"
+ },
+ "the-pipeline-counts-made-up-deals": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "scope.venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, scope.venueId),",
+  "to": "scope.venueId === null ? undefined : eq(opportunities.venueId, scope.venueId),"
+ },
+ "the-tasks-due-of-a-test-venue-are-listed": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "db.select({ id: opportunities.id }).from(opportunities).where(where);",
+  "to": "db.select({ id: opportunities.id }).from(opportunities).where(isNull(opportunities.deletedAt));"
+ },
+ "the-pipeline-value-adds-made-up-deals": {
+  "file": "packages/api/src/services/commercial-pipeline.ts",
+  "from": "venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, venueId),\n  ];",
+  "to": "...(venueId === null ? [] : [eq(opportunities.venueId, venueId)]),\n  ];"
+ },
+ "the-deals-list-holds-made-up-deals": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "conditions.push(scope.venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, scope.venueId));",
+  "to": "if (scope.venueId !== null) conditions.push(eq(opportunities.venueId, scope.venueId));"
+ },
+ "the-proposals-list-holds-a-test-venues": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "whereConditions.push(outsideTestVenues(proposals.venueId));",
+  "to": "void outsideTestVenues;"
+ },
+ "the-proposals-desk-holds-a-test-venues": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "scope.push(outsideTestVenues(proposals.venueId));",
+  "to": "void outsideTestVenues;"
+ },
+ "the-quotes-list-holds-a-test-venues": {
+  "file": "packages/api/src/routes/quotes.ts",
+  "from": "if (query.data.proposalId === undefined) whereConditions.push(outsideTestVenues(quotes.venueId));",
+  "to": "void outsideTestVenues;"
+ },
+ "a-named-proposals-quotes-are-hidden": {
+  "file": "packages/api/src/routes/quotes.ts",
+  "from": "if (query.data.proposalId === undefined) whereConditions.push(outsideTestVenues(quotes.venueId));",
+  "to": "whereConditions.push(outsideTestVenues(quotes.venueId));"
+ },
+ "the-enquiries-list-holds-a-test-venues": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "if (query.data.venueId === undefined) whereConditions.push(outsideTestVenues(enquiries.venueId));",
+  "to": "void outsideTestVenues;"
+ },
+ "a-named-venues-enquiries-are-hidden": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "if (query.data.venueId === undefined) whereConditions.push(outsideTestVenues(enquiries.venueId));",
+  "to": "whereConditions.push(outsideTestVenues(enquiries.venueId));"
+ },
+ "the-latest-clients-hold-a-test-venues": {
+  "file": "packages/api/src/routes/clients.ts",
+  "from": "      ? outsideTestVenues(enquiries.venueId)\n      : eq(",
+  "to": "      ? undefined\n      : eq("
+ },
+ "the-coming-events-hold-a-test-venues": {
+  "file": "packages/api/src/routes/clients.ts",
+  "from": "isPlatformAdmin(request.user) ? outsideTestVenues(enquiries.venueId) : eq(enquiries.venueId",
+  "to": "isPlatformAdmin(request.user) ? undefined : eq(enquiries.venueId"
+ },
+ "the-mark-can-be-given-later": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "testMailTo: z.never({ error: \"Whether a venue is a test venue is decided when it is made\" }).optional(),",
+  "to": "testMailTo: z.email().max(254).nullable().optional(),"
+ },
+ "a-mark-sent-later-is-dropped-without-a-word": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "  testMailTo: z.never({ error: \"Whether a venue is a test venue is decided when it is made\" }).optional(),\n});",
+  "to": "});"
+ },
+ "the-venues-own-administrator-reads-the-address": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": ".returning(COLUMNS_FOR_THE_VENUE);",
+  "to": ".returning();"
+ },
+ "a-misspelt-mark-makes-a-real-venue": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "const CreateVenueBody = z.strictObject({",
+  "to": "const CreateVenueBody = z.object({"
+ },
+ "a-mark-that-is-no-address-is-taken": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "testMailTo: z.email().max(254).nullable().optional(),",
+  "to": "testMailTo: z.string().max(254).nullable().optional(),"
+ },
+ "the-mark-is-taken-and-not-stored": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "        testMailTo: parsed.data.testMailTo ?? null,\n",
+  "to": ""
+ },
+ "the-public-answers-carry-the-address": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "export const PUBLIC_VENUE_COLUMNS = {\n",
+  "to": "export const PUBLIC_VENUE_COLUMNS = {\n  testMailTo: venues.testMailTo,\n"
+ },
+ "a-test-venue-takes-a-deposit": {
+  "file": "packages/api/src/services/deposits.ts",
+  "from": "venue === undefined || venue.testMailTo !== null || venue.slug !== payments.venueSlug",
+  "to": "venue === undefined || venue.slug !== payments.venueSlug"
+ },
+ "the-migrations-check-is-looser-than-the-code": {
+  "file": "packages/api/drizzle/0116_marked_test_venue.sql",
+  "from": "([.][A-Za-z0-9-]+)+$');",
+  "to": "([.][A-Za-z0-9-]+)+');"
+ },
+ "the-codes-rule-is-looser-than-the-migration": {
+  "file": "packages/api/src/services/test-venue.ts",
+  "from": "([.][A-Za-z0-9-]+)+$/u;",
+  "to": "([.][A-Za-z0-9-]+)+/u;"
+ },
+ "the-schema-forgets-the-check": {
+  "file": "packages/api/src/db/schema.ts",
+  "from": "  check(\"venues_test_mail_to_check\", sql`${table.testMailTo} IS NULL OR ${table.testMailTo} ~ '^[A-Za-z0-9._%+''-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$'`),\n",
+  "to": ""
+ },
+ "the-migration-lets-the-mark-be-taken-away": {
+  "file": "packages/api/drizzle/0116_marked_test_venue.sql",
+  "from": "  WHEN (OLD.test_mail_to IS DISTINCT FROM NEW.test_mail_to)\n",
+  "to": "  WHEN (OLD.test_mail_to IS NULL AND NEW.test_mail_to IS NOT NULL)\n"
+ },
+ "the-email-goes-to-the-guest": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "    : { to: testMailTo, subject: `${TEST_VENUE_SUBJECT} ${asked.subject}`, html: asked.html };",
+  "to": "    : { to: asked.to, subject: `${TEST_VENUE_SUBJECT} ${asked.subject}`, html: asked.html };"
+ },
+ "the-email-does-not-say-it-is-a-test": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "    : { to: testMailTo, subject: `${TEST_VENUE_SUBJECT} ${asked.subject}`, html: asked.html };",
+  "to": "    : { to: testMailTo, subject: asked.subject, html: asked.html };"
+ },
+ "an-email-goes-though-its-venue-cannot-be-read": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "    }, \"email.venue_unread\");\n    return false;",
+  "to": "    }, \"email.venue_unread\");\n    testMailTo = null;"
+ },
+ "an-address-that-is-not-one-is-written-to": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "if (testMailTo !== null && !TEST_MAIL_ADDRESS.test(testMailTo)) {",
+  "to": "if (testMailTo !== null && testMailTo === \"\" && !TEST_MAIL_ADDRESS.test(testMailTo)) {"
+ },
+ "an-email-held-back-is-recorded-as-failed": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "subject: asked.subject, status: \"not_sent\",",
+  "to": "subject: asked.subject, status: \"failed\","
+ },
+ "one-kind-of-email-has-no-venue": {
+  "file": "packages/api/src/services/email-venue.ts",
+  "from": "  [\"hold-reminder\", bookingVenue],\n",
+  "to": ""
+ },
+ "one-kind-of-email-reads-the-wrong-record": {
+  "file": "packages/api/src/services/email-venue.ts",
+  "from": "  [\"hold-reminder\", bookingVenue],\n",
+  "to": "  [\"hold-reminder\", requestVenue],\n"
+ },
+ "any-enquirys-venue-is-taken-for-this-ones": {
+  "file": "packages/api/src/services/email-venue.ts",
+  "from": ".innerJoin(venues, eq(venues.id, enquiries.venueId)).where(eq(enquiries.id, id)).limit(1);",
+  "to": ".innerJoin(venues, eq(venues.id, enquiries.venueId)).limit(1);"
+ },
+ "a-key-that-names-no-record-is-looked-up": {
+  "file": "packages/api/src/services/email-venue.ts",
+  "from": "if (venueOf === undefined || !z.uuid().safeParse(recordId).success) return null;",
+  "to": "if (venueOf === undefined) return null;"
+ },
+ "a-notice-is-pushed-to-a-device": {
+  "file": "packages/api/src/services/push.ts",
+  "from": "const heldBack = testMailTo !== null;",
+  "to": "const heldBack = testMailTo !== null && testMailTo === \"\";"
+ },
+ "a-notice-held-back-is-recorded-as-on-its-way": {
+  "file": "packages/api/src/services/push.ts",
+  "from": "status: heldBack ? \"not_sent\" : \"pending\", createdAt: now",
+  "to": "status: \"pending\", createdAt: now"
+ },
+ "a-second-way-out-for-email": {
+  "file": "packages/api/src/services/test-venue.ts",
+  "from": "import { sql, type SQL } from \"drizzle-orm\";\n",
+  "to": "import { sql, type SQL } from \"drizzle-orm\";\nimport { Resend } from \"resend\";\nexport const secondDoor = (): Resend => new Resend(\"re_test_key\");\n"
+ },
+ "a-plain-request-to-the-mail-provider": {
+  "file": "packages/api/src/services/jobs/kinds/selftest.ts",
+  "from": "import { defineJobKind } from \"../kinds.js\";\n",
+  "to": "import { defineJobKind } from \"../kinds.js\";\nexport const plainMail = (body: string): Promise<Response> => fetch(\"https://api.resend.com/emails\", { method: \"POST\", body });\n"
+ },
+ "a-plain-request-to-the-payment-provider": {
+  "file": "packages/api/src/services/jobs/kinds/selftest.ts",
+  "from": "import { defineJobKind } from \"../kinds.js\";\n",
+  "to": "import { defineJobKind } from \"../kinds.js\";\nexport const plainPay = (body: string): Promise<Response> => fetch(\"https://api.stripe.com/v1/checkout/sessions\", { method: \"POST\", body });\n"
+ },
+ "a-plain-request-from-an-email-template": {
+  "file": "packages/api/src/services/email-templates.tsx",
+  "from": "import type { ReactElement, ReactNode, CSSProperties } from \"react\";\n",
+  "to": "import type { ReactElement, ReactNode, CSSProperties } from \"react\";\nexport const plainMail = (body: string): Promise<Response> => fetch(\"https://api.resend.com/emails\", { method: \"POST\", body });\n"
+ },
+ "a-new-kind-of-email-from-a-deeper-folder": {
+  "file": "packages/api/src/services/jobs/kinds/selftest.ts",
+  "from": "import { defineJobKind } from \"../kinds.js\";\n",
+  "to": "import { defineJobKind } from \"../kinds.js\";\nimport { sendEmail, type EmailPayload, type SendOptions } from \"../../email.js\";\nexport const sendWelcome = (db: SendOptions[\"db\"], id: string, letter: EmailPayload): Promise<boolean> => sendEmail(letter, { db, idempotencyKey: `booking-welcome:${id}` });\n"
+ },
+ "a-new-kind-of-email-named-by-one-word": {
+  "file": "packages/api/src/services/hold-reminders.ts",
+  "from": "import { holdDecisionReminder } from \"./email-templates.js\";\n",
+  "to": "import { holdDecisionReminder } from \"./email-templates.js\";\nexport const welcomeKey = (id: string): string => `welcome:${id}`;\n"
+ },
+ "db-one-test-venue-hides-every-venue": {
+  "file": "packages/api/src/services/test-venue.ts",
+  "from": "WHERE test_venue.id = ${outerColumn(venueId)} AND test_venue.test_mail_to IS NOT NULL)`;",
+  "to": "WHERE test_venue.id = test_venue.id AND test_venue.test_mail_to IS NOT NULL)`;"
+ },
+ "db-the-rule-leaves-nothing-out": {
+  "file": "packages/api/src/services/test-venue.ts",
+  "from": "WHERE test_venue.id = ${outerColumn(venueId)} AND test_venue.test_mail_to IS NOT NULL)`;",
+  "to": "WHERE test_venue.id = ${outerColumn(venueId)} AND test_venue.test_mail_to IS NOT NULL AND FALSE)`;"
+ },
+ "db-the-pipeline-value-adds-made-up-deals": {
+  "file": "packages/api/src/services/commercial-pipeline.ts",
+  "from": "venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, venueId),\n  ];",
+  "to": "...(venueId === null ? [] : [eq(opportunities.venueId, venueId)]),\n  ];"
+ },
+ "db-the-pipeline-counts-made-up-deals": {
+  "file": "packages/api/src/routes/crm.ts",
+  "from": "scope.venueId === null ? outsideTestVenues(opportunities.venueId) : eq(opportunities.venueId, scope.venueId),",
+  "to": "scope.venueId === null ? undefined : eq(opportunities.venueId, scope.venueId),"
+ },
+ "db-the-public-list-shows-a-test-venue": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "const listed = and(isNull(venues.deletedAt), isNull(venues.testMailTo));",
+  "to": "const listed = isNull(venues.deletedAt);"
+ },
+ "db-discovery-answers-for-a-test-venue": {
+  "file": "packages/api/src/services/public-discovery.ts",
+  "from": ", isNull(venues.deletedAt), isNull(venues.testMailTo)))",
+  "to": ", isNull(venues.deletedAt)))"
+ },
+ "db-the-unattended-checks-visit-made-up-competitors": {
+  "file": "packages/api/src/services/competitor-watch-data.ts",
+  "from": "lte(competitorVenues.nextCheckAfter, now)),\n      isNull(venues.testMailTo),\n",
+  "to": "lte(competitorVenues.nextCheckAfter, now)),\n"
+ },
+ "db-one-kind-of-email-reads-the-wrong-record": {
+  "file": "packages/api/src/services/email-venue.ts",
+  "from": "  [\"hold-reminder\", bookingVenue],\n",
+  "to": "  [\"hold-reminder\", requestVenue],\n"
+ },
+ "db-any-enquirys-venue-is-taken-for-this-ones": {
+  "file": "packages/api/src/services/email-venue.ts",
+  "from": ".innerJoin(venues, eq(venues.id, enquiries.venueId)).where(eq(enquiries.id, id)).limit(1);",
+  "to": ".innerJoin(venues, eq(venues.id, enquiries.venueId)).limit(1);"
+ },
+ "db-the-email-goes-to-the-guest": {
+  "file": "packages/api/src/services/email.ts",
+  "from": "    : { to: testMailTo, subject: `${TEST_VENUE_SUBJECT} ${asked.subject}`, html: asked.html };",
+  "to": "    : { to: asked.to, subject: `${TEST_VENUE_SUBJECT} ${asked.subject}`, html: asked.html };"
+ },
+ "db-a-notice-is-pushed-to-a-device": {
+  "file": "packages/api/src/services/push.ts",
+  "from": "const heldBack = testMailTo !== null;",
+  "to": "const heldBack = testMailTo !== null && testMailTo === \"\";"
+ },
+ "db-the-venues-own-administrator-reads-the-address": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": ".returning(COLUMNS_FOR_THE_VENUE);",
+  "to": ".returning();"
+ },
+ "db-the-mark-is-taken-and-not-stored": {
+  "file": "packages/api/src/routes/venues.ts",
+  "from": "        testMailTo: parsed.data.testMailTo ?? null,\n",
+  "to": ""
+ },
+ "db-a-named-venues-enquiries-are-hidden": {
+  "file": "packages/api/src/routes/enquiries.ts",
+  "from": "if (query.data.venueId === undefined) whereConditions.push(outsideTestVenues(enquiries.venueId));",
+  "to": "whereConditions.push(outsideTestVenues(enquiries.venueId));"
+ },
+ "mi-no-check-on-the-address": {
+  "file": "packages/api/drizzle/0116_marked_test_venue.sql",
+  "from": "ALTER TABLE venues ADD CONSTRAINT venues_test_mail_to_check\n  CHECK (test_mail_to IS NULL OR test_mail_to ~ '^[A-Za-z0-9._%+''-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$');",
+  "to": "SELECT 1;"
+ },
+ "mi-the-check-lets-a-second-address-through": {
+  "file": "packages/api/drizzle/0116_marked_test_venue.sql",
+  "from": "([.][A-Za-z0-9-]+)+$');",
+  "to": "([.][A-Za-z0-9-]+)+');"
+ },
+ "mi-nothing-stops-the-mark-changing": {
+  "file": "packages/api/drizzle/0116_marked_test_venue.sql",
+  "from": "CREATE TRIGGER venues_test_mark_final\n  BEFORE UPDATE ON venues\n  FOR EACH ROW\n  WHEN (OLD.test_mail_to IS DISTINCT FROM NEW.test_mail_to)\n  EXECUTE FUNCTION venues_test_mark_is_final();",
+  "to": "SELECT 1;"
+ },
+ "mi-the-mark-can-be-taken-away": {
+  "file": "packages/api/drizzle/0116_marked_test_venue.sql",
+  "from": "  WHEN (OLD.test_mail_to IS DISTINCT FROM NEW.test_mail_to)\n",
+  "to": "  WHEN (OLD.test_mail_to IS NULL AND NEW.test_mail_to IS NOT NULL)\n"
+ },
+ "mi-a-notice-held-back-cannot-be-recorded": {
+  "file": "packages/api/drizzle/0116_marked_test_venue.sql",
+  "from": "'gone', 'not_sent'));",
+  "to": "'gone'));"
+ },
+ "db-a-test-venue-takes-a-deposit": {
+  "file": "packages/api/src/services/deposits.ts",
+  "from": "venue === undefined || venue.testMailTo !== null || venue.slug !== payments.venueSlug",
+  "to": "venue === undefined || venue.slug !== payments.venueSlug"
+ },
+ "the-bell-lists-a-test-venues-notices": {
+  "file": "packages/api/src/routes/event-plan-lifecycle.ts",
+  "from": "          outsideTestVenues(eventPlanNotifications.venueId),\n        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      } else if (request.user.venueId !== null) {\n        const roleCondition = and(\n          isNull(eventPlanNotifications.recipientUserId),\n          eq(eventPlanNotifications.venueId, request.user.venueId),\n          eq(eventPlanNotifications.audienceRole, role),\n        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      }\n    }\n\n    const rows = await db\n",
+  "to": "        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      } else if (request.user.venueId !== null) {\n        const roleCondition = and(\n          isNull(eventPlanNotifications.recipientUserId),\n          eq(eventPlanNotifications.venueId, request.user.venueId),\n          eq(eventPlanNotifications.audienceRole, role),\n        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      }\n    }\n\n    const rows = await db\n"
+ },
+ "the-bells-number-counts-a-test-venues-notices": {
+  "file": "packages/api/src/routes/event-plan-lifecycle.ts",
+  "from": "          outsideTestVenues(eventPlanNotifications.venueId),\n        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      } else if (request.user.venueId !== null) {\n        const roleCondition = and(\n          isNull(eventPlanNotifications.recipientUserId),\n          eq(eventPlanNotifications.venueId, request.user.venueId),\n          eq(eventPlanNotifications.audienceRole, role),\n        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      }\n    }\n\n    const [row] = await db\n",
+  "to": "        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      } else if (request.user.venueId !== null) {\n        const roleCondition = and(\n          isNull(eventPlanNotifications.recipientUserId),\n          eq(eventPlanNotifications.venueId, request.user.venueId),\n          eq(eventPlanNotifications.audienceRole, role),\n        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      }\n    }\n\n    const [row] = await db\n"
+ },
+ "db-the-bells-number-counts-a-test-venues-notices": {
+  "file": "packages/api/src/routes/event-plan-lifecycle.ts",
+  "from": "          outsideTestVenues(eventPlanNotifications.venueId),\n        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      } else if (request.user.venueId !== null) {\n        const roleCondition = and(\n          isNull(eventPlanNotifications.recipientUserId),\n          eq(eventPlanNotifications.venueId, request.user.venueId),\n          eq(eventPlanNotifications.audienceRole, role),\n        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      }\n    }\n\n    const [row] = await db\n",
+  "to": "        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      } else if (request.user.venueId !== null) {\n        const roleCondition = and(\n          isNull(eventPlanNotifications.recipientUserId),\n          eq(eventPlanNotifications.venueId, request.user.venueId),\n          eq(eventPlanNotifications.audienceRole, role),\n        );\n        if (roleCondition !== undefined) conditions.push(roleCondition);\n      }\n    }\n\n    const [row] = await db\n"
+ },
+ "db-a-test-venue-makes-a-real-person-a-question": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  return idsOf(real.length > 0 ? real : rows);\n",
+  "to": "  void real;\n  return idsOf(rows);\n"
+ },
+ "db-a-person-only-the-test-venue-holds-is-nobodys": {
+  "file": "packages/api/src/services/client-file.ts",
+  "from": "  return idsOf(real.length > 0 ? real : rows);\n",
+  "to": "  return idsOf(real);\n"
+ }
+}

@@ -5,11 +5,13 @@ import type { Database } from "../db/client.js";
 import { keptUntilClosed, unattended } from "../db/connection-wait.js";
 import { scrubErrorMessage } from "../observability/redact.js";
 import { captureBackgroundError } from "../observability/sentry.js";
+import { testMailAddressFor } from "./email-venue.js";
+import { TEST_MAIL_ADDRESS } from "./test-venue.js";
 
 // ---------------------------------------------------------------------------
 // Email service
 //
-// Transactional sends go through four guarantees:
+// Transactional sends go through five guarantees:
 //
 //   1. Idempotency. Every send has an `idempotencyKey` that the caller
 //      derives from the business event ("enquiry-approved:{id}",
@@ -41,6 +43,14 @@ import { captureBackgroundError } from "../observability/sentry.js";
 //   4. Audit trail. The `email_sends` row is updated with final status
 //      ("sent" / "failed" / "dev_mode"), the provider message id, and
 //      the attempt count. A reviewer can reconstruct every send.
+//
+//   5. A test venue's email reaches nobody else. Before anything is
+//      written, the venue the email is about is read from the record its key
+//      names (services/email-venue.ts). When that is a marked test venue the
+//      email goes to the venue's one controlled address, its subject says so
+//      and its row names that address. Without an address it could go to,
+//      the row says "not_sent" and no provider is called. When the venue
+//      cannot be read, nothing goes: not knowing is no reason to send.
 //
 // Known gaps (documented rather than hidden):
 //   - If a process crashes between the INSERT and the Resend call, the
@@ -252,13 +262,36 @@ function isUniqueViolation(err: unknown): boolean {
 // Main send routine
 // ---------------------------------------------------------------------------
 
+/** How a test venue's email says what it is, before its own subject. */
+const TEST_VENUE_SUBJECT = "[Test venue]";
+
 export async function sendEmail(
-  payload: EmailPayload,
+  asked: EmailPayload,
   options: SendOptions,
 ): Promise<boolean> {
   const { db, idempotencyKey } = options;
   const logger = options.logger ?? NOOP_LOGGER;
   const sleep = options.sleep ?? defaultSleep;
+
+  // 0. Whose email this is, and where a test venue's goes instead (guarantee
+  // 5). From here on `payload` is the only one there is to send.
+  let testMailTo: string | null;
+  try {
+    testMailTo = await testMailAddressFor(db, idempotencyKey);
+  } catch (err) {
+    logger.error({
+      event: "email.venue_unread",
+      idempotencyKey,
+      error: errorMessage(err),
+    }, "email.venue_unread");
+    return false;
+  }
+  if (testMailTo !== null && !TEST_MAIL_ADDRESS.test(testMailTo)) {
+    return recordNotSent(db, logger, asked, idempotencyKey);
+  }
+  const payload: EmailPayload = testMailTo === null
+    ? asked
+    : { to: testMailTo, subject: `${TEST_VENUE_SUBJECT} ${asked.subject}`, html: asked.html };
 
   // 1. Atomic dedup via the UNIQUE(idempotency_key) constraint. A send under
   // a limit is decided and recorded in one transaction (SendLimit).
@@ -427,6 +460,35 @@ export async function sendEmail(
 
   // Unreachable — every iteration either returns or continues.
   return false;
+}
+
+/** A test venue's email with no address it may go to: its row says so, and no
+ *  provider is called. The column's check stores no such address; this holds if
+ *  one is ever there all the same. */
+async function recordNotSent(
+  db: Database,
+  logger: EmailLogger,
+  asked: EmailPayload,
+  idempotencyKey: string,
+): Promise<boolean> {
+  try {
+    await db.insert(emailSends).values({
+      idempotencyKey, recipient: asked.to, subject: asked.subject, status: "not_sent",
+      lastError: "The test venue has no address its email may go to",
+    }).onConflictDoNothing({ target: emailSends.idempotencyKey });
+  } catch (err) {
+    logger.error({
+      event: "email.audit_insert_failed",
+      idempotencyKey,
+      error: errorMessage(err),
+    }, "email.audit_insert_failed");
+    return false;
+  }
+  logger.warn({
+    event: "email.not_sent_test_venue",
+    idempotencyKey,
+  }, "email.not_sent_test_venue");
+  return true;
 }
 
 /** How a send's row was first written. */

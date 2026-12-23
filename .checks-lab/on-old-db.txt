@@ -1,0 +1,11 @@
+a marked test venue beside an ordinary one, on PostgreSQL > stores no mark that is not one address, and never changes one
+a marked test venue beside an ordinary one, on PostgreSQL > lets a test venue's own administrator change the rest of it, and never answers with the address
+a marked test venue beside an ordinary one, on PostgreSQL > lists the ordinary venue to anyone and the test venue to nobody, in the rows and the count
+a marked test venue beside an ordinary one, on PostgreSQL > tells an assistant or a search engine of the ordinary venue alone
+a marked test venue beside an ordinary one, on PostgreSQL > keeps the test venue's records out of every list a platform admin reads, and in its own team's
+a marked test venue beside an ordinary one, on PostgreSQL > adds the ordinary venue's new deal to the platform's pipeline and the test venue's to nothing but its own
+a marked test venue beside an ordinary one, on PostgreSQL > looks unattended at the ordinary venue's competitors, and at the test venue's only when asked
+a marked test venue beside an ordinary one, on PostgreSQL > finds the test venue from the record of every kind of email
+a marked test venue beside an ordinary one, on PostgreSQL > sends the test venue's email to the controlled address alone, and the ordinary venue's to its guest
+a marked test venue beside an ordinary one, on PostgreSQL > pushes nothing to a device at the test venue, and records that it did not
+a marked test venue beside an ordinary one, on PostgreSQL > rings the platform admin's bell for the ordinary venue's notice and not for the test venue's, unless it is addressed to them

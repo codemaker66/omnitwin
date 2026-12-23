@@ -74,6 +74,7 @@ import {
   recordProposalEngagement,
   stampFirstResponse,
 } from "../services/enquiry-funnel.js";
+import { outsideTestVenues } from "../services/test-venue.js";
 import type { JwtUser } from "../middleware/auth.js";
 
 // ---------------------------------------------------------------------------
@@ -609,7 +610,8 @@ export async function proposalRoutes(
     // else is refused, as on opening one: a proposal carries money, and who
     // made it grants nothing.
     if (isPlatformAdmin(user)) {
-      // Every venue.
+      // Every venue but a test one.
+      whereConditions.push(outsideTestVenues(proposals.venueId));
     } else if (user.venueId !== null && canManageCommercial(user, user.venueId)) {
       whereConditions.push(eq(proposals.venueId, user.venueId));
     } else {
@@ -649,7 +651,8 @@ export async function proposalRoutes(
     const user = request.user;
     const scope = [isNull(proposals.deletedAt)];
     if (isPlatformAdmin(user)) {
-      // Every venue.
+      // Every venue but a test one.
+      scope.push(outsideTestVenues(proposals.venueId));
     } else if (user.venueId !== null && canManageCommercial(user, user.venueId)) {
       scope.push(eq(proposals.venueId, user.venueId));
     } else {

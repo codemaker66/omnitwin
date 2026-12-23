@@ -168,7 +168,8 @@ is one constant (`VENUE_DAY_START_MINUTE`) if Blake prefers midnight.
   Trades Hall Glasgow. The tool schema's `venue` enum admits nothing else, so a
   second tenant's slug or id gets the same validation error as a name that
   does not exist; the service checks the allowlist again before any query.
-  Adding a venue is a reviewed code change with that venue's consent.
+  Adding a venue is a reviewed code change with that venue's consent. A marked
+  [test venue](test-venue.md) is never answered, even under a listed slug.
 - **Tests.** `public-mcp-postgres.test.ts` (platform PostgreSQL gate) seeds
   distinctive client, event, title, notes, next-action, owner and enquiry
   strings plus a second tenant, drives every tool through the official MCP
