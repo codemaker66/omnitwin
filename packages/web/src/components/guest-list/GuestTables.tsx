@@ -11,7 +11,7 @@ import {
   type TableShape,
 } from "../../lib/guest-list/model.js";
 import type { CropAdjust } from "../../lib/guest-list/photo-normalize.js";
-import { nameTable, removeTable, setTableSeats, setTableShape, summary } from "../../lib/guest-list/seating.js";
+import { nameTable, removeTable, setTableSeats, setTableShape, summary, toldApart } from "../../lib/guest-list/seating.js";
 import type { PhotoSaveOutcome } from "../../lib/guest-list/use-guest-photos.js";
 import { GuestAvatar } from "./GuestAvatar.js";
 import { TableRing } from "./TableRing.js";
@@ -77,6 +77,7 @@ export function GuestTables(props: GuestTablesProps): ReactElement {
     seats.set(guest.seat, guest);
     seatedAt.set(guest.tableId, seats);
   }
+  const apart = toldApart(list.guests);
   const movingGuest = props.moving === null ? undefined : list.guests.find((g) => g.id === props.moving);
 
   return (
@@ -88,6 +89,7 @@ export function GuestTables(props: GuestTablesProps): ReactElement {
           table={table}
           seated={seatedAt.get(table.id) ?? new Map<number, Guest>()}
           unseated={unseated}
+          apart={apart}
           open={props.openTableId === table.id}
           movingHere={movingGuest?.tableId === table.id}
         />
@@ -100,13 +102,15 @@ interface TableRowProps extends GuestTablesProps {
   readonly table: KitTable;
   readonly seated: ReadonlyMap<number, Guest>;
   readonly unseated: readonly Guest[];
+  /** What tells guests of the same name apart, by guest. */
+  readonly apart: ReadonlyMap<string, string>;
   readonly open: boolean;
   /** The chosen guest already sits at this table. */
   readonly movingHere: boolean;
 }
 
 function TableRow(props: TableRowProps): ReactElement {
-  const { table, seated, unseated, open, movingHere, moving, onToggle, onChoose, onPlace, onDropGuest, onSwap, onAttachPhoto, onRemovePhoto, onChange, onNotice } = props;
+  const { table, seated, unseated, apart, open, movingHere, moving, onToggle, onChoose, onPlace, onDropGuest, onSwap, onAttachPhoto, onRemovePhoto, onChange, onNotice } = props;
   const photoUrls = props.photoUrls ?? EMPTY_PHOTO_URLS;
   const id = useId();
   const number = String(table.number);
@@ -227,7 +231,7 @@ function TableRow(props: TableRowProps): ReactElement {
                       onDragStart={(event) => { dragUnseated(event, guest.id); }}
                       onClick={() => { onChoose(guest.id); }}
                     >
-                      {guest.name}
+                      {guest.name}{apart.has(guest.id) && ` (${apart.get(guest.id) ?? ""})`}
                     </button>
                   ))}
                 </div>

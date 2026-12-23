@@ -1,0 +1,2 @@
+src/stores/__tests__/guest-list-store.test.ts
+src/lib/guest-list/__tests__/store.test.ts

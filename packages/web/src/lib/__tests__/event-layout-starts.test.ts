@@ -84,7 +84,7 @@ describe("a start past its day", () => {
     expect(entry).not.toMatch(/from\s+["']\.\/lib\/event-layout-starts/);
     // In the block that runs a while after the page has settled, with the planner's draft sweep.
     const delayed = /window\.setTimeout\(\(\) => \{([\s\S]*?)\}, PLANNER_DRAFT_SWEEP_DELAY_MS\);/.exec(entry)?.[1] ?? "";
-    expect(delayed).toContain('import("./lib/event-layout-starts.js").then(({ forgetOldEventLayoutStarts }) => { forgetOldEventLayoutStarts(); })');
+    expect(delayed).toMatch(/const \{ forgetOldEventLayoutStarts \} = await import\("\.\/lib\/event-layout-starts\.js"\);\s+forgetOldEventLayoutStarts\(\);/u);
   });
 
   it("is never given to a press, even before it has gone, nor is one from a clock since set back by more than a day", () => {
