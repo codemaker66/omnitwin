@@ -76,7 +76,7 @@
   deal or a proposal is given to another client, or a date is moved to another event, whose it was is kept, as ids only.
   An erasure and an edit of an enquiry's name read the first; an erasure reads the second. No migration.
 - The migration suite is off the database gate's list and is run by hand; the list's guard names it, and fails once a
-  later migration redefines the join. The two suites that compare the writers with the join run 462 and 439 cases in the
+  later migration redefines the join. The two suites that compare the writers with the join run 462 cases each in the
   gate, where they ran 2,793 and 904; `SPINE_PARITY=full` runs every combination of both.
 
 ## Before part two merged

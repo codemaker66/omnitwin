@@ -151,7 +151,7 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
   acceptance and share links: only their name leaves it;
 - a deal or a proposal of theirs given to another client since stays that client's, and so do the proposals under such a
   deal; the event a date of theirs was moved out of stays as it is. Only their name leaves these. They are found by the
-  ids kept when each was given on (`general_audit_log`, `record.given_on`, with no names, kept from December 2026);
+  ids kept when each was given on (`general_audit_log`, `record.given_on`, with no names);
 - their full name and addresses, wherever they appear as whole words in the text the venue keeps: deal titles, next
   actions and stage notes, activity notes, Diary bookings and their events (name, client name, notes, phase notes),
   a supplier's contact and the office's note on those bookings (the supplier's name and the door's marks stay), proposal titles and the versions sent (title and message; another person's proposal with a contract or deposit

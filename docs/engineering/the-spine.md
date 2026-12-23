@@ -614,13 +614,16 @@ join has no name to copy back.
   another client (its enquiry, deal or contact changed), or a date is moved out of
   the event it was in, whose it was is kept in `general_audit_log`
   (`record.given_on`; `services/records-given-on.ts`), in the same transaction and as
-  ids only: the record's, the enquiry's and the person's. The erasure reads it
-  (`findGivenOn`) and takes the person's names out of that deal or proposal, every
-  proposal under such a deal, their events and layouts, and the event the date left.
-  It stays the other client's: it never keeps the person, what is done with it now is
-  no contact with them (`givenOn`, which `lastInTouch` leaves out, as the pass's
-  reading does), and one given back is theirs again. One given on while the erasure
-  waits answers RETRY.
+  ids only: the record's, the enquiry's, the deal's, and the person's with those of
+  everyone merged into them. The erasure reads it (`findGivenOn`) and takes the
+  person's names out of that deal or proposal, every proposal under such a deal or
+  moved off it since, their events and layouts, and the event the date left. A record
+  found this way alone (`givenOn`) stays the other client's: it does not keep the
+  person, and what is done with it now is no contact with them (`lastInTouch` leaves
+  it out, and the pass's reading never looks for it). One a record of theirs still
+  leads to is read by the rules above, as any other: an event their enquiry is still
+  linked to, or that was made for it, or a proposal still on their enquiry. One given
+  back is theirs again. One given on while the erasure waits answers RETRY.
 - When the 24-month pass keeps a person for a booking and removes their enquiries
   that never became one, nothing of theirs is reworded. What was copied from a
   removed enquiry leaves the events made from it (by the join: a made row in force,
@@ -732,7 +735,10 @@ by the deal, with the enquiry's name as its client; and a proposal's own event
 (`ensureProposalEvent`, `services/proposal-event.ts`), named by the proposal, the same
 way; and the event of a hold or a booking made from an enquiry with none
 (`bindBookingToEvent`), named by the booking's title, with the enquiry's name as its
-client. The join keeps its record of what it made in `event_link_joins`; a live writer's record is on the event itself
+client when the booking is made from the enquiry's page. So a confirmed booking of no
+client in an event a date of theirs was moved out of may be theirs, as in any event
+made for them, and keeps them until it names its client; and what the 24-month pass
+does to an event made for a removed enquiry it does to these. The join keeps its record of what it made in `event_link_joins`; a live writer's record is on the event itself
 (migration `*_event_made_for`):
 
 - `events.made_for_kind` (`enquiry`, `opportunity` or `proposal`) and
@@ -746,7 +752,7 @@ client. The join keeps its record of what it made in `event_link_joins`; a live 
   the event and inserts the deal with; a proposal's own event records the proposal; an
   event the bind makes for a booking of an enquiry records the enquiry, whether or not
   the enquiry takes it. An event made for a booking of no enquiry, an event staff
-  make, the seed's and the join's record nothing there.
+  make and the join's record nothing there.
 - **One definition** reads both records: `eventsMadeFor` (`services/events-made-for.ts`)
   answers "the events made for these records": the event's own record, or an
   in-force made row of `event_link_joins`, of the venue it is given. The venue is a
@@ -1214,7 +1220,8 @@ the erasure, which deletes the enquiries.
 - `packages/api/src/__tests__/people-erasure-given-on-postgres.test.ts`: the same for
   what was a person's once, by the routes staff use: a deal, a proposal and a date's
   event given on lose the name and stay the other client's; they neither keep the
-  person nor count as contact; only ids are kept of whose they were; and an edit of an
+  person nor count as contact; only ids are kept of whose they were; a merge undone
+  since and a second giving on change nothing of it; and an edit of an
   enquiry's name reaches the event its first hold was given.
 - `packages/api/src/__tests__/enquiry-name-writers-guard.test.ts`: every production
   write to the enquiries table that it can read (an update builder on the table, or
@@ -1248,7 +1255,7 @@ the erasure, which deletes the enquiries.
 - `packages/api/src/__tests__/event-spine-proposal-parity-postgres.test.ts`: a
   proposal's writer beside the join in the same way, over its status, enquiry, deal,
   deposit request, plan and what else of the enquiry's reaches. The gate runs a
-  selection of 439 cases; `SPINE_PARITY=full` runs all 34,080 combinations (about
+  selection of 462 cases; `SPINE_PARITY=full` runs all 34,080 combinations (about
   fifteen minutes), which a change to the rule asks for. The writer leaves a proposal
   to the join in two named kinds of case only.
 - `packages/api/src/__tests__/event-spine-proposal-writers-postgres.test.ts`: a

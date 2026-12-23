@@ -60,7 +60,8 @@ describe("the PostgreSQL suites CI's API step must run", () => {
     const suites = (await readdir(folder)).filter((name) => name.endsWith(".test.ts"));
     const skipping = (await Promise.all(suites.map(async (name) => {
       const source = await readFile(join(folder, name), "utf8");
-      return /VENVIEWER_[A-Z0-9_]+_TEST_DATABASE_URL/u.test(source) && source.includes("skipIf(") ? [`src/__tests__/${name}`] : [];
+      // By the variable itself, or through the spine's fixtures, which read it for a suite.
+      return /VENVIEWER_[A-Z0-9_]+_TEST_DATABASE_URL|\bplatformTarget\(\)/u.test(source) && source.includes("skipIf(") ? [`src/__tests__/${name}`] : [];
     }))).flat();
     expect(skipping.length).toBeGreaterThan(required.length);
     // The integration suite has a gate of its own (run-integration-postgres-tests.ts).

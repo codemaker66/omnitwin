@@ -11,6 +11,7 @@ import { enquiryRoutes } from "../routes/enquiries.js";
 import { opportunityRoutes } from "../routes/opportunities.js";
 import { proposalRoutes } from "../routes/proposals.js";
 import { ErasureMovedOn, eraseLockedPerson, findPersonRecords, lastInTouch, type ErasureOutcome, type ErasureRecords } from "../services/people-erasure.js";
+import { applyPersonMerge, isMergeFailure, isUndoFailure, undoPersonMerge } from "../services/people-merge.js";
 import { lockPerson } from "../services/people-records.js";
 import { event as eventIn, platformTarget, venue as venueIn, type SpineVenue } from "./helpers/event-spine-fixtures.js";
 
@@ -182,6 +183,61 @@ describe.skipIf(target === undefined)("an erasure reaches the records a person h
     expect(await holding(v, "Jean Ledfirst")).toEqual([]);
   });
 
+  it("a deal of a person merged into another, given on, once the merge is undone: the name in it is still found as theirs", async () => {
+    const v = await venueIn(pool, "erasure, a merge undone after a deal was given on");
+    const jean = await client(v, "Jean Mergedonce");
+    const kept = await client(v, "Jeanie Survivor");
+    const bram = await client(v, "Bram Leadsitnow");
+    const { opportunity } = await done(v, "POST", "/opportunities", { venueId: v.venueId, title: "Jean Mergedonce's anniversary", primaryContactId: jean.personId });
+    const merge = await applyPersonMerge(db, v.venueId, jean.personId, kept.personId, v.admin.id);
+    if (isMergeFailure(merge)) throw new Error(`The merge was refused: ${merge.kind}`);
+    await done(v, "PATCH", `/opportunities/${idOf(opportunity)}`, { primaryContactId: bram.personId });
+    const undone = await undoPersonMerge(db, v.venueId, merge.mergeId, v.admin.id);
+    if (isUndoFailure(undone)) throw new Error(`The undo was refused: ${undone.kind}`);
+    expect(await erase(v, jean.personId)).toMatchObject({ ok: true });
+    expect(await holding(v, "Jean Mergedonce")).toEqual([]);
+  });
+
+  it("a proposal given to another client by its deal alone, no enquiry on either", async () => {
+    const v = await venueIn(pool, "erasure, a proposal moved between deals of no enquiry");
+    const jean = await client(v, "Jean Noenquiry");
+    const bram = await client(v, "Bram Noenquiry");
+    const [from, to] = await Promise.all([jean, bram].map(async ({ personId }) => idOf((await done(v, "POST", "/opportunities",
+      { venueId: v.venueId, title: "TEST ONLY an anniversary", primaryContactId: personId })).opportunity)));
+    const proposalId = idOf(await done(v, "POST", "/proposals", { venueId: v.venueId, title: "Supper for Jean Noenquiry", opportunityId: from }));
+    await done(v, "PATCH", `/proposals/${proposalId}`, { opportunityId: to });
+    expect(await erase(v, jean.personId)).toMatchObject({ ok: true });
+    expect(await holding(v, "Jean Noenquiry")).toEqual([]);
+  });
+
+  it("a proposal that names no enquiry, given on from a deal that took one since", async () => {
+    const v = await venueIn(pool, "erasure, a proposal older than its deal's enquiry");
+    const jean = await client(v, "Jean Askedlater", "venue-enquiry");
+    const bram = await client(v, "Bram Askedtoo", "venue-enquiry");
+    const dealId = idOf((await done(v, "POST", "/opportunities", { venueId: v.venueId, title: "TEST ONLY a supper" })).opportunity);
+    const proposalId = idOf(await done(v, "POST", "/proposals", { venueId: v.venueId, title: "Supper for Jean Askedlater", opportunityId: dealId }));
+    await done(v, "PATCH", `/opportunities/${dealId}`, { sourceEnquiryId: jean.enquiryId });
+    expect(await value(`SELECT row_to_json(r) AS value FROM (SELECT p.enquiry_id, d.primary_contact_id FROM proposals p
+      JOIN opportunities d ON d.id = p.opportunity_id WHERE p.id = $1) r`, [proposalId])).toEqual({ enquiry_id: null, primary_contact_id: null });
+    await done(v, "PATCH", `/proposals/${proposalId}`, { opportunityId: (await dealFrom(v, bram.enquiryId)).dealId });
+    expect(await erase(v, jean.personId)).toMatchObject({ ok: true });
+    expect(await holding(v, "Jean Askedlater")).toEqual([]);
+  });
+
+  it("a proposal titled from a deal already given on, then given on itself", async () => {
+    const v = await venueIn(pool, "erasure, a deal and then its proposal given on");
+    const jean = await client(v, "Jean Twiceremoved", "venue-enquiry");
+    const bram = await client(v, "Bram Between", "venue-enquiry");
+    const carol = await client(v, "Carol Hasitlast", "venue-enquiry");
+    const { dealId } = await dealFrom(v, jean.enquiryId);
+    await done(v, "PATCH", `/opportunities/${dealId}`, { sourceEnquiryId: bram.enquiryId, primaryContactId: bram.personId });
+    const proposalId = await proposalFrom(v, dealId);
+    await done(v, "PATCH", `/proposals/${proposalId}`, { opportunityId: (await dealFrom(v, carol.enquiryId)).dealId });
+    expect(await holding(v, "Jean Twiceremoved")).toContainEqual(expect.stringMatching(/^proposal /u));
+    expect(await erase(v, jean.personId)).toMatchObject({ ok: true });
+    expect(await holding(v, "Jean Twiceremoved")).toEqual([]);
+  });
+
   it.each(["enquiryId", "opportunityId"] as const)("a proposal given to another client by its %s: the first client's name leaves its title, its versions and its event", async (field) => {
     const v = await venueIn(pool, "erasure, a proposal given on");
     const jean = await client(v, "Jean Hadproposal", "venue-enquiry");
@@ -224,6 +280,22 @@ describe.skipIf(target === undefined)("an erasure reaches the records a person h
     await done(v, "POST", `/bookings/${bookingId}/transition`, { toState: "released" });
     expect(await erase(v, jean.personId)).toMatchObject({ ok: true });
     expect(await holding(v, "Jean Oldevent")).toEqual([]);
+  });
+
+  it("a confirmed booking of no client, in the event a date of theirs was first pencilled on, may be theirs and keeps them, until it names its client", async () => {
+    const v = await venueIn(pool, "erasure, a booking left in the event a date was moved out of");
+    const jean = await client(v, "Jean Movedout");
+    const bram = await client(v, "Bram Staysin");
+    const { bookingId, eventId } = await holdFor(v, jean.enquiryId);
+    await done(v, "PATCH", `/bookings/${bookingId}`, { eventId: await eventIn(pool, v.venueId, "TEST ONLY where the date went") });
+    await done(v, "POST", `/bookings/${bookingId}/transition`, { toState: "released" });
+    const left = idOf((await pool.query(`INSERT INTO bookings (venue_id, space_id, event_id, kind, status, title, starts_at, ends_at)
+      VALUES ($1, $2, $3, 'ink', 'active', 'TEST ONLY a supper', now() + interval '600 days', now() + interval '600 days 4 hours') RETURNING id`,
+    [v.venueId, v.rooms.hall, eventId])).rows[0]);
+    expect(await erase(v, jean.personId)).toEqual({ ok: false, refusal: "has_booking" });
+    await pool.query("UPDATE bookings SET enquiry_id = $2 WHERE id = $1", [left, bram.enquiryId]);
+    expect(await erase(v, jean.personId)).toMatchObject({ ok: true });
+    expect((await holding(v, "Jean Movedout")).filter((place) => place.startsWith("event "))).toEqual([]);
   });
 
   it("an edit of an enquiry's name reaches the event its date was first pencilled on, and leaves a name staff typed", async () => {
@@ -307,15 +379,19 @@ describe.skipIf(target === undefined)("an erasure reaches the records a person h
     const [kept] = (await pool.query(`SELECT actor_user_id, target_type, target_id, metadata FROM general_audit_log
       WHERE action = 'record.given_on' AND metadata->>'venueId' = $1`, [v.venueId])).rows;
     expect(kept).toEqual({ actor_user_id: v.admin.id, target_type: "opportunity", target_id: dealId,
-      metadata: { venueId: v.venueId, fromEnquiryId: jean.enquiryId, fromContactIds: [jean.personId] } });
+      metadata: { venueId: v.venueId, fromEnquiryId: jean.enquiryId, fromDealId: null, fromContactIds: [jean.personId] } });
     expect(await givenOn(v)).toBe(1);
   });
 
-  it("a deal given on while the erasure waits answers RETRY, and the retry leaves the name nowhere", async () => {
+  it.each([
+    ["a deal given on", false], ["a proposal made from the title of a deal already given on,", true],
+  ])("%s while the erasure waits answers RETRY, and the retry leaves the name nowhere", async (_what, givenBefore) => {
     const v = await venueIn(pool, "erasure, a deal given on meanwhile");
     const jean = await client(v, "Jean Meantime", "venue-enquiry");
     const bram = await client(v, "Bram Meantime", "venue-enquiry");
     const { dealId } = await dealFrom(v, jean.enquiryId);
+    const give = () => done(v, "PATCH", `/opportunities/${dealId}`, { sourceEnquiryId: bram.enquiryId, primaryContactId: bram.personId });
+    if (givenBefore) await give();
     // A viewing she called off, which the erasure locks before her enquiry.
     const viewing = idOf((await pool.query(`INSERT INTO bookings (venue_id, space_id, enquiry_id, kind, status, title, starts_at, ends_at)
       VALUES ($1, $2, $3, 'viewing', 'released', 'TEST ONLY a look round', now(), now() + interval '1 hour') RETURNING id`,
@@ -332,7 +408,7 @@ describe.skipIf(target === undefined)("an erasure reaches the records a person h
         if (attempt > 200) throw new Error("The erasure never waited");
         await new Promise((resolve) => { setTimeout(resolve, 50); });
       }
-      await done(v, "PATCH", `/opportunities/${dealId}`, { sourceEnquiryId: bram.enquiryId, primaryContactId: bram.personId });
+      await (givenBefore ? proposalFrom(v, dealId) : give());
       await holder.query("COMMIT");
       settled = await erasing;
     } finally {

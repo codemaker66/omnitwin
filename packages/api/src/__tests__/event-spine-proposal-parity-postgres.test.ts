@@ -33,8 +33,10 @@ import { openSpineDatabase, platformTarget, venue as venueIn, type SpineDatabase
 // else of its enquiry's reaches an event. E1 and E2 are live events of the
 // venue; "the deleted event" is one of its events that was deleted. The gate
 // runs every case that differs from a plain draft for an open enquiry in at
-// most two of those at once; with SPINE_PARITY=full it runs every combination,
-// which a change to the rule asks for.
+// most two of those at once, and a refused one whose plan is in another event
+// than its deal, its enquiry or what else there is of its enquiry's; with
+// SPINE_PARITY=full it runs every combination, which a change to the rule asks
+// for.
 //
 // Not generated, and why: a proposal, enquiry or deal already on the join's
 // list (the writer decides on today's data where the join skips it); an open
@@ -80,8 +82,9 @@ function possible(k: Case): boolean {
 
 /** Whether the gate runs a case, by how it differs from a plain draft for an open enquiry (above). */
 function inTheGate(k: Case): boolean {
-  return [k.status !== "draft", k.deal !== "none", k.request !== "none", k.plan !== "none", k.enquiry !== "open", k.besides !== "nothing"]
-    .filter(Boolean).length <= 2;
+  const around = [k.deal !== "none", k.enquiry !== "open", k.besides !== "nothing"].filter(Boolean).length;
+  return [k.status !== "draft", k.request !== "none", k.plan !== "none"].filter(Boolean).length + around <= 2
+    || (k.status === "declined" && k.plan === "E2" && k.request === "none" && around === 1);
 }
 
 /** The cases of one enquiry and one deal. */
