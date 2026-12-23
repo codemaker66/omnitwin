@@ -60,7 +60,15 @@ A lost claim's alert stays grouped by its job, as before. No test said so: a pla
 
 Left as they are: `JOB_KIND_UNREADABLE` says that this server can no longer run a kind, which would be wrong for the minutes in which an older server answers for a kind only the newer one has. The rule that the code which reads a new shape goes out before the code that writes it keeps such a job from being on the list by then. And the page sets no time limit of its own on an action.
 
-Checked on 23 December 2026, joined with master's `5b3ac80d4`, in hosted run 51397687470: the 142 API cases and 88 page cases in the files this pull request adds or edits, and every other test file that reaches a changed module, on a throwaway PostgreSQL where a file needs one. The 142 and the 88 also ran ten times beside three busy processes, with no failure. 39 planted faults, one decision each, were all caught. In Chromium, against a stand-in server, the page was looked at on a phone's and a desk's screen with no answer, with `JOB_BUSY` and with a 503, and while the server worked.
+Checked on 23 December 2026, joined with master's `5b3ac80d4`, in hosted run 51397687470: the 142 API cases and 88 page cases in the files this pull request adds or edits, and every other test file that reaches a changed API or web module, on a throwaway PostgreSQL where a file needs one. The 118 API files that read only the shared types were left to the pull request's own checks. The 142 and the 88 also ran ten times beside three busy processes, with no failure. 39 planted faults, one decision each, were all caught. In Chromium, against a stand-in server, the page was looked at on a phone's and a desk's screen with no answer, with `JOB_BUSY` and with a 503, and while the server worked.
+
+An independent reading of the whole pull request found nothing serious. Its follow-ups, all to be done before the worker is switched on, since until then Stuck work lists no job:
+
+- The list read again and the self-test still show a 503 for want of a connection in the server's own words, which end "Try again in a moment.". The page words that refusal itself only for its two row actions.
+- Stuck work does not say why a worker is unwell when a handler is stuck or a wake was missed. Both are only in the answer of `GET /admin/jobs/stuck`.
+- "If the job is still listed in a moment, do it again": the page reads the list after an action and not on a timer, so the job goes on looking listed until the page is opened again. And with more than 200 stuck jobs, one that has left the newest 200 is said to be no longer stuck.
+- No test reads the style rules that keep the words under a job on a phone's screen; the browser run that showed them was made by hand.
+- The list of what is cleared by hand when a person is erased (`docs/operations/erasure-requests.md`) does not name the note of a Close.
 
 ## Not yet proved
 

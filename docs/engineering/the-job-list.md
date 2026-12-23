@@ -566,7 +566,8 @@ so a probe does not wake a scale-to-zero database. With no worker installed it a
 exactly when the answer is 200. The route is public, so the worker's whole status (`lastPassAt`,
 `nextWakeAt` in epoch ms, `currentJob` with its `id`, `kind` and `since`,
 `abandonedHandlers`, `fault` and `passRunning`) is not in it: a platform administrator
-reads that on Stuck work. The answer is 503 when:
+gets it from `GET /admin/jobs/stuck`. Stuck work shows only when the worker last ran, or
+which part of it failed. The answer is 503 when:
 
 - `fault` is `database` or `loop`;
 - the next wake passed more than 2 minutes ago and no pass is running, which means the
