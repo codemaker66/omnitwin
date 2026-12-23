@@ -24,6 +24,7 @@ import { lockGuestLead } from "../services/guest-lead-lock.js";
 import { cutToCharacters } from "../lib/cut-text.js";
 import { reportFailureAfterWrite } from "../observability/report-failure.js";
 import { linkEnquiryToPerson, type LinkOutcome } from "../services/people-link.js";
+import { networkAddressKey } from "../middleware/rate-limit-identity.js";
 import { sqlStateOf } from "../utils/sql-state.js";
 import { claimSecretMatches, presentedClaimSecret } from "../services/configuration-claim-secrets.js";
 import { ENQUIRY_LIMITS, createEnquiryLimits, enquiryRefusalBody, type EnquirySender } from "../services/enquiry-limits.js";
@@ -230,7 +231,7 @@ export async function publicEnquiryRoutes(
         timeWindow: ENQUIRY_LIMITS.postsWindowMs,
         // By network address alone: a signed-in token (rate-limit-identity.ts
         // keys a known one by its user) brings no allowance of its own here.
-        keyGenerator: (request) => `ip:${request.ip}`,
+        keyGenerator: networkAddressKey,
         // The error normaliser sends `error`, `code` and `details`; the plugin
         // sets Retry-After to the minute's wait. When the network's sixty for
         // the hour are taken as well, nothing is taken from it before the hour
