@@ -30,8 +30,11 @@ const HELD: Partial<EventInstructions> = {
 };
 
 let layout: LayoutStandIn;
+// The page's clock: each press comes a second after the one before, but for the second of a double press.
+let clock = 0;
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
   layout = layoutStandIn(HELD);
   getConfigMock.mockReset().mockImplementation(() => layout.read());
   patchMock.mockReset().mockImplementation((...save: Parameters<LayoutStandIn["lands"]>) => layout.lands(...save));
@@ -41,10 +44,13 @@ beforeEach(() => {
   useActionLogStore.getState().reset();
   useActionLogStore.getState().beginLog("cfg-evt");
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const footer = (): HTMLElement => screen.getByRole("contentinfo");
-const press = (name: string): void => { fireEvent.click(screen.getByRole("button", { name })); };
+const press = (name: string, after = 1000): void => {
+  clock += after;
+  fireEvent.click(screen.getByRole("button", { name }));
+};
 const save = (): void => { fireEvent.click(within(footer()).getByRole("button", { name: "Save" })); };
 const saved = async (): Promise<void> => { await within(footer()).findByText(/^Saved at /u); };
 const unchanged = (): boolean => within(footer()).queryByText("No unsaved changes") !== null;
@@ -90,6 +96,46 @@ describe("what was taken off the event details", () => {
     expect(unchanged()).toBe(true);
     const on = document.activeElement;
     expect(on?.getAttribute("aria-label") ?? on?.textContent).toBe(backOn);
+  });
+
+  it("stays off after a double press, whose second press lands on Undo; and stays back after a double press on Undo", async () => {
+    await openSheet();
+    press("Remove Door 1, Front door");
+    press("Undo Door removed: Front door.", 120);
+    expect(undos()).toEqual(["Door removed: Front door."]);
+    press("Undo Door removed: Front door.", 500);
+    expect(undos()).toEqual([]);
+    press("Remove Door 1, Front door", 120);
+    expect(undos()).toEqual([]);
+    expect(unchanged()).toBe(true);
+    press("Remove Door 1, Front door", 500);
+    expect(undos()).toEqual(["Door removed: Front door."]);
+  });
+
+  it("leaves the keyboard on its section when a save lands and takes the Undo it was on", async () => {
+    await openSheet();
+    press("Remove Door 1, Front door");
+    save();
+    await saved();
+    expect(undos()).toEqual([]);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Door schedule" }));
+  });
+
+  it("leaves the keyboard on the Undo of what went while the save was on its way", async () => {
+    await openSheet();
+    let answer: () => void = () => undefined;
+    patchMock.mockImplementationOnce(async (...sent: Parameters<LayoutStandIn["lands"]>) => {
+      await new Promise<void>((resolve) => { answer = resolve; });
+      return layout.lands(...sent);
+    });
+    press("Remove Door 1, Front door");
+    save();
+    await waitFor(() => { expect(patchMock).toHaveBeenCalledTimes(1); });
+    press("Remove Door 1, Side door");
+    await act(async () => { answer(); await Promise.resolve(); });
+    await within(footer()).findByText("Unsaved changes");
+    expect(undos()).toEqual(["Door removed: Side door."]);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Undo Door removed: Side door." }));
   });
 
   it("goes for good when a save lands, and no Undo offers what is saved as gone", async () => {
