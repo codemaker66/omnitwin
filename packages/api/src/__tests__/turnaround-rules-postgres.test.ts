@@ -202,6 +202,35 @@ describe.skipIf(testUrl === undefined)("turnaround rules on isolated PostgreSQL"
     expect(again.statusCode).toBe(404);
   });
 
+  it("does not remove a time a colleague has changed since it was read, and shows what it says now", async () => {
+    const rule = (await list()).body?.rules.find((candidate) => candidate.eventType === "wedding");
+    if (rule === undefined) throw new Error("expected the wedding rule");
+    const retire = (seen: string, id = rule.id) => server.inject({
+      method: "DELETE", url: `/venues/${VENUE}/turnaround-rules/${id}?${new URLSearchParams({ expectedUpdatedAt: seen }).toString()}`, headers: as("staff"),
+    });
+    const changed = await update(rule.id, { minutes: 240, expectedUpdatedAt: rule.updatedAt });
+    expect(changed.statusCode).toBe(200);
+
+    const stale = await retire(rule.updatedAt);
+    expect(stale.statusCode).toBe(409);
+    const refusal = JSON.parse(stale.body) as { code: string; details: unknown };
+    expect(refusal.code).toBe("RULE_CHANGED");
+    expect(TurnaroundRuleSettingSchema.parse(refusal.details)).toMatchObject({ id: rule.id, minutes: 240 });
+    expect((await list()).body?.rules.find((candidate) => candidate.id === rule.id)?.minutes).toBe(240);
+
+    expect((await retire("yesterday")).statusCode).toBe(400);
+    expect((await retire(changed.rule?.updatedAt ?? "")).statusCode).toBe(204);
+    // Gone is gone, whatever the page saw.
+    expect((await retire(changed.rule?.updatedAt ?? "")).statusCode).toBe(404);
+  });
+
+  it("removes a demo value by the time the list gave for it, though the database keeps more figures", async () => {
+    const rule = (await list()).body?.rules.find((candidate) => candidate.eventType === "wedding");
+    if (rule === undefined) throw new Error("expected the wedding rule");
+    const res = await server.inject({ method: "DELETE", url: `/venues/${VENUE}/turnaround-rules/${rule.id}?expectedUpdatedAt=${encodeURIComponent(rule.updatedAt)}`, headers: as("staff") });
+    expect(res.statusCode, res.body).toBe(204);
+  });
+
   it("refuses minutes outside a day, and a rule of another venue", async () => {
     for (const minutes of [-1, 1441, 12.5]) {
       expect((await create({ spaceId: null, eventType: "gala", minutes })).statusCode, String(minutes)).toBe(400);

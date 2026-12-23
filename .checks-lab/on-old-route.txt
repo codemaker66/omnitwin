@@ -1,0 +1,11 @@
+rooms and venues on migrated PostgreSQL > refuses to delete a venue still booked ahead, says what holds it, and deletes it once nothing is to come
+rooms and venues on migrated PostgreSQL > refuses a venue save made over a colleague's newer address, saves none of it, and answers with what is stored
+rooms and venues on migrated PostgreSQL > lets two people save different fields of one venue, and lets a save be made again after a lost answer
+rooms and venues on migrated PostgreSQL > lets one of two venue saves made at once over the same words stand, and answers the other with it
+rooms and venues on migrated PostgreSQL > refuses a room save made over a colleague's newer height or floor plan, and tells 7 from 7.01 but not from 7.00
+rooms and venues on migrated PostgreSQL > does not save into a venue whose deletion was under way when the save arrived
+rooms and venues on migrated PostgreSQL > lists venues made at the same moment once each, page after page
+a room being deleted and the writes that put things into it > refuses a booking made while its venue is being deleted, and writes nothing
+a room being deleted and the writes that put things into it > counts a booking that got in first, so the venue's delete waits for it and refuses
+turnaround rules on isolated PostgreSQL > does not remove a time a colleague has changed since it was read, and shows what it says now
+the forward book on the Diary, on isolated PostgreSQL > says whether assistants and the website answer for the venue at all, by the list they answer from
