@@ -51,11 +51,12 @@ for (const size of SIZES) {
       if (path.endsWith("/promotion-draft")) { reads += 1; return ok({ bookingId: HOLD, to: { name: "Jane MacLeod", email: "jane.macleod@look.test", source: "enquiry" }, subject: "Your date at Trades Hall: Saturday 15 June 2030, Grand Hall", body: `Dear Jane,\n\nYour provisional booking of the Grand Hall on Saturday 15 June 2030 is now 1st option.${reads > 1 ? "\n\nIt is held for you until 20 May." : ""}` }); }
       return undefined;
     });
-    const button = page.getByRole("button", { name: /^Notifications/u }).first();
+    const button = page.getByTestId("nav-unread-notifications");
+    await button.waitFor();
     const shown = async (want: boolean): Promise<void> => {
-      if (!(await button.isVisible())) await page.getByRole("button", { name: /More/u }).first().click();
       if (((await button.getAttribute("aria-expanded")) === "true") !== want) await button.click();
       await expect(button).toHaveAttribute("aria-expanded", String(want));
+      if (want) await page.getByRole("button", { name: /^(Read|Close) the draft/u }).waitFor();
     };
     await shown(true);
     await page.getByRole("button", { name: /Read the draft/u }).click();
