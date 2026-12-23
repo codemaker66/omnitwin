@@ -203,7 +203,7 @@ test.describe("Requests and conversations on the slot", () => {
     await expect(picker.locator("option")).toHaveText(["Choose a colleague", "Fiona", "Graham"]);
     await picker.selectOption(FIONA);
     await card.getByRole("button", { name: "Hand it over" }).click();
-    await expect(card).toContainText("You are handing this to Fiona. It stays yours until they take it.");
+    await expect(card).toContainText("This is being handed to Fiona. It stays yours until they take it.");
     // Each press says whose the request was on the card, and which round of it.
     expect(patches).toEqual([
       { to: "accepted", expectedOwnerUserId: null, expectedRoundStartedAt: at("12:57") },

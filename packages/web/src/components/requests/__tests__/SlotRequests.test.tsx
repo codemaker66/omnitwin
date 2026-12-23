@@ -15,6 +15,7 @@ import { __resetClockForTests, observeServerNow } from "../../../lib/clock-offse
 import { useAuthStore, type AuthUser } from "../../../stores/auth-store.js";
 import { RequestsProvider } from "../RequestsProvider.js";
 import { SlotRequests } from "../SlotRequests.js";
+import { ASK_NOT_CONFIRMED } from "../requests-context.js";
 
 // The request slab on a Day Board slot, inside the real provider, against a
 // mocked request client. What it promises the person holding the phone:
@@ -158,6 +159,11 @@ function region(room: typeof GRAND_HALL): HTMLElement {
   return screen.getByRole("region", { name: `Requests for ${room.roomName}` });
 }
 
+/** What the client throws when the connection drops before an answer. */
+function lostAnswer(): ApiError {
+  return new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+}
+
 async function openComposer(room: typeof GRAND_HALL): Promise<HTMLElement> {
   const place = await screen.findByRole("region", { name: `Requests for ${room.roomName}` });
   fireEvent.click(within(place).getByRole("button", { name: "Ask for something" }));
@@ -211,7 +217,7 @@ describe("handing over and finishing another way", () => {
     fireEvent.change(picker, { target: { value: FIONA.id } });
     fireEvent.click(within(hall).getByRole("button", { name: "Hand it over" }));
     await waitFor(() => { expect(mocks.move).toHaveBeenCalledWith(owned.id, { to: "handed-over", toUserId: FIONA.id, expectedOwnerUserId: hallkeeper.id }, expect.any(String)); });
-    expect(await within(hall).findByText("You are handing this to Fiona. It stays yours until they take it.")).toBeTruthy();
+    expect(await within(hall).findByText("This is being handed to Fiona. It stays yours until they take it.")).toBeTruthy();
   });
 
   it("finishes a request another way, with the note the client will read", async () => {
@@ -270,7 +276,7 @@ describe("handing over and finishing another way", () => {
     mocks.move.mockResolvedValueOnce({ ...mine, state: "accepted", handoverToUserId: null, handoverToName: null, updatedAt: "2026-09-26T10:20:00.000Z" });
     renderBoard();
     const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
-    expect(await within(hall).findByText("You are handing this to Graham. It stays yours until they take it.")).toBeTruthy();
+    expect(await within(hall).findByText("This is being handed to Graham. It stays yours until they take it.")).toBeTruthy();
     fireEvent.click(within(hall).getByRole("button", { name: "I’ll do it" }));
     await waitFor(() => { expect(mocks.move).toHaveBeenCalledWith(mine.id, { to: "accepted", expectedOwnerUserId: hallkeeper.id }, expect.any(String)); });
     await waitFor(() => { expect(within(hall).queryByText(/handing this to Graham/u)).toBeNull(); });
@@ -434,7 +440,7 @@ describe("answers that arrive out of order", () => {
     expect(within(hall).queryByText(/Chairs × 10/u)).toBeNull();
   });
 
-  it("reads the list again when the live channel opens for the first time: a request made before that was not heard", async () => {
+  it("reads the list again when the channel says that it is open: a request made before that was not heard", async () => {
     mocks.list.mockResolvedValueOnce([]).mockResolvedValue([tables]);
     renderBoard();
     const hall = await screen.findByRole("region", { name: "Requests for Grand Hall" });
@@ -551,7 +557,7 @@ describe("the keyboard on the slab", () => {
 describe("asking for something from a Day Board slot", () => {
   it("keeps a failed ask open, says why there, and sends it again as the same request", async () => {
     mocks.make
-      .mockRejectedValueOnce(new Error("The house could not be reached. Try again in a moment."))
+      .mockRejectedValueOnce(lostAnswer())
       .mockImplementationOnce((_venueId: string, input: CreateVenueRequest) =>
         Promise.resolve(madeFrom(input, "00000000-0000-4000-8000-0000000000d1")));
     renderBoard();
@@ -563,7 +569,7 @@ describe("asking for something from a Day Board slot", () => {
     fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
 
     const alert = await within(hall).findByRole("alert");
-    expect(alert.textContent).toBe("The house could not be reached. Try again in a moment.");
+    expect(alert.textContent).toBe(ASK_NOT_CONFIRMED);
     // Still open, still holding what was typed: nothing to write twice.
     expect(within(hall).getByRole("textbox", { name: "Anything to add" })).toHaveProperty("value", "Two jugs of water");
 
@@ -575,6 +581,70 @@ describe("asking for something from a Day Board slot", () => {
     expect(sentKey(1)).toBe(sentKey(0));
     expect(within(hall).queryByRole("alert")).toBeNull();
     expect(within(hall).getByText("Two jugs of water")).toBeTruthy();
+  });
+
+  it("does not take a correction for a resend: the first request stands as it was sent, the changed one waits to be sent", async () => {
+    let first: CreateVenueRequest | null = null;
+    mocks.make
+      .mockImplementationOnce((_venueId: string, input: CreateVenueRequest) => { first = input; return Promise.reject(lostAnswer()); })
+      // The house has the first one under this key, and answers with it.
+      .mockImplementationOnce((_venueId: string, input: CreateVenueRequest) =>
+        Promise.resolve(madeFrom(first ?? input, "00000000-0000-4000-8000-0000000000d3")))
+      .mockImplementationOnce((_venueId: string, input: CreateVenueRequest) =>
+        Promise.resolve(madeFrom(input, "00000000-0000-4000-8000-0000000000d4")));
+    renderBoard();
+    const hall = await openComposer(GRAND_HALL);
+    fireEvent.click(within(hall).getByRole("button", { name: "Chairs" }));
+    fireEvent.change(within(hall).getByRole("spinbutton", { name: "How many" }), { target: { value: "10" } });
+    fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
+    expect((await within(hall).findByRole("alert")).textContent).toBe(ASK_NOT_CONFIRMED);
+
+    fireEvent.change(within(hall).getByRole("spinbutton", { name: "How many" }), { target: { value: "20" } });
+    fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
+
+    await within(hall).findByText("Your request for Chairs × 10 was sent, as it stood then. What you have changed here has not been sent. “Send it” asks for it as a second request.");
+    expect(sentKey(1)).toBe(sentKey(0));
+    expect(within(hall).getByRole("spinbutton", { name: "How many" })).toHaveProperty("value", "20");
+
+    fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
+    await waitFor(() => { expect(within(hall).getByRole("button", { name: "Ask for something" })).toBeTruthy(); });
+    expect(sentKey(2)).not.toBe(sentKey(0));
+    expect((mocks.make.mock.calls[2]?.[1] as CreateVenueRequest).quantity).toBe(20);
+  });
+
+  it("keeps what was changed while the request was on its way, and says it was not sent", async () => {
+    let answer: (made: VenueRequest) => void = () => undefined;
+    let sent: CreateVenueRequest | null = null;
+    mocks.make.mockImplementationOnce((_venueId: string, input: CreateVenueRequest) => {
+      sent = input;
+      return new Promise<VenueRequest>((resolve) => { answer = resolve; });
+    });
+    renderBoard();
+    const hall = await openComposer(GRAND_HALL);
+    fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
+    fireEvent.change(within(hall).getByRole("textbox", { name: "Anything to add" }), { target: { value: "Oat milk too" } });
+    const input = sent as CreateVenueRequest | null;
+    if (input === null) throw new Error("nothing was sent");
+    await act(async () => {
+      answer(madeFrom(input, "00000000-0000-4000-8000-0000000000d5"));
+      await Promise.resolve();
+    });
+
+    expect((await within(hall).findByRole("alert")).textContent).toContain("What you have changed here has not been sent.");
+    expect(within(hall).getByRole("textbox", { name: "Anything to add" })).toHaveProperty("value", "Oat milk too");
+  });
+
+  it("says of a refusal after a lost answer that the try before it may have been sent", async () => {
+    mocks.make
+      .mockRejectedValueOnce(lostAnswer())
+      .mockRejectedValueOnce(new ApiError(409, "This booking is in the Saloon now, so nothing was sent. Ask again from there.", "BOOKING_ROOM_CHANGED"));
+    renderBoard();
+    const hall = await openComposer(GRAND_HALL);
+    fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
+    await within(hall).findByText(ASK_NOT_CONFIRMED);
+    fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
+
+    await within(hall).findByText("This booking is in the Saloon now, so nothing was sent. Ask again from there. This try was not sent; the one before it may have been.");
   });
 
   it("says a failed ask only in the composer that sent it", async () => {
@@ -597,11 +667,16 @@ describe("asking for something from a Day Board slot", () => {
     const hall = await openComposer(GRAND_HALL);
     const saloon = await openComposer(SALOON);
 
-    fireEvent.click(within(hall).getByRole("button", { name: "Send it" }));
+    const send = within(hall).getByRole("button", { name: "Send it" });
+    send.focus();
+    fireEvent.click(send);
     fireEvent.click(within(hall).getByRole("button", { name: "Sending…" }));
 
-    expect(within(hall).getByRole("button", { name: "Sending…" })).toHaveProperty("disabled", true);
-    expect(within(saloon).getByRole("button", { name: "Send it" })).toHaveProperty("disabled", false);
+    // Said to be off, and not switched off: that would take the keyboard's place.
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    expect(send).toHaveProperty("disabled", false);
+    expect(document.activeElement).toBe(send);
+    expect(within(saloon).getByRole("button", { name: "Send it" }).getAttribute("aria-disabled")).toBe("false");
     expect(mocks.make).toHaveBeenCalledTimes(1);
 
     await act(async () => {

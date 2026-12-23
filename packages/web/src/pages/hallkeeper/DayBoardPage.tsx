@@ -347,7 +347,8 @@ interface TakeOffer {
 }
 
 /** This hallkeeper's next action, one line at the top, always (D7): a
- *  label ("URGENT" for an urgent request, "Take now" for any other), the
+ *  label ("URGENT" for an urgent request, "Take now" for any other, "Not
+ *  taken yet" for one that waits for the colleague it was handed to), the
  *  words, and Take it when this person may take the request; otherwise the
  *  words open the slot. The visible line is not a live region, because its
  *  minutes tick; a hidden region says each NEW action once, assertively only

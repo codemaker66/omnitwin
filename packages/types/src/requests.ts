@@ -243,7 +243,7 @@ export const VenueRequestSchema = z.object({
    *  server, which would refuse a step that named one. */
   roundStartedAt: IsoInstant.optional(),
   /** On a list only: this request has escalated, and the person reading the
-   *  list is one of those it escalated to. Absent from an older server, and
+   *  list is one of those its venue's escalations go to as it is read. Absent from an older server, and
    *  wherever a request is not read for one person. */
   escalatedToYou: z.boolean().optional(),
   createdAt: IsoInstant,

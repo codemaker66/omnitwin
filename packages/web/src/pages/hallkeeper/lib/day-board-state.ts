@@ -675,8 +675,10 @@ function handedTo(request: DayBoardSlotRequest, readerId: string | null): boolea
 
 /** This hallkeeper's next action: an urgent request nobody owns first, then
  *  any unowned request, then the slot nearest its next moment, then quiet.
- *  One that waits for the colleague it was handed to comes after those the
- *  reader could take themselves, and never tells them to take it.
+ *  One that waits for the colleague it was handed to comes after those of the
+ *  same urgency that the reader could take themselves, and never tells them
+ *  to take it: an urgent one stands first on everybody's board as "URGENT",
+ *  with whose it is to take.
  *  A request carries its label ("URGENT", "Take now" or "Not taken yet")
  *  apart from its words, so the board can set the label in capitals of its
  *  own. */

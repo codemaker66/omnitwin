@@ -2,8 +2,8 @@
 
 - Status: In review.
 - Impact: 4. Effort: three days. Dependencies: none. No database change.
-- Source: the floor's requests on the Day Board, read on the code of 23 December 2026. T-864 (the order of locks) is done
-  with it.
+- Source: the floor's requests on the Day Board, read on the code of 23 December 2026. T-864 is done
+  with it: an escalation and the erasure of a person's details could each hold what the other waited for.
 
 ## What it does
 
@@ -16,15 +16,15 @@
 - **A handover moves only what is still that person's.** A shift handed over while a colleague takes one of its requests
   leaves that one alone, and counts it. All of a person's requests go, however many.
 - **The person who handed something on can take it back.** It stays theirs until the relief takes it, and the card now says
-  so: "You are handing this to Graham. It stays yours until they take it."
+  so: "This is being handed to Graham. It stays yours until they take it."
 
 **It reaches the right person**
 
 - **A request handed to a colleague is no longer everybody's "Take now".** The board says who it was handed to and how long
   it has waited since. Only that colleague is told to take it. The others see "Not taken yet", after anything they could take
-  themselves. The wall, which nobody in particular reads, names the colleague.
+  themselves. An urgent one stands first on everybody's board as "URGENT", with whose it is to take. The wall, which nobody in particular reads, names the colleague.
 - **An escalation reaches the people it was escalated to,** by name, whichever way the check ran, and only they hear the
-  chime. A venue with no administrator had nobody: its managers are told. Where there is neither, the request is never
+  chime. A venue with no administrator, and no manager named for duty, had nobody: its managers are told. Where there is neither, the request is never
   marked as written about, and the platform hears that nobody could be told.
 - **A request from a slot whose booking has moved to another room is refused,** with the room the booking is in now. It used
   to send somebody to the room the booking had left.
@@ -43,7 +43,10 @@
   back; a list asked for before a request was made does not hide it; and the list is read again when that happens. The list
   is also read when the live connection first opens, not only after it has dropped.
 - **Times are the venue's.** "4 minutes ago" is counted by the server's clock, not by a tablet's that is an hour out.
-- **A keyboard keeps its place** on the request when a press takes its own button away.
+- **A keyboard keeps its place** on the request, in the room's list, when a press takes its own button away.
+- **A correction is a request of its own.** Somebody whose request got no clear answer, or who changed it while it was on its
+  way, is told which one the house has: "Your request for Chairs × 10 was sent, as it stood then. What you have changed here
+  has not been sent." The house answers a second send with the first request, so the change used to be dropped without a word.
 
 ## How it is built
 
@@ -59,8 +62,8 @@
   and by the escalation check. `services/request-announcements.ts` is what each of them calls after its commit, never for a
   replay.
 - **The order of locks** (T-864): whoever tells the inbox about a request takes its event first and the request after it, as
-  every other writer does. An escalation or a reopening used to take the request first, and could stop a colleague who was
-  changing the event, or be stopped by them.
+  every other writer does. An escalation used to take the request first, so it and the erasure of a person's details from
+  that event could stop each other. A reopening now tells the inbox as well, so it takes the event first too.
 
 ## What it does not do
 

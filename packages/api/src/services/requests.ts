@@ -723,12 +723,13 @@ export async function transitionRequestCore(
     const rows = await tx
       .update(requests)
       .set(patch)
-      // The state, the owner and the relief the caller was judged against are
-      // part of the predicate. A colleague who moved it first wins, and this
-      // caller is told — never overwritten.
+      // The state, the round, the owner and the relief the caller was judged
+      // against are part of the predicate. A colleague who moved it first
+      // wins, and this caller is told — never overwritten.
       .where(and(
         eq(requests.id, requestId),
         eq(requests.state, row.state),
+        row.reopenedAt === null ? isNull(requests.reopenedAt) : eq(requests.reopenedAt, row.reopenedAt),
         row.ownerUserId === null ? isNull(requests.ownerUserId) : eq(requests.ownerUserId, row.ownerUserId),
         row.handoverToUserId === null ? isNull(requests.handoverToUserId) : eq(requests.handoverToUserId, row.handoverToUserId),
       ))
@@ -820,7 +821,8 @@ const PER_REQUEST_REFUSALS: ReadonlySet<string> = new Set(["REQUEST_STATE_CONFLI
  *  one left out would stay with somebody who has gone home. A request that
  *  moved on meanwhile (taken over by a colleague, say) is no longer this
  *  person's to hand on: it is left as it is and counted; a refusal about the
- *  relief or the floor stops the handover with nothing moved. */
+ *  relief or the floor stops the handover there, which is before the first
+ *  one unless the relief stops working this floor while it runs. */
 export async function handoverShiftCore(
   db: Database,
   actor: RequestActor,
@@ -1312,7 +1314,8 @@ export async function runRequestEscalationPass(
       claim = await db.transaction(async (tx) => {
         await holdRequestEvent(tx, candidate.eventId);
         // Claim it. A second process (or a second sweep) matches nothing, and
-        // neither does a request somebody took between the reading and now,
+        // neither does a request somebody took between the reading and now, one
+        // handed on or opened again since with a wait of its own still to run,
         // nor one that has gone to another event, which this does not hold.
         const [row] = await tx
           .update(requests)
@@ -1321,6 +1324,7 @@ export async function runRequestEscalationPass(
             eq(requests.id, candidate.id),
             eq(requests.state, candidate.state),
             isNull(requests.escalatedAt),
+            lte(candidate.state === "handed-over" ? requests.handoverDueAt : requests.escalationDueAt, now),
             candidate.eventId === null ? isNull(requests.eventId) : eq(requests.eventId, candidate.eventId),
           ))
           .returning();

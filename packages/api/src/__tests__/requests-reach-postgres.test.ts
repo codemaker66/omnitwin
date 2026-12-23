@@ -253,6 +253,22 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     expect((await step(f.people.hallkeeper, id, { ...pressed, expectedRoundStartedAt: reopened.roundStartedAt })).request.state).toBe("resolved");
   });
 
+  it("finishes nothing that was finished and opened again in the same moment", async () => {
+    const f = await fixture();
+    const id = await ask(f);
+    await step(f.people.hallkeeper, id, { to: "accepted" });
+    let finishing: Promise<unknown> = Promise.resolve();
+    await holding(async (holder) => {
+      await holder.query("SELECT id FROM requests WHERE id = $1 FOR UPDATE", [id]);
+      finishing = transitionRequestCore(db, f.people.hallkeeper, id, { to: "resolved", outcome: "done" });
+      await waitingOnLocks();
+      // Its second round reads as the first did: accepted, and hers.
+      await holder.query("UPDATE requests SET reopened_at = now() WHERE id = $1", [id]);
+    });
+    expect(await finishing).toMatchObject({ ok: false, status: 409 });
+    expect(await rowOf(id)).toMatchObject({ state: "accepted", outcome: null });
+  });
+
   // --- The end of a shift ------------------------------------------------------
 
   it("hands over everything the person holds, however much that is", async () => {
@@ -380,6 +396,33 @@ describe.skipIf(target === undefined)("a request reaches the right person and st
     const inbox = (await inboxOf(f)).filter((row) => row.recipientUserId === f.people.admin.id);
     expect(inbox.map((row) => row.body)).toEqual(["Elaine asked for this now. It has been seen, and nobody has taken it yet."]);
     expect((await rowOf(id)).state).toBe("acknowledged");
+  });
+
+  it.each([
+    ["handed on again", "handover_due_at"],
+    ["finished and opened again", "escalation_due_at"],
+  ] as const)("gives a request %s while the check was on its way to it the whole of its new wait", async (what, due) => {
+    const f = await fixture();
+    const id = await ask(f);
+    if (what === "handed on again") {
+      await step(f.people.hallkeeper, id, { to: "accepted" });
+      await step(f.people.hallkeeper, id, { to: "handed-over", toUserId: f.people.staff.id });
+      await db.update(schema.requests).set({ handoverDueAt: after(NOON, -1_000) }).where(eq(schema.requests.id, id));
+    } else {
+      await dueAt(id, after(NOON, -1_000));
+    }
+    let checking: ReturnType<typeof sweep> = Promise.resolve({ escalated: [], letters: [] });
+    await holding(async (holder) => {
+      await holder.query("SELECT id FROM events WHERE id = $1 FOR UPDATE", [f.eventId]);
+      checking = sweep(id, NOON);
+      checking.catch(() => undefined);
+      await waitingOnLocks();
+      await holder.query(`UPDATE requests SET ${due} = $2 WHERE id = $1`, [id, after(NOON, 60_000)]);
+    });
+    expect((await checking).escalated).toEqual([]);
+    expect((await rowOf(id)).escalatedAt).toBeNull();
+    // Its own time comes, and nobody has it yet.
+    expect((await sweep(id, after(NOON, 60_000))).escalated).toHaveLength(1);
   });
 
   it("leaves a request that was seen and left long ago where it is, and wakes for none", async () => {

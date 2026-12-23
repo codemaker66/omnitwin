@@ -26,16 +26,19 @@ import {
 } from "../../lib/event-day-offline-queue.js";
 import { listensForFloorRequests, subscribeRequestsLive } from "../../lib/requests-live.js";
 import { correctedNowMs, subscribeClock } from "../../lib/clock-offset.js";
+import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { SlotRequests } from "./SlotRequests.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { chimeWorthy, playArrivalChime, rememberForChime, type ChimeMemory } from "../../lib/sound-registry.js";
 import {
+  ASK_NOT_CONFIRMED,
   SLOT_REQUESTS_UNAVAILABLE,
   SlotRequestsContext,
   mintRequestKey,
   projectRequest,
   roundSeen,
   stepWords,
+  type AskAnswer,
   type AskForSomething,
   type ReplayNotice,
   type SlotRequestFailure,
@@ -442,8 +445,8 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   const ask = useCallback((
     slot: { readonly bookingId: string; readonly eventId: string | null; readonly roomId: string },
     input: AskForSomething,
-  ): Promise<boolean> => {
-    if (venueId === null) return Promise.resolve(false);
+  ): Promise<AskAnswer> => {
+    if (venueId === null) return Promise.resolve({ made: null, unsure: false });
     const key = input.idempotencyKey;
     setAskingKeys((current) => new Set(current).add(key));
     setFailure(null);
@@ -460,11 +463,12 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     })
       .then((made) => {
         merge(made, pressedAt, true);
-        return true;
+        return { made, unsure: false };
       })
       .catch((cause: unknown) => {
-        setFailure({ on: "ask", idempotencyKey: key, message: messageFor(cause) });
-        return false;
+        const unsure = saveMayHaveLanded(cause);
+        setFailure({ on: "ask", idempotencyKey: key, message: unsure ? ASK_NOT_CONFIRMED : messageFor(cause) });
+        return { made: null, unsure };
       })
       .finally(() => {
         setAskingKeys((current) => {

@@ -151,6 +151,15 @@ export function mintRequestKey(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** What became of an ask: the request the house holds under its key, or none.
+ *  `unsure` when no clear answer came, so the house may have it. */
+export interface AskAnswer {
+  readonly made: VenueRequest | null;
+  readonly unsure: boolean;
+}
+
+export const ASK_NOT_CONFIRMED = "No clear answer came back, so this page cannot tell whether your request was sent. It is kept here; send it again as it is, and it will not be asked for twice.";
+
 export interface SlotRequestsApi {
   readonly status: "loading" | "ready" | "error";
   /** The clock the slabs read. Refreshed whenever a snapshot lands, so an
@@ -163,9 +172,9 @@ export interface SlotRequestsApi {
   /** Ask for the venue's open requests again after a failed load. Resolves
    *  once the answer, or the failure, has landed. */
   readonly retry: () => Promise<void>;
-  /** Resolves true once the request is made; false when it could not be
-   *  sent, with the reason in `failure`, keyed to this ask. */
-  readonly ask: (slot: SlotRequestsProps, input: AskForSomething) => Promise<boolean>;
+  /** Resolves with what became of the ask; the reason it could not be sent is
+   *  in `failure`, keyed to this ask. */
+  readonly ask: (slot: SlotRequestsProps, input: AskForSomething) => Promise<AskAnswer>;
   readonly move: (request: VenueRequest, transition: RequestTransition) => void;
   /** The request currently being moved, so one slab shows work and the rest
    *  stay still. */
@@ -198,7 +207,7 @@ export const SLOT_REQUESTS_UNAVAILABLE: SlotRequestsApi = {
   requests: EMPTY,
   requestsFor: () => EMPTY,
   retry: () => Promise.resolve(),
-  ask: () => Promise.resolve(false),
+  ask: () => Promise.resolve({ made: null, unsure: false }),
   move: () => { /* no provider mounted — nothing to send */ },
   busyId: null,
   askingKeys: NONE_ASKING,
