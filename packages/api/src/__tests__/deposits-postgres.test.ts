@@ -412,6 +412,24 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
       expect(withdrawn.status).toBe(502);
       expect(withdrawn.body.error).toContain("If they pay on it, the payment is recorded");
     });
+
+    it("asks Stripe about the page again when a withdrawn request is withdrawn again, and says so while it cannot be closed", async () => {
+      const f = await accepted();
+      const requestId = (await ask(f, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      await pay(f, requestId);
+      const [attempt] = await sessionsOf(requestId);
+      const withdraw = () => call<DepositRequestView>("POST", `/proposals/${f.proposalId}/deposit/${requestId}/cancel`, f.staff);
+      gateway.failNextClose = true;
+      expect((await withdraw()).status).toBe(502);
+      gateway.failNextClose = true;
+      const second = await withdraw();
+      expect(second.status).toBe(502);
+      expect(second.body.error).toContain("could not be reached to close the payment page");
+      const third = await withdraw();
+      expect(third.status).toBe(200);
+      expect(third.body.data?.state).toBe("cancelled");
+      expect(gateway.expired.filter((session) => session === attempt?.session)).toHaveLength(1);
+    });
   });
 
   describe("after a refund", () => {

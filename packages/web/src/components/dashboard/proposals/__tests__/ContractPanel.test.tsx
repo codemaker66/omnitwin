@@ -89,7 +89,7 @@ describe("the contract on the desk", () => {
     refuse(new Error("offline"));
     await waitFor(() => { expect(terms.disabled).toBe(false); });
     expect(terms.value).toBe("1. Deposit 30%.");
-    expect(screen.getByRole("alert").textContent).toBe("No answer came back, and no version on record has these terms. Please save them again.");
+    expect(screen.getByRole("alert").textContent).toBe("No answer came back, and no new version has these terms. Please save them again.");
   });
 
   it("shows the first version as soon as it is prepared, leaving no form open to type into", async () => {
@@ -111,7 +111,7 @@ describe("the contract on the desk", () => {
     fireEvent.click(await screen.findByTestId("contract-change"));
     fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 30%." } });
     fireEvent.click(screen.getByTestId("contract-save"));
-    expect((await screen.findByRole("alert")).textContent).toBe("No answer came back, and no version on record has these terms. Please save them again.");
+    expect((await screen.findByRole("alert")).textContent).toBe("No answer came back, and no new version has these terms. Please save them again.");
     // Another proposal opened, and this one again.
     first.unmount();
     render(<ContractPanel proposal={PROPOSAL} />);
@@ -352,7 +352,7 @@ describe("a save whose answer was lost", () => {
     mockPrepare.mockRejectedValue(new Error("offline"));
     render(<ContractPanel proposal={PROPOSAL} />);
     await save("1. Deposit 30%.");
-    await waitFor(() => { expect(alerts()).toContain("No answer came back, and no version on record has these terms. Please save them again."); });
+    await waitFor(() => { expect(alerts()).toContain("No answer came back, and no new version has these terms. Please save them again."); });
     const terms = screen.getByTestId("contract-terms");
     expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%.");
   });
@@ -367,7 +367,7 @@ describe("a save whose answer was lost", () => {
     await waitFor(() => {
       expect(alerts()).toEqual([
         "Version 1 is on record now, and these terms were not begun from it, so what it says may be missing from them. Save yours as version 2, or keep version 1.",
-        "No answer came back, and no version on record has these terms. Please save them again.",
+        "No answer came back, and no new version has these terms. Please save them again.",
       ]);
     });
     const terms = screen.getByTestId("contract-terms");
@@ -401,7 +401,7 @@ describe("a save whose answer was lost", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read it again" }));
     await waitFor(() => { expect(alerts()).toEqual(["No answer came back, but the terms you sent are on record as version 2. Version 3 was prepared after it."]); });
     listening.disconnect();
-    expect(said.join(" ")).not.toContain("no version on record has these terms");
+    expect(said.join(" ")).not.toContain("no new version has these terms");
     expect(screen.getByTestId("contract-version").textContent).toContain("Version 3, prepared");
     expect(screen.queryByTestId("contract-terms")).toBeNull();
     // The form opened again starts from the version in force, and the words sent are kept nowhere else.
@@ -424,7 +424,46 @@ describe("a save whose answer was lost", () => {
     await waitFor(() => { expect(screen.queryByTestId("out-of-date")).toBeNull(); });
     const terms = screen.getByTestId("contract-terms");
     expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 30%, due in 14 days.");
-    expect(alerts().join(" ")).not.toContain("no version on record has these terms");
+    expect(alerts().join(" ")).not.toContain("no new version has these terms");
+    // The version is named beside the words written on, so it is not taken for a colleague's.
+    expect(screen.getByTestId("contract-landed").textContent).toContain("the terms you sent are on record as version 2.");
+  });
+
+  it("is still looked for after a second press: refused for a colleague's newer version, the one it made is named", async () => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(view([THEIRS, MADE, VERSION]));
+    mockPrepare.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new ApiError(409, "Nothing was saved. Version 3 is on record now.", "NEWER_CONTRACT_VERSION"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await save("1. Deposit 30%.");
+    await waitFor(() => { expect(alerts()).toEqual([STALE, CANNOT_TELL]); });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    await waitFor(() => { expect(alerts()).toEqual(["No answer came back, but the terms you sent are on record as version 2. Version 3 was prepared after it."]); });
+    expect(mockPrepare).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId("contract-terms")).toBeNull();
+  });
+
+  it("is still looked for after other words were sent and refused, which stay in the form", async () => {
+    mockGet.mockResolvedValueOnce(view([VERSION])).mockRejectedValueOnce(new Error("offline")).mockResolvedValue(view([MADE, VERSION]));
+    mockPrepare.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new ApiError(409, "Nothing was saved. Version 2 is on record now.", "NEWER_CONTRACT_VERSION"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await save("1. Deposit 30%.");
+    await waitFor(() => { expect(alerts()).toEqual([STALE, CANNOT_TELL]); });
+    fireEvent.change(screen.getByTestId("contract-terms"), { target: { value: "1. Deposit 35%." } });
+    fireEvent.click(screen.getByTestId("contract-save"));
+    expect((await screen.findByTestId("contract-landed")).textContent).toBe("No answer came back, but the terms you sent are on record as version 2.");
+    const terms = screen.getByTestId("contract-terms");
+    expect(terms instanceof HTMLTextAreaElement && terms.value).toBe("1. Deposit 35%.");
+  });
+
+  it("is no longer spoken of once the person keeps the version on record", async () => {
+    mockGet.mockResolvedValue(view([VERSION]));
+    mockPrepare.mockRejectedValue(new Error("offline"));
+    render(<ContractPanel proposal={PROPOSAL} />);
+    await save("1. Deposit 30%.");
+    await waitFor(() => { expect(alerts()).toEqual(["No answer came back, and no new version has these terms. Please save them again."]); });
+    fireEvent.click(screen.getByRole("button", { name: "Keep version 1" }));
+    fireEvent.click(screen.getByTestId("contract-change"));
+    expect(screen.getByTestId("contract-terms")).toBeTruthy();
+    expect(alerts()).toEqual([]);
   });
 });
 

@@ -127,16 +127,25 @@ function timesSaid(proposal: PublicProposal, kind: "comment" | "request_changes"
   return (proposal.comments ?? []).filter((comment) => comment.from === "client" && comment.kind === kind && comment.body === words).length;
 }
 
+/** One message of the client's: the id it goes under, and how often the thread said its words when it was first sent. */
+interface OwnMessage {
+  readonly words: string;
+  readonly id: string;
+  readonly saidBefore: number;
+}
+
 /**
  * The id the client's words go under: the same for the same words until they
  * are known to have arrived, so words sent again after a lost answer are kept
- * once. The same words written afresh later are a new message.
+ * once. The same words written afresh later are a new message. What the thread
+ * said before is counted at the first press: a message that landed then, and
+ * was read with a later one's answer, is not taken for an older one.
  */
-function useMessageId(): { readonly idFor: (words: string) => string; readonly spent: () => void } {
-  const current = useRef<{ readonly words: string; readonly id: string } | null>(null);
-  const idFor = useCallback((words: string): string => {
-    if (current.current?.words !== words) current.current = { words, id: newOperationId() };
-    return current.current.id;
+function useMessageId(): { readonly idFor: (words: string, saidNow: number) => OwnMessage; readonly spent: () => void } {
+  const current = useRef<OwnMessage | null>(null);
+  const idFor = useCallback((words: string, saidNow: number): OwnMessage => {
+    if (current.current?.words !== words) current.current = { words, id: newOperationId(), saidBefore: saidNow };
+    return current.current;
   }, []);
   const spent = useCallback((): void => { current.current = null; }, []);
   return useMemo(() => ({ idFor, spent }), [idFor, spent]);
@@ -390,7 +399,8 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
     setNotice(null);
     const { version, sentAt } = proposal;
     const asked = note.trim();
-    const askedBefore = timesSaid(proposal, "request_changes", asked);
+    const own = action === "request_changes" && token !== null ? messageId.idFor(asked, timesSaid(proposal, "request_changes", asked)) : null;
+    const askedBefore = own?.saidBefore ?? timesSaid(proposal, "request_changes", asked);
     // The answer stands on the send it landed on: the one the page showed,
     // or, when the proposal was sent again meanwhile with this version, the
     // one the read shows the answer settled. A read that shows it sent is a
@@ -410,7 +420,7 @@ function Decision({ proposal, token, shareCode, onAnswered }: DecisionProps): Re
       let already = false;
       if (token !== null) {
         if (action === "accept") already = (await approveProposalShare(token, { authorName: name.trim(), version })).already === true;
-        else await commentOnProposalShare(token, { body: asked, kind: "request_changes", version, messageId: messageId.idFor(asked) });
+        else await commentOnProposalShare(token, { body: asked, kind: "request_changes", version, messageId: own?.id });
       } else if (shareCode !== null) {
         await respondToProposal(shareCode, action, action === "request_changes" ? note.trim() : undefined, version);
       } else {
@@ -632,7 +642,7 @@ function Conversation({ proposal, token, text, onText, onSettled, onPosted }: {
     const sent = text;
     const tracking = { words: sent.trim(), intact: true };
     sending.current = tracking;
-    const saidBefore = timesSaid(proposal, "comment", tracking.words);
+    const { id, saidBefore } = messageId.idFor(tracking.words, timesSaid(proposal, "comment", tracking.words));
     // Delivered: the sent words leave the box. Only words still carried as
     // sent are taken off.
     const delivered = (): void => {
@@ -641,7 +651,7 @@ function Conversation({ proposal, token, text, onText, onSettled, onPosted }: {
       if (sending.current === tracking) sending.current = null;
     };
     // With the version on the page, so the venue team is told which one it is about.
-    commentOnProposalShare(token, { body: tracking.words, kind: "comment", version: proposal.version, messageId: messageId.idFor(tracking.words) })
+    commentOnProposalShare(token, { body: tracking.words, kind: "comment", version: proposal.version, messageId: id })
       .then(() => {
         // Before the proposal is read again, so a proposal that closed
         // meanwhile never offers them to send again.

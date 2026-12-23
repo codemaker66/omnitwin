@@ -849,6 +849,26 @@ describe("a message whose own answer was lost", () => {
     ]);
   });
 
+  it("knows the message for its own though another press's read brought it into the thread first", async () => {
+    const offline = new ApiError(0, "Network error", "NETWORK_ERROR");
+    mockGetProposalShare.mockResolvedValueOnce(fixtureProposal()).mockRejectedValueOnce(offline)
+      .mockResolvedValue(fixtureProposal({ comments: [said("comment", "Is there parking?")] }));
+    mockCommentOnProposalShare.mockRejectedValue(offline);
+    mockApproveProposalShare.mockRejectedValue(offline);
+    renderTokenPage();
+    const box = await write("Is there parking?");
+    expect((await screen.findByRole("alert")).textContent).toContain("it cannot tell whether your message was posted");
+    // An acceptance that did not land reads the proposal again: the message is in the thread now.
+    fireEvent.change(screen.getByLabelText("Your name"), { target: { value: "Bea Crawford" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept version 1" }));
+    expect(await screen.findByText("The client")).toBeTruthy();
+    // Sent again without an answer, it is not said to be missing beside itself.
+    fireEvent.click(screen.getByTestId("comment-submit"));
+    await waitFor(() => { expect(box.value).toBe(""); });
+    expect(screen.queryByText(/Your message was not posted/u)).toBeNull();
+    expect(mockCommentOnProposalShare).toHaveBeenCalledTimes(2);
+  });
+
   it("gives the same words written afresh after they posted an id of their own", async () => {
     mockGetProposalShare.mockResolvedValue(fixtureProposal());
     mockCommentOnProposalShare.mockResolvedValue(said("comment", "Yes please"));

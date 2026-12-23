@@ -17,7 +17,10 @@ import { keepDepositReturnToken } from "./deposit-return.js";
 // again a few times, since Stripe's confirmation can arrive a moment after
 // the client does. A request the API says has changed is never offered for
 // payment as it was: until the deposit has been read again, its old amount and
-// its Pay button are gone, and the page says so.
+// its Pay button are gone, and the page says so. "Nothing was charged" is said
+// of this press alone: the client may have paid in another tab. A browser that
+// brings the page back from its own memory, just as it left for Stripe, finds
+// the deposit read again and Pay working.
 // ---------------------------------------------------------------------------
 
 /** How the client came back from Stripe's page, if they did. */
@@ -87,14 +90,14 @@ function outdatedBy(error: unknown): Outdated | null {
   return error.code === "DEPOSIT_SETTLING" ? "settling" : null;
 }
 
-const WITHDRAWN = "The venue team has withdrawn this deposit request. Nothing was charged.";
+const WITHDRAWN = "The venue team has withdrawn this deposit request. Nothing was charged when you pressed Pay.";
 /** The link no longer shows a deposit (it expired, say): the request itself may still stand. */
 const NOT_HERE = "This deposit can no longer be paid on this page. Nothing was charged when you pressed Pay. Please contact the venue team.";
 
 const OUTDATED_WORDS: Readonly<Record<Outdated, { readonly shown: string; readonly unread: string }>> = {
   changed: {
     shown: "This deposit request changed while the page was open. It is shown as it now stands.",
-    unread: "This deposit request changed while the page was open, and it could not be read again just now. Check again to see it as it stands. Nothing was charged.",
+    unread: "This deposit request changed while the page was open, and it could not be read again just now. Check again to see it as it stands. Nothing was charged when you pressed Pay.",
   },
   settling: {
     shown: "This deposit has been paid, or is being paid.",
@@ -138,6 +141,15 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
   }, [reads, token]);
 
   useEffect(() => { void read(); }, [read]);
+  useEffect(() => {
+    const back = (event: PageTransitionEvent): void => {
+      if (!event.persisted) return;
+      setOpening(false);
+      void read();
+    };
+    window.addEventListener("pageshow", back);
+    return () => { window.removeEventListener("pageshow", back); };
+  }, [read]);
 
   const request = load.kind === "ready" ? load.view?.request ?? null : null;
   // Back from Stripe with nothing reported yet: Stripe's confirmation is on

@@ -99,10 +99,10 @@ test.describe("the contract on an accepted proposal", () => {
     const contract = page.getByTestId("client-contract");
     // Printed before it is signed, it says so, without the form.
     await page.emulateMedia({ media: "print" });
-    await expect(page.getByText("Not signed when this was printed.", { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Not signed when this page last read it, on /u)).toBeVisible();
     await expect(page.getByTestId("contract-sign")).toBeHidden();
     await page.emulateMedia({ media: null });
-    await expect(page.getByText("Not signed when this was printed.", { exact: true })).toBeHidden();
+    await expect(page.getByText(/^Not signed when this page last read it, on /u)).toBeHidden();
     await contract.getByLabel("Your full name").fill("Ada Client");
     await contract.getByRole("checkbox", { name: STATEMENT }).check();
     await contract.getByRole("button", { name: "Sign version 1" }).click();

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ClientDepositView, DepositPaymentView, DepositRequestView } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { ClientDeposit, depositAskWords, depositStandingWords } from "../ClientDeposit.js";
@@ -87,6 +87,21 @@ describe("the deposit section", () => {
     expect(window.sessionStorage.getItem("venviewer.deposit-return.token")).toBe(TOKEN);
   });
 
+  it("lets Pay work again, on the deposit read again, when the browser brings the page back as it left for Stripe", async () => {
+    mockGetShareDeposit.mockResolvedValueOnce(view(REQUEST)).mockResolvedValue(view({ ...REQUEST, amountMinor: 40_000 }));
+    mockStartCheckout.mockResolvedValue("https://checkout.stripe.com/c/pay/cs_test_1");
+    render(<ClientDeposit token={TOKEN} returned={null} />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    await waitFor(() => { expect(assign).toHaveBeenCalledTimes(1); });
+    // Shown for the first time, a page says so too, and nothing changes.
+    act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false })); });
+    expect(screen.getByTestId("pay-deposit").hasAttribute("disabled")).toBe(true);
+    expect(mockGetShareDeposit).toHaveBeenCalledTimes(1);
+    act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
+    await waitFor(() => { expect(screen.getByTestId("pay-deposit").textContent).toBe("Pay £400.00"); });
+    expect(screen.getByTestId("pay-deposit").hasAttribute("disabled")).toBe(false);
+  });
+
   it("says plainly when Stripe cannot be reached, and Pay works again", async () => {
     mockGetShareDeposit.mockResolvedValue(view(REQUEST));
     mockStartCheckout.mockRejectedValue(new ApiError(502, "Stripe could not be reached. Nothing was charged. Please try again in a moment.", "PAYMENT_PROVIDER_UNAVAILABLE"));
@@ -109,7 +124,7 @@ describe("the deposit section", () => {
     mockStartCheckout.mockRejectedValue(refusal);
     render(<ClientDeposit token={TOKEN} returned={null} />);
     fireEvent.click(await screen.findByTestId("pay-deposit"));
-    const words = "This deposit request changed while the page was open, and it could not be read again just now. Check again to see it as it stands. Nothing was charged.";
+    const words = "This deposit request changed while the page was open, and it could not be read again just now. Check again to see it as it stands. Nothing was charged when you pressed Pay.";
     const alert = await screen.findByText(words);
     expect(document.activeElement).toBe(alert);
     expect(screen.queryByTestId("pay-deposit")).toBeNull();
@@ -140,7 +155,7 @@ describe("the deposit section", () => {
     mockStartCheckout.mockRejectedValue(new ApiError(409, "changed", "DEPOSIT_REQUEST_CHANGED"));
     render(<ClientDeposit token={TOKEN} returned={null} />);
     fireEvent.click(await screen.findByTestId("pay-deposit"));
-    const words = await screen.findByText("The venue team has withdrawn this deposit request. Nothing was charged.");
+    const words = await screen.findByText("The venue team has withdrawn this deposit request. Nothing was charged when you pressed Pay.");
     await waitFor(() => { expect(document.activeElement).toBe(words); });
   });
 
