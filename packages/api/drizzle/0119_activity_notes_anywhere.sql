@@ -55,11 +55,11 @@
 -- new deal (events, then opportunities), a new Diary booking, and an erasure
 -- or a step of the 24-month pass, which change the notes before some of the
 -- rest. PostgreSQL ends that by stopping one of the two. If it stops the
--- request, that request fails once: a deal or an erasure is answered RETRY, a
--- booking fails, and a guest's enquiry is kept with no person. If it stops the
--- release, its transaction has changed nothing, as when the lock limit below
--- stops it: run the release again. Do not release while an erasure or that
--- pass is running.
+-- request: an erasure, or a deal typed in by hand, is answered RETRY; a deal
+-- made from an enquiry, or a booking, fails once; and a guest's enquiry is
+-- kept with no person. If it stops the release, its transaction has changed
+-- nothing, as when the lock limit below stops it: run the release again. Do
+-- not release while an erasure or that pass is running.
 -- The table is small (what staff typed on deals), so its one UPDATE, the
 -- checks' scans and the indexes are short.
 --
@@ -69,7 +69,8 @@
 -- that time fails the deploy, leaving the database as it was. The limit is
 -- reset at the file's end.
 --
--- Like the migrations before it, this file is applied once, by the ledger.
+-- This file is applied once, by the ledger. Run a second time it fails at its
+-- first ADD COLUMN and changes nothing.
 SET LOCAL lock_timeout = '5s';
 --> statement-breakpoint
 LOCK TABLE "contacts", "bookings", "enquiries", "opportunities", "events", "client_accounts", "venues" IN SHARE ROW EXCLUSIVE MODE;

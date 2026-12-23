@@ -44,11 +44,13 @@
   their own household) is deleted with them; one that is also on something the venue keeps stays there without their
   name. Every kind of thing a note can be on is asked for in one list there, by the compiler.
 - **The notes on an event left with nothing else on it go too.** An event made for an enquiry that goes, with nothing
-  but notes left on it, is in use no more, and the notes on it alone go too. An erasure, and the pass for an enquiry with no
-  person, take the person's full name out of that event's name, with any copy of the enquiry's name, and leave what
-  else staff typed there; the pass that keeps the person replaces the name, whatever it holds. When the
-  24-month pass keeps the person and removes only their old enquiry, a note that stays on its event or its hold is put
-  on the person, so that their own erasure finds it. What no later erasure of theirs finds is under "Open".
+  but notes left on it, is in use no more, and the notes on it alone go too. An erasure, and the pass for an enquiry
+  with no person, take the person's full name out of that event's name, with any copy of the enquiry's name, and leave
+  what else staff typed there; the pass that keeps the person replaces the name, whatever it holds. When the 24-month
+  pass keeps the person and removes only their old enquiry, a note that stays on its event or its hold, and is on no
+  person yet, is put on the person, so that their own erasure finds it. From that night Sales reads it too,
+  because Sales may read a person's notes and not those on an event or a hold; that is right to do, and the pass is
+  switched off in production. What else can stay is under "Open".
 - **A note is no contact.** The privacy page promises that somebody is deleted 24 months after our last contact with
   them. A call kept on anything of theirs counts as that (and an email or a meeting, which the page does not write yet);
   a remark about them does not, as an edit to their record does not. A deal's own notes count as they always did,
@@ -63,8 +65,8 @@ booking, and a direction on anything but a call. A deal's notes still go with th
 leaves the note its other links.
 
 The migration (`activity_notes_anywhere`) gives today's notes the venue of their deal and changes nothing else in them.
-It gives up, changing nothing, if it cannot have the table within five seconds. The API that is live while it runs
-still writes a deal's note without a venue, so the database fills that in from the deal.
+It gives up, changing nothing, if any one of the locks it takes is not free within five seconds. The API that is live
+while it runs still writes a deal's note without a venue, so the database fills that in from the deal.
 
 ## Going live, and back
 
@@ -106,10 +108,17 @@ still writes a deal's note without a venue, so the database fills that in from t
   notes already. Its words are to be agreed before the page that writes one from a person goes live.
 - A note that names somebody but is on none of their things is not found by their erasure, nor is one on something
   the venue keeps that waited for the erasure and was written after it. The runbook says to look for both.
-- When the 24-month pass keeps a person and removes their old enquiry, three things can stay with their name where no
-  later erasure of theirs looks:
-  - the title of a deal made from that enquiry that names no main contact, and a note on that deal alone;
+- When the 24-month pass keeps a person and removes their old enquiry, their name can stay on what the venue keeps of
+  it. No later erasure of theirs looks there, unless something else of theirs leads to it. Among them:
+  - a viewing booked from that enquiry, and a hold pencilled from it that has ended since (released, lapsed or lost):
+    the title, which has their name in it, the notes, the next step and what staff typed as it ended;
+  - a proposal made from it that is on no deal: its title and its versions;
+  - a deal made from it that names no main contact: its title, its next step and what staff typed as its stage changed,
+    its proposals, and a note on that deal alone;
+  - its event: a name staff typed there while something else is still on it, and what they typed in its notes and in
+    those of its phases;
+  - its layout: the name, and what was typed on it and on its pieces;
   - a note on an event that somebody else's record points at too. It is left on purpose, since it may be about them,
-    and the runbook has it read by hand;
-  - what staff typed in the notes of that enquiry's event, and in those of its phases.
-  The first and the last were so before this change.
+    and the runbook has it read by hand.
+
+  All but the last were so before this change.

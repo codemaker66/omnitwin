@@ -718,10 +718,13 @@ export interface RecordsThatPoint {
 
 /**
  * The events their records point at themselves, or that were made for one,
- * and that are theirs: found and judged as an erasure finds and judges them
+ * and that are theirs: found and judged by an erasure's own rule
  * (linkedEvents, whoseEvents), so that a person's file and notes hold what
  * their erasure counts as their own. One that a record of another live person
  * points at too is in neither's file by this path: it is read on the event.
+ * An erasure counts two more as theirs that are not found here: such a shared
+ * event when it is of an organisation they lead or a household of theirs, and
+ * one that only a deleted deal or proposal of theirs points at.
  */
 export async function eventsTheyPointAt(conn: PeopleConn, venueId: string, records: RecordsThatPoint): Promise<readonly string[]> {
   const linked = await linkedEvents(conn, venueId, records.enquiries.map((row) => row.id), records.deals.map((row) => row.id),
@@ -1713,10 +1716,11 @@ function ofAKeptPerson(records: ErasureRecords): boolean {
  * does: on the enquiry, an event of theirs or a booking of theirs, and on
  * nobody. The enquiry was what led from the person to them. With it gone a
  * later erasure would not find them, and nothing here takes a name out, so
- * each is put on the person, where their erasure looks and where whoever
- * reads the person's notes read it before. One on an event that another live
- * person's record points at too is left as it is: it may be about them. None
- * unless the records are a kept person's.
+ * each is put on the person, where their erasure looks. From then on Sales,
+ * who may read a person's notes and not those on an event or a booking
+ * (NOTE_ON), reads it too. One on an event that another live person's record
+ * points at too is left as it is: it may be about them. None unless the
+ * records are a kept person's.
  */
 async function notesToKeep(tx: PeopleTx, records: ErasureRecords): Promise<{ readonly personId: string | null; readonly noteIds: readonly string[] }> {
   if (!ofAKeptPerson(records)) return { personId: null, noteIds: [] };
