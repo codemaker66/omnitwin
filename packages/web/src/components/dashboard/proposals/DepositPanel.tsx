@@ -5,8 +5,13 @@ import { cancelProposalDeposit, getProposalDeposit, requestProposalDeposit } fro
 import type { DeskProposal } from "../../../api/proposals.js";
 import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
 import { useLatestRequest } from "../../../hooks/use-latest-request.js";
+import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
-import { depositAskedWords, depositStateWords, depositWithdrawable, parsePercentToBasisPoints, previewPercent } from "./deposit-format.js";
+import { OutOfDate } from "./OutOfDate.js";
+import {
+  depositAskedWords, depositStateWords, depositWithdrawable, earlierNeedsSight, earlierRequestWords, pageLeftOpen, pageLeftOpenWords,
+  pageUnreported, parsePercentToBasisPoints, previewPercent,
+} from "./deposit-format.js";
 
 // ---------------------------------------------------------------------------
 // The deposit, on an accepted proposal (Plan 19 L5): ask for an amount or a
@@ -16,16 +21,44 @@ import { depositAskedWords, depositStateWords, depositWithdrawable, parsePercent
 // the Diary; the booking stays the venue's own decision. Once the proposal is
 // archived from acceptance, what is on record shows read only, as the
 // client's link shows it.
+//
+// The answer to asking, or to withdrawing, is the record itself and shows at
+// once, whether or not the deposit can be read again after it. What a
+// withdrawal left behind (a payment page Stripe may still take money on, a
+// payment made in the same moment) stays said after the request has moved to
+// the earlier ones. A press whose answer was lost is never called unsaved:
+// the deposit is read again, and says.
 // ---------------------------------------------------------------------------
 
 type Load =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
-  | { readonly kind: "ready"; readonly view: StaffDepositView; readonly read: number };
+  | {
+    readonly kind: "ready"; readonly view: StaffDepositView; readonly read: number;
+    /** When it was read, to tell a payment page that has had its hour. */
+    readonly at: number;
+    /** The read after it failed: this is what was read before. */
+    readonly stale: boolean;
+  };
+
+/** What withdrawing a request left to say: the page Stripe closed, or the API's words when one may be open or was paid. */
+interface Withdrawn {
+  readonly requestId: string;
+  readonly words: string | null;
+}
+
+/** The withdrawal is kept all the same when the API answers with one of these. */
+const WITHDRAWN_CODES: readonly string[] = ["DEPOSIT_PAID_AS_WITHDRAWN", "PAYMENT_PROVIDER_UNAVAILABLE"];
 
 function refusalWords(error: unknown): string {
-  if (error instanceof ApiError && error.status !== 500 && error.message !== "") return error.message;
+  if (error instanceof ApiError && error.message !== "") return error.message;
   return "That did not save. Please try again.";
+}
+
+/** The view with one request as its own answer gave it: in its place, or first when it is new. */
+function withRequest(view: StaffDepositView, made: DepositRequestView): StaffDepositView {
+  const known = view.requests.some((request) => request.id === made.id);
+  return { ...view, requests: known ? view.requests.map((request) => request.id === made.id ? made : request) : [made, ...view.requests] };
 }
 
 /**
@@ -45,15 +78,21 @@ export function DepositPanel({ proposal, readOnly = false, readKey = 0, onDue }:
   const keyRef = useRef(readKey);
   useEffect(() => { keyRef.current = readKey; }, [readKey]);
 
-  const read = useCallback((): void => {
+  const [withdrawn, setWithdrawn] = useState<Withdrawn | null>(null);
+
+  const read = useCallback((): Promise<void> => {
     const owns = reads.begin();
     const key = keyRef.current;
-    getProposalDeposit(proposal.id).then(
-      (view) => { if (owns()) setLoad({ kind: "ready", view, read: key }); },
-      () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); },
+    return getProposalDeposit(proposal.id).then(
+      (view) => { if (owns()) setLoad({ kind: "ready", view, read: key, at: Date.now(), stale: false }); },
+      () => { if (owns()) setLoad((current) => current.kind === "ready" ? { ...current, stale: true } : { kind: "error" }); },
     );
   }, [proposal.id, reads]);
-  useEffect(() => { read(); }, [read, readKey]);
+  useEffect(() => { void read(); }, [read, readKey]);
+  const kept = useCallback((made: DepositRequestView): void => {
+    setLoad((current) => current.kind === "ready" ? { ...current, view: withRequest(current.view, made) } : current);
+    void read();
+  }, [read]);
   useEffect(() => {
     if (load.kind !== "ready" || onDue === undefined) return;
     const inForce = load.view.requests.find((request) => request.cancelledAt === null) ?? null;
@@ -68,19 +107,33 @@ export function DepositPanel({ proposal, readOnly = false, readKey = 0, onDue }:
       {load.kind === "error" && (
         <>
           <p className="enq-confirm__error" role="alert">The deposit could not be read.</p>
-          <div className="enq-actions"><button type="button" className="enq-quiet" onClick={() => { setLoad({ kind: "loading" }); read(); }}>Try again</button></div>
+          <div className="enq-actions"><button type="button" className="enq-quiet" onClick={() => { setLoad({ kind: "loading" }); void read(); }}>Try again</button></div>
         </>
       )}
-      {load.kind === "ready" && <DepositBody proposal={proposal} view={load.view} readOnly={readOnly} onChanged={read} />}
+      {load.kind === "ready" && load.stale && <OutOfDate what="The deposit" onRead={read} />}
+      {load.kind === "ready" && (
+        <DepositBody proposal={proposal} view={load.view} at={load.at} stale={load.stale} readOnly={readOnly} withdrawn={withdrawn}
+          onKept={kept} onWithdrawn={setWithdrawn} onUnheard={read} />
+      )}
     </section>
   );
 }
 
-function DepositBody({ proposal, view, readOnly, onChanged }: {
+interface Presses {
+  /** A request as its own answer gave it: shown at once, then read again. */
+  readonly onKept: (made: DepositRequestView) => void;
+  readonly onWithdrawn: (left: Withdrawn | null) => void;
+  /** Reads the deposit again; settles when that read has ended. */
+  readonly onUnheard: () => Promise<void>;
+}
+
+function DepositBody({ proposal, view, at, stale, readOnly, withdrawn, ...presses }: Presses & {
   readonly proposal: DeskProposal;
   readonly view: StaffDepositView;
+  readonly at: number;
+  readonly stale: boolean;
   readonly readOnly: boolean;
-  readonly onChanged: () => void;
+  readonly withdrawn: Withdrawn | null;
 }): ReactElement {
   const inForce = view.requests.find((request) => request.cancelledAt === null) ?? null;
   const earlier = view.requests.filter((request) => request !== inForce);
@@ -88,9 +141,9 @@ function DepositBody({ proposal, view, readOnly, onChanged }: {
     // What is on record, and nothing to ask or withdraw.
     return (
       <>
-        {inForce !== null && <InForce proposal={proposal} request={inForce} readOnly onChanged={onChanged} />}
+        {inForce !== null && <InForce key={inForce.id} proposal={proposal} request={inForce} stale={stale} readOnly {...presses} />}
         {view.requests.length === 0 && <p className="enq-next__hint" data-testid="deposit-none">No deposit was asked for.</p>}
-        {earlier.length > 0 && <Earlier requests={earlier} open={inForce === null} />}
+        <Earlier requests={earlier} at={at} withdrawn={withdrawn} open={inForce === null} />
       </>
     );
   }
@@ -98,20 +151,22 @@ function DepositBody({ proposal, view, readOnly, onChanged }: {
     // Records stay readable when deposits are switched off; only asking stops.
     return (
       <>
-        {inForce !== null && <InForce proposal={proposal} request={inForce} readOnly={false} onChanged={onChanged} />}
+        {inForce !== null && <InForce key={inForce.id} proposal={proposal} request={inForce} stale={stale} readOnly={false} {...presses} />}
         <p className="enq-next__hint">
           {inForce === null
             ? "Deposits are not set up for this venue. Once its Stripe account is connected, you ask for one here."
             : "Deposits are switched off for this venue just now, so no new one can be asked for."}
         </p>
-        {earlier.length > 0 && <Earlier requests={earlier} />}
+        <Earlier requests={earlier} at={at} withdrawn={withdrawn} />
       </>
     );
   }
   return (
     <>
-      {inForce === null ? <AskForDeposit proposal={proposal} onAsked={onChanged} /> : <InForce proposal={proposal} request={inForce} readOnly={false} onChanged={onChanged} />}
-      {earlier.length > 0 && <Earlier requests={earlier} />}
+      {inForce === null
+        ? <AskForDeposit proposal={proposal} stale={stale} onKept={presses.onKept} onUnheard={presses.onUnheard} />
+        : <InForce key={inForce.id} proposal={proposal} request={inForce} stale={stale} readOnly={false} {...presses} />}
+      <Earlier requests={earlier} at={at} withdrawn={withdrawn} />
       {view.availability === "test" && (
         <p className="enq-next__hint pr-deposit__test" data-testid="deposit-test-mode">Stripe test mode: no real money moves. Paying does not confirm the booking in the Diary.</p>
       )}
@@ -119,13 +174,16 @@ function DepositBody({ proposal, view, readOnly, onChanged }: {
   );
 }
 
-function AskForDeposit({ proposal, onAsked }: { readonly proposal: DeskProposal; readonly onAsked: () => void }): ReactElement {
+function AskForDeposit({ proposal, stale, onKept, onUnheard }: Pick<Presses, "onKept" | "onUnheard"> & { readonly proposal: DeskProposal; readonly stale: boolean }): ReactElement {
   const basisName = useId();
   const valueId = useId();
   const [basis, setBasis] = useState<"percent" | "amount">("percent");
   const [value, setValue] = useState("");
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A press nobody answered, and the deposit read again since: a request that
+  // was kept has taken this form's place, so here there is none on record.
+  const [unheard, setUnheard] = useState(false);
   const total = proposal.latestTotalMinor;
   const currency = proposal.latestCurrency ?? "GBP";
   const version = proposal.sentVersion;
@@ -143,12 +201,16 @@ function AskForDeposit({ proposal, onAsked }: { readonly proposal: DeskProposal;
     if (amountMinor === null || !ready || working) return;
     setWorking(true);
     setFailure(null);
+    setUnheard(false);
     const input = basis === "percent" && points !== null
       ? { basis: "percent" as const, percentBasisPoints: points, version }
       : { basis: "amount" as const, amountMinor: amountMinor, version };
     requestProposalDeposit(proposal.id, input).then(
-      () => { setWorking(false); setValue(""); onAsked(); },
-      (error: unknown) => { setWorking(false); setFailure(refusalWords(error)); },
+      (made) => { setWorking(false); setValue(""); onKept(made); },
+      async (error: unknown) => {
+        if (saveMayHaveLanded(error)) { await onUnheard(); setUnheard(true); } else setFailure(refusalWords(error));
+        setWorking(false);
+      },
     );
   };
 
@@ -179,25 +241,50 @@ function AskForDeposit({ proposal, onAsked }: { readonly proposal: DeskProposal;
       </div>
       <p className="enq-next__hint">The client sees it on their link and pays on Stripe's page. Nothing is emailed.</p>
       {failure !== null && <p className="enq-confirm__error" role="alert">{failure}</p>}
+      {unheard && (
+        <p className="enq-confirm__error" role="alert">
+          {stale
+            ? "No answer came back, so this page cannot tell whether the deposit was asked for."
+            : "No answer came back, and no request is on record. Ask again if you still want one: there is never more than one at a time."}
+        </p>
+      )}
     </form>
   );
 }
 
-function InForce({ proposal, request, readOnly, onChanged }: {
+function InForce({ proposal, request, stale, readOnly, onKept, onWithdrawn, onUnheard }: Presses & {
   readonly proposal: DeskProposal;
   readonly request: DepositRequestView;
+  readonly stale: boolean;
   readonly readOnly: boolean;
-  readonly onChanged: () => void;
 }): ReactElement {
   const [working, setWorking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // A withdrawal nobody answered, and the deposit read again since: a request
+  // withdrawn has moved to the earlier ones, so this one still stands.
+  const [unheard, setUnheard] = useState(false);
   const withdraw = (): void => {
     if (working) return;
     setWorking(true);
     setFailure(null);
+    setUnheard(false);
     cancelProposalDeposit(proposal.id, request.id).then(
-      () => { setWorking(false); onChanged(); },
-      (error: unknown) => { setWorking(false); setFailure(refusalWords(error)); onChanged(); },
+      (gone) => { setWorking(false); onWithdrawn({ requestId: request.id, words: null }); onKept(gone); },
+      async (error: unknown) => {
+        if (error instanceof ApiError && WITHDRAWN_CODES.includes(error.code)) {
+          // Kept above this request, which leaves with the read that follows.
+          setFailure(error.message);
+          onWithdrawn({ requestId: request.id, words: error.message });
+          await onUnheard();
+        } else if (saveMayHaveLanded(error)) {
+          await onUnheard();
+          setUnheard(true);
+        } else {
+          setFailure(refusalWords(error));
+          await onUnheard();
+        }
+        setWorking(false);
+      },
     );
   };
   return (
@@ -217,20 +304,49 @@ function InForce({ proposal, request, readOnly, onChanged }: {
       )}
       {!readOnly && depositWithdrawable(request) && <p className="enq-next__hint">Withdrawing closes any payment page the client has open. You can then ask again.</p>}
       {failure !== null && <p className="enq-confirm__error" role="alert">{failure}</p>}
+      {unheard && (
+        <p className="enq-confirm__error" role="alert">
+          {stale
+            ? "No answer came back, so this page cannot tell whether the request was withdrawn."
+            : "No answer came back, and the request still stands. Withdraw it again if you still want to."}
+        </p>
+      )}
     </div>
   );
 }
 
-/** `open`: shown open when there is no request in force above it. */
-function Earlier({ requests, open = false }: { readonly requests: readonly DepositRequestView[]; readonly open?: boolean }): ReactElement {
+/**
+ * The requests before the one in force. `open`: shown open when there is none
+ * above it; one that money came in on, or still can, is always in sight.
+ * What a withdrawal just made left behind is said first, until Stripe's own
+ * report has settled it.
+ */
+function Earlier({ requests, at, withdrawn, open = false }: {
+  readonly requests: readonly DepositRequestView[];
+  readonly at: number;
+  readonly withdrawn: Withdrawn | null;
+  readonly open?: boolean;
+}): ReactElement | null {
+  if (requests.length === 0) return null;
+  const left = withdrawn === null || withdrawn.words === null ? null
+    : requests.find((request) => request.id === withdrawn.requestId && request.state === "cancelled" && pageUnreported(request)) ?? null;
   return (
-    <details className="pr-deposit__earlier" open={open}>
-      <summary>Earlier requests ({String(requests.length)})</summary>
-      <ul>
-        {requests.map((request) => (
-          <li key={request.id}>{depositAskedWords(request)}. {depositStateWords(request)}</li>
-        ))}
-      </ul>
-    </details>
+    <>
+      {left !== null && withdrawn !== null && <p className="enq-confirm__error" role="alert" data-testid="deposit-withdrawn-left">{withdrawn.words}</p>}
+      <details className="pr-deposit__earlier" open={open || requests.some((request) => earlierNeedsSight(request, at))}>
+        <summary>Earlier requests ({String(requests.length)})</summary>
+        <ul>
+          {requests.map((request) => {
+            // Said already above, or known to be closed: Stripe answered that it was.
+            const page = request.id === withdrawn?.requestId ? null : pageLeftOpen(request, at);
+            return (
+              <li key={request.id}>
+                {depositAskedWords(request)}. {earlierRequestWords(request)}{page === null ? "" : ` ${pageLeftOpenWords(page)}`}
+              </li>
+            );
+          })}
+        </ul>
+      </details>
+    </>
   );
 }

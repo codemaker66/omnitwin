@@ -161,6 +161,9 @@ export const DEPOSIT_HOLDING_STATES: readonly DepositPaymentState[] = ["processi
 /** States in which the attempt's checkout page can still be paid. */
 export const DEPOSIT_PAYABLE_STATES: readonly DepositPaymentState[] = ["open", "declined"];
 
+/** How long a checkout page stays open at Stripe, which allows 30 minutes to 24 hours. */
+export const DEPOSIT_PAGE_LIFETIME_MS = 60 * 60 * 1000;
+
 // ---------------------------------------------------------------------------
 // Views
 // ---------------------------------------------------------------------------
@@ -173,6 +176,8 @@ export const DepositPaymentViewSchema = z.object({
   amountMinor: z.number().int(),
   currency: CurrencySchema,
   amountReceivedMinor: z.number().int().nullable(),
+  /** The currency Stripe reported, only when it is not the one asked for. */
+  currencyReceived: z.string().regex(/^[A-Z]{3}$/u).optional(),
   amountRefundedMinor: z.number().int(),
   /** Stripe's own words for the last declined attempt, written for the payer. */
   failureMessage: z.string().nullable(),

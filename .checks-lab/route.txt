@@ -1,0 +1,4 @@
+src/__tests__/contract-signatures-postgres.test.ts
+src/__tests__/deposits-postgres.test.ts
+src/__tests__/proposal-client-page-postgres.test.ts
+src/__tests__/proposals-announcement-isolation-postgres.test.ts

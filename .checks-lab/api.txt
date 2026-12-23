@@ -1,0 +1,5 @@
+src/__tests__/stripe-test-mode-lock.test.ts
+src/__tests__/proposal-layout-snapshot.test.ts
+src/__tests__/proposal-next-version.test.ts
+src/__tests__/events-made-for-guard.test.ts
+src/__tests__/enquiry-name-writers-guard.test.ts

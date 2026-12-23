@@ -1,0 +1,2 @@
+src/components/dashboard/__tests__/ProposalsDesk.test.tsx
+src/__tests__/activity-convention.test.ts
