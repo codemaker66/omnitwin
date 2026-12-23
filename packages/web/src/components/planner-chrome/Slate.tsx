@@ -447,7 +447,7 @@ export function Slate(): ReactElement {
     void running
       .then((done) => {
         // The held switch goes as soon as its changes are saved.
-        if (waiting !== null && done === true && !useEditorStore.getState().isDirty) {
+        if (waiting !== null && done && !useEditorStore.getState().isDirty) {
           setHeld(null);
           waiting.go();
         }
