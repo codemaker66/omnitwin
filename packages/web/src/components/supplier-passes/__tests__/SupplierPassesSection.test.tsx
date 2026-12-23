@@ -288,8 +288,8 @@ describe("the Issue pass sheet", () => {
       + "Nothing else shows them prices, the client's details, other suppliers' parts or anything you did not tick.")).toBeTruthy();
   });
 
-  // The note goes on the pass whole. Cut to its first three lines here, a
-  // client's telephone number further down went out with nobody shown it.
+  // The note goes on the pass whole, so whoever makes the pass reads it whole
+  // here, to its last line.
   it("shows all of a part before it goes on a pass, however long its note", async () => {
     const note = `${"Use the service lift. ".repeat(60)}\nMrs Fraser pays the balance on the night: ring 0141 496 0199.`;
     const dialog = await openSheet({

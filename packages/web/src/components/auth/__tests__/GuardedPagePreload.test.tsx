@@ -138,7 +138,7 @@ const DENIED: readonly DeniedRoute[] = [
   { path: "/event-architect/runs/run-1", page: "EventArchitectPage", allowed: { role: "client", platformRole: "admin" }, denied: planner, heading: "Access needed" },
   { path: "/dev/assets/rooms", page: "TradesHallAssetStatusPage", allowed: { role: "admin", platformRole: "admin" }, denied: { role: "admin", platformRole: "none" }, heading: "Platform access needed" },
   { path: "/dev/capture-intake", page: "CaptureIntakePage", allowed: { role: "admin", platformRole: "admin" }, denied: { role: "staff", platformRole: "admin" }, heading: "Access needed" },
-  // Blake, 26 September 2026: the internal sales deck is admin-only, and the
+  // Decided on 26 September 2026: the internal sales deck is admin-only, and the
   // admins are Venviewer's. The subscription page is too, but its visitors
   // read a plain notice instead of a guard (fix-first item 19): see "the
   // subscription page" below.

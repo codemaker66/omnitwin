@@ -649,7 +649,8 @@ join has no name to copy back.
   live writer made takes the house's own name for an event with no title, its
   occasion and the venue's day of its start (or the occasion alone), as
   `eventNameFor` makes it. An occasion typed in free that holds an email address
-  counts as none there and wherever a made name is shown.
+  counts as none there and wherever a made name is shown. The rota, the stock pages
+  and the client's own file show the name as it is stored.
 - An edit of an enquiry's name (`PATCH /enquiries/:id`) carries the copies with it,
   in the edit's one transaction (`writeEnquiryEdit` takes only a transaction, and
   reads the name from the changes it writes): the enquiry row is locked `FOR NO KEY

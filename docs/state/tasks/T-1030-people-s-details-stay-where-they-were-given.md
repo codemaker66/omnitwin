@@ -18,23 +18,27 @@
   of the guest.
 - **An email address typed as the occasion is not an event's name.** A title that holds one already counted as no
   title. An occasion that holds one is left out whole, and the event is called "Event" and its day.
-- **A guest's plan cannot be opened from a log line.** The warning about a removed room names the room and the
-  venue, and no plan.
+- **The warning about a removed room names no plan.** It names the room and the venue.
 - **A read nobody used is gone.** `GET /supplier-coordination/packs/:id` was a second way to read a pass, and no page asked for it.
 - **Venviewer's own pages are for Venviewer.** The draft price list, the sales deck and the made-up walkthrough need a
-  Venviewer administrator. Anyone else reads at `/pricing` that subscriptions are not yet public.
+  Venviewer administrator. Anyone else reads at `/pricing` that subscriptions are not yet public, and at the other two is
+  asked to sign in, or reads that platform access is needed.
 
 ## Checks
 
-- On a real PostgreSQL: the enquiry's own account reads its history beside the team's reading of the same one; the
-  removed read; what the one address is sent; the log line of a removed room.
-- In the web's own cases: the two sentences on the desk for each kind of enquiry, a long note shown whole, and the three
-  pages opened by a venue's staff, a venue's administrator, a Venviewer operator and a Venviewer administrator.
+- On a real PostgreSQL: the enquiry's own account reads its history beside the team's reading of the same one; what the one
+  address is sent; the log line of a removed room.
+- In the API's own cases: the removed read is answered 404.
+- In the web's own cases: the two sentences on the desk for each kind of enquiry; a long note shown whole; `/pricing` opened
+  by a venue's staff, a venue's administrator, a Venviewer operator and a Venviewer administrator; and the deck and the
+  walkthrough by a venue's administrator, a Venviewer administrator and somebody not signed in.
 
 ## Open
 
-- An event stored under such a name before this keeps it. The pages that show an event's name show "Event" and its day
-  instead; the client's own file, which only the team reads, shows it as it was.
+- An event stored under such a name before this keeps it. The Diary, the planner, the event's own day page and the client's
+  pages show "Event" and its day instead. The rota, the Day Board's line on who is rostered, the stock pages and the
+  client's own file, which only the venue's team reads, show it as it was.
+- The warning about a removed room is the only log line this changes. Others about a guest's plan can still name it.
 - The occasion stays stored as it was typed, and an erasure of that guest leaves it on the event.
 - An enquiry about Venviewer's own subscriptions names no venue and is still filed with the first hall. Where it should go
   is not decided here.

@@ -44,9 +44,8 @@ describe("supplier coordination routes", () => {
     }
   });
 
-  // It gave whoever may read the event, a hallkeeper included, every link's
-  // stored hash and every replier's email, and no screen asked for it. The
-  // event's passes (above) answer the same question with neither.
+  // No screen asks for one pack by its id: the event's passes (above) answer
+  // for all of them, and are the one way to read a pass.
   it("answers no read of a pack by its id", async () => {
     expect(server.hasRoute({ method: "GET", url: "/supplier-coordination/packs/:id" })).toBe(false);
     expect(server.hasRoute({ method: "GET", url: "/supplier-coordination/events/:eventId/passes" })).toBe(true);

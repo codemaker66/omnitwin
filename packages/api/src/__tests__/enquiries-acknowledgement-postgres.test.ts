@@ -646,10 +646,9 @@ describe.skipIf(testUrl === undefined)("public enquiry side effects on isolated 
       expect(sales.json<{ data: { total: number } }>().data.total).toBe(3150);
     });
 
-    // The desk tells the team that only they see a note, and the enquiry's
-    // own account read it with the stage. They keep the moves themselves, and
-    // the two notes they already have: the one emailed to them when it was
-    // declined, and any they wrote.
+    // The desk tells the team that only they see a note. The enquiry's own
+    // account reads the moves themselves, and the two notes it already has:
+    // the one emailed to it when it was declined, and any it wrote.
     it("shows the enquiry's own account every move and none of the team's notes", async () => {
       const enquirer = { id: randomUUID(), email: ORGANISER, role: "client", venueId: null };
       async function move(enquiryId: string, actor: Record<string, string | null>, status: string, note: string): Promise<void> {
