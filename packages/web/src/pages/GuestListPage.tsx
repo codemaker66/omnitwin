@@ -222,8 +222,10 @@ function GuestDesk({
   /** The list the delete's question was asked about, by the page state's counts then. */
   const askedAbout = useRef({ takeUps: 0, keptOver: 0 });
   const askErase = (): void => {
-    const { takeUps, keptOver } = useGuestListStore.getState();
+    const { takeUps, keptOver, notice } = useGuestListStore.getState();
     askedAbout.current = { takeUps, keptOver };
+    // Asked for again: what was said of the last delete is put away.
+    if (notice?.kind === "not-deleted") closeNotice();
   };
   const erase = async (): Promise<Erased> => {
     /** Whether the list is no longer the one asked about, and if so by what: the question is then asked anew, about the list as it is now. */
@@ -243,7 +245,7 @@ function GuestDesk({
     const anew = askedAnew();
     if (anew !== null) return anew;
     if (compared !== "same") return compared;
-    // Only a delete that took draws the desk afresh. One the browser refused leaves the list on the page, which says so.
+    // Only a delete that took draws the desk afresh. One the browser refused leaves the list on the page, and is said beside its button.
     if (await useGuestListStore.getState().eraseList()) {
       setErasures((n) => n + 1);
       return "gone";
@@ -364,6 +366,8 @@ function ReadyDesk({ planId, list, room, photoStore, onAskErase, onErase, afterE
   const still = useHeldStill(deleting);
   const unread = useGuestListStore((s) => s.unread);
   const notice = useGuestListStore((s) => s.notice);
+  /** Said beside the button in the panel, where the keyboard goes back to, and not among the notices: on a phone those stand a whole list away. */
+  const deleteRefused = notice?.kind === "not-deleted";
   const canUndo = useGuestListStore((s) => s.canUndo);
   const takeUps = useGuestListStore((s) => s.takeUps);
   const counts = summary(list);
@@ -901,7 +905,7 @@ function ReadyDesk({ planId, list, room, photoStore, onAskErase, onErase, afterE
         </div>
         {/* Always on the page, so a notice that appears in it is announced. */}
         <div className="gl-notices" role="status">
-          {notice !== null && (
+          {notice !== null && !deleteRefused && (
             <div className="gl-notice" data-notice={notice.kind} data-tone="attention">
               <p>{noticeWords(notice)}</p>
               <button type="button" className="gl-link" onClick={() => { closeAndRefocus(closeNotice, null); }}>Close</button>
@@ -1050,6 +1054,7 @@ function ReadyDesk({ planId, list, room, photoStore, onAskErase, onErase, afterE
         // be keeping it after all. (The file holds the guests' names, their parties, table numbers and
         // seats; not the event's name, its date or the tables' own names.)
         onHaveFile={() => { useGuestListStore.getState().listDownloaded(); }}
+        deleteRefused={deleteRefused}
         onAskErase={onAskErase}
         onErase={eraseWithPortraits}
       />

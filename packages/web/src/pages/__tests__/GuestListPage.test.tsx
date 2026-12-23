@@ -701,7 +701,7 @@ describe("the guest list page: the desk", () => {
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
-  it("a delete the browser refuses is not shown as done: the names stay on the page, and it says they could not be deleted", async () => {
+  it("a delete the browser refuses is not shown as done: the names stay on the page, and it says beside the button that they could not be deleted", async () => {
     const { store: real } = await storeHolding(listOf({
       guests: [guest(1, "Ailsa Fraser"), guest(2, "Chidi Okafor"), guest(3, "Morag Kerr")],
     }));
@@ -711,17 +711,52 @@ describe("the guest list page: the desk", () => {
     await desk();
     const panel = screen.getByRole("complementary", { name: "The event" });
 
+    const NOT_DELETED = "This list could not be deleted from this browser just now. Try again.";
+
     fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    /** What the page had said of the delete each time the keyboard was put on the button that asks for it. */
+    const saidByThen: boolean[] = [];
+    const broughtIntoSight = vi.spyOn(Element.prototype, "scrollIntoView");
+    panel.addEventListener("focusin", (event) => {
+      if (event.target instanceof HTMLElement && event.target.textContent === "Delete the list from this device") saidByThen.push(screen.queryByText(NOT_DELETED) !== null);
+    });
     fireEvent.click(within(panel).getByRole("button", { name: "Delete 3 names for good" }));
 
-    const words = await screen.findByText("This list could not be deleted from this browser just now. Try again.");
-    expect(words.closest("[data-notice]")?.getAttribute("data-notice")).toBe("not-deleted");
+    // In the panel, by the button the keyboard is on, and in no other place.
+    const words = await within(panel).findByText(NOT_DELETED);
+    expect(screen.getAllByText(NOT_DELETED)).toHaveLength(1);
+    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    // Read out: in a region that was there before it, outside what is held still, and only once the keyboard has moved.
     expect(words.closest("[role='status']")).not.toBeNull();
+    expect(words.closest("[inert]")).toBeNull();
+    expect(saidByThen).toEqual([false]);
+    expect(broughtIntoSight.mock.contexts).toEqual([words]);
     expect(screen.getByText("0 of 3 guests have a seat.")).toBeTruthy();
     expect(screen.queryByText("There are no guests on this list yet.")).toBeNull();
     expect((await real.open(PLAN_ID)).kind).toBe("ready");
-    // The question is put away, and the way to try again is back.
-    expect(await within(panel).findByRole("button", { name: "Delete the list from this device" })).toBeTruthy();
+    // Asked for again, the words go: they were about the time before.
+    fireEvent.click(within(panel).getByRole("button", { name: "Delete the list from this device" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Keep the list" }));
+    expect(screen.queryByText(NOT_DELETED)).toBeNull();
+  });
+
+  it("a page opened again after a refused delete still says so beside the button, and does not move the page to it", async () => {
+    const { store: real } = await storeHolding(listOf({ guests: [guest(1, "Ailsa Fraser")] }));
+    const store: GuestListStore = { ...real, erase: () => Promise.resolve() };
+    open(PAGE, store);
+    await desk();
+    fireEvent.click(screen.getByRole("button", { name: "Delete the list from this device" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete 1 name for good" }));
+    await screen.findByText("This list could not be deleted from this browser just now. Try again.");
+
+    // To the paper and back: the page state is the same, and the page is drawn afresh.
+    cleanup();
+    const broughtIntoSight = vi.spyOn(Element.prototype, "scrollIntoView");
+    open(PAGE, store);
+    await desk();
+    const panel = screen.getByRole("complementary", { name: "The event" });
+    expect(within(panel).getByText("This list could not be deleted from this browser just now. Try again.")).toBeTruthy();
+    expect(broughtIntoSight).not.toHaveBeenCalled();
   });
 
   it("asks the plan once, with no body, and asks nothing else", async () => {

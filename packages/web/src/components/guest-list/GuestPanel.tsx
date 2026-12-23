@@ -6,7 +6,7 @@ import type { Sheet } from "../../lib/guest-list/paper.js";
 import type { PlanTableSpec, PlanTables } from "../../lib/guest-list/plan-tables.js";
 import { seatEveryone, summary } from "../../lib/guest-list/seating.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
-import { counted, DELETE_HELD, deleteQuestion, FILE_ASKED, keepingLine, NOT_YET_PRINTED, printedOn, shortDay, tablesChangedWords, weekday, type DeleteAsked } from "./words.js";
+import { counted, DELETE_HELD, deleteQuestion, FILE_ASKED, keepingLine, NOT_DELETED, NOT_YET_PRINTED, printedOn, shortDay, tablesChangedWords, weekday, type DeleteAsked } from "./words.js";
 
 // ---------------------------------------------------------------------------
 // The forest panel beside the sheet: the event's three facts, the one next
@@ -92,13 +92,15 @@ export interface GuestPanelProps {
   readonly deleting: boolean;
   /** The planner says they have the file this very list was downloaded to. */
   readonly onHaveFile: () => void;
+  /** The browser refused the last delete asked for here, and it has not been asked for again. */
+  readonly deleteRefused: boolean;
   /** The delete's question is being asked, about the list as it is now. */
   readonly onAskErase: () => void;
   readonly onErase: () => Promise<Erased>;
 }
 
 /**
- * How a delete ended. "gone", or "refused" by the browser, which the page says.
+ * How a delete ended. "gone", or "refused" by the browser (`deleteRefused` says so from then on).
  * "changed" and "kept-over": the list was no longer the one the question was
  * about, so nothing was deleted and it is asked anew. "busy" and "not-seen":
  * the list kept here could not be compared with that one, and nothing was deleted.
@@ -256,7 +258,7 @@ export function GuestPanel(props: GuestPanelProps): ReactElement {
               </button>
             </div>
           )}
-          {props.canDelete && <DeleteList guests={counts.guests} onAsk={props.onAskErase} onErase={props.onErase} />}
+          {props.canDelete && <DeleteList guests={counts.guests} refused={props.deleteRefused} onAsk={props.onAskErase} onErase={props.onErase} />}
         </section>
       </div>
     </aside>
@@ -360,11 +362,12 @@ const ASKED_SETTLE_MS = 500;
 
 interface DeleteListProps {
   readonly guests: number;
+  readonly refused: boolean;
   readonly onAsk: () => void;
   readonly onErase: () => Promise<Erased>;
 }
 
-function DeleteList({ guests, onAsk, onErase }: DeleteListProps): ReactElement {
+function DeleteList({ guests, refused, onAsk, onErase }: DeleteListProps): ReactElement {
   const id = useId();
   /** The question on the page, or null. */
   const [asked, setAsked] = useState<DeleteAsked | null>(null);
@@ -377,6 +380,8 @@ function DeleteList({ guests, onAsk, onErase }: DeleteListProps): ReactElement {
   const askRef = useRef<HTMLButtonElement>(null);
   const saidRef = useRef<HTMLParagraphElement>(null);
   const wasAsked = useRef(false);
+  /** A delete was pressed here. What is said of one from before this page was opened moves nothing. */
+  const pressed = useRef(false);
   /** When the question was put, on the clock the browser gives a press its moment by. */
   const putAt = useRef(0);
 
@@ -393,10 +398,10 @@ function DeleteList({ guests, onAsk, onErase }: DeleteListProps): ReactElement {
     wasAsked.current = asked !== null;
   }, [asked, erasing]);
 
-  const said = held !== null && back ? DELETE_HELD[held] : "";
+  const said = !back ? "" : held !== null ? DELETE_HELD[held] : refused ? NOT_DELETED : "";
   // The keyboard's move brings the button into sight, which leaves it at the window's foot, and these words below that.
   useEffect(() => {
-    if (said !== "") saidRef.current?.scrollIntoView({ block: "nearest" });
+    if (said !== "" && pressed.current) saidRef.current?.scrollIntoView({ block: "nearest" });
   }, [said]);
 
   const ask = (): void => {
@@ -408,6 +413,7 @@ function DeleteList({ guests, onAsk, onErase }: DeleteListProps): ReactElement {
 
   const erase = async (): Promise<void> => {
     if (erasing) return;
+    pressed.current = true;
     setErasing(true);
     let end: Erased = "refused";
     try {
