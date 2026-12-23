@@ -90,6 +90,7 @@ export function ShiftEditor({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const tz = week.timeZone;
   const person = useAuthStore((store) => store.user?.id ?? "");
+  const personName = useAuthStore((store) => store.user?.name ?? null);
   const [words, keep] = useDeskWords("shift", record);
   const dayFunctions = (date: string): readonly FunctionLine[] => functions?.get(date)?.confirmed ?? [];
   const [prefill] = useState<ShiftDraft>(() => newDraft ?? prefillShift({ record: null, date: week.weekStart, functions: [], timeZone: tz }));
@@ -292,7 +293,7 @@ export function ShiftEditor({
           ? "This shift was cancelled a moment ago, so your changes were not saved."
           : "Someone changed this shift a moment ago, so yours was not saved. Your changes are still here: look at how it stands now, then save again." });
       } else if (answerUnknown(error)) {
-        settle({ asked: { body, known: week.shifts.map(({ id }) => id) } });
+        settle({ asked: { body, known: startsInWeek(week, body) ? week.shifts.map(({ id }) => id) : null, by: personName } });
         onFailed({ tone: "alert", text: shift !== null
           ? "No answer came, so nobody can tell yet whether this was saved. Your changes are still here. Reading the week again will show it."
           : startsInWeek(week, body)

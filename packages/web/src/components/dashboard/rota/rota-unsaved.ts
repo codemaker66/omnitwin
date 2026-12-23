@@ -34,8 +34,11 @@ export interface KeptReason {
 /** A save that nobody answered. The week, once read again, shows what became of it. */
 export interface AskedShift {
   readonly body: CreateRotaShift;
-  /** The shifts the week had when it was sent, so that a new one can be told. */
-  readonly known: readonly string[];
+  /** The shifts its week had when it was sent, so that a new one can be told;
+   *  null when another week was on screen, and nobody knows what its own had. */
+  readonly known: readonly string[] | null;
+  /** Who sent it, by name, as a shift says who wrote it. */
+  readonly by: string | null;
 }
 
 export interface ShiftWords {
@@ -184,11 +187,13 @@ export function settleShift(record: string, words: ShiftWords, week: RotaWeek): 
 
   if (words.shift === null) {
     if (asked === null || !startsInWeek(week, asked.body)) return null;
-    const added = week.shifts.find((shift) => !asked.known.includes(shift.id) && isShiftAskedFor(shift, asked.body));
+    const alike = week.shifts.filter((shift) => asked.known?.includes(shift.id) !== true && isShiftAskedFor(shift, asked.body));
+    // An older one just like it, or a colleague's, is not taken for it.
+    const added = asked.known === null ? undefined : alike.find(({ updatedByName }) => updatedByName === null || updatedByName === asked.by);
     if (added === undefined) {
-      return { added: null, words: kept({ ...words, asked: null }), said: {
-        tone: "alert", text: "No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed.",
-      } };
+      return { added: null, words: kept({ ...words, asked: null }), said: { tone: "alert", text: alike.length > 0
+        ? "No answer came. A shift just like it is on this week's rota, and nobody can tell whether it is this one or another: look before you add it again."
+        : "No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed." } };
     }
     // Typed on after the answer was lost: those words are about the shift there is now.
     const recorded = draftFromShift(added, week.timeZone, []);

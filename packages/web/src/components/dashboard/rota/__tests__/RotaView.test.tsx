@@ -649,6 +649,40 @@ describe("RotaView says what became of a save, where it belongs", () => {
     expect(within(panelNow()).getByRole("button", { name: "Add shift" }).hasAttribute("disabled")).toBe(false);
   });
 
+  /** Jamie's shift on a Wednesday, nine to five, as the server has it: added by the person signed in. */
+  const jamies = (id: string, date: string): RotaShift => shift({ id: `00000000-0000-4000-8000-0000000000${id}`, staffMemberId: JAMIE, role: "av",
+    startsAt: `${date}T08:00:00.000Z`, endsAt: `${date}T16:00:00.000Z`, breakMinutes: 20, spaceId: null, spaceName: null, updatedByName: "Elaine MacGregor" });
+  /** The week on screen, and the one after it, as the server has them. */
+  function weeksHave(here: readonly RotaShift[], next: readonly RotaShift[]): void {
+    mocks.week.mockImplementation((_venue: string, start: string | null) =>
+      Promise.resolve(start === NEXT_WEEK.weekStart ? rotaWeek({ ...NEXT_WEEK, shifts: [...next] }) : rotaWeek({ shifts: [...rotaWeek().shifts, ...here] })));
+  }
+  /** Adds Jamie's shift from this week's panel, on the day given, and the answer is lost. */
+  async function addUnanswered(date: string): Promise<void> {
+    mocks.create.mockRejectedValue(NO_ANSWER);
+    fireEvent.click(await screen.findByRole("button", { name: "Add a shift for Jamie Kerr on Wednesday 7 October" }));
+    for (const [label, value] of [["Day", date], ["Starts", "09:00"], ["Ends", "17:00"], ["Room", ""]] as const) {
+      fireEvent.change(within(panelNow()).getByLabelText(label), { target: { value } });
+    }
+    press("Add shift");
+    await within(panelNow()).findByRole("alert");
+  }
+  const NEW_SHIFT = "New shift, Jamie Kerr, Wednesday 7 October";
+
+  it("takes no older shift for one lost in another week: that week says there is one just like it, and the words stay", async () => {
+    weeksHave([], [jamies("b8", "2026-10-14")]);
+    renderView();
+    await addUnanswered("2026-10-14");
+    fireEvent.click(screen.getByRole("button", { name: "Later week" }));
+    await screen.findByText("Week of 12 October 2026");
+    expect(screen.getByText(`${NEW_SHIFT}: No answer came. A shift just like it is on this week's rota, and nobody can tell whether it is this one or another: look before you add it again.`)).toBeDefined();
+    expect(notSaved()).toEqual([NEW_SHIFT]);
+    fireEvent.click(screen.getByRole("button", { name: NEW_SHIFT }));
+    await screen.findByText("Week of 5 October 2026");
+    expect(within(panelNow()).getByLabelText<HTMLInputElement>("Day").value).toBe("2026-10-14");
+    expect(within(panelNow()).getByRole("button", { name: "Add shift" }).hasAttribute("disabled")).toBe(false);
+  });
+
   it("reads the week again when a change has no answer, and says that it is there", async () => {
     mocks.update.mockRejectedValue(NO_ANSWER);
     renderView();

@@ -34,6 +34,7 @@ function body(draft: ShiftDraft): NonNullable<ReturnType<typeof shiftBody>> {
 
 const week = (saved: RotaShift) => rotaWeek({ shifts: [saved, UNFILLED_BAR] });
 const known = rotaWeek().shifts.map(({ id }) => id);
+const BY = "Elaine MacGregor";
 
 describe("words about a shift", () => {
   it("are unsaved while a change, a reason or a save without an answer would be lost, and not for the form's own choice of function", () => {
@@ -41,7 +42,7 @@ describe("words about a shift", () => {
     expect(isShiftUnsaved(typed({ functionId: "f1" }))).toBe(false);
     expect(isShiftUnsaved(typed({}, { reasons: [{ code: "short_rest", reason: "She asked" }] }))).toBe(true);
     expect(isShiftUnsaved(typed({}, { reasons: [{ code: "short_rest", reason: "  " }] }))).toBe(false);
-    expect(isShiftUnsaved(typed({}, { asked: { body: body(NEW), known } }))).toBe(true);
+    expect(isShiftUnsaved(typed({}, { asked: { body: body(NEW), known, by: BY } }))).toBe(true);
   });
 
   it("are named by the person and day on record", () => {
@@ -91,7 +92,7 @@ describe("a save nobody answered", () => {
   });
 
   const adding = (fields: Partial<ShiftWords> = {}): ShiftWords =>
-    typed({}, { shift: null, from: NEW, changes: [], title: "New shift, Morag Sinclair, Wednesday 7 October", asked: { body: body(NEW), known }, ...fields });
+    typed({}, { shift: null, from: NEW, changes: [], title: "New shift, Morag Sinclair, Wednesday 7 October", asked: { body: body(NEW), known, by: BY }, ...fields });
   const added = shift({ id: ADDED_ID, staffMemberId: MORAG, startsAt: body(NEW).startsAt, endsAt: body(NEW).endsAt, breakMinutes: 0, spaceId: null, spaceName: null });
   const withAdded = rotaWeek({ shifts: [...rotaWeek().shifts, added] });
 
@@ -103,12 +104,29 @@ describe("a save nobody answered", () => {
   });
 
   it("had not when the only one like it was there already, or none is", () => {
-    const twin = adding({ asked: { body: body(NEW), known: [...known, ADDED_ID] } });
+    const twin = adding({ asked: { body: body(NEW), known: [...known, ADDED_ID], by: BY } });
     for (const settled of [settleShift("new", twin, withAdded), settleShift("new", adding(), rotaWeek())]) {
       expect(settled?.added).toBeNull();
       expect(settled?.words).toBeNull();
       expect(settled?.said).toEqual({ tone: "alert", text: "No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed." });
     }
+  });
+
+  it("claims nothing of one just like it when nobody knows what its week had before, or when somebody else made it", () => {
+    const typedOn = changeRecord(NEW, [], { note: "Keys at 07:45" });
+    const elsewhere = settleShift("new", adding({ changes: typedOn, asked: { body: body(NEW), known: null, by: BY } }), withAdded);
+    const colleague = rotaWeek({ shifts: [...rotaWeek().shifts, { ...added, updatedByName: "Rhona Bell" }] });
+    for (const settled of [elsewhere, settleShift("new", adding({ changes: typedOn }), colleague)]) {
+      expect(settled?.added).toBeNull();
+      expect(settled?.words).toMatchObject({ shift: null, asked: null, changes: typedOn });
+      expect(settled?.said).toEqual({ tone: "alert", text: "No answer came. A shift just like it is on this week's rota, and nobody can tell whether it is this one or another: look before you add it again." });
+    }
+    // With none like it, the week says so, whatever it had before.
+    expect(settleShift("new", adding({ asked: { body: body(NEW), known: null, by: BY } }), rotaWeek())?.said?.text)
+      .toBe("No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed.");
+    // The person's own, among a colleague's, is still found.
+    const own = { ...added, id: "00000000-0000-4000-8000-0000000000ba", updatedByName: BY };
+    expect(settleShift("new", adding(), rotaWeek({ shifts: [...colleague.shifts, own] }))?.added?.id).toBe(own.id);
   });
 
   it("takes what was typed since on to the shift that was added", () => {
@@ -121,12 +139,12 @@ describe("a save nobody answered", () => {
   it("says nothing of a shift that another week would show, or of one still on its way", () => {
     const other = rotaWeek({ weekStart: "2026-10-12", from: "2026-10-11T23:00:00.000Z", to: "2026-10-18T23:00:00.000Z", shifts: [] });
     expect(settleShift("new", adding(), other)).toBeNull();
-    expect(settleShift(MORAG_SATURDAY.id, typed({ note: "Keys" }, { asked: { body: body(recorded), known } }), other)).toBeNull();
+    expect(settleShift(MORAG_SATURDAY.id, typed({ note: "Keys" }, { asked: { body: body(recorded), known, by: BY } }), other)).toBeNull();
     expect(settleShift("new", adding({ sending: true }), withAdded)).toBeNull();
   });
 
   const changing = (patch: Partial<ShiftDraft>, sent: Partial<ShiftDraft>): ShiftWords =>
-    typed(patch, { asked: { body: body({ ...recorded, ...sent }), known } });
+    typed(patch, { asked: { body: body({ ...recorded, ...sent }), known, by: BY } });
 
   it("had saved a change that is on the rota now, and keeps what was typed since", () => {
     const saved = week({ ...MORAG_SATURDAY, note: "Keys", revision: 2 });

@@ -19,9 +19,11 @@
   field the person left alone. Where both changed the same field, both are shown whole, and theirs is replaced only by a
   press made knowing it.
 - **A save that nobody answered is called neither saved nor failed.** On the rota the week, read again, says whether the
-  shift was added or the change was made, and until then the same shift cannot be added a second time. An enquiry, and a
-  client's setup, are read again and said as they stand. For a person, leave, a rate, a venue or a figure the desk says
-  that nobody can tell, and where to look before doing it again.
+  shift was added or the change was made, and until then the same shift cannot be added a second time. One just like it
+  that may be another, a colleague's or an older one in a week that was not on screen, is not taken for it: the desk
+  says that it is there, and to look before adding it again. An enquiry, and a client's setup, are read again and said
+  as they stand. For a person, leave, a rate, a venue or a figure the desk says that nobody can tell, and where to look
+  before doing it again.
 - **An answer that comes late does not move the person.** It is said by name, above the desk or in a notice that stays, and
   never takes the panel, the note or the field they have turned to since. One enquiry's slow change no longer shows as
   saving on the next.
