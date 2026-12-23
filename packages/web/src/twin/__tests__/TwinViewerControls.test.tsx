@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
+import { ApiError } from "../../api/client.js";
 import { TwinViewerControls } from "../TwinViewerControls.js";
+
+const { submitMock } = vi.hoisted(() => ({ submitMock: vi.fn() }));
+vi.mock("../../api/configurations.js", () => ({ submitGuestEnquiry: submitMock }));
 
 // -----------------------------------------------------------------------------
 // TwinViewerControls — the enquire / share / fullscreen rail.
@@ -78,5 +82,343 @@ describe("TwinViewerControls", () => {
     });
     renderControls();
     expect(screen.getByLabelText("Enter full screen")).toBeTruthy();
+  });
+});
+
+/** Everything the page has put in the browser's storage, as one text. */
+function storedText(): string {
+  const parts: string[] = [];
+  for (const storage of [window.sessionStorage, window.localStorage]) {
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (key !== null) parts.push(key, storage.getItem(key) ?? "");
+    }
+  }
+  return parts.join("\n");
+}
+
+describe("TwinViewerControls — what the guest typed", () => {
+  const MESSAGE = "A dinner for 120 on a Saturday in March";
+
+  beforeEach(() => {
+    submitMock.mockReset();
+    submitMock.mockResolvedValue({ enquiryId: "e1", message: "ok" });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  async function openForm(): Promise<HTMLElement> {
+    const enquire = screen.getByRole("button", { name: /enquire about hosting/i });
+    fireEvent.click(enquire);
+    // The form loads on demand; cold in this suite its first import takes over a second.
+    await screen.findByTestId("twin-enquiry-form", {}, { timeout: 5_000 });
+    return enquire;
+  }
+
+  function typedMessage(): string {
+    return screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else?" }).value;
+  }
+
+  function typedEmail(): string {
+    return screen.getByLabelText<HTMLInputElement>(/^email/i).value;
+  }
+
+  function guests(): HTMLInputElement {
+    return screen.getByRole<HTMLInputElement>("spinbutton", { name: "Guests" });
+  }
+
+  it("keeps it when the form is put away and opened again, and never writes it to storage", async () => {
+    renderControls();
+    const enquire = await openForm();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: MESSAGE } });
+
+    // A press on the dark margin puts the form away.
+    const overlay = screen.getByRole("dialog");
+    fireEvent.pointerDown(overlay);
+    fireEvent.pointerUp(overlay);
+    fireEvent.click(overlay);
+    expect(screen.queryByTestId("twin-enquiry-form")).toBeNull();
+
+    fireEvent.click(enquire);
+    expect(typedMessage()).toBe(MESSAGE);
+    expect(typedEmail()).toBe("guest@example.com");
+
+    // Escape puts it away too, and the words still come back.
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(screen.queryByTestId("twin-enquiry-form")).toBeNull();
+    fireEvent.click(enquire);
+    expect(typedMessage()).toBe(MESSAGE);
+
+    // Memory only.
+    expect(storedText()).not.toContain(MESSAGE);
+    expect(storedText()).not.toContain("guest@example.com");
+  });
+
+  // One open page can serve several people: a tablet in the hall, a shared
+  // computer. The next one must not read this one's address and telephone.
+  it("keeps it for ten minutes after the form was put away, then starts empty", async () => {
+    renderControls();
+    const enquire = await openForm();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: MESSAGE } });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const tenMinutes = 10 * 60 * 1000;
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    vi.setSystemTime(Date.now() + tenMinutes - 1);
+    fireEvent.click(enquire);
+    expect(typedMessage(), "a moment before the ten minutes are up").toBe(MESSAGE);
+    expect(typedEmail()).toBe("guest@example.com");
+
+    // Counted from the last time it was put away.
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    vi.setSystemTime(Date.now() + tenMinutes);
+    fireEvent.click(enquire);
+    expect(typedMessage(), "once the ten minutes are up").toBe("");
+    expect(typedEmail()).toBe("");
+  });
+
+  it("starts empty again once a send has succeeded", async () => {
+    renderControls();
+    const enquire = await openForm();
+    fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: MESSAGE } });
+    fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+    await screen.findByRole("heading", { name: "Enquiry sent" });
+    await act(async () => { await Promise.resolve(); });
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to the walkthrough" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(enquire);
+    expect(typedMessage()).toBe("");
+    expect(typedEmail()).toBe("");
+    // The sent screen has said it: the next form does not say it again.
+    expect(screen.getByRole("status").textContent).toBe("");
+  });
+
+  describe("when the answer to a send comes late", () => {
+    let arrive: () => void;
+    let refuse: () => void;
+
+    beforeEach(() => {
+      submitMock.mockImplementation(() => new Promise((resolve, reject) => {
+        arrive = () => { resolve({ enquiryId: "e1", message: "ok" }); };
+        refuse = () => { reject(new ApiError(429, "Too many enquiries", "RATE_LIMITED")); };
+      }));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** Sends, and waits past the 35 seconds the form is held for. */
+    function sendAndWait(): void {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      fireEvent.change(screen.getByLabelText(/^email/i), { target: { value: "guest@example.com" } });
+      fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: MESSAGE } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      act(() => { vi.advanceTimersByTime(35_000); });
+    }
+
+    async function theAnswerComes(answer: () => void = arrive): Promise<void> {
+      await act(async () => {
+        answer();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+
+    const ARRIVED =
+      "An enquiry you sent before has arrived, and the events team will reply to the address you gave. Sending now sends another.";
+    const EARLIER_ARRIVED =
+      "An enquiry you sent before your last one has arrived, and the events team will reply to the address you gave. Sending now sends another.";
+
+    it("says so at the next opening, which starts empty, when the form was closed before it came", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes();
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.click(enquire);
+      expect(typedMessage()).toBe("");
+      expect(screen.getByRole("dialog", { name: "Enquire about Trades Hall Glasgow", description: ARRIVED })).toBeTruthy();
+    });
+
+    it("says so over a form that was closed and opened again before it came", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(enquire);
+      expect(typedMessage()).toBe(MESSAGE);
+      expect(screen.getByRole("status").textContent).toBe("");
+
+      await theAnswerComes();
+      expect(screen.getByRole("status").textContent).toBe(ARRIVED);
+      expect(typedMessage(), "the form open now is left as it is").toBe(MESSAGE);
+    });
+
+    // Both outcomes were said. At the next opening the arrival would stand alone.
+    it("lets go of an earlier arrival with the form that said it, so nobody takes it for the later enquiry", async () => {
+      renderControls();
+      const enquire = await openForm();
+      fireEvent.change(guests(), { target: { value: "120" } });
+      sendAndWait();
+      const theFirstArrives = arrive;
+      fireEvent.change(guests(), { target: { value: "140" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      await theAnswerComes(theFirstArrives);
+      expect(screen.getByRole("status").textContent).toBe(EARLIER_ARRIVED);
+      await theAnswerComes(refuse);
+      expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(enquire);
+      expect(guests().value).toBe("140");
+      expect(screen.getByRole("status").textContent).toBe("");
+      expect(screen.queryByText(EARLIER_ARRIVED)).toBeNull();
+    });
+
+    // The corrected words stand in the form, and the venue has only the first
+    // ones: the sentence over them must not pass for the last one's answer.
+    it.each([
+      { from: "the same form", openedAgain: false },
+      { from: "the form opened next", openedAgain: true },
+    ])("calls an earlier enquiry one sent before the last when it arrives after the last, sent from $from, was refused", async ({ openedAgain }) => {
+      renderControls();
+      const enquire = await openForm();
+      fireEvent.change(guests(), { target: { value: "120" } });
+      sendAndWait();
+      const theFirstArrives = arrive;
+      if (openedAgain) {
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
+        fireEvent.click(enquire);
+      }
+      fireEvent.change(guests(), { target: { value: "140" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      await theAnswerComes(refuse);
+      expect(screen.getByRole("alert").textContent).toBe("Too many enquiries");
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes(theFirstArrives);
+
+      fireEvent.click(enquire);
+      expect(guests().value).toBe("140");
+      expect(screen.getByRole("status").textContent).toBe(EARLIER_ARRIVED);
+      expect(screen.getByRole("dialog", { name: "Enquire about Trades Hall Glasgow", description: EARLIER_ARRIVED })).toBeTruthy();
+    });
+
+    it.each([
+      { order: "the earlier one first", lastFirst: false },
+      { order: "the last one first", lastFirst: true },
+    ])("says that the last enquiry has arrived when both came after the form was closed, $order", async ({ lastFirst }) => {
+      renderControls();
+      const enquire = await openForm();
+      fireEvent.change(guests(), { target: { value: "120" } });
+      sendAndWait();
+      const theFirstArrives = arrive;
+      fireEvent.change(guests(), { target: { value: "140" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      act(() => { vi.advanceTimersByTime(35_000); });
+      const theLastArrives = arrive;
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes(lastFirst ? theLastArrives : theFirstArrives);
+      await theAnswerComes(lastFirst ? theFirstArrives : theLastArrives);
+
+      fireEvent.click(enquire);
+      expect(guests().value).toBe("");
+      expect(screen.getByRole("status").textContent).toBe(ARRIVED);
+    });
+
+    const REFUSED = "An enquiry you sent before did not reach the events team: Too many enquiries";
+
+    it("says a refusal at the next opening, over the words, when the form was closed before it came", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes(refuse);
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      fireEvent.click(enquire);
+      expect(screen.getByRole("dialog", { name: "Enquire about Trades Hall Glasgow", description: REFUSED })).toBeTruthy();
+      expect(typedMessage()).toBe(MESSAGE);
+
+      // Said once: the opening after that does not say it again.
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(enquire);
+      expect(screen.queryByText(REFUSED)).toBeNull();
+    });
+
+    it("says a refusal over a form opened again before it came, until that form sends", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(enquire);
+      await theAnswerComes(refuse);
+      expect(screen.getByRole("status").textContent).toBe(REFUSED);
+
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      expect(screen.queryByText(REFUSED)).toBeNull();
+    });
+
+    // The later one is in, and the form said so. Told of the earlier one's
+    // refusal next, the guest would send it all again.
+    it("says nothing of an earlier enquiry's refusal once a later one, sent from the form opened next, has arrived", async () => {
+      renderControls();
+      const enquire = await openForm();
+      fireEvent.change(guests(), { target: { value: "120" } });
+      sendAndWait();
+      const theFirstIsRefused = refuse;
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      fireEvent.click(enquire);
+      fireEvent.change(guests(), { target: { value: "140" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send to the events team" }));
+      await theAnswerComes();
+      expect(screen.getByRole("heading", { name: "Enquiry sent" })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Back to the walkthrough" }));
+      await theAnswerComes(theFirstIsRefused);
+
+      fireEvent.click(enquire);
+      expect(guests().value).toBe("");
+      expect(screen.getByRole("status").textContent).toBe("");
+      expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBeNull();
+    });
+
+    // It goes with the words: whoever opens the form by then may be somebody else.
+    it.each([
+      { what: "an arrival", answer: (): void => { arrive(); } },
+      { what: "a refusal", answer: (): void => { refuse(); } },
+    ])("says nothing of $what once the ten minutes are up", async ({ answer }) => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+      await theAnswerComes(answer);
+      vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+
+      fireEvent.click(enquire);
+      expect(typedMessage()).toBe("");
+      expect(screen.getByRole("status").textContent).toBe("");
+      expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBeNull();
+    });
+
+    it("keeps what was changed after the send, which has not been sent", async () => {
+      renderControls();
+      const enquire = await openForm();
+      sendAndWait();
+      fireEvent.change(screen.getByRole("textbox", { name: "Anything else?" }), { target: { value: "For 140 now" } });
+      await theAnswerComes();
+      fireEvent.click(screen.getByRole("button", { name: "Back to the walkthrough" }));
+
+      fireEvent.click(enquire);
+      expect(typedMessage()).toBe("For 140 now");
+    });
   });
 });

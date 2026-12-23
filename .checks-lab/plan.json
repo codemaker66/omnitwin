@@ -1,0 +1,42 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "twin-tour",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 timeout --kill-after=10 420 xvfb-run --auto-servernum pnpm exec playwright test e2e/twin-tour.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "twin-tour-responsive",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 timeout --kill-after=10 420 xvfb-run --auto-servernum pnpm exec playwright test e2e/twin-tour-responsive.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "twin-visual",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 timeout --kill-after=10 420 xvfb-run --auto-servernum pnpm exec playwright test e2e/twin-visual.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    },
+    {
+     "name": "twin-walk",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 timeout --kill-after=10 420 xvfb-run --auto-servernum pnpm exec playwright test e2e/twin-walk.spec.ts --update-snapshots=none --reporter=list --retries=0"
+    }
+   ]
+  }
+ }
+}
