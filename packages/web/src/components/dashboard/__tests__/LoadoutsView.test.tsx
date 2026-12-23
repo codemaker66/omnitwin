@@ -388,6 +388,14 @@ describe("LoadoutDetail keeps what is typed and says what a delete does", () => 
     expect(screen.getAllByText("main.jpg").length).toBeGreaterThan(0);
   });
 
+  // The nightly clean-up deletes the file of a photo that is on no loadout (T-668).
+  it("says before a photo is removed that its file is then deleted for good", async () => {
+    renderDetail();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove main.jpg" }));
+    expect(within(screen.getByRole("dialog", { name: "Remove Photo" }))
+      .getByText("Remove this photo from the loadout? Its file is then deleted for good, within a few days.")).toBeTruthy();
+  });
+
   // Master CI 43218818843 (12 Nov 2026): a photo's Remove stayed live while
   // a reorder was saving, so its confirm was dropped by the busy guard and the
   // dialog sat open with nothing sent. Remove now waits like Move Up and Down.

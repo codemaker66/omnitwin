@@ -5,6 +5,7 @@ import { HallkeeperSheetV2Schema, type HallkeeperSheetV2 } from "@omnitwin/types
 import { HallkeeperPage } from "../HallkeeperPage.js";
 import { ackProgress, listPendingProgress } from "../../lib/progress-sync-queue.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { emptyDeviceStores } from "../../test/device-store.js";
 
 // ---------------------------------------------------------------------------
 // A tablet that was away when its layout's events changed.
@@ -27,10 +28,13 @@ import { useAuthStore } from "../../stores/auth-store.js";
 // The "server" below keeps one set of ticked rows for each event and one for
 // none, and chooses between them as the API does (progressEventFor). The real
 // page, the real offline queue and the real memory run; the device's storage is
-// a fake the cases hold (the offline queue is in memory under happy-dom, which
-// has no IndexedDB).
+// a fake the cases hold, and the queue's own is a stand-in device that keeps
+// what it is given (test/device-store; happy-dom has no IndexedDB, and the
+// queue refuses a device that cannot keep a tick).
 // ---------------------------------------------------------------------------
 
+vi.mock("../../lib/idb-cache.js", async (importOriginal) =>
+  (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
 vi.mock("../../api/client.js", () => ({ getAuthToken: vi.fn().mockResolvedValue(null) }));
 vi.mock("../../components/hallkeeper/HallkeeperStatusBanner.js", () => ({ HallkeeperStatusBanner: () => null }));
 vi.mock("../../components/hallkeeper/useHallkeeperContext.js", () => ({
@@ -273,6 +277,7 @@ afterEach(async () => {
   restoreStorage();
   useAuthStore.setState({ user: null });
   for (const queued of await listPendingProgress()) await ackProgress(queued.configId, queued.rowKey, queued.eventId ?? null);
+  await emptyDeviceStores();
 });
 
 describe("a tablet that was away when its layout's events changed", () => {
