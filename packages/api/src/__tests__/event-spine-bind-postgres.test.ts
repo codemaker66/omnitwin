@@ -806,7 +806,7 @@ describe.skipIf(target === undefined)("the spine: the bind joins the enquiry's o
     });
     expect(reopened.statusCode, reopened.body).toBe(409);
     expect(reopened.json<unknown>()).toEqual({
-      error: "This deal's event already has another open deal. Close that one first.", code: "EVENT_HAS_OPEN_DEAL", dealId: open,
+      error: "This deal's event already has another open or won deal. Close or archive that one first.", code: "EVENT_HAS_OPEN_DEAL", dealId: open,
     });
     expect([await dealRow(lost), await dealRow(open)]).toEqual([lostBefore, openBefore]);
   });

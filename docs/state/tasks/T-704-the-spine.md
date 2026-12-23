@@ -59,6 +59,11 @@
   writer, the last of the three, is built, and was compared with the join on all 34,080 combinations of a proposal's
   records: none differs. Acts at the same moment on one enquiry were run ten times each: one event every time, and no
   error.
+- Two readers who had not worked on part two read it whole. Their points are in, each with a test that failed first: the
+  client name on an event made for a deal or a proposal follows that record's own enquiry; an erasure answers RETRY when
+  a deal or a proposal is made for the person while it waits; a client's answer is marked as needing attention with an
+  event or without one; an enquiry named on a proposal is never put on an event that holds a booking nobody's enquiry
+  made, unless the event was made for that proposal; and a proposal's write that meets a lock conflict answers RETRY.
 
 ## Before part two merges
 

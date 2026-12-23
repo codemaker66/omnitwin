@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 // (made_for_kind, made_for_id) or the join of old records' made rows
 // (event_link_joins). Every rule that follows a name copied from a record
 // reads it through that definition, with the venue test inside it, so a
-// fifth reader cannot leave either source out or forget the venue.
+// new reader cannot leave either source out or forget the venue.
 //
 // This reads the API's production TypeScript (packages/api/src, every .ts
 // file outside __tests__) and fails when anything names either source but
@@ -20,9 +20,9 @@ import { describe, expect, it } from "vitest";
 //     read through the schema namespace);
 //   - a string or template text naming made_for_kind, made_for_id or
 //     event_link_joins (SQL text, or a name given to sql.identifier()).
-// And it fails when one of the four readers (erasure's finder, the 24-month
-// pass's reading, the pass's rename, an edit's carry) no longer calls the
-// definition, itself or through a function of its own file. What it cannot
+// And it fails when one of the readers listed below (erasure's finder, the
+// 24-month pass's reading, the pass's rename, an edit's carries, a proposal's
+// edit) no longer calls the definition, itself or through a function of its own file. What it cannot
 // see: a name built from pieces at run time; a whole-row read (select() of
 // events, or SELECT *), which carries the columns without naming them; .tsx
 // files; and SQL in migrations (the join of old records and its undo read
@@ -39,12 +39,14 @@ const ALLOWED = [
   { file: "services/event-binding.ts", within: "createEventFor" },
 ] as const;
 
-/** The four readers, which must each call the definition. */
+/** The readers, which must each call the definition. */
 const READERS = [
   { file: "services/people-erasure.ts", within: "linkedEvents", what: "erasure's finder" },
   { file: "services/people-retention.ts", within: "lapsedPeople", what: "the 24-month pass's reading" },
   { file: "services/people-erasure.ts", within: "unnameLeftEvents", what: "the 24-month pass's rename" },
   { file: "services/people-erasure.ts", within: "followEnquiryName", what: "an edit's carry of an enquiry's name" },
+  { file: "services/people-erasure.ts", within: "followRecordsEnquiry", what: "the carry when a deal or proposal changes enquiry" },
+  { file: "services/proposal-event.ts", within: "isItsAlone", what: "a proposal's edit asking whether its event was made for it" },
 ] as const;
 
 const NAMES = ["madeForKind", "madeForId", "eventLinkJoins"];
@@ -159,7 +161,7 @@ describe("every reader of what an event was made for goes through the one defini
     }
   });
 
-  it("finds each of the four readers calling the definition", () => {
+  it("finds each reader calling the definition", () => {
     for (const reader of READERS) {
       const text = files.find((entry) => entry.file === reader.file)?.text ?? "";
       expect(readerCalls(reader.file, text, reader.within), `${reader.what} (${reader.file} ${reader.within})`).toBe(true);
@@ -168,7 +170,7 @@ describe("every reader of what an event was made for goes through the one defini
 
   it("fails on a reader with a query of its own, in each form it reads", () => {
     const offending = [
-      // A fifth reader with its own SQL, by name.
+      // A new reader with its own SQL, by name.
       "export async function fifth(tx) { return tx.execute(sql`select \"event_id\" from \"event_link_joins\" where \"event_made\"`); }",
       "export async function fifth(tx, ids) { return tx.execute(sql`select \"id\" from \"events\" where \"made_for_id\" = any(${ids})`); }",
       "export async function fifth(pool) { return pool.query('SELECT id FROM events WHERE made_for_kind = $1', ['enquiry']); }",

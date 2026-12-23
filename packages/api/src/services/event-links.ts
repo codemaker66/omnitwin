@@ -126,14 +126,14 @@ export interface DealEnquiry extends EnquiryForEvent {
 export const EVENT_HAS_OPEN_DEAL = {
   status: 409,
   code: "EVENT_HAS_OPEN_DEAL",
-  error: "An open deal already stands for this enquiry's event, or is waiting for it. Close that one first, or make this deal without the enquiry.",
+  error: "An open or won deal already stands for this enquiry's event, or an open one is waiting for it. Close or archive that one first, or make this deal without the enquiry.",
 } as const;
 
 /** The same refusal for a deal reopened beside another open deal on its event. */
 export const REOPENED_BESIDE_OPEN_DEAL = {
   status: 409,
   code: "EVENT_HAS_OPEN_DEAL",
-  error: "This deal's event already has another open deal. Close that one first.",
+  error: "This deal's event already has another open or won deal. Close or archive that one first.",
 } as const;
 
 /** The refusal's answer, naming the open deal. */
@@ -235,6 +235,21 @@ export async function lockDealEnquiry(conn: BindConn, enquiryId: string, venueId
     .limit(1)
     .for("no key update");
   return enquiry;
+}
+
+/** The enquiries an edit takes a record from and gives it, each locked as lockDealEnquiry locks one, the lower id
+ *  first, as an erasure takes several. */
+export async function lockEnquiriesOfEdit(
+  conn: BindConn,
+  enquiryIds: readonly (string | null)[],
+  venueId: string,
+): Promise<ReadonlyMap<string, DealEnquiry>> {
+  const held = new Map<string, DealEnquiry>();
+  for (const id of [...new Set(enquiryIds.flatMap((enquiryId) => (enquiryId === null ? [] : [enquiryId])))].sort()) {
+    const enquiry = await lockDealEnquiry(conn, id, venueId);
+    if (enquiry !== undefined) held.set(id, enquiry);
+  }
+  return held;
 }
 
 /** The one rule (enquiryMayBecomeEvent): not a draft, and asks to book. */

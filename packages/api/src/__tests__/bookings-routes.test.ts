@@ -477,11 +477,12 @@ describe("a hold's title from an enquiry with a blank name (blank-enquiry-name)"
     expect(conversion).toContain("const naming = enquiryEventNaming(enquiry);");
     expect(conversion).toContain("const title = input.title ?? naming.title;");
     const naming = await readFile(resolve("src/services/enquiry-event.ts"), "utf-8");
-    expect(naming).toContain("const BOOKING_TITLE_LENGTH = 200;");
+    const { BOOKING_TITLE_LENGTH } = await import("../services/event-binding.js");
+    expect(BOOKING_TITLE_LENGTH).toBe(200);
     expect(naming).toContain("const who = enquiryTitleName(enquiry);");
     expect(naming).toContain("`.slice(0, BOOKING_TITLE_LENGTH);");
     expect(viewing).toContain("email: enquiries.email");
-    expect(viewing).toContain("enquiryTitleName(enquiry).slice(0, MAX_BOOKING_TITLE_LENGTH)");
+    expect(viewing).toContain("enquiryTitleName(enquiry).slice(0, BOOKING_TITLE_LENGTH)");
     expect(source).not.toContain("enquiry.name.slice(");
   });
 });

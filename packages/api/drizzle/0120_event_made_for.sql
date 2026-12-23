@@ -1,8 +1,8 @@
 -- ---------------------------------------------------------------------------
 -- 0120 — what an event was made for (the spine)
 --
--- The spine's live writers make an event for an enquiry or a deal and name it,
--- and its client, from that record, as the join of old records does
+-- The spine's live writers make an event for an enquiry, a deal or a proposal
+-- and name it from that record, as the join of old records does
 -- (*_event_spine_links). The join keeps its record of what it made in
 -- event_link_joins; a writer's record is kept on the event itself, so the rules
 -- that follow a copied name (a person's erasure, the 24-month pass, an edit of

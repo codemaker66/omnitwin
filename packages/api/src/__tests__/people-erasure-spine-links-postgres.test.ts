@@ -9,6 +9,7 @@ import type { Database } from "../db/client.js";
 import * as schema from "../db/schema.js";
 import { enquiryRoutes, writeEnquiryEdit } from "../routes/enquiries.js";
 import { opportunityRoutes } from "../routes/opportunities.js";
+import { proposalRoutes } from "../routes/proposals.js";
 import { enquiryTitleName } from "../services/enquiry-event.js";
 import {
   ErasureMovedOn,
@@ -69,6 +70,7 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     server = Fastify();
     await server.register(enquiryRoutes, { db, prefix: "/enquiries" });
     await server.register(opportunityRoutes, { db, prefix: "/opportunities" });
+    await server.register(proposalRoutes, { db, prefix: "/proposals" });
     await server.ready();
   }, 180_000);
   afterAll(async () => {
@@ -2151,6 +2153,79 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
     expect((await classified(v, wren)).own).toEqual(expect.arrayContaining([opened, dealsOwn, forProposal]));
     expect(await erase(v, wren)).toMatchObject({ ok: true });
     expect(await namedAnywhere(v, "Wren Writerson")).toBe(0);
+  });
+
+  /** A deal or a proposal made through its route for an enquiry that books nothing: its event is its own, with the
+   *  enquiry's name as its client. */
+  async function madeForRequest(v: SpineVenue, kind: "deal" | "proposal", requestId: string): Promise<{ readonly url: string; readonly eventId: string }> {
+    if (kind === "deal") {
+      const { dealId, eventId } = await madeDeal(v, { title: "TEST ONLY a dinner", sourceEnquiryId: requestId });
+      return { url: `/opportunities/${dealId}`, eventId };
+    }
+    if (server === undefined) throw new Error("No server");
+    const response = await server.inject({ method: "POST", url: "/proposals", headers: adminOf(v),
+      payload: { venueId: v.venueId, title: "TEST ONLY a dinner", enquiryId: requestId } });
+    expect(response.statusCode, response.body).toBe(201);
+    const made = response.json<{ data: { id?: unknown; eventId?: unknown } }>().data;
+    if (typeof made.id !== "string" || typeof made.eventId !== "string") throw new Error("No proposal, or no event");
+    return { url: `/proposals/${made.id}`, eventId: made.eventId };
+  }
+
+  it.each(["deal", "proposal"] as const)("a %s taken from a person's enquiry, or given another client's, before the person is erased leaves their name on no event", async (kind) => {
+    const v = await venueIn(pool, `erasure, a ${kind} that left the enquiry`);
+    const field = kind === "deal" ? "sourceEnquiryId" : "enquiryId";
+    const alma = await person(v, "Alma Leftbehind");
+    const request = await enquiry(v, { contactId: alma, name: "Alma Leftbehind", eventType: "venue-enquiry" });
+    const taken = await madeForRequest(v, kind, request);
+    const given = await madeForRequest(v, kind, request);
+    for (const { eventId } of [taken, given]) expect(await names(eventId)).toEqual({ name: "TEST ONLY a dinner", client_name: "Alma Leftbehind" });
+    const other = await enquiry(v, { contactId: await person(v, "Bram Stayshere"), name: "Bram Stayshere" });
+    if (server === undefined) throw new Error("No server");
+    for (const [url, enquiryId] of [[taken.url, null], [given.url, other]] as const) {
+      const response = await server.inject({ method: "PATCH", url, headers: adminOf(v), payload: { [field]: enquiryId } });
+      expect(response.statusCode, response.body).toBe(200);
+    }
+
+    expect(await erase(v, alma)).toMatchObject({ ok: true });
+    expect(await namedAnywhere(v, "Alma Leftbehind")).toBe(0);
+    // The one given to another client's enquiry is that client's now, by name and by link.
+    expect(await eventOf("enquiries", other)).toBe(given.eventId);
+    expect(await names(given.eventId)).toEqual({ name: "TEST ONLY a dinner", client_name: "Bram Stayshere" });
+  });
+
+  it.each(["deal", "proposal"] as const)("a %s made for a person's enquiry while the erasure waits on an earlier lock answers RETRY, and the retry takes their name off its event", async (kind) => {
+    const v = await venueIn(pool, `erasure, a ${kind} made meanwhile`);
+    const cora = await person(v, "Cora Meanwhile");
+    const request = await enquiry(v, { contactId: cora, name: "Cora Meanwhile", eventType: "venue-enquiry" });
+    // A viewing she called off, which the erasure locks before her enquiry.
+    const seen = await booking(v, { eventId: null, enquiryId: request, kind: "viewing", status: "released" });
+    const holder = await pool.connect();
+    let open = false;
+    let settled: Settled;
+    let made: { readonly eventId: string } | undefined;
+    try {
+      await holder.query("BEGIN");
+      open = true;
+      await holder.query("SELECT 1 FROM bookings WHERE id = $1 FOR UPDATE", [seen]);
+      const erasing: Promise<Settled> = erase(v, cora)
+        .then((outcome): Settled => ({ ok: true, outcome }), (error: unknown): Settled => ({ ok: false, error }));
+      try {
+        await waitForLockWait(`%from "bookings"%for update%`);
+        made = await madeForRequest(v, kind, request);
+        expect(await names(made.eventId)).toEqual({ name: "TEST ONLY a dinner", client_name: "Cora Meanwhile" });
+      } finally {
+        await holder.query("COMMIT");
+        open = false;
+      }
+      settled = await erasing;
+    } finally {
+      if (open) await holder.query("ROLLBACK");
+      holder.release();
+    }
+    expect(settled.ok).toBe(false);
+    if (!settled.ok) expect(settled.error).toBeInstanceOf(ErasureMovedOn);
+    expect(await erase(v, cora)).toMatchObject({ ok: true });
+    expect(await namedAnywhere(v, "Cora Meanwhile")).toBe(0);
   });
 
   /** How many people, at every venue, the pass reads as due before any step (a dry run that looks at nobody). */

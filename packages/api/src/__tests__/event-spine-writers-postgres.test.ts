@@ -114,8 +114,8 @@ type Deal = z.infer<typeof DealSchema>;
 /** POST /crm/from-enquiry/:id and POST /opportunities answer the deal under data.opportunity. */
 const MadeDealSchema = z.object({ data: z.object({ opportunity: DealSchema }) });
 
-const OPEN_DEAL_REFUSAL = "An open deal already stands for this enquiry's event, or is waiting for it. Close that one first, or make this deal without the enquiry.";
-const REOPEN_REFUSAL = "This deal's event already has another open deal. Close that one first.";
+const OPEN_DEAL_REFUSAL = "An open or won deal already stands for this enquiry's event, or an open one is waiting for it. Close or archive that one first, or make this deal without the enquiry.";
+const REOPEN_REFUSAL = "This deal's event already has another open or won deal. Close or archive that one first.";
 
 interface EventRowRead {
   readonly id: string;

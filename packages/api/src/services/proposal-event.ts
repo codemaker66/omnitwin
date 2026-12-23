@@ -1,12 +1,23 @@
-import { and, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { OPEN_OPPORTUNITY_STAGES, ProposalStatusSchema, SENT_PROPOSAL_STATUSES, proposalMustHaveEvent } from "@omnitwin/types";
 import { z } from "zod";
 import { bookings, enquiries, events, opportunities, proposalDepositRequests, proposals } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { enquiryEventNaming, eventReached, makeEnquiryEvent, readEnquiryWaits } from "./enquiry-event.js";
 import { createEventFor, readEnquiryReach, setEnquiryEvent, type BindConn } from "./event-binding.js";
-import { enquiryFollowsDeal, isLiveEvent, lockDealEnquiry, mayBecomeEvent, statedOccasion, type DealEnquiry } from "./event-links.js";
+import {
+  enquiryFollowsDeal,
+  isLiveEvent,
+  lockDealEnquiry,
+  lockEnquiriesOfEdit,
+  mayBecomeEvent,
+  statedOccasion,
+  type DealEnquiry,
+} from "./event-links.js";
+import { eventsMadeFor } from "./events-made-for.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
+import { followRecordsEnquiry } from "./people-erasure.js";
+import type { PeopleTx } from "./people-records.js";
 
 // ---------------------------------------------------------------------------
 // A proposal's event (the spine, part two). A proposal takes its event as it
@@ -59,13 +70,17 @@ import { newestHandoffPack } from "./newest-handoff-pack.js";
 // event joins the one the proposal brings when that is nobody else's. Once an
 // agreement or a deposit request in force stands on the proposal its event no
 // longer moves, because both were given for that event: the edit is refused
-// (ProposalEventFixed).
+// (ProposalEventFixed). The client name on an event made for the proposal
+// follows the proposal's own enquiry (followRecordsEnquiry in
+// services/people-erasure.ts), so no event keeps the name of a client whose
+// enquiry the proposal has left.
 //
 // Locks: the proposal, then its enquiry FOR NO KEY UPDATE (before the
 // proposal is written with it, since that write takes a key share of its
-// deal), then its deposit request as it is written. The deal is only read,
-// after the enquiry's lock. No event is locked: the proposal's own write takes
-// its key share.
+// deal; an edit that changes it takes both, the lower id first), then its
+// deposit request as it is written. The deal is only read, after the
+// enquiry's lock. An event is locked only by an edit that changes the
+// enquiry, last: the proposal's own write takes its key share.
 // ---------------------------------------------------------------------------
 
 /** What a proposal's event is decided from, as it is stored. */
@@ -283,15 +298,21 @@ async function hasPapers(conn: BindConn, proposalId: string): Promise<boolean> {
 }
 
 /** Whether the event is only this proposal's: no enquiry, undeleted deal or other undeleted proposal is on it, and
- *  no undeleted booking of an enquiry sits in it. */
-async function isItsAlone(conn: BindConn, proposalId: string, eventId: string): Promise<boolean> {
+ *  no undeleted booking sits in it. A booking that names no enquiry may be anyone's, so it counts too, but in an
+ *  event made for this proposal, where it is this proposal's occasion that was booked. */
+async function isItsAlone(conn: BindConn, proposalId: string, venueId: string, eventId: string): Promise<boolean> {
   const [enquiry] = await conn.select({ id: enquiries.id }).from(enquiries).where(eq(enquiries.eventId, eventId)).limit(1);
   const [deal] = await conn.select({ id: opportunities.id }).from(opportunities)
     .where(and(eq(opportunities.eventId, eventId), isNull(opportunities.deletedAt))).limit(1);
   const [other] = await conn.select({ id: proposals.id }).from(proposals)
     .where(and(eq(proposals.eventId, eventId), isNull(proposals.deletedAt), ne(proposals.id, proposalId))).limit(1);
+  const forIt = eventsMadeFor({ venueId: sql`${venueId}::uuid`, records: { proposal: (id) => sql`${id} = ${proposalId}::uuid` } });
   const [booking] = await conn.select({ id: bookings.id }).from(bookings)
-    .where(and(eq(bookings.eventId, eventId), isNull(bookings.deletedAt), isNotNull(bookings.enquiryId))).limit(1);
+    .where(and(
+      eq(bookings.eventId, eventId),
+      isNull(bookings.deletedAt),
+      or(isNotNull(bookings.enquiryId), sql`${eventId}::uuid not in (select "made"."event_id" from (${forIt}) as "made")`),
+    )).limit(1);
   return enquiry === undefined && deal === undefined && other === undefined && booking === undefined;
 }
 
@@ -306,7 +327,7 @@ async function eventOfEditedLinks(conn: BindConn, edited: ProposalForEvent, curr
   const reached = eventReached(await readEnquiryReach(conn, enquiry), await readEnquiryWaits(conn, enquiry));
   if (reached.kind === "one") return reached.eventId;
   if (reached.kind !== "none") return current;
-  if (await isLiveEvent(conn, current, edited.venueId) && await isItsAlone(conn, edited.id, current)) return current;
+  if (await isLiveEvent(conn, current, edited.venueId) && await isItsAlone(conn, edited.id, edited.venueId, current)) return current;
   return eventForEnquiry(conn, enquiry, deal, byUserId);
 }
 
@@ -329,22 +350,44 @@ export async function eventAfterEdit(
   return moved;
 }
 
-/**
- * Settles a proposal's event once an edit of its links is written: one with
- * none is given the one it belongs to; one that has one brings its enquiry
- * with it, when that may become an event, has no link and reaches no other.
- * Answers the event it is on, or null.
- */
-export async function settleEditedProposal(conn: BindConn, proposal: ProposalForEvent, byUserId: string | null): Promise<string | null> {
+/** The event of a proposal whose edited links are written: the one it belongs to when it has none; else its own, which
+ *  its enquiry joins when that may become an event, has no link and reaches no other. */
+async function eventOnceEdited(conn: BindConn, proposal: ProposalForEvent, byUserId: string | null): Promise<string | null> {
   if (proposal.eventId === null) return ensureProposalEvent(conn, proposal, byUserId);
   const enquiry = proposal.enquiryId === null ? undefined : await lockDealEnquiry(conn, proposal.enquiryId, proposal.venueId);
   if (enquiry !== undefined) await enquiryFollowsDeal(conn, enquiry, proposal.eventId);
   return proposal.eventId;
 }
 
-/** Takes the enquiry a proposal is about to be written with, before the write takes a key share of its deal (above). */
-export async function holdProposalEnquiry(conn: BindConn, links: Pick<ProposalForEvent, "enquiryId">, venueId: string): Promise<void> {
-  if (links.enquiryId !== null) await lockDealEnquiry(conn, links.enquiryId, venueId);
+/**
+ * Settles a proposal's event once an edit of its links is written
+ * (eventOnceEdited), and the client name on the events made for it when the
+ * edit took it from its enquiry. Call with both enquiries held
+ * (holdProposalEnquiries), with the enquiry the proposal had and the proposal
+ * as written. Answers the event it is on, or null.
+ */
+export async function settleEditedProposal(
+  conn: PeopleTx,
+  proposal: ProposalForEvent,
+  hadEnquiryId: string | null,
+  byUserId: string | null,
+): Promise<string | null> {
+  const eventId = await eventOnceEdited(conn, proposal, byUserId);
+  if (hadEnquiryId !== null && hadEnquiryId !== proposal.enquiryId) {
+    const held = await lockEnquiriesOfEdit(conn, [hadEnquiryId, proposal.enquiryId], proposal.venueId);
+    const from = held.get(hadEnquiryId);
+    const to = proposal.enquiryId === null ? null : held.get(proposal.enquiryId) ?? null;
+    if (from !== undefined) {
+      await followRecordsEnquiry(conn, { venueId: proposal.venueId, record: { kind: "proposal", id: proposal.id, eventId }, from, to });
+    }
+  }
+  return eventId;
+}
+
+/** Takes the enquiry a proposal is about to be written with, and the one an edit takes it from, before the write takes
+ *  a key share of its deal (above). */
+export async function holdProposalEnquiries(conn: BindConn, enquiryIds: readonly (string | null)[], venueId: string): Promise<void> {
+  await lockEnquiriesOfEdit(conn, enquiryIds, venueId);
 }
 
 /** The event a proposal's changes are announced on. */

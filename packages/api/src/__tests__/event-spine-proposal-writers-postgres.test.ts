@@ -439,6 +439,90 @@ describe.skipIf(target === undefined)("a proposal takes its event when it is mad
     await countHolds(v);
   });
 
+  it("an enquiry named on a proposal whose event holds a booking nobody's enquiry made gets its own event; in the event made for the proposal it joins it", async () => {
+    const v = await venue("a booking of nobody's enquiry");
+    const holdIn = async (eventId: string, room: string): Promise<void> => {
+      await pool.query(`INSERT INTO bookings (venue_id, space_id, kind, title, starts_at, ends_at, event_id, created_by)
+        VALUES ($1, $2, 'prospect', 'Typed by staff', $3, $4, $5, $6)`, [v.venueId, room, at(12, 3), at(14, 3), eventId, v.admin.id]);
+    };
+    const askedForChanges = async (body: Record<string, unknown>): Promise<Proposal> => {
+      const id = await withVersion((await create(v, body)).id);
+      expect((await shareLink(v, id)).statusCode).toBe(201);
+      return answered(await move(platformAdmin(v.admin), id, "changes_requested"), 200);
+    };
+    const theirs = await eventIn(pool, v.venueId, "Somebody's lunch");
+    await holdIn(theirs, v.rooms.saloon);
+    const onTheirs = await askedForChanges({ configurationId: await planOf(v, [theirs]) });
+    expect(onTheirs.eventId).toBe(theirs);
+    const first = await enquiryIn(pool, v.venueId);
+    const moved = known(answered(await patchRaw(bearer(v.admin), onTheirs.id, { enquiryId: first }), 200).eventId);
+    expect(moved).not.toBe(theirs);
+    expect(await eventOf("enquiries", first)).toBe(moved);
+
+    const onItsOwn = await askedForChanges({});
+    const own = known(onItsOwn.eventId);
+    await holdIn(own, v.rooms.reception);
+    const second = await enquiryIn(pool, v.venueId);
+    expect(answered(await patchRaw(bearer(v.admin), onItsOwn.id, { enquiryId: second }), 200).eventId).toBe(own);
+    expect(await eventOf("enquiries", second)).toBe(own);
+    await countHolds(v);
+  });
+
+  /** An enquiry that books nothing, from this person: a deal or proposal for it gets an event of its own. */
+  async function requestFrom(v: SpineVenue, name: string, eventType = "venue-access"): Promise<string> {
+    const id = await enquiryIn(pool, v.venueId, "submitted", eventType);
+    await pool.query("UPDATE enquiries SET name = $2 WHERE id = $1", [id, name]);
+    return id;
+  }
+
+  it.each(["proposal", "deal"] as const)("the client name on the event made for a %s follows its own enquiry, but for a name typed since", async (kind) => {
+    const v = await venue(`whose name, a ${kind}`);
+    const field = kind === "deal" ? "sourceEnquiryId" : "enquiryId";
+    const made = async (enquiryId: string): Promise<{ readonly url: string; readonly eventId: string }> => {
+      const response = await (kind === "deal" ? createDeal(v, { [field]: enquiryId }) : createRaw(v, { [field]: enquiryId }));
+      expect(response.statusCode, response.body).toBe(201);
+      const id = kind === "deal" ? response.json<{ data: { opportunity: { id: string } } }>().data.opportunity.id : response.json<{ data: { id: string } }>().data.id;
+      return { url: kind === "deal" ? `/opportunities/${id}` : `/proposals/${id}`, eventId: known(await eventOf(kind === "deal" ? "opportunities" : "proposals", id)) };
+    };
+    const give = async (url: string, enquiryId: string | null): Promise<void> => {
+      const response = await call("PATCH", bearer(v.admin), url, { [field]: enquiryId });
+      expect(response.statusCode, response.body).toBe(200);
+    };
+    const clientOf = async (eventId: string): Promise<string | null> => (await eventRow(eventId)).client_name;
+    const ada = await requestFrom(v, "Ada Firstclient");
+
+    const taken = await made(ada);
+    expect(await clientOf(taken.eventId)).toBe("Ada Firstclient");
+    await give(taken.url, ada);
+    expect(await clientOf(taken.eventId)).toBe("Ada Firstclient");
+    await give(taken.url, null);
+    expect(await clientOf(taken.eventId)).toBeNull();
+
+    const given = await made(ada);
+    await give(given.url, await requestFrom(v, "Ben Nextclient"));
+    expect(await clientOf(given.eventId)).toBe("Ben Nextclient");
+    // A second change follows the first.
+    await give(given.url, null);
+    expect(await clientOf(given.eventId)).toBeNull();
+
+    const typed = await made(ada);
+    await pool.query("UPDATE events SET client_name = 'The Firstclient party' WHERE id = $1", [typed.eventId]);
+    await give(typed.url, null);
+    expect(await clientOf(typed.eventId)).toBe("The Firstclient party");
+  });
+
+  it("a proposal that moves to its new enquiry's event leaves no client's name on the event it was made one of", async () => {
+    const v = await venue("left behind");
+    const { id, eventId } = await create(v, { enquiryId: await requestFrom(v, "Ada Firstclient") });
+    const next = await requestFrom(v, "Ben Nextclient", "wedding");
+    const theirs = await eventIn(pool, v.venueId, "Theirs");
+    await pool.query("UPDATE events SET client_name = 'As staff typed it' WHERE id = $1", [theirs]);
+    await link(pool, "enquiries", next, theirs);
+    expect(answered(await patchRaw(bearer(v.admin), id, { enquiryId: next }), 200).eventId).toBe(theirs);
+    expect((await eventRow(eventId)).client_name).toBeNull();
+    expect((await eventRow(theirs)).client_name).toBe("As staff typed it");
+  });
+
   it("an enquiry whose dates sit in an event takes the proposal there with it; one that reaches several leaves both as they were", async () => {
     const v = await venue("moved to an enquiry");
     const first = await dealInAnEvent(v);
@@ -585,6 +669,60 @@ describe.skipIf(target === undefined)("a proposal takes its event when it is mad
 
   const statuses = (answers: readonly LightMyRequestResponse[]): readonly number[] => answers.map((answer) => answer.statusCode);
   const bodies = (answers: readonly LightMyRequestResponse[]): string => answers.map((answer) => answer.body).join("\n");
+
+  it.each(["made", "edited"] as const)("a proposal %s while another transaction holds its event and then its plan is answered \"try again\", not an error", async (how) => {
+    const v = await venue(`a ring of two, ${how}`);
+    const eventId = await eventIn(pool, v.venueId, "Theirs");
+    const plan = await planOf(v, []);
+    const enquiryId = await enquiryIn(pool, v.venueId);
+    await pool.query("UPDATE enquiries SET configuration_id = $2 WHERE id = $1", [enquiryId, plan]);
+    await link(pool, "enquiries", enquiryId, eventId);
+    const draft = await create(v);
+    const other = await pool.connect();
+    try {
+      await other.query("BEGIN");
+      // The request, waiting first and for the shorter time, is the one PostgreSQL ends.
+      await other.query("SET LOCAL deadlock_timeout = '20s'");
+      await other.query("SELECT id FROM events WHERE id = $1 FOR UPDATE", [eventId]);
+      const writing = how === "made" ? createRaw(v, { enquiryId }) : patchRaw(bearer(v.admin), draft.id, { enquiryId });
+      await blocked(1);
+      await other.query("SELECT id FROM configurations WHERE id = $1 FOR UPDATE", [plan]);
+      const response = await writing;
+      expect(response.statusCode, response.body).toBe(409);
+      expect(response.json<{ code: string }>().code).toBe("RETRY");
+    } finally {
+      await other.query("ROLLBACK");
+      other.release();
+    }
+    expect([await eventOf("proposals", draft.id), await eventOf("enquiries", enquiryId)]).toEqual([null, eventId]);
+    expect((await pool.query("SELECT 1 FROM proposals WHERE venue_id = $1", [v.venueId])).rowCount).toBe(1);
+  }, 30_000);
+
+  it("a deal's edit that meets another edit of its enquiry is answered \"try again\", and changes nothing", async () => {
+    const v = await venue("two edits of a deal's enquiry");
+    const ada = await requestFrom(v, "Ada Firstclient");
+    const ben = await requestFrom(v, "Ben Nextclient");
+    const response = await createDeal(v, { sourceEnquiryId: ada });
+    expect(response.statusCode, response.body).toBe(201);
+    const { id } = response.json<{ data: { opportunity: { id: string } } }>().data.opportunity;
+    let editing: Promise<LightMyRequestResponse> | undefined;
+    const colleague = await pool.connect();
+    try {
+      await colleague.query("BEGIN");
+      await colleague.query("SELECT id FROM enquiries WHERE id = $1 FOR NO KEY UPDATE", [ada]);
+      editing = call("PATCH", bearer(v.admin), `/opportunities/${id}`, { sourceEnquiryId: null, title: "Mine" });
+      await blocked(1);
+      await colleague.query("UPDATE opportunities SET source_enquiry_id = $2 WHERE id = $1", [id, ben]);
+      await colleague.query("COMMIT");
+    } finally {
+      colleague.release();
+    }
+    const answer = await editing;
+    expect(answer.statusCode, answer.body).toBe(409);
+    expect(answer.json<{ code: string }>().code).toBe("RETRY");
+    const [row] = (await pool.query("SELECT title, source_enquiry_id FROM opportunities WHERE id = $1", [id])).rows;
+    expect(row).toEqual({ title: "Other route", source_enquiry_id: ben });
+  });
 
   it("two replies reported at once make one event", async () => {
     for (let round = 0; round < ROUNDS; round += 1) {

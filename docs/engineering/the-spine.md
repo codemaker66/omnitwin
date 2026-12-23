@@ -81,16 +81,21 @@ enquiry first (the join's step 1), then the proposal (step 3).
   deal's, else, with no deal, to the enquiry's. It is never emptied: where the new
   links give none it stays where it was, and a deal with no event is then listed by
   the join. An enquiry that reaches no event joins the proposal's when nobody else is
-  on it. The event a proposal leaves is kept, though nothing may point at it any
-  more.
+  on it: a booking there that names no enquiry may be anybody's, so it counts, but in
+  an event made for this proposal. The event a proposal leaves is kept, though
+  nothing may point at it any more, without the client name it was given from the
+  proposal's enquiry (below).
 - Once an agreement or a deposit request in force stands on it, an edit that would
   move its event is refused whole (409 `PROPOSAL_EVENT_FIXED`): both were given for
   that event.
 - What is announced about a proposal is announced on its own event
   (`proposalEventContext`), never on one found through its plan. So a change staff
-  make to a proposal with no plan now reaches the people who read its event, and a
-  draft made from a plan alone is announced nowhere until it is sent. With no event,
-  a client's answer still reaches the venue's commercial team.
+  make to a proposal with no plan now reaches the people who read its event, the
+  hallkeepers among them, and a draft made from a plan alone is announced nowhere
+  until it is sent. With no event, a client's answer still reaches the venue's
+  commercial team; with one or without, it is marked as needing attention.
+- A write that PostgreSQL ends for a lock conflict is answered 409 `RETRY`, as a
+  deal's is: nothing of it is kept, and the same request may then succeed.
 
 ## The join of old records
 
@@ -637,6 +642,13 @@ join has no name to copy back.
   `enquiry-name-writers-guard.test.ts` fails when a writer it can read (an update
   builder on the table, or SQL text that updates it) appears without carrying the
   copies.
+- The client name on an event made for a deal or a proposal follows that record's own
+  enquiry (`followRecordsEnquiry`). An edit that gives the record another enquiry, or
+  none (`PATCH /opportunities/:id`, `PATCH /proposals/:id`), holds both enquiries, the
+  lower id first, and in the same transaction the copy of the old one's name becomes
+  the new one's, or none; on an event the record has left it goes. A client name typed
+  since stays. So the enquiry a client name came from is always the one that leads an
+  erasure to the event.
 - Every removal of an enquiry (a person's erasure, the lone-enquiry step, a kept
   person's enquiry that never became a booking) also takes the join's exact copy of
   its name off the events it made, by the column rule above: a name the erasure's
@@ -647,7 +659,8 @@ join has no name to copy back.
   rule then clears what it could not match. Run the other way round, the same
   columns would lose the person's name, read `Event` where they now read `Erased`.
 - A record of theirs linked between the erasure's reads and its locks makes it
-  answer RETRY, as a booking written meanwhile does. So does an enquiry of theirs
+  answer RETRY, as a booking written meanwhile does, and so does a deal or a proposal
+  made for them then, whose new event nothing read before leads to. So does an enquiry of theirs
   edited then (its name, an address, its guest's details, or whose it is): read again
   under its lock, a change answers RETRY, and the retry reads what the edit wrote,
   the name it carried onto the event the join made among it. Their addresses are taken
@@ -710,12 +723,13 @@ way. The join keeps its record of what it made in `event_link_joins`; a live wri
   required argument and is tested inside, on the event and on the join's row, so an
   id that names another venue's record never selects an event. Erasure's finder
   (`linkedEvents`), the pass's reading (`lapsedPeople`), the pass's rename
-  (`unnameLeftEvents`) and an edit's carry (`followEnquiryName`) all read through
-  it, and it tells each which source made an event (`made_by`: the writer or the
+  (`unnameLeftEvents`), an edit's carry (`followEnquiryName`, and
+  `followRecordsEnquiry` when a record changes enquiry) and a proposal's edit asking
+  whether its event is its alone (`isItsAlone`) all read through it, and it tells each which source made an event (`made_by`: the writer or the
   join). Nothing else in the API's TypeScript names either record:
   `events-made-for-guard.test.ts` reads that code (every `.ts` file of
   `packages/api/src` outside the tests) and fails when anything else names the two
-  columns or `event_link_joins`, or when one of the four stops calling it. Outside
+  columns or `event_link_joins`, or when one of these stops calling it. Outside
   it, the join and its undo read `event_link_joins` in their own SQL, and a
   whole-row read of events carries the two columns without naming them.
 - **Two forms** of a copied name, written once beside each other

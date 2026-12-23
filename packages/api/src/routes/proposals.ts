@@ -50,6 +50,7 @@ import { LIVE_QUOTE_STATUSES } from "../services/commercial-pipeline.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { paginate } from "../utils/pagination.js";
 import { canManageCommercial, isVenueCommercialMember, roleReadsInternalEvents } from "../utils/query.js";
+import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import {
   PROPOSAL_STATES,
   canTransitionProposal,
@@ -64,7 +65,7 @@ import {
   ProposalEventFixed,
   ensureProposalEvent,
   eventAfterEdit,
-  holdProposalEnquiry,
+  holdProposalEnquiries,
   isSentProposalStatus,
   proposalEventContext,
   settleEditedProposal,
@@ -502,7 +503,9 @@ async function announceProposalChange(
       audienceRoles: notifyHallkeeper
         ? [...eventReaders, "hallkeeper"]
         : [...eventReaders],
-      riskLevel: notifyHallkeeper ? "attention" : "info",
+      // A client's answer (accepted, or changes asked for) is one the team
+      // acts on, with an event or without one (the notice above).
+      riskLevel: notifyHallkeeper || input.sourceKind === "proposal_response" ? "attention" : "info",
       requiresHallkeeperAcknowledgement: notifyHallkeeper,
       // The hallkeeper is taken to the event it disturbs; otherwise everyone
       // is taken to the proposal itself.
@@ -676,7 +679,7 @@ export async function proposalRoutes(
     // Made with its event: its deal's, else its enquiry's, in one transaction
     // (services/proposal-event.ts). From a plan alone it has none until sent.
     const proposal = await db.transaction(async (tx) => {
-      await holdProposalEnquiry(tx, linked.links, parsed.data.venueId);
+      await holdProposalEnquiries(tx, [linked.links.enquiryId], parsed.data.venueId);
       const [row] = await tx.insert(proposals).values({
         venueId: parsed.data.venueId,
         ...linked.links,
@@ -687,7 +690,8 @@ export async function proposalRoutes(
       }).returning();
       if (row === undefined) throw new Error("proposal insert returned no row");
       return { ...row, eventId: await ensureProposalEvent(tx, row, request.user.id) };
-    });
+    }).catch((error: unknown) => retryAfterLockConflict(error, request.log));
+    if (proposal === "retry") return reply.status(409).send(RETRY_ANSWER);
 
     return reply.status(201).send({ data: proposal });
   });
@@ -805,7 +809,7 @@ export async function proposalRoutes(
       }
       const linked = await resolveProposalLinks(tx, held.venueId, linkRequest);
       if (!linked.ok) return linked;
-      await holdProposalEnquiry(tx, linked.links, held.venueId);
+      await holdProposalEnquiries(tx, [held.enquiryId, linked.links.enquiryId], held.venueId);
       const eventId = held.eventId === null ? null
         : await eventAfterEdit(tx, { ...held, eventId: held.eventId }, { ...held, ...linked.links, title }, request.user.id);
       const [row] = await tx.update(proposals)
@@ -813,11 +817,12 @@ export async function proposalRoutes(
         .where(eq(proposals.id, held.id))
         .returning();
       if (row === undefined) throw new Error("proposal update returned no row");
-      return { held, row: { ...row, eventId: await settleEditedProposal(tx, row, request.user.id) } };
+      return { held, row: { ...row, eventId: await settleEditedProposal(tx, row, held.enquiryId, request.user.id) } };
     }).catch((error: unknown) => {
       if (error instanceof ProposalEventFixed) return "fixed" as const;
-      throw error;
+      return retryAfterLockConflict(error, request.log);
     });
+    if (outcome === "retry") return reply.status(409).send(RETRY_ANSWER);
     if (outcome === "changed") return reply.status(409).send(STATUS_CHANGED);
     if (outcome === "fixed") return reply.status(409).send(PROPOSAL_EVENT_FIXED);
     if ("ok" in outcome) return reply.status(outcome.status).send(linkRefusalBody(outcome));
@@ -1676,6 +1681,15 @@ async function everAccepted(tx: ProposalTransaction, proposal: ProposalRecord): 
     .where(and(eq(proposalStatusHistory.proposalId, proposal.id), eq(proposalStatusHistory.toStatus, "accepted")))
     .limit(1);
   return accepted !== undefined;
+}
+
+/** "retry" for a write PostgreSQL rolled back whole for a lock conflict, to be answered RETRY_ANSWER; any other error is
+ *  thrown on. */
+function retryAfterLockConflict(error: unknown, logger: FastifyBaseLogger): "retry" {
+  const pgCode = lockConflictOf(error);
+  if (pgCode === null) throw error;
+  logger.warn({ event: "proposals.write.retry", pgCode }, "proposal write met a lock conflict");
+  return "retry";
 }
 
 /**

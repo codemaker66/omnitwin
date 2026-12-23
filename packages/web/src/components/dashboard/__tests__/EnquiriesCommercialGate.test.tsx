@@ -185,7 +185,7 @@ describe("Create opportunity lands on the deal", () => {
   });
 
   it("says to close the open deal first when the enquiry's event already has one, never to try again", async () => {
-    const words = "An open deal already stands for this enquiry's event, or is waiting for it. Close that one first, or make this deal without the enquiry.";
+    const words = "An open or won deal already stands for this enquiry's event, or an open one is waiting for it. Close or archive that one first, or make this deal without the enquiry.";
     mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(new ApiError(409, words, "EVENT_HAS_OPEN_DEAL"));
     await openAlice("under_review", { canCreateOpportunity: true });
     fireEvent.click(screen.getByTestId("create-opportunity-from-enquiry"));

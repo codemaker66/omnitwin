@@ -47,11 +47,13 @@ import {
   enquiryFollowsDeal,
   eventForNewDeal,
   isOpenDealConflict,
-  lockDealEnquiry,
+  lockEnquiriesOfEdit,
   openDealAnswer,
   openDealBeside,
   openDealRefusedFor,
+  type DealEnquiry,
 } from "../services/event-links.js";
+import { followRecordsEnquiry } from "../services/people-erasure.js";
 import type { PeopleConn, PeopleTx } from "../services/people-records.js";
 import { mergedPerson } from "./people.js";
 import { lostToRefusal, recordLoss } from "../services/competitor-watch-data.js";
@@ -613,6 +615,7 @@ export async function opportunityRoutes(
       | { kind: "stage_changed"; opportunity?: typeof opportunities.$inferSelect }
       | { kind: "changed_since_seen"; fields: OpportunitySeenField[]; opportunity: typeof opportunities.$inferSelect }
       | { kind: "not_found" }
+      | { kind: "retry" }
       | { kind: "updated"; opportunity: typeof opportunities.$inferSelect };
     // The deal, its stage move and who won are written together, or not at
     // all: a loss is never recorded without the reason it hangs on.
@@ -622,12 +625,26 @@ export async function opportunityRoutes(
       // the reverse of a merge's order (see holdContact).
       const refusal = await refuseLinks(tx, opportunity.venueId, parsed.data);
       if (refusal !== null) return { kind: "refused", refusal };
-      // An enquiry the edit names next, FOR NO KEY UPDATE, before the deal's
-      // row (the person, the enquiry, the deal), so before either reading below
-      // that locks the deal: it may take the deal's event.
-      const namedEnquiry = parsed.data.sourceEnquiryId === undefined || parsed.data.sourceEnquiryId === null
-        ? undefined
-        : await lockDealEnquiry(tx, parsed.data.sourceEnquiryId, opportunity.venueId);
+      // An enquiry the edit names next, and the one it takes the deal from,
+      // FOR NO KEY UPDATE, before the deal's row (the person, the enquiry, the
+      // deal), so before either reading below that locks the deal: the named
+      // one may take the deal's event, and the other's name leaves it. The
+      // deal is then held, so its enquiry is the one just locked; when another
+      // edit changed it in between, this one is to be tried again.
+      const enquiryId = parsed.data.sourceEnquiryId;
+      let namedEnquiry: DealEnquiry | undefined;
+      let leftEnquiry: DealEnquiry | undefined;
+      if (enquiryId !== undefined) {
+        const enquiryOf = () => tx.select({ id: opportunities.sourceEnquiryId }).from(opportunities).where(eq(opportunities.id, opportunity.id)).limit(1);
+        const [before] = await enquiryOf();
+        if (before === undefined) return { kind: "not_found" };
+        const held = await lockEnquiriesOfEdit(tx, [before.id, enquiryId], opportunity.venueId);
+        const [now] = await enquiryOf().for("no key update");
+        if (now === undefined) return { kind: "not_found" };
+        if (now.id !== before.id) return { kind: "retry" };
+        namedEnquiry = enquiryId === null ? undefined : held.get(enquiryId);
+        leftEnquiry = now.id === null || now.id === enquiryId ? undefined : held.get(now.id);
+      }
       // A deal closed already, being closed again with a reason or a winner:
       // saved when it is the very closing on record, and otherwise refused
       // with the deal as it stands, so nobody's reason is called saved and
@@ -696,6 +713,15 @@ export async function opportunityRoutes(
       // The deal's event stays where it is; an enquiry it now names with no
       // event takes it, as the join would (services/event-links.ts).
       if (namedEnquiry !== undefined) await enquiryFollowsDeal(tx, namedEnquiry, updated.eventId);
+      // The client name on an event made for the deal follows the deal's enquiry.
+      if (leftEnquiry !== undefined) {
+        await followRecordsEnquiry(tx, {
+          venueId: opportunity.venueId,
+          record: { kind: "opportunity", id: updated.id, eventId: updated.eventId },
+          from: leftEnquiry,
+          to: namedEnquiry ?? null,
+        });
+      }
 
       if (toStage !== undefined && toStage !== fromStage) {
         const [move] = await tx.insert(opportunityStatusHistory).values({
@@ -748,6 +774,7 @@ export async function opportunityRoutes(
         details: { fields: outcome.fields, opportunity: outcome.opportunity },
       });
       case "not_found": return reply.status(404).send({ error: "Opportunity not found", code: "NOT_FOUND" });
+      case "retry": return reply.status(409).send(RETRY_ANSWER);
       case "updated": return { data: outcome.opportunity };
     }
   });

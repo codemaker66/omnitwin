@@ -21,8 +21,10 @@ import { sql, type SQL } from "drizzle-orm";
 // when anything else names them): erasure's finder (linkedEvents) and the
 // 24-month pass's reading (lapsedPeople) take their sets from it; the pass's
 // rename (unnameLeftEvents) and an edit's carry of an enquiry's name
-// (followEnquiryName) take the events they may change from it, and which
-// maker made each (made_by). Outside that code, the join of old records and
+// (followEnquiryName; followRecordsEnquiry when a deal or proposal changes
+// enquiry) take the events they may change from it, and which maker made each
+// (made_by); and a proposal's edit asks it whether its event was made for it
+// (isItsAlone in proposal-event.ts). Outside that code, the join of old records and
 // its undo read event_link_joins in their own SQL (the spine's links
 // migration), and a whole-row read of events carries the two columns without
 // naming them; none of those uses them to follow a name.
