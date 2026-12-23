@@ -210,7 +210,7 @@
 .pd-decision__step:first-of-type { border-top: 0; padding-top: 0; }
 .pd-decision .pd-field { color: var(--reg-text-2); }
 .pd-decision .pd-field input, .pd-decision .pd-field textarea { border-color: var(--reg-edge); background: var(--reg-raised); color: var(--reg-text-1); }
-.pd-decision__error { margin: 0; color: var(--reg-alert); font-size: 14px; }
+.pd-decision__error { margin: 0; color: var(--reg-alert); font-size: 14px; line-height: 1.5; }
 .pd-decision__hint { margin: 0; color: var(--reg-text-2); font-size: 14px; line-height: 1.5; }
 .pd-decision__notice { margin: 0; color: var(--reg-text-1); font-size: 15px; line-height: 1.5; }
 .pd-state__kept { margin-top: 20px; text-align: left; }
@@ -310,6 +310,9 @@
   .pd-facts dd { white-space: normal; }
   .pd-quote table { font-size: 14px; }
   .pd-quote th:nth-child(3), .pd-quote td:nth-child(3) { display: none; }
+  /* Each fact under its name: beside it, an address is a column of single words. */
+  .pd-contract__parties { gap: 12px; }
+  .pd-contract__parties div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

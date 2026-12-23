@@ -444,6 +444,16 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
       expect((await seen())?.payments[0]).not.toHaveProperty("currencyReceived");
       await stripeSays("checkout.session.completed", { ...paidSession(row?.session ?? "", gateway.created.at(-1)?.metadata), currency: "eur" });
       expect(await seen()).toMatchObject({ state: "mismatch", currency: "GBP", payments: [{ state: "mismatch", currency: "GBP", amountReceivedMinor: 50_000, currencyReceived: "EUR" }] });
+
+      // Another amount in the right money is told by its amount alone: naming the currency would say that it was the wrong one.
+      const less = await accepted();
+      const second = (await ask(less, { basis: "amount", amountMinor: 50_000 })).body.data?.id ?? "";
+      await pay(less, second);
+      const [its] = await sessionsOf(second);
+      await stripeSays("checkout.session.completed", { ...paidSession(its?.session ?? "", gateway.created.at(-1)?.metadata), amount_total: 40_000 });
+      const told = (await call<StaffDepositView>("GET", `/proposals/${less.proposalId}/deposit`, less.staff)).body.data?.requests[0]?.payments[0];
+      expect(told).toMatchObject({ state: "mismatch", currency: "GBP", amountReceivedMinor: 40_000 });
+      expect(told).not.toHaveProperty("currencyReceived");
     });
   });
 

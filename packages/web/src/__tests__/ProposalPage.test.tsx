@@ -819,6 +819,16 @@ describe("a message whose own answer was lost", () => {
     expect(box.value).toBe("Yes please");
   });
 
+  it("does not take the venue's own words, written meanwhile, for this message", async () => {
+    mockGetProposalShare.mockResolvedValueOnce(fixtureProposal())
+      .mockResolvedValue(fixtureProposal({ comments: [{ ...said("comment", "Thank you"), from: "venue" }] }));
+    mockCommentOnProposalShare.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    renderTokenPage();
+    const box = await write("Thank you");
+    expect((await screen.findByRole("alert")).textContent).toBe("Your message was not posted. It is still here; please try again.");
+    expect(box.value).toBe("Thank you");
+  });
+
   it("says it cannot tell when the thread cannot be read either, and sends it again under the same id", async () => {
     mockGetProposalShare.mockResolvedValueOnce(fixtureProposal()).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
     mockCommentOnProposalShare.mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"));
