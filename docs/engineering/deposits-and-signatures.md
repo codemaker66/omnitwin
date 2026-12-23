@@ -27,7 +27,8 @@ at the merge slot, and in production since. Deposits stay off there until the St
   webhook answers 503. `deposit_payments.livemode` is CHECKed false, and live-mode webhook events are refused. Going
   live needs a migration, the flag, and Stripe Connect direct charges, because Venviewer never holds money.
 - **Off unless configured.** `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_DEPOSIT_VENUE_SLUG` must be set
-  together. The slug names the one venue whose Stripe account the key belongs to; other venues offer no deposit.
+  together. The slug names the one venue whose Stripe account the key belongs to; other venues offer no deposit. Nor does a
+  marked [test venue](test-venue.md), even when the slug is its own.
 - **The accepted version, never a later one.** Deposits and contracts read `proposals.sent_version` and its
   `proposal_versions.source_hash`, never `current_version`. A version a platform admin saves on an accepted proposal
   (the bypass in `routes/proposals.ts`) changes neither. A deposit request is checked against the accepted version

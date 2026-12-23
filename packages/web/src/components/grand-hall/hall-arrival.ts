@@ -32,7 +32,7 @@ import {
 } from "./hall-floor.js";
 import { hallBeyondGeometrySteps, isHallBeyondGeometryReady } from "./hall-beyond.js";
 import { reliefSlicerSteps, sectionCapGeometry } from "./hall-relief-section.js";
-import { runSliced, yieldToFrame, type SliceOptions } from "./hall-slices.js";
+import { runSliced, type SliceOptions } from "./hall-slices.js";
 
 /** Whether all initial static Grand Hall geometry and procedural floor caches are warm. */
 export function isHallInitialGeometryReady(): boolean {
@@ -44,21 +44,29 @@ export function isHallInitialGeometryReady(): boolean {
     && isHallBeyondGeometryReady();
 }
 
+/**
+ * Milliseconds a slice may run while the arrival curtain covers the room. Slices follow one another, each handing
+ * the thread back for one task (runSliced's yieldToMain): the browser draws the curtain's next frame between two of
+ * them, and nothing waits when it has none to draw. One slice for each animation frame would hold the build to the
+ * pace of the frames, which come slowest on the slowest phones.
+ */
+export const COVERED_SLICE_BUDGET_MS = 6;
+
 let initialPrepPromise: Promise<void> | null = null;
 
 /**
  * Builds every static Grand Hall geometry and procedural floor-texture cache
  * (floor, ceiling, dome, glazing, flat walls, thresholds, chandeliers, door
- * leaves, oak grain/wear maps, beyond-the-doors geometry) in short
- * frame-yielding slices so first mount never locks the main thread while the
- * Living Threshold animates above it. Safe to call concurrently; shares one build.
+ * leaves, oak grain/wear maps, beyond-the-doors geometry) in short slices, so
+ * the first mount never locks the main thread while the Living Threshold
+ * animates above it. Safe to call concurrently; shares one build.
  */
 export function prepareHallInitialGeometry(options: SliceOptions = {}): Promise<void> {
   if (isHallInitialGeometryReady()) return Promise.resolve();
   if (initialPrepPromise !== null) return initialPrepPromise;
   const slicedOptions: SliceOptions = {
-    budgetMs: options.budgetMs ?? 6,
-    yieldNow: options.yieldNow ?? yieldToFrame,
+    budgetMs: options.budgetMs ?? COVERED_SLICE_BUDGET_MS,
+    ...(options.yieldNow === undefined ? {} : { yieldNow: options.yieldNow }),
     ...(options.onSlice === undefined ? {} : { onSlice: options.onSlice }),
   };
   const run = (async (): Promise<void> => {

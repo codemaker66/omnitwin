@@ -349,6 +349,25 @@ describe.skipIf(paymentsTestUrl === undefined)("deposits through the routes on m
     });
   });
 
+  describe("at a marked test venue, though the payment account is set to its slug", () => {
+    it("asks for nothing and opens no payment page, not even for a request already on record", async () => {
+      const f = await accepted({ testMailTo: "checks@example.test" });
+      const before = gateway.created.length;
+      expect((await ask(f, { basis: "amount", amountMinor: 50_000 })).body.code).toBe("DEPOSITS_OFF");
+      expect((await call<StaffDepositView>("GET", `/proposals/${f.proposalId}/deposit`, f.staff)).body.data?.availability).toBe("off");
+      const requestId = randomUUID();
+      await pool.query(
+        `INSERT INTO proposal_deposit_requests (id, venue_id, proposal_id, event_id, proposal_version, proposal_version_hash, basis, quote_total_minor, amount_minor, currency)
+         VALUES ($1, $2, $3, $4, 1, $5, 'amount', 250000, 50000, 'GBP')`,
+        [requestId, f.venueId, f.proposalId, f.eventId, proposalVersionPayloadDigest(f.payload)],
+      );
+      expect((await call("GET", `/proposal-share/${f.token}/deposit`)).status).toBe(404);
+      expect((await pay(f, requestId)).status).toBe(404);
+      expect(gateway.created).toHaveLength(before);
+      expect(await sessionsOf(requestId)).toEqual([]);
+    });
+  });
+
   describe("with payments refused (a live key without the live flag)", () => {
     it("takes nothing: the venue cannot ask, the client finds nothing to pay, and the webhook answers 503", async () => {
       const f = await accepted();

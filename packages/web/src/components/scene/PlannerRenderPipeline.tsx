@@ -28,8 +28,8 @@
 
 import { useLayoutEffect, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { NormalBlending, RenderTarget, UnsignedByteType, type Camera, type Scene } from "three";
-import { BlendMode, RenderPipeline, type Node, type NodeFrame, type UniformNode, type WebGPURenderer } from "three/webgpu";
+import { Matrix4, NormalBlending, RenderTarget, UnsignedByteType, type Camera, type Scene } from "three";
+import { BlendMode, RenderPipeline, VelocityNode, type Node, type NodeFrame, type UniformNode, type WebGPURenderer } from "three/webgpu";
 import {
   float,
   mix,
@@ -86,6 +86,11 @@ interface BuiltPipeline {
   readonly pipeline: RenderPipeline;
   /** The scene pass, whose pipelines compile ahead of its first draw. */
   readonly scenePass: ReturnType<typeof pass>;
+  /**
+   * How many renders deep the chain draws the scene pass: 1 within the output's own full-screen quad, 2 where the
+   * quad's edge smoothing (or the occlusion view) draws first and has the scene drawn within its own render.
+   */
+  readonly scenePassDepth: number;
   /** The pipeline's bloom, or null for a profile without it. */
   readonly bloom: PausableBloomNode | null;
   /** The temporal resolve, or null for a profile without it. */
@@ -121,10 +126,12 @@ export type PipelineDebugView = "ao" | null;
  * the street behind it to occlusion and the temporal resolve. Lost, that
  * blend would leave the panes' own normal and a zero motion behind them.
  */
-export function plannerSceneOutputs(profile: RenderProfile, sceneNormals = profile.ambientOcclusion !== null): ReturnType<typeof mrt> | null {
+export function plannerSceneOutputs(
+  profile: RenderProfile, sceneNormals = profile.ambientOcclusion !== null, motion: Node = velocity,
+): ReturnType<typeof mrt> | null {
   const targets: Parameters<typeof mrt>[0] = { output };
   if (sceneNormals || profile.ambientOcclusion !== null) targets["normal"] = vec4(packNormalToRGB(normalView), float(1));
-  if (profile.antiAlias === "temporal") targets["velocity"] = velocity;
+  if (profile.antiAlias === "temporal") targets["velocity"] = motion;
   if (Object.keys(targets).length === 1) return null;
   const outputs = mrt(targets);
   for (const name of ["normal", "velocity"] as const) {
@@ -155,7 +162,8 @@ export function buildPlannerPipeline(
   // mobile GPU resolves on chip for little cost.
   const scenePass = pass(scene, camera, { samples: profile.sceneSamples });
   owned.push(scenePass);
-  const outputs = plannerSceneOutputs(profile, sceneNormals);
+  const motion = new VelocityNode();
+  const outputs = plannerSceneOutputs(profile, sceneNormals, motion);
   if (outputs !== null) scenePass.setMRT(outputs);
   if (normals) scenePass.getTexture("normal").type = UnsignedByteType;
 
@@ -179,7 +187,7 @@ export function buildPlannerPipeline(
       const pipeline = new RenderPipeline(renderer);
       pipeline.outputColorTransform = false;
       pipeline.outputNode = vec4(vec3(occlusionPass.getTextureNode().r), 1);
-      return { pipeline, scenePass, bloom: null, temporal: null, dispose: () => { pipeline.dispose(); for (const item of owned) item.dispose(); } };
+      return { pipeline, scenePass, scenePassDepth: 2, bloom: null, temporal: null, dispose: () => { pipeline.dispose(); for (const item of owned) item.dispose(); } };
     }
   }
 
@@ -187,6 +195,7 @@ export function buildPlannerPipeline(
   let temporalPass: ReturnType<typeof traa> | null = null;
   if (temporal) {
     temporalPass = traa(lit, depth, scenePass.getTextureNode("velocity"), camera);
+    motion.setProjectionMatrix(unshiftedProjection(temporalPass)?.copy(camera.projectionMatrix) ?? null);
     owned.push(temporalPass);
     resolved = vec4(temporalPass);
   }
@@ -218,6 +227,7 @@ export function buildPlannerPipeline(
   return {
     pipeline,
     scenePass,
+    scenePassDepth: profile.antiAlias === "none" ? 1 : 2,
     bloom: glow,
     temporal: temporalPass,
     dispose: () => {
@@ -225,6 +235,30 @@ export function buildPlannerPipeline(
       for (const item of owned) item.dispose();
     },
   };
+}
+
+/**
+ * Compiles the scene pass's pipelines for what the scene holds, ahead of their first draw: for its own target, its
+ * outputs and the depth the chain draws it at, since three keeps no shader it built for another (compileEach).
+ */
+export async function compileScenePass(
+  renderer: WebGPURenderer, built: BuiltPipeline, scene: Scene, camera: Camera, signal: AbortSignal,
+): Promise<void> {
+  await compileWithin(renderer, built.scenePass.renderTarget, built.scenePass.getMRT(), signal,
+    () => compileEach(renderer, scene, camera, scene, signal, null, 8, built.scenePassDepth));
+}
+
+/**
+ * The camera's projection as it stood before a temporal resolve shifted the camera by a part of a pixel for its frame.
+ * Motion has to be measured with it: with the camera's own, every shader reports the shift as motion and a still room
+ * is drawn soft. three builds the matrix a velocity node holds into each shader and keeps shaders whatever the matrix.
+ * TRAA hands its own to the one `velocity` node all renders share, and takes it back, once a frame, so a shader built
+ * ahead of its frame would miss it. The planner's pass has a node of its own that holds it throughout. r186 keeps one
+ * such matrix for the resolve's life (TRAANode.setViewOffset); native-precompile-depth.test.ts fails if three moves it.
+ */
+function unshiftedProjection(temporal: object): Matrix4 | null {
+  const matrix: unknown = Reflect.get(temporal, "_originalProjectionMatrix");
+  return matrix instanceof Matrix4 ? matrix : null;
 }
 
 export interface PlannerRenderPipelineProps {
@@ -284,18 +318,7 @@ export function PlannerRenderPipeline({ enabled, profile, sceneNormals = profile
     const precompile = async (signal: AbortSignal): Promise<void> => {
       const isAborted = (): boolean => signal.aborted;
       if (!isLive() || isSoftwareRenderer(nativeRendererGpuString(native))) return;
-      // Under temporal anti-aliasing the scene is drawn with the projection TRAA
-      // hands the velocity node on every frame it draws (TRAANode.setViewOffset),
-      // which the velocity output builds into each shader as its own uniform;
-      // without it the compile builds a shader the frames never draw.
-      const temporal = profile.antiAlias === "temporal";
-      if (temporal) velocity.setProjectionMatrix(camera.projectionMatrix);
-      try {
-        await compileWithin(native, built.scenePass.renderTarget, built.scenePass.getMRT(), signal,
-          () => compileEach(native, scene, camera, scene, signal, null, 8));
-      } finally {
-        if (temporal) velocity.setProjectionMatrix(null);
-      }
+      await compileScenePass(native, built, scene, camera, signal);
       if (isAborted() || !isLive()) return;
       // Yield one frame so the compositor paints smoothly before post-pass compilation.
       await yieldToFrame(signal);

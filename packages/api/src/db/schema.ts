@@ -156,7 +156,12 @@ export const venues = pgTable("venues", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  // Migration 0116: set, this is a test venue, and the only address its email
+  // goes to (services/test-venue.ts). Written when the venue is made and never
+  // changed: a trigger refuses it. Only a platform admin is ever shown it.
+  testMailTo: varchar("test_mail_to", { length: 255 }),
 }, (table) => [
+  check("venues_test_mail_to_check", sql`${table.testMailTo} IS NULL OR ${table.testMailTo} ~ '^[A-Za-z0-9._%+''-]+@[A-Za-z0-9-]+([.][A-Za-z0-9-]+)+$'`),
   check("venues_location_check", sql`(${table.latitude} IS NULL AND ${table.longitude} IS NULL) OR (${table.latitude} IS NOT NULL AND ${table.longitude} IS NOT NULL AND ${table.latitude} BETWEEN -90 AND 90 AND ${table.longitude} BETWEEN -180 AND 180)`),
 ]);
 
@@ -6471,7 +6476,8 @@ export const pushSends = pgTable("push_sends", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   sentAt: timestamp("sent_at", { withTimezone: true }),
 }, (table) => [
-  check("push_sends_status", sql`${table.status} IN ('pending', 'sent', 'failed', 'gone')`),
+  // not_sent (migration 0116): a test venue's notice, handed to no push service.
+  check("push_sends_status", sql`${table.status} IN ('pending', 'sent', 'failed', 'gone', 'not_sent')`),
 ]);
 
 export const requests = pgTable("requests", {
