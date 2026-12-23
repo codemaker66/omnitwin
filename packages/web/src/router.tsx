@@ -469,10 +469,11 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
     element: <Navigate to="/" replace />,
   },
   {
-    // An internal sales deck that was public and crawlable: admin-only now.
+    // An internal sales deck that was public and crawlable: Venviewer's own
+    // administrators only now. A venue's administrator is a customer.
     path: "/demo",
     element: withClerk(
-      <ProtectedRoute allowedRoles={["admin"]}>
+      <ProtectedRoute requiredPlatformRole="admin">
         <DemoShowcasePage />
       </ProtectedRoute>,
       DemoShowcasePage,
@@ -590,7 +591,7 @@ export const router = createBrowserRouter(underRouteErrorBoundary([
       staffPage("/hallkeeper/rooms", HallkeeperRoomPlansPage,
         <ProtectedRoute allowedRoles={VENUE_ROOM_ROLES}><HallkeeperRoomPlansPage /></ProtectedRoute>),
       staffPage("/dev/hallkeeper-walkthrough", HallkeeperWalkthroughPage,
-        <ProtectedRoute allowedRoles={["admin"]}><HallkeeperWalkthroughPage /></ProtectedRoute>),
+        <ProtectedRoute requiredPlatformRole="admin"><HallkeeperWalkthroughPage /></ProtectedRoute>),
       // The Diary Board (T-493): staff/admin move bookings; hallkeeper reads.
       // The API enforces the same write split server-side.
       staffPage("/diary", DiaryBoardPage,
