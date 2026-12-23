@@ -46,7 +46,8 @@ at the merge slot, and in production since. Deposits stay off there until the St
     (`closeCheckoutSession` asks Stripe first) before another is opened. If Stripe says it was paid, no second page
     is opened.
   - Withdrawing commits first, so no new page opens, then closes each open page at Stripe. Paid as withdrawn answers
-    409 `DEPOSIT_PAID_AS_WITHDRAWN`, and the payment stays on record.
+    409 `DEPOSIT_PAID_AS_WITHDRAWN`, and the payment stays on record. Withdrawing one already withdrawn asks Stripe again
+    about a page it has not said is closed.
   - A page Stripe opened that could not be put on record is closed there before the press is answered as failed.
   - No database lock is held while Stripe is called.
 - **The desk says what a press left behind.** Withdrawing can leave a page open at Stripe, or find the client paid in the

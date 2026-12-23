@@ -44,6 +44,13 @@ export function venueLongDate(iso: string | null): string | null {
   return Number.isFinite(ms) ? LONG_DATE.format(ms) : null;
 }
 
+const CLOCK = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: VENUE_TIME_ZONE });
+
+/** "1 October 2026 at 14:05", on the venue's calendar and clock. */
+export function venueLongMoment(ms: number): string {
+  return `${LONG_DATE.format(ms)} at ${CLOCK.format(ms)}`;
+}
+
 /** "Version 2 · prepared 29 September 2026". */
 export function preparedLine(version: number, preparedAt: string | null): string {
   const prepared = venueLongDate(preparedAt);

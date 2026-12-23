@@ -5,7 +5,7 @@ import {
   EvidenceTargetTypeSchema,
   ReviewGateDecisionInputSchema,
 } from "@omnitwin/types";
-import { configurationSheetSnapshots, configurations, reviewGates } from "../db/schema.js";
+import { configurationSheetSnapshots, configurations } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
 import { canAccessResource, canManageVenue } from "../utils/query.js";
@@ -20,9 +20,12 @@ import {
   type TruthModeSummaryScope,
 } from "../services/evidence-runtime.js";
 
-const ConfigParam = z.object({ configId: z.uuid() });
-const IdParam = z.object({ id: z.uuid() });
-const EvidenceItemsQuery = z.object({ configId: z.uuid() });
+/** An id in capitals is the same id. A uuid column reads it so; the evidence
+ *  rows name their target as text, and would find nothing under it. */
+const Id = z.uuid().transform((id) => id.toLowerCase());
+const ConfigParam = z.object({ configId: Id });
+const IdParam = z.object({ id: Id });
+const EvidenceItemsQuery = z.object({ configId: Id });
 const TruthModeSummaryQuery = z.object({
   targetType: EvidenceTargetTypeSchema,
   targetId: z.string().trim().min(1).max(160),
@@ -164,43 +167,32 @@ export async function reviewGateRoutes(server: FastifyInstance, opts: { db: Data
       return reply.status(400).send({ error: "Invalid body", code: "VALIDATION_ERROR", details: body.error.issues });
     }
 
-    const [gate] = await db.select({
-      id: reviewGates.id,
-      configId: reviewGates.configId,
-      venueId: configurations.venueId,
-    })
-      .from(reviewGates)
-      .leftJoin(configurations, eq(reviewGates.configId, configurations.id))
-      .where(eq(reviewGates.id, params.data.id))
-      .limit(1);
-
-    if (gate === undefined) {
-      return reply.status(404).send({ error: "Review gate not found", code: "NOT_FOUND" });
-    }
-
-    if (gate.venueId === null || gate.configId === null) {
-      return reply.status(409).send({
-        error: "Review gate is not linked to a configuration scope",
-        code: "UNSCOPED_REVIEW_GATE",
-      });
-    }
-
-    if (!canManageVenue(request.user, gate.venueId)) {
-      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
-    }
-
-    const updated = await applyReviewGateDecision(db, {
+    const outcome = await applyReviewGateDecision(db, {
       reviewGateId: params.data.id,
       actorUserId: request.user.id,
       status: body.data.status,
-      note: body.data.note ?? null,
+      // An empty box is no note.
+      note: body.data.note === undefined || body.data.note === "" ? null : body.data.note,
     });
-
-    if (updated === null) {
-      return reply.status(404).send({ error: "Review gate not found", code: "NOT_FOUND" });
+    switch (outcome.kind) {
+      case "decided":
+        return { data: outcome.gate };
+      case "already-decided":
+        return reply.status(409).send({
+          error: `This review was already decided: ${outcome.gate.status}. Your decision was not saved. Read the one that stands before you go on.`,
+          code: "REVIEW_GATE_ALREADY_DECIDED",
+          current: outcome.gate,
+        });
+      case "not-found":
+        return reply.status(404).send({ error: "Review gate not found", code: "NOT_FOUND" });
+      case "unscoped":
+        return reply.status(409).send({
+          error: "Review gate is not linked to a configuration scope",
+          code: "UNSCOPED_REVIEW_GATE",
+        });
+      case "forbidden":
+        return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
     }
-
-    return { data: updated };
   });
 }
 
@@ -215,13 +207,14 @@ export async function truthModeRoutes(server: FastifyInstance, opts: { db: Datab
 
     // A target that names one layout is answered as the sibling routes answer
     // that layout. Any other target counts only the caller's own layouts.
-    const { targetType, targetId } = query.data;
+    const { targetType } = query.data;
+    const asId = Id.safeParse(query.data.targetId);
+    const targetId = asId.success ? asId.data : query.data.targetId;
     if (targetType === "configuration" || targetType === "layout_snapshot") {
-      const id = z.uuid().safeParse(targetId);
-      if (!id.success) {
-        return reply.status(400).send({ error: "Invalid query", code: "VALIDATION_ERROR", details: id.error.issues });
+      if (!asId.success) {
+        return reply.status(400).send({ error: "Invalid query", code: "VALIDATION_ERROR", details: asId.error.issues });
       }
-      const configId = targetType === "configuration" ? id.data : await snapshotLayoutId(db, id.data);
+      const configId = targetType === "configuration" ? asId.data : await snapshotLayoutId(db, asId.data);
       if (configId === null) {
         return reply.status(404).send({ error: "Layout snapshot not found", code: "NOT_FOUND" });
       }

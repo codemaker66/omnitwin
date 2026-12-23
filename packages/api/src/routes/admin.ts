@@ -241,9 +241,10 @@ export async function adminRoutes(
   // could never be sent afterwards. A dry run still reports, and says so.
   // -------------------------------------------------------------------------
 
+  // Strict: a misspelt `dryRun` must be refused, never taken for a real pass.
   const HoldRemindersBody = z.object({
     dryRun: z.boolean().optional(),
-  });
+  }).strict();
 
   // Two preHandlers rather than one wrapper: when `authenticate` answers 401
   // Fastify stops the lifecycle, so the second never runs. Nothing here

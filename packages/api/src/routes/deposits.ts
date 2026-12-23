@@ -212,14 +212,17 @@ export async function proposalDepositRoutes(
       if (held?.proposalId !== proposal.id || held.venueId !== proposal.venueId) return "missing" as const;
       const attempts = await tx.select().from(depositPayments).where(eq(depositPayments.depositRequestId, held.id));
       if (attempts.some((attempt) => DEPOSIT_HOLDING_STATES.includes(paymentRowState(attempt)))) return "held" as const;
-      if (held.cancelledAt !== null) return { row: held, attempts, open: [] as string[] };
+      const open = attempts.filter((attempt) => DEPOSIT_PAYABLE_STATES.includes(paymentRowState(attempt)))
+        .map((attempt) => attempt.stripeCheckoutSessionId);
+      // Withdrawn already, as after an answer that was lost: a page Stripe has
+      // not said is closed is asked about again, so "withdrawn" is never the
+      // answer while the client can still pay on it.
+      if (held.cancelledAt !== null) return { row: held, attempts, open };
       const [row] = await tx.update(proposalDepositRequests)
         .set({ cancelledAt: new Date(), cancelledBy: request.user.id })
         .where(eq(proposalDepositRequests.id, held.id))
         .returning();
       if (row === undefined) throw new Error("deposit request update returned no row");
-      const open = attempts.filter((attempt) => DEPOSIT_PAYABLE_STATES.includes(paymentRowState(attempt)))
-        .map((attempt) => attempt.stripeCheckoutSessionId);
       return { row, attempts, open };
     });
     if (outcome === "missing") return reply.status(404).send({ error: "Deposit request not found", code: "NOT_FOUND" });

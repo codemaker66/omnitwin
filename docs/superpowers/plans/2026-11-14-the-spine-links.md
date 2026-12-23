@@ -1150,6 +1150,14 @@ git commit -m "feat(api): a deal takes its event when it is made; one open deal 
 
 ### Task 10: A proposal takes its event, keeps it, and announces on it
 
+> **Amended 23 December 2026, as built.** The functions are in a file of their own, `services/proposal-event.ts`.
+> `ensureProposalEvent` decides on the stored proposal exactly as the join's steps 1 and 3 do, so three things
+> differ from the text below. It answers `string | null`: a proposal sent on a plan linked to two events gets none
+> and is listed by the join, where the text below gave it one of its own. A proposal whose links disagree, or
+> whose deal waits for its event, is left in the same way. And an enquiry named on a proposal that already has an
+> event joins that event when it reaches no other and nobody else is on it. The tests are in
+> `event-spine-proposal-writers-postgres.test.ts` and, against the join, `event-spine-proposal-parity-postgres.test.ts`.
+
 **Files:**
 - Modify: `packages/api/src/services/event-links.ts`
 - Modify: `packages/api/src/routes/proposals.ts` (`loadProposalEventContext` 298-326 removed;

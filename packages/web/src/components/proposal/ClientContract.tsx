@@ -5,7 +5,7 @@ import { getShareContract, signShareContract, type ContractSigned } from "../../
 import { saveMayHaveLanded } from "../../lib/may-have-landed.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
-import { documentFacts, documentMoney, venueLongDate } from "./proposal-document-format.js";
+import { documentFacts, documentMoney, venueLongDate, venueLongMoment } from "./proposal-document-format.js";
 
 // ---------------------------------------------------------------------------
 // The client's contract (Plan 19 L5): the version the venue prepared from the
@@ -20,12 +20,13 @@ import { documentFacts, documentMoney, venueLongDate } from "./proposal-document
 // A signature is said to be there or not only as the venue's record says it:
 // the answer to signing is itself that record, so it is shown even when the
 // contract cannot be read again after it; and when that answer is lost, the
-// contract is read again and says which. When it cannot be read either, the
-// page says it cannot tell. A version keeps one signature, the first, so
-// signing again after a lost answer never makes a second.
+// contract is read again and says which. When it cannot be read either, or the
+// link no longer shows it, the page says it cannot tell. A version keeps one
+// signature, the first, so signing again after a lost answer never makes a second.
 //
 // On paper the contract prints on pages of its own, whole, with who signed it
-// and when, or that it is not signed: never the form, and never in silence.
+// and when, or that it was not signed when the page last read it: never the
+// form, and never in silence.
 // ---------------------------------------------------------------------------
 
 /** Why a signature was refused, for what changed since the page was read. */
@@ -38,15 +39,19 @@ const SIGN_REFUSAL_WORDS: Readonly<Record<string, string>> = {
 const NOT_SIGNED = "Your signature did not reach the venue team. Nothing was signed. Please try again.";
 const SIGN_LIMIT = "Nothing was signed: too many tries were made from your connection in the last hour. Please try again later, or contact the venue team.";
 const CANNOT_TELL = "This page lost its connection, so it cannot tell whether your signature reached the venue team. Check again once you are back online. A version can only be signed once.";
+/** The link closed, or shows no contract any more, before the page could learn what became of a signature. */
+const GONE_UNHEARD = "This page can no longer show the contract, so it cannot tell whether your signature reached the venue team. Please contact them.";
 
-/** Where an unsigned contract stands, on paper, where there is no form to show it. */
-const PRINTED_UNSIGNED = "Not signed when this was printed.";
+/** Where an unsigned contract stands, on paper, where there is no form to show it: as this page last read it, since it may have been signed elsewhere after. */
+function printedUnsigned(readAt: number): string {
+  return `Not signed when this page last read it, on ${venueLongMoment(readAt)}.`;
+}
 const PRINTED_UNHEARD = "When this was printed, the page could not tell whether this contract had been signed.";
 
 type Load =
   | { readonly kind: "loading" }
   | { readonly kind: "error" }
-  | { readonly kind: "ready"; readonly view: ClientContractView | null };
+  | { readonly kind: "ready"; readonly view: ClientContractView | null; readonly readAt: number };
 
 /** "Version 2 of the contract, prepared 27 October 2026, for the proposal you accepted (version 1)." */
 export function contractPreparedWords(version: number, document: ContractDocument): string {
@@ -88,6 +93,7 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
   const [problem, setProblem] = useState<"name" | "consent" | null>(null);
   const reads = useLatestRequest();
   const outcomeRef = useRef<HTMLParagraphElement | null>(null);
+  const goneRef = useRef<HTMLParagraphElement | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
   const consentRef = useRef<HTMLInputElement | null>(null);
   const justSigned = useRef(false);
@@ -96,7 +102,7 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
   const read = useCallback((): Promise<{ readonly view: ClientContractView | null } | null> => {
     const owns = reads.begin();
     return getShareContract(token).then(
-      (view) => { if (owns()) setLoad({ kind: "ready", view }); return { view }; },
+      (view) => { if (owns()) setLoad({ kind: "ready", view, readAt: Date.now() }); return { view }; },
       () => { if (owns()) setLoad((current) => current.kind === "ready" ? current : { kind: "error" }); return null; },
     );
   }, [reads, token]);
@@ -108,6 +114,9 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
   useEffect(() => {
     if (signed !== null && justSigned.current) { justSigned.current = false; outcomeRef.current?.focus(); }
   }, [signed]);
+  // The whole section gives way once the link no longer shows a contract the client was signing.
+  const gone = load.kind === "ready" && contract === null && failure !== null;
+  useEffect(() => { if (gone) goneRef.current?.focus(); }, [gone]);
 
   if (load.kind === "loading") return <p className="pd-settle__loading"><ActivityStatus>Checking for a contract…</ActivityStatus></p>;
   if (load.kind === "error") {
@@ -119,7 +128,16 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
       </section>
     );
   }
-  if (load.view === null || contract === null) return null;
+  if (load.view === null || contract === null) {
+    // None prepared, there is nothing to say; gone as they signed, there is.
+    if (failure === null) return null;
+    return (
+      <section className="pd-decision pd-settle pd-settle--prints" data-register="forest" aria-labelledby={headingId} data-testid="client-contract">
+        <h2 id={headingId}>Your contract</h2>
+        <p ref={goneRef} tabIndex={-1} role="alert" className="pd-decision__error pd-prints">{failure}</p>
+      </section>
+    );
+  }
   const statement = load.view.consentStatement;
 
   /** What the contract, read again, says of a signature nobody answered. */
@@ -127,9 +145,10 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
     setUnheard(found === null);
     if (found === null) { setFailure(CANNOT_TELL); return; }
     const now = found.view?.contract ?? null;
-    if (now !== null && now.signature !== null) { justSigned.current = true; setFailure(null); return; }
+    if (now === null) { setFailure(GONE_UNHEARD); return; }
+    if (now.signature !== null) { justSigned.current = true; setFailure(null); return; }
     // The tick stays only for the document and the statement it was given to.
-    const changed = now?.documentHash !== contract.documentHash ? "CONTRACT_VERSION_CHANGED"
+    const changed = now.documentHash !== contract.documentHash ? "CONTRACT_VERSION_CHANGED"
       : found.view?.consentStatement !== statement ? "CONSENT_STATEMENT_CHANGED" : null;
     if (changed !== null) setConsent(false);
     setFailure(SIGN_REFUSAL_WORDS[changed ?? ""] ?? NOT_SIGNED);
@@ -146,7 +165,7 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
     justSigned.current = true;
     setUnheard(false);
     setLoad((current) => current.kind !== "ready" || current.view?.contract?.version !== contract.version ? current : {
-      kind: "ready",
+      ...current,
       view: { ...current.view, contract: { ...current.view.contract, signature: { signerName: kept.signerName, signedAt: kept.signedAt } } },
     });
   };
@@ -166,7 +185,9 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
       .catch(async (error: unknown) => {
         if (saveMayHaveLanded(error)) { heardFrom(await read()); return; }
         setUnheard(false);
-        const code = error instanceof ApiError ? error.code : null;
+        // A link that has closed since answers that there is nothing here: trying again cannot help.
+        const closed = error instanceof ApiError && error.status === 404;
+        const code = closed ? "CONTRACT_NOT_SIGNABLE" : error instanceof ApiError ? error.code : null;
         setFailure(SIGN_REFUSAL_WORDS[code ?? ""] ?? (code === "RATE_LIMITED" ? SIGN_LIMIT : NOT_SIGNED));
         // Refused for something that changed: the page reads it again and shows it.
         if (code !== null && code in SIGN_REFUSAL_WORDS) {
@@ -215,7 +236,7 @@ export function ClientContract({ token }: { readonly token: string }): ReactElem
           </p>
         </form>
       )}
-      {signed === null && <p className="pd-printed-standing">{unheard ? PRINTED_UNHEARD : PRINTED_UNSIGNED}</p>}
+      {signed === null && <p className="pd-printed-standing">{unheard ? PRINTED_UNHEARD : printedUnsigned(load.readAt)}</p>}
       {failure !== null && <p role="alert" className="pd-decision__error">{failure}</p>}
       {failure !== null && unheard && (
         <div className="pd-actions">

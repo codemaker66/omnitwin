@@ -186,15 +186,43 @@ describe("the client's contract", () => {
     expect(screen.queryByTestId("contract-sign")).toBeNull();
   });
 
+  it("says it cannot tell, and does not just vanish, when the link has closed before a lost answer could be looked for", async () => {
+    mockGet.mockResolvedValueOnce(view()).mockResolvedValue(null);
+    mockSign.mockRejectedValue(lost);
+    render(<ClientContract token={TOKEN} />);
+    await signWith();
+    const words = await screen.findByText("This page can no longer show the contract, so it cannot tell whether your signature reached the venue team. Please contact them.");
+    await waitFor(() => { expect(document.activeElement).toBe(words); });
+    expect(screen.queryByTestId("contract-sign")).toBeNull();
+  });
+
+  it("does not ask for another try on a link that has closed", async () => {
+    mockGet.mockResolvedValueOnce(view()).mockResolvedValue(null);
+    mockSign.mockRejectedValue(new ApiError(404, "Not found", "NOT_FOUND"));
+    render(<ClientContract token={TOKEN} />);
+    await signWith();
+    expect(await screen.findByText("This contract can no longer be signed here. Please contact the venue team.")).toBeTruthy();
+    expect(screen.getByTestId("client-contract").textContent).not.toContain("try again");
+  });
+
   /** What only paper shows: the form does not print, so where the signature stands has to. */
   const onPaper = (): readonly (string | null)[] => Array.from(document.querySelectorAll(".pd-printed-standing"), (line) => line.textContent);
 
-  it("says on paper that it is not signed, that the page could not tell, or who signed it", async () => {
+  // The page's own clock at each read: paper says when that was, on the venue's clock (GMT by then).
+  const readAt = (iso: string): void => { vi.spyOn(Date, "now").mockReturnValue(Date.parse(iso)); };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("says on paper that it was not signed at the last read, that the page could not tell, or who signed it", async () => {
+    readAt("2026-10-27T14:05:00.000Z");
     mockGet.mockResolvedValueOnce(view()).mockRejectedValueOnce(lost).mockResolvedValue(view({ signature: SIGNED }));
     mockSign.mockRejectedValue(lost);
     render(<ClientContract token={TOKEN} />);
     await screen.findByTestId("contract-sign");
-    expect(onPaper()).toEqual(["Not signed when this was printed."]);
+    expect(onPaper()).toEqual(["Not signed when this page last read it, on 27 October 2026 at 14:05."]);
+    // Printed later, it is still what the page read at 14:05.
+    readAt("2026-10-27T16:40:00.000Z");
+    fireEvent.change(screen.getByLabelText("Your full name"), { target: { value: "Ada" } });
+    expect(onPaper()).toEqual(["Not signed when this page last read it, on 27 October 2026 at 14:05."]);
     await signWith();
     await screen.findByTestId("contract-check-again");
     expect(onPaper()).toEqual(["When this was printed, the page could not tell whether this contract had been signed."]);
@@ -203,11 +231,12 @@ describe("the client's contract", () => {
     expect(onPaper()).toEqual([]);
   });
 
-  it("says on paper that a contract which can no longer be signed is not signed", async () => {
+  it("says on paper that a contract which can no longer be signed was not signed at the last read", async () => {
+    readAt("2026-10-27T14:05:00.000Z");
     mockGet.mockResolvedValue(view({ signable: false }));
     render(<ClientContract token={TOKEN} />);
     await screen.findByTestId("contract-not-signable");
-    expect(onPaper()).toEqual(["Not signed when this was printed."]);
+    expect(onPaper()).toEqual(["Not signed when this page last read it, on 27 October 2026 at 14:05."]);
   });
 
   it("shows nothing when the venue has prepared no contract", async () => {

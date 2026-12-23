@@ -21,6 +21,7 @@ import {
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { canonicalLayoutSnapshots, layoutValidationRuns, runtimePackages, spaces, venues } from "../db/schema.js";
+import { withDetailsToRead } from "../lib/stored-event-details.js";
 import {
   PhaseLayoutSnapshotConflictError,
   comparablePersistedMetadata,
@@ -61,7 +62,7 @@ export function buildSavedLayoutSnapshot(input: {
   if (input.persistedObjects.some((object) => object.coordinateSpace !== "real_m_v1")) {
     throw new PhaseLayoutSnapshotConflictError("CONFIGURATION_COORDINATE_SPACE_INVALID");
   }
-  const metadata = ConfigurationMetadataSchema.parse(configuration.metadata ?? {});
+  const metadata = ConfigurationMetadataSchema.parse(withDetailsToRead(configuration.metadata ?? {}));
   const objects = input.persistedObjects.map((object) => {
     const comparable = comparablePersistedMetadata(object.metadata);
     if (comparable === null) {
@@ -176,7 +177,7 @@ function sameCanonicalJson(left: unknown, right: unknown): boolean {
 
 /** The layout's special instructions as its evidence would state them now; undefined when unreadable. */
 function statedInstructions(configuration: SavedConfiguration): string | null | undefined {
-  const metadata = ConfigurationMetadataSchema.safeParse(configuration.metadata ?? {});
+  const metadata = ConfigurationMetadataSchema.safeParse(withDetailsToRead(configuration.metadata ?? {}));
   if (!metadata.success) return undefined;
   const stated = LayoutSnapshotEventMetadataSchema.shape.specialInstructions
     .safeParse(metadata.data.instructions?.specialInstructions ?? null);

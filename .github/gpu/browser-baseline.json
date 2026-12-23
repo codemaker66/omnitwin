@@ -1188,6 +1188,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. The case replaces the retired identity 1b07f1b6eeb3a7bdbe8c-63ca41fae157497f7f90 one for one, so the totals are unchanged; it was absent from sourceRunId, sourceReports and the earlier admissions, and every current case still requires execution in the hosted browser gate. The listing covers this one spec file, so a re-listing reproduces these identities, not this hash."
+    },
+    {
+      "date": "2026-12-23",
+      "reason": "The planner drew two things as the mirror image of how a turned piece stands: a row of chairs dragged with the chair turned by Q or E ran off the pointer, and the 2D plan showed a slanted table leaning the other way. Where the pointer meets the floor, and which way a box leans once the page's own transforms are applied, are the browser's to show, so one browser case holds both (T-1027).",
+      "sourceCommit": "3174846d8af7b26babfa2db1790cb576832e5235",
+      "sourceFile": "packages/web/e2e/planner-turned-pieces.spec.ts",
+      "sourceFileGitBlobSha256": "9a360b59bc806ecd4034cb79fac7c7cf65c2f4bd425965adf56ed3f4eb0a23f0",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/planner-turned-pieces.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "148ec43b6adc73c3d149a3d0da3b361508fa1a55b7ec2485654afe45e587a6e7",
+      "caseIds": [
+        "070d581a58a896c4a942-8c0e86e5d13670afe84a"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one desk size, 1440 by 900, as a visitor against a stand-in API, in an uncaptured room: the chair is put in hand through the development bridge, turned 30 degrees by two presses of Q and dragged 4 m along its own side, and the 2D plan is then opened on a table turned by the same angle. It does not cover other angles, a block of chairs, a phone, the small plans of the layout strip or an older setup sheet, which component cases hold. The listing covers this one spec file; its bytes carry absolute paths and its start time, so a re-listing reproduces this identity, not this hash. Every current case still requires execution in the hosted browser gate."
     }
   ],
   "cases": [
@@ -6198,6 +6212,16 @@
         "editor-mobile-shell.spec.ts",
         "Small phone canvas placement",
         "as a phone's own browser answers"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "070d581a58a896c4a942-8c0e86e5d13670afe84a",
+      "file": "planner-turned-pieces.spec.ts",
+      "title": "a row drawn with a turned chair runs under the pointer, and the 2D plan shows a slanted table as it stands",
+      "suitePath": [
+        "planner-turned-pieces.spec.ts"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
