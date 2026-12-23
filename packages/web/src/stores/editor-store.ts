@@ -53,7 +53,7 @@ import {
 import { holdPlannerPageLock, isPlannerPageOpen, plannerPageId } from "../lib/planner-page-lock.js";
 import { signedOutOwnerFrom } from "../lib/planner-draft-storage.js";
 import { summariseLayoutChange, type ChangedPiece, type LayoutChangeSummary } from "../lib/layout-change-summary.js";
-import { layoutNamed, removalGaveWayLine } from "../lib/editor-save-status.js";
+import { CONFIG_LOCKED_CODE, layoutNamed, removalGaveWayLine } from "../lib/editor-save-status.js";
 import { browserSaysOnline, readOnlineStatus, subscribeOnlineStatus } from "../lib/online-status.js";
 import { useAuthStore, type AuthUser } from "./auth-store.js";
 import { hasRole, VENUE_FLOOR_ROLES } from "../lib/role-capabilities.js";
@@ -1487,11 +1487,15 @@ function keepWorkOnDevice(state: EditorState): boolean {
   // While the newer version is only looked at, the work to keep is the person's own, set aside for it.
   const aside = ownVersionWaiting(state);
   const { configRevision, objects, baseObjects, isDirty, notesIncluded } = aside?.document ?? state;
+  // "Keep mine" puts the work over the newer version before its save goes, and one that does not go through leaves it
+  // there with nothing chosen. Kept under that version's number, the work would open as if the choice had been made, and
+  // be saved over it with nobody asked. So while the choice stands the copy names the version it is asked from.
+  const clash = aside?.conflict ?? state.saveConflict;
   return persistAnonymousPlannerDraft({
     configId: state.configId,
     spaceId: state.spaceId,
     venueId: state.venueId,
-    configRevision,
+    configRevision: clash === null ? configRevision : clash.expectedRevision,
     isPublicPreview: state.isPublicPreview,
     objects,
     baseObjects,
@@ -1914,7 +1918,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       // Neither saved nor kept here: it is lost with the switch, and the person
       // is told. A save that landed after the outgoing check had looked (the
       // route unmounting flushes too) means nothing was lost after all.
-      const stillUnsaved = get().configId === leaving && get().isDirty;
+      const stillUnsaved = get().configId === leaving && hasUnsavedWork(get());
       const lostOnLeaving = outgoingOutcome !== null && lostWithTheSwitch(outgoingOutcome) && stillUnsaved ? leftBehindFor(get(), false) : null;
       // Unsaved work this device kept (another open page's stays that page's).
       const keptDraft = await draftNotHeldElsewhere(draftForLoad(config, isAuthenticated));
@@ -2619,11 +2623,12 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
   },
 
   setReviewStatus: (configId, status) => {
-    if (get().configId !== configId) return;
-    set({
-      reviewStatus: status,
-      ...(status !== null && isPlannerEditable(status) ? { reviewLockRefused: false } : {}),
-    });
+    const before = get();
+    if (before.configId !== configId) return;
+    const lifted = lockLifted(before, status);
+    set({ reviewStatus: status, ...lifted });
+    // The work the lock held back goes now, as any unsaved work does. A choice between two versions still waits.
+    if (before.reviewLockRefused && lifted.reviewLockRefused === false && before.saveConflict === null) requestAutosave();
   },
 
   clearSaveError: () => { set(standingRefusal(get())); },
@@ -2668,6 +2673,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
           saveConflict: againstNewerVersion(pending, config.revision, s.baseObjects, server),
           configName: config.name,
           ...reviewFacts,
+          ...lockLifted(s, config.reviewStatus),
         });
       }
       return { status: "held" };
@@ -3145,6 +3151,19 @@ async function saveLeavingOutOfDateNotes(
 function standingRefusal(state: Pick<EditorState, "noteClearsRefused" | "objects" | "baseObjects">): Pick<EditorState, "saveError" | "saveErrorCode"> {
   const said = refusedClearsLine(state);
   return said === null ? { saveError: null, saveErrorCode: null } : { saveError: said, saveErrorCode: NOTE_HELD_CODE };
+}
+
+/** What an editable review status lifts: a refusal of the review lock's before it, and that refusal's words where they still stand. */
+function lockLifted(
+  state: EditorState,
+  status: ConfigurationReviewStatus | null | undefined,
+): Partial<Pick<EditorState, "reviewLockRefused" | "saveError" | "saveErrorCode">> {
+  if (status === undefined || status === null || !isPlannerEditable(status)) return {};
+  if (state.saveErrorCode !== CONFIG_LOCKED_CODE) return { reviewLockRefused: false };
+  return {
+    reviewLockRefused: false,
+    ...(state.saveConflict === null ? standingRefusal(state) : { saveError: CONFLICT_SAVE_ERROR, saveErrorCode: "REVISION_CONFLICT" }),
+  };
 }
 
 /** A refusal's words and a refused clear's sentence beside them, as one notice; null for neither. */
@@ -3933,7 +3952,9 @@ export function closeLayout(): void {
  *  gesture's frames included (they are otherwise written at its end). */
 export function keepUnsavedWorkOnDevice(): void {
   const state = useEditorStore.getState();
-  if (!state.isDirty || state.configId === null || signedOutHere()) return;
+  if (state.configId === null || signedOutHere() || !hasUnsavedWork(state)) return;
+  // The copy of a version set aside stands as it was written (deriveSaveFacts), where there is one.
+  if (!state.isDirty && state.keptOnDevice) return;
   useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(state) });
 }
 

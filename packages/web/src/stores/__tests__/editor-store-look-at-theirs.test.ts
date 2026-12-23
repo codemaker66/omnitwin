@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as configApi from "../../api/configurations.js";
 import type { PlacedObject } from "../../api/configurations.js";
 import { ApiError } from "../../api/client.js";
 import { leaveLosesWork } from "../../components/editor/EditorBridge.js";
 import { signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
+import { describeLayoutChange } from "../../lib/editor-save-status.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import { useLayoutTimelinePreviewStore } from "../layout-timeline-preview-store.js";
 import { usePlacementNoticeStore } from "../placement-notice-store.js";
@@ -42,6 +43,7 @@ vi.mock("../../api/spaces.js", () => ({ getSpace: vi.fn(async () => Promise.reje
 vi.mock("../../api/action-log.js", () => ({ postActionBatch: vi.fn(() => Promise.resolve({ accepted: 0, duplicates: 0 })) }));
 
 const CONFIG = "00000000-0000-4000-8000-00000000c0f2";
+const OTHER_CONFIG = "00000000-0000-4000-8000-00000000c0f3";
 const SPACE = "00000000-0000-4000-8000-000000000052";
 const VENUE = "00000000-0000-4000-8000-0000000000a2";
 const ASSET = "9a6c1f3e-0000-4000-8000-0000000000aa";
@@ -103,17 +105,30 @@ function sent(call: number): readonly configApi.BatchObjectInput[] {
 const sentOver = (): (number | undefined)[] => vi.mocked(configApi.authBatchSave).mock.calls.map((call) => call[2]);
 const sentTable = (call: number, id: string): configApi.BatchObjectInput | undefined => sent(call).find((piece) => piece.id === id || piece.newId === id);
 
-/** The answer the API gives a save it stored: each piece under its id or its identity. */
-function storedAs(revision: number): void {
-  vi.mocked(configApi.authBatchSave).mockImplementationOnce((_id, objects) => Promise.resolve({
-    revision,
-    objects: objects.map((piece): PlacedObject => ({
-      id: piece.id ?? piece.newId ?? "", configurationId: CONFIG, assetDefinitionId: piece.assetDefinitionId,
-      positionX: String(piece.positionX), positionY: String(piece.positionY), positionZ: String(piece.positionZ),
-      rotationX: String(piece.rotationX), rotationY: String(piece.rotationY), rotationZ: String(piece.rotationZ),
-      scale: String(piece.scale), sortOrder: piece.sortOrder, metadata: piece.metadata ?? null,
-    })),
+/** What the API stores of a save: each piece under its id or its identity. */
+function rowsOf(objects: readonly configApi.BatchObjectInput[]): PlacedObject[] {
+  return objects.map((piece) => ({
+    id: piece.id ?? piece.newId ?? "", configurationId: CONFIG, assetDefinitionId: piece.assetDefinitionId,
+    positionX: String(piece.positionX), positionY: String(piece.positionY), positionZ: String(piece.positionZ),
+    rotationX: String(piece.rotationX), rotationY: String(piece.rotationY), rotationZ: String(piece.rotationZ),
+    scale: String(piece.scale), sortOrder: piece.sortOrder, metadata: piece.metadata ?? null,
   }));
+}
+
+/** The answer the API gives a save it stored. */
+function storedAs(revision: number): void {
+  vi.mocked(configApi.authBatchSave).mockImplementationOnce((_id, objects) => Promise.resolve({ revision, objects: rowsOf(objects) }));
+}
+
+/**
+ * This device keeps nothing more, until the call this gives back or the end of the case. The spy is emptied by its own
+ * mockRestore: restoreAllMocks takes a spy off its object, which this environment's storage does not let go of.
+ */
+function deviceIsFull(): () => void {
+  const full = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+  const roomAgain = (): void => { full.mockRestore(); };
+  onTestFinished(roomAgain);
+  return roomAgain;
 }
 
 /** The save of what is open now meets the colleague's newer version. */
@@ -337,6 +352,9 @@ describe("while the newer version is only looked at, my own is still what this d
     await meet();
     const kept = localStorage.getItem(DRAFT_KEY);
     await show();
+    // A minute later the page goes. The copy still says when the person made their changes.
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
     keepUnsavedWorkOnDevice();
     expect(localStorage.getItem(DRAFT_KEY)).toBe(kept);
     expect(store().keptOnDevice).toBe(true);
@@ -422,7 +440,7 @@ describe("while the newer version is only looked at, my own is still what this d
   });
 
   it("has the browser ask before the page goes, and another layout wait, when this device cannot keep it", async () => {
-    vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    deviceIsFull();
     open(MINE, true);
     await meet();
     await show();
@@ -430,6 +448,201 @@ describe("while the newer version is only looked at, my own is still what this d
     expect(store().keptOnDevice).toBe(false);
     expect(leaveLosesWork(store())).toBe(true);
     expect(await saveBeforeLayoutChange()).toBe("not-kept");
+  });
+
+  it("is written as the page goes, when this device could not keep it before and can now", async () => {
+    const roomAgain = deviceIsFull();
+    open(MINE, true);
+    await meet();
+    await show();
+    expect(store().keptOnDevice).toBe(false);
+    roomAgain();
+
+    keepUnsavedWorkOnDevice();
+
+    expect(store().keptOnDevice).toBe(true);
+    await openAgain(onServer(3, THEIRS));
+    expect(store().objects).toEqual(MINE);
+    expect(store().saveConflict?.currentRevision).toBe(3);
+  });
+
+  it("is said to be lost in the next layout, when this device cannot keep it and another layout opens all the same", async () => {
+    deviceIsFull();
+    open(MINE, true);
+    await meet();
+    await show();
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce({ ...onServer(1, []), id: OTHER_CONFIG });
+
+    await store().loadConfiguration(OTHER_CONFIG, true);
+
+    expect(store().configId).toBe(OTHER_CONFIG);
+    expect(store().leftBehind).toMatchObject({ configId: CONFIG, kept: false, savesOnReturn: false });
+  });
+});
+
+describe("a Keep mine that did not go through has chosen nothing", () => {
+  const NOT_GONE_THROUGH = [
+    ["for want of a connection", NO_CONNECTION],
+    ["for a fault of the server's", new ApiError(503, "The service is unavailable", "UNAVAILABLE")],
+    ["for a sign-in that has ended", new ApiError(401, "Session expired — please sign in again", "UNAUTHORIZED")],
+    ["for the venue's lock on the layout", new ApiError(409, "Configuration is locked for editing", "CONFIG_LOCKED")],
+  ] as const;
+
+  /** The person keeps theirs over revision 3, and that save fails. */
+  async function keepMineFails(why: ApiError = NO_CONNECTION): Promise<void> {
+    open(MINE, true);
+    await meet();
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(why);
+    expect(await store().keepMine(true)).toBe(false);
+    expect(sentOver()).toEqual([2, 3]);
+    expect(store().saveConflict?.currentRevision).toBe(3);
+  }
+
+  /** The layout, opened again: the person's work, the choice between the two, and nothing on its way. Table 3, which the newer version lacks, has an id of this page's by now. */
+  function asksAgain(): void {
+    expect(store().objects.map((piece) => piece.positionX)).toEqual([10, 2, 3]);
+    expect(store()).toMatchObject({ isDirty: true, saveErrorCode: "REVISION_CONFLICT", restoredFromDevice: { changes: 4 } });
+    expect(store().saveConflict).toMatchObject({ expectedRevision: 2, currentRevision: 3 });
+    expect(requestedSaves).not.toHaveBeenCalled();
+  }
+
+  beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => undefined); });
+
+  const pressed = (press: () => void) => (): Promise<void> => { press(); return Promise.resolve(); };
+  it.each<readonly [string, () => Promise<void>]>([
+    ["nothing else was pressed", pressed(() => undefined)],
+    ["the newer version was opened next", () => show()],
+    ["the newer version was opened next, and mine again with Undo", async () => { await show(); store().undo(); }],
+    ["the choice was put off next", pressed(() => { store().putConflictAway(); })],
+    ["the choice was put off next, and a table moved", pressed(() => { store().putConflictAway(); store().updateObject(T2, { positionZ: 5 }); })],
+    ["another tab then cleared the copy while the newer version was looked at", async () => {
+      const kept = localStorage.getItem(DRAFT_KEY);
+      await show();
+      localStorage.removeItem(DRAFT_KEY);
+      window.dispatchEvent(new StorageEvent("storage", { key: DRAFT_KEY, oldValue: kept, newValue: null }));
+      expect(store().keptOnDevice).toBe(true);
+    }],
+  ])("asks again on opening, and saves nothing by itself, when the page is closed after %s", async (_what, next) => {
+    await keepMineFails();
+    await next();
+    requestedSaves.mockClear();
+
+    await openAgain(onServer(3, THEIRS));
+
+    asksAgain();
+  });
+
+  it.each(NOT_GONE_THROUGH)("asks again on opening whatever stopped it: %s", async (_why, error) => {
+    await keepMineFails(error);
+    await show();
+
+    await openAgain(onServer(3, THEIRS));
+
+    asksAgain();
+    // What the newer version changed was said before the page closed, against a layout this copy no longer holds: nothing is made up in its place.
+    expect(describeLayoutChange(store().saveConflict?.theirChange ?? { moved: [], added: [], removed: [], restyled: [] })).toBeNull();
+    storedAs(4);
+    expect(await store().keepMine(true)).toBe(true);
+    expect(sentOver()).toEqual([2, 3, 3]);
+    expect(sent(2).map((piece) => piece.positionX)).toEqual([10, 2, 3]);
+    expect(store()).toMatchObject({ configRevision: 4, isDirty: false, saveConflict: null });
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  it.each([
+    ["asks again when it had not landed", false],
+    ["asks nothing when it had", true],
+  ])("the page goes with that save on its way: %s", async (_what, landed) => {
+    open(MINE, true);
+    await meet();
+    let noAnswer: (why: ApiError) => void = () => undefined;
+    vi.mocked(configApi.authBatchSave).mockReturnValueOnce(new Promise((_resolve, reject) => { noAnswer = reject; }));
+    const keeping = store().keepMine(true);
+    await vi.waitFor(() => { expect(sentOver()).toEqual([2, 3]); });
+
+    await openAgain(landed ? onServer(4, rowsOf(sent(1))) : onServer(3, THEIRS));
+    noAnswer(NO_CONNECTION);
+    expect(await keeping).toBe(false);
+
+    if (landed) {
+      expect(store().objects.map((piece) => piece.positionX)).toEqual([10, 2, 3]);
+      expect(store()).toMatchObject({ configRevision: 4, isDirty: false, saveConflict: null });
+      expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+    } else asksAgain();
+  });
+
+  it("asks about the version they have reached, when somebody saves again before the page is closed", async () => {
+    await keepMineFails();
+    const again = [wire(T1, 1), wire(T2, 25), wire(T4, 4)];
+    expect(store().adoptServerConfiguration(onServer(4, again))).toMatchObject({ status: "held" });
+
+    await openAgain(onServer(4, again));
+
+    expect(store().objects.map((piece) => piece.positionX)).toEqual([10, 2, 3]);
+    expect(store().saveConflict?.currentRevision).toBe(4);
+    // The work was put over their first version already: what is new since is said.
+    expect(describeLayoutChange(store().saveConflict?.theirChange ?? { moved: [], added: [], removed: [], restyled: [] })).toBe("moved Table 2");
+    expect(requestedSaves).not.toHaveBeenCalled();
+  });
+
+  it("does not ask about work done on the newer version, opened after it: that is kept as it is", async () => {
+    await keepMineFails();
+    await show();
+    store().updateObject(T4, { positionX: 44 });
+
+    await openAgain(onServer(3, THEIRS));
+
+    expect([at(T1), at(T2), at(T4)]).toEqual([1, 20, 44]);
+    expect(store()).toMatchObject({ isDirty: true, configRevision: 3, saveConflict: null });
+  });
+});
+
+describe("the venue lets go of a layout again", () => {
+  const LOCKED = new ApiError(409, "Configuration is locked for editing in state 'submitted'.", "CONFIG_LOCKED");
+  beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => undefined); });
+
+  it("the words that it is locked go, and the work they held back is saved", async () => {
+    open(MINE, true);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(LOCKED);
+    expect(await store().saveToServer(true)).toBe(false);
+    expect(store()).toMatchObject({ saveErrorCode: "CONFIG_LOCKED", reviewLockRefused: true });
+    store().setReviewStatus(CONFIG, "under_review");
+    expect(store().saveErrorCode).toBe("CONFIG_LOCKED");
+    expect(requestedSaves).not.toHaveBeenCalled();
+
+    store().setReviewStatus(CONFIG, "withdrawn");
+
+    expect(store()).toMatchObject({ saveError: null, saveErrorCode: null, reviewLockRefused: false, lockReason: null, isDirty: true });
+    expect(requestedSaves).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["the review panel reads it", () => { store().setReviewStatus(CONFIG, "changes_requested"); }],
+    ["a newer version still brings it", () => { store().adoptServerConfiguration({ ...onServer(4, THEIRS), reviewStatus: "changes_requested" }); }],
+  ])("leaves the choice between two versions standing, without those words, when %s", async (_how, letGo) => {
+    open(MINE, true);
+    await meet();
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(LOCKED);
+    expect(await store().keepMine(true)).toBe(false);
+    expect(store().saveErrorCode).toBe("CONFIG_LOCKED");
+
+    letGo();
+
+    expect(store()).toMatchObject({ saveErrorCode: "REVISION_CONFLICT", reviewLockRefused: false, isDirty: true });
+    expect(store().saveConflict).not.toBeNull();
+    expect(requestedSaves).not.toHaveBeenCalled();
+  });
+
+  it("leaves what else stopped a save as it is said", async () => {
+    open(MINE, true);
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(NO_CONNECTION);
+    expect(await store().saveToServer(true)).toBe(false);
+    const { saveError } = store();
+
+    store().setReviewStatus(CONFIG, "draft");
+
+    expect(store()).toMatchObject({ saveError, saveErrorCode: "NETWORK_ERROR" });
+    expect(requestedSaves).not.toHaveBeenCalled();
   });
 });
 
