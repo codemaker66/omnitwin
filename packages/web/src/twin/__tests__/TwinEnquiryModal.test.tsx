@@ -602,9 +602,10 @@ describe("TwinEnquiryModal — a send with no answer", () => {
     wait(80);
     const button = screen.getByRole("button", { name: "Send to the events team" });
     button.focus();
-    send("guest@example.com");
-    // A browser takes the keyboard from a button as it is switched off.
+    // A browser takes the keyboard from a button as it is switched off. The test
+    // page does not, and lets go of nothing that is off: so before the press.
     button.blur();
+    send("guest@example.com");
     expect(document.activeElement).toBe(document.body);
 
     wait(35_000);
