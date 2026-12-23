@@ -1291,6 +1291,9 @@ function recordedHistory(
     selectionBefore: selection,
     selectionAfter: selectionAfter ?? selection,
   });
+  // Work done on a newer version is the work this device keeps from then on.
+  const aside = setAsideFor(useEditorStore.getState());
+  if (aside !== null) aside.workedOn = true;
   // G4: an append over the previous top seals that gesture into the log.
   actionEmitter.afterRecord(history, next);
   return withWayBack(next);
@@ -1591,7 +1594,7 @@ interface SetAsideVersion {
   readonly books: DocumentBooks;
   /** The version set aside already, when this one was itself being looked at: a newer one came meanwhile. */
   readonly before: SetAsideVersion | null;
-  /** The person has changed the newer version since: this device keeps that work now, and theirs is on this page alone. */
+  /** The person has changed what was opened over this one: this device keeps that work now, and this one is on this page alone. */
   workedOn: boolean;
   /** Steps made on the newer version have left its timeline, so Undo comes here with changes of theirs still standing. */
   stepsGone: boolean;
@@ -1604,10 +1607,21 @@ function setAsideFor(state: Pick<EditorState, "configId">): SetAsideVersion | nu
   return setAside !== null && setAside.session === configurationSession && setAside.configId === state.configId ? setAside : null;
 }
 
-/** That version, while nothing has been changed on the newer one: it is still the person's unsaved work here. */
-function ownVersionWaiting(state: Pick<EditorState, "configId" | "isDirty">): SetAsideVersion | null {
-  const aside = setAsideFor(state);
-  return aside === null || aside.workedOn || state.isDirty ? null : aside;
+/**
+ * The person's own unsaved work, while it waits set aside: the version they last changed, everything opened over it since
+ * having only been looked at. One they changed nothing on is passed over, whether a save of it was refused or they kept it
+ * over a newer one still: it holds no work of theirs, and hides none. Null once they change what is open, and where their
+ * version had nothing unsaved.
+ */
+function ownVersionWaiting(state: Pick<EditorState, "configId">): SetAsideVersion | null {
+  let aside = setAsideFor(state);
+  while (aside !== null && !aside.workedOn && aside.before !== null && !aside.before.workedOn) aside = aside.before;
+  return aside === null || aside.workedOn || !aside.document.isDirty ? null : aside;
+}
+
+/** That version is on this device already, as it was when the person last changed it: a second copy would only say a later time. */
+function waitingCopyStands(state: Pick<EditorState, "configId" | "keptOnDevice">): boolean {
+  return state.keptOnDevice && ownVersionWaiting(state) !== null;
 }
 
 /** Unsaved work of the person's on this page: the open document's, or their own version while they only look at the newer one. */
@@ -1700,6 +1714,10 @@ function bringBackOwnVersion(aside: SetAsideVersion): void {
     selectedObjectId: null,
     restoredFromDevice: null,
   });
+  // Where they had changed nothing on this one, the version beneath it waits again. Work done meanwhile on the newer one
+  // has taken the place of its copy here, so it is written again.
+  const back = useEditorStore.getState();
+  if (aside.workedOn && ownVersionWaiting(back) !== null) useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(back) });
   lastConfirmed.clear();
   for (const [id, row] of aside.books.confirmedOnce) lastConfirmed.set(id, row);
   actionEmitter.resume(document.history);
@@ -1726,10 +1744,7 @@ function deriveSaveFacts(previous: EditorStore, next: EditorStore): DerivedSaveF
     ? null
     : !previous.isSaving || next.savingChanges === null ? pendingChanges : next.savingChanges;
   let keptOnDevice = next.keptOnDevice;
-  // Work done on the newer version is the work this device keeps from then on.
-  const aside = setAsideFor(next);
-  if (aside !== null && next.isDirty) aside.workedOn = true;
-  // Until then the copy here is of the person's own version, written when they last changed it: it stands.
+  // While the person's own version waits, the copy here is of that, written when they last changed it: it stands.
   const standsAsWritten = ownVersionWaiting(next) !== null && next.isPublicPreview === previous.isPublicPreview;
   if (!standsAsWritten && DRAFT_FIELDS.some((field) => next[field] !== previous[field])) {
     // A pointer gesture's frames are written once, at its end (endHistoryGesture):
@@ -2894,7 +2909,7 @@ export const useEditorStore = create<EditorStore>()(withSaveFacts((set, get) => 
       actionEmitter.flush(get().history);
       // The gesture's frames were not written as they came (deriveSaveFacts):
       // keep the finished result on this device now.
-      set({ keptOnDevice: keepWorkOnDevice(get()) });
+      if (!waitingCopyStands(get())) set({ keptOnDevice: keepWorkOnDevice(get()) });
       if (get().isDirty) requestAutosave();
     }
   },
@@ -3953,8 +3968,7 @@ export function closeLayout(): void {
 export function keepUnsavedWorkOnDevice(): void {
   const state = useEditorStore.getState();
   if (state.configId === null || signedOutHere() || !hasUnsavedWork(state)) return;
-  // The copy of a version set aside stands as it was written (deriveSaveFacts), where there is one.
-  if (!state.isDirty && state.keptOnDevice) return;
+  if (waitingCopyStands(state)) return;
   useEditorStore.setState({ keptOnDevice: keepWorkOnDevice(state) });
 }
 

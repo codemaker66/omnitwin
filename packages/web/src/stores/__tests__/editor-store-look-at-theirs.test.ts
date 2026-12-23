@@ -3,7 +3,7 @@ import * as configApi from "../../api/configurations.js";
 import type { PlacedObject } from "../../api/configurations.js";
 import { ApiError } from "../../api/client.js";
 import { leaveLosesWork } from "../../components/editor/EditorBridge.js";
-import { signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
+import { anonymousPlannerDraftKey, signedInPlannerDraftKey } from "../../lib/anonymous-planner-draft.js";
 import { describeLayoutChange } from "../../lib/editor-save-status.js";
 import { useAuthStore, type AuthUser } from "../auth-store.js";
 import { useLayoutTimelinePreviewStore } from "../layout-timeline-preview-store.js";
@@ -477,6 +477,177 @@ describe("while the newer version is only looked at, my own is still what this d
 
     expect(store().configId).toBe(OTHER_CONFIG);
     expect(store().leftBehind).toMatchObject({ configId: CONFIG, kept: false, savesOnReturn: false });
+  });
+});
+
+describe("a newer version I opened and left as it is holds no work of mine, and hides none", () => {
+  /** Revision 4, which comes while revision 3 is looked at. */
+  const FOURTH = [wire(T1, 1), wire(T2, 25), wire(T4, 4)];
+
+  /** My work is set aside for revision 3; Save is pressed there with nothing changed, and meets revision 4. */
+  async function saveWhatIOnlyLookAt(): Promise<void> {
+    open(MINE, true);
+    await meet();
+    await show();
+    await meet(FOURTH, 4);
+  }
+
+  /** A table is pressed and let go of where it stands. */
+  function pressATable(): void {
+    const token = store().beginHistoryGesture();
+    if (token === null) throw new Error("the press was refused");
+    store().endHistoryGesture(token);
+  }
+
+  /** The layout, opened again: my work, and the choice against the newest version. Nothing goes by itself. */
+  function mineIsBack(currentRevision: number): void {
+    expect(store().objects).toEqual(MINE);
+    expect(store()).toMatchObject({ isDirty: true, saveErrorCode: "REVISION_CONFLICT" });
+    expect(store().saveConflict).toMatchObject({ expectedRevision: 2, currentRevision });
+    expect(requestedSaves).not.toHaveBeenCalled();
+  }
+
+  it("mine stays what this device keeps when that version, unchanged, meets a newer one still and that is opened too", async () => {
+    await saveWhatIOnlyLookAt();
+    await show(FOURTH, 4);
+    pressATable();
+
+    await openAgain(onServer(4, FOURTH));
+
+    mineIsBack(4);
+  });
+
+  it("nothing counts as unsaved where nothing was when the newer version was opened", async () => {
+    open(BASE, false);
+    await meet();
+    await show();
+
+    expect(hasUnsavedWork(store())).toBe(false);
+    expect(leaveLosesWork(store())).toBe(false);
+    expect(await saveBeforeLayoutChange()).toBe("saved");
+    vi.mocked(configApi.getConfig).mockResolvedValueOnce({ ...onServer(1, []), id: OTHER_CONFIG });
+    await store().loadConfiguration(OTHER_CONFIG, true);
+    expect(store()).toMatchObject({ configId: OTHER_CONFIG, leftBehind: null });
+  });
+
+  it("keeping that version over a newer one still does not let go of mine", async () => {
+    await saveWhatIOnlyLookAt();
+    storedAs(5);
+    expect(await store().keepMine(true)).toBe(true);
+    expect(sentOver()).toEqual([2, 3, 4]);
+    expect(sent(2).map((piece) => piece.positionX)).toEqual([1, 20, 4]);
+    expect(hasUnsavedWork(store())).toBe(true);
+
+    await openAgain(onServer(5, rowsOf(sent(2))));
+
+    mineIsBack(5);
+  });
+
+  it.each<readonly [string, () => Promise<void>]>([
+    ["nothing else was pressed", () => Promise.resolve()],
+    ["the newest version was opened next", () => show(FOURTH, 4)],
+  ])("nor does a try at that which does not go through, when the page is closed after %s", async (_what, next) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await saveWhatIOnlyLookAt();
+    vi.mocked(configApi.authBatchSave).mockRejectedValueOnce(NO_CONNECTION);
+    expect(await store().keepMine(true)).toBe(false);
+    await next();
+
+    await openAgain(onServer(4, FOURTH));
+
+    mineIsBack(4);
+  });
+
+  it("nor does a note there put away as it was", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    store().setObjectNotes(T4, "");
+    requestedSaves.mockClear();
+    await meet(FOURTH, 4);
+    await show(FOURTH, 4);
+
+    await openAgain(onServer(4, FOURTH));
+
+    mineIsBack(4);
+  });
+
+  it.each([
+    ["taken back at once", false],
+    ["saved, and taken back", true],
+  ])("mine is kept here again once Undo has gone back to it past a change %s", async (_what, saved) => {
+    await saveWhatIOnlyLookAt();
+    await show(FOURTH, 4);
+    store().bumpHistoryEpoch();
+    store().updateObject(T4, { positionX: 44 });
+    if (saved) {
+      storedAs(5);
+      expect(await store().saveToServer(true)).toBe(true);
+    }
+    store().undo();
+    store().undo();
+    // Revision 3 is open again, as it was opened, and mine is under it.
+    expect([at(T1), at(T2), at(T4)]).toEqual([1, 20, 4]);
+    expect(store()).toMatchObject({ isDirty: false, keptOnDevice: true });
+    requestedSaves.mockClear();
+
+    await openAgain(saved ? onServer(5, [wire(T1, 1), wire(T2, 25), wire(T4, 44)]) : onServer(4, FOURTH));
+
+    mineIsBack(saved ? 5 : 4);
+  });
+
+  it("what I changed on it is what waits, when a newer one still is opened over that", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    store().bumpHistoryEpoch();
+    store().updateObject(T4, { positionX: 44 });
+    await meet(FOURTH, 4);
+    await show(FOURTH, 4);
+    expect(hasUnsavedWork(store())).toBe(true);
+    requestedSaves.mockClear();
+    pressATable();
+
+    await openAgain(onServer(4, FOURTH));
+
+    expect([at(T1), at(T2), at(T4)]).toEqual([1, 20, 44]);
+    expect(store().saveConflict).toMatchObject({ expectedRevision: 3, currentRevision: 4 });
+    expect(requestedSaves).not.toHaveBeenCalled();
+  });
+
+  it("the copy goes on saying when I made my changes, whatever is pressed there", async () => {
+    open(MINE, true);
+    await meet();
+    await show();
+    const kept = localStorage.getItem(DRAFT_KEY);
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(now + 60_000);
+
+    pressATable();
+
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(kept);
+    expect(store().keptOnDevice).toBe(true);
+  });
+
+  it("mine goes along when a guest signs in and the plan becomes theirs", async () => {
+    const guestPlan = (revision: number, objects: readonly PlacedObject[]): configApi.Configuration => ({ ...onServer(revision, objects), isPublicPreview: true, notesIncluded: true });
+    useAuthStore.getState().setUser(null);
+    open(MINE, true);
+    useEditorStore.setState({ isPublicPreview: true });
+    for (const [revision, objects] of [[3, THEIRS], [4, FOURTH]] as const) {
+      vi.mocked(configApi.publicBatchSave).mockRejectedValueOnce(refused(revision - 1, revision, null));
+      vi.mocked(configApi.getPublicConfig).mockResolvedValue(guestPlan(revision, objects));
+      expect(await store().saveToServer(false)).toBe(false);
+      expect(await store().showTheirVersion(false)).toBe(true);
+    }
+    expect(localStorage.getItem(anonymousPlannerDraftKey(CONFIG))).not.toBeNull();
+
+    useAuthStore.getState().setUser(ME);
+    useEditorStore.setState({ isPublicPreview: false });
+
+    expect(localStorage.getItem(anonymousPlannerDraftKey(CONFIG))).toBeNull();
+    await openAgain({ ...onServer(4, FOURTH), notesIncluded: true });
+    mineIsBack(4);
   });
 });
 
