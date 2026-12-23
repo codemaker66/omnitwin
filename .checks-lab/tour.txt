@@ -1,0 +1,10 @@
+src/lib/__tests__/use-focus-trap.test.tsx
+src/twin/__tests__/DollhouseStage.test.tsx
+src/twin/__tests__/TravelControls.test.tsx
+src/twin/__tests__/WalkControls.test.ts
+src/twin/__tests__/tour-keys.test.ts
+src/twin/__tests__/travel-route.test.ts
+src/twin/measure/__tests__/MeasureLayer.test.tsx
+src/twin/shell/__tests__/RoomSelector.test.tsx
+src/twin/__tests__/TwinViewer.activity.test.tsx
+src/twin/__tests__/TwinViewer.test.ts
