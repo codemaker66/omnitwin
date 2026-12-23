@@ -162,7 +162,8 @@ describe("the dietary counts beside the guests expected", () => {
     await openSheet(true);
     expect(group()).toBe("The counts add up to 7. 120 guests are expected.");
     act(() => { useCockpitStore.setState({ plannedGuestCount: 80 }); });
-    expect(group()).toBe("The counts add up to 7. 80 guests are expected.");
+    // The sheet is found the moment it is drawn, and it listens for the planner's count from an effect just after: a change in between shows then.
+    await waitFor(() => { expect(group()).toBe("The counts add up to 7. 80 guests are expected."); });
     fireEvent.change(screen.getByLabelText("Vegan"), { target: { value: "400" } });
     expect(group()).toBe("The counts add up to 403. 80 guests are expected. Vegan is above the guests expected: check that count, or the guests.");
     // It is said, and holds nothing up.

@@ -47,8 +47,10 @@
 
 ## Proof
 
-Hosted run 51342556871 of 23 December 2026, on 984353809, joined with master 6038c470d. After it only this record and the
-list of browser cases were written.
+Hosted run 51342556871 of 23 December 2026, on 984353809, joined with master 6038c470d. After it only this record, the list
+of browser cases and one wait in a test were written. The case with the two guest counts changed the planner's count in the
+moment between the sheet being drawn and the page listening for that count, and failed once, in the pull request's own run.
+With the change forced into that moment the page shows the old count and puts itself right at once; the case waits for that.
 
 - The 7 test files with new or changed cases, 85 cases: all pass, and eight runs of them beside three busy processes had no
   failure. The 63 web test files that reach a changed module, 1,198 cases: all pass. Lint and both web typechecks pass.
