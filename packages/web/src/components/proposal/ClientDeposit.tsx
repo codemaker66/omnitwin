@@ -88,6 +88,8 @@ function outdatedBy(error: unknown): Outdated | null {
 }
 
 const WITHDRAWN = "The venue team has withdrawn this deposit request. Nothing was charged.";
+/** The link no longer shows a deposit (it expired, say): the request itself may still stand. */
+const NOT_HERE = "This deposit can no longer be paid on this page. Nothing was charged when you pressed Pay. Please contact the venue team.";
 
 const OUTDATED_WORDS: Readonly<Record<Outdated, { readonly shown: string; readonly unread: string }>> = {
   changed: {
@@ -165,12 +167,12 @@ export function ClientDeposit({ token, returned }: { readonly token: string; rea
     );
   }
   if (load.view === null || request === null) {
-    // Asked for nothing, there is nothing to say; withdrawn as they pressed Pay, there is.
+    // Asked for nothing, there is nothing to say; gone as they pressed Pay, there is.
     if (failure === null) return null;
     return (
       <section className="pd-decision pd-settle" data-register="forest" aria-labelledby={headingId} data-testid="client-deposit">
         <h2 id={headingId}>Your deposit</h2>
-        <p ref={replacedRef} tabIndex={-1} role="alert" className="pd-decision__outcome">{WITHDRAWN}</p>
+        <p ref={replacedRef} tabIndex={-1} role="alert" className="pd-decision__outcome">{load.view === null ? NOT_HERE : WITHDRAWN}</p>
       </section>
     );
   }

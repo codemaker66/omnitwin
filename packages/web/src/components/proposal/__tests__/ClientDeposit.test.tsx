@@ -144,6 +144,18 @@ describe("the deposit section", () => {
     await waitFor(() => { expect(document.activeElement).toBe(words); });
   });
 
+  it("does not call a deposit withdrawn when the link no longer shows it, as once the link has expired", async () => {
+    // The page reads a 404 as null: the request itself may still stand.
+    mockGetShareDeposit.mockResolvedValueOnce(view(REQUEST)).mockResolvedValue(null);
+    mockStartCheckout.mockRejectedValue(new ApiError(404, "Not found", "NOT_FOUND"));
+    render(<ClientDeposit token={TOKEN} returned={null} />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    const words = await screen.findByText("This deposit can no longer be paid on this page. Nothing was charged when you pressed Pay. Please contact the venue team.");
+    await waitFor(() => { expect(document.activeElement).toBe(words); });
+    expect(screen.getByTestId("client-deposit").textContent).not.toContain("withdrawn");
+    expect(screen.queryByTestId("pay-deposit")).toBeNull();
+  });
+
   it("says a try past the hour's limit opened nothing, and to try later", async () => {
     mockGetShareDeposit.mockResolvedValue(view(REQUEST));
     mockStartCheckout.mockRejectedValue(new ApiError(429, "Too many requests", "RATE_LIMITED"));
