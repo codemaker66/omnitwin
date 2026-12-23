@@ -1,6 +1,7 @@
 import type { AccessibilityRequirements, DietarySummary } from "./event-requirements.js";
 import { PHASE_METADATA, type SetupPhase } from "./hallkeeper-accessories.js";
 import type { HallkeeperSheetV2 } from "./hallkeeper-v2.js";
+import { turnedCorners } from "./turned-footprint.js";
 import type { Zone } from "./zone.js";
 
 // ---------------------------------------------------------------------------
@@ -596,16 +597,6 @@ type PlanPiece = NonNullable<HallkeeperSheetV2["floorPlan"]>["objects"][number];
 /** A point or a direction on the floor, in metres: x across the room, z down it. */
 interface FloorPoint { readonly x: number; readonly z: number }
 
-/** A piece's corners on the floor, turned as the plan turns it (the API's footprintCorners). */
-function cornersOf(piece: PlanPiece): readonly FloorPoint[] {
-  const halfW = piece.widthM * piece.scale / 2;
-  const halfD = piece.depthM * piece.scale / 2;
-  const c = Math.cos(piece.rotationY);
-  const s = Math.sin(piece.rotationY);
-  return [[-halfW, -halfD], [halfW, -halfD], [halfW, halfD], [-halfW, halfD]]
-    .map(([u = 0, v = 0]) => ({ x: piece.x + c * u + s * v, z: piece.z - s * u + c * v }));
-}
-
 /** How far two pieces in one line may stand apart, and still set end to end, in metres. */
 const END_TO_END_M = 0.15;
 /** How far their sides may differ and still stand in one line, in metres. */
@@ -637,7 +628,7 @@ function longSides(piece: PlanPiece): readonly { readonly way: FloorPoint; reado
  * end, each edge inclusive.
  */
 function inLineWith(piece: PlanPiece, other: PlanPiece): boolean {
-  const corners = cornersOf(other);
+  const corners = turnedCorners(other);
   return longSides(piece).some(({ way, halfLength, halfWidth }) => {
     const along = corners.map((corner) => (corner.x - piece.x) * way.x + (corner.z - piece.z) * way.z);
     const across = corners.map((corner) => (corner.z - piece.z) * way.x - (corner.x - piece.x) * way.z);
