@@ -48,9 +48,9 @@ export function yieldToMain(): Promise<void> {
 
 /**
  * Hands the main thread back until the next paint opportunity so CSS/SVG/video
- * choreography stays at 60+ fps while heavy procedural geometry or shader
- * codegen runs behind it. Falls back to a short timeout in hidden tabs where
- * requestAnimationFrame pauses, and to yieldToMain in non-DOM test runtimes.
+ * choreography stays at 60+ fps while shader codegen runs behind it. Falls
+ * back to a short timeout in hidden tabs where requestAnimationFrame pauses,
+ * and to yieldToMain in non-DOM test runtimes.
  */
 export function yieldToFrame(signal?: AbortSignal | null): Promise<void> {
   if (signal?.aborted === true) return Promise.resolve();

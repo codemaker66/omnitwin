@@ -1,7 +1,7 @@
 // The walls' relief arriving (hall-arrival.ts): built in slices, the same as built at once.
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseWallRelief, type WallRelief } from "../hall-relief.js";
 import { drawnRelief } from "../hall-walls.js";
 import { buildHallWallGeometry, hallGeometry, hallWallGeometry } from "../hall-geometry.js";
@@ -68,6 +68,30 @@ describe("the relief's arrival", () => {
 
   it("stops without a word when the hall goes before it is done", async () => {
     await expect(prepareWallRelief(freshRelief(), { budgetMs: 0, yieldNow: () => Promise.resolve(), live: () => false })).rejects.toBeInstanceOf(SlicedBuildCancelled);
+  });
+
+  it("builds the initial geometry without waiting for animation frames, handing the thread back between slices", async () => {
+    // A phone's frames come 40 ms and more apart while the arrival covers the room; a build that takes one slice
+    // from each stands idle for the rest. Here none ever comes, nor the 32 ms timeout that stood in for one.
+    const frames = vi.fn(() => 0);
+    vi.stubGlobal("requestAnimationFrame", frames);
+    const timers = vi.spyOn(globalThis, "setTimeout");
+    try {
+      // Modules of its own: what the build makes is kept for the page, and another case here builds it too.
+      vi.resetModules();
+      const fresh = await import("../hall-arrival.js");
+      expect(fresh.isHallInitialGeometryReady()).toBe(false);
+      timers.mockClear();
+      let slices = 0;
+      await fresh.prepareHallInitialGeometry({ onSlice: () => { slices += 1; } });
+      expect(fresh.isHallInitialGeometryReady()).toBe(true);
+      expect(slices, "the page got the thread back while it built").toBeGreaterThan(8);
+      expect(frames).not.toHaveBeenCalled();
+      expect(timers).not.toHaveBeenCalled();
+    } finally {
+      timers.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("builds initial static Grand Hall geometry caches in slices and marks them ready", async () => {
