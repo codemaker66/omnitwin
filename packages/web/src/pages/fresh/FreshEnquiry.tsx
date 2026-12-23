@@ -15,7 +15,7 @@ import {
 import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
-import { enquiryLimitWords } from "../../api/enquiry-limit-words.js";
+import { enquiryFailureWords } from "../../api/enquiry-limit-words.js";
 import { isValidEmail } from "../../lib/email-validation.js";
 import { guestToday } from "../../lib/guest-today.js";
 import {
@@ -32,6 +32,7 @@ import {
   FRESH_ENQUIRY_EMAIL_LABEL,
   FRESH_ENQUIRY_EMAIL_REQUIRED,
   FRESH_ENQUIRY_ERROR,
+  FRESH_ENQUIRY_UNANSWERED,
   FRESH_ENQUIRY_EVENT_LABEL,
   FRESH_ENQUIRY_GUESTS_LABEL,
   FRESH_ENQUIRY_GUESTS_PROMPT,
@@ -306,8 +307,8 @@ export function FreshEnquiry(): ReactElement {
           setSendState("sent");
         })
         .catch((error: unknown) => {
-          // A refusal for the route's limits says which and when (T-963).
-          setSendProblem(enquiryLimitWords(error) ?? FRESH_ENQUIRY_ERROR);
+          // Not sent only where the API refused it; a refusal for one of its limits says which, and when (T-963).
+          setSendProblem(enquiryFailureWords(error, { refused: FRESH_ENQUIRY_ERROR, unanswered: FRESH_ENQUIRY_UNANSWERED }));
           setSendState("error");
         });
     },

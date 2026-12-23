@@ -70,7 +70,7 @@ function queryAsked(query: unknown): "nothing" | "frozen-version" | "other" {
   return frozen ? "frozen-version" : "other";
 }
 
-/** The seconds to wait, off what the limiter throws (index.ts). */
+/** The seconds to wait, off what the limiter throws (middleware/rate-limits.ts). */
 const LimitedSchema = z.object({
   statusCode: z.literal(429),
   error: z.string(),

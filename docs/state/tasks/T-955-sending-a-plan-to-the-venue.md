@@ -88,12 +88,11 @@
   the API's own ("Validation failed", "Configuration not found", "Too many requests"), which part one's form showed.
   Each begins with the Send it speaks of, "Your layout was not sent." until an enquiry from the plan has arrived (the
   table below gives every beginning):
-  - the hourly limit (`RATE_LIMITED`): "Enquiries from this connection have reached the hourly limit. Nothing you
-    typed is lost. You can send it again in about 12 minutes, or ring the venue", with the wait the refusal gives in
-    `details.retryAfterSeconds` rounded up to whole minutes ("in about a minute" for a minute or less); where it gives
-    none, or anything but a number above 0 and at most 3,600, "when the limit clears, at most an hour from now". Said
-    on a later opening, the wait is counted down from when it was given, and once run out it is the second form. The
-    limit is counted by connection, so a whole office shares it: it never says the person sent too many;
+  - one of the route's limits (`RATE_LIMITED`), since T-963 said by the limit the refusal names and the wait it
+    gives: for the plan's own, "This enquiry was not sent. The team already has this plan: it has been sent 10 times
+    in the last hour. Nothing you typed is lost. You can send it again in 12 minutes, or ring the venue"; the others,
+    and what is said on a later opening or where the refusal names no limit, are in
+    [T-963's record](T-963-enquiries-on-one-network.md);
   - a field the route could not take (`VALIDATION_ERROR`, whose details name it): "The venue's system could not take
     the event date. Check it and send again.", naming each field it gave;
   - a plan or venue it takes no enquiries for (`NOT_FOUND`): "The venue is not taking enquiries for this plan. Ring
@@ -179,7 +178,8 @@ The sentences ("[ on {number}]" where the venue publishes a telephone number):
   sent. The team already has your earlier one." or "Another enquiry from this plan did not reach the venue. The team
   already has the one that arrived." Reasons: for a field, "The venue's system could not take {the event date}. Check
   it and send again."; for the plan, "The venue is not taking enquiries for this plan. Ring the venue[ on {number}].";
-  for the hourly limit, as above, with its wait or "when the limit clears, at most an hour from now"; for anything
+  for one of the route's limits, as T-963's record lists them (the plan's own limit always begins "This enquiry was
+  not sent." or "The last enquiry you sent did not reach the venue.", because the team has the plan); for anything
   else, "The venue's system did not accept it. Ring the venue[ on {number}]."
 - **Send:** "Send to Events Team"; "Send it again" while a Send of the plan has no answer; "Send another" once one has
   arrived. While sending: "Sending your layout…", or "Sending another enquiry…" once one has arrived.
@@ -195,7 +195,7 @@ address changed, so the draft is the second's from then on.
 | None yet, form opened | Nothing above the fields. Send to Events Team. Keeps: the draft. | Above: Arrived. Send another. Keeps: arrived. |
 | Sending | Send held, "Sending your layout…". Keeps: 1 unanswered, the draft. | Above: Arrived, still. "Sending another enquiry…". Keeps: arrived, 1 unanswered. |
 | No answer in 35 seconds | Beside Send: Unanswered. Send it again. Keeps: 1 unanswered, the draft. Opened again: above, Unanswered. | Above: Arrived. Beside: Another unanswered. Send another. Opened again: above, Arrived with Another unanswered. |
-| Refused for a field, the plan, the hourly limit, anything else | Beside: "Your layout was not sent." and the reason. Send to Events Team. Said, so not kept; opened again, nothing. | Above: Arrived. Beside: "This enquiry was not sent. The team already has your earlier one." and the reason. Send another. Opened again: Arrived. |
+| Refused for a field, the plan, a limit, anything else | Beside: "Your layout was not sent." and the reason. Send to Events Team. Said, so not kept; opened again, nothing. | Above: Arrived. Beside: "This enquiry was not sent. The team already has your earlier one." and the reason. Send another. Opened again: Arrived. |
 | Arrived | The thank-you, naming the address that went. The draft goes, unless it was changed after that Send (the answer came late): then it stays, and is in the fields when the form is opened again. Opened again: Arrived; Send another. | The same. |
 | Arrived while the form was put away | Opened: Arrived; Send another. | The same. |
 | Refused while the form was put away | Opened: "The layout you sent before did not reach the venue." and the reason, in red, until another is sent. Send to Events Team. | Opened: Arrived, then "Another enquiry from this plan did not reach the venue. The team already has the one that arrived." and the reason, in red. Send another. |
@@ -237,21 +237,15 @@ address changed, so the draft is the second's from then on.
   life at most: the draft, until an answer says the enquiry it was sent as has arrived (so also while a Send is
   unanswered, or after it was refused), a draft changed after that Send, and again from the first key typed for
   another enquiry after that; how many Sends are unanswered; why the latest was refused where no form could say it (a
-  kind, and for the hourly limit when it clears, none of the person's words), until another is sent; and that one
+  kind, and for a limit which one and when it clears, none of the person's words), until another is sent; and that one
   arrived, from then on. A Send that never gets an answer the form can read (the page went, the connection dropped, or
   the server answered with an error) leaves its draft, since the tab cannot tell that it arrived. Where the draft was
   not changed after Send, no address, name or phone of the enquiry is kept once an answer says it has arrived, not
   even to say where the reply will go. Where it was changed, the whole draft is kept as it stands, the fields that
   were not changed among them. What is typed afterwards, for another enquiry, is that enquiry's draft. This is what
   this form writes. What part one's build wrote in a tab that is still open is under Open.
-- **The hourly limit's wait.** The form reads one shape, `details.retryAfterSeconds` in whole seconds, and uses it
-  only when it is a number above 0 and at most 3,600; anything else (missing, words, zero, below zero, not finite,
-  longer) gets "when the limit clears, at most an hour from now". That is true as written: the route takes ten an
-  hour from one address and counts a fixed hour from the first, and a refused Send does not lengthen it. The wait is
-  rounded up and said with "about", so it is never promised too early. Today the answer that reaches the browser
-  carries no wait (the API's error normaliser passes on only `error`, `code` and `details`, and another site's page
-  cannot read `Retry-After`), so the form says the second form until the API sends the wait in `details`, which
-  belongs to the enquiry-limits change.
+- **A limit's wait** is T-963's now: the refusal carries it in its details with the limit it met, and a refusal
+  without them promises no time. This change said "the hourly limit" of a connection, the only limit there was.
 - **Only the latest Send's refusal is said; each answer takes its own Send off the count.** A refusal of a Send that
   a later Send of the plan superseded is not said: the person has sent again, and two refusals or a refusal and a
   doubt would otherwise speak of two Sends as if they were one. Its Send is still taken off the count of those with
@@ -401,12 +395,6 @@ address changed, so the draft is the second's from then on.
   focus, what a Send came to is an alert and also describes Send, in the same words, and Send's name changes in the
   same moment; the frames count alerts and the focused control's name, not its description. Safari and a real phone,
   with its keyboard open, were not checked either.
-- **A limit's wait that has run out by a later opening** falls back to "at most an hour from now", though by the wait
-  it stated the limit has cleared. True as an upper bound.
-- The hourly limit's wait reaches the form only once the API sends `details.retryAfterSeconds` (the enquiry-limits
-  change). That change also counts enquiries per plan, per sender and per network; when both are in, the limit's
-  sentence should follow the limit its refusal names, since "from this connection" fits only the present one, and the
-  case that reads the route's answers from its source has to read the new ones.
 - On master since #665 the enquiry route answers a full database pool with 503 `DB_POOL_FULL` or `DB_UNREACHABLE`
   before anything is stored. The form reads every 5xx as "may or may not have arrived": true, but more cautious than
   it need be for those two codes.

@@ -15,12 +15,20 @@ import {
 import { ActivityIndicator } from "../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../components/shared/EnquiryTrap.js";
 import { submitGuestEnquiry } from "../api/configurations.js";
-import { enquiryLimitWords } from "../api/enquiry-limit-words.js";
+import { enquiryFailureWords, enquiryWasRefused } from "../api/enquiry-limit-words.js";
 import { useFocusTrap } from "../lib/use-focus-trap.js";
 import { isValidEmail } from "../lib/email-validation.js";
 import { guestToday } from "../lib/guest-today.js";
 import { messageLengthProblem } from "../lib/enquiry-message-length.js";
-import { forgetTwinDraftIfSent, readTwinDraft, storeTwinDraft, type TwinEnquiryDraft } from "./twin-enquiry-draft.js";
+import {
+  forgetTwinDraftIfSent,
+  readTwinDraft,
+  storeTwinDraft,
+  twinSendGoesOut,
+  twinSendRefused,
+  twinSendsUnanswered,
+  type TwinEnquiryDraft,
+} from "./twin-enquiry-draft.js";
 import {
   TWIN_ENQUIRE_CLOSE,
   TWIN_ENQUIRE_CTA,
@@ -32,6 +40,7 @@ import {
   TWIN_ENQUIRE_SUBHEAD,
   TWIN_ENQUIRE_SUCCESS_TITLE,
   TWIN_ENQUIRE_TRUST,
+  TWIN_ENQUIRE_UNANSWERED,
   twinEnquireSuccessBody,
   twinEnquireTitle,
 } from "./twin-copy.js";
@@ -66,7 +75,9 @@ export function TwinEnquiryModal({
   const [eventType, setEventType] = useState(draft.eventType);
   const [guestCount, setGuestCount] = useState(draft.guestCount);
   const [message, setMessage] = useState(draft.message);
-  const [error, setError] = useState<string | null>(null);
+  // A form opened again after a send with no answer says so first: with the
+  // draft back in its fields it would read as never sent.
+  const [error, setError] = useState<string | null>(() => (twinSendsUnanswered() > 0 ? TWIN_ENQUIRE_UNANSWERED : null));
   const [emailTouched, setEmailTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -148,6 +159,7 @@ export function TwinEnquiryModal({
           : undefined;
       setIsSubmitting(true);
       const sending: TwinEnquiryDraft = { email, phone, name, eventDate, eventType, guestCount, message };
+      twinSendGoesOut();
       void submitGuestEnquiry({
         // The DATABASE slug, never the twin manifest's asset slug — the two
         // namespaces differ and the asset slug 404s. See TRADES_HALL_ASSET_SLUG.
@@ -169,10 +181,12 @@ export function TwinEnquiryModal({
           setSubmitted(true);
         })
         .catch((err: unknown) => {
-          // A refusal for the route's limits says which and when to send again;
-          // anything else in the form's own words, never the API's or the
-          // client's ("Validation failed", "Network error").
-          setError(enquiryLimitWords(err) ?? TWIN_ENQUIRE_GENERIC_ERROR);
+          // A refusal for the route's limits says which and when to send again,
+          // and a send with no answer that it may have arrived; every word is
+          // the form's own, never the API's or the client's ("Validation
+          // failed", "Network error").
+          if (enquiryWasRefused(err)) twinSendRefused();
+          setError(enquiryFailureWords(err, { refused: TWIN_ENQUIRE_GENERIC_ERROR, unanswered: TWIN_ENQUIRE_UNANSWERED }));
         })
         .finally(() => {
           setIsSubmitting(false);
@@ -230,6 +244,7 @@ export function TwinEnquiryModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="vv-twin-enq-title"
+      aria-describedby={error !== null && sends === 0 ? "vv-twin-enq-problem" : undefined}
       tabIndex={-1}
       onClick={onClose}
     >
@@ -257,9 +272,10 @@ export function TwinEnquiryModal({
 
         {/* What Send found, spoken even when focus does not move (Enter in
             the email field). A new alert each Send, so the same problem
-            found again is heard again (review of #405, F1). */}
+            found again is heard again (review of #405, F1). What the form
+            opened with is read as the dialog's description instead. */}
         {error !== null && (
-          <div key={sends} role="alert" className="vv-twin-enq-error">
+          <div key={sends} id="vv-twin-enq-problem" role={sends === 0 ? undefined : "alert"} className="vv-twin-enq-error">
             {error}
           </div>
         )}

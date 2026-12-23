@@ -75,7 +75,7 @@ describe("PricingPage", () => {
   });
 
   it("says which limit was met and when the enquiry can be sent again, in its own words, when the route refuses it for its limits (T-963)", async () => {
-    const words = "This email address has sent 10 enquiries in the last hour. You can send another in 37 minutes.";
+    const words = "This enquiry was not sent. This email address has sent 10 enquiries in the last hour. You can send it again in 37 minutes.";
     // The route's refusal: its details name the limit and the wait; its message is never shown.
     submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
       { limit: "email", max: 10, retryAfterSeconds: 37 * 60 }));
@@ -87,8 +87,24 @@ describe("PricingPage", () => {
     expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("venue@example.test");
   });
 
+  it.each([
+    ["no answer came", new ApiError(0, "Network error — check your connection", "NETWORK_ERROR")],
+    ["the server failed", new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR")],
+    ["the answer could not be read", new SyntaxError("Unexpected end of JSON input")],
+  ])("says that an enquiry may have arrived when %s, since sending it again may send it twice (T-963)", async (_case, failure) => {
+    submitGuestEnquiry.mockRejectedValueOnce(failure);
+    show();
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "venue@example.test" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send enquiry" })); await Promise.resolve(); });
+
+    expect((await screen.findByRole("alert")).textContent?.trim())
+      .toBe("We could not confirm that this enquiry arrived. Sending it again may send it twice.");
+    expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("venue@example.test");
+    expect(screen.getByRole("button", { name: "Send enquiry" })).toBeDefined();
+  });
+
   it("keeps a failed enquiry retryable rather than silently dropping it", async () => {
-    submitGuestEnquiry.mockRejectedValueOnce(new Error("network"));
+    submitGuestEnquiry.mockRejectedValueOnce(new ApiError(400, "Validation failed", "VALIDATION_ERROR", []));
     show();
     fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "venue@example.test" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send enquiry" })); await Promise.resolve(); });

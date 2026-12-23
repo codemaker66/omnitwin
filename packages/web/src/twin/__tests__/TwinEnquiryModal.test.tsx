@@ -7,7 +7,7 @@ import {
   TRADES_HALL_ENQUIRY_VENUE_SLUG,
 } from "@omnitwin/types";
 import { TwinEnquiryModal } from "../TwinEnquiryModal.js";
-import { TWIN_ENQUIRE_EMAIL_INVALID, TWIN_ENQUIRE_GENERIC_ERROR } from "../twin-copy.js";
+import { TWIN_ENQUIRE_EMAIL_INVALID, TWIN_ENQUIRE_GENERIC_ERROR, TWIN_ENQUIRE_UNANSWERED } from "../twin-copy.js";
 import { pressEnterIn } from "../../test/implicit-submit.js";
 import { ApiError } from "../../api/client.js";
 import { expectOutOfReach, hiddenTrapIn } from "../../test/enquiry-trap.js";
@@ -309,7 +309,7 @@ describe("TwinEnquiryModal", () => {
   });
 
   it("says when a refused guest can send again, and keeps what they typed when the form is closed and opened again, until it is sent (T-963)", async () => {
-    const words = "Many enquiries have been sent from this network in the last hour. You can send yours in 40 minutes.";
+    const words = "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes.";
     submitMock.mockReset();
     // The route's refusal: its details name the limit and the wait; its message is never shown.
     submitMock.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
@@ -387,7 +387,7 @@ describe("TwinEnquiryModal", () => {
     expect(message().value).toBe("Ceilidh after dinner, and a piper.");
   });
 
-  it("says a failure that is not the route's limit in its own words, never the API's or the client's (T-963)", async () => {
+  it("says a refusal that is not the route's limit in its own words, and a send with no answer as one that may have arrived, never in the API's or the client's (T-963)", async () => {
     const failures = [
       new ApiError(400, "Validation failed", "VALIDATION_ERROR", []),
       new ApiError(404, "Venue not found", "NOT_FOUND"),
@@ -400,12 +400,78 @@ describe("TwinEnquiryModal", () => {
     for (const failure of failures) {
       submitMock.mockRejectedValueOnce(failure);
       fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
-      await waitFor(() => { expect(screen.getByRole("alert").textContent).toBe(TWIN_ENQUIRE_GENERIC_ERROR); });
+      const words = failure.status >= 400 && failure.status < 500 ? TWIN_ENQUIRE_GENERIC_ERROR : TWIN_ENQUIRE_UNANSWERED;
+      await waitFor(() => { expect(screen.getByRole("alert").textContent).toBe(words); });
       expect(screen.queryByText(failure.message)).toBeNull();
       await waitFor(() => { expect(screen.queryByRole("button", { name: /sending/i })).toBeNull(); });
     }
     expect(submitMock).toHaveBeenCalledTimes(failures.length);
     expect(screen.getByLabelText<HTMLInputElement>(/^email/i).value).toBe("guest@example.test");
+  });
+
+  // The draft comes back with the form, so without these words a form opened
+  // again after a lost answer would read as one never sent, and sending it
+  // would be a second enquiry the guest did not know of.
+  describe("a form opened again after a send with no answer (T-963)", () => {
+    const emailField = (): HTMLInputElement => screen.getByLabelText<HTMLInputElement>(/^email/i);
+    const describedBy = (): string => (screen.getByRole("dialog").getAttribute("aria-describedby") ?? "").split(" ")
+      .map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    async function sendAndFail(failure: Error): Promise<void> {
+      submitMock.mockRejectedValueOnce(failure);
+      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+      await screen.findByRole("alert");
+      await waitFor(() => { expect(screen.queryByRole("button", { name: /sending/i })).toBeNull(); });
+    }
+    function openAgain(): void {
+      cleanup();
+      renderModal();
+    }
+    const lost = new ApiError(0, "Network error — check your connection", "NETWORK_ERROR");
+    const refused = new ApiError(400, "Validation failed", "VALIDATION_ERROR", []);
+
+    beforeEach(() => {
+      submitMock.mockReset();
+      renderModal();
+      fireEvent.change(emailField(), { target: { value: "guest@example.test" } });
+    });
+
+    it("says first that it may have arrived, and what sending again would do, with the draft in its fields", async () => {
+      await sendAndFail(lost);
+      expect(screen.getByRole("alert").textContent).toBe(TWIN_ENQUIRE_UNANSWERED);
+      openAgain();
+      expect(emailField().value).toBe("guest@example.test");
+      expect(screen.getByText(TWIN_ENQUIRE_UNANSWERED)).toBeTruthy();
+      expect(describedBy(), "heard as the form opens").toBe(TWIN_ENQUIRE_UNANSWERED);
+      expect(screen.queryByRole("alert"), "and so not an alert as well").toBeNull();
+    });
+
+    it("says so too when the form was closed while the enquiry was on its way", async () => {
+      submitMock.mockReturnValueOnce(new Promise(() => undefined));
+      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+      await waitFor(() => { expect(submitMock).toHaveBeenCalledTimes(1); });
+      openAgain();
+      expect(screen.getByText(TWIN_ENQUIRE_UNANSWERED)).toBeTruthy();
+    });
+
+    it("says nothing of a send that was refused: it never reached the venue", async () => {
+      await sendAndFail(refused);
+      openAgain();
+      expect(screen.queryByText(TWIN_ENQUIRE_UNANSWERED)).toBeNull();
+      expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBeNull();
+    });
+
+    it("still says it after a later send is refused, and no more once one has arrived", async () => {
+      await sendAndFail(lost);
+      await sendAndFail(refused);
+      openAgain();
+      expect(screen.getByText(TWIN_ENQUIRE_UNANSWERED), "the first may still have arrived").toBeTruthy();
+      submitMock.mockResolvedValueOnce({ enquiryId: "e9", message: "ok" });
+      fireEvent.submit(screen.getByTestId("twin-enquiry-form"));
+      await screen.findByText("guest@example.test");
+      openAgain();
+      expect(screen.queryByText(TWIN_ENQUIRE_UNANSWERED)).toBeNull();
+      expect(emailField().value).toBe("");
+    });
   });
 
   it("shows work during submission and removes it on failure", async () => {

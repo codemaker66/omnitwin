@@ -34,10 +34,13 @@ import type { PlacedItem } from "../../../lib/placement.js";
 import * as plannerTruthFixtures from "../cockpit/__tests__/planner-truth-fixtures.js";
 
 const theClient = await vi.importActual<typeof import("../../../api/configurations.js")>("../../../api/configurations.js");
-/** The error the app's own client makes of the enquiry route's answer to a Send over its hourly limit (packages/api
- *  src/index.ts; the error normaliser passes the body on as { error, code }). */
+/** The error the app's own client makes of the enquiry route's answer to a Send over its network's hourly limit
+ *  (packages/api src/services/enquiry-limits.ts; the error normaliser passes the body on whole). */
 async function refusedForTheHour(): Promise<unknown> {
-  const body = { error: "Too many requests — please slow down.", code: "RATE_LIMITED" };
+  const body = {
+    error: "Many enquiries have been sent from this network in the last hour. You can send yours in 12 minutes.",
+    code: "RATE_LIMITED", details: { limit: "network", max: 60, retryAfterSeconds: 720 },
+  };
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(JSON.stringify(body), { status: 429, headers: { "Content-Type": "application/json" } }))));
   try {
     await theClient.submitGuestEnquiry({ configurationId: "cfg-1", email: "guest@example.test" });
@@ -49,8 +52,8 @@ async function refusedForTheHour(): Promise<unknown> {
   throw new Error("the client took a refusal for an answer");
 }
 const LIMITED = await refusedForTheHour();
-const LIMITED_NOW = "Your layout was not sent. Enquiries from this connection have reached the hourly limit. Nothing you typed is lost. "
-  + "You can send it again when the limit clears, at most an hour from now, or ring the venue.";
+const LIMITED_NOW = "Your layout was not sent. Many enquiries have been sent from this network in the last hour. Nothing you typed is lost. "
+  + "You can send it again in 12 minutes, or ring the venue.";
 
 // Drafts persist per tab (E-08), so no test inherits another's typing.
 beforeEach(() => { sessionStorage.clear(); });

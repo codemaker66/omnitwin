@@ -5,7 +5,7 @@ import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENUE_ACCESS_ENQUIRY_TYPE } from "@omni
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ApiError } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
-import { enquiryLimitWords } from "../../api/enquiry-limit-words.js";
+import { enquiryLimitRefusal, enquiryLimitWords, type EnquiryLimitRefusal } from "../../api/enquiry-limit-words.js";
 import { getAuthReturnTo } from "../../lib/auth-return.js";
 import { letPageGo } from "../../lib/page-leave.js";
 import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
@@ -105,11 +105,11 @@ interface RequestMemory {
   readonly open: boolean;
   readonly note: string;
   readonly state: RequestState;
-  /** Which of the route's limits refused the request and when it can be sent again; null for any other end. */
-  readonly limitWords: string | null;
+  /** The limit the request was refused for, and when; null for any other end. */
+  readonly limited: { readonly refusal: EnquiryLimitRefusal; readonly at: number } | null;
 }
 
-const FRESH_REQUEST: RequestMemory = { open: false, note: "", state: "idle", limitWords: null };
+const FRESH_REQUEST: RequestMemory = { open: false, note: "", state: "idle", limited: null };
 
 /** The request forms of the sign-in at the card, one for each venue. */
 interface RequestsOfSignIn {
@@ -147,14 +147,19 @@ function RequestAccessForm({ desk, email, signIn, memory, remember }: {
   readonly memory: RequestMemory;
   readonly remember: RememberRequest;
 }): React.ReactElement {
-  const { open, note, state, limitWords } = memory;
+  const { open, note, state, limited } = memory;
+  /** When this form was drawn: a refusal the card kept from before is said as it stands now, not as it stood then. */
+  const [openedAt] = useState(() => Date.now());
+  const limitWords = limited === null ? null : openedAt > limited.at
+    ? enquiryLimitWords(limited.refusal, "before", openedAt)
+    : enquiryLimitWords(limited.refusal, "now", limited.at);
   const venueSlug = desk.venueSlug;
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
-    remember(signIn, venueSlug, { state: "sending", limitWords: null });
+    remember(signIn, venueSlug, { state: "sending", limited: null });
     let answered: RequestState;
-    let words: string | null = null;
+    let answeredLimited: RequestMemory["limited"] = null;
     try {
       await submitGuestEnquiry({
         venueSlug,
@@ -170,11 +175,13 @@ function RequestAccessForm({ desk, email, signIn, memory, remember }: {
     } catch (error) {
       // Nothing is sent for another venue in its place, whatever the failure.
       answered = failedRequestState(error);
-      words = enquiryLimitWords(error);
+      const at = Date.now();
+      const refusal = enquiryLimitRefusal(error, at);
+      if (refusal !== null) answeredLimited = { refusal, at };
     }
     // An answer that comes once another sign-in has the card belongs to nobody here now.
     if (signInAt(useAuthStore.getState()) !== signIn) return;
-    remember(signIn, venueSlug, { state: answered, limitWords: words });
+    remember(signIn, venueSlug, { state: answered, limited: answeredLimited });
   };
 
   if (state === "sent") {
@@ -203,15 +210,14 @@ function RequestAccessForm({ desk, email, signIn, memory, remember }: {
       <textarea id="workspace-access-note" name="note" rows={3} maxLength={500} value={note}
         aria-describedby="workspace-access-desk"
         disabled={sending} onChange={(event) => { remember(signIn, venueSlug, { note: event.target.value }); }} />
-      {/* Once the venue is known to take no requests, sending again cannot help, and each try would spend one of
-          the few requests an hour the public route allows this connection. The note stays, to copy. */}
+      {/* Once the venue is known to take no requests, sending again cannot help. The note stays, to copy. */}
       {state !== "unreachable" && (
         <button type="submit" disabled={sending} aria-busy={sending}>
           {sending && <ActivityIndicator size={18} />}
           {sending ? "Sending…" : "Send request"}
         </button>
       )}
-      {state === "error" && <p role="alert">{limitWords ?? "That request did not send. Please try again."}</p>}
+      {state === "error" && <p role="alert">That request did not send. {limitWords ?? "Please try again."}</p>}
       {state === "unconfirmed" && (
         <p role="alert">We could not confirm that this request arrived. Sending it again may record it twice.</p>
       )}

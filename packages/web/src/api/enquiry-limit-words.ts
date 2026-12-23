@@ -2,52 +2,111 @@ import { z } from "zod";
 import { ApiError } from "./client.js";
 
 // ---------------------------------------------------------------------------
-// What a guest reads when the public enquiry route refuses a send for its
-// limits (T-963), in the forms' own words: which limit was met and when they
-// can send again. Every form that sends an enquiry shows these words and keeps
-// what was typed.
+// What a person reads when a public enquiry they sent did not go through, in
+// the forms' own words, never the API's (T-963).
 //
-// The words are made here from the refusal's details, never taken from the
-// API's message: the limit met, how many it takes, and the wait in seconds
-// (packages/api services/enquiry-limits.ts, enquiryRefusalBody). The web app
-// calls the API from another origin and cannot read Retry-After, so the wait
-// comes in the body. A refusal without readable details (an API from before
-// them, or any other limiter) gets no words here: the form says it in its own
-// words for a failure, and never shows the API's.
+// The enquiry route refuses a send for one of its limits with details: which
+// limit was met, how many it takes, and the wait in seconds (packages/api
+// services/enquiry-limits.ts, enquiryRefusalBody). The web app calls the API
+// from another origin and cannot read Retry-After, so the wait comes in the
+// body. A refusal whose details cannot be read (an API from before them, or
+// another limiter) gets no words here: each form says it in its own, which
+// claim no wait.
+//
+// A refusal is an answer in the 400s: the API gives those before it stores
+// anything, so the enquiry was not sent. Any other end (no answer, a server
+// error, an answer that cannot be read) may come after it was stored, and the
+// route cannot tell a second enquiry from the first: "not sent" is never said
+// of it, and the person is told before they send again.
 // ---------------------------------------------------------------------------
 
+/** The longest wait the route's limits give, in seconds: the hour they are counted over. */
+const LONGEST_WAIT_SECONDS = 3600;
+
+const LimitMetSchema = z.enum(["plan", "email", "network", "posts"]);
 const RefusalDetailsSchema = z.object({
-  limit: z.enum(["plan", "email", "network", "posts"]),
+  limit: LimitMetSchema,
   max: z.number().int().positive(),
-  retryAfterSeconds: z.number().int().nonnegative(),
+  retryAfterSeconds: z.number().int().positive().max(LONGEST_WAIT_SECONDS),
 });
 
-/** When a refused guest can send again, as a person says it, rounded up: "in a minute", "in 37 minutes", "in an hour". */
-export function enquirySendAgainIn(retryAfterSeconds: number): string {
-  if (retryAfterSeconds <= 60) return "in a minute";
-  const minutes = Math.ceil(retryAfterSeconds / 60);
-  return minutes >= 60 ? "in an hour" : `in ${String(minutes)} minutes`;
+/** A refusal for one of the enquiry route's limits: which, how many it takes, and when it takes this sender again,
+ *  by this browser's clock. */
+export const EnquiryLimitRefusalSchema = z.object({
+  limit: LimitMetSchema,
+  max: z.number().int().positive(),
+  clearsAt: z.number(),
+});
+export type EnquiryLimitRefusal = z.infer<typeof EnquiryLimitRefusalSchema>;
+
+/** Whether the API refused what was sent: it answers in the 400s only before it stores anything. */
+export function enquiryWasRefused(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500;
 }
 
-/**
- * The words for a refusal the enquiry route gave for its limits (429,
- * RATE_LIMITED, with its details). Null for any other failure, which each form
- * words for itself.
- */
-export function enquiryLimitWords(error: unknown): string | null {
-  if (!(error instanceof ApiError) || error.status !== 429 || error.code !== "RATE_LIMITED") return null;
+/** The limit an enquiry was refused for (429, RATE_LIMITED, with its details); null for any other failure. */
+export function enquiryLimitRefusal(error: unknown, now: number): EnquiryLimitRefusal | null {
+  if (!enquiryWasRefused(error) || error.status !== 429 || error.code !== "RATE_LIMITED") return null;
   const details = RefusalDetailsSchema.safeParse(error.details);
   if (!details.success) return null;
   const { limit, max, retryAfterSeconds } = details.data;
-  const when = enquirySendAgainIn(retryAfterSeconds);
+  return { limit, max, clearsAt: now + retryAfterSeconds * 1000 };
+}
+
+/** Whether a refusal is said beside the Send it answers, or later, of one sent before. */
+export type RefusalSaid = "now" | "before";
+
+/**
+ * Which limit was met, as a person says it. The plan's own is counted from
+ * enquiries the venue has, so it says that the team has the plan. Said later,
+ * it speaks of the time of that send, whatever has cleared or whichever
+ * network the person is on by then.
+ */
+export function enquiryLimitMet({ limit, max }: EnquiryLimitRefusal, said: RefusalSaid): string {
+  const now = said === "now";
   switch (limit) {
     case "plan":
-      return `This plan has been sent ${String(max)} times in the last hour. You can send it again ${when}.`;
+      return now
+        ? `The team already has this plan: it has been sent ${String(max)} times in the last hour.`
+        : `The team already has this plan: it had been sent ${String(max)} times in an hour.`;
     case "email":
-      return `This email address has sent ${String(max)} enquiries in the last hour. You can send another ${when}.`;
+      return now
+        ? `This email address has sent ${String(max)} enquiries in the last hour.`
+        : `The email address it gave had sent ${String(max)} enquiries in an hour.`;
     case "network":
-      return `Many enquiries have been sent from this network in the last hour. You can send yours ${when}.`;
+      return now
+        ? "Many enquiries have been sent from this network in the last hour."
+        : "Many enquiries had been sent from the same network in an hour.";
     case "posts":
-      return `Too many enquiries are coming from this network just now. You can send yours ${when}.`;
+      return now
+        ? "Too many enquiries are coming from this network just now."
+        : "Too many enquiries were coming from the same network at once.";
   }
+}
+
+/** When it can be sent again, as said at `at`, rounded up so that it is never too early: "in a minute",
+ *  "in 37 minutes", "in an hour", or "now" once the wait has run out. */
+export function enquirySendAgainWhen({ clearsAt }: EnquiryLimitRefusal, at: number): string {
+  const minutes = Math.ceil((clearsAt - at) / 60_000);
+  if (minutes <= 0) return "now";
+  if (minutes === 1) return "in a minute";
+  return minutes >= 60 ? "in an hour" : `in ${String(minutes)} minutes`;
+}
+
+/** Both sentences: which limit was met, and when it can be sent again. */
+export function enquiryLimitWords(refusal: EnquiryLimitRefusal, said: RefusalSaid, at: number): string {
+  return `${enquiryLimitMet(refusal, said)} You can send it again ${enquirySendAgainWhen(refusal, at)}.`;
+}
+
+/**
+ * What a form says when Send did not end in an arrival: that the enquiry was
+ * not sent, the limit it met and the wait, where that is why; the form's own
+ * words for any other refusal; and the form's own for a send with no answer,
+ * which may have arrived.
+ */
+export function enquiryFailureWords(error: unknown, words: { readonly refused: string; readonly unanswered: string }): string {
+  if (!enquiryWasRefused(error)) return words.unanswered;
+  const now = Date.now();
+  const refusal = enquiryLimitRefusal(error, now);
+  return refusal === null ? words.refused : `This enquiry was not sent. ${enquiryLimitWords(refusal, "now", now)}`;
 }

@@ -119,7 +119,7 @@ describe("FreshEnquiry — the enquiry it posts", () => {
   });
 
   it("says which limit was met and when the visitor can send again, in its own words, when the route refuses for its limits, and keeps what they typed (T-963)", async () => {
-    const words = "Many enquiries have been sent from this network in the last hour. You can send yours in 40 minutes.";
+    const words = "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes.";
     // The route's refusal: its details name the limit and the wait; its message is never shown.
     mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
       { limit: "network", max: 60, retryAfterSeconds: 40 * 60 }));
@@ -131,11 +131,23 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
   });
 
-  it("keeps the draft and the telephone when the post fails", async () => {
-    mocks.submitGuestEnquiry.mockRejectedValueOnce(new Error("offline"));
+  it.each([
+    ["the API refused it", new ApiError(400, "Validation failed", "VALIDATION_ERROR", []), "Enquiry not sent. Try again, or call the hall."],
+    ["a limit's refusal does not say which it was", new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED"),
+      "Enquiry not sent. Try again, or call the hall."],
+    // It may have been stored before the answer was lost: never "not sent" (T-963).
+    ["no answer came", new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"),
+      "No answer came back to say whether this enquiry reached the hall. Please call before you send it again."],
+    ["the server failed", new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR"),
+      "No answer came back to say whether this enquiry reached the hall. Please call before you send it again."],
+    ["the answer could not be read", new SyntaxError("Unexpected end of JSON input"),
+      "No answer came back to say whether this enquiry reached the hall. Please call before you send it again."],
+  ])("keeps the draft and the telephone when %s, and says no more than it knows", async (_case, failure, words) => {
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(failure);
     render(<FreshEnquiry />);
-    send();
-    expect((await screen.findByRole("alert")).textContent).toBe("Enquiry not sent. Try again, or call the hall.");
+    send("couple@example.test");
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
+    expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("couple@example.test");
     expect(screen.getByRole("button", { name: "Send enquiry" })).toBeTruthy();
     expect(document.querySelector('a[href^="tel:"]')).toBeTruthy();
     expect(document.querySelector('a[href^="mailto:"]')).toBeNull();
