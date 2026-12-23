@@ -903,6 +903,11 @@ describe("DiaryBoardPage", () => {
     expect(screen.getByRole("button", { name: "Undo" })).toBeDefined();
   });
 
+  /** A notice is kept for somebody signed in, and shown to them alone. */
+  function signedIn(): void {
+    act(() => { useAuthStore.setState({ accessStatus: "ready" }); });
+  }
+
   async function moveLater(): Promise<void> {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Timeline" }));
@@ -933,16 +938,27 @@ describe("DiaryBoardPage", () => {
     expect(writeIds[1]).toBe(writeIds[0]);
   });
 
-  it("says it cannot say whether a move was saved when it is never answered, and reads the board again", async () => {
+  it("says it cannot say whether a move was saved when it is never answered, until that is dismissed, and reads the board again", async () => {
     updateBookingAsSeenMock.mockReset().mockRejectedValue(new ApiError(502, "Bad gateway", "UNKNOWN"));
-    await moveLater();
-    const reads = getCalendarMock.mock.calls.length;
-    expect(await screen.findByText(
-      "The Diary did not say whether MacLeod wedding was moved. The board is being read again to show where it stands.",
-    )).toBeDefined();
+    signedIn();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    try {
+      await moveLater();
+      const unheard = "The Diary did not say whether MacLeod wedding was moved. Look where it stands on the board before you move it again.";
+      const notices = screen.getByRole("status", { name: "Notifications" });
+      expect(await within(notices).findByText(unheard)).toBeDefined();
+      // Half a minute on it stands: nobody may have been looking.
+      act(() => { vi.advanceTimersByTime(30_000); });
+      expect(within(notices).getByText(unheard)).toBeDefined();
+      fireEvent.click(within(notices).getByRole("button", { name: /^Dismiss/u }));
+      expect(screen.queryByText(unheard)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-    await waitFor(() => { expect(getCalendarMock.mock.calls.length).toBeGreaterThan(reads); });
+    // Read when it opened, and again for this.
+    await waitFor(() => { expect(getCalendarMock.mock.calls.filter((call) => call[1] === THIS_WEEK)).toHaveLength(2); });
   });
 
   // The connection that lost the first answer can keep the sign-in from being
@@ -955,9 +971,10 @@ describe("DiaryBoardPage", () => {
     const readsOfThisWeek = (): number => getCalendarMock.mock.calls.filter((call) => call[1] === THIS_WEEK).length;
     updateBookingAsSeenMock.mockReset().mockRejectedValueOnce(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))
       .mockRejectedValueOnce(new ApiError(status, message, code));
+    signedIn();
     await moveLater();
     expect(await screen.findByText(
-      "The Diary did not say whether MacLeod wedding was moved. The board is being read again to show where it stands.",
+      "The Diary did not say whether MacLeod wedding was moved. Look where it stands on the board before you move it again.",
     )).toBeDefined();
     expect(screen.queryByText(/could not be saved/u)).toBeNull();
     expect(updateBookingAsSeenMock).toHaveBeenCalledTimes(2);
@@ -968,8 +985,7 @@ describe("DiaryBoardPage", () => {
   // The drawer that asked has gone, so the page says it, until it is dismissed.
   it("says what is not known of a save once its drawer has been left, and reads the board again", async () => {
     updateBookingAsSeenMock.mockReset().mockRejectedValue(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"));
-    // A notice is kept for somebody signed in, and shown to them alone.
-    act(() => { useAuthStore.setState({ accessStatus: "ready" }); });
+    signedIn();
     renderPage();
     fireEvent.keyDown(await screen.findByRole("button", { name: /MacLeod wedding — Provisional/ }), { key: "Enter" });
     const drawer = await screen.findByRole("dialog", { name: "Booking details" });

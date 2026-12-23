@@ -754,9 +754,11 @@ export function DiaryBoardPage(): ReactElement {
           const message = movedSince
             ? (mine.overlapped ? BOARD_COPY.undo.failed : BOARD_COPY.undo.movedSince(title))
             : taken ? BOARD_COPY.undo.slotTaken
-              : changedStanding ? BOARD_COPY.undo.changedSince(title)
-              : outcomeUnknown ? BOARD_COPY.undo.unheard(title) : BOARD_COPY.undo.failed;
-          setToast({ key: Date.now(), message, showUndo: false });
+              : changedStanding ? BOARD_COPY.undo.changedSince(title) : BOARD_COPY.undo.failed;
+          // What nobody knows is for the person who asked, until they dismiss
+          // it: they may be looking elsewhere, and nothing else will tell them.
+          if (outcomeUnknown) useToastStore.getState().addToast(BOARD_COPY.undo.unheard(title), "error", { stay: true, person: userId });
+          else setToast({ key: Date.now(), message, showUndo: false });
           if (taken || changedStanding || movedSince || outcomeUnknown) refetch();
         })
         .finally(() => {
@@ -765,7 +767,7 @@ export function DiaryBoardPage(): ReactElement {
           setPendingMoves((count) => count - 1);
         });
     },
-    [readSince, refetch, refetchAndWait],
+    [readSince, refetch, refetchAndWait, userId],
   );
 
   const handleCommit = useCallback(

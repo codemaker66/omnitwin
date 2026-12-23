@@ -659,8 +659,9 @@ export const BOARD_COPY = {
     action: "Undo",
     undone: "Move undone.",
     failed: "That move could not be saved — the board has been restored.",
+    /** Stays until it is dismissed, so it says nothing of this moment. */
     unheard: (title: string): string =>
-      `The Diary did not say whether ${title.trim() === "" ? "that booking" : title.trim()} was moved. The board is being read again to show where it stands.`,
+      `The Diary did not say whether ${title.trim() === "" ? "that booking" : title.trim()} was moved. Look where it stands on the board before you move it again.`,
     slotTaken: "Another booking is confirmed in that room at that time, so nothing was moved. The board is being read again.",
     /** A move refused because the booking ended or changed its standing as
      *  the move was made. */
