@@ -760,6 +760,13 @@ export const UpdateTurnaroundRuleSchema = z.object({
 });
 export type UpdateTurnaroundRule = z.infer<typeof UpdateTurnaroundRuleSchema>;
 
+/** Removing a rule. The query, because a DELETE carries no body. */
+export const RetireTurnaroundRuleQuerySchema = z.object({
+  /** The rule's updatedAt as the person removing it last saw it: a time set
+   *  since stays, and is shown. Absent from a page opened before this existed. */
+  expectedUpdatedAt: IsoInstantSchema.optional(),
+});
+
 // ---------------------------------------------------------------------------
 // Conflict engine v0 output (Canon §4). Severity is graded, explanations are
 // plain English, and unchecked things say `not_checked` — never OK.

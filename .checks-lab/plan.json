@@ -9,7 +9,7 @@
      "workers": 1,
      "expect": "fail",
      "old": {
-      "commit": "60166a12165d7142f5b81e99640dd5ec62aa07be",
+      "commit": "33aa97f37ad80200402726185521ea7755aeb5dc",
       "paths": [
        "packages/api/src/routes/admin-jobs.ts",
        "packages/api/src/services/jobs/alerts.ts",
@@ -26,7 +26,7 @@
      "pkg": "web",
      "expect": "fail",
      "old": {
-      "commit": "60166a12165d7142f5b81e99640dd5ec62aa07be",
+      "commit": "33aa97f37ad80200402726185521ea7755aeb5dc",
       "paths": [
        "packages/web/src/components/dashboard/StuckWork.tsx",
        "packages/web/src/components/dashboard/StuckJobRow.tsx"
@@ -201,7 +201,7 @@
     },
     {
      "name": "build-before",
-     "run": "bash .checks-lab/build-frames.sh 60166a12165d7142f5b81e99640dd5ec62aa07be \"$RUNNER_TEMP/builds/before\""
+     "run": "bash .checks-lab/build-frames.sh 33aa97f37ad80200402726185521ea7755aeb5dc \"$RUNNER_TEMP/builds/before\""
     },
     {
      "name": "frames-before",
@@ -233,6 +233,7 @@
     "names": [
      "lost-answer-said-as-a-refusal",
      "server-failure-said-as-a-refusal",
+     "timeout-said-as-a-refusal",
      "refusal-said-as-untold",
      "unreadable-answer-said-as-a-refusal",
      "known-failure-said-as-untold",

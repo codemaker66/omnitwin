@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ClientDepositView, DepositPaymentView, DepositRequestView } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import { ClientDeposit, depositAskWords, depositStandingWords } from "../ClientDeposit.js";
@@ -87,6 +87,21 @@ describe("the deposit section", () => {
     expect(window.sessionStorage.getItem("venviewer.deposit-return.token")).toBe(TOKEN);
   });
 
+  it("lets Pay work again, on the deposit read again, when the browser brings the page back as it left for Stripe", async () => {
+    mockGetShareDeposit.mockResolvedValueOnce(view(REQUEST)).mockResolvedValue(view({ ...REQUEST, amountMinor: 40_000 }));
+    mockStartCheckout.mockResolvedValue("https://checkout.stripe.com/c/pay/cs_test_1");
+    render(<ClientDeposit token={TOKEN} returned={null} />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    await waitFor(() => { expect(assign).toHaveBeenCalledTimes(1); });
+    // Shown for the first time, a page says so too, and nothing changes.
+    act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false })); });
+    expect(screen.getByTestId("pay-deposit").hasAttribute("disabled")).toBe(true);
+    expect(mockGetShareDeposit).toHaveBeenCalledTimes(1);
+    act(() => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
+    await waitFor(() => { expect(screen.getByTestId("pay-deposit").textContent).toBe("Pay £400.00"); });
+    expect(screen.getByTestId("pay-deposit").hasAttribute("disabled")).toBe(false);
+  });
+
   it("says plainly when Stripe cannot be reached, and Pay works again", async () => {
     mockGetShareDeposit.mockResolvedValue(view(REQUEST));
     mockStartCheckout.mockRejectedValue(new ApiError(502, "Stripe could not be reached. Nothing was charged. Please try again in a moment.", "PAYMENT_PROVIDER_UNAVAILABLE"));
@@ -95,6 +110,74 @@ describe("the deposit section", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Nothing was charged");
     expect(screen.getByTestId("pay-deposit").hasAttribute("disabled")).toBe(false);
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  // A request the API says has changed is never offered as it was.
+  const REPLACED: DepositRequestView = { ...REQUEST, id: "9c6d4f7e-1d0b-4e37-9a38-7b1f2f0c9d12", basis: "amount", percentBasisPoints: null, amountMinor: 40_000 };
+
+  it.each([
+    ["replaced", new ApiError(409, "changed", "DEPOSIT_REQUEST_CHANGED")],
+    ["gone", new ApiError(404, "Not found", "NOT_FOUND")],
+  ])("takes away a request that was %s until the deposit can be read again", async (_why, refusal) => {
+    mockGetShareDeposit.mockResolvedValueOnce(view(REQUEST)).mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR"))
+      .mockRejectedValueOnce(new ApiError(0, "Network error", "NETWORK_ERROR")).mockResolvedValue(view(REPLACED));
+    mockStartCheckout.mockRejectedValue(refusal);
+    render(<ClientDeposit token={TOKEN} returned={null} />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    const words = "This deposit request changed while the page was open, and it could not be read again just now. Check again to see it as it stands. Nothing was charged when you pressed Pay.";
+    const alert = await screen.findByText(words);
+    await waitFor(() => { expect(document.activeElement).toBe(alert); });
+    expect(screen.queryByTestId("pay-deposit")).toBeNull();
+    expect(screen.getByTestId("client-deposit").textContent).not.toContain("£625.00");
+    // Still out of reach: the same sentence, and still nothing to pay.
+    fireEvent.click(screen.getByTestId("deposit-check-again"));
+    await waitFor(() => { expect(mockGetShareDeposit).toHaveBeenCalledTimes(3); });
+    await waitFor(() => { expect(screen.getByTestId("deposit-check-again").getAttribute("aria-disabled")).toBe("false"); });
+    expect(screen.queryByTestId("pay-deposit")).toBeNull();
+    // Back online: the request in force, to pay as it now stands.
+    fireEvent.click(screen.getByTestId("deposit-check-again"));
+    expect((await screen.findByTestId("pay-deposit")).textContent).toContain("Pay £400.00");
+    expect(screen.getByRole("alert").textContent).toBe("This deposit request changed while the page was open. It is shown as it now stands.");
+    expect(mockStartCheckout).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers no second payment of one already on its way when the deposit cannot be read again", async () => {
+    mockGetShareDeposit.mockResolvedValueOnce(view(REQUEST)).mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+    mockStartCheckout.mockRejectedValue(new ApiError(409, "settling", "DEPOSIT_SETTLING"));
+    render(<ClientDeposit token={TOKEN} returned={null} />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    expect(await screen.findByText("This deposit has been paid, or is being paid. Where it stands could not be read just now.")).toBeTruthy();
+    expect(screen.queryByTestId("pay-deposit")).toBeNull();
+  });
+
+  it("says the venue withdrew the deposit when that is what the read finds, and does not just vanish", async () => {
+    mockGetShareDeposit.mockResolvedValueOnce(view(REQUEST)).mockResolvedValue(view(null));
+    mockStartCheckout.mockRejectedValue(new ApiError(409, "changed", "DEPOSIT_REQUEST_CHANGED"));
+    render(<ClientDeposit token={TOKEN} returned={null} />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    const words = await screen.findByText("The venue team has withdrawn this deposit request. Nothing was charged when you pressed Pay.");
+    await waitFor(() => { expect(document.activeElement).toBe(words); });
+  });
+
+  it("does not call a deposit withdrawn when the link no longer shows it, as once the link has expired", async () => {
+    // The page reads a 404 as null: the request itself may still stand.
+    mockGetShareDeposit.mockResolvedValueOnce(view(REQUEST)).mockResolvedValue(null);
+    mockStartCheckout.mockRejectedValue(new ApiError(404, "Not found", "NOT_FOUND"));
+    render(<ClientDeposit token={TOKEN} returned={null} />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    const words = await screen.findByText("This deposit can no longer be paid on this page. Nothing was charged when you pressed Pay. Please contact the venue team.");
+    await waitFor(() => { expect(document.activeElement).toBe(words); });
+    expect(screen.getByTestId("client-deposit").textContent).not.toContain("withdrawn");
+    expect(screen.queryByTestId("pay-deposit")).toBeNull();
+  });
+
+  it("says a try past the hour's limit opened nothing, and to try later", async () => {
+    mockGetShareDeposit.mockResolvedValue(view(REQUEST));
+    mockStartCheckout.mockRejectedValue(new ApiError(429, "Too many requests", "RATE_LIMITED"));
+    render(<ClientDeposit token={TOKEN} returned={null} />);
+    fireEvent.click(await screen.findByTestId("pay-deposit"));
+    expect((await screen.findByRole("alert")).textContent).toContain("Please try again later, or contact the venue team.");
+    expect(screen.getByTestId("pay-deposit")).toBeTruthy();
   });
 
   it("shows a withdrawn request a payment settled on read only, with no Pay", async () => {

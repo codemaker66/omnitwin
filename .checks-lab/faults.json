@@ -121,33 +121,38 @@
  },
  "lost-answer-said-as-a-refusal": {
   "file": "packages/web/src/components/dashboard/StuckWork.tsx",
-  "from": "  return error.status === 0 || error.status >= 500;",
-  "to": "  return error.status > 500;"
+  "from": "  return saveMayHaveLanded(error);",
+  "to": "  return saveMayHaveLanded(error) && !(error instanceof ApiError && error.status === 0);"
  },
  "server-failure-said-as-a-refusal": {
   "file": "packages/web/src/components/dashboard/StuckWork.tsx",
-  "from": "  return error.status === 0 || error.status >= 500;",
-  "to": "  return error.status === 0;"
+  "from": "  return saveMayHaveLanded(error);",
+  "to": "  return saveMayHaveLanded(error) && !(error instanceof ApiError && error.status >= 500);"
+ },
+ "timeout-said-as-a-refusal": {
+  "file": "packages/web/src/components/dashboard/StuckWork.tsx",
+  "from": "  return saveMayHaveLanded(error);",
+  "to": "  return saveMayHaveLanded(error) && !(error instanceof ApiError && error.status === 408);"
  },
  "refusal-said-as-untold": {
   "file": "packages/web/src/components/dashboard/StuckWork.tsx",
-  "from": "  return error.status === 0 || error.status >= 500;",
-  "to": "  return error.status === 0 || error.status >= 400;"
+  "from": "  return saveMayHaveLanded(error);",
+  "to": "  return true;"
  },
  "unreadable-answer-said-as-a-refusal": {
   "file": "packages/web/src/components/dashboard/StuckWork.tsx",
-  "from": "  if (!(error instanceof ApiError)) return true;",
-  "to": "  if (!(error instanceof ApiError)) return false;"
+  "from": "  return saveMayHaveLanded(error);",
+  "to": "  return error instanceof ApiError && saveMayHaveLanded(error);"
  },
  "known-failure-said-as-untold": {
   "file": "packages/web/src/components/dashboard/StuckWork.tsx",
-  "from": "  if (error.code === \"JOB_RETRY_PREPARATION_FAILED\" || NO_CONNECTION.has(error.code)) return false;",
-  "to": "  if (NO_CONNECTION.has(error.code)) return false;"
+  "from": "(error.code === \"JOB_RETRY_PREPARATION_FAILED\" || NO_CONNECTION.has(error.code))",
+  "to": "NO_CONNECTION.has(error.code)"
  },
  "too-busy-said-as-untold": {
   "file": "packages/web/src/components/dashboard/StuckWork.tsx",
-  "from": "  if (error.code === \"JOB_RETRY_PREPARATION_FAILED\" || NO_CONNECTION.has(error.code)) return false;",
-  "to": "  if (error.code === \"JOB_RETRY_PREPARATION_FAILED\") return false;"
+  "from": "(error.code === \"JOB_RETRY_PREPARATION_FAILED\" || NO_CONNECTION.has(error.code))",
+  "to": "error.code === \"JOB_RETRY_PREPARATION_FAILED\""
  },
  "too-busy-names-the-other-button": {
   "file": "packages/web/src/components/dashboard/StuckWork.tsx",

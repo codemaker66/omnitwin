@@ -443,11 +443,11 @@ the job, so the page says "Venviewer is too busy to do this just now, so nothing
 changed. If the job is still listed in a moment, do it again."
 
 When Try again or Close gets no answer that says whether it was done (the connection
-drops, the answer cannot be read, or the server fails with anything but
-`JOB_RETRY_PREPARATION_FAILED` and the two above), the row stays at work until the list
-has been read again, and the page then says, in the same place as a refusal, "The server
-did not say whether this job was put back on the list." (or "closed."), followed by one
-of:
+drops, the request times out, the answer cannot be read, or the server fails with
+anything but `JOB_RETRY_PREPARATION_FAILED` and the two above; the rule for any save,
+`lib/may-have-landed.ts`), the row stays at work until the list has been read again, and
+the page then says, in the same place as a refusal, "The server did not say whether this
+job was put back on the list." (or "closed."), followed by one of:
 
 - the job is in the new list: "It was still stuck when the list was read, so you can do
   it again.";
