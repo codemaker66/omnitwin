@@ -1,0 +1,702 @@
+{
+ "guests-lens-cuts-to-the-simulation": {
+  "file": "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
+  "from": "setPlannedGuestCount(Math.max(1, Math.min(MAX_PLANNED_GUESTS, parsed)));",
+  "to": "setPlannedGuestCount(Math.max(1, Math.min(500, parsed)));"
+ },
+ "flow-lens-cuts-to-the-simulation": {
+  "file": "packages/web/src/components/editor/cockpit/FlowLensPanel.tsx",
+  "from": "setPlannedGuestCount(Math.max(1, Math.min(MAX_PLANNED_GUESTS, parsed)));",
+  "to": "setPlannedGuestCount(Math.max(1, Math.min(500, parsed)));"
+ },
+ "fill-refuses-above-the-simulation": {
+  "file": "packages/web/src/components/editor/cockpit/AutoFillPrompt.tsx",
+  "from": "return value >= 1 && value <= MAX_PLANNED_GUESTS ? value : null;",
+  "to": "return value >= 1 && value <= 500 ? value : null;"
+ },
+ "planner-limit-is-the-simulations": {
+  "file": "packages/web/src/lib/planned-guests.ts",
+  "from": "export const MAX_PLANNED_GUESTS = GUEST_ENQUIRY_LIMITS.guestCount;",
+  "to": "export const MAX_PLANNED_GUESTS = 500;"
+ },
+ "planner-limit-one-short-of-the-enquirys": {
+  "file": "packages/web/src/lib/planned-guests.ts",
+  "from": "export const MAX_PLANNED_GUESTS = GUEST_ENQUIRY_LIMITS.guestCount;",
+  "to": "export const MAX_PLANNED_GUESTS = GUEST_ENQUIRY_LIMITS.guestCount - 1;"
+ },
+ "simulation-loses-its-own-limit": {
+  "file": "packages/web/src/lib/guest-flow-layout-input.ts",
+  "from": "return Math.max(1, Math.min(MAX_GUEST_FLOW_AGENTS, Math.round(value)));",
+  "to": "return Math.max(1, Math.round(value));"
+ },
+ "standing-read-as-seated": {
+  "file": "packages/web/src/lib/cockpit-guests-model.ts",
+  "from": "const standing = layoutStyle === \"cocktail\";",
+  "to": "const standing = false;"
+ },
+ "standing-still-gets-a-balance": {
+  "file": "packages/web/src/lib/cockpit-guests-model.ts",
+  "from": "const seatBalance = guestCount !== null && !standing ? seatsProvided - guestCount : null;",
+  "to": "const seatBalance = guestCount !== null ? seatsProvided - guestCount : null;"
+ },
+ "standing-shows-seat-balance": {
+  "file": "packages/web/src/components/editor/cockpit/GuestsLensPanel.tsx",
+  "from": "{model.seatStatus !== \"standing\" && <LensPanelMetric",
+  "to": "{<LensPanelMetric"
+ },
+ "chairs-out-blamed-on-the-room": {
+  "file": "packages/web/src/lib/auto-fill.ts",
+  "from": "const room = plan.style === \"theatre\" && plan.chairsRanOut",
+  "to": "const room = false"
+ },
+ "chairs-out-gives-a-stock-figure": {
+  "file": "packages/web/src/lib/auto-fill.ts",
+  "from": "? \"The hall's own chairs run out before every guest has a seat\"",
+  "to": "? `The hall's own ${String(plan.chairs)} chairs run out before every guest has a seat`"
+ },
+ "no-row-blamed-on-the-room": {
+  "file": "packages/web/src/lib/auto-fill.ts",
+  "from": "return style === \"theatre\" && planAutoFill(",
+  "to": "return false && planAutoFill("
+ },
+ "no-row-blamed-on-the-chairs-always": {
+  "file": "packages/web/src/lib/auto-fill.ts",
+  "from": "planAutoFill(style, guests, roomWidthM, roomLengthM, rowChairSlug, { ...options, chairSupply: unlimited }) !== null",
+  "to": "true"
+ },
+ "unreadable-answer-names-the-request": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "        READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNREADABLE_CHANGE,\n",
+  "to": "        `${READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNREADABLE_CHANGE} ${opts.method} ${opts.path}`,\n"
+ },
+ "unreadable-answer-loses-its-issues": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "        result.error.issues,\n",
+  "to": "        undefined,\n"
+ },
+ "unreadable-answer-loses-its-request": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "        `${opts.method} ${opts.path}`,\n",
+  "to": "        undefined,\n"
+ },
+ "unreadable-answer-loses-its-code": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "        \"RESPONSE_VALIDATION_ERROR\",\n",
+  "to": "        \"UNKNOWN\",\n"
+ },
+ "free-text-taken-as-a-room": {
+  "file": "packages/web/src/pages/fresh/enquiry-room.ts",
+  "from": "return room !== null && isPublishedRoomSlug(room) ? room : null;",
+  "to": "return room !== null && room !== \"\" ? (room as PublishedRoomSlug) : null;"
+ },
+ "plan-token-in-the-address": {
+  "file": "packages/web/src/pages/PlanViewPage.tsx",
+  "from": "to={enquiryHrefForRoom(view.venueName, view.roomName)}",
+  "to": "to={`/?room=${token}#enquire`}"
+ },
+ "another-venues-room-carried": {
+  "file": "packages/web/src/pages/fresh/enquiry-room.ts",
+  "from": "const room = here\n",
+  "to": "const room = true\n"
+ },
+ "room-not-filed": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "        roomSlug: planRoom ?? undefined,\n",
+  "to": ""
+ },
+ "room-not-named-in-the-letter": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "  const roomLine =\n    shown !== undefined\n",
+  "to": "  const roomLine =\n    false\n"
+ },
+ "plan-page-loses-its-private-head": {
+  "file": "packages/web/src/pages/PlanViewPage.tsx",
+  "from": "  usePrivatePageHead(state.phase",
+  "to": "  ((_title: string): void => undefined)(state.phase"
+ },
+ "change-told-to-try-again-blind": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNREADABLE_CHANGE,",
+  "to": "UNREADABLE_ANSWER,"
+ },
+ "read-told-it-reached-us": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNREADABLE_CHANGE,",
+  "to": "UNREADABLE_CHANGE,"
+ },
+ "timeout-not-told-to-wait": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "return status === 408 || status === 425 || status === 429 || status >= 500;",
+  "to": "return status === 429 || status >= 500;"
+ },
+ "board-asks-twice": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "/try again(?: in a moment)?$/iu",
+  "to": "/try again$/iu"
+ },
+ "letter-drops-the-size": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "shown.fits ? \"\" : \" We know we",
+  "to": "true ? \"\" : \" We know we"
+ },
+ "letter-says-beyond-when-it-holds": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "shown.fits ? \"\" : \" We know we",
+  "to": "false ? \"\" : \" We know we"
+ },
+ "fit-line-answers-for-the-suggestion": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "  if (shown !== undefined) {\n    const name = roomInSentence(shown.name);",
+  "to": "  if (false) {\n    const name = roomInSentence(shown.name);"
+ },
+ "form-shows-the-suggestion": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "{fitSentence(report, planRoom)}",
+  "to": "{fitSentence(report)}"
+ },
+ "too-small-room-said-to-hold": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "    if (shown.fits) return `For ${who}, ${name} holds your number",
+  "to": "    if (true) return `For ${who}, ${name} holds your number"
+ },
+ "others-called-also-when-the-room-is-too-small": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "would ${shown.fits ? \"also \" : \"\"}hold you.",
+  "to": "would also hold you."
+ },
+ "plans-room-offered-again": {
+  "file": "packages/web/src/pages/fresh/enquiry-fit.ts",
+  "from": "room !== null && room.slug !== shown.slug",
+  "to": "room !== null"
+ },
+ "flow-row-gives-the-simulations-count": {
+  "file": "packages/web/src/lib/guest-flow-layout-input.ts",
+  "from": "value: guestCountValue,",
+  "to": "value: agentCount,"
+ },
+ "flow-row-at-the-limit-says-simulated": {
+  "file": "packages/web/src/lib/guest-flow-layout-input.ts",
+  "from": "agentCount < Math.round(plannedGuestCount)",
+  "to": "agentCount <= Math.round(plannedGuestCount)"
+ },
+ "both-short-blamed-on-the-chairs": {
+  "file": "packages/web/src/lib/auto-fill.ts",
+  "from": " && plan.roomForSeats >= plan.guests\n",
+  "to": "\n"
+ },
+ "unread-got-it-stops-the-rest": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "        if (reachedButUnread(err)) {\n          acknowledged.add(change.id);\n          continue;\n        }\n",
+  "to": ""
+ },
+ "unread-got-it-left-waiting": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "          acknowledged.add(change.id);\n          continue;",
+  "to": "          continue;"
+ },
+ "front-door-unread-told-not-sent": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "if (reachedButUnread(error)) {",
+  "to": "if (error === null) {"
+ },
+ "send-switched-off-while-it-works": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "aria-disabled={sendState === \"sending\" || undefined}",
+  "to": "disabled={sendState === \"sending\"}"
+ },
+ "send-takes-a-second-press": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "if (sending.current || composed === null",
+  "to": "if (composed === null"
+ },
+ "send-stays-busy-after-a-refusal": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "          sending.current = false;\n",
+  "to": ""
+ },
+ "busy-send-drawn-pressed": {
+  "file": "packages/web/src/pages/fresh/fresh.css",
+  "from": ".fr-cta:active:not([aria-disabled=\"true\"]) {",
+  "to": ".fr-cta:active {"
+ },
+ "notes-page-asks-twice": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "withoutAnotherGo(plainFailureWords(error).trim())",
+  "to": "plainFailureWords(error).trim()"
+ },
+ "dietary-note-asks-twice": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const reason = withoutAnotherGo(plain);",
+  "to": "const reason = plain;"
+ },
+ "stock-gives-two-steps-when-unread": {
+  "file": "packages/web/src/components/dashboard/inventory/inventory-form.ts",
+  "from": "reachedButUnread(error) ? \"\" : ",
+  "to": ""
+ },
+ "stock-asks-twice": {
+  "file": "packages/web/src/components/dashboard/inventory/inventory-form.ts",
+  "from": "withoutAnotherGo(inventoryErrorMessage(error))",
+  "to": "inventoryErrorMessage(error)"
+ },
+ "notes-page-loses-the-stop": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "/[.!?]$/u.test(words) ? words : `${words}.`;",
+  "to": "words;"
+ },
+ "limiter-said-as-the-api-did": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "new Set([\"INTERNAL_ERROR\", \"RATE_LIMITED\"])",
+  "to": "new Set([\"INTERNAL_ERROR\"])"
+ },
+ "busy-send-darkens": {
+  "file": "packages/web/src/pages/fresh/fresh.css",
+  "from": ".fr-cta:hover:not([aria-disabled=\"true\"]) {",
+  "to": ".fr-cta:hover {"
+ },
+ "notes-gone-told-not-removed": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "if (error instanceof ApiError && error.status === 404 && error.code === \"NOT_FOUND\") {",
+  "to": "if (error instanceof ApiError && error.status === 404 && error.code === \"GONE\") {"
+ },
+ "notes-gone-said-removed-today": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "on: end.alreadyGone ? null : longDate(new Date().toISOString())",
+  "to": "on: longDate(new Date().toISOString())"
+ },
+ "notes-remove-switched-off": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "aria-disabled={removing || undefined}",
+  "to": "disabled={removing}"
+ },
+ "notes-remove-takes-a-second-press": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "if (removingRef.current) return;",
+  "to": "if (removingRef.current === null) return;"
+ },
+ "notes-keyboard-left-on-nothing": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "if (end.hadKeyboard) setHeadingAsks((count) => count + 1);",
+  "to": ""
+ },
+ "notes-catch-all-said-as-the-api-did": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "const words = withoutAnotherGo(plainFailureWords(error).trim());",
+  "to": "const words = error instanceof Error ? withoutAnotherGo(error.message.trim()) : \"\";"
+ },
+ "notes-load-catch-all-said-as-the-api-did": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "const words = plainFailureWords(error).trim();",
+  "to": "const words = error instanceof Error ? error.message.trim() : \"\";"
+ },
+ "dietary-note-catch-all-said-as-the-api-did": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const plain = plainFailureWords(err);",
+  "to": "const plain = err instanceof Error ? err.message : \"\";"
+ },
+ "dietary-note-limit-without-a-step": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const retry = reason !== plain || ",
+  "to": "const retry = "
+ },
+ "stock-save-switched-off-while-it-works": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryEditor.tsx",
+  "from": "aria-disabled={busy || conflict !== null || undefined} aria-busy={busy}>",
+  "to": "disabled={busy || conflict !== null} aria-busy={busy}>"
+ },
+ "stock-close-switched-off": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryEditor.tsx",
+  "from": "aria-label=\"Close inventory adjustment\" aria-disabled={busy || undefined}",
+  "to": "aria-label=\"Close inventory adjustment\" disabled={busy}"
+ },
+ "stock-cancel-switched-off": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryEditor.tsx",
+  "from": "onClick={close} aria-disabled={busy || undefined}>{pending",
+  "to": "onClick={close} disabled={busy}>{pending"
+ },
+ "stock-count-switched-off": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryEditor.tsx",
+  "from": "value={value} readOnly={locked}",
+  "to": "value={value} disabled={locked}"
+ },
+ "stock-storage-switched-off": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryEditor.tsx",
+  "from": "readOnly={locked} onChange={(event) => { change(\"storageLocation\"",
+  "to": "disabled={locked} onChange={(event) => { change(\"storageLocation\""
+ },
+ "demand-check-switched-off": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryDemand.tsx",
+  "from": "aria-disabled={busy || undefined} aria-busy={busy} onClick={() => { void perform(pending); }}",
+  "to": "disabled={busy} aria-busy={busy} onClick={() => { void perform(pending); }}"
+ },
+ "demand-close-switched-off": {
+  "file": "packages/web/src/components/dashboard/inventory/InventoryDemand.tsx",
+  "from": "aria-disabled={busy || undefined} onClick={close}>Close and check later",
+  "to": "disabled={busy} onClick={close}>Close and check later"
+ },
+ "reply-switched-off-while-it-works": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+  "from": "aria-disabled={saving || undefined} aria-busy={saving}>",
+  "to": "disabled={saving} aria-busy={saving}>"
+ },
+ "reply-cancel-switched-off": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+  "from": "onDone(null); }} aria-disabled={saving || undefined}>Cancel",
+  "to": "onDone(null); }} disabled={saving}>Cancel"
+ },
+ "reply-cancel-takes-a-press-while-working": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+  "from": "onClick={() => { if (!saving) onDone(null); }}",
+  "to": "onClick={() => { onDone(null); }}"
+ },
+ "loadout-made-told-failed-when-unread": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "if (!reachedButUnread(error)) {",
+  "to": "if (error !== null) {"
+ },
+ "bare-status-loses-its-number": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "const number = `(error ${String(status)}).`;",
+  "to": "const number = \".\";"
+ },
+ "refusal-told-to-try-again": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "return waitingMayMend(status) ? `That did not work ${number} ${ANOTHER_GO}` : `That did not work ${number}`;",
+  "to": "return `That did not work ${number} ${ANOTHER_GO}`;"
+ },
+ "change-in-doubt-told-it-did-not-work": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "if (change && (status === 408 || status >= 500)) return",
+  "to": "if (change && status === 499) return"
+ },
+ "change-that-timed-out-told-it-did-not-work": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "if (change && (status === 408 || status >= 500)) return",
+  "to": "if (change && status >= 500) return"
+ },
+ "read-that-met-a-502-told-in-doubt": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "if (change && (status === 408 || status >= 500)) return",
+  "to": "if (status === 408 || status >= 500) return"
+ },
+ "gateways-own-words-shown": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "const own = code === undefined && status >= 500 ? undefined : readableString(error)",
+  "to": "const own = readableString(error)"
+ },
+ "a-read-taken-for-a-change": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "error.code === \"RESPONSE_VALIDATION_ERROR\" && askedForAChange(error);",
+  "to": "error.code === \"RESPONSE_VALIDATION_ERROR\";"
+ },
+ "client-ask-left-on": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "return last === undefined ? words : words.slice(0, words.length - last.length - 1);",
+  "to": "return words;"
+ },
+ "doubt-left-on": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "const last = [ANOTHER_GO, IN_DOUBT].find(",
+  "to": "const last = [ANOTHER_GO].find("
+ },
+ "cut-off-answer-in-the-browsers-words": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "throw new Error(READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNHEARD_CHANGE, { cause });",
+  "to": "throw cause;"
+ },
+ "cut-off-change-told-to-try-again": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "throw new Error(READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNHEARD_CHANGE, { cause });",
+  "to": "throw new Error(UNREADABLE_ANSWER, { cause });"
+ },
+ "cut-off-change-told-it-reached-us": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "throw new Error(READ_METHODS.has(opts.method) ? UNREADABLE_ANSWER : UNHEARD_CHANGE, { cause });",
+  "to": "throw READ_METHODS.has(opts.method) ? new Error(UNREADABLE_ANSWER, { cause }) : new ApiError(0, UNREADABLE_CHANGE, \"RESPONSE_VALIDATION_ERROR\", cause, undefined, `${opts.method} ${opts.path}`);"
+ },
+ "stopped-request-given-words": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "    if (opts.signal?.aborted === true) throw cause;\n",
+  "to": ""
+ },
+ "doubt-known-only-of-an-api-error": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "(error instanceof Error && error.message.endsWith(IN_DOUBT))",
+  "to": "(error instanceof ApiError && error.message.endsWith(IN_DOUBT))"
+ },
+ "catch-all-said-as-the-api-did": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "if (error instanceof ApiError && error.status > 0 && CATCH_ALL_CODES.has(error.code)) return bareStatusWords(error.status, askedForAChange(error));",
+  "to": ""
+ },
+ "catch-all-of-a-change-told-as-a-reads": {
+  "file": "packages/web/src/api/client.ts",
+  "from": "return bareStatusWords(error.status, askedForAChange(error));",
+  "to": "return bareStatusWords(error.status, false);"
+ },
+ "dietary-note-said-not-remembered-when-unread": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "if (reachedButUnread(err)) {",
+  "to": "if (reachedButUnread(null)) {"
+ },
+ "dietary-note-steps-swapped-when-unread": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const reached = step === \"remember\"",
+  "to": "const reached = step !== \"remember\""
+ },
+ "dietary-note-unread-says-saved-when-nothing-was": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "return unwrittenNote !== null ? reached : `Your layout is saved. ${reached}`;",
+  "to": "return `Your layout is saved. ${reached}`;"
+ },
+ "dietary-note-no-answer-told-not-remembered": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const was = asked && saveMayBeStored(err) ?",
+  "to": "const was = reason === NO_ANSWER ?"
+ },
+ "dietary-note-refusal-told-in-doubt": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const was = asked && saveMayBeStored(err) ?",
+  "to": "const was = asked ?"
+ },
+ "dietary-note-told-in-doubt-before-it-was-asked": {
+  "file": "packages/web/src/components/editor/EventDetailsPanel.tsx",
+  "from": "const was = asked && saveMayBeStored(err) ?",
+  "to": "const was = saveMayBeStored(err) ?"
+ },
+ "tick-in-doubt-put-behind-couldnt": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-building-checks.ts",
+  "from": "note(saysItMayHaveGoneThrough(error) ? error.message : ",
+  "to": "note(saysItMayHaveGoneThrough(null) ? \"\" : "
+ },
+ "tick-no-answer-told-couldnt": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-building-checks.ts",
+  "from": "const inDoubt = error instanceof ApiError && saveMayHaveLanded(error);",
+  "to": "const inDoubt = false;"
+ },
+ "tick-refusal-told-in-doubt": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-building-checks.ts",
+  "from": "const inDoubt = error instanceof ApiError && saveMayHaveLanded(error);",
+  "to": "const inDoubt = true;"
+ },
+ "arrival-in-doubt-put-behind-couldnt": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-supplier-arrivals.ts",
+  "from": "if (saysItMayHaveGoneThrough(error)) {",
+  "to": "if (saysItMayHaveGoneThrough(null)) {"
+ },
+ "arrival-no-answer-told-couldnt": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-supplier-arrivals.ts",
+  "from": "const failed = error instanceof ApiError && saveMayHaveLanded(error) ? \"That may not have gone through\" : `Couldn’t ${verb}`;",
+  "to": "const failed = `Couldn’t ${verb}`;"
+ },
+ "arrival-refusal-told-in-doubt": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-supplier-arrivals.ts",
+  "from": "const failed = error instanceof ApiError && saveMayHaveLanded(error) ?",
+  "to": "const failed = error instanceof ApiError ?"
+ },
+ "got-it-in-doubt-put-behind-couldnt": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "  if (saysItMayHaveGoneThrough(error)) return `${error.message} Try again.`;\n",
+  "to": ""
+ },
+ "got-it-no-answer-told-couldnt": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "const failed = error instanceof ApiError && saveMayHaveLanded(error) ? \"That may not have gone through\" : \"Couldn’t send that\";",
+  "to": "const failed = \"Couldn’t send that\";"
+ },
+ "got-it-refusal-told-in-doubt": {
+  "file": "packages/web/src/pages/hallkeeper/lib/use-floor-changes.ts",
+  "from": "const failed = error instanceof ApiError && saveMayHaveLanded(error) ?",
+  "to": "const failed = error instanceof ApiError ?"
+ },
+ "notes-unread-told-not-removed": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "  if (reachedButUnread(error)) return error.message;\n",
+  "to": ""
+ },
+ "notes-no-answer-told-not-removed": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "const verdict = saveMayHaveLanded(error) ? \"The note may not have been removed.\" : \"The note was not removed.\";",
+  "to": "const verdict = \"The note was not removed.\";"
+ },
+ "notes-refusal-told-in-doubt": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "const verdict = saveMayHaveLanded(error) ? \"The note may not have been removed.\" : \"The note was not removed.\";",
+  "to": "const verdict = \"The note may not have been removed.\";"
+ },
+ "notes-sign-in-given-two-steps": {
+  "file": "packages/web/src/pages/RememberedNotesPage.tsx",
+  "from": "return signInAgain ? `${verdict} ${why}` : `${verdict} ${why} ${REMOVE_AGAIN}`;",
+  "to": "return `${verdict} ${why} ${REMOVE_AGAIN}`;"
+ },
+ "reply-told-not-recorded-when-unread": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+  "from": "setFailure(unread || (error instanceof ApiError",
+  "to": "setFailure((error instanceof ApiError"
+ },
+ "reply-told-not-recorded-after-no-answer": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+  "from": "const unheard = !unread && saveMayHaveLanded(error);",
+  "to": "const unheard = false;"
+ },
+ "reply-refusal-told-in-doubt": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+  "from": "const unheard = !unread && saveMayHaveLanded(error);",
+  "to": "const unheard = !unread;"
+ },
+ "reply-toast-says-not-recorded-when-unread": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+  "from": "        if (!unread) {\n",
+  "to": "        if (enquiry !== null) {\n"
+ },
+ "loadout-create-told-failed-after-no-answer": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "const unheard = saveMayHaveLanded(error);",
+  "to": "const unheard = false;"
+ },
+ "loadout-create-refusal-told-in-doubt": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "const unheard = saveMayHaveLanded(error);",
+  "to": "const unheard = true;"
+ },
+ "loadout-made-a-second-time-blind": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "const found = earlier === null ? false : await foundSince(earlier);",
+  "to": "const found = false;"
+ },
+ "loadout-made-again-when-the-list-is-unread": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "      if (found === null) {\n",
+  "to": "      if (earlier === undefined) {\n"
+ },
+ "loadout-of-the-same-name-taken-for-it": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "item.name === name && !before.has(item.id)",
+  "to": "item.name === name"
+ },
+ "loadout-found-told-as-created": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "addToast(onTheList ? `“${name}” is on the list` : \"Loadout created\", \"success\");",
+  "to": "addToast(\"Loadout created\", \"success\");"
+ },
+ "loadout-remembered-for-another-room": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "unheardCreate.current?.spaceId === selectedSpaceId && unheardCreate.current.name === name",
+  "to": "unheardCreate.current?.name === name"
+ },
+ "loadout-change-told-in-doubt-when-unread": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "      if (reachedButUnread(error)) return false;\n",
+  "to": ""
+ },
+ "loadout-change-told-failed-after-no-answer": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "      if (saveMayHaveLanded(error)) return true;\n",
+  "to": ""
+ },
+ "loadout-change-passed-without-a-look": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (now === null || !isMade(now)) throw inDoubt;",
+  "to": ""
+ },
+ "loadout-in-doubt-said-as-failed": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (!(error instanceof InDoubt)) addToast(failed, \"error\");\n    else if (openOn",
+  "to": "addToast(failed, \"error\");\n    if (openOn"
+ },
+ "loadout-delete-told-failed-after-no-answer": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "        if (!saveMayHaveLanded(error)) throw error;\n",
+  "to": "        throw error;\n"
+ },
+ "loadout-delete-passed-without-a-look": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "if (!await loadoutsApi.getLoadout(venueId, spaceId, loadoutId).then(() => false, isGone)) {",
+  "to": "if (loadoutId === \"\") {"
+ },
+ "loadout-delete-taken-from-any-failed-read": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": ".then(() => false, isGone)) {",
+  "to": ".then(() => false, () => true)) {"
+ },
+ "loadout-gone-already-told-as-failed": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "        if (isGone(error)) return;\n",
+  "to": ""
+ },
+ "photo-gone-already-told-as-failed": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "        if (!isGone(error)) throw error;\n",
+  "to": "        throw error;\n"
+ },
+ "front-door-refusal-asked-to-send-again": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "refused: FRESH_ENQUIRY_REFUSED,",
+  "to": "refused: \"Enquiry not sent. Try again, or call the hall.\","
+ },
+ "front-door-no-answer-told-not-sent": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "unanswered: FRESH_ENQUIRY_UNANSWERED }",
+  "to": "unanswered: FRESH_ENQUIRY_REFUSED }"
+ },
+ "front-door-forgets-an-earlier-send": {
+  "file": "packages/web/src/pages/fresh/FreshEnquiry.tsx",
+  "from": "setSendProblem(failureWords.current(error));",
+  "to": "setSendProblem(enquiryFailureTeller({ refused: FRESH_ENQUIRY_REFUSED, unanswered: FRESH_ENQUIRY_UNANSWERED })(error));"
+ },
+ "send-wears-the-browsers-border": {
+  "file": "packages/web/src/pages/fresh/fresh.css",
+  "from": "  border: 0; /* Send is a button: without this it wears the browser's own two-tone edge */\n",
+  "to": ""
+ },
+ "send-squared-by-the-focus-ring": {
+  "file": "packages/web/src/pages/fresh/fresh.css",
+  "from": ".fr-cta:focus-visible,\n.fr-enq-copy:focus-visible {",
+  "to": ".fr-enq-copy:focus-visible {"
+ },
+ "loadout-in-doubt-silent-once-left": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "else if (openOn.current !== loadoutId) addToast(error.afterLeaving, \"error\", { person, stay: true });\n",
+  "to": ""
+ },
+ "loadout-in-doubt-told-twice-while-open": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "else if (openOn.current !== loadoutId) addToast(error.afterLeaving",
+  "to": "else addToast(error.afterLeaving"
+ },
+ "loadout-notice-for-whoever-is-signed-in": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "addToast(error.afterLeaving, \"error\", { person, stay: true });",
+  "to": "addToast(error.afterLeaving, \"error\", { stay: true });"
+ },
+ "loadout-not-looked-for-once-left": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "const now = openOn.current === loadoutId ? shownLoadout.current : await loadoutsApi.getLoadout(venueId, spaceId, loadoutId).catch(() => null);",
+  "to": "const now = shownLoadout.current;"
+ },
+ "loadout-create-in-doubt-silent-once-left": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "          if (unheard) tellIfLeft();\n          else addToast(\"Failed to create loadout\", \"error\");",
+  "to": "          if (!unheard) addToast(\"Failed to create loadout\", \"error\");"
+ },
+ "loadout-create-in-doubt-told-twice-while-open": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "      if (!onScreen.current) addToast(",
+  "to": "      addToast("
+ },
+ "loadout-notice-gone-in-four-seconds": {
+  "file": "packages/web/src/components/dashboard/LoadoutDetail.tsx",
+  "from": "addToast(error.afterLeaving, \"error\", { person, stay: true });",
+  "to": "addToast(error.afterLeaving, \"error\", { person });"
+ },
+ "loadout-create-notice-gone-in-four-seconds": {
+  "file": "packages/web/src/components/dashboard/LoadoutsView.tsx",
+  "from": "was made`, \"error\", { person, stay: true });",
+  "to": "was made`, \"error\", { person });"
+ },
+ "reply-notice-gone-in-four-seconds": {
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryReply.tsx",
+  "from": "could not be recorded`, \"error\", { person, stay: true });",
+  "to": "could not be recorded`, \"error\", { person });"
+ }
+}

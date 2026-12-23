@@ -43,7 +43,7 @@ import { useVenueClock } from "../../pages/hallkeeper/lib/use-venue-timezone.js"
 import { deviceZone, zoneNote } from "../hallkeeper/sheet-facts.js";
 import { logPlannerAction } from "../../stores/planner-action-log.js";
 import { patchConfigMetadata, getConfig } from "../../api/configurations.js";
-import { ApiError } from "../../api/client.js";
+import { ApiError, plainFailureWords, reachedButUnread, withoutAnotherGo } from "../../api/client.js";
 import {
   listRememberedDietaryNotes,
   rememberDietaryNote,
@@ -595,24 +595,40 @@ export function EventDetailsPanel({ open, onClose }: EventDetailsPanelProps): Re
     if (step === "none") return null;
     const remembered = memory.remembered;
     const stillHere = (): boolean => useEditorStore.getState().configId === savedConfigId;
+    // Whether the note's own change had been asked for when a failure came: the reading before it changes nothing.
+    let asked = false;
     try {
       if (step === "remember") {
         if (unwrittenNote !== null && await inTime(layoutAllergyNoteNow(savedConfigId)) !== unwrittenNote) {
           return NOTE_CHANGED_SINCE_OPENED;
         }
+        asked = true;
         const note = await inTime(rememberDietaryNote(savedConfigId));
         if (stillHere()) setMemory((m) => ({ ...m, status: "ready", remembered: note, initiallyTicked: true, ticked: true }));
       } else if (remembered !== null) {
+        asked = true;
         await inTime(removeRememberedDietaryNote(remembered.id));
         if (stillHere()) setMemory((m) => ({ ...m, remembered: null, initiallyTicked: false, ticked: false }));
       }
       return null;
     } catch (err) {
-      const reason = err instanceof Error ? err.message : "";
-      const retry = !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
+      // Answered 2xx, so the note's change went through, though its answer
+      // could not be read: never "was not", nor "Save again" before a look.
+      if (reachedButUnread(err)) {
+        const reached = step === "remember"
+          ? "The note reached us, but the answer could not be read. Reload to see whether it is remembered before you save again."
+          : "The removal reached us, but the answer could not be read. Reload to see whether the note is still remembered before you save again.";
+        return unwrittenNote !== null ? reached : `Your layout is saved. ${reached}`;
+      }
+      // The API's catch-alls are said in plain words. Where the client's own
+      // words ask for another go ("Try again in a moment."), "Save again" below
+      // says it instead, once.
+      const plain = plainFailureWords(err);
+      const reason = withoutAnotherGo(plain);
+      const retry = reason !== plain || !(err instanceof ApiError) || err.status === 0 || err.status >= 500;
       const next = retry ? " Save again to try once more." : "";
-      // With no answer, it may have gone through all the same.
-      const was = reason === NO_ANSWER ? "may not have been" : "was not";
+      // With no answer to it, or a server's failure, it may have gone through all the same.
+      const was = asked && saveMayBeStored(err) ? "may not have been" : "was not";
       const undone = step === "remember" ? `note ${was} remembered` : `remembered note ${was} removed`;
       // A save that wrote nothing to the layout (it passed `unwrittenNote`)
       // must not say the layout is saved: it may not even have been read.

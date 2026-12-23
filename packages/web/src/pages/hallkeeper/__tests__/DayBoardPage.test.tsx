@@ -3805,13 +3805,13 @@ describe("DayBoardPage: who comes to the building", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Dinner,/u }));
     const dinner = await screen.findByRole("region", { name: "Suppliers" });
     fireEvent.click(within(dinner).getByRole("button", { name: "Mark Thistle & Fern Flowers arrived" }));
-    expect(await within(dinner).findByText("Couldn’t mark that: Network error — check your connection.")).toBeTruthy();
+    expect(await within(dinner).findByText("That may not have gone through: Network error — check your connection.")).toBeTruthy();
     // The lunch has ended: it waits under the room's All of today.
     openAllOfToday("Grand Hall");
     fireEvent.click(screen.getByRole("button", { name: /^Lunch,/u }));
     const lunch = await screen.findByRole("region", { name: "Suppliers" });
     expect(await within(lunch).findByText("Ferry Road Cakes")).toBeTruthy();
-    expect(within(lunch).queryByText(/Couldn’t mark that/u)).toBeNull();
+    expect(within(lunch).queryByText(/That may not have gone through/u)).toBeNull();
   });
 
   it("names nobody as late from a read that has since failed", async () => {

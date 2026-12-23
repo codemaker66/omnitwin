@@ -14,6 +14,7 @@ import {
 } from "@omnitwin/types";
 import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
+import { reachedButUnread } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
 import { enquiryFailureTeller } from "../../api/enquiry-limit-words.js";
 import { isValidEmail } from "../../lib/email-validation.js";
@@ -31,8 +32,6 @@ import {
   FRESH_ENQUIRY_EMAIL_INVALID,
   FRESH_ENQUIRY_EMAIL_LABEL,
   FRESH_ENQUIRY_EMAIL_REQUIRED,
-  FRESH_ENQUIRY_ERROR,
-  FRESH_ENQUIRY_UNANSWERED,
   FRESH_ENQUIRY_EVENT_LABEL,
   FRESH_ENQUIRY_GUESTS_LABEL,
   FRESH_ENQUIRY_GUESTS_PROMPT,
@@ -43,10 +42,12 @@ import {
   FRESH_ENQUIRY_PRIVACY_HREF,
   FRESH_ENQUIRY_PRIVACY_LINK,
   FRESH_ENQUIRY_PRIVACY_NOTE,
+  FRESH_ENQUIRY_REFUSED,
   FRESH_ENQUIRY_SENDING,
   FRESH_ENQUIRY_SENT_LINE,
   FRESH_ENQUIRY_SENT_TITLE,
   FRESH_ENQUIRY_SUBMIT,
+  FRESH_ENQUIRY_UNANSWERED,
 } from "./fresh-copy.js";
 import {
   ENQUIRY_EVENT_TYPES,
@@ -59,6 +60,7 @@ import {
   weddingScopeNote,
   type EnquiryEventKey,
 } from "./enquiry-fit.js";
+import { roomFromQuery } from "./enquiry-room.js";
 
 // -----------------------------------------------------------------------------
 // FreshEnquiry — the Enquiry Composer, the one real form on the public site.
@@ -156,9 +158,13 @@ export function FreshEnquiry(): ReactElement {
   const [emailTouched, setEmailTouched] = useState(false);
   const [sendState, setSendState] = useState<EnquirySendState>("idle");
   /** What the last Send that did not go is told, while sendState is "error". */
-  const [sendProblem, setSendProblem] = useState(FRESH_ENQUIRY_ERROR);
+  const [sendProblem, setSendProblem] = useState("");
   /** Gives those words; it remembers a Send with no answer, which a later refusal must not call unsent. */
-  const failureWords = useRef(enquiryFailureTeller({ refused: FRESH_ENQUIRY_ERROR, unanswered: FRESH_ENQUIRY_UNANSWERED }));
+  const failureWords = useRef(enquiryFailureTeller({ refused: FRESH_ENQUIRY_REFUSED, unanswered: FRESH_ENQUIRY_UNANSWERED }));
+  /** Whether a Send is under way: set as it starts, before the page draws
+   *  it, so a second Enter or press while it works sends nothing more. Send
+   *  stays a button the keyboard holds meanwhile, only said to be busy. */
+  const sending = useRef(false);
   /** Counts the sends that found no usable address since the guest last
    *  edited it; each takes focus to the field and says the problem again. */
   const [emailFocusRequests, setEmailFocusRequests] = useState(0);
@@ -217,6 +223,11 @@ export function FreshEnquiry(): ReactElement {
   const [craft] = useState<string | null>(() => craftFromQuery(window.location.search));
   const craftNote = craft === null ? null : `${FRESH_ENQUIRY_CRAFT_PREFIX} ${craft}.`;
 
+  /** The room of the view-only plan they were sent, arriving as `?room=`: the
+   *  letter names it, and the enquiry is filed under it. Read once, as the
+   *  Craft is; roomFromQuery decides what counts as a room. */
+  const [planRoom] = useState(() => roomFromQuery(window.location.search));
+
   const guestsParsed = Number.parseInt(guestsText, 10);
   const guests =
     Number.isFinite(guestsParsed) && guestsParsed >= 2 && guestsParsed <= 999
@@ -231,10 +242,10 @@ export function FreshEnquiry(): ReactElement {
     () =>
       guests === null
         ? null
-        : composeEnquiry({ eventKey, guests, dateISO }),
-    [eventKey, guests, dateISO],
+        : composeEnquiry({ eventKey, guests, dateISO, planRoom }),
+    [eventKey, guests, dateISO, planRoom],
   );
-  const also = report === null ? "" : alsoFitsSentence(report);
+  const also = report === null ? "" : alsoFitsSentence(report, planRoom);
   const rateLine =
     eventKey === "wedding" ? weddingRateLine(enquiryYear(dateISO)) : null;
   const scopeNote =
@@ -272,7 +283,7 @@ export function FreshEnquiry(): ReactElement {
   const sendEnquiry = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      if (composed === null || guests === null) return;
+      if (sending.current || composed === null || guests === null) return;
       // The date comes before the email in the form, so it is named first. A
       // date the control could not read has no value to check: its validity
       // says so (dateUnreadable).
@@ -288,6 +299,7 @@ export function FreshEnquiry(): ReactElement {
         setEmailFocusRequests((count) => count + 1);
         return;
       }
+      sending.current = true;
       setSendState("sending");
       void submitGuestEnquiry({
         // The DATABASE slug, never the asset slug: the two namespaces differ
@@ -302,6 +314,7 @@ export function FreshEnquiry(): ReactElement {
         eventDate: dateISO !== "" ? dateISO : undefined,
         eventType: eventKey,
         guestCount: guests,
+        roomSlug: planRoom ?? undefined,
         message: craftNote === null ? composed.body : `${composed.body}\n\n${craftNote}`,
         ...readHiddenTrap(),
       })
@@ -309,12 +322,19 @@ export function FreshEnquiry(): ReactElement {
           setSendState("sent");
         })
         .catch((error: unknown) => {
+          // Answered 2xx, though in a shape this page cannot read: the API
+          // has stored the enquiry, so it is sent, and never asked for again.
+          if (reachedButUnread(error)) {
+            setSendState("sent");
+            return;
+          }
+          sending.current = false;
           // Not sent only where the API refused it; a refusal for one of its limits says which, and when (T-963).
           setSendProblem(failureWords.current(error));
           setSendState("error");
         });
     },
-    [composed, guests, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, craftNote, readHiddenTrap],
+    [composed, guests, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, planRoom, craftNote, readHiddenTrap],
   );
 
   const copyEnquiry = useCallback(() => {
@@ -491,7 +511,7 @@ export function FreshEnquiry(): ReactElement {
           <p className="fr-enq-fit">{FRESH_ENQUIRY_GUESTS_PROMPT}</p>
         ) : (
           <>
-            <p className="fr-enq-fit">{fitSentence(report)}</p>
+            <p className="fr-enq-fit">{fitSentence(report, planRoom)}</p>
             {also !== "" && <p className="fr-enq-also">{also}</p>}
             {rateLine !== null && <p className="fr-enq-also">{rateLine}</p>}
             {scopeNote !== null && <p className="fr-enq-also">{scopeNote}</p>}
@@ -535,7 +555,7 @@ export function FreshEnquiry(): ReactElement {
                 <button
                   type="submit"
                   className="fr-cta"
-                  disabled={sendState === "sending"}
+                  aria-disabled={sendState === "sending" || undefined}
                   aria-busy={sendState === "sending"}
                 >
                   {sendState === "sending" && <ActivityIndicator size={20} />}

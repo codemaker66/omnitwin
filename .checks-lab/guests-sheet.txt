@@ -1,0 +1,12 @@
+src/components/editor/__tests__/EventDetailsPanel.remember.test.tsx
+src/components/editor/cockpit/__tests__/AutoFillFlow.test.tsx
+src/components/editor/cockpit/__tests__/AutoFillPrompt.chairs-run-out.test.tsx
+src/components/editor/cockpit/__tests__/GuestsLensPanel.test.tsx
+src/components/editor/cockpit/__tests__/guest-count-as-typed.test.tsx
+src/lib/__tests__/auto-fill-chair-order.test.ts
+src/lib/__tests__/cockpit-evidence-model.test.ts
+src/lib/__tests__/cockpit-guests-model.test.ts
+src/lib/__tests__/planned-guests.test.ts
+src/pages/__tests__/RememberedNotesPage.test.tsx
+src/pages/hallkeeper/lib/__tests__/use-building-checks.test.tsx
+src/pages/hallkeeper/lib/__tests__/use-supplier-arrivals.test.tsx
