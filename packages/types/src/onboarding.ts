@@ -255,12 +255,90 @@ export const InviteWorkspaceMembersSchema = z.object({
 });
 export type InviteWorkspaceMembers = z.infer<typeof InviteWorkspaceMembersSchema>;
 
+// What an administrator saw of a setup review or a billing record (the Diary's
+// rule, applied here). A change sends only the fields the person changed, with
+// what they saw of each; the API judges it under the record's row lock and
+// refuses the whole change, with the record as it stands, when someone else
+// has changed one of them since. Two people changing two different fields both
+// still save.
+export const ONBOARDING_REVIEW_FIELDS = ["status", "currentStep", "operatorReviewState", "evidenceNote"] as const;
+export type OnboardingReviewField = (typeof ONBOARDING_REVIEW_FIELDS)[number];
+export const WORKSPACE_BILLING_FIELDS = [
+  "billingProvider",
+  "providerVerificationStatus",
+  "providerCustomerRef",
+  "providerEntitlementRef",
+  "providerEvidenceRef",
+  "accessEnforced",
+] as const;
+export type WorkspaceBillingField = (typeof WORKSPACE_BILLING_FIELDS)[number];
+
+/** Each field as the summary reads it, compared exactly. */
+export const OnboardingReviewSeenSchema = z.object({
+  status: OnboardingProjectStatusSchema.optional(),
+  currentStep: z.string().max(240).optional(),
+  operatorReviewState: OperatorReviewStateSchema.optional(),
+  evidenceNote: z.string().max(1000).nullable().optional(),
+}).strict();
+export type OnboardingReviewSeen = z.infer<typeof OnboardingReviewSeenSchema>;
+export const WorkspaceBillingSeenSchema = z.object({
+  billingProvider: BillingProviderSchema.optional(),
+  providerVerificationStatus: ProviderVerificationStatusSchema.optional(),
+  providerCustomerRef: z.string().max(240).nullable().optional(),
+  providerEntitlementRef: z.string().max(240).nullable().optional(),
+  providerEvidenceRef: z.string().max(240).nullable().optional(),
+  accessEnforced: z.boolean().optional(),
+}).strict();
+export type WorkspaceBillingSeen = z.infer<typeof WorkspaceBillingSeenSchema>;
+
+type SetupValue = string | boolean | null;
+type SetupValues<Field extends string> = Readonly<Partial<Record<Field, SetupValue | undefined>>>;
+
+/** The fields named in `seen` whose value in `stored` is neither what the
+ *  person saw nor what `setting` gives them: someone else has changed them
+ *  since. A field left blank and one never filled in are the same. */
+export function setupFieldsChangedSinceSeen<Field extends string>(
+  fields: readonly Field[],
+  stored: Readonly<Record<Field, SetupValue>>,
+  seen: SetupValues<Field>,
+  setting: SetupValues<Field>,
+): Field[] {
+  const plain = (value: SetupValue): SetupValue => value === "" ? null : value;
+  return fields.filter((field) => {
+    const saw = seen[field];
+    if (saw === undefined) return false;
+    const now = plain(stored[field]);
+    if (now === plain(saw)) return false;
+    const set = setting[field];
+    return set === undefined || now !== plain(set);
+  });
+}
+
+/** The refusal's code. Its details are the fields, when the record was last
+ *  changed, and the record as it stands: `project` or `entitlement`. */
+export const ONBOARDING_CHANGED_SINCE_SEEN = "ONBOARDING_CHANGED_SINCE_SEEN";
+/** A change to a billing record that the record, as it stands, cannot take: a
+ *  verified provider needs a real provider and a reference. Its details hold
+ *  the record as it stands, `entitlement`. */
+export const BILLING_RECORD_INCOMPLETE = "BILLING_RECORD_INCOMPLETE";
+
+function namedFields(fields: readonly string[], value: Readonly<Record<string, unknown>>): string {
+  return fields.filter((field) => value[field] !== undefined).join(" ");
+}
+const SEEN_OF_THE_SAME = { message: "Say what was seen of exactly the fields this changes.", path: ["seen"] };
+
+/** `seen` is left out by a page from before it, whose change is judged as it
+ *  used to be. */
 export const UpdateOnboardingProjectSchema = z.object({
   status: OnboardingProjectStatusSchema.optional(),
   currentStep: z.string().trim().min(1).max(240).optional(),
   operatorReviewState: OperatorReviewStateSchema.optional(),
   evidenceNote: ReviewNoteSchema.nullable().optional(),
-}).strict();
+  seen: OnboardingReviewSeenSchema.optional(),
+}).strict().refine(
+  ({ seen, ...change }) => seen === undefined || namedFields(ONBOARDING_REVIEW_FIELDS, seen) === namedFields(ONBOARDING_REVIEW_FIELDS, change),
+  SEEN_OF_THE_SAME,
+);
 export type UpdateOnboardingProject = z.infer<typeof UpdateOnboardingProjectSchema>;
 
 export const VerifyWorkspaceEntitlementSchema = z.object({
@@ -272,6 +350,22 @@ export const VerifyWorkspaceEntitlementSchema = z.object({
   accessEnforced: z.boolean().default(false),
 }).strict().superRefine(addProviderVerificationIssues);
 export type VerifyWorkspaceEntitlement = z.infer<typeof VerifyWorkspaceEntitlementSchema>;
+
+/** A change to some of a billing record's fields, with what was seen of each.
+ *  The record it makes is held to VerifyWorkspaceEntitlementSchema, which is
+ *  still how a page from before `seen` sends the whole record. */
+export const ChangeWorkspaceEntitlementSchema = z.object({
+  billingProvider: BillingProviderSchema.optional(),
+  providerVerificationStatus: ProviderVerificationStatusSchema.optional(),
+  providerCustomerRef: ProviderReferenceSchema.nullable().optional(),
+  providerEntitlementRef: ProviderReferenceSchema.nullable().optional(),
+  providerEvidenceRef: ProviderReferenceSchema.nullable().optional(),
+  accessEnforced: z.boolean().optional(),
+  seen: WorkspaceBillingSeenSchema,
+}).strict()
+  .refine((change) => namedFields(WORKSPACE_BILLING_FIELDS, change) !== "", "Nothing to change")
+  .refine(({ seen, ...change }) => namedFields(WORKSPACE_BILLING_FIELDS, seen) === namedFields(WORKSPACE_BILLING_FIELDS, change), SEEN_OF_THE_SAME);
+export type ChangeWorkspaceEntitlement = z.infer<typeof ChangeWorkspaceEntitlementSchema>;
 
 export const OrganisationSchema = z.object({
   id: OrganisationIdSchema,
