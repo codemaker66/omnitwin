@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { JobStateSchema, type JobState } from "@omnitwin/types";
 import Fastify, { type FastifyInstance } from "fastify";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { adminJobsRoutes } from "../routes/admin-jobs.js";
 import { recordingJobAlerts } from "../services/jobs/alerts.js";
 import { buildJobRegistry } from "../services/jobs/kinds.js";
@@ -46,6 +46,10 @@ const PRESSES = [
   { name: "Try again", path: "retry", body: undefined },
   { name: "Close", path: "close", body: { note: "Sent by hand" } },
 ] as const;
+
+// Fastify loads its test client at the first request any server is given. On a busy disk that has taken 23 seconds,
+// which is not the first case's to answer for.
+beforeAll(async () => { await Fastify({ logger: false }).inject({ method: "GET", url: "/" }); }, 60_000);
 
 describe("Stuck work: each refusal is true in every state it can arrive in", () => {
   let server: FastifyInstance | null = null;

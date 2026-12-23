@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import {
   buildJobAlerts,
   buildOwnScope,
@@ -222,6 +222,9 @@ describe("jobs: the log reporter", () => {
 });
 
 describe("jobs: a scope of its own for each pass and job run", () => {
+  // Loading the SDK has taken 58 seconds on a busy disk, longer than a case may run and not what these judge.
+  beforeAll(async () => { await import("@sentry/node"); }, 120_000);
+
   it("without a DSN builds no scope, so the worker calls each run as it is", async () => {
     expect(await buildOwnScope({ SENTRY_DSN: undefined })).toBeUndefined();
   });
