@@ -4,6 +4,12 @@
   "buildCommand": "pnpm -F @omnitwin/types build && pnpm -F @omnitwin/web build && pnpm -F @omnitwin/web exec node scripts/prepare-amissing-book-resume.mjs && pnpm -F @omnitwin/web exec node scripts/version-amissing-book-audio.mjs dist/amissing-book dist/amissing-book",
   "outputDirectory": "dist",
   "installCommand": "pnpm install --frozen-lockfile",
+  "git": {
+    "deploymentEnabled": {
+      "claude/*-checks-lab*": false,
+      "claude/*-instrument-lab*": false
+    }
+  },
   "redirects": [
     {
       "source": "/trades-hall/cards",
