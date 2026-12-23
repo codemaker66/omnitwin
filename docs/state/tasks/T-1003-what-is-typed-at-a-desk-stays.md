@@ -32,8 +32,8 @@
   time, on a desk that was left and come back to.
 - **Two administrators no longer overwrite each other's setup or billing record.** `PATCH
   /onboarding/projects/:projectId` and `PATCH /onboarding/entitlements/:entitlementId/provider-verification` take only
-  what changed, with `seen`: what those fields said when the person changed them. If one of them has been changed since,
-  nothing is written and the answer is 409, with the record as it stands (`ONBOARDING_CHANGED_SINCE_SEEN`;
+  what changed, with `seen`: what the page showed of those fields when Save was pressed. If one of them has been changed
+  since, nothing is written and the answer is 409, with the record as it stands (`ONBOARDING_CHANGED_SINCE_SEEN`;
   `BILLING_RECORD_INCOMPLETE` where the two changes together would leave a verified provider without its references). A
   page that sends no `seen` is answered as before, and a new page asks an older API again without it.
 - **On the rota:** a shift is headed, and cancelled, by the person and day on record, not by what is being typed over it.
