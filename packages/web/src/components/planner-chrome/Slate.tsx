@@ -13,7 +13,7 @@ import { useFreezePhaseLayoutSnapshot } from "../../hooks/use-freeze-phase-layou
 import { usePlannerVenueIdentity } from "../../hooks/use-planner-venue-identity.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 import { useCockpitStore } from "../../stores/cockpit-store.js";
-import { saveBeforeLayoutChange, useEditorStore } from "../../stores/editor-store.js";
+import { hasUnsavedWork, noteOwnVersionStays, ownVersionKeptHere, saveBeforeLayoutChange, useEditorStore } from "../../stores/editor-store.js";
 import { roomSwitchState } from "../../lib/planner-room-switch.js";
 import { useLayoutTimelinePreviewStore } from "../../stores/layout-timeline-preview-store.js";
 import { usePlacementStore } from "../../stores/placement-store.js";
@@ -286,6 +286,8 @@ export function Slate(): ReactElement {
     lastSavedAt: state.lastSavedAt,
     restoredFromDevice: state.restoredFromDevice,
     leftBehind: state.leftBehind,
+    ownVersionKept: ownVersionKeptHere(state),
+    leavingLoses: hasUnsavedWork(state) && !state.keptOnDevice,
   })));
   const user = useAuthStore((state) => state.user);
   const venue = usePlannerVenueIdentity(venueId);
@@ -306,12 +308,21 @@ export function Slate(): ReactElement {
   // A room or layout switch waiting on this layout's save (QoL D-X3), and one
   // held because its changes could be neither saved nor kept on this device.
   const [leaving, setLeaving] = useState(false);
+  // While a choice between two versions stands it waits on that, since nothing saves before the choice is made.
   const [held, setHeld] = useState<{ readonly destination: string; readonly go: () => void } | null>(null);
+  // What it waits for is read as it stands, for the person can go on working meanwhile. With nothing left to lose
+  // it holds nothing: chosen again, the other room opens.
+  const { leavingLoses } = facts;
+  const waits = held !== null && leavingLoses ? { destination: held.destination, ownVersionKept: facts.ownVersionKept, beneath: !facts.isDirty } : null;
+  useEffect(() => {
+    if (held !== null && !leavingLoses) setHeld(null);
+  }, [held, leavingLoses]);
   // A Dismiss takes its own key away with the notice (or with its line of the
   // notice), and focus on it would fall to the page: it goes to the save
   // status instead, which says where saving now stands (ruling (1) on #388,
   // delta review U1 and T2). Only when focus was on that key: a notice put
-  // away while the person is elsewhere takes nothing from them.
+  // away while the person is elsewhere takes nothing from them. So does a way
+  // forward that settles the notice, such as either answer to a save clash.
   const statusRef = useRef<HTMLElement>(null);
   const [focusFrom, setFocusFrom] = useState<Element | null>(null);
   useLayoutEffect(() => {
@@ -340,13 +351,14 @@ export function Slate(): ReactElement {
       byYou: conflict.byYou,
       changedAt: conflict.changedAt,
       theirChange: conflict.theirChange,
+      switchWaits: waits?.destination ?? null,
     },
     lockReason: facts.lockReason,
     lastSavedAt: facts.lastSavedAt,
     timeZone: event?.timeZone ?? undefined,
   });
   const aside = slateAside({
-    held: held?.destination ?? null,
+    held: save.kind === "changed-elsewhere" ? null : waits,
     leftBehind: facts.leftBehind,
     restored: facts.restoredFromDevice === null ? null : {
       restored: facts.restoredFromDevice,
@@ -426,6 +438,7 @@ export function Slate(): ReactElement {
     if (id === "leave-anyway") {
       const going = held;
       setHeld(null);
+      noteOwnVersionStays();
       going?.go();
       return;
     }
@@ -438,19 +451,21 @@ export function Slate(): ReactElement {
     }
     const editor = useEditorStore.getState();
     const waiting = id === "try-again" ? held : null;
+    if (waiting === null) setHeld(null);
+    const pressed = document.activeElement?.closest(`.${SLATE_NOTICE_CLASS}`) === null ? null : document.activeElement;
     setBusy(id);
     const running = id === "try-again" ? editor.saveToServer(signedIn)
       : id === "keep-mine" ? editor.keepMine(signedIn)
         : editor.showTheirVersion(signedIn);
     void running
       .then((done) => {
-        // The held switch goes as soon as its changes are saved.
-        if (waiting !== null && done === true && !useEditorStore.getState().isDirty) {
-          setHeld(null);
-          waiting.go();
-        }
+        // The held switch goes as soon as its changes are saved, unless leaving would lose something else still.
+        if (waiting !== null && done && !useEditorStore.getState().isDirty) leaveFor(waiting.destination, waiting.go);
       })
-      .finally(() => { setBusy(null); });
+      .finally(() => {
+        setBusy(null);
+        setFocusFrom(pressed);
+      });
   };
 
   const onRoom = (slug: PublishedRoomSlug): void => {

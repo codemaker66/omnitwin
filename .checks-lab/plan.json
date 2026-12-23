@@ -1,0 +1,44 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-web-src",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.json"
+    },
+    {
+     "name": "typecheck-web-e2e",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p e2e --noEmit"
+    },
+    {
+     "name": "lint",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/grand-assembly.spec.ts e2e/planner-touch-arbiter.spec.ts e2e/planner-work-survives.spec.ts e2e/support/vite-source-modules.d.ts src/__tests__/EditorPage.load-failure.test.tsx src/__tests__/EditorPage.save-clash-bridge.test.tsx src/__tests__/blueprint-from-store.test.tsx src/__tests__/save-clash-presses.test.tsx src/__tests__/save-error-toast-outside-room.test.tsx src/__tests__/save-error-toast-timeline.test.tsx src/__tests__/send-after-a-clash.test.tsx src/__tests__/submit-after-a-clash.test.tsx src/components/editor/EditorBridge.tsx src/components/editor/MobilePlannerTopBar.tsx src/components/editor/PlannerThreshold.tsx src/components/editor/SaveClashNotice.tsx src/components/editor/SubmitForReviewPanel.tsx src/components/editor/VerticalToolbox.tsx src/components/editor/__tests__/MobilePlannerTopBar.test.tsx src/components/editor/__tests__/SaveClashNotice.test.tsx src/components/editor/__tests__/SaveSendPanel.test.tsx src/components/editor/__tests__/VerticalToolbox.test.tsx src/components/editor/__tests__/submit-what-is-on-screen.test.tsx src/components/editor/__tests__/use-send-press.test.ts src/components/editor/cockpit/ReferenceRoomHeader.tsx src/components/editor/cockpit/__tests__/ChromeFold.test.tsx src/components/editor/cockpit/__tests__/ReferenceRoomHeader.test.tsx src/components/editor/use-send-press.ts src/components/planner-chrome/Slate.tsx src/components/planner-chrome/__tests__/slate-save-clash.test.tsx src/lib/__tests__/planner-leaving-words.test.ts src/lib/__tests__/slate-save-state.test.ts src/lib/action-log.ts src/lib/anonymous-planner-draft.ts src/lib/editor-history.ts src/lib/editor-save-status.ts src/lib/layout-live/__tests__/save-clash-live-walk.test.ts src/lib/layout-live/__tests__/save-clash-walk.test.ts src/lib/layout-live/__tests__/walk-rooms.ts src/lib/save-clash.ts src/pages/BlueprintPage.tsx src/pages/EditorPage.tsx src/stores/__tests__/editor-store-conflict-choice.test.ts src/stores/__tests__/editor-store-guest-notes.test.ts src/stores/__tests__/editor-store-look-at-theirs.test.ts src/stores/__tests__/editor-store-save-facts.test.ts src/stores/editor-store.ts src/lib/planner-draft-storage.ts src/lib/__tests__/planner-draft-storage.test.ts src/components/planner-chrome/__tests__/slate-leaving.test.tsx src/components/editor/PlannerLeavingNotes.tsx"
+    },
+    {
+     "name": "new-cases",
+     "tests": "own.txt",
+     "workers": 4
+    },
+    {
+     "name": "install-browser",
+     "run": "bash .checks-lab/install-browser.sh"
+    },
+    {
+     "name": "the-two-new-browser-cases",
+     "run": "PART=1 SPECS=\"planner-work-survives\" bash .checks-lab/e2e.sh the-two-new-browser-cases -g \"(only Keep mine replaces it|opened again asks once more)$\""
+    },
+    {
+     "name": "pictures-of-the-new-words",
+     "run": "cp .checks-lab/save-clash-words.spec.ts packages/web/e2e/save-clash-words.spec.ts; PART=4 SPECS=\"save-clash-words\" bash .checks-lab/e2e.sh pictures-of-the-new-words; s=$?; rm -f packages/web/e2e/save-clash-words.spec.ts; exit $s"
+    },
+    {
+     "name": "style-faults",
+     "run": "PART=4 bash .checks-lab/css-faults.sh"
+    }
+   ]
+  }
+ }
+}
