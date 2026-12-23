@@ -230,6 +230,10 @@ export const api = {
   getPublic: <T>(path: string, schema: ResponseSchema<T>, signal?: AbortSignal): Promise<T> =>
     request<T>({ method: "GET", path, signal, skipAuth: true }, schema),
 
+  /** The same public read, validated as the whole `{ data, meta }` envelope. */
+  getPublicEnvelope: <T>(path: string, schema: ResponseSchema<T>, signal?: AbortSignal): Promise<T> =>
+    request<T>({ method: "GET", path, signal, skipAuth: true, keepEnvelope: true }, schema),
+
   /** GET validated as the whole `{ data, meta }` envelope; the schema is required. */
   getEnvelope: <T>(path: string, schema: ResponseSchema<T>, signal?: AbortSignal): Promise<T> =>
     request<T>({ method: "GET", path, signal, keepEnvelope: true }, schema),

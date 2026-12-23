@@ -1,0 +1,7 @@
+src/components/dashboard/__tests__/VenueSettings.test.tsx
+src/components/dashboard/__tests__/AdminPanel.test.tsx
+src/api/__tests__/spaces-shared-lists.test.ts
+src/components/dashboard/__tests__/PolygonEditor.test.tsx
+src/components/dashboard/changeovers/__tests__/ChangeoverSettings.test.tsx
+src/components/dashboard/forward-book/__tests__/ForwardBookSettings.test.tsx
+src/components/dashboard/forward-book/__tests__/forward-book-format.test.ts

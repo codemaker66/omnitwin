@@ -20,7 +20,8 @@ one column, so a test venue with nowhere to send cannot be stored.
 
 A platform admin sends `POST /venues` with `name`, `slug`, `address` and `testMailTo`. There is no form for it. The body is
 strict: a misspelt field is refused, so a test venue is never made as a real one by a typing mistake. A wrong address
-cannot be corrected: delete the venue and make another under a new slug, since a deleted venue keeps its slug.
+cannot be corrected: delete the venue and make another under a new slug, since a deleted venue keeps its slug. A venue
+with a booking or an event's phase still to come is not deleted (409 `VENUE_HAS_BOOKINGS`): release or cancel those first.
 
 Still shown to a platform admin, on purpose or for now: the set-up page and the stuck-work page, which are where the venue is
 looked after; the two lists of layouts (`GET /configurations` and `GET /configurations/reviews/pending`); and the newest saved
@@ -48,8 +49,9 @@ Two things to know when setting it up:
 
 ## Going back
 
-Once a test venue exists, **delete it (`DELETE /venues/:id`) before the API goes back past this change.** Older code does not
-know the mark: it would put the venue on the public list, and its emails would go to whoever they are written to.
+Once a test venue exists, **release or cancel what is still to come in it, then delete it (`DELETE /venues/:id`), before the
+API goes back past this change.** While something is still to come the deletion is refused (409). Older code does not know the
+mark: it would put the venue on the public list, and its emails would go to whoever they are written to.
 
 ## What still works, on purpose
 
