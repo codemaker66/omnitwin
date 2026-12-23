@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ApiError } from "../api/client.js";
 
@@ -101,6 +101,19 @@ describe("PricingPage", () => {
       .toBe("We could not confirm that this enquiry arrived. Sending it again may send it twice.");
     expect(screen.getByLabelText<HTMLInputElement>("Your email").value).toBe("venue@example.test");
     expect(screen.getByRole("button", { name: "Send enquiry" })).toBeDefined();
+  });
+
+  it("says beside a refusal that the send before it, which had no answer, may have arrived (T-963)", async () => {
+    submitGuestEnquiry.mockRejectedValueOnce(new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR"));
+    submitGuestEnquiry.mockRejectedValueOnce(new ApiError(429, "Too many requests — please slow down.", "RATE_LIMITED",
+      { limit: "posts", max: 100, retryAfterSeconds: 40 }));
+    show();
+    fireEvent.change(screen.getByLabelText("Your email"), { target: { value: "venue@example.test" } });
+    for (const words of ["We could not confirm that this enquiry arrived. Sending it again may send it twice.",
+      "This enquiry was not sent. Too many enquiries are coming from this network just now. You can send it again in a minute. An earlier one you sent may have arrived."]) {
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send enquiry" })); await Promise.resolve(); });
+      await waitFor(() => { expect(screen.getByRole("alert").textContent?.trim()).toBe(words); });
+    }
   });
 
   it("keeps a failed enquiry retryable rather than silently dropping it", async () => {

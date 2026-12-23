@@ -5,7 +5,7 @@ import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENUE_ACCESS_ENQUIRY_TYPE } from "@omni
 import { useAuthStore } from "../../stores/auth-store.js";
 import { ApiError } from "../../api/client.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
-import { enquiryLimitRefusal, enquiryLimitWords, type EnquiryLimitRefusal } from "../../api/enquiry-limit-words.js";
+import { EARLIER_MAY_HAVE_ARRIVED, enquiryLimitRefusal, enquiryLimitWords, type EnquiryLimitRefusal } from "../../api/enquiry-limit-words.js";
 import { getAuthReturnTo } from "../../lib/auth-return.js";
 import { letPageGo } from "../../lib/page-leave.js";
 import { isTradesHallVenueSlug } from "../../lib/trades-hall-slugs.js";
@@ -107,9 +107,11 @@ interface RequestMemory {
   readonly state: RequestState;
   /** The limit the request was refused for, and when; null for any other end. */
   readonly limited: { readonly refusal: EnquiryLimitRefusal; readonly at: number } | null;
+  /** Whether a request sent from it had no answer: it may have arrived, whatever became of a later one. */
+  readonly unanswered: boolean;
 }
 
-const FRESH_REQUEST: RequestMemory = { open: false, note: "", state: "idle", limited: null };
+const FRESH_REQUEST: RequestMemory = { open: false, note: "", state: "idle", limited: null, unanswered: false };
 
 /** The request forms of the sign-in at the card, one for each venue. */
 interface RequestsOfSignIn {
@@ -147,7 +149,7 @@ function RequestAccessForm({ desk, email, signIn, memory, remember }: {
   readonly memory: RequestMemory;
   readonly remember: RememberRequest;
 }): React.ReactElement {
-  const { open, note, state, limited } = memory;
+  const { open, note, state, limited, unanswered } = memory;
   /** When this form was drawn: a refusal the card kept from before is said as it stands now, not as it stood then. */
   const [openedAt] = useState(() => Date.now());
   const limitWords = limited === null ? null : openedAt > limited.at
@@ -181,7 +183,7 @@ function RequestAccessForm({ desk, email, signIn, memory, remember }: {
     }
     // An answer that comes once another sign-in has the card belongs to nobody here now.
     if (signInAt(useAuthStore.getState()) !== signIn) return;
-    remember(signIn, venueSlug, { state: answered, limited: answeredLimited });
+    remember(signIn, venueSlug, { state: answered, limited: answeredLimited, unanswered: unanswered || answered === "unconfirmed" });
   };
 
   if (state === "sent") {
@@ -217,7 +219,9 @@ function RequestAccessForm({ desk, email, signIn, memory, remember }: {
           {sending ? "Sending…" : "Send request"}
         </button>
       )}
-      {state === "error" && <p role="alert">That request did not send. {limitWords ?? "Please try again."}</p>}
+      {state === "error" && (
+        <p role="alert">That request did not send. {limitWords ?? "Please try again."}{unanswered && ` ${EARLIER_MAY_HAVE_ARRIVED}`}</p>
+      )}
       {state === "unconfirmed" && (
         <p role="alert">We could not confirm that this request arrived. Sending it again may record it twice.</p>
       )}

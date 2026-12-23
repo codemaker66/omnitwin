@@ -110,3 +110,24 @@ export function enquiryFailureWords(error: unknown, words: { readonly refused: s
   const refusal = enquiryLimitRefusal(error, now);
   return refusal === null ? words.refused : `This enquiry was not sent. ${enquiryLimitWords(refusal, "now", now)}`;
 }
+
+/** Said after a refusal, of a send before it that had no answer. */
+export const EARLIER_MAY_HAVE_ARRIVED = "An earlier one you sent may have arrived.";
+
+/**
+ * enquiryFailureWords, for a form that can be sent again. Make one as the form
+ * opens and give it each failure: it remembers that a send had no answer. "Not
+ * sent" is true of the send a refusal answers and says nothing of the one
+ * before it, which may have arrived, so the refusal then says that too.
+ */
+export function enquiryFailureTeller(words: { readonly refused: string; readonly unanswered: string }): (error: unknown) => string {
+  let unanswered = false;
+  return (error) => {
+    const said = enquiryFailureWords(error, words);
+    if (!enquiryWasRefused(error)) {
+      unanswered = true;
+      return said;
+    }
+    return unanswered ? `${said} ${EARLIER_MAY_HAVE_ARRIVED}` : said;
+  };
+}

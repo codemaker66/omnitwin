@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { TRADES_HALL_ENQUIRY_VENUE_SLUG, VENVIEWER_PRICING_ENQUIRY_TYPE } from "@omnitwin/types";
 import { submitGuestEnquiry } from "../api/configurations.js";
-import { enquiryFailureWords } from "../api/enquiry-limit-words.js";
+import { enquiryFailureTeller } from "../api/enquiry-limit-words.js";
 import { ActivityIndicator } from "../components/shared/Activity.js";
 
 // ---------------------------------------------------------------------------
@@ -250,6 +250,11 @@ function VenueEnquiryForm(): React.ReactElement {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   /** What a send that did not end in an arrival is told, while the state is "error". */
   const [problem, setProblem] = useState("");
+  /** Gives those words; it remembers a send with no answer, which a later refusal must not call unsent. */
+  const failureWords = useRef(enquiryFailureTeller({
+    refused: "That enquiry did not send. Please try again.",
+    unanswered: "We could not confirm that this enquiry arrived. Sending it again may send it twice.",
+  }));
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault();
@@ -265,10 +270,7 @@ function VenueEnquiryForm(): React.ReactElement {
       });
       setState("sent");
     } catch (error: unknown) {
-      setProblem(enquiryFailureWords(error, {
-        refused: "That enquiry did not send. Please try again.",
-        unanswered: "We could not confirm that this enquiry arrived. Sending it again may send it twice.",
-      }));
+      setProblem(failureWords.current(error));
       setState("error");
     }
   };

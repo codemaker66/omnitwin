@@ -394,6 +394,23 @@ describe("authoritative account access", () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>("A note with your request (optional)").value).toBe("I run the Saturday ceilidh.");
   });
 
+  it("says beside a refusal that the request before it, which had no answer, may have arrived, also when the card has asked again (T-963)", async () => {
+    mocks.getCurrentAuthUser.mockRejectedValue(new ApiError(403, "Invitation required", "INVITATION_REQUIRED"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(500, "Failed to create enquiry", "INTERNAL_ERROR"));
+    mocks.submitGuestEnquiry.mockRejectedValueOnce(new ApiError(400, "Validation failed", "VALIDATION_ERROR", []));
+    render(<Flow />);
+    await screen.findByRole("heading", { name: "Venue access pending" });
+    fireEvent.click(screen.getByRole("button", { name: "Request access" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    await screen.findByText("We could not confirm that this request arrived. Sending it again may record it twice.");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send request" })); await Promise.resolve(); });
+    const words = "That request did not send. Please try again. An earlier one you sent may have arrived.";
+    expect((await screen.findByText(/did not send/)).textContent).toBe(words);
+    fireEvent.click(screen.getByRole("button", { name: "Check my access" }));
+    await waitFor(() => { expect(screen.queryByText(/did not send/)).toBeNull(); });
+    expect((await screen.findByText(/did not send/)).textContent).toBe(words);
+  });
+
   it("says a kept refusal's wait as it stands when the card asks again later, and that it can be sent now once it has run out (T-963)", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {

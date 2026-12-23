@@ -15,7 +15,7 @@ import {
 import { ActivityIndicator } from "../../components/shared/Activity.js";
 import { EnquiryTrapField, useEnquiryTrap } from "../../components/shared/EnquiryTrap.js";
 import { submitGuestEnquiry } from "../../api/configurations.js";
-import { enquiryFailureWords } from "../../api/enquiry-limit-words.js";
+import { enquiryFailureTeller } from "../../api/enquiry-limit-words.js";
 import { isValidEmail } from "../../lib/email-validation.js";
 import { guestToday } from "../../lib/guest-today.js";
 import {
@@ -157,6 +157,8 @@ export function FreshEnquiry(): ReactElement {
   const [sendState, setSendState] = useState<EnquirySendState>("idle");
   /** What the last Send that did not go is told, while sendState is "error". */
   const [sendProblem, setSendProblem] = useState(FRESH_ENQUIRY_ERROR);
+  /** Gives those words; it remembers a Send with no answer, which a later refusal must not call unsent. */
+  const failureWords = useRef(enquiryFailureTeller({ refused: FRESH_ENQUIRY_ERROR, unanswered: FRESH_ENQUIRY_UNANSWERED }));
   /** Counts the sends that found no usable address since the guest last
    *  edited it; each takes focus to the field and says the problem again. */
   const [emailFocusRequests, setEmailFocusRequests] = useState(0);
@@ -308,7 +310,7 @@ export function FreshEnquiry(): ReactElement {
         })
         .catch((error: unknown) => {
           // Not sent only where the API refused it; a refusal for one of its limits says which, and when (T-963).
-          setSendProblem(enquiryFailureWords(error, { refused: FRESH_ENQUIRY_ERROR, unanswered: FRESH_ENQUIRY_UNANSWERED }));
+          setSendProblem(failureWords.current(error));
           setSendState("error");
         });
     },

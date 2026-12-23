@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../client.js";
 import {
+  enquiryFailureTeller,
   enquiryFailureWords,
   enquiryLimitMet,
   enquiryLimitRefusal,
@@ -146,5 +147,21 @@ describe("what a form says of any other end", () => {
       expect(enquiryLimitRefusal(end, NOW)).toBeNull();
       expect(enquiryFailureWords(end, FORM)).toBe(FORM.unanswered);
     }
+  });
+});
+
+describe("what an open form says of one send after another", () => {
+  it("says beside a refusal that an earlier send may have arrived, once one had no answer, and not before", async () => {
+    const said = enquiryFailureTeller(FORM);
+    const limit = "This enquiry was not sent. Many enquiries have been sent from this network in the last hour. You can send it again in 40 minutes.";
+    expect(said(await refusedWith(429, ROUTE_REFUSALS.network))).toBe(limit);
+    expect(said(await refusedWith(500, { error: "Failed to create enquiry", code: "INTERNAL_ERROR" }))).toBe(FORM.unanswered);
+    // "Not sent" is true of the press it answers; the one before it is still unknown, however many refusals follow.
+    expect(said(await refusedWith(429, ROUTE_REFUSALS.network))).toBe(`${limit} An earlier one you sent may have arrived.`);
+    expect(said(await refusedWith(400, { error: "Validation failed", code: "VALIDATION_ERROR", details: [] })))
+      .toBe(`${FORM.refused} An earlier one you sent may have arrived.`);
+    expect(said(new ApiError(0, "Network error — check your connection", "NETWORK_ERROR"))).toBe(FORM.unanswered);
+    // Another form remembers nothing of this one's.
+    expect(enquiryFailureTeller(FORM)(await refusedWith(429, ROUTE_REFUSALS.network))).toBe(limit);
   });
 });
