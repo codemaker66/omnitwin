@@ -78,12 +78,21 @@ notice that arrives with its words is not reliably announced.
   the choice. Once they change the newer version, that work is what the device
   keeps, and their earlier version lasts until they leave the layout: the notice
   says so before the press.
+- **Which version waits** (`ownVersionWaiting`) is the one the person last
+  changed, beneath any number of newer ones they opened and left as they were:
+  saving such a one unchanged, or keeping it over a newer one still, is no
+  change to it. The mark is made where a change is recorded
+  (`recordedHistory`), not wherever the document is unsaved. A version that had
+  nothing unsaved in it counts as no unsaved work once a newer one is opened.
+  Undo past work done on a newer version makes the one beneath wait again, and
+  writes it to the device again.
 - **A Keep mine that did not go through** has chosen nothing. The page has put
   the work over the newer version by then, but while the choice stands the
   device copy names the version the choice is asked from
   (`keepWorkOnDevice`), so the next opening asks again and saves nothing first.
   It cannot say again what the newer version changed: the copy's base is that
-  version already, and the notice leaves that line out. A save that landed
+  version already, so the notice leaves that line out, or names only what
+  somebody has changed since. A save that landed
   unheard is recognised on opening (`serverHoldsKept`), and nothing is asked.
 - **Not now** puts the notice away (`putAwayConflict`). A newer version still,
   a save control, or a send the clash stops brings it back.
