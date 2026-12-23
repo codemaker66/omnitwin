@@ -4,6 +4,9 @@ Status: internal measurement collection checklist
 Task: T-453
 Source request: `docs/operations/reception-room-coordinate-pair-intake-request-2026-06-16.json`
 
+> `assets:inspect-runtime-control-coordinate-pair-intake`, named below, and the commands that came after it left the
+> repository on 23 December 2026, with task T-453 long closed; git history at `da3cb9d89` holds them.
+
 This pack tells an operator what to measure before a reviewed `runtime-control-coordinate-pair-intake.v0` file can exist. It records no coordinate values and does not create reviewed intake, a reviewed packet, a capture-control source, a signed transform, public exposure, or operational geometry.
 
 ## Scope

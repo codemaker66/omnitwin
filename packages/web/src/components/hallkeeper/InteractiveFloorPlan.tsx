@@ -113,10 +113,10 @@ function LegacyFloorPlan({ room, phases, highlightedRowKey, onMarkerClick }: Int
                 </circle>
               )}
               <circle cx={cx} cy={cy} r={r} fill={colour} stroke={highlighted ? GOLD : "#000"} strokeWidth={highlighted ? 2 : 1} />
-              {/* Rotation indicator — small line pointing in the object's facing direction */}
+              {/* A short line the way the piece faces: up the page (-Z) unturned, and from there anticlockwise, as the room turns it */}
               <line
                 x1={cx} y1={cy}
-                x2={cx + Math.sin(m.rotationY) * r * 1.6}
+                x2={cx - Math.sin(m.rotationY) * r * 1.6}
                 y2={cy - Math.cos(m.rotationY) * r * 1.6}
                 stroke={dimmed ? DIM_INK : "#000"}
                 strokeWidth={highlighted ? 2 : 1.2}

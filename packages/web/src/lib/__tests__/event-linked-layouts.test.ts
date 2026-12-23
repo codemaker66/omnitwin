@@ -85,7 +85,14 @@ describe("resolveEventLinkedLayouts (staff path)", () => {
     ]);
     const result = await resolve("south-gallery");
     expect(result.roomName).toBe("South Gallery");
+    expect(result.roomId).toBe(SOUTH);
     expect(result.layouts.map((layout) => layout.name)).toEqual(["South dinner"]);
+  });
+
+  it("names no room where the link names none", async () => {
+    vi.mocked(getEventPhaseGraph).mockResolvedValue(graphLinking(0));
+    vi.mocked(getConfigSummaries).mockResolvedValue([]);
+    expect(await resolve()).toEqual({ eventName: "Gallery event", roomId: null, roomName: null, layouts: [], unavailableCount: 0 });
   });
 
   it("splits more than 100 references into bounded requests", async () => {
@@ -153,5 +160,8 @@ describe("resolveEventLinkedLayouts names an event stored without a name (the ev
     });
     const result = await resolveEventLinkedLayouts({ eventId: EVENT, venueSlug: "test-venue", spaceSlug: null, isCurrent: () => true, customer: true });
     expect(result.eventName).toBe("Drinks reception, 24 September 2026");
+    expect([result.roomId, result.roomName]).toEqual([null, null]);
+    const inOneRoom = await resolveEventLinkedLayouts({ eventId: EVENT, venueSlug: "test-venue", spaceSlug: "south-gallery", isCurrent: () => true, customer: true });
+    expect([inOneRoom.roomId, inOneRoom.roomName]).toEqual([SOUTH, "South Gallery"]);
   });
 });

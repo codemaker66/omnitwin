@@ -1,11 +1,15 @@
-import { and, desc, eq, inArray, isNull, or, type Column } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, or, type Column } from "drizzle-orm";
+import { z } from "zod";
 import {
   CheckResultSchema,
   EvidenceItemSchema,
   EvidencePackBundleSchema,
   EvidencePackPayloadSchema,
   EvidencePackSchema,
+  EvidenceRuntimeStatusSchema,
+  EvidenceStalenessSchema,
   ReviewGateSchema,
+  ReviewGateStatusSchema,
   AssumptionRecordSchema,
   ClaimStateSchema,
   TruthModeSummarySchema,
@@ -35,9 +39,13 @@ import {
   runtimePackages,
   spaces,
   staleEvidenceEvents,
+  users,
   venues,
 } from "../db/schema.js";
 import type { Database } from "../db/client.js";
+import { assetSlugOfVenue } from "../lib/asset-venue-slug.js";
+import { canManageVenue } from "../utils/query.js";
+import { PG_UNIQUE_VIOLATION, pgConstraintName, pgErrorCode } from "./booking-mutations.js";
 import { getLatestApprovedSnapshot } from "./sheet-snapshot.js";
 
 type EvidenceItemRow = typeof evidenceItems.$inferSelect;
@@ -277,25 +285,24 @@ export function buildEvidencePackPayload(input: {
 }
 
 async function loadRuntimePackageForConfig(db: Database, configId: string): Promise<RuntimePackageRow | null> {
-  const [row] = await db.select({
-    pkg: runtimePackages,
-  })
+  const [room] = await db.select({ venueSlug: venues.slug, spaceSlug: spaces.slug })
     .from(configurations)
     .innerJoin(venues, eq(configurations.venueId, venues.id))
     .innerJoin(spaces, eq(configurations.spaceId, spaces.id))
-    .leftJoin(
-      runtimePackages,
-      and(
-        eq(runtimePackages.venueSlug, venues.slug),
-        eq(runtimePackages.roomSlug, spaces.slug),
-        inArray(runtimePackages.runtimeStatus, ["internal_ready", "published"]),
-      ),
-    )
     .where(and(eq(configurations.id, configId), isNull(configurations.deletedAt)))
+    .limit(1);
+  if (room === undefined) return null;
+
+  const [pkg] = await db.select()
+    .from(runtimePackages)
+    .where(and(
+      eq(runtimePackages.venueSlug, assetSlugOfVenue(room.venueSlug)),
+      eq(runtimePackages.roomSlug, room.spaceSlug),
+      inArray(runtimePackages.runtimeStatus, ["internal_ready", "published"]),
+    ))
     .orderBy(desc(runtimePackages.revision))
     .limit(1);
-
-  return row?.pkg ?? null;
+  return pkg ?? null;
 }
 
 export async function getEvidencePackBundle(db: Database, evidencePackId: string): Promise<EvidencePackBundle | null> {
@@ -358,19 +365,48 @@ export async function generateEvidencePackFromConfiguration(
   const payload = buildEvidencePackPayload({ snapshot, runtimePackage });
   const payloadHash = evidencePackPayloadDigest(payload);
 
-  const [existingPack] = await db.select()
-    .from(evidencePacks)
-    .where(and(
-      eq(evidencePacks.snapshotId, snapshot.id),
-      eq(evidencePacks.payloadHash, payloadHash),
-    ))
-    .limit(1);
+  const existing = await findEvidencePackBundle(db, snapshot.id, payloadHash);
+  if (existing !== null) return existing;
 
-  if (existingPack !== undefined) {
-    const bundle = await getEvidencePackBundle(db, existingPack.id);
-    if (bundle !== null) return bundle;
+  try {
+    return await insertEvidencePack(db, { ...input, snapshot, payload, payloadHash });
+  } catch (error) {
+    // Asked for twice at once: neither request found the pack, and the unique
+    // key let one of them write it. The other's rows were rolled back with its
+    // refusal, and it is given the pack the first one made.
+    if (pgErrorCode(error) !== PG_UNIQUE_VIOLATION || pgConstraintName(error) !== EVIDENCE_PACK_UNIQUE_KEY) throw error;
+    const made = await findEvidencePackBundle(db, snapshot.id, payloadHash);
+    if (made === null) throw error;
+    return made;
   }
+}
 
+/** One pack per approved snapshot and payload (migration 0028). */
+const EVIDENCE_PACK_UNIQUE_KEY = "evidence_packs_snapshot_hash_unique";
+
+async function findEvidencePackBundle(
+  db: Database,
+  snapshotId: string,
+  payloadHash: string,
+): Promise<EvidencePackBundle | null> {
+  const [pack] = await db.select({ id: evidencePacks.id })
+    .from(evidencePacks)
+    .where(and(eq(evidencePacks.snapshotId, snapshotId), eq(evidencePacks.payloadHash, payloadHash)))
+    .limit(1);
+  return pack === undefined ? null : getEvidencePackBundle(db, pack.id);
+}
+
+async function insertEvidencePack(
+  db: Database,
+  input: {
+    readonly configId: string;
+    readonly actorUserId: string | null;
+    readonly snapshot: ConfigurationSheetSnapshot;
+    readonly payload: EvidencePackPayload;
+    readonly payloadHash: string;
+  },
+): Promise<EvidencePackBundle> {
+  const { snapshot, payload, payloadHash } = input;
   const targetId = input.configId;
 
   return db.transaction(async (tx) => {
@@ -608,31 +644,78 @@ export async function listEvidenceItemsForConfig(db: Database, configId: string)
   return rows.map(serializeEvidenceItem);
 }
 
+export interface ReviewGateDecision {
+  readonly reviewGateId: string;
+  readonly actorUserId: string;
+  readonly status: "approved" | "rejected" | "waived";
+  readonly note: string | null;
+}
+
+export type ReviewGateDecisionOutcome =
+  /** The gate holds this decision: just made, or made by an earlier press of the same one. */
+  | { readonly kind: "decided"; readonly gate: ReviewGate }
+  /** Somebody decided it otherwise first. The gate is as they left it. */
+  | { readonly kind: "already-decided"; readonly gate: ReviewGate }
+  /** No such gate, or its layout has been deleted. */
+  | { readonly kind: "not-found" }
+  | { readonly kind: "unscoped" }
+  | { readonly kind: "forbidden" };
+
+/**
+ * Decides a review gate, once. A decision is a person's word on the plan with
+ * their reason beside it, so a second one never writes over it: the second
+ * person is shown the first one's, and the same press again (its answer was
+ * lost on the way) finds its own decision and changes nothing.
+ *
+ * The person is judged again here, as the database holds them, under a lock
+ * that taking them off the venue's team waits for (and which waits for it), so
+ * nobody decides for a venue they have already left. Their row before the
+ * gate's, as a removal takes a person before anything of theirs.
+ */
 export async function applyReviewGateDecision(
   db: Database,
-  input: {
-    readonly reviewGateId: string;
-    readonly actorUserId: string;
-    readonly status: "approved" | "rejected" | "waived";
-    readonly note: string | null;
-  },
-): Promise<ReviewGate | null> {
+  input: ReviewGateDecision,
+): Promise<ReviewGateDecisionOutcome> {
   // The decision and its audit row in one transaction: the row is written
   // exactly when the decision stands. Written after the decision's own commit,
   // it could be refused in a full pool: the decision stood without its row, and
   // the person deciding was told 503.
-  const updated = await db.transaction(async (tx) => {
+  return db.transaction(async (tx): Promise<ReviewGateDecisionOutcome> => {
+    const [actor] = await tx.select({ role: users.role, venueId: users.venueId, platformRole: users.platformRole })
+      .from(users)
+      .where(eq(users.id, input.actorUserId))
+      .limit(1)
+      .for("share");
+    const [scope] = await tx.select({ configId: reviewGates.configId, venueId: configurations.venueId, layoutDeletedAt: configurations.deletedAt })
+      .from(reviewGates)
+      .leftJoin(configurations, eq(reviewGates.configId, configurations.id))
+      .where(eq(reviewGates.id, input.reviewGateId))
+      .limit(1);
+    if (scope === undefined || scope.layoutDeletedAt !== null) return { kind: "not-found" };
+    if (scope.configId === null || scope.venueId === null) return { kind: "unscoped" };
+    if (actor === undefined || !canManageVenue({
+      role: actor.role, venueId: actor.venueId, platformRole: actor.platformRole === "admin" ? "admin" : "none",
+    }, scope.venueId)) return { kind: "forbidden" };
+
+    const [held] = await tx.select().from(reviewGates).where(eq(reviewGates.id, input.reviewGateId)).limit(1).for("update");
+    if (held === undefined) return { kind: "not-found" };
+    if (held.status !== "open") {
+      const samePress = held.status === input.status && held.decisionBy === input.actorUserId && held.decisionNote === input.note;
+      return { kind: samePress ? "decided" : "already-decided", gate: serializeReviewGate(held) };
+    }
+
+    const now = new Date();
     const [gate] = await tx.update(reviewGates)
       .set({
         status: input.status,
         decisionBy: input.actorUserId,
-        decisionAt: new Date(),
+        decisionAt: now,
         decisionNote: input.note,
-        updatedAt: new Date(),
+        updatedAt: now,
       })
       .where(eq(reviewGates.id, input.reviewGateId))
       .returning();
-    if (gate === undefined) return null;
+    if (gate === undefined) return { kind: "not-found" };
 
     await tx.insert(generalAuditLog).values({
       actorUserId: input.actorUserId,
@@ -642,33 +725,48 @@ export async function applyReviewGateDecision(
       summary: "Review gate decision recorded.",
       metadata: { status: input.status },
     });
-    return gate;
+    return { kind: "decided", gate: serializeReviewGate(gate) };
   });
+}
 
-  return updated === null ? null : serializeReviewGate(updated);
+/** What the summary says of the review gates, a refusal and a waiver by name: neither is an approval. */
+function reviewGateWording(gates: { readonly open: number; readonly rejected: number; readonly waived: number }): string {
+  const said = [
+    gates.open > 0 ? `${gates.open.toLocaleString("en-GB")} open review gate(s).` : null,
+    gates.rejected > 0 ? `${gates.rejected.toLocaleString("en-GB")} review gate(s) rejected.` : null,
+    gates.waived > 0 ? `${gates.waived.toLocaleString("en-GB")} review gate(s) waived.` : null,
+  ].filter((sentence) => sentence !== null);
+  if (gates.open === 0) said.unshift("No open review gate is linked.");
+  return said.join(" ");
 }
 
 export function buildTruthModeSummary(input: {
   readonly targetType: EvidenceTargetType;
   readonly targetId: string;
-  readonly evidenceItems: readonly EvidenceItem[];
-  readonly checkResults: readonly CheckResult[];
-  readonly assumptions: readonly AssumptionRecord[];
-  readonly reviewGates: readonly ReviewGate[];
+  readonly evidenceItems: readonly Pick<EvidenceItem, "status" | "staleState">[];
+  readonly reviewGates: readonly Pick<ReviewGate, "status">[];
+  readonly checkResultCount: number;
+  readonly assumptionCount: number;
   readonly staleEventCount: number;
 }): TruthModeSummary {
   const currentItems = input.evidenceItems.filter((item) => item.status === "current");
-  const openReviewGates = input.reviewGates.filter((gate) => gate.status === "open");
+  const gatesWith = (status: ReviewGate["status"]): number => input.reviewGates.filter((gate) => gate.status === status).length;
+  const openGates = gatesWith("open");
+  const rejectedGates = gatesWith("rejected");
+  // Settled by nobody: still open, or refused. A refusal closes the gate and
+  // leaves the plan as unresolved as it was.
+  const unresolvedGates = openGates + rejectedGates;
   const staleItems = input.evidenceItems.filter((item) => item.staleState === "stale" || item.staleState === "review_due");
-  const missingItems = input.evidenceItems.filter((item) => item.status === "missing" || item.status === "not_checked");
-  const confidence = currentItems.length > 0 && openReviewGates.length === 0
+  // Anything short of current: a partial item is not current evidence, whatever became of the gates.
+  const unresolvedItems = input.evidenceItems.length - currentItems.length;
+  const confidence = currentItems.length > 0 && unresolvedGates === 0
     ? "medium"
     : input.evidenceItems.length > 0
       ? "low"
       : "unknown";
   const evidenceStatus = input.evidenceItems.length === 0
     ? "missing"
-    : missingItems.length > 0 || openReviewGates.length > 0
+    : unresolvedItems > 0 || unresolvedGates > 0
       ? "partial"
       : "current";
   const staleState = input.staleEventCount > 0 || staleItems.length > 0
@@ -684,29 +782,32 @@ export function buildTruthModeSummary(input: {
       ? `${input.evidenceItems.length.toLocaleString("en-GB")} evidence item(s) linked.`
       : "No runtime evidence item is linked to this selection.",
     confidence,
-    assumption: input.assumptions.length > 0
-      ? `${input.assumptions.length.toLocaleString("en-GB")} active assumption(s) linked.`
+    assumption: input.assumptionCount > 0
+      ? `${input.assumptionCount.toLocaleString("en-GB")} active assumption(s) linked.`
       : "No explicit assumption record is linked.",
     evidenceStatus,
-    reviewGate: openReviewGates.length > 0
-      ? `${openReviewGates.length.toLocaleString("en-GB")} open review gate(s).`
-      : "No open review gate is linked.",
+    reviewGate: reviewGateWording({ open: openGates, rejected: rejectedGates, waived: gatesWith("waived") }),
     staleState,
     safeWording: [
       "Planning evidence",
-      input.evidenceItems.length > 0 ? "Purpose-fit evidence" : "Evidence missing",
-      openReviewGates.length > 0 ? "Human review required" : "No open review gate is linked",
+      input.evidenceItems.length === 0
+        ? "Evidence missing"
+        : evidenceStatus === "current" ? "Purpose-fit evidence" : "Evidence partial",
+      unresolvedGates > 0 || unresolvedItems > 0 ? "Human review required" : "No open review gate is linked",
     ],
-    humanReviewRequired: openReviewGates.length > 0 || missingItems.length > 0,
+    humanReviewRequired: unresolvedGates > 0 || unresolvedItems > 0,
     counts: {
       evidenceItems: input.evidenceItems.length,
-      checkResults: input.checkResults.length,
-      assumptions: input.assumptions.length,
-      reviewGates: openReviewGates.length,
+      checkResults: input.checkResultCount,
+      assumptions: input.assumptionCount,
+      reviewGates: openGates,
       staleEvents: input.staleEventCount,
     },
   });
 }
+
+const EvidenceStateSchema = z.object({ status: EvidenceRuntimeStatusSchema, staleState: EvidenceStalenessSchema });
+const GateStateSchema = z.object({ status: ReviewGateStatusSchema });
 
 /**
  * Whose layouts a Truth Mode summary may count. Every evidence row belongs to
@@ -740,7 +841,11 @@ export async function getTruthModeSummary(
   const withinScope = (configId: Column) =>
     openableLayouts === null ? undefined : inArray(configId, openableLayouts);
 
-  const itemRows = await db.select()
+  // Statuses and counts only: the notes, wording and values on these rows are
+  // not part of the answer, so they are not read for it.
+  const itemRows = await db.select({
+    configId: evidenceItems.configId, status: evidenceItems.status, staleState: evidenceItems.staleState,
+  })
     .from(evidenceItems)
     .where(and(
       eq(evidenceItems.targetType, input.targetType),
@@ -749,15 +854,15 @@ export async function getTruthModeSummary(
     ));
   const configIds = [...new Set(itemRows.map((item) => item.configId).filter((id): id is string => id !== null))];
 
-  const [checkRows, assumptionRows, gateRows, staleRows] = await Promise.all([
-    db.select()
+  const [[checks], [assumptions], gateRows, [staleEvents]] = await Promise.all([
+    db.select({ n: count() })
       .from(checkResults)
       .where(and(
         eq(checkResults.targetType, input.targetType),
         eq(checkResults.targetId, input.targetId),
         withinScope(checkResults.configId),
       )),
-    db.select()
+    db.select({ n: count() })
       .from(assumptionRecords)
       .where(and(
         configIds.length === 0
@@ -768,7 +873,7 @@ export async function getTruthModeSummary(
           ),
         withinScope(assumptionRecords.configId),
       )),
-    db.select()
+    db.select({ status: reviewGates.status })
       .from(reviewGates)
       .where(and(
         configIds.length === 0
@@ -779,7 +884,7 @@ export async function getTruthModeSummary(
           ),
         withinScope(reviewGates.configId),
       )),
-    db.select()
+    db.select({ n: count() })
       .from(staleEvidenceEvents)
       .where(and(
         eq(staleEvidenceEvents.targetType, input.targetType),
@@ -791,10 +896,10 @@ export async function getTruthModeSummary(
   return buildTruthModeSummary({
     targetType: input.targetType,
     targetId: input.targetId,
-    evidenceItems: itemRows.map(serializeEvidenceItem),
-    checkResults: checkRows.map(serializeCheckResult),
-    assumptions: assumptionRows.map(serializeAssumption),
-    reviewGates: gateRows.map(serializeReviewGate),
-    staleEventCount: staleRows.length,
+    evidenceItems: itemRows.map((row) => EvidenceStateSchema.parse(row)),
+    reviewGates: gateRows.map((row) => GateStateSchema.parse(row)),
+    checkResultCount: checks?.n ?? 0,
+    assumptionCount: assumptions?.n ?? 0,
+    staleEventCount: staleEvents?.n ?? 0,
   });
 }

@@ -170,8 +170,8 @@ lists every moving part.
 
 ### What not to do
 
-Do not paste a migration's SQL into Neon, and do not run a one-shot
-`apply-migration-00NN.ts` script, to apply a new migration.
+Do not paste a migration's SQL into Neon, and do not write a one-shot script,
+to apply a new migration.
 
 - Most migrations cannot be run twice: a plain `CREATE TABLE` or `ADD COLUMN`
   fails the second time (0091, 0092 and 0101 are examples).
@@ -180,9 +180,9 @@ Do not paste a migration's SQL into Neon, and do not run a one-shot
   table already exists (`verify-migration-tail-readiness.ts`) and refuses
   every deployment until the ledger is repaired by hand.
 
-The `apply-migration-0009.ts` to `apply-migration-0018.ts` scripts in
-`packages/api/src/scripts` are how those early migrations were applied, before
-the ledger was the rule. They are a record, not a path for new migrations.
+Migrations 0009 to 0018 were applied that way, before the ledger was the rule.
+Their scripts (`apply-migration-0009.ts` to `apply-migration-0018.ts`) left the
+repository on 23 December 2026; git history at `da3cb9d89` holds them.
 
 ### Verifying a migration landed
 

@@ -427,6 +427,19 @@ describe("a deal made for an enquiry", () => {
     expect(mocks.addToast).toHaveBeenCalledWith("The opportunity for Client 1 is in the pipeline.", "success", { person: "user-elaine" });
   });
 
+  it("passes on what the server says of an open deal to somebody who has moved on, never to try again", async () => {
+    const words = "An open or won deal already stands for this enquiry's event, or an open one is waiting for it. Close or archive that one first, or make this deal without the enquiry.";
+    const deal = held<typeof made>();
+    mocks.createOpportunityFromEnquiry.mockReturnValueOnce(deal.promise);
+    render(<EnquiriesView canCreateOpportunity onOpenOpportunity={vi.fn()} />);
+    await open(1);
+    press("Create opportunity");
+    await open(2);
+    await deal.refuse(new ApiError(409, words, "EVENT_HAS_OPEN_DEAL"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(mocks.addToast).toHaveBeenCalledWith(`The opportunity for Client 1 could not be created. ${words}`, "error", { person: "user-elaine", stay: true });
+  });
+
   it("does not claim that nothing was made when no answer came", async () => {
     mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(NO_ANSWER);
     render(<EnquiriesView canCreateOpportunity onOpenOpportunity={vi.fn()} />);

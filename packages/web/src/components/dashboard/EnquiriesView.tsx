@@ -891,13 +891,16 @@ export function EnquiriesView({
     } catch (error) {
       // Asking again is safe either way: the server keeps one deal an enquiry.
       const unknown = answerUnknown(error);
+      // Its event already has an open deal: trying again never works, and the
+      // server's words say what does.
+      const openDeal = error instanceof ApiError && error.code === "EVENT_HAS_OPEN_DEAL" ? error.message : null;
       if (shownRef.current && selectedIdRef.current === enquiry.id) {
         setOpportunityFailure({ enquiryId: enquiry.id, message: unknown
           ? "No answer came, so the opportunity may have been made. Press again: it opens the one there is, or makes it."
-          : "The opportunity could not be created. Nothing was changed; try again." });
+          : openDeal ?? "The opportunity could not be created. Nothing was changed; try again." });
       } else {
         addToast(unknown ? `No answer came, so the opportunity for ${name} may have been made. The pipeline shows it if it was.`
-          : `The opportunity for ${name} could not be created.`, "error", { person, stay: true });
+          : `The opportunity for ${name} could not be created.${openDeal === null ? "" : ` ${openDeal}`}`, "error", { person, stay: true });
       }
     } finally {
       setCreating((previous) => {

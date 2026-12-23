@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AIAssistantStatus } from "@omnitwin/types";
+import { ApiError } from "../../../api/client.js";
 import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { VenueDetail } from "../../../api/spaces.js";
-import { ApiError } from "../../../api/client.js";
 import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 import { canOpenDashboardView } from "../../../pages/DashboardPage.js";
@@ -186,6 +186,14 @@ describe("Create opportunity lands on the deal", () => {
     expect(onOpenOpportunity.mock.calls).toEqual([["opp-1"], ["opp-1"]]);
     // The deal is the confirmation; no notice claims it was opened elsewhere.
     expect(mocks.addToast).not.toHaveBeenCalled();
+  });
+
+  it("says to close the open deal first when the enquiry's event already has one, never to try again", async () => {
+    const words = "An open or won deal already stands for this enquiry's event, or an open one is waiting for it. Close or archive that one first, or make this deal without the enquiry.";
+    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(new ApiError(409, words, "EVENT_HAS_OPEN_DEAL"));
+    await openAlice("under_review", { canCreateOpportunity: true });
+    fireEvent.click(screen.getByTestId("create-opportunity-from-enquiry"));
+    expect((await screen.findByRole("alert")).textContent).toBe(words);
   });
 
   it("says beside the button when the deal could not be made, and goes nowhere", async () => {

@@ -3,12 +3,12 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 import { readMigrationFiles, type MigrationMeta } from "drizzle-orm/migrator";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 import { z } from "zod";
+import { startedWithThisFile } from "../lib/operator-script.js";
 import { parseShard, type Shard } from "./check-required-postgres-suites.js";
 
 const apiRoot = resolve(import.meta.dirname, "../..");
@@ -32,6 +32,25 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/hold-promotion-postgres.test.ts",
   // The bind (migration 0090): zero holds or inks without an event.
   "src/__tests__/booking-event-bind-postgres.test.ts",
+  // The spine's links migration (`*_event_spine_links`), on a database of its own: venue-pinned keys, a link moved never emptied, one open deal per event.
+  "src/__tests__/event-spine-links-schema-postgres.test.ts",
+  // ...and the bind: a hold joins its enquiry's own event first and keeps the enquiry's link in step.
+  "src/__tests__/event-spine-bind-postgres.test.ts",
+  // ...and the live writers beside the join, on what an enquiry reaches: never a step the join would not take. This and
+  // the proposal's below run a selection here, and every combination with SPINE_PARITY=full, by hand, when the rule changes.
+  "src/__tests__/event-spine-reach-parity-postgres.test.ts",
+  // ...and the enquiry's own writer: an enquiry gets its event when someone first works it, deciding as the join decides.
+  "src/__tests__/event-spine-writers-postgres.test.ts",
+  // ...and a proposal's writer, beside the join in the same way.
+  "src/__tests__/event-spine-proposal-parity-postgres.test.ts",
+  // ...and that writer through the routes: made, sent, edited, announced, and beside other acts at the same moment.
+  "src/__tests__/event-spine-proposal-writers-postgres.test.ts",
+  // ...and the count: records without their event, nine numbers that must read zero.
+  "src/__tests__/event-spine-invariant-postgres.test.ts",
+  // ...and what an event was made for (`*_event_made_for`), on a database of its own: its locks, its columns, its check.
+  "src/__tests__/event-made-for-migration-postgres.test.ts",
+  // ...and the operator's read the nightly run and a run by hand make: the join, both counts, one line of JSON.
+  "src/__tests__/event-rules-check-postgres.test.ts",
   "src/__tests__/enquiry-bookings-postgres.test.ts",
   // A booking stored with an empty title keeps its venue's Diary range readable (API-9).
   "src/__tests__/calendar-untitled-booking-postgres.test.ts",
@@ -136,6 +155,10 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-merge-postgres.test.ts",
   // Erasing a person: every copy at the venue, the merged records, the booking a venue keeps.
   "src/__tests__/people-erasure-postgres.test.ts",
+  // ...and the events the spine's links tie to them, on a database of its own (the join runs there): their own, and near another live person's.
+  "src/__tests__/people-erasure-spine-links-postgres.test.ts",
+  // ...and what was theirs once: a deal, a proposal or a date's event given on since loses their name and stays the other client's.
+  "src/__tests__/people-erasure-given-on-postgres.test.ts",
   // Deal writes during a merge or undo: never to the closed record, no deadlock, RETRY on a lock conflict.
   "src/__tests__/opportunity-merge-race-postgres.test.ts",
   // Two stage moves of one deal at once: one stands, the other writes nothing (audit dash-commercial-6).
@@ -162,6 +185,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/trades-hall-floors-migration-postgres.test.ts",
   // The Truth Mode summary answers a layout's owner and venue floor only, and counts only their layouts.
   "src/__tests__/truth-mode-summary-tenancy-postgres.test.ts",
+  // A review gate is decided once, by somebody still on the team; its pack is made once, whatever the case of the id.
+  "src/__tests__/review-gate-decisions-postgres.test.ts",
   // A pricing rule's dates are real calendar dates a date column holds: an impossible one is a 400, not a 500.
   "src/__tests__/pricing-rule-dates-postgres.test.ts",
   // Migration 0107: a venue manager's Ops review is stored as venue_manager; other roles and venues stay refused.
@@ -174,6 +199,25 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/hallkeeper-phase-plan-postgres.test.ts",
   // A 200-character account name on the floor: taps, requests and their steps, the handover picker and the request's thread keep 160, never refuse.
   "src/__tests__/floor-long-names-postgres.test.ts",
+  // A marked test venue beside an ordinary one: in no public list, its business in no platform admin's list or figure, its email to one address, its mark never changed.
+  "src/__tests__/test-venue-postgres.test.ts",
+  // The Reception Room checks see every column, rule and safety trigger of the published packages' table, and miss one that is switched off.
+  "src/__tests__/reception-frontier-contract-postgres.test.ts",
+] as const;
+
+/**
+ * Suites no gate runs, each with why and when a person runs it, against the same disposable database as the list above:
+ * `npx vitest run <file>` in packages/api. The guard of the lists (required-postgres-suites-check.test.ts) fails for a
+ * database suite named in none of them, and for one here once a later migration redefines what it tests.
+ */
+export const POSTGRES_TEST_FILES_RUN_BY_HAND = [
+  {
+    file: "src/__tests__/event-spine-links-migration-postgres.test.ts",
+    why: "The spine's join of old records, run by the migrator over rows written before it. It takes over a minute on "
+      + "GitHub, and the migration it tests is live and never edited again.",
+    // Run it, and put it back on the list above, in the change that redefines the join.
+    tests: { sqlFunction: "spine_join_old_records", definedIn: "_event_spine_links" },
+  },
 ] as const;
 
 /**
@@ -415,8 +459,7 @@ export async function runPlatformPostgresTests(shard: Shard | null = null): Prom
   }
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   void (async () => { await runPlatformPostgresTests(platformShardFromArguments(process.argv.slice(2))); })().catch((error: unknown) => {
     // eslint-disable-next-line no-console -- deliberate failure output for the required CI command
     console.error(error instanceof Error ? error.message : "Platform PostgreSQL gate failed");

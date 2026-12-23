@@ -186,10 +186,10 @@ Found by running both pages through random orders of events (22 December 2026):
 
 ## Open
 
-- On a device whose store never opens, the sheet still waits for the device's list of ticks before it reads the
-  server, so it stays on "Loading sheet…", as it did before this change. What a sync asks of the device on either page
-  (but for the board's look-up of an issue), and a task status whose send failed, wait for the store without an end in
-  the same way. The first was seen in a browser; the others are read from the code. Not built here.
+- On a device whose store never opens, the sheet waited for the device's list of ticks before it read the server, and
+  stayed on "Loading sheet…". Seen in a browser; T-1001 ends that wait. What a sync asks of the device on either page
+  (but for the board's look-up of an issue), and a task status whose send failed, still wait for the store without an
+  end. Read from the code. Not built here.
 - A page closed, reloaded or discarded while the device's store is silent loses, without a word, a tick or an issue that
   has not reached the server: the write is asked for only once the database has opened, and a closed page's unfinished
   write is called off, so nothing is on the device. Read from the code and the IndexedDB specification. Not built here.

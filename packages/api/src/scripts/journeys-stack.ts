@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import type { FastifyInstance } from "fastify";
@@ -12,6 +12,7 @@ import {
   JOURNEYS_API_ORIGIN, JOURNEYS_API_PORT, JOURNEYS_CONTROL_ORIGIN, JOURNEYS_CONTROL_PORT, JOURNEYS_DATABASE,
   JOURNEYS_DATABASE_VARIABLE, JOURNEYS_HOST, JOURNEYS_WEB_ORIGIN,
 } from "./journeys-stack-target.js";
+import { startedWithThisFile } from "../lib/operator-script.js";
 
 // ---------------------------------------------------------------------------
 // The journeys' stack: everything a journey needs behind the web app, on this
@@ -416,8 +417,7 @@ export async function runJourneysStack(argv: readonly string[]): Promise<number>
   return 0;
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+if (startedWithThisFile(process.argv[1], import.meta.url)) {
   runJourneysStack(process.argv.slice(2)).then((code) => {
     process.exit(code);
   }, (error: unknown) => {
