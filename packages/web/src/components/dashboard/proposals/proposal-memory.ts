@@ -1,5 +1,6 @@
 import { pageLetGo } from "../../../lib/page-leave.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
+import type { ProposalFailure, ProposalPending } from "./ProposalPanel.js";
 import type { ComposerDraft, KeptVersion } from "./proposals-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -7,7 +8,8 @@ import type { ComposerDraft, KeptVersion } from "./proposals-desk-format.js";
 // proposal: the words in a composer not yet saved, the copies kept of words
 // that did not save, a reply to the client not yet posted, and a contract's
 // terms not yet saved; and the client's link made this visit, which the API
-// keeps hashed and can never give again. It lives as long as the page does, so moving to
+// keeps hashed and can never give again; and a step on its way, with what did
+// not go through. It lives as long as the page does, so moving to
 // another proposal, or to another part of the dashboard, loses nothing, and a
 // save that answers after the desk was left still finds its words. A reload
 // starts afresh, so the page asks before one while any words are here, until
@@ -24,6 +26,14 @@ export interface WrittenDraft {
 }
 
 export type KeptCopies = Readonly<Record<string, readonly KeptVersion[]>>;
+/** The steps on their way (a send, an answer, a new name), by proposal. */
+export type StepsOnTheirWay = Readonly<Record<string, ProposalPending>>;
+/** What did not go through and has not been read yet, by proposal. */
+export type Failures = Readonly<Record<string, ProposalFailure>>;
+/** A step that ended after the desk it was pressed on had gone. */
+export interface EndedAway {
+  readonly id: string;
+}
 /** The clients' links made this visit, by proposal. */
 export type MadeLinks = Readonly<Record<string, string>>;
 
@@ -37,6 +47,12 @@ export interface WrittenTerms {
 
 const NONE: KeptCopies = {};
 const NO_LINKS: MadeLinks = {};
+const NO_STEPS: StepsOnTheirWay = {};
+const NO_FAILURES: Failures = {};
+const steps = new Map<string, StepsOnTheirWay>();
+const failures = new Map<string, Failures>();
+const endedAway = new Map<string, EndedAway>();
+let onDesk: string | null = null;
 const links = new Map<string, MadeLinks>();
 const drafts = new Map<string, WrittenDraft>();
 const kept = new Map<string, KeptCopies>();
@@ -109,6 +125,64 @@ export function recallLinks(person: string): MadeLinks {
 export function rememberLink(person: string, proposalId: string, url: string): void {
   links.set(person, { ...recallLinks(person), [proposalId]: url });
   for (const listener of listeners) listener();
+}
+
+/** One proposal's entry set, or taken out when null; the same object when nothing changes. */
+function withEntry<T>(all: Readonly<Record<string, T>>, id: string, next: T | null): Readonly<Record<string, T>> {
+  if (next !== null) return { ...all, [id]: next };
+  if (all[id] === undefined) return all;
+  const { [id]: _gone, ...rest } = all;
+  return rest;
+}
+
+/** The person's steps on their way, the same object until one starts or ends.
+ *  They outlive the desk they were pressed on, so a desk opened again
+ *  meanwhile shows each as it is and offers no second press. */
+export function recallSteps(person: string): StepsOnTheirWay {
+  return steps.get(person) ?? NO_STEPS;
+}
+
+/** Marks a step as on its way, or as ended when given null, telling any desk. */
+export function markStep(person: string, proposalId: string, step: ProposalPending | null): void {
+  steps.set(person, withEntry(recallSteps(person), proposalId, step));
+  for (const listener of listeners) listener();
+}
+
+/** What did not go through for the person, the same object until it changes. */
+export function recallFailures(person: string): Failures {
+  return failures.get(person) ?? NO_FAILURES;
+}
+
+/** Keeps what did not go through until it has been read on its proposal, or
+ *  forgets it when given null, telling any desk. */
+export function rememberFailure(person: string, proposalId: string, failure: ProposalFailure | null): void {
+  const current = recallFailures(person);
+  const next = withEntry(current, proposalId, failure);
+  if (next === current) return;
+  failures.set(person, next);
+  for (const listener of listeners) listener();
+}
+
+/** The last step that ended after its own desk had gone: a desk opened since
+ *  reads that proposal again. */
+export function recallEndedAway(person: string): EndedAway | null {
+  return endedAway.get(person) ?? null;
+}
+
+/** Tells a desk opened since that a step pressed on one now gone has ended. */
+export function stepEndedAway(person: string, proposalId: string): void {
+  endedAway.set(person, { id: proposalId });
+  for (const listener of listeners) listener();
+}
+
+/** The proposal open on the desk on screen, whichever desk that is. */
+export function openOnDesk(): string | null {
+  return onDesk;
+}
+
+/** The desk on screen says which proposal it has open, and none as it goes. */
+export function showsOnDesk(proposalId: string | null): void {
+  onDesk = proposalId;
 }
 
 /** The words of a reply to the client not yet posted on this proposal. */
@@ -187,6 +261,7 @@ export function forgetWords(person: string): void {
   for (const written of [...contractTerms.keys()]) if (written.startsWith(prefix)) contractTerms.delete(written);
   kept.delete(person);
   links.delete(person);
+  failures.delete(person);
   guardUnload();
   for (const listener of listeners) listener();
 }
@@ -199,6 +274,10 @@ export function forgetProposalMemory(): void {
   replySends.clear();
   contractTerms.clear();
   links.clear();
+  steps.clear();
+  failures.clear();
+  endedAway.clear();
+  onDesk = null;
   guardUnload();
   for (const listener of listeners) listener();
 }

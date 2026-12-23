@@ -65,6 +65,9 @@ function forHours(hundredths: number, unitMinor: number): number {
  * One line as the quote takes it. A quote line counts whole things, so part
  * hours of a price an hour go in as one charge for the exact time, and the
  * line says how it is made up: "Sound engineer (2.5 hours at £120 an hour)".
+ * Such a line does not name its entry of the price list: its unit price is the
+ * whole charge, and the Pricing desk reads the unit prices of lines that name
+ * an entry as what that entry sold at.
  */
 export function readQuoteLine(line: QuoteLineDraft): LineRead {
   const refuse = (problem: string): LineRead => ({ ok: false, problem });
@@ -89,7 +92,7 @@ export function readQuoteLine(line: QuoteLineDraft): LineRead {
   if (description.length > MAX_QUOTE_LINE_DESCRIPTION_LENGTH) {
     return refuse(`has a description of ${String(description.length)} characters${inPart ? ", its hours with it" : ""}; the most is ${String(MAX_QUOTE_LINE_DESCRIPTION_LENGTH)}.`);
   }
-  const listed = line.listed !== undefined && line.listed.description === line.description ? line.listed : null;
+  const listed = !inPart && line.listed !== undefined && line.listed.description === line.description ? line.listed : null;
   return {
     ok: true,
     line: { description, quantity, unitAmountMinor, ...(listed === null ? {} : { pricingRuleId: listed.pricingRuleId }) },

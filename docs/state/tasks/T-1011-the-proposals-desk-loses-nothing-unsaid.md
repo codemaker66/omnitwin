@@ -14,7 +14,8 @@
   recorded and the desk says so, so an acceptance never lands on a version nobody accepted.
 - **Rename a proposal** once it is started, while it can still be edited.
 - **Quote part of an hour.** A price by the hour takes 2.5 hours. A quote's lines hold whole numbers, so the line goes in
-  as one, priced for the hours and naming them: "Late bar (2.5 hours at £180 an hour)".
+  as one, priced for the hours and naming them: "Late bar (2.5 hours at £180 an hour)". That line does not name its
+  price-list entry, since the pricing advice would read the whole charge as the price of an hour.
 - **Save a quote under a long proposal name.** The quote's own name is cut to what it may hold.
 - **Make a deal with a long next step.** The step may run to 500 characters and its follow-up's title to 200; the title is
   cut at a word and the deal keeps every word. A next step of spaces only is the stage's own.
@@ -22,9 +23,13 @@
 **An answer that never came**
 
 - Saving a version, sending, archiving, renaming, replying, making a link and starting a proposal each look for what they
-  did before the desk says anything: it is there, it is not there, or nobody can tell. A second press does not post a reply
-  or start a proposal twice.
-- What fails on a proposal the booker has since left is said where they are now, with the proposal's name.
+  did before the desk says anything: it is there, it is not there, or nobody can tell. Where it is found, nothing is left
+  to press again. Where nobody can tell, a second press may do it twice, and the desk says to look before pressing.
+- What fails on a proposal the booker has since left is said where they are now, with the proposal's name: on the desk, or
+  by a notice that stays until it is put away anywhere else in the dashboard.
+- A proposal, or the whole desk, left and opened again while a step is on its way shows the step as it stands, offers no
+  second press, and still holds the name or the answer that was typed if it is then refused.
+- An answer is about one version. When another has gone to the client since, the note stays and the answer is asked again.
 - Work on one proposal no longer shows on the next one opened.
 
 **What the client can see**

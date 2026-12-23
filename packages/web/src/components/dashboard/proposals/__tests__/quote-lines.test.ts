@@ -71,12 +71,14 @@ describe("a line added from the price list", () => {
     }
   });
 
-  it("takes part hours as one charge for the exact time, and says how it is made up", () => {
+  // Its unit price is the whole charge, so it names no entry of the price
+  // list: the Pricing desk would read it as the entry's price an hour.
+  it("takes part hours as one charge for the exact time, says how it is made up, and names no entry", () => {
     expect(readQuoteLine(listed("per_hour", { quantity: "2.5" }))).toEqual({
-      ok: true, line: { description: "Sound engineer (2.5 hours at £120 an hour)", quantity: 1, unitAmountMinor: 30_000, pricingRuleId: RULE },
+      ok: true, line: { description: "Sound engineer (2.5 hours at £120 an hour)", quantity: 1, unitAmountMinor: 30_000 },
     });
     expect(readQuoteLine(listed("per_hour", { quantity: "0.25", pounds: "18.50" }))).toEqual({
-      ok: true, line: { description: "Sound engineer (0.25 hours at £18.50 an hour)", quantity: 1, unitAmountMinor: 462, pricingRuleId: RULE },
+      ok: true, line: { description: "Sound engineer (0.25 hours at £18.50 an hour)", quantity: 1, unitAmountMinor: 462 },
     });
   });
 

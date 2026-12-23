@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { letPageGo } from "../../../../lib/page-leave.js";
 import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 import {
-  forgetProposalMemory, forgetWords, proposalsWithWords, recallDraft, recallKept, recallLinks, recallReply, recallTerms, rememberDraft, rememberLink, rememberReply,
+  forgetProposalMemory, forgetWords, markStep, proposalsWithWords, recallDraft, recallFailures, recallKept, recallLinks, recallReply, recallSteps, recallTerms, rememberDraft,
+  rememberFailure, rememberLink, rememberReply,
   rememberTerms, subscribeKept, updateKept,
 } from "../proposal-memory.js";
 
@@ -25,6 +26,36 @@ afterEach(() => {
   forgetProposalMemory();
   letPageGo(false);
   useAuthStore.getState().setUser(null);
+});
+
+describe("a step on its way, and what did not go through", () => {
+  it("are each person's own, the same object until they change, and tell any desk", () => {
+    let told = 0;
+    const stop = subscribeKept(() => { told += 1; });
+    const none = recallSteps("u1");
+    markStep("u1", "p1", { work: "withdraw" });
+    expect(recallSteps("u1")).toEqual({ p1: { work: "withdraw" } });
+    expect(recallSteps("u2")).toBe(none);
+    markStep("u1", "p1", null);
+    expect(recallSteps("u1")).toEqual({});
+    expect(told).toBe(2);
+    rememberFailure("u1", "p1", null);
+    expect(told).toBe(2);
+    rememberFailure("u1", "p1", { where: "step", message: "That did not go through." });
+    expect(told).toBe(3);
+    expect(recallFailures("u2")).toEqual({});
+    expect(recallFailures("u1")).toBe(recallFailures("u1"));
+    stop();
+  });
+
+  it("holds no reload, and what did not go through is forgotten at sign-out", () => {
+    rememberFailure("u1", "p1", { where: "title", message: "The name did not change.", typed: "Spring gala" });
+    rememberFailure("u2", "p1", { where: "step", message: "That did not go through." });
+    expect(reloadHeld()).toBe(false);
+    forgetWords("u1");
+    expect(recallFailures("u1")).toEqual({});
+    expect(recallFailures("u2")).toEqual({ p1: { where: "step", message: "That did not go through." } });
+  });
 });
 
 describe("the words a person has not yet saved", () => {

@@ -17,14 +17,16 @@ import { listSpaces, type Space } from "../../api/spaces.js";
 import { useMediaQuery } from "../../hooks/use-media-query.js";
 import { useLatestRequest } from "../../hooks/use-latest-request.js";
 import { useAuthStore } from "../../stores/auth-store.js";
+import { useToastStore } from "../../stores/toast-store.js";
 import { useBoardClock } from "../../pages/hallkeeper/lib/use-board-clock.js";
 import { ActivityIndicator, ActivityStatus } from "../shared/Activity.js";
 import { deskGreeting, venueYear, type SummaryPart } from "./enquiries/enquiry-desk-format.js";
 import {
-  COMPOSABLE, ProposalPanel, type DraftMemory, type ReplyMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalWork, type Said,
+  COMPOSABLE, ProposalPanel, type DraftMemory, type GivenAnswer, type ReplyMemory, type PartRead, type ProposalFailure, type ProposalPanelProps, type ProposalPending, type Said,
 } from "./proposals/ProposalPanel.js";
 import {
-  markReplySending, recallDraft, recallKept, recallLinks, recallReply, rememberDraft, rememberLink, rememberReply, replyPosted, replySending, subscribeKept, updateKept,
+  markReplySending, markStep, openOnDesk, recallDraft, recallEndedAway, recallFailures, recallKept, recallLinks, recallReply, recallSteps, rememberDraft, rememberFailure,
+  rememberLink, rememberReply, replyPosted, replySending, showsOnDesk, stepEndedAway, subscribeKept, updateKept,
   type KeptCopies,
 } from "./proposals/proposal-memory.js";
 import { quoteName, readQuoteLines, type QuoteLineRead } from "./proposals/quote-lines.js";
@@ -290,8 +292,13 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const [detail, setDetail] = useState<DetailState>({ status: "idle" });
   // What is on its way, and what did not go through, are each proposal's
   // own: work on one never holds another, and never speaks under its name.
-  const [workingOn, setWorkingOn] = useState<Readonly<Record<string, ProposalWork>>>({});
-  const [failures, setFailures] = useState<Readonly<Record<string, ProposalFailure>>>({});
+  // A step and a failure live for the page (proposal-memory.ts), so a desk
+  // left and opened again shows both as they stand. A version's words and a
+  // reply's have memories of their own, so their work is this desk's alone.
+  const steps = useSyncExternalStore(subscribeKept, () => recallSteps(person));
+  const failures = useSyncExternalStore(subscribeKept, () => recallFailures(person));
+  const [workingOn, setWorkingOn] = useState<Readonly<Record<string, ProposalPending>>>({});
+  const addToast = useToastStore((state) => state.addToast);
   // Proposals whose work failed after another was opened, said until each is
   // opened again, where its failure is in its place.
   const [elsewhere, setElsewhere] = useState<readonly { readonly id: string; readonly words: string }[]>([]);
@@ -325,7 +332,21 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const [target, setTarget] = useState<{ readonly id: string; readonly read: number; readonly quietly: boolean; readonly silent?: boolean } | null>(null);
   /** The proposal open now, for work that answers later. */
   const openIdRef = useRef<string | null>(null);
-  useEffect(() => { openIdRef.current = target?.id ?? null; }, [target]);
+  useEffect(() => {
+    openIdRef.current = target?.id ?? null;
+    showsOnDesk(openIdRef.current);
+  }, [target]);
+  // Whether this desk is the one on screen when an answer comes. What failed
+  // on the proposal open as it goes has been read there.
+  const hereRef = useRef(true);
+  useEffect(() => {
+    hereRef.current = true;
+    return () => {
+      hereRef.current = false;
+      showsOnDesk(null);
+      if (openIdRef.current !== null) rememberFailure(person, openIdRef.current, null);
+    };
+  }, [person]);
   const panelHeadingRef = useRef<HTMLHeadingElement>(null);
   const deskHeadingRef = useRef<HTMLHeadingElement>(null);
   const focusPanelRef = useRef(false);
@@ -341,14 +362,10 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   const rows = list.status === "ready" ? list.rows : list.status === "error" ? list.previous?.rows ?? [] : [];
   const page = list.status === "ready" ? list.page : list.status === "error" ? list.previous?.page ?? null : null;
   const openId = target?.id ?? null;
-  const working = openId === null ? null : workingOn[openId] ?? null;
+  const pending = openId === null ? null : steps[openId] ?? workingOn[openId] ?? null;
+  const working = pending?.work ?? null;
   const failure = openId === null ? null : failures[openId] ?? null;
-  const setFailure = (id: string, next: ProposalFailure | null): void => {
-    setFailures((current) => {
-      if (next !== null) return { ...current, [id]: next };
-      return current[id] === undefined ? current : without(current, id);
-    });
-  };
+  const setFailure = useCallback((id: string, next: ProposalFailure | null): void => { rememberFailure(person, id, next); }, [person]);
   // The words in the open proposal's composer, remembered for this person.
   const memory = useMemo((): DraftMemory | null => openId === null ? null : {
     recall: () => recallDraft(person, openId),
@@ -490,7 +507,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     // What failed on the proposal being left has been read there; what failed
     // on this one while it was away is said in its place, now it is back.
     const leaving = openIdRef.current;
-    if (leaving !== null && leaving !== id) setFailures((current) => without(current, leaving));
+    if (leaving !== null && leaving !== id) setFailure(leaving, null);
     setElsewhere((current) => current.some((one) => one.id === id) ? current.filter((one) => one.id !== id) : current);
     setAnnouncement(null);
     setKeptNote(null);
@@ -503,7 +520,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       }
       return { id, read: 0, quietly: false };
     });
-  }, []);
+  }, [setFailure]);
 
   const readAgain = useCallback((id: string, silent = false): void => {
     setTarget((current) => current?.id === id ? { id, read: current.read + 1, quietly: true, silent } : current);
@@ -575,8 +592,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       return null;
     });
     const leaving = openIdRef.current;
-    if (leaving !== null) setFailures((current) => without(current, leaving));
-  }, []);
+    if (leaving !== null) setFailure(leaving, null);
+  }, [setFailure]);
 
   // A proposal linked from the address opens beside the ledger; the browser's
   // Back closes it, and a reader who was in it returns to its row.
@@ -586,14 +603,14 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       return;
     }
     const leaving = openIdRef.current;
-    if (leaving !== null) setFailures((current) => without(current, leaving));
+    if (leaving !== null) setFailure(leaving, null);
     setTarget((current) => {
       if (current === null) return current;
       const active = document.activeElement;
       if (active === null || active === document.body || active.closest(".pr-panel") !== null) returnFocusRef.current = current.id;
       return null;
     });
-  }, [proposalId, openProposal]);
+  }, [proposalId, openProposal, setFailure]);
 
   // Focus follows the reader into a proposal they opened, and back to its row
   // once it is closed and the ledger is on screen again.
@@ -629,13 +646,17 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
 
   /** `composer` names the composer a version's failure belongs to, `unsigned`
    *  the contract version a press to archive without it named, and `typed` the
-   *  name a rename sent, given back should the proposal have been left. */
-  const attempt = async (where: ProposalFailure["where"], work: ProposalWork, action: (id: string) => Promise<string | null>,
-    about: { readonly composer?: number; readonly unsigned?: string; readonly typed?: string } = {}): Promise<boolean> => {
-    if (proposal === null || working !== null) return false;
+   *  name a rename sent, or `given` the answer recorded, there again should
+   *  the proposal have been left. */
+  const attempt = async (where: ProposalFailure["where"], work: ProposalPending["work"], action: (id: string) => Promise<string | null>,
+    about: { readonly composer?: number; readonly unsigned?: string; readonly typed?: string; readonly given?: GivenAnswer } = {}): Promise<boolean> => {
+    if (proposal === null || working !== null || recallSteps(person)[proposal.id] !== undefined) return false;
     const { id, title } = proposal;
     const { composer } = about;
-    setWorkingOn((current) => ({ ...current, [id]: work }));
+    const typed = { ...(about.typed === undefined ? {} : { typed: about.typed }), ...(about.given === undefined ? {} : { given: about.given }) };
+    const own = where === "version" || where === "reply";
+    if (own) setWorkingOn((current) => ({ ...current, [id]: { work } }));
+    else markStep(person, id, { work, ...typed });
     setFailure(id, null);
     stepClosedRef.current = null;
     try {
@@ -658,13 +679,18 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
         where,
         message: here !== null ? here.message : taken ? TAKEN_CHANGED_WORDS : moved ? MOVED_WORDS[where] : FAILURE_WORDS[where],
         ...(composer === undefined ? {} : { composer }), moved,
-        ...(about.typed === undefined ? {} : { typed: about.typed }),
+        ...typed,
         ...(due === null ? {} : { due }),
         ...(unsigned === null ? {} : { unsignedVersion: unsigned.id, unsignedNumber: unsigned.version }),
         ...(preparedSince === null ? {} : { preparedSince }),
       };
       setFailure(id, next);
-      if (openIdRef.current === id) {
+      if (!hereRef.current) {
+        // The desk itself was left. A desk opened again with this proposal
+        // open says it in its place; anywhere else in the dashboard, a notice
+        // of this person's own does, and stays until they put it away.
+        if (openOnDesk() !== id) addToast(elsewhereWords(title, where, here !== null && here.known !== "refused"), "error", { stay: true, person });
+      } else if (openIdRef.current === id) {
         if (due !== null) setReads((current) => ({ ...current, records: current.records + 1 }));
         if (moved) {
           readAgain(id);
@@ -682,9 +708,27 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
       }
       return false;
     } finally {
-      setWorkingOn((current) => without(current, id));
+      if (own) setWorkingOn((current) => without(current, id));
+      else markStep(person, id, null);
+      if (!hereRef.current) stepEndedAway(person, id);
     }
   };
+
+  // A step pressed before the desk was left has ended since this one opened:
+  // what it did is read again, on the ledger and on the proposal if it is open.
+  const endedAway = useSyncExternalStore(subscribeKept, () => recallEndedAway(person));
+  const endedSeenRef = useRef(endedAway);
+  useEffect(() => {
+    if (endedAway === null || endedSeenRef.current === endedAway) return;
+    endedSeenRef.current = endedAway;
+    if (openIdRef.current === endedAway.id) {
+      readAgain(endedAway.id);
+      setReads((current) => ({
+        latest: current.latest + 1, history: current.history + 1, comments: current.comments + 1, next: current.next + 1, records: current.records + 1, back: current.back,
+      }));
+    }
+    readList(Math.max(PAGE, rows.length));
+  }, [endedAway, readAgain, readList, rows.length]);
 
   /** Puts away what was said of a proposal since left. Its button goes with
    *  it, so focus goes to what is open, or to the desk's own heading. */
@@ -767,7 +811,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     const words = note.trim();
     const moved = await settled(id, answer, () => transitionProposal(id, answer, words === "" ? undefined : words, version));
     return madeMove(id, moved, answer);
-  });
+  }, proposal === null ? {} : { given: { answer, note, version: proposal.sentVersion ?? proposal.currentVersion } });
 
   // Its name, while it is in hand: the desk's, and the client's page from the
   // next version saved.
@@ -1072,6 +1116,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     shareUrl: openId === null ? null : links[openId] ?? null,
     keptDrafts: openId === null ? [] : keptDrafts[openId] ?? [],
     working,
+    pending,
     failure,
     onMakeLink,
     onTransition,

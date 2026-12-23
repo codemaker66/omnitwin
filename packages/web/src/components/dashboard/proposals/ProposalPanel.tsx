@@ -59,6 +59,22 @@ export interface PanelNavigation {
 /** What the panel is doing, so only that control waits. */
 export type ProposalWork = "link" | "withdraw" | "archive" | "archive-unsigned" | "answer" | "title" | "version" | "reply" | "layout" | null;
 
+/** The client's answer as the booker gave it, with how they were told, for
+ *  the version it was about. */
+export interface GivenAnswer {
+  readonly answer: ClientAnswer;
+  readonly note: string;
+  readonly version: number;
+}
+
+/** Work on its way, and what was typed for it: a proposal left and opened
+ *  again meanwhile shows its form as it stands. */
+export interface ProposalPending {
+  readonly work: NonNullable<ProposalWork>;
+  readonly typed?: string;
+  readonly given?: GivenAnswer;
+}
+
 export interface ProposalFailure {
   readonly where: "step" | "version" | "reply" | "layout" | "title";
   readonly message: string;
@@ -75,6 +91,8 @@ export interface ProposalFailure {
   /** For a name: what was typed, so it is still there if the proposal was
    *  left before the answer and opened again. */
   readonly typed?: string;
+  /** For the client's answer: what was given, kept the same way. */
+  readonly given?: GivenAnswer;
   /** For a version: the composer whose save failed. */
   readonly composer?: number;
   /** The proposal had moved on, so it is being read again. */
@@ -142,6 +160,8 @@ export interface ProposalPanelProps {
    *  wrote it is gone. */
   readonly keptDrafts: readonly KeptVersion[];
   readonly working: ProposalWork;
+  /** What was typed for the work on its way, or null. */
+  readonly pending: ProposalPending | null;
   readonly failure: ProposalFailure | null;
   /** Each resolves true once done, so the panel can put its question away. */
   readonly onMakeLink: () => Promise<boolean>;
@@ -486,25 +506,43 @@ function Facts({ proposal, nowMs, check, working, failure, onLayout, headingRef 
 /** Rename, while the proposal is in hand. A version keeps the name it was
  *  saved under, which is the one its client reads, so the form says when the
  *  new one reaches them. */
-function Rename({ proposal, working, failure, onRename, templateWork, children }: ProposalPanelProps & {
+function Rename({ proposal, working, pending, failure, onRename, templateWork, children }: ProposalPanelProps & {
   readonly templateWork: boolean;
   readonly children: ReactNode;
 }): ReactElement | null {
   const formId = useId();
   const hintId = useId();
-  // A name that did not change while another proposal was open comes back as typed.
-  const [name, setName] = useState<string | null>(() => failure?.where === "title" ? failure.typed ?? null : null);
+  // A name still being saved, or one that did not change, while the proposal
+  // was left is there as typed when it is opened again.
+  const [name, setName] = useState<string | null>(() => working === "title" ? pending?.typed ?? null
+    : failure?.where === "title" ? failure.typed ?? null : null);
+  // The form was opened again over a save pressed before the proposal was
+  // left: nothing here waits on that press, so the form goes once it is made.
+  const resumedRef = useRef(name !== null && working === "title");
+  useEffect(() => {
+    if (!resumedRef.current || working === "title") return;
+    resumedRef.current = false;
+    if (failure?.where !== "title") setName(null);
+  }, [working, failure]);
+  // The failure whose words were let go of with the form, and so are not said to be here.
+  const [letGo, setLetGo] = useState<ProposalFailure | null>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const can = COMPOSABLE.includes(proposal.status);
   const open = can && name !== null;
-  useEffect(() => { if (open) inputRef.current?.focus(); }, [open]);
-  const failed = failure?.where === "title" ? failure.message : null;
+  // Focus goes into the form only for the person who opened it.
+  const pressedRef = useRef(false);
+  useEffect(() => {
+    if (open && pressedRef.current) inputRef.current?.focus();
+    pressedRef.current = false;
+  }, [open]);
+  const failed = failure?.where === "title" && failure !== letGo ? failure.message : null;
   if (!can && children === false && failed === null) return null;
   const busy = working !== null || templateWork;
   const typed = name ?? "";
   const close = (): void => {
     setName(null);
+    setLetGo(failure);
     openerRef.current?.focus();
   };
   const save = (event: FormEvent): void => {
@@ -517,7 +555,12 @@ function Rename({ proposal, working, failure, onRename, templateWork, children }
       <div className="enq-actions pr-deal">
         {can && (
           <button type="button" className="enq-quiet" ref={openerRef} data-testid="rename-open" aria-expanded={open} aria-controls={open ? formId : undefined}
-            onClick={() => { setName((current) => current === null ? proposal.title : null); }}>
+            onClick={() => {
+              if (working === "title") return;
+              if (open) { close(); return; }
+              pressedRef.current = true;
+              setName(proposal.title);
+            }}>
             Rename…
           </button>
         )}
@@ -560,7 +603,7 @@ function Rename({ proposal, working, failure, onRename, templateWork, children }
 // ---------------------------------------------------------------------------
 
 function NextStep({
-  proposal, headingRef, shareUrl, working, failure, onMakeLink, onTransition, onArchiveUnsigned, onAnswer, templateWork, unsaved, recordsRead, depositRead, contractRead,
+  proposal, headingRef, shareUrl, working, pending, failure, onMakeLink, onTransition, onArchiveUnsigned, onAnswer, templateWork, unsaved, recordsRead, depositRead, contractRead,
 }: ProposalPanelProps & {
   readonly templateWork: boolean;
   /** The composer holds words no version has yet. */
@@ -570,7 +613,20 @@ function NextStep({
 }): ReactElement {
   const headingId = useId();
   const questionId = useId();
-  const [asking, setAsking] = useState<"link" | "withdraw" | "answer" | null>(null);
+  // The answer being recorded, or the one that was not, as the booker gave it.
+  const given = working === "answer" ? pending?.given ?? null : failure?.where === "step" ? failure.given ?? null : null;
+  // Opened again over a step still on its way, or an answer not recorded
+  // meanwhile, the question it was asked in is there as it stands.
+  const [asking, setAsking] = useState<"link" | "withdraw" | "answer" | null>(() =>
+    working === "link" || working === "withdraw" ? working : given === null ? null : "answer");
+  const resumedRef = useRef(working !== null && asking === working);
+  useEffect(() => {
+    if (!resumedRef.current || working !== null) return;
+    resumedRef.current = false;
+    if (failure?.where !== "step") setAsking(null);
+  }, [working, failure]);
+  // Focus goes into the answer's question only for the person who opened it.
+  const askedRef = useRef(false);
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
   const sent = proposal.status === "sent";
   // Answered: a new link opens what the client accepted, and sends nothing.
@@ -672,7 +728,10 @@ function NextStep({
         )}
         {sent && (
           <button type="button" className="enq-quiet" ref={answerRef} data-testid="answer-open" aria-expanded={asking === "answer"} disabled={busy}
-            onClick={() => { setAsking((open) => open === "answer" ? null : "answer"); }}>
+            onClick={() => {
+              askedRef.current = true;
+              setAsking((open) => open === "answer" ? null : "answer");
+            }}>
             Record their answer…
           </button>
         )}
@@ -714,7 +773,7 @@ function NextStep({
         </div>
       )}
       {asking === "answer" && sent && (
-        <AnswerForm proposal={proposal} busy={busy} saving={working === "answer"} onAnswer={onAnswer}
+        <AnswerForm proposal={proposal} given={given} takesFocus={askedRef.current} busy={busy} saving={working === "answer"} onAnswer={onAnswer}
           onClose={() => { setAsking(null); answerRef.current?.focus(); }}
           onRecorded={() => {
             // The question has gone with its button, so focus goes to the
@@ -777,8 +836,11 @@ function NextStep({
 /** The client's answer, given by phone, in a letter or face to face, for the
  *  version they were sent. Each choice says what it does before it is made:
  *  an answer recorded cannot be taken back here. */
-function AnswerForm({ proposal, busy, saving, onAnswer, onClose, onRecorded }: {
+function AnswerForm({ proposal, given, takesFocus, busy, saving, onAnswer, onClose, onRecorded }: {
   readonly proposal: DeskProposal;
+  /** What was given already, when the proposal was left before it was recorded. */
+  readonly given: GivenAnswer | null;
+  readonly takesFocus: boolean;
   readonly busy: boolean;
   readonly saving: boolean;
   readonly onAnswer: ProposalPanelProps["onAnswer"];
@@ -788,11 +850,16 @@ function AnswerForm({ proposal, busy, saving, onAnswer, onClose, onRecorded }: {
   const questionId = useId();
   const consequenceId = useId();
   const choiceName = useId();
-  const [answer, setAnswer] = useState<ClientAnswer | null>(null);
-  const [note, setNote] = useState("");
   const version = proposal.sentVersion ?? proposal.currentVersion;
+  // An answer is about one version. With another sent since, the note stays
+  // and the answer is asked for again, so none is recorded for a version the
+  // client has not answered.
+  const [chosen, setChosen] = useState<{ readonly answer: ClientAnswer; readonly version: number } | null>(given);
+  const answer = chosen !== null && chosen.version === version ? chosen.answer : null;
+  const [note, setNote] = useState(given?.note ?? "");
   const headingRef = useRef<HTMLParagraphElement>(null);
-  useEffect(() => { headingRef.current?.focus(); }, []);
+  const takesFocusRef = useRef(takesFocus);
+  useEffect(() => { if (takesFocusRef.current) headingRef.current?.focus(); }, []);
   const record = (): void => {
     if (answer === null) return;
     void onAnswer(answer, note).then((done) => { if (done) onRecorded(); });
@@ -811,7 +878,7 @@ function AnswerForm({ proposal, busy, saving, onAnswer, onClose, onRecorded }: {
         <legend>For an answer given away from their link</legend>
         {CLIENT_ANSWERS.map(({ to, label }) => (
           <label key={to} className="enq-reply__choice">
-            <input type="radio" name={choiceName} value={to} checked={answer === to} onChange={() => { setAnswer(to); }} />
+            <input type="radio" name={choiceName} value={to} checked={answer === to} onChange={() => { setChosen({ answer: to, version }); }} />
             {label}
           </label>
         ))}

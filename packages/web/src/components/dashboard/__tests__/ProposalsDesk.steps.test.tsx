@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within, type BoundFunctions, type queries } from "@testing-library/react";
 import { ApiError } from "../../../api/client.js";
 import { resetTradesHallVenueReads } from "../../../hooks/use-trades-hall-venue.js";
+import { noticesBelongTo, useToastStore } from "../../../stores/toast-store.js";
 import { ProposalsDesk } from "../ProposalsDesk.js";
 import { forgetProposalMemory } from "../proposals/proposal-memory.js";
 
@@ -405,6 +406,161 @@ describe("two proposals at once", () => {
   });
 });
 
+describe("a proposal, or the desk, left before a step has its answer", () => {
+  const refused = (): ApiError => new ApiError(403, "Insufficient permissions", "FORBIDDEN");
+  const fail = (slow: { readonly promise: Promise<Row>; readonly reject: (reason: unknown) => void }): Promise<void> =>
+    act(async () => { slow.reject(refused()); await slow.promise.catch(() => undefined); });
+  const rename = async (panel: Panel, name: string): Promise<void> => {
+    fireEvent.click(panel.getByTestId("rename-open"));
+    fireEvent.change(await panel.findByTestId("rename-input"), { target: { value: name } });
+    fireEvent.click(panel.getByTestId("rename-save"));
+  };
+  const answer = async (panel: Panel): Promise<void> => {
+    fireEvent.click(panel.getByTestId("answer-open"));
+    const form = within(await panel.findByTestId("answer-form"));
+    fireEvent.click(form.getByLabelText("They accept it"));
+    fireEvent.change(form.getByTestId("answer-note"), { target: { value: "Rang on Friday morning." } });
+    fireEvent.click(form.getByTestId("answer-save"));
+  };
+  const notices = (): readonly unknown[] => useToastStore.getState().toasts.map(({ message, type, stays }) => ({ message, type, stays: stays === true }));
+
+  beforeEach(() => { noticesBelongTo("u1"); });
+  afterEach(() => { noticesBelongTo(null); });
+
+  it("shows a name still being saved, and keeps it as typed when it is then refused", async () => {
+    existing = [proposal(), proposal({ id: "p2", title: "Winter dinner" })];
+    const slow = deferred<Row>();
+    mocks.updateProposalTitle.mockReturnValue(slow.promise);
+    render(<ProposalsDesk />);
+    await rename(await open(), "Spring gala");
+    await open("p2", "Winter dinner");
+    const back = await open();
+    expect(back.getByTestId<HTMLInputElement>("rename-input").value).toBe("Spring gala");
+    expect(words(back.getByTestId("rename-save"))).toBe("Saving the name…");
+    // A press on Rename does not take the words away while they are being saved.
+    fireEvent.click(back.getByTestId("rename-open"));
+    await fail(slow);
+    expect(words(back.getByTestId("rename-error"))).toBe("The name did not change. What you typed is still here.");
+    expect(back.getByTestId<HTMLInputElement>("rename-input").value).toBe("Spring gala");
+    // The focus stays with the person, who did not open the form this time.
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Autumn gala" }));
+    // Let go of with the form, the words are no longer said to be here.
+    fireEvent.click(back.getByRole("button", { name: "Keep it as it is" }));
+    expect(back.queryByTestId("rename-error")).toBeNull();
+  });
+
+  it("puts the name's form away once the name it was opened again over has changed", async () => {
+    existing = [proposal(), proposal({ id: "p2", title: "Winter dinner" })];
+    const slow = deferred<Row>();
+    mocks.updateProposalTitle.mockReturnValue(slow.promise);
+    render(<ProposalsDesk />);
+    await rename(await open(), "Spring gala");
+    await open("p2", "Winter dinner");
+    const back = await open();
+    expect(back.getByTestId("rename-form")).toBeDefined();
+    await act(async () => { slow.resolve(change("p1", { title: "Spring gala" })); await slow.promise; });
+    expect(await screen.findByRole("heading", { level: 2, name: "Spring gala" })).toBeDefined();
+    expect(back.queryByTestId("rename-form")).toBeNull();
+  });
+
+  it("shows an answer still being recorded, and keeps it with its note when it is then refused", async () => {
+    existing = [sent(), proposal({ id: "p2", title: "Winter dinner" })];
+    const slow = deferred<Row>();
+    mocks.transitionProposal.mockReturnValue(slow.promise);
+    render(<ProposalsDesk />);
+    await answer(await open());
+    await open("p2", "Winter dinner");
+    const back = await open();
+    expect(words(back.getByTestId("answer-save"))).toBe("Recording…");
+    await fail(slow);
+    expect(words(await back.findByRole("alert"))).toBe("That did not go through. The proposal is as it was.");
+    expect(back.getByTestId<HTMLTextAreaElement>("answer-note").value).toBe("Rang on Friday morning.");
+    expect(back.getByLabelText<HTMLInputElement>("They accept it").checked).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 2, name: "Autumn gala" }));
+  });
+
+  it("puts the question away once the step it was opened again over is made", async () => {
+    existing = [proposal({ status: "changes_requested", currentVersion: 1, sentVersion: 1 }), proposal({ id: "p2", title: "Winter dinner" })];
+    const slow = deferred<Row>();
+    mocks.createProposalShareToken.mockReturnValue(slow.promise);
+    render(<ProposalsDesk />);
+    const panel = await open();
+    fireEvent.click(panel.getByTestId("send-open"));
+    fireEvent.click(panel.getByTestId("send-button"));
+    await open("p2", "Winter dinner");
+    const back = await open();
+    expect(words(back.getByTestId("send-button"))).toBe("Making the link…");
+    await act(async () => {
+      slow.resolve({ shareUrl: "/p/abc", proposal: change("p1", { status: "sent", sentVersion: 1, linkOpen: true }) });
+      await slow.promise;
+    });
+    expect(words(await back.findByTestId("share-link"))).toContain("/p/abc");
+    expect(back.queryByTestId("send-button")).toBeNull();
+  });
+
+  it("says it wherever the person has gone in the dashboard, until they put it away, and in its place when the desk is opened again", async () => {
+    existing = [sent()];
+    const slow = deferred<Row>();
+    mocks.transitionProposal.mockReturnValue(slow.promise);
+    const view = render(<ProposalsDesk />);
+    await answer(await open());
+    view.unmount();
+    await fail(slow);
+    expect(notices()).toEqual([{ message: "The last step on “Autumn gala” did not go through. Open it to see why.", type: "error", stays: true }]);
+    render(<ProposalsDesk />);
+    const again = await open();
+    expect(words(await again.findByRole("alert"))).toBe("That did not go through. The proposal is as it was.");
+    expect(again.getByTestId<HTMLTextAreaElement>("answer-note").value).toBe("Rang on Friday morning.");
+  });
+
+  it("offers no second press when the desk is opened again meanwhile, and shows what the first one did", async () => {
+    existing = [sent()];
+    const slow = deferred<Row>();
+    mocks.transitionProposal.mockReturnValue(slow.promise);
+    const view = render(<ProposalsDesk />);
+    await answer(await open());
+    view.unmount();
+    render(<ProposalsDesk />);
+    const again = await open();
+    expect(again.getByTestId<HTMLButtonElement>("answer-save").disabled).toBe(true);
+    expect(again.getByTestId<HTMLButtonElement>("withdraw-button").disabled).toBe(true);
+    await act(async () => { slow.resolve(change("p1", { status: "accepted" })); await slow.promise; });
+    expect(await chip(again, "Accepted")).toBeDefined();
+    expect(mocks.transitionProposal).toHaveBeenCalledTimes(1);
+    expect(notices()).toEqual([]);
+  });
+
+  it("says it in its place alone when the desk opened again has that proposal open", async () => {
+    existing = [sent()];
+    const slow = deferred<Row>();
+    mocks.transitionProposal.mockReturnValue(slow.promise);
+    const view = render(<ProposalsDesk />);
+    withdraw(await open());
+    view.unmount();
+    render(<ProposalsDesk />);
+    const again = await open();
+    await fail(slow);
+    expect(words(await again.findByRole("alert"))).toBe("That did not go through. The proposal is as it was.");
+    expect(again.getByTestId<HTMLButtonElement>("withdraw-confirm-button").disabled).toBe(false);
+    expect(notices()).toEqual([]);
+  });
+
+  it("is not said to the next person at this screen", async () => {
+    existing = [sent()];
+    const slow = deferred<Row>();
+    mocks.transitionProposal.mockReturnValue(slow.promise);
+    const view = render(<ProposalsDesk />);
+    withdraw(await open());
+    view.unmount();
+    noticesBelongTo("u2");
+    authState.user = { ...authState.user, id: "u2" };
+    await fail(slow);
+    expect(notices()).toEqual([]);
+    render(<ProposalsDesk />);
+    expect((await open()).queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("an answer the client gave away from their link", () => {
   const record = async (panel: Panel, label: string, note?: string): Promise<void> => {
     fireEvent.click(panel.getByTestId("answer-open"));
@@ -461,6 +617,9 @@ describe("an answer the client gave away from their link", () => {
     expect(words(await panel.findByRole("alert"))).toBe("It changed before that arrived, so nothing was done. It now shows where it stands.");
     expect(await panel.findByText("What did Elaine Crawford say to version 3?")).toBeDefined();
     expect(panel.getByTestId<HTMLTextAreaElement>("answer-note").value).toBe("By letter.");
+    // They declined version 2: of version 3 nothing is known until it is asked again.
+    expect(panel.getByLabelText<HTMLInputElement>("They decline it").checked).toBe(false);
+    expect(panel.getByTestId<HTMLButtonElement>("answer-save").disabled).toBe(true);
     expect(await chip(panel, "With the client")).toBeDefined();
   });
 
@@ -724,7 +883,7 @@ describe("a quote line from the price list", () => {
     mocks.createProposalVersion.mockImplementation(() => { change("p1", { currentVersion: 1 }); return Promise.resolve(version(1)); });
   });
 
-  it("is counted in hours, half hours too, and names the price it came from", async () => {
+  it("is counted in hours, half hours too, as one charge that names no price of the list", async () => {
     mocks.createQuote.mockImplementation((input: Parameters<typeof made>[0]) => Promise.resolve(made(input)));
     render(<ProposalsDesk />);
     const panel = await open();
@@ -732,7 +891,20 @@ describe("a quote line from the price list", () => {
     fireEvent.click(panel.getByTestId("composer-save"));
     await waitFor(() => { expect(mocks.createQuote).toHaveBeenCalledTimes(1); });
     expect(mocks.createQuote).toHaveBeenCalledWith(expect.objectContaining({ name: "Autumn gala quote", lineItems: [
-      { description: "Sound engineer (2.5 hours at £120 an hour)", quantity: 1, unitAmountMinor: 30_000, pricingRuleId: RULE },
+      { description: "Sound engineer (2.5 hours at £120 an hour)", quantity: 1, unitAmountMinor: 30_000 },
+    ] }));
+    expect(await screen.findByText("Version 1 is saved.")).toBeDefined();
+  });
+
+  it("names the price it came from when its hours are whole", async () => {
+    mocks.createQuote.mockImplementation((input: Parameters<typeof made>[0]) => Promise.resolve(made(input)));
+    render(<ProposalsDesk />);
+    const panel = await open();
+    await addHours(panel, "3");
+    fireEvent.click(panel.getByTestId("composer-save"));
+    await waitFor(() => { expect(mocks.createQuote).toHaveBeenCalledTimes(1); });
+    expect(mocks.createQuote).toHaveBeenCalledWith(expect.objectContaining({ lineItems: [
+      { description: "Sound engineer", quantity: 3, unitAmountMinor: 12_000, pricingRuleId: RULE },
     ] }));
     expect(await screen.findByText("Version 1 is saved.")).toBeDefined();
   });
