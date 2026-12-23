@@ -1,6 +1,6 @@
 # T-702: the plumbing: a list in the database of jobs and sends still to do
 
-- Status: in-progress. Stage 1, the job list, merged on 7 December 2026 (#437) and is live with its worker switched off. The plan for email through the list merged on 9 December 2026 (#565). Its first pull request, which readies the list for email, is in review (19 December 2026). Stages 2 to 4 are not started.
+- Status: in-progress. Stage 1, the job list, merged on 7 December 2026 (#437) and is live with its worker switched off. The plan for email through the list merged on 9 December 2026 (#565). Its first pull request (#675), which readies the list for email, stands on master as of 23 December 2026 and is in review. Stages 2 to 4 are not started.
 - Impact: 5. Effort: TBD. Dependencies: T-665.
 - Source: the owner's decision of 13 November 2026 to build the plumbing, and the owner's approval of its design the same day. The task's row in `docs/state/tasks.md` holds its history up to 9 December 2026; nothing new is added there.
 
@@ -12,9 +12,9 @@
 
 ## Email through the list, pull request by pull request
 
-| Pull request | Tasks of the plan | State on 19 December 2026 |
+| Pull request | Tasks of the plan | State on 23 December 2026 |
 |---|---|---|
-| 1. What the list owes first | 1 to 4 | Built, each task reviewed, then the whole branch; in review |
+| 1. What the list owes first (#675) | 1 to 4 | Built, each task reviewed, then the whole branch; joined with master and read against it on 23 December; in review |
 | 2. Today's path gives the provider the key | 5, 6 | Not started |
 | 3. The provider by a plain request, and the rehearsal's script | 7 | Not started |
 | 4. The outbox and the kind | 8 to 13 | Not started |
@@ -37,6 +37,24 @@ Decided on 19 December 2026, because other tasks now need to send email from the
 - 10 December 2026, in pull request 1: the public `/health/worker` body does not say when the worker last finished a pass, which the design's section 5.7 names; and a handler's statement that failed with no code from the server has words of its own. Both are in the plan as decisions 18 and 19.
 - 10 December 2026: each pull request corrects the sentences of the engineering note that its own change makes false. That is not left to the plan's last task.
 - 19 December 2026: master changed on 9 December (#559, T-798) what a stored enquiry and a plan review do when their email cannot be prepared, or the venue's name cannot be read. That overlaps Tasks 14 and 15 of the plan, which were read against an older master. Both are read again against master before they are built.
+
+## Pull request 1 joined with master, 23 December 2026
+
+Two weeks of master (225 commits) were read against what this pull request leans on. Only `packages/api/src/index.ts` had changed on both sides, in different places. What met it, and what was done:
+
+- **The inventory of pool work after a commit** (`pool-work-after-a-commit.test.ts`, new on master) named a call in `abandonDeadJob` that this pull request had moved inside its transaction. Git saw no conflict, and the test failed on the plain join. The line is gone from the inventory.
+- **A stray rejection no longer ends the server** (T-986). The note and two comments in the worker said that it does; they now say what a kind's author still loses by one.
+- **A request refused for want of a database connection** (503, new on master) ends "Try again in a moment.", which on Stuck work is the name of the button that runs the job. The page words that refusal itself.
+
+The refusals were then held against every state they can arrive in, on the page, which is where they are read:
+
+- `JOB_BUSY` said that something else was changing the job. That is false when the server ended a statement that ran too long, and its "Try again" named the wrong button beside a refused Close. It now says that the server could not finish in time and that nothing was changed.
+- A job that gave up again between the press and the read after it was said to be back on the list. It has words of its own.
+- "Someone has already closed this job." could be told to the person who closed it, by a press whose answer they never saw. The words name nobody.
+- An answer that never came, or that the server failed on, was shown as a network or server error, as if nothing had been done. The page now says that the server did not say, and what the list showed when it was read afterwards.
+- What stands under a job's row did not wrap, so a sentence ran off a phone's screen. It wraps, and keeps to the part of the table that shows.
+
+Left as they are: `JOB_KIND_UNREADABLE` says that this server can no longer run a kind, which would be wrong for the minutes in which an older server answers for a kind only the newer one has. The rule that the code which reads a new shape goes out before the code that writes it keeps such a job from being on the list by then. And the page sets no time limit of its own on an action.
 
 ## Not yet proved
 
