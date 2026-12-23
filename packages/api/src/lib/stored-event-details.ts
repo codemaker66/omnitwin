@@ -13,7 +13,7 @@ import { isRecord } from "./guest-plan-notes.js";
 // limit, and a save keeps such a field as it is stored. Each of those readers
 // checks the whole set by its schema, so the one field took everything with it:
 // the hallkeeper's page did not open, the layout could not be sent for review or
-// frozen for a phase, and a changed allergy note counted as no change.
+// frozen for a phase, and a submission's hash held none of its details.
 //
 // They are given a set that reads, and that leaves nothing out in silence
 // where it can say so:

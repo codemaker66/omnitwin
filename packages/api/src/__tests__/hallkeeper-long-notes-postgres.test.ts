@@ -162,7 +162,7 @@ describe.skipIf(explicitUrl === undefined)("a setup row whose pieces' notes run 
 
   // T-1016. Until T-993 a person's erasure could leave one field of a layout's Event details that no longer reads, and
   // a save keeps such a field as it is stored. The whole sheet was refused for it: the page showed its error screen,
-  // the layout could not go for review, and a changed allergy note counted as no change.
+  // the layout could not go for review, and a submission's hash held none of the details.
   const ALLERGIES = "Table 5, seat 4: severe shellfish allergy.";
   const filled = (text: string, length: number): string => `${text} ${"Seat her by the door. ".repeat(60)}`.slice(0, length);
   const details = {

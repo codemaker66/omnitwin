@@ -46,9 +46,9 @@ opened such a layout empty and offered Save, and the API then wrote over all of 
   to the same people who could read the layout before.
 - One such field stopped the other readers of a layout's details as well, which take them as one set by the schema. The
   hallkeeper's page showed its error screen in place of the whole sheet, the layout could not be sent for review or frozen
-  for a phase of its event, and a longer allergy note counted as no change since the last submission. Before this change
-  that lasted until a save wrote over everything. A save now keeps the field, so those readers are given a set that reads
-  (`stored-event-details.ts` in the API).
+  for a phase of its event, and the hash that tells a changed layout from the version last sent held none of its details.
+  Before this change that lasted until a save wrote over everything. A save now keeps the field, so those readers are given
+  a set that reads (`stored-event-details.ts` in the API).
 - On the setup sheet a text past its limit is cut to it and says so at its end: "… [cut off here, ask the planner]", or "…"
   in a line of a few words. Left out whole, an allergy note would read "None recorded". An address that does not read is
   left out. Nothing is written back to the layout, and one whose details all read has the sheet and the version it had.
@@ -110,8 +110,8 @@ pass, its periods and the wording a client agrees to (which is recorded with the
 
 ## Checked
 
-On hosted runners at ceecea6a1, joined with master at da3cb9d89 (run 51256976402). The commit after it changes this record
-alone. One of its steps did not finish; it is the last point here.
+On hosted runners at ceecea6a1, joined with master at da3cb9d89 (run 51256976402). The commits after it change
+comments and this record alone. One of its steps did not finish; it is the last point here.
 
 - The faults on master first: 73 of 206 cases of the sheet fail on master's sheet, and 2 of 15 of the concurrent saves on
   master's route. The rest are controls, most of them that nobody is asked, and cases master already met. With master's
