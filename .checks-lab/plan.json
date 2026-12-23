@@ -1,0 +1,371 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "typecheck-the-browser-specs",
+     "dir": "packages/web",
+     "run": "node node_modules/typescript/bin/tsc --noEmit -p e2e/tsconfig.json"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js e2e/button-action-audit.spec.ts e2e/keyboard-focus-performance.spec.ts e2e/operational-state-visual-performance.spec.ts src/api/__tests__/spaces-shared-lists.test.ts src/api/client.ts src/api/spaces.ts src/api/turnaround-rules.ts src/components/dashboard/AdminPanel.tsx src/components/dashboard/PolygonEditor.tsx src/components/dashboard/SavedOrYours.tsx src/components/dashboard/VenueSettings.tsx src/components/dashboard/__tests__/AdminPanel.test.tsx src/components/dashboard/__tests__/PolygonEditor.test.tsx src/components/dashboard/__tests__/VenueSettings.test.tsx src/components/dashboard/__tests__/registry-lost-answer.test.ts src/components/dashboard/__tests__/venue-settings-form.test.ts src/components/dashboard/changeovers/ChangeoverSettings.tsx src/components/dashboard/changeovers/__tests__/ChangeoverSettings.test.tsx src/components/dashboard/forward-book/ForwardBookSettings.tsx src/components/dashboard/forward-book/__tests__/ForwardBookSettings.test.tsx src/components/dashboard/forward-book/__tests__/forward-book-format.test.ts src/components/dashboard/forward-book/forward-book-format.ts src/components/dashboard/registry-lost-answer.ts src/components/dashboard/venue-settings-form.ts src/lib/__tests__/saved-or-yours.test.ts src/lib/may-have-landed.ts src/lib/saved-or-yours.ts src/lib/unheard-save.ts"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "pnpm run lint"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/booking.ts src/forward-book.ts"
+    },
+    {
+     "name": "types",
+     "tests": "types.txt",
+     "pkg": "types"
+    },
+    {
+     "name": "faults-in-the-floor-plan-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    },
+    {
+     "name": "faults-in-the-two-sections-b",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs b"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "api",
+     "tests": "api.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-on-old-code",
+     "tests": "route.txt",
+     "pkg": "api",
+     "old": {
+      "commit": "ca9fe05d642f2e539ed779f6c2eb5bbb6fe22bf2",
+      "paths": [
+       "packages/api/src/routes/forward-book.ts",
+       "packages/api/src/routes/spaces.ts",
+       "packages/api/src/routes/turnaround-rules.ts",
+       "packages/api/src/routes/venues.ts",
+       "packages/api/src/services/room-liveness.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "route-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/route-on-old-code.json\" \"$LAB_OUT/results-2.txt\" on-old-route.txt"
+    },
+    {
+     "name": "route",
+     "tests": "route.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^route exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "route-under-load",
+     "tests": "route.txt",
+     "pkg": "api",
+     "times": 3,
+     "busy": 3
+    },
+    {
+     "name": "route-beside",
+     "tests": "route-beside.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "route-beside-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^route-beside exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-2.txt\""
+    },
+    {
+     "name": "platform",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh node .checks-lab/run.mjs f"
+    },
+    {
+     "name": "faults-in-the-routes-c",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs c"
+    },
+    {
+     "name": "faults-in-the-rule-d",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs d"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "looked-at",
+     "dir": ".",
+     "run": "cp .checks-lab/look-settings.spec.ts packages/web/e2e/look-settings.spec.ts && cd packages/web && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/look-settings.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "the-buttons",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/button-action-audit.spec.ts -g \"admin|venue settings\" --reporter=list --retries=0 --repeat-each=3"
+    },
+    {
+     "name": "the-keyboard",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/keyboard-focus-performance.spec.ts --reporter=list --retries=0"
+    },
+    {
+     "name": "the-refused-venue",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/operational-state-visual-performance.spec.ts -g \"admin venue-create\" --reporter=list --retries=0"
+    },
+    {
+     "name": "every-route-by-keyboard-and-contrast",
+     "dir": "packages/web",
+     "run": "E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/accessibility-route-audit.spec.ts --reporter=list --retries=0"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "types-built",
+     "dir": ".",
+     "run": "pnpm --filter @omnitwin/types build"
+    },
+    {
+     "name": "web-on-old-code",
+     "tests": "web-before.txt",
+     "pkg": "web",
+     "old": {
+      "commit": "ca9fe05d642f2e539ed779f6c2eb5bbb6fe22bf2",
+      "paths": [
+       "packages/web/src/api/client.ts",
+       "packages/web/src/api/spaces.ts",
+       "packages/web/src/api/turnaround-rules.ts",
+       "packages/web/src/components/dashboard/AdminPanel.tsx",
+       "packages/web/src/components/dashboard/PolygonEditor.tsx",
+       "packages/web/src/components/dashboard/VenueSettings.tsx",
+       "packages/web/src/components/dashboard/changeovers/ChangeoverSettings.tsx",
+       "packages/web/src/components/dashboard/forward-book/ForwardBookSettings.tsx",
+       "packages/web/src/components/dashboard/forward-book/forward-book-format.ts",
+       "packages/web/src/lib/unheard-save.ts"
+      ]
+     },
+     "expect": "fail"
+    },
+    {
+     "name": "web-on-old-code-each-failed",
+     "dir": ".",
+     "run": "node .checks-lab/old-code-cases.mjs \"$LAB_OUT/web-on-old-code.json\" \"$LAB_OUT/results-4.txt\" on-old-web.txt"
+    },
+    {
+     "name": "web",
+     "tests": "web.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "web-under-load",
+     "tests": "web.txt",
+     "pkg": "web",
+     "times": 4,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "faults-in-the-settings-e",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs e"
+    },
+    {
+     "name": "faults-in-the-registry-g",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs g"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "drawing.txt",
+    "pkg": "web",
+    "names": [
+     "a-finger-needs-a-mouses-aim",
+     "taking-a-corner-adds-one",
+     "a-finger-on-a-corner-scrolls-the-page",
+     "a-held-finger-removes-the-corner",
+     "a-typed-distance-does-nothing",
+     "what-is-no-distance-goes-unsaid",
+     "the-last-wall-is-missing",
+     "a-new-corner-goes-to-the-end",
+     "a-new-corner-does-not-take-the-keyboard",
+     "removing-a-corner-drops-the-keyboard",
+     "delete-goes-below-three",
+     "a-drag-leaves-noise-in-the-figures"
+    ]
+   }
+  },
+  "b": {
+   "faults": {
+    "against": "sections.txt",
+    "pkg": "web",
+    "names": [
+     "a-colleagues-time-is-not-shown",
+     "a-time-gone-is-not-said",
+     "a-changed-time-is-removed",
+     "a-time-added-is-not-believed",
+     "a-colleagues-new-time-is-this-one",
+     "a-late-answer-reaches-another-venue",
+     "another-persons-check-is-this-one",
+     "a-check-not-there-is-kept",
+     "what-is-not-known-is-hidden",
+     "a-new-check-since-is-not-said",
+     "every-venue-is-answered-for",
+     "a-check-shows-dates-nowhere",
+     "hiding-promises-what-was-never-shown"
+    ]
+   }
+  },
+  "c": {
+   "faults": {
+    "against": "route.txt",
+    "pkg": "api",
+    "names": [
+     "a-venue-goes-with-its-bookings",
+     "another-venues-bookings-hold-it",
+     "another-venues-phases-hold-it",
+     "an-ended-event-holds-it",
+     "a-booking-is-made-in-a-venue-that-went",
+     "a-booking-does-not-hold-the-venue",
+     "a-venue-save-goes-over",
+     "two-venue-saves-at-once-both-stand",
+     "a-deleted-venue-is-saved",
+     "a-room-save-goes-over",
+     "seven-is-seven-and-a-centimetre",
+     "a-plan-of-as-many-corners-is-the-same",
+     "a-newer-time-is-removed",
+     "a-time-is-compared-to-the-last-figure",
+     "every-venue-is-served"
+    ]
+   }
+  },
+  "d": {
+   "faults": {
+    "against": "rule.txt",
+    "pkg": "api",
+    "names": [
+     "an-older-page-is-refused",
+     "a-save-made-again-is-refused",
+     "every-save-is-refused"
+    ]
+   }
+  },
+  "f": {
+   "steps": [
+    {
+     "name": "test-venue",
+     "tests": "platform.txt",
+     "pkg": "api"
+    },
+    {
+     "name": "test-venue-none-skipped",
+     "dir": ".",
+     "run": "grep -q -E '^test-venue exit=0: .* 0 failed, 0 other ' \"$LAB_OUT/results-f.txt\""
+    }
+   ]
+  },
+  "e": {
+   "faults": {
+    "against": "settings.txt",
+    "pkg": "web",
+    "names": [
+     "every-box-is-sent",
+     "a-save-does-not-say-what-it-saw",
+     "a-refusal-asks-nothing",
+     "a-save-goes-before-the-choice",
+     "a-lost-answer-is-a-refusal",
+     "a-save-read-back-is-not-believed",
+     "its-own-earlier-save-is-a-colleagues",
+     "a-colleagues-change-is-its-own",
+     "what-is-not-known-is-not-there",
+     "a-venue-since-left-is-shown",
+     "the-keyboard-is-dropped-after-the-choice",
+     "the-question-does-not-take-the-keyboard",
+     "words-typed-meanwhile-go",
+     "a-second-read-forgets-the-question",
+     "the-saved-one-is-not-put-in",
+     "an-untouched-box-keeps-the-old-words",
+     "nothing-is-ever-asked",
+     "the-same-words-are-asked-about"
+    ]
+   }
+  },
+  "g": {
+   "faults": {
+    "against": "registry.txt",
+    "pkg": "web",
+    "names": [
+     "a-venue-made-is-not-found",
+     "a-colleagues-venue-is-this-one",
+     "its-own-venue-is-a-slug-taken",
+     "a-space-of-another-height-is-this-one",
+     "a-space-save-does-not-say-what-it-saw",
+     "a-space-changed-elsewhere-asks-nothing",
+     "a-space-is-saved-before-the-choice",
+     "no-change-can-be-saved",
+     "its-own-earlier-space-save-is-a-colleagues",
+     "a-space-save-read-back-is-not-believed",
+     "a-space-gone-under-the-form-is-a-failure",
+     "a-refused-space-is-told-in-passing",
+     "a-refused-space-is-told-to-whoever-is-there",
+     "a-refused-venue-is-told-in-passing",
+     "a-space-deleted-already-is-a-failure",
+     "a-venue-deleted-already-is-a-failure",
+     "a-space-gone-is-not-seen",
+     "a-space-brought-back-is-not-seen",
+     "the-last-corner-is-left-out",
+     "only-twenty-venues-are-read",
+     "a-short-list-passes-for-the-whole",
+     "an-empty-page-is-a-failure"
+    ]
+   }
+  }
+ }
+}

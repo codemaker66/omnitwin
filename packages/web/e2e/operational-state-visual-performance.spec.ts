@@ -1051,7 +1051,9 @@ async function mockAdminRegistryRoutes(page: Page): Promise<void> {
   });
   await page.route(`${API}/venues`, (route) => {
     if (route.request().method() === "POST") {
-      void route.fulfill({ status: 500, json: { error: "t469 create venue failure" } });
+      // A refusal: after a server's own failure the page reads the registry
+      // again before it says anything (AdminPanel.test.tsx).
+      void route.fulfill({ status: 400, json: { error: "t469 create venue failure" } });
       return;
     }
     void route.fulfill({ json: { data: [venueFixture()] } });

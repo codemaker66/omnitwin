@@ -177,8 +177,8 @@ describe("ForwardBookSettings", () => {
     expect(within(row("Grand Hall")).getByText("Checked by Iain Fraser, 12 Oct 2026")).toBeDefined();
   });
 
-  it("keeps the panel open and says nothing changed when the save fails", async () => {
-    mocks.record.mockRejectedValue(new ApiError(0, "Network error", "NETWORK_ERROR"));
+  it("keeps the panel open and says nothing changed when the save is refused", async () => {
+    mocks.record.mockRejectedValue(new ApiError(429, "Too many requests", "RATE_LIMITED"));
     render(<ForwardBookSettings venueId={VENUE} canRecord />);
     fireEvent.click(await screen.findByRole("button", { name: "Record the check for the Grand Hall" }));
     fireEvent.click(screen.getByRole("button", { name: "Record the check" }));
@@ -192,5 +192,112 @@ describe("ForwardBookSettings", () => {
     expect(await screen.findByText("Grand Hall")).toBeDefined();
     expect(screen.queryAllByRole("button")).toHaveLength(0);
     expect(screen.getByText("The venue’s admin or a manager records these checks.")).toBeDefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What the public is told must not be guessed at: after an answer that never
+// came, or a record that was cleared already, the rooms are read again.
+// ---------------------------------------------------------------------------
+describe("ForwardBookSettings when an answer never comes, or a colleague was there first", () => {
+  const LOST = new ApiError(0, "Network error", "NETWORK_ERROR");
+  const HALL_CHECK = check("00000000-0000-4000-8000-00000000c001", HALL, { recordedByName: "Elspeth Grant" });
+  const withHall = (current: ForwardBookCheck | null): ForwardBookResponse => ({ rooms: response().rooms.map((room) => room.spaceId === HALL ? { ...room, current } : room) });
+  const withSaloon = (current: ForwardBookCheck | null, previous: ForwardBookCheck | null = null): ForwardBookResponse =>
+    ({ rooms: response().rooms.map((room) => room.spaceId === SALOON ? { ...room, current, previous } : room) });
+  const cleared = { ...SALOON_CHECK, clearedAt: "2026-10-17T10:00:00.000Z", clearedByName: "Elspeth Grant" };
+
+  async function recordHall(note = ""): Promise<void> {
+    fireEvent.click(await screen.findByRole("button", { name: "Record the check for the Grand Hall" }));
+    fireEvent.change(screen.getByLabelText("Note (optional)"), { target: { value: note } });
+    fireEvent.click(screen.getByRole("button", { name: "Record the check" }));
+  }
+  async function hideSaloon(): Promise<void> {
+    fireEvent.click(await screen.findByRole("button", { name: "Hide dates for the Saloon" }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Hide dates for the Saloon?" })).getByRole("button", { name: "Hide dates" }));
+  }
+
+  it("shows the room's dates as shown when the check was recorded though its answer was lost", async () => {
+    mocks.list.mockResolvedValueOnce(response()).mockResolvedValue(withHall(HALL_CHECK));
+    mocks.record.mockRejectedValue(LOST);
+    render(<ForwardBookSettings venueId={VENUE} canRecord />);
+    await recordHall();
+    expect(await within(row("Grand Hall")).findByText("Dates shown")).toBeDefined();
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.queryByText(/could not/u)).toBeNull();
+  });
+
+  it("says no check is recorded, and keeps the note, when the rooms read again have none", async () => {
+    mocks.record.mockRejectedValue(LOST);
+    render(<ForwardBookSettings venueId={VENUE} canRecord />);
+    await recordHall("Compared to Dec 2027.");
+    expect(await screen.findByText("We could not confirm that. Read again just now, this room has no check recorded. Record it again.")).toBeDefined();
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Note (optional)").value).toBe("Compared to Dec 2027.");
+  });
+
+  it("names the colleague whose check it found instead", async () => {
+    mocks.list.mockResolvedValueOnce(response()).mockResolvedValue(withHall({ ...HALL_CHECK, recordedByName: "Iain Fraser", note: "Theirs." }));
+    mocks.record.mockRejectedValue(LOST);
+    render(<ForwardBookSettings venueId={VENUE} canRecord />);
+    await recordHall("Mine.");
+    expect(await screen.findByText("Iain Fraser recorded this check a moment ago.")).toBeDefined();
+  });
+
+  it("never says dates are still shown, or that nothing changed, when it cannot tell", async () => {
+    mocks.list.mockResolvedValueOnce(response()).mockRejectedValue(LOST);
+    mocks.clear.mockRejectedValue(LOST);
+    render(<ForwardBookSettings venueId={VENUE} canRecord />);
+    await hideSaloon();
+    expect(await screen.findByText(/We cannot tell whether that went through/u)).toBeDefined();
+    expect(screen.queryByText(/still shown|Nothing has changed/u)).toBeNull();
+  });
+
+  it("shows dates hidden when the rooms, read again, have the check cleared", async () => {
+    mocks.list.mockResolvedValueOnce(response()).mockResolvedValue(withSaloon(null, cleared));
+    mocks.clear.mockRejectedValue(LOST);
+    render(<ForwardBookSettings venueId={VENUE} canRecord />);
+    await hideSaloon();
+    expect(await within(row("Saloon")).findByText("Dates hidden")).toBeDefined();
+    expect(screen.queryByRole("group", { name: "Hide dates for the Saloon?" })).toBeNull();
+  });
+
+  it("says the check still stands when the rooms, read again, still have it", async () => {
+    mocks.clear.mockRejectedValue(LOST);
+    render(<ForwardBookSettings venueId={VENUE} canRecord />);
+    await hideSaloon();
+    expect(await screen.findByText("We could not confirm that. Read again just now, the check still stands. Press again.")).toBeDefined();
+  });
+
+  it("shows the colleague's new check, not \"Dates hidden\", when the old one was cleared and a new one recorded since", async () => {
+    const theirs = check("00000000-0000-4000-8000-00000000c010", SALOON, { recordedByName: "Iain Fraser" });
+    mocks.list.mockResolvedValueOnce(response()).mockResolvedValue(withSaloon(theirs, cleared));
+    mocks.clear.mockRejectedValue(new ApiError(409, "Already cleared", "FORWARD_BOOK_ALREADY_CLEARED", cleared));
+    render(<ForwardBookSettings venueId={VENUE} canRecord />);
+    await hideSaloon();
+    expect(await screen.findByText("Iain Fraser recorded this check a moment ago.")).toBeDefined();
+    expect(within(row("Saloon")).getByText("Dates shown")).toBeDefined();
+    expect(within(row("Saloon")).getByText("Checked by Iain Fraser, 12 Oct 2026")).toBeDefined();
+  });
+
+  it("says who records the checks when the API refuses the press", async () => {
+    mocks.clear.mockRejectedValue(new ApiError(403, "Insufficient permissions", "FORBIDDEN"));
+    render(<ForwardBookSettings venueId={VENUE} canRecord />);
+    await hideSaloon();
+    expect(await screen.findByText(/admin or a manager records these checks\. Nothing has changed\./u)).toBeDefined();
+  });
+
+  it("promises no dates where assistants and the website do not answer for the venue, before a press and after it", async () => {
+    mocks.list.mockResolvedValue({ ...response(), servedPublicly: false });
+    mocks.record.mockResolvedValue(HALL_CHECK);
+    render(<ForwardBookSettings venueId={VENUE} canRecord />);
+    expect(await screen.findByText(/do not answer for this venue, so none of its dates are shown/u)).toBeDefined();
+    expect(within(row("Saloon")).getByText("Checked, not shown")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Record the check for the Grand Hall" }));
+    expect(screen.getByRole("form", { name: "Record the check for the Grand Hall" }).textContent).toContain("no date is shown yet");
+    fireEvent.click(screen.getByRole("button", { name: "Record the check" }));
+    // The answer replaces one room; the list still knows that nothing is served.
+    expect(await within(row("Grand Hall")).findByText("Checked, not shown")).toBeDefined();
+    expect(screen.queryByText("Dates shown")).toBeNull();
+    expect(within(row("Grand Hall")).getByRole("button", { name: "Withdraw the check for the Grand Hall" })).toBeDefined();
   });
 });

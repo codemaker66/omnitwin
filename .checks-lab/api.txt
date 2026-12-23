@@ -1,0 +1,6 @@
+src/__tests__/shown-values.test.ts
+src/__tests__/bookings-routes.test.ts
+src/__tests__/events.test.ts
+src/__tests__/spaces-public-shape.test.ts
+src/__tests__/test-venue.test.ts
+src/__tests__/venues-public-shape.test.ts

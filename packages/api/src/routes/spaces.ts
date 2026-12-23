@@ -1,12 +1,14 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
-import { eq, and, asc, gt, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
-import { EVENT_ENDED_STATUSES, MAX_DIMENSION_METRES, SpaceSlugSchema, type FloorPlanPoint, polygonBoundingBox } from "@omnitwin/types";
-import { bookings, eventPhases, events, spaces, venues, referenceLoadouts } from "../db/schema.js";
+import { eq, and, asc, isNotNull, isNull, sql } from "drizzle-orm";
+import { MAX_DIMENSION_METRES, SpaceSlugSchema, type FloorPlanPoint, polygonBoundingBox } from "@omnitwin/types";
+import { spaces, venues, referenceLoadouts } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 import { authenticate } from "../middleware/auth.js";
 import { PG_UNIQUE_VIOLATION, pgErrorCode } from "../services/booking-mutations.js";
 import { canAdministerVenue } from "../utils/query.js";
+import { changedSinceShown } from "../utils/shown-values.js";
+import { bookedAhead, bookedAheadWords } from "../services/booked-ahead.js";
 import { PUBLIC_SPACE_COLUMNS } from "./venues.js";
 
 /** A venue's rooms in one order everywhere they are listed: the order the
@@ -30,8 +32,10 @@ export const ROOM_ORDER = [asc(spaces.sortOrder), asc(spaces.name), asc(spaces.i
 const VenueIdParam = z.object({ venueId: z.uuid() });
 const SpaceIdParam = z.object({ venueId: z.uuid(), id: z.uuid() });
 
+const PointBody = z.object({ x: z.number(), y: z.number() });
+
 const FloorPlanOutlineBody = z
-  .array(z.object({ x: z.number(), y: z.number() }))
+  .array(PointBody)
   .min(3)
   // A layout is frozen for the hallkeeper only in a room of these sizes
   // (SpaceDimensionsSchema): said here, not when the first one is approved.
@@ -60,6 +64,13 @@ const UpdateSpaceBody = z.object({
   meshUrl: z.url().nullable().optional(),
   thumbnailUrl: z.url().nullable().optional(),
   sortOrder: z.number().int().nonnegative().optional(),
+  // What the form was showing for the fields it changes (utils/shown-values.ts).
+  // Any value: what is stored may be older than today's rules for a new one.
+  expected: z.object({
+    name: z.string().optional(),
+    heightM: z.number().optional(),
+    floorPlanOutline: z.array(PointBody).optional(),
+  }).optional(),
 });
 
 // ---------------------------------------------------------------------------
@@ -84,6 +95,18 @@ function resolveShape(
   return {
     shape: { outline, widthM: bbox.widthM, lengthM: bbox.lengthM },
   };
+}
+
+/** The same corners in the same order. */
+function sameOutline(stored: unknown, other: readonly FloorPlanPoint[] | undefined): boolean {
+  const outline = z.array(PointBody).safeParse(stored);
+  return outline.success && other !== undefined && outline.data.length === other.length
+    && outline.data.every((point, index) => point.x === other[index]?.x && point.y === other[index].y);
+}
+
+/** A height is stored to the centimetre (numeric(6, 2)). */
+function sameHeight(stored: string, metres: number | undefined): boolean {
+  return metres !== undefined && Math.abs(Number(stored) - metres) < 0.005;
 }
 
 // ---------------------------------------------------------------------------
@@ -256,14 +279,6 @@ export async function spaceRoutes(
     // PATCH may omit the polygon (no shape change) or supply a new one.
     const { shape } = resolveShape(parsed.data);
 
-    // Verify space exists AND belongs to the URL venue (prevents cross-venue updates)
-    const [space] = await db.select().from(spaces)
-      .where(and(eq(spaces.id, params.data.id), eq(spaces.venueId, params.data.venueId), isNull(spaces.deletedAt)))
-      .limit(1);
-    if (space === undefined) {
-      return reply.status(404).send({ error: "Space not found", code: "NOT_FOUND" });
-    }
-
     const updateData: Record<string, unknown> = { updatedAt: new Date() };
     if (parsed.data.name !== undefined) updateData["name"] = parsed.data.name;
     if (parsed.data.description !== undefined) updateData["description"] = parsed.data.description;
@@ -277,12 +292,51 @@ export async function spaceRoutes(
     if (parsed.data.thumbnailUrl !== undefined) updateData["thumbnailUrl"] = parsed.data.thumbnailUrl;
     if (parsed.data.sortOrder !== undefined) updateData["sortOrder"] = parsed.data.sortOrder;
 
-    const [updated] = await db.update(spaces)
-      .set(updateData)
-      .where(eq(spaces.id, params.data.id))
-      .returning();
+    const { expected, ...changes } = parsed.data;
+    const outcome = await db.transaction(async (tx) => {
+      // Verify space exists AND belongs to the URL venue (prevents cross-venue updates)
+      const [stored] = await tx.select(PUBLIC_SPACE_COLUMNS).from(spaces)
+        .where(and(eq(spaces.id, params.data.id), eq(spaces.venueId, params.data.venueId), isNull(spaces.deletedAt)))
+        .limit(1)
+        .for("no key update");
+      if (stored === undefined) return { kind: "not_found" as const };
+      const changed = changedSinceShown([
+        {
+          field: "name", told: changes.name !== undefined && expected?.name !== undefined,
+          storedAsShown: stored.name === expected?.name, storedAsSent: stored.name === changes.name,
+        },
+        {
+          field: "heightM", told: changes.heightM !== undefined && expected?.heightM !== undefined,
+          storedAsShown: sameHeight(stored.heightM, expected?.heightM), storedAsSent: sameHeight(stored.heightM, changes.heightM),
+        },
+        {
+          field: "floorPlanOutline", told: changes.floorPlanOutline !== undefined && expected?.floorPlanOutline !== undefined,
+          storedAsShown: sameOutline(stored.floorPlanOutline, expected?.floorPlanOutline),
+          storedAsSent: sameOutline(stored.floorPlanOutline, changes.floorPlanOutline),
+        },
+      ]);
+      if (changed.length > 0) {
+        return {
+          kind: "changed" as const,
+          details: { changed, name: stored.name, heightM: stored.heightM, floorPlanOutline: stored.floorPlanOutline },
+        };
+      }
+      const [updated] = await tx.update(spaces)
+        .set(updateData)
+        .where(eq(spaces.id, params.data.id))
+        .returning();
+      return { kind: "saved" as const, updated };
+    });
 
-    return { data: updated };
+    if (outcome.kind === "not_found") return reply.status(404).send({ error: "Space not found", code: "NOT_FOUND" });
+    if (outcome.kind === "changed") {
+      return reply.status(409).send({
+        error: "This room's details changed after you opened them. Nothing of yours has been saved.",
+        code: "SPACE_CHANGED",
+        details: outcome.details,
+      });
+    }
+    return { data: outcome.updated };
   });
 
   // DELETE /venues/:venueId/spaces/:id — the venue's administration (canAdministerVenue), soft delete
@@ -297,12 +351,9 @@ export async function spaceRoutes(
     }
 
     // Deleting a room takes it off the Diary, with every booking in it. A
-    // room still booked ahead is refused, and says what holds it: what the
-    // Diary shows there, so a booking that left the Diary or a phase of an
-    // event that ended holds nothing. The check and the delete share one
-    // transaction under the room's row lock, and every write that puts a
-    // booking or a phase into a room takes the room first (lockLiveRoom), so
-    // one written at this moment is either counted here or refused there.
+    // room still booked ahead is refused, and says what holds it
+    // (services/booked-ahead.ts). The check and the delete share one
+    // transaction under the room's row lock.
     const outcome = await db.transaction(async (tx) => {
       const [space] = await tx.select({ id: spaces.id, name: spaces.name }).from(spaces)
         .where(and(eq(spaces.id, params.data.id), eq(spaces.venueId, params.data.venueId), isNull(spaces.deletedAt)))
@@ -310,31 +361,18 @@ export async function spaceRoutes(
         .for("update");
       if (space === undefined) return { kind: "not_found" as const };
       const now = new Date();
-      const [booked] = await tx.select({ count: sql<number>`count(*)::int` }).from(bookings)
-        .where(and(eq(bookings.spaceId, space.id), eq(bookings.status, "active"), isNull(bookings.deletedAt), gt(bookings.endsAt, now)));
-      const [phased] = await tx.select({ count: sql<number>`count(*)::int` }).from(eventPhases)
-        .innerJoin(events, eq(events.id, eventPhases.eventId))
-        .where(and(
-          eq(eventPhases.spaceId, space.id), isNull(events.deletedAt), notInArray(events.status, [...EVENT_ENDED_STATUSES]),
-          isNotNull(eventPhases.startsAt),
-          sql`${eventPhases.startsAt} + make_interval(mins => ${eventPhases.durationMinutes}) > ${now}`,
-        ));
-      const counts = { bookings: booked?.count ?? 0, phases: phased?.count ?? 0 };
-      if (counts.bookings > 0 || counts.phases > 0) return { kind: "booked" as const, name: space.name, ...counts };
+      const ahead = await bookedAhead(tx, { spaceId: space.id }, now);
+      if (ahead.bookings > 0 || ahead.phases > 0) return { kind: "booked" as const, name: space.name, ahead };
       await tx.update(spaces).set({ deletedAt: now, updatedAt: now }).where(eq(spaces.id, space.id));
       return { kind: "deleted" as const };
     });
 
     if (outcome.kind === "not_found") return reply.status(404).send({ error: "Space not found", code: "NOT_FOUND" });
     if (outcome.kind === "booked") {
-      const held = [
-        outcome.bookings > 0 ? (outcome.bookings === 1 ? "1 booking" : `${String(outcome.bookings)} bookings`) : null,
-        outcome.phases > 0 ? (outcome.phases === 1 ? "1 event phase" : `${String(outcome.phases)} event phases`) : null,
-      ].filter((part): part is string => part !== null).join(" and ");
       return reply.status(409).send({
-        error: `${outcome.name} has ${held} still to come. Release or move them on the Diary before deleting the room.`,
+        error: `${outcome.name} has ${bookedAheadWords(outcome.ahead)} still to come. Release or move them on the Diary before deleting the room.`,
         code: "ROOM_HAS_BOOKINGS",
-        details: { bookings: outcome.bookings, phases: outcome.phases },
+        details: { bookings: outcome.ahead.bookings, phases: outcome.ahead.phases },
       });
     }
     return reply.status(204).send();

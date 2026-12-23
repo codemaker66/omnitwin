@@ -1,0 +1,3 @@
+src/components/dashboard/changeovers/__tests__/ChangeoverSettings.test.tsx
+src/components/dashboard/forward-book/__tests__/ForwardBookSettings.test.tsx
+src/components/dashboard/forward-book/__tests__/forward-book-format.test.ts
