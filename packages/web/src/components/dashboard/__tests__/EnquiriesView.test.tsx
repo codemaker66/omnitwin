@@ -5,6 +5,7 @@ import type { Booking, CalendarBookingEntry, CalendarResponse } from "@omnitwin/
 import type { Enquiry, EnquiryListQuery, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { Space, VenueDetail } from "../../../api/spaces.js";
 import { ApiError, api } from "../../../api/client.js";
+import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 
 // ---------------------------------------------------------------------------
@@ -258,6 +259,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -702,6 +704,60 @@ describe("EnquiriesView decisions", () => {
     expect(document.querySelector(".enq-panel .enq-chip--stamped")?.textContent).toBe("Approved");
   });
 
+  // T-1024: a caller who rang and gave only a number. The desk used to have an
+  // address for everybody, and says what each decision emails; here it emails
+  // nothing, so it says who has to be rung and never that an email goes.
+  it("says a caller with no email has to be rung, for either decision, and offers no address to write to", async () => {
+    const rang: Enquiry = {
+      ...enquiry(5, "under_review"), userId: null, source: "phone", name: "Sarah Jones", guestName: "Sarah Jones", guestPhone: "07700 900123",
+      email: null, guestEmail: null, eventType: "wedding", estimatedGuests: 80, preferredDate: "2027-06-14",
+      message: "Sarah Jones, 07700 900123, wedding for 80 on 14 June",
+    };
+    mocks.listEnquiryPage.mockResolvedValue(page([rang], {}));
+    mocks.transitionEnquiry.mockResolvedValue({ ...rang, state: "approved" });
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Sarah Jones,/u }));
+
+    expect(document.querySelector('.enq-panel a[href^="mailto:"]')).toBeNull();
+    expect(document.querySelector(".enq-panel")?.textContent).not.toContain("null");
+    expect(screen.getByRole("link", { name: "07700 900123" }).getAttribute("href")).toBe("tel:07700900123");
+    expect(screen.getByText("No email address given")).toBeDefined();
+    // They rang; nobody sent anything, and the words are a colleague's.
+    expect(screen.queryByText("Sent without a Venviewer account")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Note of the call" })).toBeDefined();
+    expect(screen.queryByRole("heading", { name: "Their message" })).toBeNull();
+    expect(screen.getByText("They gave no email address, so neither decision sends them anything. Ring them to say which it is.")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Decline…" }));
+    const decline = screen.getByRole("group", { name: "Decline Sarah Jones’s enquiry?" });
+    expect(within(decline).getByText("No email is sent: they gave no address. Ring 07700 900123 to say the venue cannot take this request.")).toBeDefined();
+    expect(within(decline).getByRole("textbox", { name: "Note for the timeline (optional)" })).toBeDefined();
+    expect(within(decline).getByRole("button", { name: "Decline" })).toBeDefined();
+    expect(within(decline).queryByRole("button", { name: "Decline and email" })).toBeNull();
+    fireEvent.click(within(decline).getByRole("button", { name: "Cancel" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
+    const approve = screen.getByRole("group", { name: "Approve Sarah Jones’s enquiry?" });
+    expect(within(approve).getByText("No email is sent: they gave no address. Ring 07700 900123 to say you would like to take the enquiry "
+      + "for the Grand Hall on Monday 14 June 2027 further. It does not book or hold a date.")).toBeDefined();
+    fireEvent.click(within(approve).getByRole("button", { name: "Approve" }));
+    await waitFor(() => {
+      expect(mocks.transitionEnquiry).toHaveBeenCalledWith("enquiry-5", "approved", undefined, "under_review");
+    });
+    expect(await screen.findByText("Approved.")).toBeDefined();
+  });
+
+  it("writes to a caller who did leave an address, whose words are still a colleague's note", async () => {
+    mocks.listEnquiryPage.mockResolvedValue(page([{ ...reviewing(), userId: null, source: "phone", message: "Rang about a launch." }], {}));
+    render(<EnquiriesView />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Client 5,/u }));
+    expect(screen.getByRole("link", { name: "priya@lumen.example" }).getAttribute("href")).toBe("mailto:priya@lumen.example");
+    expect(screen.queryByText("No email address given")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Note of the call" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Decline…" }));
+    expect(screen.getByRole("button", { name: "Decline and email" })).toBeDefined();
+  });
+
   // Release audit dash-commercial-2: a planner reads their own enquiries on
   // this desk and was offered the venue's moves, which PATCH /enquiries/:id/
   // status refuses; the desk then said the enquiry "had already moved on".
@@ -852,7 +908,7 @@ describe("EnquiriesView decisions", () => {
     expect(working.getAttribute("aria-busy")).toBe("true");
     expect(working.querySelector("svg[data-activity-indicator]")).not.toBeNull();
 
-    await act(async () => { saving.reject(new Error("Unavailable")); await saving.promise.catch(() => undefined); });
+    await act(async () => { saving.reject(new ApiError(403, "Not allowed", "FORBIDDEN")); await saving.promise.catch(() => undefined); });
     expect(screen.getByRole("alert").textContent).toBe("The status could not be changed. Try again.");
     expect(screen.getByRole("button", { name: "Start review" }).hasAttribute("disabled")).toBe(false);
     expect(mocks.addToast).not.toHaveBeenCalled();

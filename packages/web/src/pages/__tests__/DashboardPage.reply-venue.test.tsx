@@ -1,6 +1,6 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
 import { DashboardPage } from "../DashboardPage.js";
@@ -24,8 +24,11 @@ vi.mock("../../components/dashboard/DashboardLayout.js", async (importOriginal) 
 });
 
 vi.mock("../../components/dashboard/EnquiriesView.js", () => ({
-  EnquiriesView: ({ replyVenueId }: { readonly replyVenueId?: string | null }) => (
-    <p data-testid="enquiries" data-reply-venue-id={replyVenueId === undefined ? "undefined" : String(replyVenueId)}>enquiries</p>
+  EnquiriesView: ({ replyVenueId, logCallAsked, onLogCallShown }: {
+    readonly replyVenueId?: string | null; readonly logCallAsked?: boolean; readonly onLogCallShown?: () => void;
+  }) => (
+    <p data-testid="enquiries" data-reply-venue-id={replyVenueId === undefined ? "undefined" : String(replyVenueId)}
+      data-log-call-asked={String(logCallAsked)} onClick={onLogCallShown}>enquiries</p>
   ),
 }));
 
@@ -40,6 +43,10 @@ function replyVenueHanded(user: AuthUser): string | undefined {
 const person = (role: string, venueId: string | null, platformRole: AuthUser["platformRole"] = "none"): AuthUser => ({
   id: "user-1", email: `${role}@example.test`, name: "Fixture person", role, platformRole, venueId,
 });
+
+function Address(): ReactNode {
+  return <output aria-label="Address">{useLocation().search}</output>;
+}
 
 afterEach(() => {
   cleanup();
@@ -62,5 +69,17 @@ describe("the venue the dashboard hands the Enquiries desk for recording replies
     ["a platform admin at no venue", person("admin", null, "admin")],
   ])("is none for %s", (_, user) => {
     expect(replyVenueHanded(user)).toBe("null");
+  });
+});
+
+describe("a call asked for in the address (Find's \"Log a call\")", () => {
+  it("is handed to the desk, and forgotten once the desk has opened it, with nothing else of the address", () => {
+    useAuthStore.getState().setUser(person("sales", "venue-1"));
+    render(<MemoryRouter initialEntries={["/dashboard?view=enquiries&call=new"]}><DashboardPage /><Address /></MemoryRouter>);
+    const desk = screen.getByTestId("enquiries");
+    expect(desk.dataset["logCallAsked"]).toBe("true");
+    act(() => { desk.click(); });
+    expect(screen.getByTestId("enquiries").dataset["logCallAsked"]).toBe("false");
+    expect(screen.getByRole("status", { name: "Address" }).textContent).toBe("?view=enquiries");
   });
 });

@@ -1,0 +1,140 @@
+/* ---------------------------------------------------------------------------
+   "Log a call": the note, what was read from it, and the one button, on the
+   Enquiries desk's forest surface (EnquiriesDesk.css holds its colours).
+   --------------------------------------------------------------------------- */
+
+.call-intake__eyebrow { margin: 0; }
+.call-intake__all { min-width: 0; margin: 0; padding: 0; border: 0; }
+
+.call-note { display: grid; gap: 6px; margin-top: 18px; }
+.call-note > label { color: var(--enq-forest-ink); font-size: 15px; font-weight: 600; }
+.call-note textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 92px;
+  padding: 12px 14px;
+  border: 1px solid var(--enq-forest-ink-3);
+  border-radius: 3px;
+  background: var(--enq-forest-deep);
+  color: var(--enq-forest-ink);
+  font: 400 18px/1.45 var(--enq-serif);
+  resize: vertical;
+}
+/* A long note stands whole, where the browser can grow the box; elsewhere it scrolls. */
+@supports (field-sizing: content) {
+  .call-note textarea { field-sizing: content; max-height: 240px; }
+}
+.call-note__hint:empty { display: none; }
+.call-note__hint { margin: 0; color: var(--enq-forest-ink-2); font-size: 13.5px; line-height: 1.45; text-wrap: pretty; }
+/* The hint and what the reading says take turns in one place, two lines high, so that the fields stay where they are while the note is read. */
+.call-note__under { min-height: 40px; }
+.call-note__state { display: flex; align-items: flex-start; gap: 8px; color: var(--enq-forest-ink-2); font-size: 13.5px; line-height: 1.5; }
+.call-note__state p { margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+
+.call-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin-top: 10px; }
+.call-field { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.call-field--wide { grid-column: 1 / -1; }
+.call-field > label { color: var(--enq-forest-ink-2); font-size: 13px; }
+.call-field :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--enq-forest-rule);
+  border-radius: 3px;
+  background: var(--enq-forest-deep);
+  color: var(--enq-forest-ink);
+  color-scheme: dark;
+  font: inherit;
+  font-size: 16px;
+}
+.call-field[data-guess] :is(input, select) { border-color: var(--house-amber-lit); }
+.call-field :is(input, select)[aria-invalid="true"], .call-note textarea[aria-invalid="true"] { border-color: #ffcdb7; }
+.call-field__said { display: grid; gap: 4px; }
+.call-field__said p { margin: 0; color: var(--enq-forest-ink-2); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; text-wrap: pretty; }
+.call-field__said strong { color: var(--house-amber-lit); font-weight: 600; }
+.call-field__said .call-field__problem, .call-field__problem { color: #ffcdb7; }
+
+.call-link {
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--enq-forest-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+@media (pointer: coarse) { .call-link { min-height: 44px; } }
+
+.call-known, .call-spoke { min-width: 0; margin: 26px 0 0; padding: 20px 0 0; border: 0; border-top: 1px solid var(--enq-forest-rule); }
+/* A legend sits on its fieldset's top line; floated, it takes its place inside. */
+.call-known > legend, .call-spoke > legend { float: left; width: 100%; margin: 0 0 12px; padding: 0; color: var(--enq-forest-ink-3); font-size: 12px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
+.call-known > legend + *, .call-spoke > legend + * { clear: both; }
+.call-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin-top: 8px;
+  padding: 8px 14px;
+  border: 1px solid var(--enq-forest-rule);
+  border-radius: 3px;
+  color: var(--enq-forest-ink);
+  font-size: 14.5px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.call-choice:has(input:checked) { border-color: var(--house-copper-lit); background: #f0b68f1f; }
+.call-choice input { flex: none; margin: 0; accent-color: var(--house-copper-lit); }
+.call-choice span { min-width: 0; overflow-wrap: anywhere; }
+.call-choice strong { font-weight: 600; }
+.call-choice small { display: block; color: var(--enq-forest-ink-2); font-size: 13px; }
+.call-aside { margin: 14px 0 0; color: var(--enq-forest-ink-2); font-size: 14px; }
+
+.call-field__said .call-day-line { display: grid; gap: 4px; }
+.call-field__said .call-day-line > p:first-child { color: var(--enq-forest-ink); font-weight: 500; }
+.call-day-line__reading { display: flex; align-items: center; gap: 6px; }
+.call-day__free { margin: 12px 0 0; color: var(--enq-forest-ink-2); font-size: 14.5px; line-height: 1.45; }
+
+/* The one button stays in reach however long the form grows. A sticky box
+   stops at its scroller's padding, so it goes down by it: nothing of the form
+   shows under the button. */
+.call-intake { --call-under: 40px; }
+.enq-desk--single .call-intake { --call-under: 0px; }
+.call-intake__foot {
+  position: sticky;
+  bottom: calc(-1 * var(--call-under));
+  z-index: 1;
+  margin-top: 26px;
+  margin-bottom: calc(-1 * var(--call-under));
+  padding: 12px 0 calc(14px + var(--call-under) / 2);
+  background: var(--enq-forest);
+}
+/* What goes on under it fades, so that a field half covered reads as a form that goes on, not as a field cut short. At the end of the form the fade stands in the gap above the button. */
+.call-intake__foot::before {
+  position: absolute;
+  inset: auto 0 100%;
+  height: 24px;
+  background: linear-gradient(to top, var(--enq-forest), transparent);
+  content: "";
+  pointer-events: none;
+}
+/* A field reached with the keyboard stands clear of it. */
+.call-intake__all :is(input, select, textarea, button) { scroll-margin-block: 24px 170px; }
+.call-intake__foot .enq-confirm__error { margin: 0 0 12px; line-height: 1.5; }
+.call-intake__foot .enq-actions + .enq-actions { margin-top: 10px; }
+.call-intake__wait { margin: 0; color: var(--enq-forest-ink); font-size: 14px; }
+.call-intake__wait:not(:empty) { margin-bottom: 12px; }
+
+@media (max-width: 760px) {
+  .call-fields { grid-template-columns: minmax(0, 1fr); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .call-choice:hover { background: #ffffff0d; }
+  .call-choice:has(input:checked):hover { background: #f0b68f1f; }
+}

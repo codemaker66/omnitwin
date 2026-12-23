@@ -182,6 +182,91 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
     expect(Date.parse(again ?? "")).toBeGreaterThan(Date.parse(ready ?? ""));
   });
 
+  describe("a client's setup, changed by two administrators", () => {
+    interface Refused { readonly code: string; readonly details: Record<string, unknown> }
+    async function setup(): Promise<{ readonly project: string; readonly entitlement: string }> {
+      const { workspace } = await createWorkspace();
+      const project = (await pool.query<{ id: string }>("SELECT id FROM onboarding_projects WHERE workspace_id = $1", [workspace.id])).rows[0]?.id;
+      const entitlement = (await pool.query<{ id: string }>("SELECT id FROM workspace_entitlements WHERE workspace_id = $1", [workspace.id])).rows[0]?.id;
+      if (project === undefined || entitlement === undefined) throw new Error("Expected a setup review and a billing record");
+      return { project, entitlement };
+    }
+    const patchReview = async (project: string, payload: Record<string, unknown>) => server.inject({ method: "PATCH", url: `/onboarding/projects/${project}`, headers: headers(), payload });
+    const patchBilling = async (entitlement: string, payload: Record<string, unknown>) => server.inject({ method: "PATCH", url: `/onboarding/entitlements/${entitlement}/provider-verification`, headers: headers(), payload });
+    const reviewRow = async (project: string) => (await pool.query<{ step: string; note: string | null }>(
+      "SELECT current_step AS step, evidence_note AS note FROM onboarding_projects WHERE id = $1", [project])).rows[0];
+    const billingRow = async (entitlement: string) => (await pool.query<{ provider: string; state: string; customer: string | null; evidence: string | null; enforced: boolean; at: Date | null; status: string }>(
+      `SELECT billing_provider AS provider, provider_verification_status AS state, provider_customer_ref AS customer, provider_evidence_ref AS evidence,
+        access_enforced AS enforced, provider_verified_at AS at, status FROM workspace_entitlements WHERE id = $1`, [entitlement])).rows[0];
+    const audits = async (): Promise<number> => (await pool.query("SELECT 1 FROM onboarding_audit_events")).rowCount ?? 0;
+
+    it("keeps one's note when the other changes the step, and refuses a second change of the note with what stands", async () => {
+      const { project } = await setup();
+      const before = await reviewRow(project);
+      if (before === undefined) throw new Error("Expected a review");
+      expect((await patchReview(project, { evidenceNote: "Theirs", seen: { evidenceNote: before.note } })).statusCode).toBe(200);
+      expect((await patchReview(project, { currentStep: "Mine", seen: { currentStep: before.step } })).statusCode).toBe(200);
+      expect(await reviewRow(project)).toEqual({ step: "Mine", note: "Theirs" });
+
+      const written = await audits();
+      const refused = await patchReview(project, { evidenceNote: "Late", currentStep: "Late", seen: { evidenceNote: before.note, currentStep: "Mine" } });
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json<Refused>()).toMatchObject({ code: "ONBOARDING_CHANGED_SINCE_SEEN", details: { fields: ["evidenceNote"], project: { id: project, evidenceNote: "Theirs", currentStep: "Mine" } } });
+      expect(await reviewRow(project)).toEqual({ step: "Mine", note: "Theirs" });
+      expect(await audits()).toBe(written);
+      // Sent again after a lost answer, the change that stands is no conflict.
+      expect((await patchReview(project, { evidenceNote: "Theirs", seen: { evidenceNote: before.note } })).statusCode).toBe(200);
+    });
+
+    it("judges a change against the one that was being saved as it came, never beside it", async () => {
+      const { project } = await setup();
+      const before = await reviewRow(project);
+      await withBlocker(async (first) => {
+        await first.query("UPDATE onboarding_projects SET evidence_note = 'Theirs' WHERE id = $1", [project]);
+        const late = patchReview(project, { evidenceNote: "Late", seen: { evidenceNote: before?.note ?? null } });
+        await waitForBlockedQueries(1);
+        await first.query("COMMIT");
+        expect((await late).statusCode).toBe(409);
+      });
+      expect((await reviewRow(project))?.note).toBe("Theirs");
+    });
+
+    it("changes one reference of a billing record and leaves every other field, its verification and its standing alone", async () => {
+      const { entitlement } = await setup();
+      const seen = { billingProvider: "none", providerVerificationStatus: (await billingRow(entitlement))?.state, providerCustomerRef: null };
+      const verified = await patchBilling(entitlement, { billingProvider: "stripe", providerVerificationStatus: "provider_verified", providerCustomerRef: "cus_1", seen });
+      expect(verified.statusCode, verified.body).toBe(200);
+      await pool.query("UPDATE workspace_entitlements SET status = 'past_due' WHERE id = $1", [entitlement]);
+      const before = await billingRow(entitlement);
+      expect(before?.at).toBeInstanceOf(Date);
+      expect((await patchBilling(entitlement, { providerEvidenceRef: "invoice-1", seen: { providerEvidenceRef: null } })).statusCode).toBe(200);
+      expect(await billingRow(entitlement)).toEqual({ ...before, evidence: "invoice-1" });
+    });
+
+    it("refuses a reference changed by both, and a verification whose last reference the other took away", async () => {
+      const { entitlement } = await setup();
+      const state = (await billingRow(entitlement))?.state;
+      expect((await patchBilling(entitlement, { billingProvider: "stripe", providerCustomerRef: "cus_1", seen: { billingProvider: "none", providerCustomerRef: null } })).statusCode).toBe(200);
+      expect((await patchBilling(entitlement, { providerCustomerRef: "cus_theirs", seen: { providerCustomerRef: "cus_1" } })).statusCode).toBe(200);
+      const both = await patchBilling(entitlement, { providerCustomerRef: "cus_mine", seen: { providerCustomerRef: "cus_1" } });
+      expect(both.statusCode, both.body).toBe(409);
+      expect(both.json<Refused>()).toMatchObject({ code: "ONBOARDING_CHANGED_SINCE_SEEN", details: { fields: ["providerCustomerRef"], entitlement: { providerCustomerRef: "cus_theirs" } } });
+
+      expect((await patchBilling(entitlement, { providerCustomerRef: null, seen: { providerCustomerRef: "cus_theirs" } })).statusCode).toBe(200);
+      const alone = await patchBilling(entitlement, { providerVerificationStatus: "provider_verified", seen: { providerVerificationStatus: state } });
+      expect(alone.statusCode, alone.body).toBe(409);
+      expect(alone.json<Refused>()).toMatchObject({ code: "BILLING_RECORD_INCOMPLETE", details: { entitlement: { providerCustomerRef: null } } });
+      expect(await billingRow(entitlement)).toMatchObject({ provider: "stripe", state, customer: null });
+    });
+
+    it("still takes the whole record from a page that does not say what it saw", async () => {
+      const { entitlement } = await setup();
+      const whole = await patchBilling(entitlement, { billingProvider: "manual_invoice", providerVerificationStatus: "provider_verified", providerEvidenceRef: "invoice-1", accessEnforced: true });
+      expect(whole.statusCode, whole.body).toBe(200);
+      expect(await billingRow(entitlement)).toMatchObject({ provider: "manual_invoice", state: "provider_verified", customer: null, evidence: "invoice-1", enforced: true, status: "active" });
+    });
+  });
+
   it("creates a fresh client venue through the same managed onboarding workflow", async () => {
     const payload = onboardingPayload();
     const { existingVenueId: _existingVenueId, ...withoutExistingVenue } = payload;

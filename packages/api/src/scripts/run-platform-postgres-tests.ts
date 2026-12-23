@@ -132,6 +132,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/people-enquiry-link-postgres.test.ts",
   // ... and is kept, with no person, when finding its person fails.
   "src/__tests__/people-enquiry-link-failure-postgres.test.ts",
+  // A call a colleague wrote down (migration 0119): kept once however often it is pressed, joined to its person, nobody emailed.
+  "src/__tests__/log-a-call-postgres.test.ts",
   // Merging two people: the preview, the merge, its record and the tombstone.
   "src/__tests__/people-merge-postgres.test.ts",
   // Erasing a person: every copy at the venue, the merged records, the booking a venue keeps.

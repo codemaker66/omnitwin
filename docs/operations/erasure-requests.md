@@ -16,7 +16,8 @@ Write the date down when it arrives.
 
 ## 1. Receive and record
 
-1. Confirm who is asking: reply to the email address on the enquiry, not to a new one.
+1. Confirm who is asking: reply to the email address on the enquiry, not to a new one. A caller who gave no address
+   (T-1024): ring the number on the enquiry.
 2. Start an entry in the erasure log (private, never in this repository). Write:
    - the date received and the deadline (one month later);
    - the venue;
@@ -32,7 +33,9 @@ Write the date down when it arrives.
 Find the person and everything that carries them, at **one venue**: `:venue_id` is the venue the request is
 about, `:email` the address on the request (lower-cased). Read only; change nothing yet. An address another
 live person at the venue also holds (a couple sharing one inbox) identifies nobody alone: go by the person,
-not the address, and leave what is the other person's. A deal made from their enquiry that another live person
+not the address, and leave what is the other person's. An enquiry a colleague wrote down from a phone call can hold no
+address at all (T-1024): find it by its number, `guest_phone`, compared by its digits (`07700 900123` is
+`+44 7700 900123`), and only when no other live person at the venue holds that number. A deal made from their enquiry that another live person
 now leads (a PA enquired; her director became the main contact) is that person's, with its proposals, events and
 bookings: only the erased person's name leaves it.
 
@@ -43,10 +46,10 @@ bookings: only the erased person's name leaves it.
 | `account_memberships` | role label | by `contact_id` | cleared |
 | `client_accounts` | a household's name, address, notes, VAT number | the person's own household (they are its only live member); one they belong to with another live member | their own: cleared, row kept. Shared: stays the other member's (one they led is handed to them), their name taken out |
 | `record_merges.snapshot` | a full copy of a merged person, their contact points, fields copied between records | `survivor_id` or `merged_id` in the person's ids | the copy cleared |
-| `enquiries` (and `enquiry_status_history`) | name, email, guest name/email/phone, message | linked to them (`contact_id`), or linked to nobody and sent from an address only they hold | deleted |
+| `enquiries` (and `enquiry_status_history`) | name, email, guest name/email/phone, message | linked to them (`contact_id`), or linked to nobody and sent from an address only they hold, or, with no address on it, from a number only they hold | deleted |
 | `guest_leads` | email, phone, name | `lower(email)` = one of their addresses or their enquiries'. No venue: kept while any enquiry anywhere uses the address | deleted |
 | `email_sends` | recipient, subject | receipts about their enquiries (the key carries the enquiry id); others by `lower(recipient) = :email` | enquiry receipts deleted; others **by hand** |
-| `event_plan_notifications` | an enquiry's in-app notice ("Morag Smith enquired about …"); notices about their proposals and their Diary holds | the venue's notices opening with the enquiry's name or address within ten minutes of its arrival, or pointing at their proposal, a change copying them, or their booking | deleted, or their name taken out. An enquiry notice another enquiry kept here could equally have written stays (**by hand**) |
+| `event_plan_notifications` | an enquiry's in-app notice ("Morag Smith enquired about …"); notices about their proposals and their Diary holds | the venue's notices opening with the enquiry's name, address or number within ten minutes of its arrival, or pointing at their proposal, a change copying them, or their booking | deleted, or their name taken out. An enquiry notice another enquiry kept here could equally have written stays (**by hand**) |
 | `proposals`, `proposal_versions`, `proposal_share_tokens` | accepted name, title; every text of each version sent (title, message, summaries, quote lines, the occasion); the client's link | by their enquiry or deal; on someone else's proposal, by the name they typed to accept | accepted name cleared (on someone else's, their name taken out), name taken out of every version text (the version's digest made again; another person's proposal with a contract or deposit keeps its versions), their links revoked |
 | `proposal_comments` | what the client wrote: author name, email, words | on their proposals; on someone else's, signed with an address only they hold, signed with their name (in any case: a field that is only a name), or under their name in the change feed | on their proposals: client comments deleted (one signed with an address another live person holds is that person's: kept, without the erased person's name), staff comments lose the name. On someone else's proposal: kept for that client, without their name and address |
 | `proposal_status_history` | notes, including the client's words when they asked for changes or accepted | on their proposals | client notes cleared; staff notes lose the name |
@@ -135,9 +138,10 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
 - the merge snapshots that copy them;
 - their own household's name, address, notes and VAT number. A household they belong to with another live member
   stays that member's (one they led passes to them), and only their name leaves its name and notes;
-- their enquiries at the venue: linked to them, or linked to nobody and sent from an address only they hold. An
-  address another live person at the venue holds finds nothing: the other person's enquiries, comments and lead
-  stay. Each enquiry goes with its status history, the venue's email receipts for it and its in-app notice;
+- their enquiries at the venue: linked to them, or linked to nobody and sent from an address only they hold, or, for a
+  call written down with no address, from a number only they hold (T-1024). An
+  address or a number another live person at the venue holds finds nothing: the other person's enquiries, comments and
+  lead stay. Each enquiry goes with its status history, the venue's email receipts for it and its in-app notice;
 - the guest lead of each of their addresses, and of the addresses their enquiries came from, when no other
   enquiry uses it;
 - what the client wrote on their proposals (comments and answers, signed or not), every copy of those words in the
@@ -158,6 +162,8 @@ record merged into someone else answers `MERGED` with who to erase instead) eras
   it was written in ("isla erasable" typed into an enquiry as well as "Isla Erasable" on the record); an address
   matches in any case, and only where it stands by itself: `smith@example.test` leaves `anna.smith@example.test`,
   which is somebody else's. A full name another live person at the venue also goes by is left: that text may be theirs.
+  Somebody who gave no name is filed under the number they rang from (T-1024). It is taken out of the same texts as a
+  name is, as it was written there, unless another live person at the venue holds it.
   "Erased" can be longer than the name, so a text that filled its field is cut at its end to fit it still: a layout's
   event details, a sheet and a proposal sent can be opened afterwards as before.
   Their answers on someone else's proposal are found by their address, by their full name typed to accept or to sign
@@ -222,7 +228,8 @@ Then erase by hand what the booking or the contract does not need (section 3).
 **Still by hand after the route:** an account (step 3's last item); email receipts sent to their address that are
 not about one of their enquiries (`email_sends` by recipient: a planner account's review emails, for example);
 `quotes` and `follow_up_tasks` text; a phone number of theirs typed into free text, such as a supplier arrival's
-contact or note (the route takes out names and addresses, not numbers); their name typed into an arrival on their
+contact or note (the route takes out names and addresses, and a number only where it is what they are filed under); an address of theirs typed straight after a
+word and a full stop ("Doors at six.morag@example.test"), which the route cannot tell from another person's; their name typed into an arrival on their
 bookings as the supplier, what they do or the door (the bride's mother, who is the client, bringing the favours in
 herself, entered as "Morag Smith (bride's family)"): the route takes names out of an arrival's contact and note only.
 The supplier's name and the door stay as the venue's record of who was in the building (Blake, 12 November 2026), and
@@ -268,12 +275,12 @@ The nightly cleanup (`scripts/run-cleanup.ts`, `services/people-retention.ts`) r
   by the database: 1 March 2028 reaches back to 1 March 2026, 731 days). "In touch" is any contact about anything of theirs: the People Book's last contact, and their
   enquiries, deals, activity notes, proposals (made, changed or sent), client comments and answers, and Diary
   bookings, and work on a deal another live person leads that was made from their enquiry. Their enquiries are those
-  linked to them and those linked to nobody from an address only they hold. An edit to their record alone does not
-  count;
+  linked to them and those linked to nobody from an address only they hold, or, with no address, from a number only
+  they hold. An edit to their record alone does not count;
 - for a person kept for a booking or a contract: their enquiries that never became one are deleted, and the person
   is kept, never half-erased;
-- for every enquiry linked to nobody, sent from an address no live person at its venue holds, last touched more
-  than 24 months ago and never booked or contracted, with its receipts, notices and guest lead.
+- for every enquiry linked to nobody, sent from an address (or, with none, a number) no live person at its venue holds,
+  last touched more than 24 months ago and never booked or contracted, with its receipts, notices and guest lead.
 
 Who is looked at is decided from their own records first: someone in touch through those, or kept for a booking or
 a contract with nothing left to remove, is never a candidate, so they cannot hold the queue up night after night.
