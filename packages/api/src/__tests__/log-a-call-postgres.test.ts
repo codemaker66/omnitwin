@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { KNOWN_CALLERS_LIMIT, KnownCallersSchema, LoggedCallSchema, type KnownCallers, type LoggedCall } from "@omnitwin/types";
 import { bookingRoutes } from "../routes/bookings.js";
 import { crmRoutes } from "../routes/crm.js";
-import { enquiryRoutes } from "../routes/enquiries.js";
+import { enquiryRoutes, writeEnquiryEdit } from "../routes/enquiries.js";
 import { enquiryIntakeRoutes } from "../routes/enquiry-intake.js";
 import { sendEmail, sendEmailAsync } from "../services/email.js";
 import { readSpineInvariant } from "../services/event-spine-invariant.js";
@@ -137,7 +137,7 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       }
     }
     await f?.close();
-  });
+  }, 120_000);
 
   beforeEach(async () => {
     failing.reply = false;
@@ -571,6 +571,32 @@ describe.skipIf(PLATFORM_TARGET === undefined)("a phone call logged on the migra
       expect(await eventsOf(spacedOtherwise.enquiryId)).toEqual([{ name: "Event", client_name: null }]);
       expect(await eventsOf(extension.enquiryId)).toEqual([{ name: "Event", client_name: null }]);
       expect(await eventsOf(named.enquiryId)).toEqual([{ name: "Coll Munro", client_name: "Coll Munro" }]);
+      // The join's own event, when the name on the enquiry turns out to be the number: named as the join names one with none.
+      const { guest_phone: rangFrom } = await stored(named.enquiryId);
+      await f.db.transaction((tx) => writeEnquiryEdit(tx, named.enquiryId, { name: rangFrom ?? "" }));
+      expect(await eventsOf(named.enquiryId)).toEqual([{ name: "Event", client_name: null }]);
+    });
+
+    it("a deal from a message left, whose event is named by the occasion and never by the number", async () => {
+      const phone = newNumber();
+      const { enquiryId } = loggedCall(await press({ phone, occasion: "wedding", spoke: false }));
+      expect(await eventsOf(enquiryId)).toEqual([]);
+      const deal = await f.server.inject({ method: "POST", url: `/crm/from-enquiry/${enquiryId}`, headers: f.bearer("staff") });
+      expect(deal.statusCode, deal.body).toBe(201);
+      expect(deal.json<{ data: { opportunity: { title: string } } }>().data.opportunity.title).toBe(`Wedding — ${phone}`);
+      expect(await eventsOf(enquiryId)).toEqual([{ name: "Wedding", client_name: null }]);
+    });
+
+    it("an event an earlier release named by a number takes the name given since, and never a number again", async () => {
+      const phone = newNumber();
+      const { enquiryId } = loggedCall(await press({ phone, occasion: "wedding" }));
+      const rename = (name: string): Promise<unknown> => f.db.transaction((tx) => writeEnquiryEdit(tx, enquiryId, { name }));
+      // As a guest's own form was kept, whose name was their number.
+      await f.pool.query("UPDATE events SET name = $2 || ' — Wedding', client_name = $2 WHERE id = (SELECT event_id FROM enquiries WHERE id = $1)", [enquiryId, phone]);
+      await rename("Senga Watt");
+      expect(await eventsOf(enquiryId)).toEqual([{ name: "Senga Watt — Wedding", client_name: "Senga Watt" }]);
+      await rename(phone);
+      expect(await eventsOf(enquiryId)).toEqual([{ name: "Wedding", client_name: null }]);
     });
 
     it("a hold titled by the number they rang from, whose event is named by the occasion and never by it", async () => {
