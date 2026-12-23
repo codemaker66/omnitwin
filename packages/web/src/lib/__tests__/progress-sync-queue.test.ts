@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   ackProgress,
   enqueueProgress,
@@ -12,6 +12,11 @@ import {
   resolveReplayDisposition,
   type QueuedProgressOp,
 } from "../progress-sync-queue.js";
+
+// The queue keeps a tick only where the device does; happy-dom has no
+// IndexedDB, so it is given a stand-in device that keeps what it is given.
+vi.mock("../idb-cache.js", async (importOriginal) =>
+  (await import("../../test/device-store.js")).withDeviceStores(await importOriginal()));
 
 // Ticks belong to an event. A tick queued offline keeps its event, and a
 // tick queued before ticks carried one (no event, the old key) still clears.

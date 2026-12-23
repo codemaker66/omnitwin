@@ -163,15 +163,28 @@
   background: var(--lt-ground);
 }
 
+/* Beside the panel the sheet stands as tall as it does, so a quiet day is a
+   page with its tools at the foot and not a strip over bare ground. */
+.dayboard[data-layout="desk"] .dayboard-sheet {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 124px);
+}
+
+.dayboard[data-layout="desk"] .dayboard-tools { margin-top: auto; padding-top: 26px; }
+
 .dayboard-sheet::after {
   content: "";
   position: absolute;
   top: 0;
-  right: 0;
-  bottom: 0;
-  width: 14px;
+  /* A pixel past the sheet, whose own edge can fall between two pixels and
+     show there as a pale line. */
+  right: -1px;
+  bottom: -1px;
+  width: 15px;
   background: var(--house-ground);
-  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  clip-path: polygon(calc(100% - 1px) 0, 100% 0, 100% 100%, 0 100%);
   pointer-events: none;
 }
 
@@ -1336,6 +1349,108 @@ button.dayboard-rail-item:disabled { cursor: default; }
 
 .dayboard-panel-body > .dayboard-rail {
   padding: 30px clamp(28px, 2.6vw, 42px) 30px;
+}
+
+/* The requests take what they need, and a room is pictured in the rest, to the
+   panel's own edges. The frame is an opened slot's alone. */
+.dayboard-panel:not([data-holds="slot"])::before { display: none; }
+
+.dayboard-panel[data-holds="picture"] .dayboard-panel-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.dayboard-panel[data-holds="picture"] .dayboard-rail {
+  flex: none;
+  padding-bottom: 22px;
+}
+
+.dayboard-panel-space {
+  container-type: size;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* No photograph to show: the panel is as tall as its words, never a bare slab. */
+.dayboard-panel[data-holds="words"] {
+  height: auto;
+  max-height: calc(100dvh - 124px);
+}
+
+.dayboard-panel[data-holds="words"] .dayboard-panel-body {
+  height: auto;
+  max-height: inherit;
+}
+
+.dayboard-panel-picture,
+.dayboard-rest-room {
+  position: relative;
+  isolation: isolate;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--house-forest-deep);
+  color: var(--house-forest-ink-1);
+}
+
+.dayboard-panel-picture img,
+.dayboard-rest-room img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The foot of the photograph falls to the panel's forest and carries the name. */
+.dayboard-panel-picture::after,
+.dayboard-rest-room::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #264337f2 0, #264337b3 84px, #26433700 210px);
+}
+
+/* The wall is the deeper forest, and its photographs fall to that. */
+.dayboard[data-register="wall"] .dayboard-rest-room::after { background: linear-gradient(0deg, #1f3a2ff2 0, #1f3a2fb3 84px, #1f3a2f00 210px); }
+
+.dayboard-panel-picture figcaption,
+.dayboard-rest-room figcaption {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 0;
+  display: grid;
+  gap: 4px;
+  padding: 0 clamp(28px, 2.6vw, 42px) 28px;
+}
+
+.dayboard-picture-room {
+  font: 400 clamp(26px, 2.1vw, 32px)/1.12 var(--house-serif);
+  letter-spacing: -0.01em;
+}
+
+.dayboard-picture-words {
+  color: var(--house-forest-ink-2);
+  font: 400 15px/1.4 var(--house-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A long list leaves a low picture: its words share one line and the fade is
+   short, so the room is still seen. */
+@container (max-height: 299px) {
+  .dayboard-panel-picture::after { background: linear-gradient(0deg, #264337f2 0, #264337bf 56px, #26433700 130px); }
+
+  .dayboard-panel-picture figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 14px;
+    padding-bottom: 16px;
+  }
+}
+
+/* Too little left for a photograph to be a room: the list has the panel. */
+@container (max-height: 159px) {
+  .dayboard-panel-picture { display: none; }
 }
 
 /* Beside the sheet the panel draws the frame; the slot need not. */
@@ -2589,8 +2704,46 @@ button.dayboard-rail-item:disabled { cursor: default; }
   background: transparent;
 }
 
+/* With nothing booked there are no counts for the rule to stand after. */
+.dayboard[data-register="wall"] .dayboard-next:first-child { padding-left: 0; border-left: 0; }
+
 .dayboard[data-register="wall"] .dayboard-next-line { min-height: 0; font-size: clamp(18px, 2.4vh, 28px); line-height: 1.2; }
 .dayboard[data-register="wall"] .dayboard-next-label { font-size: clamp(12px, 1.4vh, 15px); }
+
+/* Free rooms side by side, in what the day leaves of the screen: on the wall
+   when nothing is booked, and at the foot of the office's sheet. */
+.dayboard-rest {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: clamp(8px, 0.7vw, 14px);
+  min-height: 0;
+}
+
+.dayboard-rest-space {
+  container-type: size;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 18px;
+}
+
+.dayboard-rest-space .dayboard-rest { height: 100%; }
+
+/* A strip too low to be rooms is better left as paper. */
+@container (max-height: 199px) {
+  .dayboard-rest-space .dayboard-rest { display: none; }
+}
+
+/* Nothing follows them, so their foot keeps the wall's side margin. */
+.dayboard[data-register="wall"] > .dayboard-rest { flex: 1 1 0; margin-bottom: calc(var(--db-wall-x) - clamp(14px, 2.2vh, 26px)); }
+.dayboard-rest-room figcaption { padding: 0 clamp(18px, 1.5vw, 28px) clamp(18px, 2.4vh, 28px); }
+.dayboard-rest .dayboard-picture-room { font-size: clamp(22px, 3vh, 36px); }
+
+/* Lower than the wall's: smaller names, and a short fade that leaves the room. */
+.dayboard-rest-space .dayboard-rest-room::after { background: linear-gradient(0deg, #264337f2 0, #264337bf 56px, #26433700 130px); }
+.dayboard-rest-space .dayboard-rest-room figcaption { padding: 0 16px 14px; }
+.dayboard-rest-space .dayboard-picture-room { font-size: clamp(20px, 1.5vw, 28px); }
 
 /* Six cards: two columns of paper that share what is left of the screen.
    Seven or more take three columns. */
@@ -2736,7 +2889,8 @@ button.dayboard-rail-item:disabled { cursor: default; }
   .dayboard-wall-band { background: #fff; }
 
   .dayboard-desk,
-  .dayboard-sheet {
+  .dayboard-sheet,
+  .dayboard[data-layout="desk"] .dayboard-sheet {
     display: block;
     min-height: 0;
     padding: 0;
@@ -2763,6 +2917,8 @@ button.dayboard-rail-item:disabled { cursor: default; }
   .dayboard-duty,
   .dayboard-rail,
   .dayboard-panel,
+  .dayboard-rest,
+  .dayboard-rest-space,
   .dayboard-next,
   .dayboard-counts,
   .dayboard-overline-time,

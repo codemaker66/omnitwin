@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { USER_ROLES } from "@omnitwin/types";
+import { CONFIGURATION_REVIEW_STATUSES, USER_ROLES, type ConfigurationReviewStatus } from "@omnitwin/types";
 
 // Who may make a client link, and what a link made here does. The proposal
 // requests are the only network here; stores and the share model are real.
@@ -32,6 +32,7 @@ import { useAuthStore, type AuthUser } from "../../../../stores/auth-store.js";
 import { useShareStore } from "../../../../stores/share-store.js";
 import { usePlacementStore } from "../../../../stores/placement-store.js";
 import { useCockpitStore } from "../../../../stores/cockpit-store.js";
+import { CATALOGUE_ITEMS } from "../../../../lib/catalogue.js";
 
 const CONFIG_ID = "11111111-1111-4111-8111-111111111111";
 const PLAN_VENUE = "33333333-3333-4333-8333-333333333333";
@@ -161,6 +162,13 @@ function signIn(user: Partial<AuthUser>): void {
 function openPlan(): void {
   useEditorStore.setState({ configId: CONFIG_ID, venueId: PLAN_VENUE, isPublicPreview: false });
 }
+/** Furniture on the plan's floor, and where the plan stands with the venue. */
+function furnishedPlan(reviewStatus: ConfigurationReviewStatus | null): void {
+  const chair = CATALOGUE_ITEMS.find((item) => item.category === "chair");
+  if (chair === undefined) throw new Error("no chair in the catalogue");
+  useEditorStore.getState().addObject(chair.id, 1, 0, 0);
+  useEditorStore.setState({ reviewStatus });
+}
 function answerTheChain(): void {
   mocks.createProposal.mockResolvedValue({ id: PROPOSAL_ID, title: "Event plan" });
   mocks.createProposalVersion.mockResolvedValue({});
@@ -216,6 +224,7 @@ describe("the button is offered where the API would make the link", () => {
   ] as const)("never offers it to %s: says who makes it, with no fields that would go nowhere", (_who, user, asksTheTeam) => {
     signIn(user);
     openPlan();
+    furnishedPlan("draft");
     render(<ShareLensPanel />);
     expect(screen.queryByTestId("share-create")).toBeNull();
     expect(screen.queryByTestId("share-consequence")).toBeNull();
@@ -229,6 +238,37 @@ describe("the button is offered where the API would make the link", () => {
     const next = screen.queryByTestId("share-next-step");
     if (asksTheTeam) expect(next?.textContent).toBe("To have them look at this plan, use Submit for Approval.");
     else expect(next).toBeNull();
+  });
+
+  // Submit for Approval is offered while the plan is its owner's to send (isPlannerEditable) and holds furniture.
+  const NEXT_STEP: Readonly<Record<ConfigurationReviewStatus, string | null>> = {
+    draft: "To have them look at this plan, use Submit for Approval.",
+    changes_requested: "To have them look at this plan, use Submit for Approval.",
+    rejected: "To have them look at this plan, use Submit for Approval.",
+    withdrawn: "To have them look at this plan, use Submit for Approval.",
+    submitted: "This plan is with them now.",
+    under_review: "This plan is with them now.",
+    approved: null,
+    archived: null,
+  };
+  it.each([...CONFIGURATION_REVIEW_STATUSES, null])("points the client's side only to a step the planner offers them: a plan that is %s", (status) => {
+    signIn({ role: "client", venueId: null });
+    openPlan();
+    furnishedPlan(status);
+    render(<ShareLensPanel />);
+    expect(screen.queryByTestId("share-next-step")?.textContent ?? null).toBe(status === null ? null : NEXT_STEP[status]);
+  });
+
+  it("points nobody to sending a plan with nothing on its floor, and follows the plan as it is sent", () => {
+    signIn({ role: "client", venueId: null });
+    openPlan();
+    useEditorStore.setState({ reviewStatus: "draft" });
+    render(<ShareLensPanel />);
+    expect(screen.queryByTestId("share-next-step")).toBeNull();
+    act(() => { furnishedPlan("draft"); });
+    expect(screen.getByTestId("share-next-step").textContent).toBe("To have them look at this plan, use Submit for Approval.");
+    act(() => { useEditorStore.setState({ reviewStatus: "submitted" }); });
+    expect(screen.getByTestId("share-next-step").textContent).toBe("This plan is with them now.");
   });
 
   it("asks for the plan to be saved before a link, only of someone who could then make one", () => {
@@ -326,6 +366,85 @@ describe("what a link made here does", () => {
     expect(document.activeElement).toBe(button);
     await act(async () => { land?.({ id: PROPOSAL_ID, title: "Event plan" }); await Promise.resolve(); });
     await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+  });
+
+  it("makes one proposal for two presses in the same moment", async () => {
+    signIn({ role: "staff" });
+    openPlan();
+    answerTheChain();
+    render(<ShareLensPanel />);
+    const button = screen.getByTestId("share-create");
+    act(() => { button.click(); button.click(); });
+    await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+    expect(mocks.createProposal).toHaveBeenCalledTimes(1);
+  });
+
+  // The lens is taken down when another is opened, or the drawer is closed; the link goes on being made.
+  describe("a link whose lens was left while it was being made", () => {
+    it("is still shown at work when the lens is opened again, takes no second press, and is offered when it is made", async () => {
+      signIn({ role: "staff" });
+      openPlan();
+      answerTheChain();
+      let land: ((value: unknown) => void) | undefined;
+      mocks.createProposal.mockImplementation(() => new Promise((done) => { land = done; }));
+      const first = render(<ShareLensPanel />);
+      fireEvent.click(screen.getByTestId("share-create"));
+      await waitFor(() => { expect(mocks.createProposal).toHaveBeenCalledTimes(1); });
+      first.unmount();
+      render(<ShareLensPanel />);
+      const button = screen.getByTestId("share-create");
+      expect([button.textContent, button.getAttribute("aria-label"), button.getAttribute("aria-busy"), button.getAttribute("aria-disabled")])
+        .toEqual(["Creating link…", "Create client share link", "true", "true"]);
+      expect(screen.getByTestId("share-working").textContent).toBe("Creating link…");
+      fireEvent.click(button);
+      await act(async () => { land?.({ id: PROPOSAL_ID, title: "Event plan" }); await Promise.resolve(); });
+      await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+      expect(mocks.createProposal).toHaveBeenCalledTimes(1);
+      expect(button.getAttribute("aria-busy")).toBe("false");
+    });
+
+    it("says why it stopped when the lens is opened again, and leads to the proposal it left, in regions there before their words", async () => {
+      signIn({ role: "staff" });
+      openPlan();
+      answerTheChain();
+      let refuse: ((reason: unknown) => void) | undefined;
+      mocks.transitionProposal.mockImplementation(() => new Promise((_done, fail) => { refuse = fail; }));
+      const first = render(<ShareLensPanel />);
+      fireEvent.click(screen.getByTestId("share-create"));
+      await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledTimes(1); });
+      first.unmount();
+      await act(async () => { refuse?.(new ApiError(409, "Refused", "INVALID_TRANSITION")); await Promise.resolve(); });
+      const changes: MutationRecord[] = [];
+      const watch = new MutationObserver((records) => { changes.push(...records); });
+      watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+      render(<ShareLensPanel />);
+      expect(await stopSaid()).toBe("No link was made. The proposal waits in Proposals as a draft: it could not be marked as sent.");
+      changes.push(...watch.takeRecords());
+      watch.disconnect();
+      const region = screen.getByTestId("share-error");
+      expect(changes.some((change) => change.target === region || region.contains(change.target)), "the words went in after the region").toBe(true);
+      expect(screen.getByTestId("share-open-proposals").getAttribute("href")).toBe(`/dashboard?view=proposals&proposal=${PROPOSAL_ID}`);
+      expect(screen.getByTestId("share-create").textContent).toBe("Make a new proposal");
+    });
+
+    it("says nothing of a stop on another layout opened meanwhile, whose own link can be made", async () => {
+      signIn({ role: "staff" });
+      openPlan();
+      answerTheChain();
+      let refuse: ((reason: unknown) => void) | undefined;
+      mocks.transitionProposal.mockImplementationOnce(() => new Promise((_done, fail) => { refuse = fail; }));
+      render(<ShareLensPanel />);
+      fireEvent.click(screen.getByTestId("share-create"));
+      await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledTimes(1); });
+      act(() => { useEditorStore.setState({ configId: "22222222-2222-4222-8222-222222222222" }); });
+      expect(screen.getByTestId("share-create").textContent).toBe("Create client share link");
+      await act(async () => { refuse?.(new ApiError(409, "Refused", "INVALID_TRANSITION")); await Promise.resolve(); });
+      expect(screen.getByTestId("share-error").textContent).toBe("");
+      expect(screen.queryByTestId("share-open-proposals")).toBeNull();
+      fireEvent.click(screen.getByTestId("share-create"));
+      await waitFor(() => { expect(screen.getByTestId("share-url")).toBeTruthy(); });
+      expect(mocks.createProposal).toHaveBeenLastCalledWith(expect.objectContaining({ configurationId: "22222222-2222-4222-8222-222222222222" }));
+    });
   });
 
   it("says each piece of news in a region there from the start, empty until it has news", async () => {

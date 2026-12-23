@@ -81,8 +81,8 @@
  },
  "claim-said-in-the-schemas-words": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "setFailure({ words: wordingRefused(candidate.title, candidate.clientMessage), inProposals: false, proposalId: null });",
-  "to": "setFailure({ words: parsed.error.issues[0]?.message ?? \"\", inProposals: false, proposalId: null });"
+  "from": "endMaking(press, { words: wordingRefused(candidate.title, candidate.clientMessage), inProposals: false, proposalId: null });",
+  "to": "endMaking(press, { words: parsed.error.issues[0]?.message ?? \"\", inProposals: false, proposalId: null });"
  },
  "proposal-refusal-without-its-cause": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -111,7 +111,7 @@
  },
  "creating-unannounced": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "{creating ? \"Creating link…\" : \"\"}</p>}",
+  "from": "{creating && inPage ? \"Creating link…\" : \"\"}</p>}",
   "to": "{\"\"}</p>}"
  },
  "focus-dropped-while-creating": {
@@ -131,8 +131,8 @@
  },
  "pressed-as-the-first-name": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-  "from": "    setPressedAs(createName);\n",
-  "to": ""
+  "from": "const press: SharePress = { pressedAs: createName };",
+  "to": "const press: SharePress = { pressedAs: \"Create client share link\" };"
  },
  "lens-news-put-in-with-its-words": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
@@ -178,6 +178,56 @@
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
   "from": "the layout is not confirmed as saved yet. Once it has saved, try again.\";",
   "to": "the layout's latest changes did not save. Once they have saved, try again.\";"
+ },
+ "work-under-way-lost-with-the-lens": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "  useEffect(() => { setInPage(true); }, []);",
+  "to": "  useEffect(() => { setInPage(true); return () => { useShareStore.setState({ making: null }); }; }, []);"
+ },
+ "stop-lost-with-the-lens": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "      endMaking(press, {\n        words: !refused",
+  "to": "      if (making === null && document.querySelector(\"[data-testid=share-lens-panel]\") === null) return;\n      endMaking(press, {\n        words: !refused"
+ },
+ "news-put-in-when-opened-again": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "const [inPage, setInPage] = useState(false);",
+  "to": "const [inPage, setInPage] = useState(true);"
+ },
+ "stop-said-on-the-next-layout": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "      // Another layout is open now: this one's stop is never said on it.\n      if (useEditorStore.getState().configId !== configId) return;\n",
+  "to": ""
+ },
+ "two-presses-at-once-make-two": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "if (useShareStore.getState().making !== null || !canShare) return;",
+  "to": "if (creating || !canShare) return;"
+ },
+ "last-stop-kept-at-the-next-press": {
+  "file": "packages/web/src/stores/share-store.ts",
+  "from": "set({ making, failure: null });",
+  "to": "set({ making });"
+ },
+ "older-press-ends-the-newer": {
+  "file": "packages/web/src/stores/share-store.ts",
+  "from": "making: state.making === press ? null : state.making, failure",
+  "to": "making: null, failure"
+ },
+ "next-step-whatever-the-status": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "isPlannerEditable(reviewStatus) && hasFurniture ?",
+  "to": "hasFurniture ?"
+ },
+ "next-step-on-an-empty-floor": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "isPlannerEditable(reviewStatus) && hasFurniture ?",
+  "to": "isPlannerEditable(reviewStatus) ?"
+ },
+ "with-them-now-unsaid": {
+  "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
+  "from": "reviewStatus === \"submitted\" || reviewStatus === \"under_review\" ? \"This plan is with them now.\"",
+  "to": "reviewStatus === \"submitted\" ? \"This plan is with them now.\""
  },
  "lens-timeout-read-as-a-refusal": {
   "file": "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",

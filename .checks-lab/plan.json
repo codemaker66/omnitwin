@@ -7,19 +7,20 @@
      "tests": "lane.txt",
      "pkg": "web",
      "old": {
-      "commit": "142dfaec104cc07a7ace82855864ba61fcc28f28",
+      "commit": "579ce1d6147c4b36ae48fda9aab049819a56bfda",
       "paths": [
        "packages/web/src/components/auth/sign-out-layouts.tsx",
        "packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx",
        "packages/web/src/components/editor/cockpit/ShareLensPanel.tsx",
-       "packages/web/src/main.tsx"
+       "packages/web/src/main.tsx",
+       "packages/web/src/stores/share-store.ts"
       ]
      },
      "expect": "fail"
     },
     {
      "name": "new-cases-on-the-head-before",
-     "run": "set -u; git fetch --quiet --depth=1 origin 142dfaec104cc07a7ace82855864ba61fcc28f28; git checkout --quiet FETCH_HEAD -- packages/web/src/components/auth/sign-out-layouts.tsx packages/web/src/main.tsx; cp .checks-lab/was-EventLinkedPlannerBootstrap.tsx packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx; cp .checks-lab/was-ShareLensPanel.tsx packages/web/src/components/editor/cockpit/ShareLensPanel.tsx; ( cd packages/web && node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx src/lib/__tests__/event-layout-starts.test.ts src/components/auth/__tests__/LeavingTheDevice.test.tsx --maxWorkers=4 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/new-cases-on-the-head-before.json\" ); s=$?; git reset --quiet HEAD -- packages; git checkout --quiet -- packages; if [ -n \"$(git status --porcelain -- packages)\" ]; then echo 'the head could not be put back'; exit 99; fi; echo \"cases exit $s\"; exit $s",
+     "run": "set -u; git fetch --quiet --depth=1 origin 579ce1d6147c4b36ae48fda9aab049819a56bfda; git checkout --quiet FETCH_HEAD -- packages/web/src/components/auth/sign-out-layouts.tsx packages/web/src/main.tsx packages/web/src/stores/share-store.ts; cp .checks-lab/was-EventLinkedPlannerBootstrap.tsx packages/web/src/components/editor/EventLinkedPlannerBootstrap.tsx; cp .checks-lab/was-ShareLensPanel.tsx packages/web/src/components/editor/cockpit/ShareLensPanel.tsx; ( cd packages/web && node node_modules/vitest/vitest.mjs run src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx src/stores/__tests__/share-store.test.ts src/lib/__tests__/event-layout-starts.test.ts src/components/auth/__tests__/LeavingTheDevice.test.tsx --maxWorkers=4 --reporter=default --reporter=json --outputFile.json=\"$LAB_OUT/new-cases-on-the-head-before.json\" ); s=$?; git reset --quiet HEAD -- packages; git checkout --quiet -- packages; if [ -n \"$(git status --porcelain -- packages)\" ]; then echo 'the head could not be put back'; exit 99; fi; echo \"cases exit $s\"; exit $s",
      "expect": "fail"
     },
     {
@@ -30,7 +31,7 @@
     {
      "name": "lint",
      "dir": "packages/web",
-     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/auth/__tests__/LeavingTheDevice.test.tsx src/components/auth/sign-out-layouts.tsx src/components/editor/EventLinkedPlannerBootstrap.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/ShareLensPanel.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx src/lib/__tests__/event-layout-starts.test.ts src/lib/event-layout-starts.ts src/main.tsx"
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/components/auth/__tests__/LeavingTheDevice.test.tsx src/components/auth/sign-out-layouts.tsx src/components/editor/EventLinkedPlannerBootstrap.tsx src/components/editor/__tests__/EventLinkedPlannerBootstrap.start.test.tsx src/components/editor/cockpit/ShareLensPanel.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx src/lib/__tests__/event-layout-starts.test.ts src/lib/event-layout-starts.ts src/main.tsx src/stores/__tests__/share-store.test.ts src/stores/share-store.ts"
     },
     {
      "name": "typecheck-web-src",
@@ -87,6 +88,16 @@
      "link-made-without-the-save",
      "words-from-the-press",
      "unconfirmed-save-said-as-not-saved",
+     "work-under-way-lost-with-the-lens",
+     "stop-lost-with-the-lens",
+     "news-put-in-when-opened-again",
+     "stop-said-on-the-next-layout",
+     "two-presses-at-once-make-two",
+     "last-stop-kept-at-the-next-press",
+     "older-press-ends-the-newer",
+     "next-step-whatever-the-status",
+     "next-step-on-an-empty-floor",
+     "with-them-now-unsaid",
      "lens-timeout-read-as-a-refusal"
     ]
    }
@@ -153,6 +164,14 @@
      "pkg": "web",
      "times": 10,
      "busy": 3
+    },
+    {
+     "name": "build-after",
+     "run": "bash .checks-lab/build-frames.sh HEAD \"$RUNNER_TEMP/builds/after\""
+    },
+    {
+     "name": "frames-after",
+     "run": "SCREENS=\"share-planner-1366x641 share-unsaved-1366x641 share-left-and-back-1366x641\" QOL_SOFTWARE=1 FRAMES_RESULTS=\"$LAB_OUT/results-3.txt\" node .checks-lab/journey-t960.mjs --build \"$RUNNER_TEMP/builds/after\" --label after --out \"$LAB_OUT/frames\""
     }
    ],
    "faults": {

@@ -12,8 +12,15 @@ import { diaryRoomPhoto } from "../../../lib/diary-room-photos.js";
 // picture rather than Trades Hall's. The Enquiries desk keeps roomPhoto().
 // ---------------------------------------------------------------------------
 
-/** The rooms the panorama views cover, by their slugs. */
-const EMPTY_ROOM_VIEWS: ReadonlySet<string> = new Set(["grand-hall", "saloon", "reception-room", "robert-adam-room"]);
+/** The rooms the panorama views cover, by their slugs, and where a tall crop of
+ *  each view stands: on the hall's clock, one whole window, the lit cabinets,
+ *  the chandelier over its doors. */
+const EMPTY_ROOM_VIEWS: ReadonlyMap<string, string> = new Map([
+  ["grand-hall", "50% 50%"],
+  ["saloon", "44% 50%"],
+  ["reception-room", "25% 50%"],
+  ["robert-adam-room", "27% 50%"],
+]);
 const WIDTHS: readonly number[] = [480, 768, 1120, 1536];
 
 export function dayBoardRoomPhoto(venueSlug: string, roomSlug: string): RoomPhoto | null {
@@ -29,4 +36,13 @@ export function dayBoardRoomPhoto(venueSlug: string, roomSlug: string): RoomPhot
   }
   const supplied = diaryRoomPhoto(roomSlug);
   return supplied === null ? null : { src: supplied.src, srcSet: supplied.srcSet, objectPosition: supplied.objectPosition };
+}
+
+/** The room as a tall picture, for the panel and a wall with nothing booked.
+ *  Only the panorama views are large enough: the supplied photographs are
+ *  thumbnails, and a room without a view gets none. */
+export function dayBoardRoomView(venueSlug: string, roomSlug: string): RoomPhoto | null {
+  const objectPosition = EMPTY_ROOM_VIEWS.get(roomSlug);
+  const photo = objectPosition === undefined ? null : dayBoardRoomPhoto(venueSlug, roomSlug);
+  return photo === null || objectPosition === undefined ? null : { ...photo, objectPosition };
 }

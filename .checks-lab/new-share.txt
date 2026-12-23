@@ -1,2 +1,3 @@
 src/components/editor/cockpit/__tests__/ShareLensPanel.client-link.test.tsx
 src/components/editor/cockpit/__tests__/ShareLensPanel.test.tsx
+src/stores/__tests__/share-store.test.ts

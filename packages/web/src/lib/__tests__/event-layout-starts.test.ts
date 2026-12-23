@@ -26,11 +26,6 @@ const THEIRS = eventLayoutStartKey("event-3", "room-1");
 const BROKEN = eventLayoutStartKey("event-4", "room-1");
 const start = (userId: string, since = Date.now()): { readonly userId: string; readonly since: number; readonly name: string } => ({ userId, since, name: "Duncan wedding" });
 
-/** The browser refuses to store anything more (its storage is full, or site data is blocked), from here to the end of the case. */
-function refuseToStore(): void {
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
-}
-
 beforeEach(() => { localStorage.clear(); });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -51,9 +46,10 @@ describe("signing out", () => {
   });
 
   it("forgets the ones this tab holds because the browser refused to store them, and leaves another person's", () => {
-    refuseToStore();
+    const full = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
     keepEventLayoutStart(MINE, start("user-a"));
     keepEventLayoutStart(THEIRS, start("user-b"));
+    full.mockRestore();
     expect(readEventLayoutStart(MINE, "user-a").remembered).toMatchObject({ userId: "user-a" });
     forgetEventLayoutStartsOf("user-a");
     expect(readEventLayoutStart(MINE, "user-a")).toEqual({ stored: null, remembered: null });
