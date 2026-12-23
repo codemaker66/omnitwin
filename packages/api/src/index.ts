@@ -2,7 +2,6 @@ import "dotenv/config";
 import Fastify from "fastify";
 import compress from "@fastify/compress";
 import cors from "@fastify/cors";
-import rateLimit from "@fastify/rate-limit";
 import rawBody from "fastify-raw-body";
 import { constants as zlibConstants } from "node:zlib";
 import { getImageDecoderRuntime } from "@omnitwin/reconstruction-foundry";
@@ -11,7 +10,7 @@ import { createDbConnection, HEALTH_PROBE_MS } from "./db/client.js";
 import { readBuildTimestamp } from "./lib/build-stamp.js";
 import { loadBundledJournal, readMigrationReadiness } from "./db/migration-readiness.js";
 import { setAuthDb } from "./middleware/auth.js";
-import { createRateLimitIdentity } from "./middleware/rate-limit-identity.js";
+import { registerRateLimits } from "./middleware/rate-limits.js";
 import { venueRoutes } from "./routes/venues.js";
 import { drizzleVenueLocationStore, venueSkyRoutes } from "./routes/venue-sky.js";
 import { createVenueSkyService } from "./services/sky/sky-service.js";
@@ -74,6 +73,7 @@ import { requestRoutes, venueRequestRoutes } from "./routes/requests.js";
 import { pushRoutes } from "./routes/push.js";
 import { venueObservationRoutes } from "./routes/observations.js";
 import { supplierArrivalRoutes } from "./routes/supplier-arrivals.js";
+import { noteRoutes } from "./routes/notes.js";
 import { buildingCheckRoutes } from "./routes/building-checks.js";
 import { clientConversationRoutes, messageRoutes, threadRoutes, venueThreadRoutes } from "./routes/conversations.js";
 import { evidenceItemRoutes, evidencePackRoutes, reviewGateRoutes, truthModeRoutes } from "./routes/evidence-runtime.js";
@@ -246,62 +246,9 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
     maxAge: 7200,
   });
 
-  // Rate limiting — per-user where authenticated, per-IP otherwise.
-  // Global 100/min is the baseline; individual routes tighten or
-  // relax via their own `config.rateLimit` option, which inherits this
-  // keyGenerator unless it names its own (POST /public/web-vitals keys by
-  // an HMAC of the address, never the address; routes/public-web-vitals.ts).
-  //
-  // The limiter keys each request at onRequest, before any route's
-  // `authenticate` preHandler runs, so it cannot read `request.user`.
-  // A bearer token that authenticate() has already accepted is keyed by
-  // its user (one budget across IPs; colleagues behind one office IP no
-  // longer share a bucket). New, forged, expired or rejected tokens and
-  // anonymous requests stay per IP and are limited before any token
-  // verification work. See middleware/rate-limit-identity.ts.
-  const rateLimitIdentity = createRateLimitIdentity();
-  server.addHook("onResponse", (request, _reply, done) => {
-    rateLimitIdentity.learn(request);
-    done();
-  });
-  await server.register(rateLimit, {
-    max: 100,
-    timeWindow: "1 minute",
-    keyGenerator: rateLimitIdentity.keyFor,
-    // Never rate-limit the health / readiness / liveness probes —
-    // they're how orchestrators (Railway, K8s) decide whether the
-    // instance is alive and ready. Rate-limiting them risks
-    // recursive outages.
-    allowList: (request) => {
-      const u = request.url;
-      return (
-        u === "/health" ||
-        u === "/health/live" ||
-        u === "/health/ready" ||
-        u === "/health/db" ||
-        u === "/health/version" ||
-        u === "/health/observability" ||
-        u === "/health/worker"
-      );
-    },
-    // The plugin throws this object; without `statusCode` the error
-    // normaliser answered every limited request as a 500 (and reported
-    // it as a server error). The body stays `{ error, code }`.
-    errorResponseBuilder: (_request, context) => ({
-      statusCode: context.statusCode,
-      error: "Too many requests — please slow down.",
-      code: "RATE_LIMITED",
-      retryAfterSeconds: Math.ceil(context.ttl / 1000),
-    }),
-  });
-  // The plugin attaches itself to each route as it is added, and Fastify's
-  // not-found handler is not a route, so a path matching no route went
-  // unlimited: anyone could send any number. Such requests draw on the same
-  // budget as the rest, checked at the same point, before any body is read.
-  const limitUnmatched = server.rateLimit();
-  server.addHook("onRequest", async function limitUnmatchedPaths(request, reply) {
-    if (request.is404) await limitUnmatched.call(this, request, reply);
-  });
+  // Rate limiting: per user where signed in, per address otherwise, with each
+  // route's own limits (middleware/rate-limits.ts).
+  await registerRateLimits(server);
 
   // Response compression. Railway's edge forwards an encoded body as-is but
   // does not compress API responses itself, so layouts (130 KB for 300
@@ -543,8 +490,9 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
 
   // --- The job list's worker, from memory (T-702) ---
   // GET /health/worker: 200 { worker: "off" } while JOBS_WORKER is off; with
-  // it on, the worker's status, 503 when it has a fault, has overslept its
-  // wake or is stuck in a handler. Never touches the database.
+  // it on, { worker: "on", started, well }, with 503 when it has a fault, has
+  // overslept its wake or is stuck in a handler. Nothing else is public: the
+  // full status is in Stuck work. Never touches the database.
   registerJobWorkerHealth(server);
 
   // Inject DB into auth middleware for Clerk user lookups
@@ -674,6 +622,8 @@ export async function buildServer(env: Env = validateEnv(), options: BuildServer
   await server.register(venueObservationRoutes, { db, prefix: "/venues" });
   // Supplier arrivals on the Day Board: the office enters them, the floor marks the door (T-692).
   await server.register(supplierArrivalRoutes, { db, prefix: "/venues" });
+  // A call or a note, kept on whatever it is about (T-1023).
+  await server.register(noteRoutes, { db, prefix: "/venues" });
   // Opening and lock-up: the venue's own checks, ticked each day on the Day Board (T-693).
   await server.register(buildingCheckRoutes, { db, prefix: "/venues" });
   await server.register(venueThreadRoutes, { db, prefix: "/venues" });

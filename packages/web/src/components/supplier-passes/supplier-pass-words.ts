@@ -168,7 +168,10 @@ export function seeSentence(input: {
   ];
   return {
     will: `${input.holder} will see ${facts.slice(0, -1).join(", ")} and ${facts[facts.length - 1] ?? ""}.`,
-    willNot: "They will not see prices, the client's details, other suppliers' parts or anything you did not tick.",
+    // A part is somebody's own note and goes as it was written, so what is
+    // promised is about the rest of the pass, never about what the note says.
+    willNot: "Each part goes word for word, so read it first: a price or a client's details written in one goes too. "
+      + "Nothing else shows them prices, the client's details, other suppliers' parts or anything you did not tick.",
   };
 }
 

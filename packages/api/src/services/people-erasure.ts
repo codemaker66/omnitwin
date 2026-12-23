@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, max, ne, notInArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { eventNameFor, proposalVersionPayloadDigest, type RecordMergeSnapshot } from "@omnitwin/types";
+import { eventNameFor, NOTE_LINK_KINDS, proposalVersionPayloadDigest, type ActivityType, type NoteLinkKind, type RecordMergeSnapshot } from "@omnitwin/types";
 import { z } from "zod";
 import {
   accountMemberships,
@@ -46,10 +46,11 @@ import { eventNameOfSeed } from "./event-binding.js";
 import { eventsMadeFor, type MadeBy, type MadeForRecords } from "./events-made-for.js";
 import { declarePlanRowsWriter } from "../lib/plan-rows-guard.js";
 import { lockGuestLead } from "./guest-lead-lock.js";
+import { NOTE_ON } from "./note-links.js";
 import { readableProposalVersion, readableSheet, withReadableEventDetails } from "./people-erasure-documents.js";
 import { pieceDetailsWithoutNames, planDocumentWithoutNames, planRevisionWithoutNames } from "./people-erasure-plan.js";
 import { deepWithoutNames, ERASED_TEXT, isAddress, isOnlyName, jsonTextPatterns, mentionPatterns, namesToErase, withoutNames } from "./people-erasure-text.js";
-import { liveContact, type PeopleTx } from "./people-records.js";
+import { liveContact, type PeopleConn, type PeopleTx } from "./people-records.js";
 import { recordsGivenOnBy } from "./records-given-on.js";
 
 // ---------------------------------------------------------------------------
@@ -124,6 +125,14 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 //     undone (ERASED). Their emails and phones are deleted, their membership
 //     role labels cleared, and the merge snapshots that copy them lose the
 //     copy;
+//   - what the team wrote down about them alone (a call or a note on them, on
+//     an enquiry of theirs that goes or on their own household, and on
+//     nothing else) is deleted, as the notes on their record and on that
+//     household are cleared. So is one on an event made for such an enquiry
+//     that nothing else is left on (eventsLeftUnused). A note that is also on
+//     something the venue keeps (a deal, an event in use, a booking, another
+//     person, an organisation) stays there as part of its record, without
+//     their name;
 //   - their own household (they are its only live member) keeps its row and
 //     loses its name, address, notes and VAT number; a household they belong
 //     to with another live member stays that member's and loses only their
@@ -140,13 +149,14 @@ import { recordsGivenOnBy } from "./records-given-on.js";
 //     their name: an acceptance typed with it) is that client's record: it
 //     stays, with every copy in the change feed and notices, without their
 //     name and address;
-//   - the rows the venue keeps as its own record of the work (deals, their
-//     stage notes and activity notes, released holds and viewings in the
+//   - the rows the venue keeps as its own record of the work (deals and their
+//     stage notes, released holds and viewings in the
 //     Diary with their status notes, the requests and conversations about
 //     them and the reasons given for decisions on them, events, their phases,
 //     acknowledgements and BEOs, layouts and the sheets issued from them,
 //     proposals and every text of their versions, staff comments and status
-//     notes, change feed entries and notices, and the contact and the office's
+//     notes, the calls and notes on any of these or on an organisation they
+//     lead, change feed entries and notices, and the contact and the office's
 //     note on their bookings' supplier arrivals) keep their row and lose the person's
 //     full name and addresses from their text
 //     (services/people-erasure-text.ts). A first or family name alone is
@@ -181,11 +191,14 @@ export interface RemovedCounts {
   readonly comments: number;
   /** Copies of those words in the event's change feed. */
   readonly changeCopies: number;
+  /** Calls and notes the team kept about them, or an enquiry that goes, and
+   *  about nothing else. */
+  readonly notes: number;
   /** In-app notices about the enquiries and the proposals. */
   readonly notices: number;
   /** Proposals whose accepted name was cleared or whose title named them. */
   readonly proposals: number;
-  /** Kept rows whose text named them: deals, activity notes, Diary bookings,
+  /** Kept rows whose text named them: deals, calls and notes, Diary bookings,
    *  events, staff comments and notes, change feed entries, notices. */
   readonly reworded: number;
 }
@@ -616,19 +629,19 @@ function uuidArray(ids: readonly string[]): SQL {
  *  were named from the record and keep that name when a writer or a repair
  *  by hand has moved the record's link since. */
 async function linkedEvents(
-  tx: PeopleTx,
+  conn: PeopleConn,
   venueId: string,
   enquiryIds: readonly string[],
   dealIds: readonly string[],
   proposalIds: readonly string[],
 ): Promise<readonly string[]> {
-  const fromEnquiries = enquiryIds.length === 0 ? [] : await tx.select({ id: enquiries.eventId }).from(enquiries)
+  const fromEnquiries = enquiryIds.length === 0 ? [] : await conn.select({ id: enquiries.eventId }).from(enquiries)
     .where(inArray(enquiries.id, [...enquiryIds]));
-  const fromDeals = dealIds.length === 0 ? [] : await tx.select({ id: opportunities.eventId }).from(opportunities)
+  const fromDeals = dealIds.length === 0 ? [] : await conn.select({ id: opportunities.eventId }).from(opportunities)
     .where(inArray(opportunities.id, [...dealIds]));
-  const fromProposals = proposalIds.length === 0 ? [] : await tx.select({ id: proposals.eventId }).from(proposals)
+  const fromProposals = proposalIds.length === 0 ? [] : await conn.select({ id: proposals.eventId }).from(proposals)
     .where(inArray(proposals.id, [...proposalIds]));
-  const made = enquiryIds.length + dealIds.length + proposalIds.length === 0 ? [] : (await tx.execute<{ id: string }>(sql`
+  const made = enquiryIds.length + dealIds.length + proposalIds.length === 0 ? [] : (await conn.execute<{ id: string }>(sql`
     select distinct "made"."event_id" as "id" from (${eventsMadeFor({
       venueId: sql`${venueId}::uuid`,
       records: {
@@ -638,6 +651,100 @@ async function linkedEvents(
       },
     })}) as "made"`)).rows;
   return idsOf([...fromEnquiries, ...fromDeals, ...fromProposals, ...made]);
+}
+
+/** Of the events, those a record of another live person points at too. */
+async function tiedEvents(conn: PeopleConn, eventIds: readonly string[], theirs: readonly string[]): Promise<readonly string[]> {
+  return eventIds.length === 0 ? [] : idsOf(await conn.select({ id: events.id }).from(events)
+    .where(allOf(inArray(events.id, [...eventIds]), tiedToAnotherPerson(outerColumn(events.id), uuidArray(theirs)))));
+}
+
+/** An event, and whether what leads to it is the person's own. */
+interface EventReached {
+  readonly id: string;
+  readonly own: boolean;
+}
+
+/** The events around somebody's records, by how each was reached. */
+interface EventsReached {
+  /** Of a deal: theirs, or one made from their enquiry that another live person leads. Or of an organisation of theirs. */
+  readonly held: readonly EventReached[];
+  /** Laid out from a layout of their enquiries or proposals, or of such a deal's proposals. */
+  readonly laidOut: readonly EventReached[];
+  /** With a booking of one of their enquiries in it. */
+  readonly booked: readonly string[];
+  /** Pointed at by their records, or made for one (linkedEvents). */
+  readonly linked: readonly string[];
+  /** Those of the linked that a record of another live person points at too (tiedEvents). */
+  readonly tied: readonly string[];
+}
+
+/**
+ * Whose the events are: the one rule, for an erasure (around) and for what a
+ * person's file and notes show (eventsTheyPointAt). An event of their deal or
+ * their organisation, or laid out from a layout of theirs, is theirs. So is
+ * one a booking of their enquiry sits in, or a record of theirs points at,
+ * unless it is another live person's: their deal's, laid out from their
+ * proposal and not from one of the person's own, or pointed at by a record
+ * of theirs.
+ */
+function whoseEvents(reached: EventsReached): { readonly own: readonly string[]; readonly ofOthersDeals: ReadonlySet<string> } {
+  const ownLaidOut = new Set(reached.laidOut.filter((event) => event.own).map((event) => event.id));
+  const ofOthersDeals = new Set([
+    ...reached.held.filter((event) => !event.own).map((event) => event.id),
+    ...reached.laidOut.filter((event) => !event.own && !ownLaidOut.has(event.id)).map((event) => event.id),
+  ]);
+  const others = new Set([...ofOthersDeals, ...reached.tied]);
+  return {
+    own: distinct([
+      ...reached.booked.filter((id) => !others.has(id)),
+      ...reached.held.filter((event) => event.own).map((event) => event.id),
+      ...ownLaidOut,
+      ...reached.linked.filter((id) => !others.has(id)),
+    ]),
+    ofOthersDeals,
+  };
+}
+
+/** A person's records that may point at an event, as their file gathers them
+ *  (client-file.ts): their enquiries, and the deals and proposals those and
+ *  they lead to, each theirs or another live person's. */
+export interface RecordsThatPoint {
+  readonly personIds: readonly string[];
+  readonly enquiries: readonly { readonly id: string; readonly layoutId: string | null }[];
+  readonly deals: readonly { readonly id: string; readonly own: boolean }[];
+  readonly proposals: readonly { readonly id: string; readonly layoutId: string | null; readonly own: boolean }[];
+}
+
+/**
+ * The events their records point at themselves, or that were made for one,
+ * and that are theirs: found and judged by an erasure's own rule
+ * (linkedEvents, whoseEvents), so that a person's file and notes hold what
+ * their erasure counts as their own. One that a record of another live person
+ * points at too is in neither's file by this path: it is read on the event.
+ * An erasure counts two more as theirs that are not found here: such a shared
+ * event when it is of an organisation they lead or a household of theirs, and
+ * one that only a deleted deal or proposal of theirs points at.
+ */
+export async function eventsTheyPointAt(conn: PeopleConn, venueId: string, records: RecordsThatPoint): Promise<readonly string[]> {
+  const linked = await linkedEvents(conn, venueId, records.enquiries.map((row) => row.id), records.deals.map((row) => row.id),
+    records.proposals.map((row) => row.id));
+  if (linked.length === 0) return [];
+  const ownDeals = new Map(records.deals.map((row) => [row.id, row.own]));
+  const held = await conn.select({ id: events.id, dealId: events.opportunityId }).from(events)
+    .where(allOf(inArray(events.id, [...linked]), among(events.opportunityId, [...ownDeals.keys()])));
+  const nearLayouts = new Set(records.proposals.flatMap((row) => (row.own || row.layoutId === null ? [] : [row.layoutId])));
+  const layouts = distinct([...records.enquiries, ...records.proposals].flatMap((row) => (row.layoutId === null ? [] : [row.layoutId])));
+  const laidOut = await conn.select({ id: eventConfigurationLinks.eventId, layoutId: eventConfigurationLinks.configurationId })
+    .from(eventConfigurationLinks)
+    .where(allOf(inArray(eventConfigurationLinks.eventId, [...linked]), among(eventConfigurationLinks.configurationId, layouts)));
+  return whoseEvents({
+    held: held.map((row) => ({ id: row.id, own: row.dealId !== null && ownDeals.get(row.dealId) === true })),
+    laidOut: laidOut.map((row) => ({ id: row.id, own: !nearLayouts.has(row.layoutId) })),
+    booked: [],
+    linked,
+    tied: await tiedEvents(conn, linked, records.personIds),
+  }).own;
 }
 
 /** A booking was written, one of their records was linked to an event, or one
@@ -657,7 +764,7 @@ export class ErasureMovedOn extends Error {
 async function lockRows(
   tx: PeopleTx,
   table: "decisions" | "bookings" | "proposals" | "enquiries" | "opportunities" | "events" | "configuration_sheet_snapshots" | "configurations"
-    | "placed_objects" | "configuration_layout_revisions",
+    | "placed_objects" | "configuration_layout_revisions" | "client_accounts",
   ids: readonly string[],
 ): Promise<void> {
   if (ids.length === 0) return;
@@ -811,7 +918,15 @@ function sameRows(before: readonly Readonly<Record<string, string | null>>[], no
  *     sheets (placed-objects, piece-note-retention.ts).
  * So: decisions, bookings, proposals (theirs, the nearby ones and those they
  * answered on), enquiries, deals, events, layouts, the layouts' pieces and
- * revisions whose text names them, sheets. A booking written
+ * revisions whose text names them, sheets. Their households are held before
+ * all of these (ownHouseholds, which decides who takes one over), though a
+ * note takes an organisation after the rest (services/notes.ts): one being
+ * written on their household and on an enquiry, a deal, an event or a booking
+ * of theirs can so meet the erasure in a circle, which PostgreSQL ends, and
+ * the side it rolls back is answered RETRY. A call or a note being written on
+ * them, or on an enquiry that goes, is found, or finds it gone and is
+ * refused. One on something the venue keeps is found, or is written after the
+ * erasure with its words as typed, as any later note is. A booking written
  * meanwhile from one of their enquiries, or onto one of their events, waits
  * on those locks; one written between the reads and the locks would be
  * locked out of order, so the erasure answers RETRY (ErasureMovedOn).
@@ -863,7 +978,6 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
     .innerJoin(events, eq(events.id, eventConfigurationLinks.eventId))
     .where(allOf(inArray(eventConfigurationLinks.configurationId, proposalLayoutIds), eq(events.venueId, base.venueId)));
   const nearLayouts = new Set(proposalRows.flatMap((row) => (!onOwnDeal(row.dealId) && row.layoutId !== null ? [row.layoutId] : [])));
-  const ownLaidOut = new Set(laidOut.filter((link) => !nearLayouts.has(link.layoutId)).map((link) => link.id));
   const accounts = new Set(base.accountIds);
   const ownEvent = (event: { readonly dealId: string | null; readonly accountId: string | null }): boolean =>
     (event.accountId !== null && accounts.has(event.accountId)) || onOwnDeal(event.dealId);
@@ -882,33 +996,24 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
   // proposal's title, which their names are taken out of) are near them,
   // unless theirs by another path.
   const elsewhere = await findAnswersElsewhere(tx, base, proposalIds);
-  const answeredOn = (await linkedEvents(tx, base.venueId, [], [], elsewhere.proposalIds)).map((id) => ({ id }));
+  const answeredOn = await linkedEvents(tx, base.venueId, [], [], elsewhere.proposalIds);
   // What was theirs once is near them too, unless it is theirs or near by another path.
   const once = await findGivenOn(tx, base.venueId, enquiryIds, base.ids);
   const givenDealIds = once.dealIds.filter((id) => !dealsFound.includes(id));
   const givenProposalIds = once.proposalIds.filter((id) => !proposalsFound.includes(id));
-  const tied = linked.length === 0 ? [] : (await tx.select({ id: events.id }).from(events)
-    .where(allOf(inArray(events.id, [...linked]), tiedToAnotherPerson(outerColumn(events.id), uuidArray([...theirs])))))
-    .map((row) => row.id);
   // The event a hold from their enquiry was pencilled onto is theirs, unless
-  // it is another live person's: their deal's, laid out from their proposal
-  // and not from one of the person's own, or pointed at by a record of theirs.
-  const othersDealEvents = new Set([
-    ...evented.filter((event) => !ownEvent(event)).map((event) => event.id),
-    ...laidOut.filter((link) => nearLayouts.has(link.layoutId) && !ownLaidOut.has(link.id)).map((link) => link.id),
-  ]);
-  const othersEvents = new Set([...othersDealEvents, ...tied]);
-  const booked = await tx.selectDistinct({ id: bookings.eventId }).from(bookings)
-    .where(allOf(among(bookings.enquiryId, enquiryIds), isNotNull(bookings.eventId)));
-  const linkedRows = linked.map((id) => ({ id }));
-  const eventIds = idsOf([
-    ...booked.filter((row) => row.id !== null && !othersEvents.has(row.id)),
-    ...evented.filter(ownEvent),
-    ...laidOut.filter((link) => ownLaidOut.has(link.id)),
-    ...linkedRows.filter((row) => !othersEvents.has(row.id)),
-  ]);
+  // it is another live person's (whoseEvents).
+  const booked = idsOf(await tx.selectDistinct({ id: bookings.eventId }).from(bookings)
+    .where(allOf(among(bookings.enquiryId, enquiryIds), isNotNull(bookings.eventId))));
+  const { own: eventIds, ofOthersDeals: othersDealEvents } = whoseEvents({
+    held: evented.map((event) => ({ id: event.id, own: ownEvent(event) })),
+    laidOut: laidOut.map((link) => ({ id: link.id, own: !nearLayouts.has(link.layoutId) })),
+    booked,
+    linked,
+    tied: await tiedEvents(tx, linked, [...theirs]),
+  });
   const ownEvents = new Set(eventIds);
-  const nearOtherwise = idsOf([...evented, ...laidOut, ...booked, ...linkedRows, ...answeredOn]).filter((id) => !ownEvents.has(id));
+  const nearOtherwise = distinct([...idsOf([...evented, ...laidOut]), ...booked, ...linked, ...answeredOn]).filter((id) => !ownEvents.has(id));
   const givenEventIds = once.eventIds.filter((id) => !ownEvents.has(id) && !nearOtherwise.includes(id));
   const nearEventIds = [...nearOtherwise, ...givenEventIds];
   // A booking from their own enquiry stays theirs in an event that is near
@@ -920,7 +1025,7 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
   // points at it. Each of these is locked below with the rest.
   const guardEventIds = distinct([
     ...eventIds,
-    ...booked.flatMap((row) => (row.id === null || othersDealEvents.has(row.id) ? [] : [row.id])),
+    ...booked.filter((id) => !othersDealEvents.has(id)),
   ]);
   const ownBooking = ownBookings(enquiryIds, eventIds, dealEventIds);
   const nearBooking = among(bookings.eventId, nearEventIds);
@@ -1002,6 +1107,7 @@ async function around(tx: PeopleTx, base: RecordsBase, options: { readonly lock:
     await lockRows(tx, "placed_objects", named.pieceIds);
     await lockRows(tx, "configuration_layout_revisions", named.revisionIds);
     await lockRows(tx, "configuration_sheet_snapshots", sheetIds);
+    await lockRows(tx, "client_accounts", base.accountIds);
   } else {
     named = await findNamed();
   }
@@ -1184,14 +1290,81 @@ function later(...times: readonly (Date | null | undefined)[]): Date | null {
   return latest;
 }
 
+/** Of one kind of thing a note can be on: those that are about them. */
+interface AboutThem {
+  readonly theirs: readonly string[];
+  /** Of those, the ones that go with them, or are cleared. The venue keeps the rest. */
+  readonly going: readonly string[];
+}
+
+/** Every kind of thing a note can be on (services/note-links.ts), and those of
+ *  each that are about them. Both readings below are made from this one list,
+ *  so a new kind of link is asked for here before either can pass it over: it
+ *  is neither missed nor taken for one about them alone. */
+function thingsAboutThem(
+  records: ErasureRecords,
+  nearby: Omit<WorkRecords, "proposalIds">,
+  leftEventIds: readonly string[] = [],
+): Readonly<Record<NoteLinkKind, AboutThem>> {
+  const enquiryIds = records.enquiries.map((row) => row.id);
+  return {
+    contact: { theirs: records.ids, going: records.ids },
+    organisation: { theirs: records.accountIds, going: records.householdIds },
+    enquiry: { theirs: enquiryIds, going: enquiryIds },
+    deal: { theirs: [...records.dealIds, ...nearby.dealIds], going: [] },
+    event: { theirs: [...records.eventIds, ...nearby.eventIds], going: leftEventIds },
+    booking: { theirs: [...records.bookingIds, ...nearby.bookingIds], going: [] },
+  };
+}
+
+/**
+ * The calls and notes about anything of theirs, by whichever of the things
+ * they are on: the person and the records merged into them, their enquiries,
+ * their households and the organisations they lead, and the deals, events and
+ * bookings, theirs and the nearby ones.
+ */
+function theirNotes(records: ErasureRecords, nearby: Omit<WorkRecords, "proposalIds"> = records.nearby): SQL {
+  const things = thingsAboutThem(records, nearby);
+  return or(...NOTE_LINK_KINDS.map((kind) => among(NOTE_ON[kind].link, things[kind].theirs))) ?? sql`false`;
+}
+
+/**
+ * Of those, the ones about nothing the venue keeps: on them, on an enquiry
+ * that goes or on their own household (whose notes are cleared), and on
+ * nothing else. They go with what they were about, as the notes on the
+ * person's own record do; and a note has to be on something (migration
+ * activity_notes_anywhere), so the enquiry could not go before them. Asked
+ * again once the enquiries have gone, with the events that leaves to nobody
+ * (eventsLeftUnused): what was on such an event alone goes too.
+ */
+function notesOnlyAboutThem(records: ErasureRecords, leftEventIds: readonly string[] = []): SQL {
+  const things = thingsAboutThem(records, records.nearby, leftEventIds);
+  return allOf(
+    ...NOTE_LINK_KINDS.map((kind) => or(isNull(NOTE_ON[kind].link), among(NOTE_ON[kind].link, things[kind].going)) ?? sql`false`),
+    theirNotes(records),
+  );
+}
+
+/** The kinds of note that are contact with somebody. The rest are the team's
+ *  own words about them, as an edit to their record is, and are none. */
+const CONTACT_KINDS = ["call", "email", "meeting"] as const satisfies readonly ActivityType[];
+
+/** Whether a note of this kind (activities.type) is contact: for the last
+ *  contact here, and for who the 24-month pass looks at (people-retention.ts).
+ *  A deal's notes are not asked: each has always counted, whatever its kind. */
+export function inTouchKind(kind: SQLWrapper): SQL {
+  return inArray(kind, [...CONTACT_KINDS]);
+}
+
 /**
  * The last time we were in touch about anything of theirs: the People Book's
- * last contact (or the record's creation), and every enquiry, deal, activity
- * note, proposal (made, changed or sent), client comment or answer, and Diary
- * booking of theirs, or of a deal made from their enquiry that another live
- * person now leads. A staff edit to the person's own record is not contact
- * and does not count, nor does anything done with what was theirs once and
- * was given on (givenOn).
+ * last contact (or the record's creation), and every enquiry, deal and note on
+ * one, call, email or meeting kept on anything else, proposal (made, changed
+ * or sent), client comment or answer, and Diary booking of theirs, or of a
+ * deal made from their enquiry that another live person now leads. A staff
+ * edit to the person's own record is not contact and does not count, nor does
+ * a remark kept on them or on anything of theirs but a deal, nor anything
+ * done with what was theirs once and was given on (givenOn).
  */
 export async function lastInTouch(tx: PeopleTx, records: ErasureRecords): Promise<Date | null> {
   const enquiryIds = records.enquiries.map((row) => row.id);
@@ -1207,8 +1380,11 @@ export async function lastInTouch(tx: PeopleTx, records: ErasureRecords): Promis
     .from(enquiries).where(inArray(enquiries.id, enquiryIds));
   const [deal] = dealIds.length === 0 ? [] : await tx.select({ made: max(opportunities.createdAt), changed: max(opportunities.updatedAt) })
     .from(opportunities).where(inArray(opportunities.id, dealIds));
-  const [note] = dealIds.length === 0 ? [] : await tx.select({ made: max(activities.createdAt) })
-    .from(activities).where(inArray(activities.opportunityId, dealIds));
+  const [note] = await tx.select({ made: max(activities.createdAt) }).from(activities)
+    .where(or(
+      among(activities.opportunityId, dealIds),
+      allOf(inTouchKind(activities.type), theirNotes(records, { dealIds: [], eventIds: nearNow("eventIds"), bookingIds: nearNow("bookingIds") })),
+    ));
   const [proposal] = proposalIds.length === 0 ? [] : await tx.select({
     made: max(proposals.createdAt), changed: max(proposals.updatedAt), sent: max(proposals.sentAt),
   }).from(proposals).where(inArray(proposals.id, proposalIds));
@@ -1304,9 +1480,11 @@ async function rewordVersions(tx: PeopleTx, proposalIds: readonly string[], name
 /**
  * Deletes the enquiries and everything that copies what the client wrote,
  * and takes the names out of the rows the venue keeps. For a kept person's
- * enquiries nothing is reworded, and an event the join made for an enquiry
- * gone loses the name it copied from one removed here (unnameLeftEvents). The
- * caller has found the records with this transaction and checked keptRecord.
+ * enquiries nothing is reworded, an event the join made for an enquiry
+ * gone loses the name it copied from one removed here (unnameLeftEvents), and
+ * a note left on what stays of an enquiry is put on the person (notesToKeep).
+ * The caller has found the records with this transaction and checked
+ * keptRecord.
  */
 export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords): Promise<RemovedCounts> {
   const { venueId, names, nearby } = records;
@@ -1369,6 +1547,10 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
     isNull(proposalShareTokens.revokedAt),
   ));
 
+  // What the team kept about them alone, before the names are taken out of
+  // the rest and before the enquiries it is on go.
+  const notes = await tx.delete(activities).where(notesOnlyAboutThem(records)).returning({ id: activities.id });
+
   const receipts = await tx.delete(emailSends).where(receiptsFor(enquiryIds)).returning({ id: emailSends.id });
   const enquiryNotices = await removeEnquiryNotices(tx, records);
 
@@ -1389,7 +1571,7 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   const kept: Reword[] = [
     { table: "opportunities", columns: { title: 200, next_action: 500 }, where: among(opportunities.id, dealIds) },
     { table: "opportunity_status_history", columns: { note: null }, where: among(opportunityStatusHistory.opportunityId, dealIds) },
-    { table: "activities", columns: { body: null }, where: among(activities.opportunityId, dealIds) },
+    { table: "activities", columns: { body: null }, where: theirNotes(records) },
     { table: "proposals", columns: { title: 200, accepted_name: 200 }, where: among(proposals.id, proposalIds) },
     { table: "proposal_comments", columns: { body: null },
       where: allOf(among(proposalComments.proposalId, workProposalIds), eq(proposalComments.authorType, "staff")) },
@@ -1465,7 +1647,7 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   for (const id of await eraseDecisionReasons(tx, records, names)) changed.add(`decisions:${id}`);
   for (const key of await rewordLayouts(tx, records, names)) changed.add(key);
   const retitled = [...changed].flatMap((key) => (key.startsWith("proposals:") ? [key.slice("proposals:".length)] : []));
-  const reworded = changed.size;
+  const staying = await notesToKeep(tx, records);
 
   // The names (and the addresses a live writer names by when a name is
   // blank) as the rows held them when removed (the person's own erasure
@@ -1473,10 +1655,20 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
   const deleted = enquiryIds.length === 0 ? [] : await tx.delete(enquiries)
     .where(inArray(enquiries.id, enquiryIds))
     .returning({ id: enquiries.id, name: enquiries.name, email: enquiries.email });
+  // An event made for an enquiry that has gone, with nothing left on it but notes: nobody has a reason to open it
+  // again, and no later erasure finds it. What the team kept on it alone goes with the enquiry it was about, and what
+  // is on somebody or something else as well stays there and comes off the event.
+  const left = await eventsLeftUnused(tx, records);
+  const leftNotes = left.length === 0 ? [] : await tx.delete(activities).where(notesOnlyAboutThem(records, left)).returning({ id: activities.id });
+  for (const note of leftNotes) changed.delete(`activities:${note.id}`);
+  if (staying.noteIds.length > 0) {
+    await tx.update(activities).set({ contactId: staying.personId }).where(inArray(activities.id, [...staying.noteIds]));
+  }
+  if (left.length > 0) await tx.update(activities).set({ eventId: null }).where(inArray(activities.eventId, [...left]));
   // A kept person's spare enquiries go with nothing reworded. After the reword above (which a kept person's
   // removal skips): what was copied, exactly, from a removed enquiry's name leaves the events made from it, in
   // each event's maker's form, a name the reword does not read as a full name among it.
-  const unnamed = await unnameLeftEvents(tx, records, deleted, { nothingPointsAt: ofAKeptPerson(records) });
+  const unnamed = await unnameLeftEvents(tx, records, deleted, ofAKeptPerson(records) ? left : []);
 
   // A lead has no venue. Its address is one of theirs, or one their deleted
   // enquiries were sent from, that no other live person here holds; another
@@ -1505,9 +1697,10 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
     emailReceipts: receipts.length,
     comments: comments.length,
     changeCopies: changeCopies.length,
+    notes: notes.length + leftNotes.length,
     notices: proposalNotices.length + enquiryNotices,
     proposals: distinct([...accepted.map((row) => row.id), ...retitled, ...reversioned]).length,
-    reworded: reworded + unnamed.length,
+    reworded: changed.size + unnamed.length,
   };
 }
 
@@ -1516,6 +1709,33 @@ export async function removeEnquiryRecords(tx: PeopleTx, records: ErasureRecords
  *  names stay on what is kept, so nothing is reworded. */
 function ofAKeptPerson(records: ErasureRecords): boolean {
   return records.ids.length === 0 && records.writers.length > 0;
+}
+
+/**
+ * The notes of a kept person's enquiry that stay when it goes, read before it
+ * does: on the enquiry, an event of theirs or a booking of theirs, and on
+ * nobody. The enquiry was what led from the person to them. With it gone a
+ * later erasure would not find them, and nothing here takes a name out, so
+ * each is put on the person, where their erasure looks. From then on Sales,
+ * who may read a person's notes and not those on an event or a booking
+ * (NOTE_ON), reads it too. One on an event that another live person's record
+ * points at too is left as it is: it may be about them. None unless the
+ * records are a kept person's.
+ */
+async function notesToKeep(tx: PeopleTx, records: ErasureRecords): Promise<{ readonly personId: string | null; readonly noteIds: readonly string[] }> {
+  if (!ofAKeptPerson(records)) return { personId: null, noteIds: [] };
+  const [person] = await tx.select({ id: contacts.id }).from(contacts)
+    .where(allOf(inArray(contacts.id, [...records.writers]), liveContact())).limit(1);
+  if (person === undefined) return { personId: null, noteIds: [] };
+  const naming = await tx.select({ id: activities.id }).from(activities).where(allOf(
+    isNull(activities.contactId),
+    or(
+      among(activities.enquiryId, records.enquiries.map((row) => row.id)),
+      among(activities.eventId, records.eventIds),
+      among(activities.bookingId, records.bookingIds),
+    ) ?? sql`false`,
+  ));
+  return { personId: person.id, noteIds: naming.map((row) => row.id) };
 }
 
 /** The name the join gives an event when its record gives none. */
@@ -1689,8 +1909,11 @@ async function renameEvents(
 
 /** Whether any row points at the event "ev" (an alias of the statement it is
  *  used in): a row of any table with a key to the event or to one of its
- *  phases, the event's own phases apart, read from pg_constraint as it stands
- *  (as the undo, spine_undo_joins, reads it), so a table added later counts. */
+ *  phases, the event's own phases and the calls and notes on it apart, read
+ *  from pg_constraint as it stands (as the undo, spine_undo_joins, reads it),
+ *  so a table added later counts. A note is what was said about the event and
+ *  no use of it: it goes with an event nothing else is left on
+ *  (eventsLeftUnused), and does not keep the name on one. */
 async function pointedAtEvent(tx: PeopleTx): Promise<SQL> {
   const keys = await tx.execute<{ schema: string; table: string; column: string; toEvent: boolean }>(sql`
     select n."nspname" as "schema", t."relname" as "table", a."attname" as "column",
@@ -1702,6 +1925,7 @@ async function pointedAtEvent(tx: PeopleTx): Promise<SQL> {
     join pg_attribute as a on a."attrelid" = c."conrelid" and a."attnum" = k."referencing"
     join pg_attribute as r on r."attrelid" = c."confrelid" and r."attnum" = k."referenced" and r."attname" = 'id'
     where c."contype" = 'f' and c."confrelid" in ('"events"'::regclass, '"event_phases"'::regclass)
+      and c."conrelid" <> '"activities"'::regclass
       and not (c."conrelid" = '"event_phases"'::regclass and c."confrelid" = '"events"'::regclass)`);
   const pointing = keys.rows.map((key): SQL => {
     const from = sql`${sql.identifier(key.schema)}.${sql.identifier(key.table)} as "ref"`;
@@ -1711,6 +1935,30 @@ async function pointedAtEvent(tx: PeopleTx): Promise<SQL> {
     return key.toEvent ? onEvent : onPhase;
   });
   return or(...pointing) ?? sql`false`;
+}
+
+/** Made for an enquiry that no longer exists: one removed here, or one that went before it. */
+const GONE_ENQUIRY: MadeForRecords = { enquiry: (id) => sql`not exists (select 1 from "enquiries" as "gone" where "gone"."id" = ${id})` };
+
+/** The records' own and nearby events. */
+function eventsReached(records: ErasureRecords): readonly string[] {
+  return distinct([...records.eventIds, ...records.nearby.eventIds]);
+}
+
+/** Of the records' events, those made for an enquiry that no longer exists
+ *  and in no use any more: nothing points at them (pointedAtEvent), and they
+ *  are no deal's or client account's own. Read after the enquiries have gone,
+ *  the events being held by the removal. */
+async function eventsLeftUnused(tx: PeopleTx, records: ErasureRecords): Promise<readonly string[]> {
+  const reached = eventsReached(records);
+  if (reached.length === 0) return [];
+  const unused = await tx.execute<{ id: string }>(sql`
+    select "ev"."id" from "events" as "ev"
+    where "ev"."id" in (${sql.join(reached.map((id) => sql`${id}::uuid`), sql`, `)})
+      and "ev"."opportunity_id" is null and "ev"."client_account_id" is null
+      and (${madeIn(records.venueId, GONE_ENQUIRY, "writer")} or ${madeIn(records.venueId, GONE_ENQUIRY, "join")})
+      and not (${await pointedAtEvent(tx)})`);
+  return unused.rows.map((row) => row.id);
 }
 
 /**
@@ -1724,12 +1972,12 @@ async function pointedAtEvent(tx: PeopleTx): Promise<SQL> {
  * not (one word, a word of one letter) still holds the removed name, which
  * goes as below. A kept person's enquiry that never became a booking is
  * deleted with nothing reworded, and once it is gone a later erasure of the
- * person may not find those events, so for it (`nothingPointsAt`) the first
- * rule applies as well:
+ * person may not find those events, so for it (`left`) the first rule applies
+ * as well:
  *   - an event made for an enquiry that no longer exists, that nothing points
- *     at any more (no row of a table with a key to it or to one of its phases,
- *     and no deal or client account of its own), loses its name and its
- *     client name, whatever they hold;
+ *     at any more (eventsLeftUnused: no row of a table with a key to it or to
+ *     one of its phases but a call or a note, and no deal or client account of
+ *     its own), loses its name and its client name, whatever they hold;
  *   - one something still points at may be in use, so a name typed on it
  *     since stays: it loses its name while that holds a copy of the name of
  *     an enquiry removed here in its maker's form (the join's: the name
@@ -1751,39 +1999,34 @@ async function unnameLeftEvents(
   tx: PeopleTx,
   records: ErasureRecords,
   removed: readonly { readonly id: string; readonly name: string; readonly email: string }[],
-  options: { readonly nothingPointsAt: boolean },
+  left: readonly string[],
 ): Promise<readonly string[]> {
-  const reached = distinct([...records.eventIds, ...records.nearby.eventIds]);
+  const reached = eventsReached(records);
   if (reached.length === 0) return [];
   const copies = removed.map(copiesOf);
   // No copy of any removed name in either maker's form, and no event nobody uses to empty: nothing changes.
   const copiesNone = copies.every((copy) => copy.joined === null && copy.written.alone === null && copy.written.client === null);
-  if (copiesNone && !options.nothingPointsAt) return [];
-  // Made for an enquiry that no longer exists: one removed here, or one that went before it.
-  const goneEnquiry: MadeForRecords = { enquiry: (id) => sql`not exists (select 1 from "enquiries" as "gone" where "gone"."id" = ${id})` };
+  if (copiesNone && left.length === 0) return [];
   const itsDealsAndProposals: MadeForRecords = {
     opportunity: (id) => among(id, [...records.dealIds, ...records.nearby.dealIds]),
     proposal: (id) => among(id, [...records.proposalIds, ...records.nearby.proposalIds]),
   };
-  const ownsNothing = sql`"ev"."opportunity_id" is null and "ev"."client_account_id" is null`;
-  const unused = options.nothingPointsAt ? sql`(${ownsNothing} and not (${await pointedAtEvent(tx)}))` : sql`false`;
   const read = await tx.execute(sql`
     select "ev"."id", "ev"."name", "ev"."client_name", "ev"."event_type", "ev"."starts_at",
-      ${madeIn(records.venueId, goneEnquiry, "writer")} as "gone_by_writer",
-      ${madeIn(records.venueId, goneEnquiry, "join")} as "gone_by_join",
+      ${madeIn(records.venueId, GONE_ENQUIRY, "writer")} as "gone_by_writer",
+      ${madeIn(records.venueId, GONE_ENQUIRY, "join")} as "gone_by_join",
       ${madeIn(records.venueId, itsDealsAndProposals, "writer")} as "deal_by_writer",
-      ${madeIn(records.venueId, itsDealsAndProposals, "join")} as "deal_by_join",
-      ${unused} as "unused"
+      ${madeIn(records.venueId, itsDealsAndProposals, "join")} as "deal_by_join"
     from "events" as "ev"
     where "ev"."id" in (${sql.join(reached.map((id) => sql`${id}::uuid`), sql`, `)})`);
   const rows = z.array(ChangeableEvent.extend({
-    gone_by_writer: z.boolean(), gone_by_join: z.boolean(), deal_by_writer: z.boolean(), deal_by_join: z.boolean(), unused: z.boolean(),
+    gone_by_writer: z.boolean(), gone_by_join: z.boolean(), deal_by_writer: z.boolean(), deal_by_join: z.boolean(),
   })).parse(read.rows);
   const timeZone = await venueClock(tx, records.venueId);
   const changes = rows.flatMap((row) => {
     const gone: MadeByWhom = { join: row.gone_by_join, writer: row.gone_by_writer };
     const forItsDeal: MadeByWhom = { join: row.deal_by_join, writer: row.deal_by_writer };
-    const orphan = (gone.join || gone.writer) && row.unused;
+    const orphan = left.includes(row.id);
     const nameGoes = orphan || copies.some((copy) => holdsCopiedName(row.name, copy, gone));
     const clientGoes = orphan || copies.some((copy) =>
       holdsCopiedClient(row.client_name, copy, gone) || holdsCopiedClient(row.client_name, copy, forItsDeal));

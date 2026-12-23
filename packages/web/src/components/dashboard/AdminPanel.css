@@ -306,6 +306,26 @@
   white-space: normal;
 }
 
+/* What stands under a job's row (its note form, what is said of an action) is running text: it wraps, and where the
+   table is wider than the screen it keeps to the part that shows, however far the table is scrolled. */
+.admin-panel-table-wrap--details {
+  container-type: inline-size;
+}
+
+.admin-panel-table td.admin-panel-row-detail {
+  white-space: normal;
+}
+
+.admin-panel-row-detail > div {
+  position: sticky;
+  left: 12px;
+  max-width: calc(100cqw - 24px);
+}
+
+.admin-panel-row-detail form + .admin-panel-inline-error {
+  margin-top: 14px;
+}
+
 .admin-panel-table th {
   color: #68d8d2;
   font-size: 0.75rem;

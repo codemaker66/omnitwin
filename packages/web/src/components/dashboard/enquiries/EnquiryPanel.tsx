@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type RefObject } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from "react";
 import { occasionLabel } from "@omnitwin/types";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, ChevronDown, ChevronUp, X } from "lucide-react";
@@ -17,6 +17,8 @@ import type { RoomPhoto } from "./enquiry-room-photo.js";
 import type { EnquiryStanding } from "./enquiry-standing.js";
 import type { VenueRoom } from "./use-venue-rooms.js";
 import { theRoom } from "../proposals/template-format.js";
+import { useDeskWords, useUnsavedRecords, type KeptRecord } from "../desk-words.js";
+import { NOTE_WORDS, noteRecord, offersDecision } from "./decision-note.js";
 import {
   eventDateLong, eventDateParts, eventLead, eventWeekday, relativeAge, requestKind, requestWords, sourceWords, stageLabel, stageTone,
   venueMoment, type RequestKind,
@@ -118,9 +120,12 @@ interface EnquiryPanelProps {
   readonly reply: PanelReply | null;
   readonly navigation: PanelNavigation;
   readonly headingRef: RefObject<HTMLHeadingElement>;
+  /** What the desk has to say while the list, which would say it, is hidden. */
+  readonly news: ReactNode;
   readonly onRequest: (to: TransitionTarget, withNote: boolean) => void;
   readonly onConfirm: (note: string) => void;
   readonly onCancel: () => void;
+  readonly onLetNoteGo: (to: ConfirmTarget) => void;
   readonly onCreateOpportunity: () => void;
 }
 
@@ -175,6 +180,7 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
             </button>
           )}
         </div>
+        {props.news}
 
         {request === null && room?.photo !== undefined && room.photo !== null && <RoomPhotoBand photo={room.photo} />}
         <p className="enq-eyebrow">{eyebrow}</p>
@@ -193,6 +199,7 @@ export function EnquiryPanel(props: EnquiryPanelProps): ReactElement {
         <section className="enq-section">
           <h3>Next step</h3>
           <StagePath state={enquiry.state} request={request !== null} />
+          {transition.confirming === null && <KeptNotes enquiry={enquiry} request={request !== null} onLetGo={props.onLetNoteGo} />}
           {transition.confirming !== null ? (
             <ConfirmStep enquiry={enquiry} to={transition.confirming} roomName={room?.name ?? null}
               diarySays={transition.confirming === "approved" && props.diary !== null ? props.diary.approve : undefined}
@@ -458,7 +465,7 @@ function NextStep({ enquiry, transition, canMove, canCreateOpportunity, creating
               Start review with a note
             </button>
           </div>
-          <p className="enq-next__hint">Only your team sees this stage. Nothing is sent to the client.</p>
+          <p className="enq-next__hint">{reviewSeenBy(enquiry, false)}</p>
           {failure}
         </>
       );
@@ -571,10 +578,17 @@ interface ConfirmWords {
   readonly saving: string;
 }
 
+/** Who learns that a review has started. An enquiry sent from an account shows
+ *  its stage there, and never the team's note (GET /enquiries/:id/history). */
+function reviewSeenBy(enquiry: Pick<Enquiry, "userId">, withNote: boolean): string {
+  if (enquiry.userId === null) return `Only your team sees this stage${withNote ? " and the note" : ""}. Nothing is sent to the client.`;
+  return `${withNote ? "Only your team sees the note. " : ""}The account that sent this enquiry sees that its review has started. Nothing is emailed to the client.`;
+}
+
 const CONFIRM_WORDS: Readonly<Record<ConfirmTarget, ConfirmWords>> = {
   under_review: {
     question: (name) => `Start reviewing ${name}’s enquiry?`,
-    consequence: () => "Only your team sees this stage and the note. Nothing is sent to the client.",
+    consequence: (enquiry) => reviewSeenBy(enquiry, true),
     noteLabel: "Note for the timeline (optional)",
     confirm: "Start review",
     saving: "Starting review…",
@@ -608,6 +622,32 @@ const CONFIRM_WORDS: Readonly<Record<ConfirmTarget, ConfirmWords>> = {
   },
 };
 
+/** Notes written for a decision that has not been made: where to go on with
+ *  each, or, once the enquiry has moved past it, the words themselves. */
+function KeptNotes({ enquiry, request, onLetGo }: {
+  readonly enquiry: Enquiry;
+  readonly request: boolean;
+  readonly onLetGo: (to: ConfirmTarget) => void;
+}): ReactElement | null {
+  const notes = useUnsavedRecords("decision").filter(({ words }) => words.enquiryId === enquiry.id && !words.sending);
+  if (notes.length === 0) return null;
+  const state = stageLabel(enquiry.state, request).toLowerCase();
+  const line = ({ words }: KeptRecord<"decision">): ReactElement => {
+    const said = NOTE_WORDS[words.to];
+    const offered = offersDecision(enquiry.state, request, words.to);
+    return (
+      <div key={words.to} className="enq-kept">
+        <p>{offered
+          ? `Your note for ${said.doing} is kept, and not ${said.not} yet. Press “${said.button}” to go on with it.`
+          : `What you wrote for ${said.doing} was not ${said.not}: this ${request ? "request" : "enquiry"} is ${state} now.`}</p>
+        {!offered && <blockquote className="enq-quote">{words.note}</blockquote>}
+        <button type="button" className="enq-quiet" onClick={() => { onLetGo(words.to); }}>Let the note go</button>
+      </div>
+    );
+  };
+  return <>{notes.map(line)}</>;
+}
+
 function ConfirmStep({ enquiry, to, roomName, diarySays, saving, failure, onConfirm, onCancel }: {
   readonly enquiry: Enquiry;
   readonly to: ConfirmTarget;
@@ -623,7 +663,17 @@ function ConfirmStep({ enquiry, to, roomName, diarySays, saving, failure, onConf
   const questionId = useId();
   const consequenceId = useId();
   const diaryId = useId();
-  const [note, setNote] = useState("");
+  const [kept, keep] = useDeskWords("decision", noteRecord(enquiry.id, to));
+  const note = kept?.note ?? "";
+  const write = (next: string): void => {
+    keep(next.trim() === "" ? null
+      : { enquiryId: enquiry.id, title: enquiryName(enquiry), to, note: next, sending: false, setAside: false });
+  };
+  // Asked again, a note set aside is being written again.
+  const setAside = kept?.setAside === true;
+  useEffect(() => {
+    if (kept !== null && setAside) keep({ ...kept, setAside: false });
+  }, [kept, setAside, keep]);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const questionRef = useRef<HTMLParagraphElement>(null);
   const words = CONFIRM_WORDS[to];
@@ -649,7 +699,7 @@ function ConfirmStep({ enquiry, to, roomName, diarySays, saving, failure, onConf
       <label>
         <span>{words.noteLabel}</span>
         <textarea ref={noteRef} value={note} maxLength={1000} rows={3} disabled={saving}
-          onChange={(event) => { setNote(event.target.value); }}
+          onChange={(event) => { write(event.target.value); }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();

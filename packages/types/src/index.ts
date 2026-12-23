@@ -545,6 +545,7 @@ export {
   LayoutSnapshotPolicyBundleReferenceSchema,
   LayoutSnapshotGeneratorProvenanceSchema,
   CanonicalLayoutSnapshotV0Schema,
+  layoutStackedObjectIds,
   normalizeCanonicalLayoutSnapshot,
   stableCanonicalJson,
   canonicalLayoutSnapshotJson,
@@ -1048,6 +1049,14 @@ export {
   WorkspaceEntitlementInputSchema,
   CreateManagedOnboardingSchema,
   InviteWorkspaceMembersSchema,
+  ONBOARDING_REVIEW_FIELDS,
+  WORKSPACE_BILLING_FIELDS,
+  OnboardingReviewSeenSchema,
+  WorkspaceBillingSeenSchema,
+  setupFieldsChangedSinceSeen,
+  ONBOARDING_CHANGED_SINCE_SEEN,
+  BILLING_RECORD_INCOMPLETE,
+  ChangeWorkspaceEntitlementSchema,
   UpdateOnboardingProjectSchema,
   VerifyWorkspaceEntitlementSchema,
   OrganisationSchema,
@@ -1086,6 +1095,11 @@ export {
   type WorkspaceEntitlementInput,
   type CreateManagedOnboarding,
   type InviteWorkspaceMembers,
+  type OnboardingReviewField,
+  type WorkspaceBillingField,
+  type OnboardingReviewSeen,
+  type WorkspaceBillingSeen,
+  type ChangeWorkspaceEntitlement,
   type UpdateOnboardingProject,
   type VerifyWorkspaceEntitlement,
   type Organisation,
@@ -1205,6 +1219,7 @@ export {
   PROPOSAL_LAYOUT_ITEM_SHAPES,
   ProposalLayoutItemShapeSchema,
   MAX_PROPOSAL_LAYOUT_ITEMS,
+  MAX_PROPOSAL_ROOM_OUTLINE_POINTS,
   ProposalLayoutItemSchema,
   ProposalLayoutSnapshotSchema,
   ProposalFactsSchema,
@@ -2638,6 +2653,8 @@ export {
 export * from "./twin.js";
 export * from "./event-mission-control.js";
 export * from "./capture-intake.js";
+// Where a turned piece's corners stand on the floor (T-1027): one rule, for the check, the Event Architect and the sheet.
+export * from "./turned-footprint.js";
 export * from "./layout-validator.js";
 export * from "./event-architect.js";
 export * from "./event-architect-ops-reviewers.js";
@@ -2758,3 +2775,5 @@ export * from "./plan-envelope.js";
 // One person's file at a venue: the kinds, states and shape the API and the
 // Clients desk both keep to.
 export * from "./client-file.js";
+// A call or a note, kept where it belongs: on a person, an enquiry, a deal, an event or a booking (T-1023).
+export * from "./notes.js";

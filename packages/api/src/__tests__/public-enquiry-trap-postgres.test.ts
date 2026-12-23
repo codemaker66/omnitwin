@@ -283,11 +283,9 @@ describe.skipIf(target === undefined)("the public forms' hidden trap, on the mig
     // acknowledgement is recorded as held back; the team's is never queued.
     expect(await emailsOf(enquiryId)).toEqual({ "enquiry-acknowledged:(id)": "suppressed" });
     expect(handedAbout(String(payload.email))).toEqual([]);
-    // The enquiry before it was acknowledged and emailed to the team as usual.
+    // The enquiry before it was acknowledged, and the fallback address told, as usual.
     expect(await emailsOf(control)).toEqual({ "enquiry-acknowledged:(id)": "sent", "enquiry-new:(id):fallback": "sent" });
-    expect(handedAbout(String(asked(`${label}-control`)["email"])).map((each) => each.to)).toEqual(
-      expect.arrayContaining([asked(`${label}-control`)["email"], team]),
-    );
+    expect(handedAbout(String(asked(`${label}-control`)["email"])).map((each) => each.to)).toEqual([asked(`${label}-control`)["email"]]);
 
     // One line says so: the enquiry, its venue and the trap, nothing of the guest.
     const lines = logLines();
@@ -309,6 +307,14 @@ describe.skipIf(target === undefined)("the public forms' hidden trap, on the mig
     const enquiryId = enquiryIdOf(await enquire(payload));
     expect(await emailsOf(enquiryId)).toEqual({ "enquiry-acknowledged:(id)": "sent", "enquiry-new:(id):fallback": "sent" });
     expect(handedCount(String(payload.email))).toBe(1);
+    // The fallback address is told which venue, and nothing of the guest.
+    const told = handed.filter((each) => each.to === team);
+    expect(told.length).toBeGreaterThan(0);
+    for (const each of told) {
+      expect(each.html).toContain("An enquiry is waiting at TEST ONLY Trap Hall");
+      const words = each.html.toLowerCase();
+      for (const value of [...personal(payload), "2027-06-12", "june"]) expect(words, "the fallback email holds the guest's details").not.toContain(value);
+    }
     expect((await noticesAbout(String(payload.name))).length).toBe(4);
     expect(logLines().filter((line) => line.event === "enquiry.trapped" && line.enquiryId === enquiryId)).toEqual([]);
   }, 60_000);

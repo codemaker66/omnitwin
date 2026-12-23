@@ -2738,7 +2738,8 @@ describe.runIf(RUN_ENABLED)("phase layout PostgreSQL rehearsal", () => {
       const freezePid = await waitForStatementBlockedBy(observer, /insert\s+into\s+"phase_layout_snapshots"/iu, await backendPid(holder));
       const changing = requiredServer().inject({ method: "PATCH", url: `/venues/${SNAPSHOT.venueId}/spaces/${roomId}`, headers: authHeaders(), payload: { floorPlanOutline: CORRECTED_OUTLINE } }).then((response) => response);
       pending.push(changing);
-      await waitForStatementBlockedBy(observer, /update\s+"spaces"/iu, freezePid);
+      // The change takes the room before it judges it, so that read is where it waits.
+      await waitForStatementBlockedBy(observer, /from\s+"spaces"[\s\S]*for no key update/iu, freezePid);
       await holder.query("SELECT pg_advisory_unlock(hashtextextended($1, 0))", [holdKey]);
       held = false;
       const [frozenResponse, changedResponse] = await Promise.all([freezing, changing]);

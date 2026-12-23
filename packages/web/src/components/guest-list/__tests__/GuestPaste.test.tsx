@@ -167,6 +167,153 @@ describe("GuestPaste", () => {
     expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
   });
 
+  it("keeps the planner's own heading answer and columns while the pasted text is edited", () => {
+    const { onAdd } = paste("Ailsa\tFrasr\tBride's family\nChidi\tOkafor\tCollege");
+    fireEvent.change(screen.getByLabelText("Second name"), { target: { value: "1" } });
+    fireEvent.change(screen.getByLabelText("Party"), { target: { value: "2" } });
+    // A spelling is put right in the box, then a guest typed at the end of it.
+    fireEvent.change(screen.getByLabelText("Paste the names"), { target: { value: "Ailsa\tFraser\tBride's family\nChidi\tOkafor\tCollege" } });
+    fireEvent.change(screen.getByLabelText("Paste the names"), {
+      target: { value: "Ailsa\tFraser\tBride's family\nChidi\tOkafor\tCollege\nMorag\tKerr\tCollege" },
+    });
+    expect(screen.getByLabelText("Second name")).toHaveProperty("value", "1");
+    expect(screen.getByLabelText("Party")).toHaveProperty("value", "2");
+    fireEvent.click(screen.getByRole("button", { name: "Add 3 guests" }));
+    expect(added(onAdd)).toEqual([
+      { name: "Ailsa Fraser", party: "Bride's family" },
+      { name: "Chidi Okafor", party: "College" },
+      { name: "Morag Kerr", party: "College" },
+    ]);
+  });
+
+  it("keeps the planner's columns when the heading box is ticked or cleared", () => {
+    paste("Ailsa\tFraser\nChidi\tOkafor");
+    fireEvent.change(screen.getByLabelText("Second name"), { target: { value: "1" } });
+    fireEvent.click(screen.getByLabelText("The first row is a heading"));
+    expect(screen.getByLabelText("Second name")).toHaveProperty("value", "1");
+    expect(screen.getByText("The first guest will be added as: Chidi Okafor")).toBeTruthy();
+  });
+
+  it.each([
+    ["another sheet is pasted over the first", "Household\tDiet\tGuest\nKerr\tNone\tMorag Kerr"],
+    ["a column that was chosen is no longer there", "Ailsa\tFraser\nChidi\tOkafor"],
+  ])("reads the columns afresh when %s, and says so", (_, next) => {
+    paste("Ailsa\tFraser\tCollege\nChidi\tOkafor\tCollege");
+    const reread = /The columns were read again, so your own choices are gone\./;
+    fireEvent.change(screen.getByLabelText("Party"), { target: { value: "2" } });
+    expect(screen.getByRole("status").textContent).not.toMatch(reread);
+    fireEvent.change(screen.getByLabelText("Paste the names"), { target: { value: next } });
+    expect(screen.getByLabelText("Party")).not.toHaveProperty("value", "2");
+    expect(screen.getByRole("status").textContent).toMatch(reread);
+    // The planner answers again: there is nothing left to say.
+    fireEvent.change(screen.getByLabelText("Party"), { target: { value: "" } });
+    expect(screen.getByRole("status").textContent).not.toMatch(reread);
+  });
+
+  it("says nothing about choices the planner never made", () => {
+    paste("Ailsa\tFraser\nChidi\tOkafor");
+    fireEvent.change(screen.getByLabelText("Paste the names"), { target: { value: "Morag Kerr" } });
+    expect(screen.getByRole("status").textContent).toBe("1 name found. Only names and parties are taken.");
+  });
+
+  it("says what was found, and what was left out, in a status region that was there before the paste, with no name in it", () => {
+    render(<GuestPaste roomLeft={GUESTS_MAX} onAdd={() => undefined} />);
+    const region = screen.getByRole("status");
+    expect(region.textContent).toBe("");
+    expect(region.getAttribute("aria-atomic")).toBe("true");
+    fireEvent.change(screen.getByLabelText("Paste the names"), { target: { value: `Name\tParty\n${CANARY} Fraser\tCollege\n${"B".repeat(81)}\tCollege` } });
+    expect(screen.getByRole("status")).toBe(region);
+    expect(region.textContent).toContain("1 name found. Only names and parties are taken.");
+    expect(region.textContent).toContain("1 row was left out: 1 name over 80 characters.");
+    expect(region.textContent).not.toContain(CANARY);
+  });
+
+  it("asks which column holds the names, and offers no Add, when no heading looks like one", () => {
+    const { onAdd } = paste("Diet\tEmail\nNut allergy\tada@example.test");
+    expect(screen.getByText("None of these columns looks like names. Choose the one that holds them.").closest("[role='status']")).not.toBeNull();
+    expect(screen.getByLabelText("Name")).toHaveProperty("value", "");
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add 1 guest" }));
+    expect(added(onAdd)).toEqual([{ name: "ada@example.test", party: "" }]);
+  });
+
+  it("shows a line with a comma in it before it is added as one name, and divides it when the planner says so", () => {
+    const { onAdd } = paste("Jo Hall\nAda Bell,Nut allergy");
+    const divide = screen.getByLabelText("Commas divide the columns");
+    expect(divide).toHaveProperty("checked", false);
+    expect(screen.getByText("A line with a comma will be added as one name: Ada Bell,Nut allergy")).toBeTruthy();
+    fireEvent.click(divide);
+    expect(screen.queryByText(/will be added as one name/)).toBeNull();
+    expect(screen.getByLabelText("Name")).toHaveProperty("value", "0");
+    fireEvent.click(screen.getByRole("button", { name: "Add 2 guests" }));
+    expect(added(onAdd)).toEqual([{ name: "Jo Hall", party: "" }, { name: "Ada Bell", party: "" }]);
+  });
+
+  it("asks nothing about commas where every line has the same number of them, or none", () => {
+    paste("Name,Diet\nAda Bell,None");
+    expect(screen.queryByLabelText("Commas divide the columns")).toBeNull();
+  });
+
+  it("says when a line has more commas than the heading, and shows that line as it will be added", () => {
+    const { onAdd } = paste("Name,Party\nAda Bell,Choir\nSmith, Ian,The Smiths");
+    expect(screen.getByRole("status").textContent).toContain(
+      "1 line has more commas than the heading, so its name or party may be wrong. If a comma is inside a name, write that name without it in the box above.",
+    );
+    const shown = screen.getByText("A line with more commas than the heading will be added as: Smith, party: Ian");
+    expect(shown.getAttribute("translate")).toBe("no");
+    expect(screen.getByRole("status").textContent).not.toContain("Smith");
+
+    fireEvent.change(screen.getByLabelText("Paste the names"), { target: { value: "Name,Party\nAda Bell,Choir\nIan Smith,The Smiths" } });
+    expect(screen.queryByText(/more commas than the heading/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add 2 guests" }));
+    expect(added(onAdd)).toEqual([{ name: "Ada Bell", party: "Choir" }, { name: "Ian Smith", party: "The Smiths" }]);
+  });
+
+  it("counts the lines with more commas than the heading, and shows the first of them that will be added", () => {
+    paste("Name,Diet\nAda Bell,None\n, Smith,None\nKerr, Morag,None\nHall, Jo,None");
+    expect(screen.getByRole("status").textContent).toContain("3 lines have more commas than the heading, so their names or parties may be wrong.");
+    expect(screen.getByRole("status").textContent).toContain("1 row was left out: 1 with no name.");
+    expect(screen.getByText("A line with more commas than the heading will be added as: Kerr")).toBeTruthy();
+  });
+
+  it("says that the first line was read as the heading, and shows it as it was pasted, until the planner says that it is a guest", () => {
+    // "Email" heads a column; here it is how each of them was asked.
+    const { onAdd } = paste("Ailsa Fraser\tEmail\nIan Smith\tPhone\nMorag Kerr\tEmail");
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("The first line was read as the heading, so it is not added.");
+    // The line holds a name: it stands beside the tick that changes it, never in what is read out.
+    expect(status.textContent).not.toContain("Ailsa");
+    const line = screen.getByText(/^The first line, as it was pasted:/);
+    expect(line.textContent).toBe("The first line, as it was pasted: Ailsa Fraser\tEmail");
+    expect(line.getAttribute("translate")).toBe("no");
+    const tick = screen.getByLabelText("The first row is a heading");
+    expect(tick.getAttribute("aria-describedby")).toBe(line.id);
+
+    fireEvent.click(tick);
+    expect(screen.queryByText(/was read as the heading/)).toBeNull();
+    expect(screen.queryByText(/as it was pasted/)).toBeNull();
+    expect(tick.hasAttribute("aria-describedby")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Add 3 guests" }));
+    expect(added(onAdd).map((guest) => guest.name)).toEqual(["Ailsa Fraser", "Ian Smith", "Morag Kerr"]);
+  });
+
+  it("does not say that it read a heading where there is none, or where the planner said so", () => {
+    paste("Ailsa Fraser\tMeal\nIan Smith\tEvening");
+    expect(screen.queryByText(/was read as the heading/)).toBeNull();
+    fireEvent.click(screen.getByLabelText("The first row is a heading"));
+    expect(screen.getByRole("button", { name: "Add 1 guest" })).toBeTruthy();
+    expect(screen.queryByText(/was read as the heading/)).toBeNull();
+  });
+
+  it("cuts a very long heading, and marks the cut", () => {
+    paste(`Name\t${"Question ".repeat(60)}\nAilsa Fraser\tYes`);
+    const line = screen.getByText(/^The first line, as it was pasted:/).textContent ?? "";
+    expect(line.startsWith("The first line, as it was pasted: Name\tQuestion Question")).toBe(true);
+    expect(line.endsWith("…")).toBe(true);
+    expect(line.length).toBeLessThan(260);
+  });
+
   it("can be closed when the list already has guests", () => {
     const onClose = vi.fn<() => void>();
     render(<GuestPaste roomLeft={10} onAdd={() => undefined} onClose={onClose} />);

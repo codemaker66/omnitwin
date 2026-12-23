@@ -561,11 +561,11 @@ describe.skipIf(target === undefined)("requests on migrated PostgreSQL", () => {
     expect(sentTo).toHaveLength(sentCount);
   });
 
-  it("never escalates a request somebody has already answered", async () => {
+  it("never escalates a request somebody has taken", async () => {
     const f = await fixture(180);
     const made = await createRequestCore(db, f.hallkeeper, f.venueId, press(f));
     if (!("request" in made)) throw new Error("expected a request");
-    await transitionRequestCore(db, f.staff, made.request.id, { to: "acknowledged" });
+    await transitionRequestCore(db, f.staff, made.request.id, { to: "accepted" });
 
     const escalated = await escalate(db, {
       now: new Date(Date.now() + 200_000),

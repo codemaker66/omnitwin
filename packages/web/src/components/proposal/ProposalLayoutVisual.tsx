@@ -1,11 +1,16 @@
 import type { ReactElement } from "react";
 import type { ProposalLayoutItemKind, ProposalLayoutSnapshot } from "@omnitwin/types";
+import { layoutLeavesOut } from "./proposal-document-format.js";
 
 // ---------------------------------------------------------------------------
 // ProposalLayoutVisual — read-only top-down SVG of the proposed layout
 // (T-427 phase 7). Pure: it renders only the client-safe snapshot geometry
 // (room dimensions + furniture footprints in metres), never internal IDs or
 // editable controls. z (depth) maps to the SVG y-axis for a true plan view.
+//
+// A layout keeps a piece's turn about the axis that points up. Seen from above
+// with z running down the page, that turn goes the other way round from an
+// SVG's, whose positive angles go clockwise: so the drawing turns by minus it.
 // ---------------------------------------------------------------------------
 
 const VIEW_TARGET_PX = 680;
@@ -51,7 +56,10 @@ export function ProposalLayoutVisual({
   const roomSize = snapshot.roomSizeWithheld === true
     ? ""
     : `, room about ${snapshot.roomWidthM.toFixed(1)} by ${snapshot.roomLengthM.toFixed(1)} metres`;
-  const summary = `Read-only top-down plan of the proposed layout: ${String(tables)} tables, ${String(chairs)} seats${roomSize}.`;
+  // The counts are of what is drawn: where that is not every piece, it says so with them.
+  const leftOut = layoutLeavesOut(snapshot);
+  const summary = `Read-only top-down plan of the proposed layout: ${String(tables)} tables, ${String(chairs)} seats${roomSize}.${leftOut === null ? "" : ` ${leftOut}`}`;
+  const roomLook = { fill: "#ffffff", stroke: "#55655c", strokeWidth: 1.5 } as const;
 
   return (
     <svg
@@ -62,16 +70,9 @@ export function ProposalLayoutVisual({
       width="100%"
       style={{ display: "block", maxHeight: 460 }}
     >
-      <rect
-        x={PAD_PX}
-        y={PAD_PX}
-        width={roomW}
-        height={roomH}
-        rx={8}
-        fill="#ffffff"
-        stroke="#55655c"
-        strokeWidth={1.5}
-      />
+      {snapshot.outline === undefined
+        ? <rect x={PAD_PX} y={PAD_PX} width={roomW} height={roomH} rx={8} {...roomLook} />
+        : <polygon points={snapshot.outline.map((corner) => `${String(PAD_PX + corner.xM * scale)},${String(PAD_PX + corner.zM * scale)}`).join(" ")} strokeLinejoin="round" {...roomLook} />}
       {snapshot.items.map((item, index) => {
         const cx = PAD_PX + item.xM * scale;
         const cy = PAD_PX + item.zM * scale;
@@ -96,7 +97,7 @@ export function ProposalLayoutVisual({
             fill={fill}
             stroke={stroke}
             strokeWidth={1}
-            transform={`rotate(${String(item.rotationDeg)} ${String(cx)} ${String(cy)})`}
+            transform={`rotate(${String(-item.rotationDeg)} ${String(cx)} ${String(cy)})`}
           />
         );
       })}

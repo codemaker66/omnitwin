@@ -115,10 +115,20 @@ describe("which unanswered request is due to escalate", () => {
     expect(selectDueRequestEscalations([base], new Date("2026-09-16T14:02:59.000Z"))).toEqual([]);
   });
 
-  it("stops the moment somebody says they have seen it", () => {
-    expect(selectDueRequestEscalations([{ ...base, state: "acknowledged" }], now)).toEqual([]);
+  it("stops the moment somebody has it, and not when somebody only says they have seen it (T-1034)", () => {
+    expect(selectDueRequestEscalations([{ ...base, state: "acknowledged" }], now).map((row) => row.id)).toEqual(["r-1"]);
+    expect(selectDueRequestEscalations([{ ...base, state: "acknowledged" }], new Date("2026-09-16T14:02:59.000Z"))).toEqual([]);
     expect(selectDueRequestEscalations([{ ...base, state: "accepted" }], now)).toEqual([]);
+    expect(selectDueRequestEscalations([{ ...base, state: "underway" }], now)).toEqual([]);
     expect(selectDueRequestEscalations([{ ...base, state: "resolved" }], now)).toEqual([]);
+  });
+
+  it("leaves a request seen and left more than a day ago, which the first pass would otherwise raise all at once", () => {
+    const seen = { ...base, state: "acknowledged" as const };
+    expect(selectDueRequestEscalations([seen], new Date("2026-09-17T14:02:59.999Z")).map((row) => row.id)).toEqual(["r-1"]);
+    expect(selectDueRequestEscalations([seen], new Date("2026-09-17T14:03:00.000Z"))).toEqual([]);
+    // One nobody has even seen escalates however late the pass comes.
+    expect(selectDueRequestEscalations([base], new Date("2026-09-20T14:03:00.000Z")).map((row) => row.id)).toEqual(["r-1"]);
   });
 
   it("escalates a reopened request nobody has taken again, past its window, once (supplier-requests-2)", () => {

@@ -4,6 +4,7 @@ import type { AIAssistantStatus } from "@omnitwin/types";
 import { ApiError } from "../../../api/client.js";
 import type { Enquiry, EnquiryPage, EnquiryStageCounts } from "../../../api/enquiries.js";
 import type { VenueDetail } from "../../../api/spaces.js";
+import { forgetAllDeskWords } from "../desk-words.js";
 import { EnquiriesView } from "../EnquiriesView.js";
 import { canOpenDashboardView } from "../../../pages/DashboardPage.js";
 
@@ -99,7 +100,10 @@ beforeEach(() => {
   mocks.getVenue.mockResolvedValue(VENUE);
 });
 
-afterEach(() => { cleanup(); });
+afterEach(() => {
+  cleanup();
+  forgetAllDeskWords();
+});
 
 async function openAlice(
   state: string,
@@ -194,7 +198,7 @@ describe("Create opportunity lands on the deal", () => {
 
   it("says beside the button when the deal could not be made, and goes nowhere", async () => {
     const onOpenOpportunity = vi.fn<(opportunityId: string) => void>();
-    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(new Error("Unavailable"));
+    mocks.createOpportunityFromEnquiry.mockRejectedValueOnce(new ApiError(403, "Not allowed", "FORBIDDEN"));
     await openAlice("under_review", { canCreateOpportunity: true, onOpenOpportunity });
     fireEvent.click(screen.getByTestId("create-opportunity-from-enquiry"));
     expect((await screen.findByRole("alert")).textContent).toBe("The opportunity could not be created. Nothing was changed; try again.");

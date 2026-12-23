@@ -3,7 +3,7 @@ import rawBody from "fastify-raw-body";
 import { afterEach, describe, expect, it } from "vitest";
 import { EnvSchema } from "../env.js";
 import type { Database } from "../db/client.js";
-import { depositPaymentsFrom, WebhookSignatureError, type DepositPayments } from "../services/payments/deposit-gateway.js";
+import { LIVE_DEPOSITS_CAN_BE_KEPT, depositPaymentsFrom, WebhookSignatureError, type DepositPayments } from "../services/payments/deposit-gateway.js";
 import { stripeWebhookRoutes } from "../routes/stripe-webhook.js";
 import { TEST_WEBHOOK_SECRET, TestDepositGateway, stripeEvent, stripeSignature } from "./helpers/payments-db.js";
 
@@ -75,6 +75,21 @@ describe("the payment routes refuse what startup would", () => {
     const live = new TestDepositGateway(LIVE_KEY);
     expect(live.mode).toBe("live");
     expect(depositPaymentsFrom({ ...config, STRIPE_SECRET_KEY: TEST_KEY }, () => live).status).toBe("refused");
+  });
+
+  // The payments table refuses a live payment (deposit_payments_test_mode_only): a page Stripe opened and nobody could
+  // record would take a client's money unseen. So the flag alone opens nothing until a migration lets one be kept.
+  it("is refused for a live key even with the flag while a live payment cannot be kept, and never builds a gateway for it", () => {
+    let built = 0;
+    const live = (kept?: boolean) => depositPaymentsFrom(
+      { ...config, STRIPE_SECRET_KEY: LIVE_KEY, STRIPE_LIVE_PAYMENTS_ALLOWED: "true" }, () => { built += 1; return new TestDepositGateway(LIVE_KEY); }, kept,
+    );
+    expect(LIVE_DEPOSITS_CAN_BE_KEPT).toBe(false);
+    expect(live().status).toBe("refused");
+    expect(built).toBe(0);
+    expect(depositPaymentsFrom({ ...config, STRIPE_SECRET_KEY: TEST_KEY, STRIPE_LIVE_PAYMENTS_ALLOWED: "true" }, () => new TestDepositGateway(LIVE_KEY)).status).toBe("refused");
+    // Once one can be kept, the flag decides, as before.
+    expect(live(true).status).toBe("ready");
   });
 
   it("is ready, in test mode, with a test key", () => {

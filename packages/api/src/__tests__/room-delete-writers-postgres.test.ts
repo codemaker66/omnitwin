@@ -10,6 +10,7 @@ import * as schema from "../db/schema.js";
 import { bookingRoutes } from "../routes/bookings.js";
 import { eventPhaseRoutes, eventRoutes } from "../routes/events.js";
 import { spaceRoutes } from "../routes/spaces.js";
+import { venueRoutes } from "../routes/venues.js";
 import { createBookingCore, transitionBookingCore, updateBookingCore, type MutationActor } from "../services/booking-mutations.js";
 import { insertBoundBookings } from "../services/event-binding.js";
 import { proposeWindowCore } from "../services/window-proposals.js";
@@ -22,7 +23,8 @@ import { proposeWindowCore } from "../services/window-proposals.js";
 // write that meets a delete in progress waits for it and is refused with
 // nothing written, and a write that took the room first is counted and
 // refuses the delete. Nothing reaches a deleted room by a later edit either,
-// and a phase of an event that has ended holds no room.
+// and a phase of an event that has ended holds no room. A venue's delete and
+// the bookings made in its rooms wait for each other in the same way.
 //
 // Never loads .env and never falls back to DATABASE_URL. The target is the
 // explicitly named disposable cluster the request tests use.
@@ -56,6 +58,7 @@ describe.skipIf(target === undefined)("a room being deleted and the writes that 
     await migrate(drizzle(pool), { migrationsFolder: resolve(import.meta.dirname, "../../drizzle") });
     db = drizzle(pool, { schema });
     server = Fastify();
+    await server.register(venueRoutes, { db, prefix: "/venues" });
     await server.register(spaceRoutes, { db, prefix: "/venues/:venueId/spaces" });
     await server.register(bookingRoutes, { db, prefix: "/bookings" });
     await server.register(eventRoutes, { db, prefix: "/events" });
@@ -148,8 +151,8 @@ describe.skipIf(target === undefined)("a room being deleted and the writes that 
 
   it("counts a booking that took the room first, so the delete waits for it and refuses", async () => {
     const f = await fixture();
-    // The booking pauses after taking the room: its new event waits on the
-    // venue row, which the delete never touches.
+    // The booking pauses after taking the room: it takes the venue row next,
+    // which a room's delete never touches.
     const venueHolder = await pool.connect();
     try {
       await venueHolder.query("BEGIN");
@@ -174,6 +177,57 @@ describe.skipIf(target === undefined)("a room being deleted and the writes that 
     }
     const [room] = await db.select().from(schema.spaces).where(eq(schema.spaces.id, f.hall));
     expect(room?.deletedAt).toBeNull();
+  });
+
+  const dropVenue = async (venueId: string) => {
+    const id = randomUUID();
+    await db.insert(schema.users).values({ id, venueId: null, name: "Platform", email: `${id}@room-writers.invalid`, role: "admin", platformRole: "admin" });
+    const authorization = `Bearer ${JSON.stringify({ id, email: `${id}@room-writers.invalid`, name: "Platform", role: "admin", venueId: null, platformRole: "admin" })}`;
+    return server.inject({ method: "DELETE", url: `/venues/${venueId}`, headers: { authorization } });
+  };
+
+  it("refuses a booking made while its venue is being deleted, and writes nothing", async () => {
+    const f = await fixture();
+    const starts = ahead(30);
+    const deleting = await pool.connect();
+    try {
+      await deleting.query("BEGIN");
+      await deleting.query("SELECT id FROM venues WHERE id = $1 FOR UPDATE", [f.venueId]);
+      await deleting.query("UPDATE venues SET deleted_at = now(), updated_at = now() WHERE id = $1", [f.venueId]);
+      const making = createBookingCore(db, f.admin, {
+        venueId: f.venueId, spaceId: f.hall, kind: "ink", title: "The Smith wedding",
+        startsAt: starts.toISOString(), endsAt: new Date(starts.getTime() + 6 * HOUR).toISOString(),
+      });
+      await waitForLockWaits(1, await pid(deleting));
+      await deleting.query("COMMIT");
+      expect(await making).toMatchObject({ ok: false });
+    } finally {
+      await deleting.query("ROLLBACK").catch(() => undefined);
+      deleting.release();
+    }
+    expect(await roomRows(f.hall)).toEqual({ booked: [], phased: [] });
+    expect(await db.select().from(schema.events).where(eq(schema.events.venueId, f.venueId))).toEqual([]);
+  });
+
+  it("counts a booking that got in first, so the venue's delete waits for it and refuses", async () => {
+    const f = await fixture();
+    const starts = ahead(30);
+    // A booking as it is made, held open just before it is committed: the
+    // delete is asked for inside, and answers once the booking is in.
+    const { deleting } = await db.transaction(async (tx) => {
+      expect((await createBookingCore(tx, f.admin, {
+        venueId: f.venueId, spaceId: f.hall, kind: "ink", title: "The Smith wedding",
+        startsAt: starts.toISOString(), endsAt: new Date(starts.getTime() + 6 * HOUR).toISOString(),
+      })).ok).toBe(true);
+      const asked = dropVenue(f.venueId);
+      await waitForLockWaits(1, 0);
+      return { deleting: asked };
+    });
+    const refused = await deleting;
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(JSON.parse(refused.body)).toMatchObject({ code: "VENUE_HAS_BOOKINGS", details: { bookings: 1, phases: 0 } });
+    const [venue] = await db.select().from(schema.venues).where(eq(schema.venues.id, f.venueId));
+    expect(venue?.deletedAt).toBeNull();
   });
 
   it("refuses a booking moved into a room being deleted, or moved in time within it, and leaves it as it was", async () => {

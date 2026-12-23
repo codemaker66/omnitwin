@@ -326,8 +326,15 @@ export interface NewEnquiryData {
   readonly eventDate: string | null;
   readonly guestCount: number | null;
   readonly message: string | null;
-  readonly dashboardUrl: string;
+  /** Where the team opens this enquiry, behind their sign-in (routes/public-enquiries.ts
+   *  enquiryDeskUrl): never a guest's own or public address, never a secret. */
+  readonly enquiryUrl: string;
+  /** The guest sent their layout with it from the planner: it opens from the enquiry. */
+  readonly layoutSent: boolean;
 }
+
+/** The note under the team's button: where it leads, and that a sign-in comes first. */
+export const ENQUIRY_LINK_NOTE = "Opens in Venviewer. Sign in if you are asked.";
 
 export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
   return (
@@ -363,10 +370,14 @@ export function NewEnquiryEmail(props: NewEnquiryData): ReactElement {
           <Text style={{ fontSize: 14, lineHeight: 1.5, color: HOUSE["ink-1"], margin: 0 }}>{props.message}</Text>
         </Section>
       )}
+      {props.layoutSent && (
+        <Text style={paragraphStyle}>They sent their layout with it. It opens from the enquiry.</Text>
+      )}
       <Section style={{ marginTop: 20 }}>
-        <Button href={props.dashboardUrl} style={buttonStyle}>
-          View in Dashboard
+        <Button href={props.enquiryUrl} style={buttonStyle}>
+          {props.layoutSent ? "Open the enquiry and layout" : "Open the enquiry"}
         </Button>
+        <Text style={{ margin: "10px 0 0", fontSize: 13, lineHeight: 1.5, color: HOUSE.forest }}>{ENQUIRY_LINK_NOTE}</Text>
       </Section>
     </Layout>
   );
@@ -379,6 +390,49 @@ export async function newEnquiryNotification(
   const subject = data.eventType !== null ? `${about} — ${data.eventType}` : about;
   const html = await render(<NewEnquiryEmail {...data} />);
   return { subject, html };
+}
+
+// ---------------------------------------------------------------------------
+// enquiryNobodyIsToldOf — sent to the deployment's one fallback address
+//
+// A venue whose team has no sales, manager or hallkeeper account has nobody
+// newEnquiryNotification goes to. The fallback address serves every venue, so
+// whoever reads it may work for another one: it is told which venue needs an
+// account, and nothing of the guest, their event or their words.
+// ---------------------------------------------------------------------------
+
+export interface EnquiryNobodyIsToldOfData {
+  readonly venueName: string;
+  readonly dashboardUrl: string;
+}
+
+export function EnquiryNobodyIsToldOfEmail({ venueName, dashboardUrl }: EnquiryNobodyIsToldOfData): ReactElement {
+  return (
+    <Layout label="New Enquiry" preview={`${venueName} has an enquiry nobody there is emailed about`}>
+      <Heading style={h2Style()}>{`An enquiry is waiting at ${venueName}`}</Heading>
+      <Text style={paragraphStyle}>
+        {`Nobody at ${venueName} has an account that is emailed about new enquiries, so this came to you instead. The guest has been told that their enquiry was sent to the events team.`}
+      </Text>
+      <Text style={paragraphStyle}>
+        Their details are kept with the enquiry and left out of this email, because this address is not the venue’s own.
+      </Text>
+      <Text style={paragraphStyle}>
+        {`To have it answered, give someone at ${venueName} a sales, manager or hallkeeper account. New enquiries are then emailed to them.`}
+      </Text>
+      <Section style={{ marginTop: 20 }}>
+        <Button href={dashboardUrl} style={buttonStyle}>
+          Open Venviewer
+        </Button>
+      </Section>
+    </Layout>
+  );
+}
+
+export async function enquiryNobodyIsToldOf(
+  data: EnquiryNobodyIsToldOfData,
+): Promise<{ subject: string; html: string }> {
+  const html = await render(<EnquiryNobodyIsToldOfEmail {...data} />);
+  return { subject: `An enquiry is waiting at ${data.venueName}, and nobody there is emailed about it`, html };
 }
 
 // ---------------------------------------------------------------------------

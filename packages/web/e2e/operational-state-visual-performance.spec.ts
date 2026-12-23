@@ -1051,7 +1051,9 @@ async function mockAdminRegistryRoutes(page: Page): Promise<void> {
   });
   await page.route(`${API}/venues`, (route) => {
     if (route.request().method() === "POST") {
-      void route.fulfill({ status: 500, json: { error: "t469 create venue failure" } });
+      // A refusal: after a server's own failure the page reads the registry
+      // again before it says anything (AdminPanel.test.tsx).
+      void route.fulfill({ status: 400, json: { error: "t469 create venue failure" } });
       return;
     }
     void route.fulfill({ json: { data: [venueFixture()] } });
@@ -1524,6 +1526,7 @@ test.describe("T-469 operational route visual and CDP frame-budget pass", () => 
     await expect(page.getByRole("heading", { name: "Clients & access", exact: true })).toBeVisible();
     await page.locator("summary").filter({ hasText: /^Setup review and billing$/u }).click();
     await expect(page.getByRole("heading", { name: "Setup review", exact: true })).toBeVisible();
+    await page.getByLabel("Current step for Trades Hall deployment").fill("Owner accepted by telephone.");
     await page.getByRole("button", { name: "Save setup review for Trades Hall deployment" }).click();
     const projectError = page.getByRole("alert");
     await expect(projectError).toContainText("t469 project gate failure");

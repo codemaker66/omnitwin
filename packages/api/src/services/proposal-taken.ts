@@ -1,6 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import {
   CanonicalJsonValueSchema,
+  MAX_PROPOSAL_LAYOUT_ITEMS,
   sha256Hex,
   stableCanonicalJson,
   type ProposalFacts,
@@ -124,6 +125,10 @@ function tenths(degrees: number): number {
 export interface DrawnLayout {
   readonly room: readonly [number, number];
   readonly items: readonly string[];
+  /** The room's corners, or null where the version did not keep them. */
+  readonly outline: readonly string[] | null;
+  /** Pieces the drawing leaves out, or null for a full drawing saved before they were counted. */
+  readonly omitted: number | null;
 }
 
 /** The drawing in a form two readings of an untouched layout always share:
@@ -133,12 +138,25 @@ export function drawnLayout(snapshot: ProposalLayoutSnapshot): DrawnLayout {
   const items = snapshot.items.map((item) => [
     item.kind, item.shape, mm(item.xM), mm(item.zM), mm(item.widthM), mm(item.depthM), tenths(item.rotationDeg),
   ].join("|")).sort();
-  return { room: [mm(snapshot.roomWidthM), mm(snapshot.roomLengthM)], items };
+  return {
+    room: [mm(snapshot.roomWidthM), mm(snapshot.roomLengthM)],
+    items,
+    outline: snapshot.outline === undefined ? null : snapshot.outline.map((corner) => `${String(mm(corner.xM))}|${String(mm(corner.zM))}`),
+    omitted: snapshot.itemsOmitted ?? (snapshot.items.length < MAX_PROPOSAL_LAYOUT_ITEMS ? 0 : null),
+  };
+}
+
+/** What only one of the two versions kept is not a change to the layout: an
+ *  older version did not keep it. */
+function sameWhereKept<T>(a: T | null, b: T | null, same: (x: T, y: T) => boolean): boolean {
+  return a === null || b === null || same(a, b);
 }
 
 function sameDrawing(a: DrawnLayout, b: DrawnLayout): boolean {
   return a.room[0] === b.room[0] && a.room[1] === b.room[1]
-    && a.items.length === b.items.length && a.items.every((item, index) => item === b.items[index]);
+    && a.items.length === b.items.length && a.items.every((item, index) => item === b.items[index])
+    && sameWhereKept(a.outline, b.outline, (x, y) => x.length === y.length && x.every((corner, index) => corner === y[index]))
+    && sameWhereKept(a.omitted, b.omitted, (x, y) => x === y);
 }
 
 /** The drawing a version saved now would show, against the one `before`
@@ -167,7 +185,9 @@ export function nextVersionBasis(basedOn: number, proposal: TakenFrom, taken: Ta
     configurationId: proposal.configurationId,
     opportunityId: proposal.opportunityId,
     enquiryId: proposal.enquiryId,
-    layout: drawn === null ? null : { room: [...drawn.room], items: [...drawn.items] },
+    layout: drawn === null ? null : {
+      room: [...drawn.room], items: [...drawn.items], outline: drawn.outline === null ? null : [...drawn.outline], omitted: drawn.omitted,
+    },
     facts: { ...taken.facts },
   });
   return sha256Hex(`${PROPOSAL_NEXT_BASIS_DOMAIN_PREFIX}${stableCanonicalJson(canonical)}`);

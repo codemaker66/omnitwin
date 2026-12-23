@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Link, useLocation } from "react-router-dom";
 import { KitGate } from "../components/guest-list/KitGate.js";
@@ -7,9 +7,14 @@ import {
   calendarDay,
   counted,
   NOT_KEPT,
+  NOT_KEPT_CHANGES,
   NOT_OPENED,
   NOT_YET_PRINTED,
+  noTableWords,
+  NOTHING_TO_PRINT,
   noticeWords,
+  OTHER_SHEET,
+  STILL_NOT_OPENED,
   weekday,
 } from "../components/guest-list/words.js";
 import { ActivityIndicator, ActivityStatus } from "../components/shared/Activity.js";
@@ -44,13 +49,6 @@ const SHEETS: readonly { readonly sheet: Sheet; readonly label: string }[] = [
   { sheet: "host-guide", label: "Host & VIP guide" },
   { sheet: "covers", label: "Covers for the caterer" },
 ];
-
-/**
- * Ten 90 by 55 mm cards take 275 mm of A4's 297, more than the 14 mm margins
- * leave, so while the place cards are shown their pages get margins of their
- * own. One sheet shows at a time, so this needs no named page.
- */
-const CARDS_PAGE_STYLE = "@media print{@page{size:A4;margin:10mm 14mm}}";
 
 export function GuestPaperPage({
   store,
@@ -93,6 +91,11 @@ function listAddress(planId: string): string {
 /** "Saturday 12 June 2027", or null when the list has no date. */
 function eventDay(list: GuestList): string | null {
   return list.eventDate === null ? null : `${weekday(list.eventDate)} ${calendarDay(list.eventDate)}`;
+}
+
+/** The list on the screen is no longer the one its version names. Said on the screen only: a print records its own version first. */
+function changedSinceVersion(list: GuestList): boolean {
+  return versionLine(list) !== NOT_YET_PRINTED && list.changedSincePrint;
 }
 
 /**
@@ -211,6 +214,7 @@ function GuestPaper({
   const openPlan = useGuestListStore((s) => s.planId);
   const phase = useGuestListStore((s) => s.phase);
   const list = useGuestListStore((s) => s.list);
+  const unread = useGuestListStore((s) => s.unread);
   const read = useOpenedList(planId, store);
   // While this page is here, a save another tab was busy over is tried again; once it has gone, nothing is.
   useEffect(() => {
@@ -228,6 +232,10 @@ function GuestPaper({
     );
   } else if (phase === "unreadable" || list === null) {
     body = <Unreadable planId={planId} />;
+  } else if (unread && list.guests.length === 0 && list.tables.length === 0) {
+    // The empty list the page works on until the device can be read. Printed, it would say "0 covers" of a list
+    // nobody has seen. Once the planner has built a list on it, that list prints like any other.
+    body = <NotOpened planId={planId} />;
   } else {
     body = <ReadyPaper planId={planId} list={list} photoStore={photoStore} />;
   }
@@ -242,6 +250,35 @@ function Unreadable({ planId }: { readonly planId: string }): ReactElement {
       <p className="gp-alone__action">
         <Link className="gp-button gp-button--primary" to={listAddress(planId)}>Back to the list</Link>
       </p>
+    </main>
+  );
+}
+
+/** What is kept here could not be read: there may be a list, and nothing is known of it. */
+function NotOpened({ planId }: { readonly planId: string }): ReactElement {
+  const [trying, setTrying] = useState(false);
+  const [tried, setTried] = useState(false);
+  const tryAgain = async (): Promise<void> => {
+    if (trying) return;
+    setTrying(true);
+    setTried(false);
+    // A read that succeeds takes this page away, and shows the sheet.
+    await useGuestListStore.getState().refresh();
+    setTrying(false);
+    setTried(true);
+  };
+  return (
+    <main className="gp-alone">
+      <h1 className="gp-alone__title">{PAGE_TITLE}</h1>
+      <p className="gp-alone__lede" role="alert">{NOTHING_TO_PRINT}</p>
+      <p className="gp-alone__action">
+        <button type="button" className="gp-button gp-button--primary" aria-busy={trying} aria-disabled={trying} onClick={() => { void tryAgain(); }}>
+          {trying && <ActivityIndicator size={16} />}
+          Try again
+        </button>
+        <Link className="gp-button" to={listAddress(planId)}>Back to the list</Link>
+      </p>
+      <p className="gp-alone__tried" role="status">{tried ? STILL_NOT_OPENED : ""}</p>
     </main>
   );
 }
@@ -297,10 +334,13 @@ interface PrintControl {
   /** The last press printed while something its wait was for was not ready (beforePrint answered false). */
   readonly printedShort: boolean;
   readonly dismissShort: () => void;
+  /** The last press ended with nothing printed, as the planner had gone to another sheet. */
+  readonly otherSheet: boolean;
+  readonly dismissOtherSheet: () => void;
 }
 
 /** Print: the fonts, then the version recorded and kept on the device, then the browser's print. */
-function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
+function usePrint(sheet: Sheet, beforePrint?: () => Promise<boolean>): PrintControl {
   const busy = useRef(false);
   /** True only while the button's own call of the browser's print runs: the print it fires is already recorded. */
   const ours = useRef(false);
@@ -308,6 +348,10 @@ function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
   const here = useRef(false);
   const [printing, setPrinting] = useState(false);
   const [printedShort, setPrintedShort] = useState(false);
+  const [otherSheet, setOtherSheet] = useState(false);
+  /** The sheet on the screen: what the browser's print would lay out now. */
+  const shown = useRef(sheet);
+  useLayoutEffect(() => { shown.current = sheet; }, [sheet]);
 
   // The browser's own Print command (a menu, a keyboard shortcut) records the
   // version too, so a list changed since its last print does not go out under
@@ -357,8 +401,6 @@ function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
     };
   }, []);
 
-  // Read afresh after each wait: the planner may leave while one runs.
-  const stillHere = (): boolean => here.current;
   /** The page's list says it has changed since its last print. */
   const changedSincePrint = (): boolean => useGuestListStore.getState().list?.changedSincePrint === true;
   /**
@@ -377,7 +419,10 @@ function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
   // browser's own Print command, another page of the app) may have changed it. Whether anything
   // still waits is read from the page's state, but in the same step as a flush answers, with no
   // wait between.
-  const run = async (): Promise<void> => {
+  const run = async (pressedOn: Sheet): Promise<void> => {
+    // Read afresh after each wait: the planner may leave while one runs, or go to another sheet, which is
+    // not the one they asked to print and may hold names where that one holds none.
+    const stillHere = (): boolean => here.current && shown.current === pressedOn;
     const page = (): GuestListState => useGuestListStore.getState();
     /**
      * On a device that is keeping the list, something is still waiting to be kept, or a delete
@@ -400,6 +445,7 @@ function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
     try {
       // The word that an earlier press was held is put away: this press answers it.
       if (page().notice?.kind === "print-held") page().dismissNotice();
+      setOtherSheet(false);
       await fontsLoaded();
       if (!stillHere()) return;
       setPrintedShort(false);
@@ -485,6 +531,7 @@ function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
       } finally {
         busy.current = false;
         setPrinting(false);
+        if (!made && here.current && shown.current !== pressedOn) setOtherSheet(true);
       }
     }
   };
@@ -493,10 +540,17 @@ function usePrint(beforePrint?: () => Promise<boolean>): PrintControl {
     if (busy.current) return;
     busy.current = true;
     setPrinting(true);
-    void run();
+    void run(sheet);
   };
 
-  return { printing, print, printedShort, dismissShort: () => { setPrintedShort(false); } };
+  return {
+    printing,
+    print,
+    printedShort,
+    dismissShort: () => { setPrintedShort(false); },
+    otherSheet,
+    dismissOtherSheet: () => { setOtherSheet(false); },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -514,6 +568,7 @@ function ReadyPaper({
 }): ReactElement {
   const { search } = useLocation();
   const kept = useGuestListStore((s) => s.kept);
+  const earlierKept = useGuestListStore((s) => s.earlierKept);
   const unread = useGuestListStore((s) => s.unread);
   const notice = useGuestListStore((s) => s.notice);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -529,7 +584,10 @@ function ReadyPaper({
   );
   const photos = useGuestPhotos(planId, photoIds, photoStore);
   // The Host & VIP guide goes to the printer with its portraits read, drawn and decoded.
-  const { printing, print, printedShort, dismissShort } = usePrint(sheet === "host-guide" ? () => portraitsDrawn(photos.settled) : undefined);
+  const { printing, print, printedShort, dismissShort, otherSheet, dismissOtherSheet } = usePrint(
+    sheet,
+    sheet === "host-guide" ? () => portraitsDrawn(photos.settled) : undefined,
+  );
 
   /** Its Close goes with the notice, so the focus goes to the tools' heading. */
   const closeNotice = (): void => {
@@ -540,6 +598,10 @@ function ReadyPaper({
     dismissShort();
     headingRef.current?.focus();
   };
+  const closeOtherSheet = (): void => {
+    dismissOtherSheet();
+    headingRef.current?.focus();
+  };
 
   return (
     <div className="gp-desk">
@@ -548,22 +610,34 @@ function ReadyPaper({
           <h1 className="gp-tools__title" ref={headingRef} tabIndex={-1}>{label}</h1>
           <p className="gp-tools__count">{countWords(sheet, seated)}</p>
           <p className="gp-tools__version">{versionLine(list)}</p>
+          {changedSinceVersion(list) && (
+            <p className="gp-tools__gap">{`The list has changed since. The next print is version ${String(list.paperVersion + 1)}.`}</p>
+          )}
           {plan.notSeated > 0 && (
             <p className="gp-tools__gap">
               {`${counted(plan.notSeated, "guest has", "guests have")} no seat, so they are not on it`}
             </p>
           )}
         </div>
-        {/* Always on the page, so a notice that appears in it is announced; the two that warn of losing work are alerts. */}
-        <div className="gp-tools__notices" role="status">
+        {/* The warning that work may be lost is an alert, read out by itself: in the region below it, some screen readers would read it twice. */}
+        <div className="gp-tools__notices">
           {unread
             ? <p className="gp-tools__notice" role="alert">{NOT_OPENED}</p>
-            : !kept && <p className="gp-tools__notice" role="alert">{NOT_KEPT}</p>}
+            : !kept && <p className="gp-tools__notice" role="alert">{earlierKept ? NOT_KEPT_CHANGES : NOT_KEPT}</p>}
+        </div>
+        {/* Always on the page, so a notice that appears in it is announced. */}
+        <div className="gp-tools__notices" role="status">
           {/* What became of the list outside this page. A repair's count is the list page's to say; here the tools' "no seat" line shows it. */}
           {notice !== null && notice.kind !== "repaired" && (
             <div className="gp-tools__notice" data-notice={notice.kind} data-tone="attention">
               <p>{noticeWords(notice)}</p>
               <button type="button" className="gp-link" onClick={closeNotice}>Close</button>
+            </div>
+          )}
+          {otherSheet && (
+            <div className="gp-tools__notice" data-notice="other-sheet" data-tone="attention">
+              <p>{OTHER_SHEET}</p>
+              <button type="button" className="gp-link" onClick={closeOtherSheet}>Close</button>
             </div>
           )}
           {printedShort && sheet === "host-guide" && (
@@ -625,17 +699,22 @@ function ReadyPaper({
  * name. On screen the table and its parts are plain blocks and the footer is
  * hidden; to assistive technology the table is no table (role="presentation")
  * and the footer is silent, as the sheet's own foot already says the version.
+ * The empty header group is the paper above the sheet, repeated the same way:
+ * the page itself has no margin, where a browser would print this page's address.
  * The cards, cut apart, have no frame.
  */
 function PrintFrame({ list, children }: { readonly list: GuestList; readonly children: ReactNode }): ReactElement {
   const line = versionLine(list);
   return (
     <table className="gp-frame" role="presentation">
+      <thead className="gp-margin" aria-hidden="true">
+        <tr className="gp-frame__row"><td className="gp-frame__cell" /></tr>
+      </thead>
       <tbody className="gp-frame__body">
         <tr className="gp-frame__row">
           <td className="gp-frame__cell">
             {children}
-            <footer className="gp-foot">{line}</footer>
+            <footer className="gp-foot">{changedSinceVersion(list) ? `${line} · changed since` : line}</footer>
           </td>
         </tr>
       </tbody>
@@ -653,6 +732,12 @@ function PrintFrame({ list, children }: { readonly list: GuestList; readonly chi
 // ---------------------------------------------------------------------------
 // The sheets. Each renders what paper.ts gives it and decides nothing itself.
 // ---------------------------------------------------------------------------
+
+/** Who is on the list and not on this sheet, on the paper itself: the tools that say it on the screen are not printed. */
+function NoTable({ list, forCaterer = false }: { readonly list: GuestList; readonly forCaterer?: boolean }): ReactElement | null {
+  const { notSeated } = tablePlanAZ(list);
+  return notSeated === 0 ? null : <p className="gp-no-table">{noTableWords(notSeated, forCaterer)}</p>;
+}
 
 /** The table plan for the door: the seated guests A to Z under their letters, each with a table number. */
 function TablePlanSheet({ list }: { readonly list: GuestList }): ReactElement {
@@ -680,6 +765,7 @@ function TablePlanSheet({ list }: { readonly list: GuestList }): ReactElement {
             );
           })}
         </div>
+        <NoTable list={list} />
       </PrintFrame>
     </article>
   );
@@ -723,6 +809,7 @@ function ByTableSheet({ list }: { readonly list: GuestList }): ReactElement {
             </section>
           ))}
         </div>
+        <NoTable list={list} />
       </PrintFrame>
     </article>
   );
@@ -737,7 +824,6 @@ function PlaceCardsSheet({ list }: { readonly list: GuestList }): ReactElement {
   const pages = inPages(placeCards(list), CARDS_A_PAGE);
   return (
     <article className="gp-cards-sheet" aria-label="Place cards" data-testid="guest-paper-sheet" data-sheet="place-cards" translate="no">
-      <style>{CARDS_PAGE_STYLE}</style>
       <div className="gp-cards">
         {pages.map((page, number) => (
           <div key={number} className="gp-cards-page">
@@ -805,6 +891,7 @@ function HostGuideSheet({
             </section>
           ))}
         </div>
+        <NoTable list={list} />
       </PrintFrame>
     </article>
   );
@@ -825,6 +912,7 @@ function CoversSheet({ list }: { readonly list: GuestList }): ReactElement {
         <h2 className="gp-leaf__title" id={titleId}>
           {`${counted(counts.total, "cover", "covers")}, ${counted(counts.tables.length, "table", "tables")}`}
         </h2>
+        <NoTable list={list} forCaterer />
         <div className="gp-covers">
           {counts.tables.map((table) => (
             <p key={table.number} className="gp-covers__line">

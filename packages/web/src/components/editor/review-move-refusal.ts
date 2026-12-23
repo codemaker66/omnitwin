@@ -121,8 +121,8 @@ export function moveRefusal(error: unknown, move: ReviewMove): string {
       return `${words.notDone}. Reload the page, then ${words.again}.`;
     case "UNAUTHORIZED":
       return `${words.notDone}: you have been signed out. Sign in again, then ${words.again}.`;
-    // The API's limit is counted by the minute (index.ts); its answer names no wait (the error normaliser passes on
-    // only its words and code), and the limiter's window is never longer than a minute.
+    // The API's limit is counted by the minute (its middleware/rate-limits.ts); its answer names no wait (the error
+    // normaliser passes on only its words and code), and the limiter's window is never longer than a minute.
     case "RATE_LIMITED":
       return `${words.notDone}: too many requests reached Venviewer from here in the last minute. ${capitalised(words.again)} in a minute.`;
     default:

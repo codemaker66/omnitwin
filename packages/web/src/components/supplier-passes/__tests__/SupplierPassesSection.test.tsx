@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupplierCoordinationPack, SupplierCoordinationPackBundle, SupplierCoordinationShareTokenResult } from "@omnitwin/types";
@@ -282,7 +284,24 @@ describe("the Issue pass sheet", () => {
     expect(within(dialog).queryByRole("checkbox", { name: /Table centrepieces/u })).toBeNull();
     expect(within(dialog).getByLabelText<HTMLInputElement>("Last day the link opens").value).toBe("2026-12-12");
     expect(within(dialog).getByText("The Ceilidh Collective will see Saturday 5 December, Grand Hall, the 1 part you ticked, with any arrival times, the venue's address and you as their contact (Kerry Mackay, 0141 496 0100).")).toBeTruthy();
-    expect(within(dialog).getByText("They will not see prices, the client's details, other suppliers' parts or anything you did not tick.")).toBeTruthy();
+    expect(within(dialog).getByText("Each part goes word for word, so read it first: a price or a client's details written in one goes too. "
+      + "Nothing else shows them prices, the client's details, other suppliers' parts or anything you did not tick.")).toBeTruthy();
+  });
+
+  // The note goes on the pass whole, so whoever makes the pass reads it whole
+  // here, to its last line.
+  it("shows all of a part before it goes on a pass, however long its note", async () => {
+    const note = `${"Use the service lift. ".repeat(60)}\nMrs Fraser pays the balance on the night: ring 0141 496 0199.`;
+    const dialog = await openSheet({
+      ...board(),
+      scope: [{ instructionId: INS_BAND, supplierId: BAND, category: "music", title: "Band load-in", detail: note, arrivalWindow: null }],
+    });
+    const shown = within(dialog).getByText(/Use the service lift\./u);
+    expect(shown.textContent).toBe(note);
+    // happy-dom lays nothing out, so the rule that would cut it is read.
+    const rule = new RegExp(String.raw`\.${shown.className} \{([^}]*)\}`, "u").exec(await readFile(resolve("src/components/supplier-passes/supplier-passes.css"), "utf8"))?.[1];
+    expect(rule).toBeDefined();
+    expect(rule).not.toMatch(/line-clamp|overflow:|max-height|text-overflow/u);
   });
 
   it("makes the pass and its link, hands back a message that carries the essentials, and copies it", async () => {
