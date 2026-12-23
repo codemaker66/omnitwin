@@ -1,0 +1,2 @@
+src/twin/__tests__/TwinViewerControls.test.tsx
+src/twin/__tests__/DollhouseStage.test.tsx

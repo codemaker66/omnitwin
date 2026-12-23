@@ -1,0 +1,7 @@
+{
+ "a-kept-draft-sends-its-open-time": {
+  "file": "packages/web/src/twin/TwinEnquiryModal.tsx",
+  "from": "    isEmptyTwinEnquiryDraft(opening),\n",
+  "to": "    true,\n"
+ }
+}

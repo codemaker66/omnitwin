@@ -1,0 +1,58 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-the-changed-test",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/twin/__tests__/TwinEnquiryModal.test.tsx"
+    },
+    {
+     "name": "the-form",
+     "tests": "form.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "the-form-under-load",
+     "tests": "form.txt",
+     "pkg": "web",
+     "times": 5,
+     "busy": 3
+    },
+    {
+     "name": "beside",
+     "tests": "beside.txt",
+     "pkg": "web"
+    },
+    {
+     "name": "the-fault-a",
+     "dir": ".",
+     "run": "node .checks-lab/run.mjs a"
+    }
+   ]
+  },
+  "a": {
+   "faults": {
+    "against": "form.txt",
+    "pkg": "web",
+    "names": [
+     "a-kept-draft-sends-its-open-time"
+    ]
+   }
+  },
+  "2": {
+   "steps": []
+  },
+  "3": {
+   "steps": []
+  },
+  "4": {
+   "steps": []
+  }
+ }
+}
