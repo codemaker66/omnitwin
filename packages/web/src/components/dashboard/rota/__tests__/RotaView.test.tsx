@@ -1,14 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RotaShift, RotaWeek, StaffRecord, StaffUnavailability } from "@omnitwin/types";
+import type { RotaIssue, RotaShift, RotaWeek, StaffRecord, StaffUnavailability } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
 import { useToastStore } from "../../../../stores/toast-store.js";
 import { forgetAllDeskWords, forgetDeskWords, unsavedWordsNamed } from "../../desk-words.js";
 import { RotaView } from "../RotaView.js";
 import {
-  CALLUM, CALLUM_FRIDAY, HALL, JAMIE, MORAG, MORAG_SATURDAY, RECORDS, UNFILLED_BAR, VENUE, WEDDING_EVENT, hallCalendar, record, rotaWeek, shift,
+  CALLUM, CALLUM_FRIDAY, HALL, JAMIE, MORAG, MORAG_SATURDAY, RECORDS, SHORT_REST, UNFILLED_BAR, VENUE, WEDDING_EVENT, hallCalendar, record, rotaWeek, shift,
 } from "./rota-fixtures.js";
 
 // ---------------------------------------------------------------------------
@@ -903,6 +903,75 @@ describe("RotaView says what became of a save, where it belongs", () => {
     await sent.answer(undefined);
     expect(screen.getByText("Removed the draft. Nobody had been told of it.")).toBeDefined();
     expect(notSaved()).toEqual([]);
+  });
+
+  it("holds the reason for keeping a warning while it is on its way: not called unsaved, and not sent twice", async () => {
+    const sent = held<RotaShift>();
+    mocks.keep.mockReturnValueOnce(sent.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    press("Keep as it is…");
+    typeReason("She asked for this swap");
+    press("Keep, with this reason");
+    // Said where it was pressed, and only there.
+    expect(within(panelNow()).getByRole("button", { name: "Saving…" }).closest("form")?.contains(reason())).toBe(true);
+    press("Close");
+    expect(notSaved()).toEqual([]);
+    await openShift(MORAG_SHIFT);
+    expect(reason().value).toBe("She asked for this swap");
+    const again = within(panelNow()).getByRole("button", { name: "Keep, with this reason" });
+    expect(again.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(again);
+    const kept = { ...MORAG_SATURDAY, issues: [], revision: 2 };
+    serverHas(kept);
+    await sent.answer(kept);
+    expect(await within(panelNow()).findByText("Kept, with your reason.")).toBeDefined();
+    expect(mocks.keep).toHaveBeenCalledTimes(1);
+    press("Close");
+    expect(notSaved()).toEqual([]);
+  });
+
+  it("does not bring back a reason put away while the one for another warning was on its way", async () => {
+    const NO_DAY_OFF: RotaIssue = { code: "no_day_off", severity: "warning", kept: null, short: "No day off", message: "Morag Sinclair would have no day off this week." };
+    const twoWarnings: RotaShift = { ...MORAG_SATURDAY, issues: [SHORT_REST, NO_DAY_OFF] };
+    serverHas(twoWarnings);
+    const sent = held<RotaShift>();
+    mocks.keep.mockReturnValueOnce(sent.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    const [first] = within(panelNow()).getAllByRole("button", { name: "Keep as it is…" });
+    if (first !== undefined) fireEvent.click(first);
+    typeReason("She asked for this swap");
+    press("Keep as it is…");
+    typeReason("She is on holiday from Sunday");
+    press("Keep, with this reason");
+    press("Close");
+    await openShift(MORAG_SHIFT);
+    expect(reason().value).toBe("She asked for this swap");
+    fireEvent.keyDown(reason(), { key: "Escape" });
+    const kept: RotaShift = { ...twoWarnings, revision: 2, issues: [SHORT_REST, { ...NO_DAY_OFF,
+      kept: { code: "no_day_off", reason: "She is on holiday from Sunday", byUserId: null, byName: "Elaine MacGregor", at: "2026-09-28T12:00:00.000Z" } }] };
+    serverHas(kept);
+    await sent.answer(kept);
+    expect(within(panelNow()).getByText("Kept, with your reason.")).toBeDefined();
+    press("Close");
+    expect(notSaved()).toEqual([]);
+  });
+
+  it("offers a reason again, and lists it, when keeping the warning was refused", async () => {
+    const sent = held<RotaShift>();
+    mocks.keep.mockReturnValueOnce(sent.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    press("Keep as it is…");
+    typeReason("She asked for this swap");
+    press("Keep, with this reason");
+    press("Close");
+    await sent.refuse(new ApiError(403, "Only administrators plan the rota.", "FORBIDDEN"));
+    expect(notSaved()).toEqual([MORAG_LINE]);
+    await openShift(MORAG_SHIFT);
+    expect(reason().value).toBe("She asked for this swap");
+    expect(within(panelNow()).getByRole("button", { name: "Keep, with this reason" }).hasAttribute("disabled")).toBe(false);
   });
 
   it("says that a shift somebody removed is gone, and keeps the words typed on it", async () => {

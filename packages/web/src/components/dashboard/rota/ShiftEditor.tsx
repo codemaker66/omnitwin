@@ -110,7 +110,8 @@ export function ShiftEditor({
   const both = shift === null ? [] : savedPart(changedByBoth(base, changes));
   const timesTouched = words?.timesTouched ?? shift !== null;
   const [acting, setActing] = useState<string | null>(null);
-  const busy = words?.sending === true ? "save" : acting;
+  // An action of this panel's says so on its own button; one sent before the panel was opened again, on Save.
+  const busy = acting ?? (words?.sending === true ? "save" : null);
   const [confirming, setConfirming] = useState<"remove" | "cancel" | null>(null);
   const [notice, setNotice] = useState<PanelMessage | null>(null);
   /** What the last action said stops being true once the form is changed again. */
@@ -362,15 +363,18 @@ export function ShiftEditor({
 
   const keepWarning = async (issue: RotaIssue): Promise<void> => {
     const code = warningCode(issue);
-    if (shift === null || code === null) return;
+    if (shift === null || code === null || busy !== null) return;
     setActing(`keep:${code}`);
     setNotice(null);
+    hold({ sending: true });
     try {
       const kept = await keepRotaWarning(venueId, shift, code, reasonFor(code).trim());
       setOpenReason(null);
-      settle({ reasons: (words?.reasons ?? []).filter((one) => one.code !== code) });
+      // Only this one: a reason for another warning may have been put away since.
+      settle({ reasons: (recallWords(person, "shift", record)?.reasons ?? []).filter((one) => one.code !== code) });
       onSaved(kept, { tone: "settled", text: `Kept, with your reason.${stillHere}` });
     } catch (error) {
+      settle({});
       refused(error, "The warning could not be kept. Try again.");
     } finally {
       setActing(null);
