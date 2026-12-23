@@ -79,6 +79,9 @@ export const TEXT_BOXES: readonly { readonly at: string; readonly max: number; r
 const figures = (count: number): string => count.toLocaleString("en-GB");
 const characters = (count: number): string => `${figures(count)} ${count === 1 ? "character" : "characters"}`;
 
+/** A text's length as the API's limits count it: an emoji is one character, where String.length has two. */
+const lengthOf = (text: string): number => Array.from(text).length;
+
 /**
  * What a text box says as it fills. Everything typed or pasted stays in it: text
  * past the limit used to be cut off without a word, and an allergy at the end of
@@ -118,7 +121,7 @@ export function draftNotes(draft: EventInstructions, opened: EventInstructions |
   };
   return [
     ...emailNote(draft.dayOfContact),
-    ...TEXT_BOXES.flatMap(({ at, max, sent }) => lengthNote(at, sent(draft).length, max)),
+    ...TEXT_BOXES.flatMap(({ at, max, sent }) => lengthNote(at, lengthOf(sent(draft)), max)),
     ...draft.phaseDeadlines.flatMap((one, i) =>
       time(`phaseDeadlines.${String(i)}.deadline`, one.deadline, isBlankDeadline(one), "A phase deadline needs a date and a time before this can be saved.")),
     ...(draft.doorSchedule?.entries ?? []).flatMap((door, i) => [

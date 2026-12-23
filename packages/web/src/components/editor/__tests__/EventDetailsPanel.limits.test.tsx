@@ -105,6 +105,22 @@ describe("a text longer than can be saved (T-1016)", () => {
     expect(saidOf(field)).toBe("1 character over the 4,000 that can be saved. Shorten it to save.");
   });
 
+  it.each(BOXES)("is counted in $at as the API counts it, an emoji as one character", async ({ seed, max, put, read }) => {
+    const full = `\u{1F95C}${"x".repeat(max - 1)}`;
+    expect(full).toHaveLength(max + 1);
+    expect(EventInstructionsSchema.safeParse(put(full)).success).toBe(true);
+    expect(EventInstructionsSchema.safeParse(put(`${full}x`)).success).toBe(false);
+    render(<EventDetailsPanel open onClose={() => undefined} />);
+    const field = await screen.findByDisplayValue(seed);
+    type(field, `${full}x`);
+    expect(saidOf(field)).toContain(`1 character over the ${count(max)} that can be saved.`);
+    type(field, full);
+    expect(saidOf(field)).toContain(`0 characters left of ${count(max)}.`);
+    fireEvent.click(save());
+    await within(footer()).findByText(/^Saved at /u);
+    expect(read(layout.details())).toBe(full);
+  });
+
   it("is asked about on closing, with no save offered that could not be made", async () => {
     render(<EventDetailsPanel open onClose={() => undefined} />);
     type(await screen.findByDisplayValue("seed special"), "x".repeat(4001));
