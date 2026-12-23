@@ -1,0 +1,213 @@
+import { useCallback, useMemo, useSyncExternalStore } from "react";
+import type { PromotionDraft } from "@omnitwin/types";
+import { holdPage } from "../../lib/page-leave.js";
+import { useAuthStore } from "../../stores/auth-store.js";
+import type { DecisionNote } from "./enquiries/decision-note.js";
+import type { RequestWords, ReservationWords } from "./inventory/stock-unsaved.js";
+import type { CaptureWords, CompetitorWords, RateWords } from "./pricing/pricing-unsaved.js";
+import type { BillingFields, ReviewFields, SetupWords } from "./setup-unsaved.js";
+import { isShiftUnsaved, type LeaveWords, type ShiftWords, type StaffWords } from "./rota/rota-unsaved.js";
+
+// ---------------------------------------------------------------------------
+// Words a person has typed in a desk's form stay theirs until they are saved
+// or let go by a press. A menu that closes, a row opened beside it, a read
+// that answers late: each takes a form off the screen, and none of them may
+// take what was typed in it. So a form keeps its words here, under the person,
+// the form and the record they are about, and finds them again when it is
+// next shown. They live as long as the page does. The browser asks before a
+// reload while any are not yet saved, and Sign Out asks too, naming them
+// (proposals/sign-out-words.tsx). An account signed in after another never
+// reads theirs.
+//
+// The Proposals desk keeps its own (proposals/proposal-memory.ts): its words
+// have copies, versions and replies that no other form has.
+// ---------------------------------------------------------------------------
+
+/** What each form keeps. */
+export interface DeskWords {
+  /** The drafted email for a hold that is now 1st option, as it was changed. */
+  readonly email: {
+    /** The draft it was written from, so the words can be shown with whom
+     *  they are to and about what, though the draft cannot be read again. */
+    readonly from: PromotionDraft;
+    readonly body: string;
+    /** These very words were handed to the person's own email, or copied. */
+    readonly taken: boolean;
+  };
+  /** Changes to a shift on the rota, or a new one, by the shift's id or newShiftRecord(). */
+  readonly shift: ShiftWords;
+  /** Changes to somebody's staff record, by its id, or "new". */
+  readonly staff: StaffWords;
+  /** Leave being recorded for somebody, by their record's id. */
+  readonly leave: LeaveWords;
+  /** The note for a decision on an enquiry, by noteRecord(). */
+  readonly decision: DecisionNote;
+  /** A rate being added or changed, by rateRecord(). */
+  readonly rate: RateWords;
+  /** A venue being added to the competitor set or changed, by competitorRecord(). */
+  readonly competitor: CompetitorWords;
+  /** A figure being recorded for a competitor, by captureRecord(). */
+  readonly figure: CaptureWords;
+  /** The reason for a decision on a stock reservation, by reservationRecord(). */
+  readonly reservation: ReservationWords;
+  /** An internal request about stock being made, by requestRecord(). */
+  readonly request: RequestWords;
+  /** Changes to a client's setup review, by the review's id. */
+  readonly review: SetupWords<ReviewFields>;
+  /** Changes to a client's billing record, by the record's id. */
+  readonly billing: SetupWords<BillingFields>;
+}
+export type DeskForm = keyof DeskWords;
+
+interface FormKept<Words> {
+  readonly words: Map<string, Words>;
+  /** Whether the words kept here would be lost with the page. */
+  readonly isUnsaved: (at: string) => boolean;
+  /** What they are, for the question at Sign Out. */
+  readonly named: (count: number) => string;
+}
+
+function kept<Words>(unsaved: (words: Words) => boolean, named: (count: number) => string): FormKept<Words> {
+  const words = new Map<string, Words>();
+  return {
+    words,
+    isUnsaved: (at) => {
+      const held = words.get(at);
+      return held !== undefined && unsaved(held);
+    },
+    named,
+  };
+}
+
+function counted(one: string, many: string): (count: number) => string {
+  return (count) => count === 1 ? one : `${String(count)} ${many}`;
+}
+
+const FORMS: { readonly [Form in DeskForm]: FormKept<DeskWords[Form]> } = {
+  email: kept((email) => !email.taken, counted("an email to a client", "emails to clients")),
+  shift: kept(isShiftUnsaved, counted("a shift on the rota", "shifts on the rota")),
+  staff: kept(({ changes }) => changes.length > 0, counted("a staff record", "staff records")),
+  leave: kept(() => true, counted("leave for someone on the rota", "people's leave")),
+  decision: kept((note) => !note.setAside, counted("a note on an enquiry", "notes on enquiries")),
+  rate: kept(() => true, counted("a rate on the price list", "rates on the price list")),
+  competitor: kept(() => true, counted("a venue in the competitor set", "venues in the competitor set")),
+  figure: kept(() => true, counted("a competitor's figure", "competitors' figures")),
+  reservation: kept(({ reason }) => reason.trim() !== "", counted("a reason for a stock decision", "reasons for stock decisions")),
+  request: kept(() => true, counted("an internal stock request", "internal stock requests")),
+  review: kept(({ changes }) => changes.length > 0, counted("a client's setup review", "clients' setup reviews")),
+  billing: kept(({ changes }) => changes.length > 0, counted("a client's billing record", "clients' billing records")),
+};
+const EVERY_FORM: readonly DeskForm[] = ["email", "shift", "staff", "leave", "decision", "rate", "competitor", "figure", "reservation", "request", "review", "billing"];
+
+const listeners = new Set<() => void>();
+
+function key(person: string, record: string): string {
+  return `${person}\u0000${record}`;
+}
+
+/** How many records of a form hold this person's unsaved words; everyone's when no person is named. */
+function unsavedIn(form: DeskForm, person?: string): number {
+  const { words, isUnsaved } = FORMS[form];
+  const prefix = person === undefined ? "" : key(person, "");
+  return [...words.keys()].filter((at) => at.startsWith(prefix) && isUnsaved(at)).length;
+}
+
+let guarding = false;
+/** Counts every change, so that a list of kept words is made again only then. */
+let version = 0;
+function protect(event: BeforeUnloadEvent): void {
+  holdPage(event);
+}
+function changed(): void {
+  version += 1;
+  const unsaved = EVERY_FORM.some((form) => unsavedIn(form) > 0);
+  if (unsaved !== guarding) {
+    guarding = unsaved;
+    if (unsaved) window.addEventListener("beforeunload", protect);
+    else window.removeEventListener("beforeunload", protect);
+  }
+  for (const listener of [...listeners]) listener();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+export function recallWords<Form extends DeskForm>(person: string, form: Form, record: string): DeskWords[Form] | null {
+  return FORMS[form].words.get(key(person, record)) ?? null;
+}
+
+/** Keeps the words, or forgets them when given null: saved, or let go. */
+export function keepWords<Form extends DeskForm>(person: string, form: Form, record: string, words: DeskWords[Form] | null): void {
+  const { words: held } = FORMS[form];
+  if (words === null) {
+    if (!held.delete(key(person, record))) return;
+  } else held.set(key(person, record), words);
+  changed();
+}
+
+/** Changes words that are still kept; words let go meanwhile stay gone. */
+export function amendWords<Form extends DeskForm>(person: string, form: Form, record: string, amend: (words: DeskWords[Form]) => DeskWords[Form]): void {
+  const words = recallWords(person, form, record);
+  if (words !== null) keepWords(person, form, record, amend(words));
+}
+
+/** Whether this record holds words of the person's that would be lost with the page. */
+export function hasUnsavedWords(person: string, form: DeskForm, record: string): boolean {
+  return FORMS[form].isUnsaved(key(person, record));
+}
+
+/** The person's unsaved words, each kind named with how many there are. */
+export function unsavedWordsNamed(person: string): readonly string[] {
+  return EVERY_FORM.flatMap((form) => {
+    const count = unsavedIn(form, person);
+    return count === 0 ? [] : [FORMS[form].named(count)];
+  });
+}
+
+/** Forgets the person's words, as they sign out having chosen to leave them. */
+export function forgetDeskWords(person: string): void {
+  const prefix = key(person, "");
+  for (const form of EVERY_FORM) {
+    const { words } = FORMS[form];
+    for (const at of [...words.keys()]) if (at.startsWith(prefix)) words.delete(at);
+  }
+  changed();
+}
+
+/** Forgets everything; for tests, which share one page. */
+export function forgetAllDeskWords(): void {
+  for (const form of EVERY_FORM) FORMS[form].words.clear();
+  changed();
+}
+
+/** A form's words for one record, for the person signed in, and how to keep
+ *  them: null while nothing is written that differs from what is on record. */
+export function useDeskWords<Form extends DeskForm>(form: Form, record: string): readonly [
+  DeskWords[Form] | null, (words: DeskWords[Form] | null) => void,
+] {
+  const person = useAuthStore((store) => store.user?.id ?? "");
+  const words = useSyncExternalStore(subscribe, () => recallWords(person, form, record));
+  const keep = useCallback((next: DeskWords[Form] | null): void => { keepWords(person, form, record, next); }, [person, form, record]);
+  return [words, keep];
+}
+
+export interface KeptRecord<Form extends DeskForm> {
+  readonly record: string;
+  readonly words: DeskWords[Form];
+}
+
+/** The records of a form that hold words of the person's which would be lost with the page. */
+export function unsavedRecords<Form extends DeskForm>(person: string, form: Form): readonly KeptRecord<Form>[] {
+  const prefix = key(person, "");
+  return [...FORMS[form].words].filter(([at]) => at.startsWith(prefix) && FORMS[form].isUnsaved(at))
+    .map(([at, words]) => ({ record: at.slice(prefix.length), words }));
+}
+
+/** The same, for the person signed in, kept up to date. */
+export function useUnsavedRecords<Form extends DeskForm>(form: Form): readonly KeptRecord<Form>[] {
+  const person = useAuthStore((store) => store.user?.id ?? "");
+  const at = useSyncExternalStore(subscribe, () => version);
+  return useMemo(() => unsavedRecords(person, form), [person, form, at]);
+}

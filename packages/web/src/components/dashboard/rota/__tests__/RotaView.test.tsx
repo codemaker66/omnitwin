@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RotaShift, RotaWeek } from "@omnitwin/types";
 import { ApiError } from "../../../../api/client.js";
 import { useAuthStore } from "../../../../stores/auth-store.js";
+import { forgetAllDeskWords, forgetDeskWords, unsavedWordsNamed } from "../../desk-words.js";
 import { RotaView } from "../RotaView.js";
 import {
   CALLUM, CALLUM_FRIDAY, HALL, JAMIE, MORAG, MORAG_SATURDAY, RECORDS, UNFILLED_BAR, VENUE, WEDDING_EVENT, hallCalendar, rotaWeek, shift,
@@ -18,7 +19,10 @@ import {
 // ---------------------------------------------------------------------------
 
 const { mocks, media } = vi.hoisted(() => ({
-  mocks: { week: vi.fn(), calendar: vi.fn(), create: vi.fn(), publish: vi.fn(), updatePerson: vi.fn() },
+  mocks: {
+    week: vi.fn(), calendar: vi.fn(), create: vi.fn(), publish: vi.fn(), updatePerson: vi.fn(),
+    update: vi.fn(), remove: vi.fn(), keep: vi.fn(),
+  },
   media: { phone: false, turnTaking: false },
 }));
 
@@ -28,6 +32,9 @@ vi.mock("../../../../api/rota.js", async (importOriginal) => ({
   createRotaShift: mocks.create,
   publishRotaWeek: mocks.publish,
   updateStaffMember: mocks.updatePerson,
+  updateRotaShift: mocks.update,
+  removeRotaShift: mocks.remove,
+  keepRotaWarning: mocks.keep,
 }));
 
 vi.mock("../../../../api/diary.js", async (importOriginal) => ({
@@ -63,6 +70,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetAllDeskWords();
   vi.useRealTimers();
   useAuthStore.getState().setUser(null);
 });
@@ -85,7 +93,8 @@ describe("RotaView", () => {
     expect(screen.getByText("Provisional").closest(".rota-fn-likely")).not.toBeNull();
     expect(screen.queryByText(/Enquiry for a ceilidh/u)).toBeNull();
     expect(mocks.calendar).toHaveBeenCalledWith(VENUE, "2026-10-04T23:00:00.000Z", "2026-10-11T23:00:00.000Z", expect.any(AbortSignal));
-    expect(screen.queryByRole("status")).toBeNull();
+    // The rota's own line for what is not saved is always there, and says nothing yet.
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
   it("leaves a guest count nobody has stated off a function, and says a stated one", async () => {
@@ -349,5 +358,419 @@ describe("RotaView", () => {
     expect(mocks.calendar).not.toHaveBeenCalled();
     expect(screen.queryByText("Unfilled")).toBeNull();
     expect(screen.queryByRole("button", { name: "Publish this week" })).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What is typed on a shift stays the person's until it is saved or undone by a
+// press: a panel closed, a week read again, a colleague's change and an answer
+// that comes late, or never, take none of it.
+// ---------------------------------------------------------------------------
+
+const NEXT_WEEK = { weekStart: "2026-10-12", from: "2026-10-11T23:00:00.000Z", to: "2026-10-18T23:00:00.000Z" };
+const NO_ANSWER = new ApiError(0, "Network error", "NETWORK_ERROR");
+const MORAG_SHIFT = /^Morag Sinclair, Saturday 10 October, 08:30/u;
+const CALLUM_SHIFT = /^Callum Reid, Friday 9 October/u;
+
+async function openShift(name: RegExp): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("button", { name }));
+  return panelNow();
+}
+const panelNow = (): HTMLElement => screen.getByRole("complementary", { name: "Shift" });
+const note = (): HTMLInputElement => within(panelNow()).getByLabelText<HTMLInputElement>("Note");
+const type = (words: string): void => { fireEvent.change(note(), { target: { value: words } }); };
+const press = (name: string): void => { fireEvent.click(within(panelNow()).getByRole("button", { name })); };
+const notSaved = (): readonly string[] => {
+  const line = screen.queryByText("Not saved yet:")?.parentElement ?? null;
+  return line === null ? [] : within(line).getAllByRole("button").map((button) => button.textContent ?? "");
+};
+/** The week as the server has it once somebody has changed these shifts. */
+function serverHas(...shifts: readonly RotaShift[]): void {
+  const others = rotaWeek().shifts.filter((one) => !shifts.some(({ id }) => id === one.id));
+  mocks.week.mockResolvedValue(rotaWeek({ shifts: [...shifts, ...others] }));
+}
+/** A request whose answer the test gives. */
+function held<T>(): { readonly promise: Promise<T>; readonly answer: (value: T) => Promise<void>; readonly refuse: (error: Error) => Promise<void> } {
+  let settle: (value: T) => void = () => undefined;
+  let fail: (error: Error) => void = () => undefined;
+  const promise = new Promise<T>((resolve, reject) => { settle = resolve; fail = reject; });
+  return {
+    promise,
+    answer: async (value) => { await act(async () => { settle(value); await Promise.resolve(); }); },
+    refuse: async (error) => { await act(async () => { fail(error); await Promise.resolve(); }); },
+  };
+}
+
+describe("RotaView keeps what is typed on a shift", () => {
+  it("through a panel closed and another opened, and names it above the week until it is opened again", async () => {
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    expect(notSaved()).toEqual([]);
+    await openShift(CALLUM_SHIFT);
+    expect(note().value).toBe("");
+    press("Close");
+    expect(notSaved()).toEqual(["Morag Sinclair, Saturday 10 October"]);
+    fireEvent.click(screen.getByRole("button", { name: "Morag Sinclair, Saturday 10 October" }));
+    expect(note().value).toBe("Nut allergy at table 4");
+  });
+
+  it("until it is undone by a press, which can itself be taken back", async () => {
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    press("Undo my changes");
+    expect(note().value).toBe("");
+    expect(document.activeElement).toBe(within(panelNow()).getByRole("button", { name: "Bring them back" }));
+    press("Bring them back");
+    expect(note().value).toBe("Nut allergy at table 4");
+    expect(document.activeElement).toBe(within(panelNow()).getByRole("button", { name: "Undo my changes" }));
+    press("Undo my changes");
+    press("Close");
+    expect(notSaved()).toEqual([]);
+  });
+
+  it("when the week is read again under it: a colleague's change shows in the fields left alone, and the cursor stays", async () => {
+    mocks.updatePerson.mockResolvedValue(RECORDS[2]);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    note().focus();
+    // A failed read is tried again from the page, with the panel open.
+    mocks.week.mockRejectedValueOnce(NO_ANSWER);
+    mocks.publish.mockResolvedValue({ published: 1, told: 0, notTold: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Publish this week" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish and tell 1 person" }));
+    serverHas({ ...MORAG_SATURDAY, breakMinutes: 45, revision: 2, updatedByName: "Gordon Baird" });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    note().focus();
+    await waitFor(() => { expect(within(panelNow()).getByLabelText<HTMLInputElement>("Break, minutes").value).toBe("45"); });
+    expect(note().value).toBe("Nut allergy at table 4");
+    expect(document.activeElement).toBe(note());
+    // Nobody else changed the note, so there is nothing to choose between.
+    expect(within(panelNow()).queryByText("Gordon Baird changed this too")).toBeNull();
+  });
+
+  it("beside a colleague's words for the same thing, both whole, and replaces theirs only by a second press", async () => {
+    const theirs = `${"Doors at the side. ".repeat(12)}Wheelchair at table 2.`;
+    const newer = { ...MORAG_SATURDAY, note: theirs, revision: 2, updatedByName: "Gordon Baird" };
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    press("Close");
+    serverHas(newer);
+    // Another save reads the week again, and brings the colleague's words with it.
+    await openShift(CALLUM_SHIFT);
+    mocks.update.mockResolvedValueOnce({ ...CALLUM_FRIDAY, note: "Side door", revision: 2 });
+    type("Side door");
+    press("Save changes");
+    await within(panelNow()).findByText("Saved.");
+    await openShift(MORAG_SHIFT);
+    const both = await within(panelNow()).findByRole("region", { name: "Gordon Baird changed this too" });
+    expect(both.textContent).toContain(`Recorded now: ${theirs}`);
+    expect(both.textContent).toContain("Yours: Nut allergy at table 4");
+
+    mocks.update.mockClear();
+    mocks.update.mockResolvedValue({ ...newer, note: "Nut allergy at table 4", revision: 3 });
+    press("Save changes");
+    expect(within(panelNow()).getByRole("alert").textContent).toBe("Not saved yet: someone else has changed the same thing. Look at both, then save again to put yours in its place.");
+    expect(mocks.update).not.toHaveBeenCalled();
+    press("Save changes");
+    await within(panelNow()).findByText("Saved.");
+    expect(mocks.update).toHaveBeenCalledWith(VENUE, MORAG_SATURDAY.id, expect.objectContaining({ note: "Nut allergy at table 4", expectedRevision: 2 }));
+  });
+
+  it("when a colleague's change came first: it is sent again on theirs, with only what was typed replaced", async () => {
+    const newer = { ...MORAG_SATURDAY, breakMinutes: 45, revision: 2, updatedByName: "Gordon Baird" };
+    mocks.update.mockRejectedValueOnce(new ApiError(409, "This shift changed a moment ago.", "SHIFT_CHANGED", newer));
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    serverHas(newer);
+    press("Save changes");
+    const alert = await within(panelNow()).findByRole("alert");
+    expect(alert.textContent).toBe("Someone changed this shift a moment ago, so yours was not saved. Your changes are still here: look at how it stands now, then save again.");
+    expect(document.activeElement).toBe(alert);
+    expect(note().value).toBe("Nut allergy at table 4");
+    mocks.update.mockResolvedValue({ ...newer, note: "Nut allergy at table 4", revision: 3 });
+    press("Save changes");
+    await within(panelNow()).findByText("Saved.");
+    expect(mocks.update).toHaveBeenLastCalledWith(VENUE, MORAG_SATURDAY.id, expect.objectContaining({ note: "Nut allergy at table 4", breakMinutes: 45, expectedRevision: 2 }));
+  });
+
+  it("and says it is saved, not refused, when the colleague wrote the same", async () => {
+    const same = { ...MORAG_SATURDAY, note: "Side door", revision: 2 };
+    mocks.update.mockRejectedValueOnce(new ApiError(409, "This shift changed a moment ago.", "SHIFT_CHANGED", same));
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Side door ");
+    serverHas(same);
+    press("Save changes");
+    expect(await within(panelNow()).findByText("The shift already stands as you wrote it.")).toBeDefined();
+    expect(within(panelNow()).queryByRole("button", { name: "Undo my changes" })).toBeNull();
+  });
+
+  it("when a warning is kept first, and says that the rest is not saved yet", async () => {
+    const kept = { ...MORAG_SATURDAY, issues: [], revision: 2 };
+    mocks.keep.mockResolvedValue(kept);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    press("Keep as it is…");
+    fireEvent.change(within(panelNow()).getByLabelText("Why it stays as it is"), { target: { value: "She asked for this swap" } });
+    // The reason too is kept while the panel is closed.
+    press("Close");
+    await openShift(MORAG_SHIFT);
+    expect(within(panelNow()).getByLabelText<HTMLInputElement>("Why it stays as it is").value).toBe("She asked for this swap");
+    serverHas(kept);
+    press("Keep, with this reason");
+    expect(await within(panelNow()).findByText("Kept, with your reason. Your other changes are still here, and not saved yet.")).toBeDefined();
+    expect(note().value).toBe("Nut allergy at table 4");
+  });
+
+  it("in its own week: another week takes the panel away, and the line above it leads back", async () => {
+    mocks.week.mockImplementation((_venue: string, start: string | null) =>
+      Promise.resolve(start === NEXT_WEEK.weekStart ? rotaWeek({ ...NEXT_WEEK, shifts: [] }) : rotaWeek()));
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    fireEvent.click(screen.getByRole("button", { name: "Later week" }));
+    await screen.findByText("Week of 12 October 2026");
+    expect(screen.queryByRole("complementary", { name: "Shift" })).toBeNull();
+    expect(notSaved()).toEqual(["Morag Sinclair, Saturday 10 October"]);
+    fireEvent.click(screen.getByRole("button", { name: "Morag Sinclair, Saturday 10 October" }));
+    await screen.findByText("Week of 5 October 2026");
+    expect(note().value).toBe("Nut allergy at table 4");
+  });
+
+  it("in its own week when a link leads to another one: the panel is not laid over a week it does not belong to", async () => {
+    mocks.week.mockImplementation((_venue: string, start: string | null) =>
+      Promise.resolve(start === NEXT_WEEK.weekStart ? rotaWeek({ ...NEXT_WEEK, shifts: [] }) : rotaWeek()));
+    render(
+      <MemoryRouter initialEntries={["/dashboard?view=rota&week=2026-10-05"]}>
+        <Link to="/dashboard?view=rota&week=2026-10-12">The week after</Link>
+        <RotaView />
+      </MemoryRouter>,
+    );
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    fireEvent.click(screen.getByRole("link", { name: "The week after" }));
+    await screen.findByText("Week of 12 October 2026");
+    expect(screen.queryByRole("complementary", { name: "Shift" })).toBeNull();
+    expect(notSaved()).toEqual(["Morag Sinclair, Saturday 10 October"]);
+  });
+});
+
+describe("RotaView says what became of a save, where it belongs", () => {
+  it("leaves the shift open now alone when the answer for the one before it comes", async () => {
+    const first = held<RotaShift>();
+    mocks.update.mockReturnValueOnce(first.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    press("Save changes");
+    expect(within(panelNow()).getByRole("button", { name: "Saving…" }).hasAttribute("disabled")).toBe(true);
+    await openShift(CALLUM_SHIFT);
+    type("Side door");
+    note().focus();
+    const saved = { ...MORAG_SATURDAY, note: "Nut allergy at table 4", revision: 2 };
+    serverHas(saved);
+    await first.answer(saved);
+    expect(await screen.findByText("Morag Sinclair, Saturday 10 October: Saved.")).toBeDefined();
+    expect(within(panelNow()).getByText("Callum Reid · Friday 9 October")).toBeDefined();
+    expect(note().value).toBe("Side door");
+    expect(document.activeElement).toBe(note());
+    expect(notSaved()).toEqual([]);
+  });
+
+  it("cannot be sent twice by opening the shift again while it is on its way", async () => {
+    const first = held<RotaShift>();
+    mocks.update.mockReturnValueOnce(first.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    press("Save changes");
+    press("Close");
+    await openShift(MORAG_SHIFT);
+    expect(within(panelNow()).getByRole("button", { name: "Saving…" }).hasAttribute("disabled")).toBe(true);
+    expect(note().value).toBe("Nut allergy at table 4");
+    const saved = { ...MORAG_SATURDAY, note: "Nut allergy at table 4", revision: 2 };
+    serverHas(saved);
+    await first.answer(saved);
+    expect(await within(panelNow()).findByText("Saved.")).toBeDefined();
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the shift and keeps its words when it is refused after its panel closed", async () => {
+    const first = held<RotaShift>();
+    mocks.update.mockReturnValueOnce(first.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    press("Save changes");
+    press("Close");
+    await first.refuse(new ApiError(403, "Only administrators plan the rota.", "FORBIDDEN"));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/^Morag Sinclair, Saturday 10 October: /u);
+    expect(notSaved()).toEqual(["Morag Sinclair, Saturday 10 October"]);
+  });
+
+  it("never adds a shift twice when the answer is lost: the week says that it was added", async () => {
+    const added = shift({ id: "00000000-0000-4000-8000-0000000000b9", staffMemberId: JAMIE, role: "av", startsAt: "2026-10-07T08:00:00.000Z",
+      endsAt: "2026-10-07T16:00:00.000Z", breakMinutes: 20, spaceId: null, spaceName: null });
+    const read = held<RotaWeek>();
+    renderView();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a shift for Jamie Kerr on Wednesday 7 October" }));
+    fireEvent.change(within(panelNow()).getByLabelText("Starts"), { target: { value: "09:00" } });
+    fireEvent.change(within(panelNow()).getByLabelText("Ends"), { target: { value: "17:00" } });
+    fireEvent.change(within(panelNow()).getByLabelText("Room"), { target: { value: "" } });
+    mocks.create.mockRejectedValue(NO_ANSWER);
+    mocks.week.mockReturnValue(read.promise);
+    press("Add shift");
+    expect((await within(panelNow()).findByRole("alert")).textContent).toBe("No answer came, so nobody can tell yet whether the shift was added. Reading the week again will show it.");
+    // Until the week has been read, it cannot be added again.
+    expect(within(panelNow()).getByRole("button", { name: "Add shift" }).hasAttribute("disabled")).toBe(true);
+    await read.answer(rotaWeek({ shifts: [...rotaWeek().shifts, added] }));
+    expect(await within(panelNow()).findByText("Added as a draft: the answer was lost, but the shift is on the rota.")).toBeDefined();
+    expect(within(panelNow()).getByRole("heading", { name: "Draft shift" })).toBeDefined();
+    press("Close");
+    expect(notSaved()).toEqual([]);
+    expect(mocks.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers to add it again once the week shows that it was not added", async () => {
+    mocks.create.mockRejectedValue(NO_ANSWER);
+    renderView();
+    fireEvent.click(await screen.findByRole("button", { name: "Add a shift for Jamie Kerr on Wednesday 7 October" }));
+    type("Bring the long cable");
+    press("Add shift");
+    expect(await within(panelNow()).findByText("No answer came, and the shift is not on the rota as it has just been read. Add it again if it is still needed.")).toBeDefined();
+    expect(note().value).toBe("Bring the long cable");
+    expect(within(panelNow()).getByRole("button", { name: "Add shift" }).hasAttribute("disabled")).toBe(false);
+  });
+
+  it("reads the week again when a change has no answer, and says that it is there", async () => {
+    mocks.update.mockRejectedValue(NO_ANSWER);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    serverHas({ ...MORAG_SATURDAY, note: "Nut allergy at table 4", revision: 2 });
+    press("Save changes");
+    expect(await within(panelNow()).findByText("Saved: the answer was lost, but your changes are on the rota.")).toBeDefined();
+    expect(within(panelNow()).getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("shows on a phone, over the panel, that the week could not be read again, with a way to try", async () => {
+    media.phone = true;
+    media.turnTaking = true;
+    renderView();
+    fireEvent.click(await screen.findByRole("tab", { name: "Saturday 10 October, 2 shifts" }));
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    mocks.update.mockRejectedValue(NO_ANSWER);
+    mocks.week.mockRejectedValueOnce(NO_ANSWER);
+    press("Save changes");
+    const again = await within(panelNow()).findByRole("button", { name: "Try again" });
+    expect(note().value).toBe("Nut allergy at table 4");
+    fireEvent.click(again);
+    expect(await within(panelNow()).findByText("No answer came, and your changes are not on the rota as it has just been read. They are still here: save them again.")).toBeDefined();
+  });
+
+  it("puts focus back on the shift on a phone, once the week is in view again", async () => {
+    media.phone = true;
+    media.turnTaking = true;
+    renderView();
+    fireEvent.click(await screen.findByRole("tab", { name: "Saturday 10 October, 2 shifts" }));
+    const trigger = screen.getByRole("button", { name: MORAG_SHIFT });
+    // A browser gives no focus to what is hidden; the test page does, so it is watched for.
+    const focus = vi.spyOn(trigger, "focus").mockImplementation(() => { expect(trigger.closest("[hidden]")).toBeNull(); });
+    fireEvent.click(trigger);
+    press("Close");
+    expect(focus).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes a removed draft off the week at once, before the week is read again", async () => {
+    mocks.remove.mockResolvedValue(undefined);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    mocks.week.mockImplementation(() => new Promise<RotaWeek>(() => undefined));
+    press("Remove…");
+    press("Remove");
+    expect(await screen.findByText("Removed the draft. Nobody had been told of it.")).toBeDefined();
+    expect(screen.queryByRole("button", { name: MORAG_SHIFT })).toBeNull();
+  });
+
+  it("does not leave a shift saved into another week on this one", async () => {
+    const moved = { ...MORAG_SATURDAY, startsAt: "2026-10-17T07:30:00.000Z", endsAt: "2026-10-17T15:00:00.000Z", revision: 2 };
+    mocks.update.mockResolvedValue(moved);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    mocks.week.mockResolvedValue(rotaWeek({ shifts: [UNFILLED_BAR, CALLUM_FRIDAY] }));
+    fireEvent.change(within(panelNow()).getByLabelText("Day"), { target: { value: "2026-10-17" } });
+    press("Save changes");
+    expect(await within(panelNow()).findByText("Saved.")).toBeDefined();
+    expect(within(panelNow()).getByText("Morag Sinclair · Saturday 17 October")).toBeDefined();
+    expect(within(panelNow()).queryByText(/no longer on this week/u)).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Morag Sinclair, Saturday/u })).toBeNull();
+  });
+
+  it("counts a shift saved into another week out of this one before the week is read again", async () => {
+    mocks.update.mockResolvedValue({ ...MORAG_SATURDAY, startsAt: "2026-10-17T07:30:00.000Z", endsAt: "2026-10-17T15:00:00.000Z", revision: 2 });
+    const { container } = renderView();
+    await openShift(MORAG_SHIFT);
+    expect(lede(container)).toMatch(/^3 shifts for 2 people\./u);
+    mocks.week.mockReturnValue(new Promise(() => undefined));
+    fireEvent.change(within(panelNow()).getByLabelText("Day"), { target: { value: "2026-10-17" } });
+    press("Save changes");
+    expect(await within(panelNow()).findByText("Saved.")).toBeDefined();
+    expect(lede(container)).toMatch(/^2 shifts for 1 person\./u);
+  });
+
+  it("does not bring back words let go at Sign Out while their save was on its way", async () => {
+    const first = held<RotaShift>();
+    mocks.update.mockReturnValueOnce(first.promise);
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    press("Save changes");
+    const person = useAuthStore.getState().user?.id ?? "";
+    act(() => { forgetDeskWords(person); });
+    await first.refuse(new ApiError(403, "Only administrators plan the rota.", "FORBIDDEN"));
+    expect(unsavedWordsNamed(person)).toEqual([]);
+  });
+
+  it("says that a shift somebody removed is gone, and keeps the words typed on it", async () => {
+    renderView();
+    await openShift(MORAG_SHIFT);
+    type("Nut allergy at table 4");
+    mocks.update.mockRejectedValue(new ApiError(404, "Shift not found.", "NOT_FOUND"));
+    mocks.week.mockResolvedValue(rotaWeek({ shifts: [UNFILLED_BAR, CALLUM_FRIDAY] }));
+    press("Save changes");
+    expect(await within(panelNow()).findByText("This shift is no longer on this week's rota: somebody has removed it, or moved it to another week.")).toBeDefined();
+    expect(note().value).toBe("Nut allergy at table 4");
+  });
+});
+
+describe("RotaView keeps what is typed on a staff record", () => {
+  it("when the drawer is closed, and says there what became of a save it was waiting for", async () => {
+    const callum = RECORDS.find((one) => one.id === CALLUM);
+    if (callum === undefined) throw new Error("fixture");
+    const first = held<typeof callum>();
+    mocks.updatePerson.mockReturnValueOnce(first.promise);
+    renderView();
+    fireEvent.click(await screen.findByRole("button", { name: "Callum Reid: open their staff record" }));
+    const drawer = (): HTMLElement => screen.getByRole("complementary", { name: "Staff" });
+    fireEvent.change(within(drawer()).getByLabelText("Phone"), { target: { value: "07700 900123" } });
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Close staff" }));
+    expect(notSaved()).toEqual(["Callum Reid's record"]);
+    fireEvent.click(screen.getByRole("button", { name: "Callum Reid's record" }));
+    expect(within(drawer()).getByLabelText<HTMLInputElement>("Phone").value).toBe("07700 900123");
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(drawer()).getByRole("button", { name: "Close staff" }));
+    const saved = { ...callum, phone: "07700 900123", revision: 2 };
+    mocks.week.mockResolvedValue(rotaWeek({ records: [...RECORDS.filter((one) => one.id !== CALLUM), saved] }));
+    await first.answer(saved);
+    expect(await screen.findByText("Callum Reid: Saved.")).toBeDefined();
+    expect(notSaved()).toEqual([]);
   });
 });

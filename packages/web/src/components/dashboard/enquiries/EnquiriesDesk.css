@@ -356,6 +356,23 @@
 .enq-notice--alert { border-left-color: var(--enq-brick-dot); background: var(--enq-brick-wash); }
 .enq-notice--alert p { color: #6f2616; }
 
+/* What the desk has to say of enquiries other than the open one. */
+.enq-notice ul { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; padding: 0; color: var(--enq-ink); font-size: 14px; list-style: none; }
+.enq-link {
+  min-height: 40px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--enq-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
 .enq-button {
   display: inline-flex;
   align-items: center;
@@ -652,6 +669,11 @@
 @media (forced-colors: active) {
   .enq-diary__room dd::before { border-color: CanvasText; }
 }
+
+/* A note written for a decision that has not been made. */
+.enq-kept { display: grid; justify-items: start; gap: 10px; margin: 0 0 16px; }
+.enq-kept p { margin: 0; color: var(--enq-forest-ink); font-size: 14.5px; line-height: 1.5; text-wrap: pretty; }
+.enq-kept .enq-quote { margin: 0; overflow-wrap: anywhere; }
 
 .enq-confirm {
   margin-top: 4px;
