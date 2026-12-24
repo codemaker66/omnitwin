@@ -118,6 +118,8 @@ describe("authoritative account access", () => {
     await screen.findByRole("heading", { name: "Venue access pending" });
     // A way back to the public site, not only a way out of the account.
     expect(screen.getByRole("link", { name: "Back to Venviewer" }).getAttribute("href")).toBe("/");
+    // The name at the top leads out too: the planner it led to is behind this same card.
+    expect(screen.getByRole("link", { name: "Venviewer" }).getAttribute("href")).toBe("/");
 
     fireEvent.click(screen.getByRole("button", { name: "Request access" }));
     // This page's address names no venue, so the form says where the request
@@ -731,7 +733,7 @@ describe("authoritative account access", () => {
     expect(reloadHeld()).toBe(false);
     // The sign-out does not finish: the page is not being left after all.
     await act(async () => { signout.reject(new Error("offline")); await signout.promise.catch(() => undefined); });
-    expect(await screen.findByText("Sign out did not finish. Please try again.")).toBeDefined();
+    expect(await screen.findByText(/^Sign out did not finish/u)).toBeDefined();
     expect(reloadHeld()).toBe(true);
   });
 

@@ -9,7 +9,7 @@ import { isE2EAuthBypassEnabled } from "../lib/e2e-auth-bypass.js";
 import { authRouteWithReturnTo } from "../lib/auth-return.js";
 import { statedGuestCount } from "../lib/stated-guest-count.js";
 import { useSignOutLayouts } from "../components/auth/sign-out-layouts.js";
-import { leaveThisDevice } from "../components/auth/leave-device.js";
+import { leaveThisDevice, SIGN_OUT_UNFINISHED, signOutHere } from "../components/auth/leave-device.js";
 import "./ClientHomePage.css";
 
 // ---------------------------------------------------------------------------
@@ -197,19 +197,15 @@ function ClerkSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement 
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState(false);
   const finish = async (): Promise<void> => {
-    try {
-      onLocalSignOut();
-      await signOut({ redirectUrl: "/login" });
-    } catch {
-      setFailed(true);
-    } finally {
-      setSigningOut(false);
-    }
+    const out = await signOutHere({ atProvider: () => signOut({ redirectUrl: "/login" }), onThisPage: onLocalSignOut });
+    if (!out) setFailed(true);
+    setSigningOut(false);
   };
   // The same way out as the staff pages' (leave-device.ts): asked first, this
   // device's alerts forgotten, and only then signed out. A desk a staff
   // session left subscribed would otherwise go on showing that person's alerts.
   const handle = (): void => {
+    if (signingOut) return;
     leaveThisDevice({
       askFirst,
       onLeaving: () => { setSigningOut(true); setFailed(false); },
@@ -219,11 +215,11 @@ function ClerkSignOut({ onLocalSignOut, askFirst }: SignOutProps): ReactElement 
   };
   return (
     <>
-      <button type="button" className="client-home__signout" disabled={signingOut} aria-busy={signingOut} onClick={handle}>
+      <button type="button" className="client-home__signout" aria-disabled={signingOut} aria-busy={signingOut} onClick={handle}>
         {signingOut && <ActivityIndicator size={16} />}
         {signingOut ? "Signing out…" : "Sign out"}
       </button>
-      {failed && <p role="alert" className="client-home__bar-alert">Sign out did not finish. Please try again.</p>}
+      {failed && <p role="alert" className="client-home__bar-alert">{SIGN_OUT_UNFINISHED}</p>}
     </>
   );
 }

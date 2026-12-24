@@ -1,3 +1,5 @@
+import { answeredWithin } from "../../lib/device-answer.js";
+import { letPageGo } from "../../lib/page-leave.js";
 import { forgetPushAlertsThen } from "../../lib/push-alerts.js";
 import { useAuthStore } from "../../stores/auth-store.js";
 
@@ -14,7 +16,8 @@ import { useAuthStore } from "../../stores/auth-store.js";
 //   2. Removal of this device's alerts is attempted in the browser, and on
 //      the server when the device is saved against the person leaving
 //      (lib/push-alerts.ts), while the person's token still works.
-//   3. Only then does `signOut` run.
+//   3. Only then does `signOut` run: at the sign-in provider first, and on this
+//      page once the provider has done it (`signOutHere`, below).
 //
 // A way out that skipped this left the next person at the same desk shown
 // alerts meant for the last one.
@@ -64,4 +67,57 @@ export function leaveThisDevice({ askFirst, onLeaving, signOut, onOvertaken }: L
       signOut();
     }, undefined, stillLeaving);
   });
+}
+
+/** What a way out says when the sign-out was refused, or gave no answer in
+ *  time: nobody can tell from here whether the session is over. */
+export const SIGN_OUT_UNFINISHED = "Sign out did not finish, so you may still be signed in here. Please try again.";
+
+/** The longest a way out waits for the sign-in provider before it says so and
+ *  is offered again. */
+export const SIGN_OUT_WAIT_MS = 15_000;
+
+interface SigningOutHere {
+  /** The provider's own sign-out, which ends the session. */
+  readonly atProvider: () => Promise<unknown>;
+  /** Forgets the person on this page. */
+  readonly onThisPage: () => void;
+}
+
+/**
+ * Signs the account out at the provider, then on this page. True once it is
+ * done; false when it was refused or gave no answer in time, and the caller
+ * then says SIGN_OUT_UNFINISHED and offers its way out again.
+ *
+ * The provider comes first. Forgotten here first, the page went to the
+ * sign-in page at once, and with it whatever would have said that the
+ * provider had failed; the session was still there, so the person was let
+ * straight back in, having been told nothing, and may have walked away from a
+ * shared desk believing they were out.
+ *
+ * While it goes, the page is being left on purpose (page-leave.ts): the
+ * provider loads the next page itself, and the browser must not ask about
+ * words the person has already been asked about.
+ */
+export async function signOutHere({ atProvider, onThisPage }: SigningOutHere): Promise<boolean> {
+  const leaving = signInNow();
+  letPageGo(true);
+  try {
+    const done = await answeredWithin((async () => { await atProvider(); })(), SIGN_OUT_WAIT_MS);
+    if (!done.answered) {
+      letPageGo(false);
+      return false;
+    }
+  } catch {
+    letPageGo(false);
+    return false;
+  }
+  // The provider's answer can reach the page's own sign-in first, which is then
+  // nobody's; one that is somebody else's by now is left alone.
+  const now = signInNow();
+  if (now === null || now === leaving) onThisPage();
+  // Nobody signed in holds no page, and whoever has signed in since, or signs
+  // in next, must be able to.
+  if (signInNow() === null || signInNow() !== leaving) letPageGo(false);
+  return true;
 }
