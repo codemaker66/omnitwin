@@ -333,8 +333,10 @@ async function openDesk(page: Page, width = 1440, height = 900, world: World = {
       if (rest === "/versions/next") {
         // What a save would take beside the words: the same facts, and the
         // drawing as the route finds it against the latest version's, here
-        // by whether each carries a layout.
-        const facts = { eventDate: current.eventDate, guestCount: current.guestCount, occasion: current.eventType, roomName: "Grand Hall", roomSlug: "grand-hall" };
+        // by whether each carries a layout. The facts are the ones /event gives:
+        // the server reads both from one place.
+        const facts = world.events?.[id]?.facts
+          ?? { eventDate: current.eventDate, guestCount: current.guestCount, occasion: current.eventType, roomName: "Grand Hall", roomSlug: "grand-hall" };
         // Before any version there is nothing saved to compare with.
         const latest = (emulator.versions.get(id) ?? []).at(-1);
         const saved = latest?.payload.configurationId ?? null;
