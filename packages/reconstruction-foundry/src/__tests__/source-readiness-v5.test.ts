@@ -143,11 +143,13 @@ describe("Source Readiness Map V5 of a whole delivery", () => {
       "first.txt": Buffer.from("the same", "ascii"),
       "other.txt": Buffer.from("not that", "ascii"),
       "second.txt": Buffer.from("the same", "ascii"),
+      "third.txt": Buffer.from("the same", "ascii"),
     }));
     const readiness = compileFoundrySourceReadinessMapV5(inspected);
     expect(readiness.files.map((file) => file.duplicate.status)).toEqual([
       "exact_content_duplicate",
       "unique",
+      "exact_content_duplicate",
       "exact_content_duplicate",
     ]);
 

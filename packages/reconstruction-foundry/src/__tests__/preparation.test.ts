@@ -62,11 +62,13 @@ describe("immutable Foundry preparation", () => {
       ["candidateManifestR2Key", "release-manifest.json"],
       ["candidateQaReportR2Key", "qa-report.json"],
     ] as const) {
-      await writeFile(recordPath, JSON.stringify({ ...record, [field]: `candidates/another-hall/${name}` }));
-      await expect(loadPreparedReconstructionRelease(outDir), field).rejects.toMatchObject({
-        code: "PREPARATION_DIGEST_MISMATCH",
-        message: "Prepared Foundry sidecars do not match their immutable preparation record.",
-      });
+      for (const elsewhere of [`candidates/another-hall/${name}`, `${String(record.candidateR2Prefix)}/another-${name}`]) {
+        await writeFile(recordPath, JSON.stringify({ ...record, [field]: elsewhere }));
+        await expect(loadPreparedReconstructionRelease(outDir), elsewhere).rejects.toMatchObject({
+          code: "PREPARATION_DIGEST_MISMATCH",
+          message: "Prepared Foundry sidecars do not match their immutable preparation record.",
+        });
+      }
     }
   });
 });

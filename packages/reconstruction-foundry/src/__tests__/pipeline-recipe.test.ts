@@ -656,15 +656,17 @@ describe("Foundry reconstruction recipe compiler", () => {
       };
     };
 
-    const otherProject = rehashed({ projectId: "another-project" });
-    expect(FoundryReconstructionRecipeV0Schema.safeParse(otherProject).success).toBe(true);
-    expect(() => verifyFoundryReconstructionRecipeRoutingV0(otherProject, sourceManifest)).toThrow(
-      expect.objectContaining({
-        code: "PIPELINE_RECIPE_PROJECT_MISMATCH",
-        message:
-          "The reconstruction recipe names another project than the supplied ingest manifest.",
-      }),
-    );
+    for (const projectId of ["another-project", `${sourceManifest.projectId}-2`]) {
+      const otherProject = rehashed({ projectId });
+      expect(FoundryReconstructionRecipeV0Schema.safeParse(otherProject).success).toBe(true);
+      expect(() => verifyFoundryReconstructionRecipeRoutingV0(otherProject, sourceManifest)).toThrow(
+        expect.objectContaining({
+          code: "PIPELINE_RECIPE_PROJECT_MISMATCH",
+          message:
+            "The reconstruction recipe names another project than the supplied ingest manifest.",
+        }),
+      );
+    }
     // A recipe for other files altogether is told that first.
     expect(() => verifyFoundryReconstructionRecipeRoutingV0(rehashed({
       projectId: "another-project",

@@ -285,6 +285,7 @@ describe("media-container Source Facts inspector", () => {
   it.each([
     { name: "ff 00", marker: [0xff, 0x00], restarts: 0, endsThePicture: false },
     { name: "ff d0", marker: [0xff, 0xd0], restarts: 1, endsThePicture: false },
+    { name: "ff d7", marker: [0xff, 0xd7], restarts: 1, endsThePicture: false },
     { name: "ff ff ff d1", marker: [0xff, 0xff, 0xff, 0xd1], restarts: 1, endsThePicture: false },
     { name: "ff d9", marker: [0xff, 0xd9], restarts: 0, endsThePicture: true },
   ])("reads a marker the same wherever the buffer ends: $name", async ({ marker, restarts, endsThePicture }) => {

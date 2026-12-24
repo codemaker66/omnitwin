@@ -321,6 +321,24 @@ describe("private candidate that is not what it says", () => {
     expect(upload.status).toBe("fulfilled");
   });
 
+  it("says of each file what it is", async () => {
+    const storage = new MemoryImmutableStore();
+    const contentTypes: Record<string, string> = {};
+    const store: CandidateObjectStore = {
+      putIfAbsent(input) {
+        contentTypes[input.key] = input.contentType;
+        return storage.putIfAbsent(input);
+      },
+      get: (key) => storage.get(key),
+    };
+    await uploadCandidateRelease({ preparedDirectory: hall.preparedDirectory, store });
+    const { manifest, preparation } = await loadPreparedReconstructionRelease(hall.preparedDirectory);
+    expect(new Set(manifest.files.map((file) => file.mimeType)).size).toBe(3);
+    for (const file of manifest.files) {
+      expect(contentTypes[`${preparation.candidateR2Prefix}/${file.path}`], file.path).toBe(file.mimeType);
+    }
+  });
+
   async function expectRefusedBeforeSending(changeFile: () => Promise<void>): Promise<void> {
     const storage = new MemoryImmutableStore();
     const store = storeWhileDiskChanges(storage, async (_key, putsBefore) => {

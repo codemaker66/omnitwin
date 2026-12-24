@@ -431,9 +431,44 @@ describe("Foundry plan-only compiler", () => {
     }), sourceManifest)).toThrow("Plan recipe does not form a valid acyclic JobSpec stage graph");
   });
 
-  it("refuses a request for another project", () => {
+  it("looks at every file that a step reads, not only at the first", () => {
+    const readable = manifest();
+    const sourceManifest = FoundryIngestManifestV0Schema.parse({
+      ...readable,
+      assets: [
+        ...readable.assets,
+        ...manifest({}, {
+          id: "e57-second",
+          relativePath: "second.e57",
+          sha256: `sha256:${"c".repeat(64)}`,
+          captureState: "reference",
+          accessState: "metadata_only",
+        }).assets,
+      ],
+    });
+
+    const { candidates } = compileFoundryPlanOnlyDossier(
+      request(sourceManifest, {
+        recipe: {
+          id: "inspection-v0",
+          displayName: "Read-only inspection",
+          stages: [stage({ inputAssetIds: ["e57-main", "e57-second"] })],
+        },
+      }),
+      sourceManifest,
+    );
+
+    expect(candidates).toHaveLength(2);
+    for (const candidate of candidates) {
+      expect(candidate.blockers).toEqual([
+        "source_asset_access_does_not_allow_processing:e57-second",
+      ]);
+    }
+  });
+
+  it.each(["another-project", `${manifest().projectId}-2`])("refuses a request for another project: %s", (projectId) => {
     const sourceManifest = manifest();
-    const input = request(sourceManifest, { projectId: "another-project" });
+    const input = request(sourceManifest, { projectId });
 
     expect(() => compileFoundryPlanOnlyDossier(input, sourceManifest)).toThrow(
       expect.objectContaining({

@@ -399,7 +399,8 @@ describe("D-014 training-candidate verification", () => {
   it("compares the last evaluation, though training went on after it", async () => {
     const root = await bundleWithMetrics([
       { step: 900, eval_psnr: 20, eval_ssim: 0.85, eval_lpips: 0.18 },
-      { step: 1000, loss: 0.02 },
+      // Only a key that begins with "eval_" makes a row an evaluation.
+      { step: 1000, loss: 0.02, evaluations: 1 },
     ]);
 
     await expect(verifyTrainingCandidateBundle({

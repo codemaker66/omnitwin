@@ -73,6 +73,24 @@ describe("Twin bundle inventory", () => {
     expect(digests.paths).toEqual([]);
   });
 
+  it("reads nothing when one file is empty", async () => {
+    const root = await folderOf({ "a.webp": 8, "z.webp": 0 });
+    await expect(inventoryTwinBundle(root)).rejects.toMatchObject({
+      code: "BUNDLE_FILE_SIZE_OUT_OF_BOUNDS",
+      message: "Twin bundle file is empty or too large: z.webp",
+    });
+    expect(digests.paths).toEqual([]);
+  });
+
+  it("does not call a file or a folder of exactly the limit too large", async () => {
+    // The last file does not belong there, so that a gigabyte need not be read to see it.
+    const root = await folderOf({
+      "a.webp": FOUNDRY_MAX_FILE_BYTES,
+      "notes.txt": FOUNDRY_MAX_BUNDLE_BYTES - FOUNDRY_MAX_FILE_BYTES,
+    });
+    await expect(inventoryTwinBundle(root)).rejects.toMatchObject({ code: "UNSUPPORTED_BUNDLE_FILE" });
+  });
+
   it("still refuses a file that grows while it is read", async () => {
     const root = await folderOf({ "a.webp": 8 });
     digests.grownSizeBytes.value = FOUNDRY_MAX_FILE_BYTES + 1;
