@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BuildingCheck, BuildingCheckKind, BuildingChecksDay } from "@omnitwin/types";
-import { ApiError } from "../../../api/client.js";
+import { ApiError, saysItMayHaveGoneThrough } from "../../../api/client.js";
+import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { getBuildingChecks, markBuildingCheck, replaceBuildingChecks, unmarkBuildingCheck } from "../../../api/building-checks.js";
 
 // ---------------------------------------------------------------------------
@@ -175,7 +176,11 @@ export function useBuildingChecks(venueId: string | null, day: string, enabled: 
       landed.current += 1;
       return "saved";
     } catch (error) {
-      note(`Couldn’t ${verb}: ${reason(error)}.`);
+      // Only a refusal is said not to have been done. Where no clear answer
+      // came it may have gone through: the client's words say so where they
+      // are its own, and the list read again below shows how it stands.
+      const inDoubt = error instanceof ApiError && saveMayHaveLanded(error);
+      note(saysItMayHaveGoneThrough(error) ? error.message : `${inDoubt ? "That may not have gone through" : `Couldn’t ${verb}`}: ${reason(error)}.`);
       const stale = error instanceof ApiError && error.status === 409;
       // Refused as stale: the day held is the one refused, until a read made after this lands.
       if (stale) {

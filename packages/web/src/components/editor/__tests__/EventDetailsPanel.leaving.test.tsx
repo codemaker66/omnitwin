@@ -477,7 +477,7 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
 
       await note.refuse();
 
-      expect((await screen.findByRole("alert")).textContent).toContain("the note was not remembered");
+      expect((await screen.findByRole("alert")).textContent).toContain("the note may not have been remembered");
       expect(at()).toBe("/plan/abc");
       expect(screen.getByRole("dialog", { name: "Event details" })).toBeTruthy();
     });
@@ -511,7 +511,7 @@ describe("leaving the planner with changes in Event details not saved (T-886)", 
 
       await note.refuse();
 
-      expect((await screen.findByRole("alert")).textContent).toContain("the note was not remembered");
+      expect((await screen.findByRole("alert")).textContent).toContain("the note may not have been remembered");
       expect(at()).toBe("/plan/abc");
     });
   });
