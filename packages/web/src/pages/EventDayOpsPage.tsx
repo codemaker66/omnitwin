@@ -10,7 +10,7 @@ import {
   type EventDayOpsBoard, type OpsTask, type OpsTaskStatus, type SupplierInstruction, type UpdateOpsTaskStatusInput,
 } from "@omnitwin/types";
 import { ZodError } from "zod";
-import { ApiError } from "../api/client.js";
+import { ApiError, reachedButUnread } from "../api/client.js";
 import { createEventDayIssue, getEventDayOpsBoard, updateEventDayIssue, updateOpsTaskStatus } from "../api/event-day-ops.js";
 import {
   acknowledgeEventPlanChange,
@@ -493,6 +493,17 @@ function standingPress(presses: TaskPresses, opsTaskId: string): TaskPress | und
   return [...(presses.get(opsTaskId) ?? [])].reverse().find((press) => press.outcome !== "refused");
 }
 
+/** A task as the board draws it. While the press here with the last word on it
+ *  is still on its way, or waits here for one that is, it stands as pressed:
+ *  the answer to a press before it, or a reading, holds the task as it was
+ *  until the server has that press too. */
+function asPressed(presses: TaskPresses, task: OpsTask): OpsTask {
+  const onItsWay = (presses.get(task.id) ?? []).some((press) => press.outcome === "sending");
+  const standing = onItsWay ? standingPress(presses, task.id) : undefined;
+  if (standing === undefined || standing.input.status === task.status) return task;
+  return standing.outcome === "sending" || standing.heldBack === true ? { ...task, status: standing.input.status } : task;
+}
+
 /** The status a press goes against (expectedStatus): what the task held on
  *  the server, as this page knew it, when the press was made, or when the
  *  server last refused it, moved on by any press made here before it that
@@ -613,6 +624,20 @@ function movedOnTo(err: unknown): OpsTask | null {
   if (!(err instanceof ApiError) || err.code !== "TASK_STATUS_CONFLICT") return null;
   const parsed = UpdateOpsTaskStatusConflictSchema.safeParse(err.details);
   return parsed.success ? parsed.data.task : null;
+}
+
+/** What is said under a task when a press on it was not taken: what stands
+ *  now, where the answer tells, and what the person can do. */
+function refusedPressWords(err: unknown, held: OpsTask | null, pressed: OpsTaskStatus): string {
+  if (sessionEndedBy(err) === true) return "Task not updated: your session has ended. Sign in again, then choose it once more.";
+  // Taken, and only the answer unreadable: the client's own words, alone.
+  if (reachedButUnread(err)) return err.message;
+  if (held !== null) {
+    return `Task not updated: it was changed elsewhere first, and is now ${statusLabel(held.status)}. If ${statusLabel(pressed)} is still right, choose it once more.`;
+  }
+  if (err instanceof ApiError && err.code === "FORBIDDEN") return "Task not updated: your account cannot change this event's tasks. Ask a colleague who can.";
+  if (err instanceof ApiError && err.status === 404) return "Task not updated: it is no longer on this event's list.";
+  return "Task not updated: the server did not accept it. Choose it once more to try again.";
 }
 
 /** An API from before a field (a replay's expectedStatus, an issue's own id)
@@ -1096,11 +1121,13 @@ export function EventDayOpsPage(): ReactElement {
     // task this read holds as it stood before a write the server has told the
     // page of since (a press answered while the read was out) is drawn at that
     // write, and counted so; the rest of the task, and of the board, as read.
+    // Over both stands a press made here that is still on its way (asPressed).
     let drawn = board;
     for (const task of board.handoffPack?.opsTasks ?? []) {
-      if (learnServerTask(serverTasks.current, task)) continue;
-      const known = serverTasks.current.get(task.id);
-      if (known !== undefined) drawn = updateTaskInBoard(drawn, { ...task, status: known.status, updatedAt: known.updatedAt });
+      const known = learnServerTask(serverTasks.current, task) ? undefined : serverTasks.current.get(task.id);
+      const stands = known === undefined ? task : { ...task, status: known.status, updatedAt: known.updatedAt };
+      const shown = asPressed(taskPresses.current, stands);
+      if (shown !== task) drawn = updateTaskInBoard(drawn, shown);
     }
     // So is an issue logged or changed here while the read was out.
     const told = [...toldIssues.current.values()].filter((one) => one.eventId === forEvent);
@@ -1282,7 +1309,8 @@ export function EventDayOpsPage(): ReactElement {
             replaying.current.delete(op.opsTaskId);
           }
           if (answered !== undefined && learnServerTask(serverTasks.current, answered)) {
-            setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, answered) } : prev);
+            const shown = asPressed(taskPresses.current, answered);
+            setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, shown) } : prev);
           }
           // A press made while this replay was on its way goes once this
           // drain ends, if nothing else of the task's is on its way, and
@@ -1592,9 +1620,12 @@ export function EventDayOpsPage(): ReactElement {
         // Drawn only when it is the latest write this page knows of, as a
         // replay's answer is (review R5Q2).
         if (learnServerTask(serverTasks.current, updated)) {
-          setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, updated) } : prev);
+          const shown = asPressed(presses, updated);
+          setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, shown) } : prev);
         }
-        setNotice("Task status updated.", task.id);
+        // Said of the press with the last word alone: under a later one, this
+        // would read as the answer to that one, which has yet to come.
+        if (standingPress(presses, task.id) === press) setNotice("Task status updated.", task.id);
         void refreshBoard();
         // This status reached the server after anything queued for the task
         // before it was pressed: that is stale now.
@@ -1625,9 +1656,7 @@ export function EventDayOpsPage(): ReactElement {
         // Back to the task as it was before the press, or as the server says it
         // stands when it kept moving on (MAX_LIVE_PRESS_SENDS).
         setState((prev) => prev.kind === "ready" ? { kind: "ready", board: updateTaskInBoard(prev.board, held ?? task) } : prev);
-        setNotice(sessionEndedBy(err) === true
-          ? "Task not updated: your session has ended. Sign in again, then choose it once more."
-          : "Task update was rejected by the server.", task.id);
+        setNotice(refusedPressWords(err, held, status), task.id);
         void refusePress(presses, task.id, press).catch(() => undefined).then(refreshPendingCount);
       })
       .catch(() => {
@@ -1896,6 +1925,7 @@ export function EventDayOpsPage(): ReactElement {
   }
 
   const readyBoard = state.board;
+  const startsAt = bookedStartsAt ?? readyBoard.event.startsAt;
 
   const issueItem = (issue: EventDayIssue): ReactElement => (
     <li key={issue.id} data-severity={issue.severity}>
@@ -1950,12 +1980,11 @@ export function EventDayOpsPage(): ReactElement {
       <div className="event-day-page">
       <header className="event-day-hero">
         <div>
-          <p className="event-day-kicker">{eventDayKicker(bookedStartsAt ?? readyBoard.event.startsAt, timeZone, nowMs)}</p>
+          <p className="event-day-kicker">{eventDayKicker(startsAt, timeZone, nowMs)}</p>
           <h1>{eventDisplayName(readyBoard.event, timeZone)}</h1>
           <p>
-            {formatEventDate(bookedStartsAt ?? readyBoard.event.startsAt, timeZone)}
-            {" · "}{formatTime(bookedStartsAt ?? readyBoard.event.startsAt, timeZone)}
-            {bookedStartsAt === null ? " (planned)" : ""}
+            {formatEventDate(startsAt, timeZone)}
+            {startsAt === null || Number.isNaN(Date.parse(startsAt)) ? "" : ` · ${formatTime(startsAt, timeZone)}${bookedStartsAt === null ? " (planned)" : ""}`}
             {zone === null ? "" : ` · ${zone}`}
             {statedGuestCount(readyBoard.event.guestCount) === null ? "" : ` · ${String(readyBoard.event.guestCount)} guests`}
           </p>

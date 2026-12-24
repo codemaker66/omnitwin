@@ -198,6 +198,21 @@ export function opensDiary(user: { readonly role: string; readonly platformRole:
 }
 
 /**
+ * Who opens the dashboard (`/dashboard`): the workspace roles, and a platform
+ * admin whatever its venue role. Sign-in sends every platform admin to its
+ * onboarding view (`getDefaultRoute`), whose routes ask for the platform role
+ * alone (`authorizePlatformAdmin`, `routes/onboarding.ts`), and
+ * `canManageVenue` passes one at any venue. A caterer stays event-scoped
+ * whatever its platform role: `canOpenDashboardView` and the staff header
+ * refuse it every view, so the guard says so first.
+ */
+export function opensDashboard(user: { readonly role: string; readonly platformRole: string } | null | undefined): boolean {
+  if (user === null || user === undefined) return false;
+  return hasRole(WORKSPACE_ROLES, user.role)
+    || (user.platformRole === "admin" && !hasRole(EVENT_SCOPED_ROLES, user.role));
+}
+
+/**
  * The venue whose Diary this person reads from the staff desks: their own, for
  * the Diary's readers and a platform admin; null for anyone else. Find's day
  * answer and the Enquiries desk's Diary fact both follow it, so neither asks
@@ -270,6 +285,23 @@ export function movesEnquiry(
 ): boolean {
   if (user === null || !hasRole(VENUE_MEMBER_ROLES, user.role)) return false;
   return user.platformRole === "admin" || user.venueId === enquiryVenueId;
+}
+
+/**
+ * Whether this person can invite somebody to this venue's team from the Team
+ * page (`/dashboard?view=team`). `canManageVenueTeam` (`utils/query.ts`)
+ * admits the venue's own administrators and a platform admin, and the page
+ * always works on the reader's own venue. So a platform admin at another
+ * venue is refused here, though the API would answer them: Team would open on
+ * their venue, not on this one. A caterer is event-scoped and the dashboard
+ * opens no page for them, whatever their platform role.
+ */
+export function invitesToVenue(
+  user: { readonly role: string; readonly venueId: string | null; readonly platformRole: string } | null,
+  venueId: string,
+): boolean {
+  if (user === null || user.venueId !== venueId || hasRole(EVENT_SCOPED_ROLES, user.role)) return false;
+  return user.platformRole === "admin" || hasRole(TEAM_TAB_ROLES, user.role);
 }
 
 /**

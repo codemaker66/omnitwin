@@ -1,0 +1,878 @@
+[
+ {
+  "name": "sheet-page-says-nothing-on-paper",
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "old": "{eventNotGoingAhead && <div",
+  "new": "{false && <div",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx",
+   "src/components/hallkeeper/__tests__/sheet-facts.test.ts",
+   "src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx"
+  ]
+ },
+ {
+  "name": "sheet-page-paper-times",
+  "file": "packages/web/src/pages/HallkeeperPage.tsx",
+  "old": "data.venue.timezone, eventNotGoingAhead)}",
+  "new": "data.venue.timezone)}",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx",
+   "src/components/hallkeeper/__tests__/sheet-facts.test.ts",
+   "src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx"
+  ]
+ },
+ {
+  "name": "sheet-booking-hours-hidden",
+  "file": "packages/web/src/components/hallkeeper/sheet-facts.ts",
+  "old": "if (sheet.timing === null) return times.readyBy === null ? (eventNotGoingAhead",
+  "new": "if (eventNotGoingAhead) return NO_LONGER_GOING_AHEAD;\n  if (sheet.timing === null) return times.readyBy === null ? (eventNotGoingAhead",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx",
+   "src/components/hallkeeper/__tests__/sheet-facts.test.ts",
+   "src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx"
+  ]
+ },
+ {
+  "name": "sheet-card-says-not-in-the-diary",
+  "file": "packages/web/src/components/hallkeeper/HallkeeperWorkspace.tsx",
+  "old": "context?.notGoingAhead === true ? NO_LONGER_GOING_AHEAD",
+  "new": "context === null ? NO_LONGER_GOING_AHEAD",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx",
+   "src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx",
+   "src/components/hallkeeper/__tests__/sheet-facts.test.ts",
+   "src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx"
+  ]
+ },
+ {
+  "name": "bell-empty-though-more",
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "old": "const more = notifications.length >= NOTIFICATION_PAGE;",
+  "new": "const more = notifications.length > NOTIFICATION_PAGE;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/NotificationCenter.test.tsx"
+  ]
+ },
+ {
+  "name": "bell-same-page-for-ever",
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "old": "refreshFailed: samePage,",
+  "new": "refreshFailed: false,",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/NotificationCenter.test.tsx"
+  ]
+ },
+ {
+  "name": "bell-read-meanwhile-is-stuck",
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "old": "more && listed.length === 0 && readIds.current.size === readWhenAsked",
+  "new": "more && listed.length === 0",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/NotificationCenter.test.tsx"
+  ]
+ },
+ {
+  "name": "bell-news-ignored",
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "old": "prev.kind === \"ready\" ? { ...prev, more: true } : prev);\n      if",
+  "new": "prev);\n      if",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/NotificationCenter.test.tsx"
+  ]
+ },
+ {
+  "name": "bell-asks-while-asking",
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "old": "    && !state.refreshing && !state.refreshFailed;",
+  "new": "    && !state.refreshing;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/NotificationCenter.test.tsx"
+  ]
+ },
+ {
+  "name": "bell-only-with-the-menu-open",
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "old": "    if (listRanDry) load();",
+  "new": "    if (listRanDry && expanded) load();",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/NotificationCenter.test.tsx"
+  ]
+ },
+ {
+  "name": "bell-reconnected-is-news",
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "old": "if (event.kind === \"notification\") setState((prev) =>",
+  "new": "if (event.kind === \"notification\" || event.kind === \"reconnected\") setState((prev) =>",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/NotificationCenter.test.tsx"
+  ]
+ },
+ {
+  "name": "bell-does-not-go-on",
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "old": "    if (listRanDry) load();\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/NotificationCenter.test.tsx"
+  ]
+ },
+ {
+  "name": "bell-nothing-waiting-while-it-asks",
+  "file": "packages/web/src/components/dashboard/NotificationCenter.tsx",
+  "old": "              : state.more\n",
+  "new": "              : state.more && state.refreshing && notifications.length > 0\n",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/NotificationCenter.test.tsx"
+  ]
+ },
+ {
+  "name": "price-typed-amount-still-sent",
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "old": "field !== \"amount\" && field !== \"type\"",
+  "new": "field !== \"type\"",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx",
+   "src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx"
+  ]
+ },
+ {
+  "name": "price-typed-way-still-sent",
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "old": "field !== \"amount\" && field !== \"type\"",
+  "new": "field !== \"amount\"",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx",
+   "src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx"
+  ]
+ },
+ {
+  "name": "price-typed-minimum-still-sent",
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "old": " && field !== \"minimum\"",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx",
+   "src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx"
+  ]
+ },
+ {
+  "name": "price-a-suggestion-still-sent",
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "old": "const opened = changeable(openedWith);",
+  "new": "const opened = openedWith;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx",
+   "src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx"
+  ]
+ },
+ {
+  "name": "price-way-can-be-changed",
+  "file": "packages/web/src/components/dashboard/pricing/RateForm.tsx",
+  "old": "disabled={saving || tiered}",
+  "new": "disabled={saving}",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx",
+   "src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx"
+  ]
+ },
+ {
+  "name": "price-bands-in-their-stored-order",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": ".sort((a, b) => a.upTo - b.upTo)",
+  "new": ".slice()",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "price-no-bands-still-used",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "} else if (body.type !== \"tiered\" || (tiers ?? []).length > 0) {",
+  "new": "} else if (body.type.length > 0) {",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "price-asked-on-the-first-day-only",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "    const day = from ?? to ?? \"\";",
+  "new": "    const day = first ?? to ?? \"\";",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "price-cut-a-day-late",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "validTo === null ? null : dateAway(validTo, 1)",
+  "new": "validTo",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "price-an-unoffered-rate-replaced",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "const rates = others.filter((rule) => rule.isActive).map(",
+  "new": "const rates = others.map(",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "price-fewer-dates-always-said",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "rate.validFrom !== null && rate.validTo !== null);\n    lines",
+  "new": "rate.id.length > 0);\n    lines",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "price-fewer-with-no-first-date",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "givesWayTo.every((rate) => rate.validFrom !== null && rate.validTo !== null)",
+  "new": "givesWayTo.every((rate) => rate.validTo !== null)",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "price-a-day-after-the-last",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "return DATE_ONLY.test(away) ? away : null;",
+  "new": "return away === \"\" ? null : away;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "price-cut-on-the-last-day-lost",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "(last === null || day <= last))",
+  "new": "(last === null || day < last))",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "price-exceptions-unsaid",
+  "file": "packages/web/src/components/dashboard/pricing/pricing-desk-format.ts",
+  "old": "${except ? \", except on the dates below\" : \"\"}",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "pipe-a-save-reads-the-old-stage",
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "old": "    readShownRef.current(0);",
+  "new": "    readList(Math.max(PAGE, rows.length));",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/PipelineDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "pipe-a-new-deal-reads-the-old-stage",
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "old": "readShownRef.current(1); openDeal(id, true);",
+  "new": "readList(Math.max(PAGE, rows.length + 1)); openDeal(id, true);",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/PipelineDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "pipe-an-old-page-fails-over-the-new",
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "old": "setList((latest) => latest.status !== \"ready\" || latest.rows !== current.rows ? latest : { status: \"error\"",
+  "new": "setList((latest) => latest.status !== \"ready\" ? latest : { status: \"error\"",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/PipelineDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "pipe-busy-for-every-list",
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "old": "const readingMore = loadingMore === rows;",
+  "new": "const readingMore = loadingMore !== null;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/PipelineDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "pipe-not-busy-after-anothers-page",
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "old": "setLoadingMore((pressed) => pressed === current.rows ? null : pressed);",
+  "new": "setLoadingMore(null);",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/PipelineDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "pipe-always-fifty",
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "old": "readList(Math.max(PAGE, rows.length + extra)); }; });",
+  "new": "readList(PAGE + extra); }; });",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/PipelineDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "time-any-move-to-new-is-the-opening",
+  "file": "packages/web/src/components/dashboard/pipeline/pipeline-desk-format.ts",
+  "old": "return move.fromStage === \"new\" && move.toStage === \"new\";",
+  "new": "return move.toStage === \"new\";",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "time-every-word-of-the-system-hidden",
+  "file": "packages/web/src/components/dashboard/pipeline/pipeline-desk-format.ts",
+  "old": "return note.type === \"system\" && note.body === FROM_ENQUIRY_ACTIVITY;",
+  "new": "return note.type === \"system\";",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "time-a-persons-same-words-hidden",
+  "file": "packages/web/src/components/dashboard/pipeline/pipeline-desk-format.ts",
+  "old": "return note.type === \"system\" && note.body === FROM_ENQUIRY_ACTIVITY;",
+  "new": "return note.body === FROM_ENQUIRY_ACTIVITY;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "time-another-note-lost",
+  "file": "packages/web/src/components/dashboard/pipeline/pipeline-desk-format.ts",
+  "old": "quote: note === \"\" || OPENING_NOTES.includes(note) ? null : note,",
+  "new": "quote: null,",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "time-new-since-unknown",
+  "file": "packages/web/src/components/dashboard/pipeline/pipeline-desk-format.ts",
+  "old": "history.find((move) => move.toStage === stage)",
+  "new": "history.find((move) => !isOpening(move) && move.toStage === stage)",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "stock-a-running-one-cannot-be-revoked",
+  "file": "packages/web/src/components/dashboard/inventory/InventoryReservationReview.tsx",
+  "old": "const canRevoke = source.approvedRelease !== null && !pastPeriod;",
+  "new": "const canRevoke = source.approvedRelease !== null && !pastPeriod && !historicalFootprint;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx"
+  ]
+ },
+ {
+  "name": "stock-revoke-always-offered",
+  "file": "packages/web/src/components/dashboard/inventory/InventoryReservationReview.tsx",
+  "old": "const canRevoke = source.approvedRelease !== null && !pastPeriod;",
+  "new": "const canRevoke = source.approvedRelease !== null;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx"
+  ]
+ },
+ {
+  "name": "stock-this-devices-clock",
+  "file": "packages/web/src/components/dashboard/inventory/InventoryReservationReview.tsx",
+  "old": "const assessedAt = Date.parse(assessment.assessedAt);",
+  "new": "const assessedAt = Date.now();",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx"
+  ]
+ },
+ {
+  "name": "stock-ended-as-it-was-made",
+  "file": "packages/web/src/components/dashboard/inventory/InventoryReservationReview.tsx",
+  "old": "Date.parse(source.approvedRelease.occupiedWindow.endsAt) > assessedAt;",
+  "new": "Date.parse(source.approvedRelease.occupiedWindow.endsAt) >= assessedAt;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx"
+  ]
+ },
+ {
+  "name": "stock-begun-but-offered",
+  "file": "packages/web/src/components/dashboard/inventory/InventoryReservationReview.tsx",
+  "old": "    || (source.occupiedWindow !== null && Date.parse(source.occupiedWindow.startsAt) < assessedAt);",
+  "new": "    || source.proposalImpact.length < 0;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx"
+  ]
+ },
+ {
+  "name": "pipe-busy-by-how-many",
+  "file": "packages/web/src/components/dashboard/PipelineDesk.tsx",
+  "old": "const readingMore = loadingMore === rows;",
+  "new": "const readingMore = loadingMore !== null && loadingMore.length === rows.length;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/__tests__/PipelineDesk.test.tsx"
+  ]
+ },
+ {
+  "name": "stock-the-proposed-end-counts",
+  "file": "packages/web/src/components/dashboard/inventory/InventoryReservationReview.tsx",
+  "old": "const approvedTimesRemain = source.approvedRelease !== null && Date.parse(source.approvedRelease.occupiedWindow.endsAt) > assessedAt;",
+  "new": "const approvedTimesRemain = source.approvedRelease !== null && source.occupiedWindow !== null && Date.parse(source.occupiedWindow.endsAt) > assessedAt;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx"
+  ]
+ },
+ {
+  "name": "stock-an-outgrown-one-cannot-be-revoked",
+  "file": "packages/web/src/components/dashboard/inventory/InventoryReservationReview.tsx",
+  "old": "const canRevoke = source.approvedRelease !== null && !pastPeriod;",
+  "new": "const canRevoke = source.state === \"approved\" && source.approvedRelease !== null && !pastPeriod;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx"
+  ]
+ },
+ {
+  "name": "time-the-opening-at-its-rows-moment",
+  "file": "packages/web/src/components/dashboard/pipeline/pipeline-desk-format.ts",
+  "old": "key: \"opened\", at: deal.createdAt,",
+  "new": "key: \"opened\", at: row?.createdAt ?? deal.createdAt,",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "time-the-oldest-row-is-the-opening",
+  "file": "packages/web/src/components/dashboard/pipeline/pipeline-desk-format.ts",
+  "old": "const row = history.find(isOpening);",
+  "new": "const row = history.at(-1);",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts"
+  ]
+ },
+ {
+  "name": "day-answer-puts-it-back",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "          const shown = asPressed(presses, updated);",
+  "new": "          const shown = updated;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx"
+  ]
+ },
+ {
+  "name": "day-reading-puts-it-back",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "      const shown = asPressed(taskPresses.current, stands);",
+  "new": "      const shown = stands;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx"
+  ]
+ },
+ {
+  "name": "day-replay-puts-it-back",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "            const shown = asPressed(taskPresses.current, answered);",
+  "new": "            const shown = answered;",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx"
+  ]
+ },
+ {
+  "name": "day-early-answer-spoken",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "if (standingPress(presses, task.id) === press) setNotice(\"Task status updated.\", task.id);",
+  "new": "setNotice(\"Task status updated.\", task.id);",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx"
+  ]
+ },
+ {
+  "name": "day-ended-session-unsaid",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "  if (sessionEndedBy(err) === true) return \"Task not updated: your session has ended. Sign in again, then choose it once more.\";\n  // Taken",
+  "new": "  // Taken",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx"
+  ]
+ },
+ {
+  "name": "day-taken-but-unread-refused",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "  if (reachedButUnread(err)) return err.message;\n",
+  "new": "",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx"
+  ]
+ },
+ {
+  "name": "day-not-allowed-try-again",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "  if (err instanceof ApiError && err.code === \"FORBIDDEN\") return \"Task not updated: your account",
+  "new": "  if (err instanceof ApiError && err.code === \"NOBODY\") return \"Task not updated: your account",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx"
+  ]
+ },
+ {
+  "name": "day-gone-try-again",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "  if (err instanceof ApiError && err.status === 404) return \"Task not updated: it is no longer",
+  "new": "  if (err instanceof ApiError && err.status === 410) return \"Task not updated: it is no longer",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx"
+  ]
+ },
+ {
+  "name": "day-no-date-has-a-time",
+  "file": "packages/web/src/pages/EventDayOpsPage.tsx",
+  "old": "{startsAt === null || Number.isNaN(Date.parse(startsAt)) ? \"\" : ",
+  "new": "{startsAt === \"\" ? \"\" : ",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/EventDayOpsPage.test.tsx",
+   "src/__tests__/EventDayOpsPage.work-kept.test.tsx"
+  ]
+ },
+ {
+  "name": "desk-anybody-is-told-to-invite",
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "old": "invitesToVenue(state.user, enquiry.venueId) ? \"inviter\"",
+  "new": "state.user !== null ? \"inviter\"",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts",
+   "src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts",
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx",
+   "src/lib/__tests__/role-capabilities.test.ts"
+  ]
+ },
+ {
+  "name": "desk-team-link-for-everybody",
+  "file": "packages/web/src/components/dashboard/enquiries/EnquiryPanel.tsx",
+  "old": "{kind === \"access\" && reader === \"inviter\" && <Link",
+  "new": "{kind === \"access\" && <Link",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts",
+   "src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts",
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx",
+   "src/lib/__tests__/role-capabilities.test.ts"
+  ]
+ },
+ {
+  "name": "desk-invites-at-another-venue",
+  "file": "packages/web/src/lib/role-capabilities.ts",
+  "old": "if (user === null || user.venueId !== venueId || hasRole(EVENT_SCOPED_ROLES, user.role)) return false;\n  return user.platformRole",
+  "new": "if (user === null || hasRole(EVENT_SCOPED_ROLES, user.role)) return false;\n  return user.platformRole",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts",
+   "src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts",
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx",
+   "src/lib/__tests__/role-capabilities.test.ts"
+  ]
+ },
+ {
+  "name": "desk-colleague-reads-the-inviters-words",
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-desk-format.ts",
+  "old": "return kind === \"access\" ? ACCESS_NEXT[reader]",
+  "new": "return kind === \"access\" ? ACCESS_NEXT.inviter",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts",
+   "src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts",
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx",
+   "src/lib/__tests__/role-capabilities.test.ts"
+  ]
+ },
+ {
+  "name": "desk-unrecorded-room-called-too-small",
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-standing.ts",
+  "old": "const unrecorded = day.rooms.filter((room) => figureOf(room.id) === null);",
+  "new": "const unrecorded = day.rooms.filter(() => false);",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts",
+   "src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts",
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx",
+   "src/lib/__tests__/role-capabilities.test.ts"
+  ]
+ },
+ {
+  "name": "desk-taken-room-called-free",
+  "file": "packages/web/src/components/dashboard/enquiries/enquiry-standing.ts",
+  "old": "const unrecordedFree = unrecorded.filter((room) => room.free).map",
+  "new": "const unrecordedFree = unrecorded.map",
+  "cwd": "packages/web",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts",
+   "src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts",
+   "src/components/dashboard/__tests__/EnquiriesView.test.tsx",
+   "src/lib/__tests__/role-capabilities.test.ts"
+  ]
+ }
+]

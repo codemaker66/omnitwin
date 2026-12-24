@@ -1,0 +1,100 @@
+{
+ "parts": {
+  "1": {
+   "steps": [
+    {
+     "name": "mistakes-planted-in-the-api",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-1.json"
+    },
+    {
+     "name": "api-suite-shard-1-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=1/4"
+    }
+   ]
+  },
+  "2": {
+   "steps": [
+    {
+     "name": "mistakes-planted-in-the-web-app",
+     "dir": ".",
+     "run": "python3 .checks-lab/plant.py \"$PWD\" .checks-lab/plant-2.json"
+    },
+    {
+     "name": "api-suite-shard-2-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=2/4"
+    }
+   ]
+  },
+  "3": {
+   "steps": [
+    {
+     "name": "typecheck-every-package",
+     "dir": ".",
+     "run": "pnpm -r typecheck"
+    },
+    {
+     "name": "lint-web",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/CaptureIntakePage.test.tsx src/__tests__/EventDayOpsPage.test.tsx src/__tests__/EventDayOpsPage.work-kept.test.tsx src/__tests__/TradesHallAssetStatusPage.test.tsx src/__tests__/api-client.test.ts src/api/client.ts src/api/configuration-reviews.ts src/components/auth/__tests__/GuardedPagePreload.test.tsx src/components/dashboard/LoadoutDetail.tsx src/components/dashboard/NotificationCenter.tsx src/components/dashboard/PipelineDesk.tsx src/components/dashboard/__tests__/LoadoutsView.test.tsx src/components/dashboard/__tests__/NotificationCenter.test.tsx src/components/dashboard/__tests__/PipelineDesk.test.tsx src/components/dashboard/inventory/InventoryReservationReview.tsx src/components/dashboard/inventory/__tests__/InventoryReservationReview.test.tsx src/components/dashboard/pipeline/__tests__/pipeline-desk-format.test.ts src/components/dashboard/pipeline/pipeline-desk-format.ts src/components/dashboard/pricing/PricingPanels.tsx src/components/dashboard/pricing/RateForm.tsx src/components/dashboard/pricing/__tests__/PricingDesk.test.tsx src/components/dashboard/pricing/__tests__/PricingKeptWords.test.tsx src/components/dashboard/pricing/__tests__/pricing-desk-format.test.ts src/components/dashboard/pricing/pricing-desk-format.ts src/components/hallkeeper/HallkeeperWorkspace.tsx src/components/hallkeeper/InstructionsBanner.tsx src/components/hallkeeper/KeepInView.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.cancelled-event.test.tsx src/components/hallkeeper/__tests__/HallkeeperWorkspace.test.tsx src/components/hallkeeper/__tests__/InstructionsBanner.test.tsx src/components/hallkeeper/__tests__/sheet-facts.test.ts src/components/hallkeeper/sheet-facts.ts src/components/requests/RequestsProvider.tsx src/components/requests/__tests__/ChimeToggle.test.tsx src/components/requests/__tests__/RequestsProvider.chime.test.tsx src/components/requests/__tests__/arrival-chime.test.ts src/hooks/__tests__/use-review-viewers.test.tsx src/hooks/use-review-viewers.ts src/lib/__tests__/perf.test.ts src/lib/__tests__/progress-tick-identity.test.ts src/lib/__tests__/role-capabilities.test.ts src/lib/perf.ts src/lib/progress-sync-queue.ts src/lib/role-capabilities.ts src/lib/sound-registry.ts src/pages/CaptureIntakePage.tsx src/pages/EventDayOpsPage.tsx src/pages/HallkeeperPage.tsx src/pages/TradesHallAssetStatusPage.tsx src/pages/__tests__/HallkeeperPage.cancelled-event.test.tsx src/pages/__tests__/HallkeeperPage.offline-queue.test.tsx src/pages/__tests__/HallkeeperPage.test.tsx src/pages/demo/DemoShowcasePage.test.tsx src/pages/demo/DemoShowcasePage.tsx src/pages/hallkeeper/DayBoardPage.tsx src/pages/hallkeeper/DayBoardSlotDetail.tsx src/pages/hallkeeper/__tests__/DayBoardPage.test.tsx src/pages/hallkeeper/lib/__tests__/use-slot-observations.test.tsx src/pages/hallkeeper/lib/use-slot-observations.ts src/router.tsx src/components/dashboard/enquiries/EnquiryPanel.tsx src/components/dashboard/enquiries/enquiry-desk-format.ts src/components/dashboard/enquiries/enquiry-standing.ts src/components/dashboard/enquiries/__tests__/enquiry-desk-format.test.ts src/components/dashboard/enquiries/__tests__/enquiry-standing.test.ts src/components/dashboard/__tests__/EnquiriesView.test.tsx"
+    },
+    {
+     "name": "lint-api",
+     "dir": "packages/api",
+     "run": "node --max-old-space-size=8192 ./node_modules/eslint/bin/eslint.js src/__tests__/asset-room-status-builder.test.ts src/__tests__/assets.test.ts src/__tests__/auth-session-token.test.ts src/__tests__/capture-intake-operator.test.ts src/__tests__/enquiries-acknowledgement-postgres.test.ts src/__tests__/enquiries.test.ts src/__tests__/env-reads.test.ts src/__tests__/env.test.ts src/__tests__/foundry-product-lock-postgres.test.ts src/__tests__/hallkeeper-pdf-v2.test.ts src/__tests__/hallkeeper-progress-postgres.test.ts src/__tests__/hallkeeper-timing-postgres.test.ts src/__tests__/helpers/clerk-session-token.ts src/__tests__/internal-demo-review-postgres.test.ts src/__tests__/invitation-auth.test.ts src/__tests__/manifest-generator-v2.test.ts src/__tests__/middleware/require-editable-config-gate.test.ts src/__tests__/onboarding-postgres.test.ts src/__tests__/ops-compiler.test.ts src/__tests__/placement-validation-saves.test.ts src/__tests__/platform-admin-bootstrap.test.ts src/__tests__/pricing-rules-read-guard.test.ts src/__tests__/requests-reach-postgres.test.ts src/__tests__/runtime-profile-verified-byte-cache.test.ts src/__tests__/seed-canonical-assets-postgres.test.ts src/__tests__/seed-week.test.ts src/__tests__/services/event-sheet-extractor.test.ts src/__tests__/services/foundry-local-command-adapter.test.ts src/__tests__/services/foundry-postgres-provider-command-store.test.ts src/__tests__/services/hallkeeper-sheet-v2-data.test.ts src/__tests__/support/foundry-provider-command.ts src/db/seed-canonical-assets.ts src/db/seed-week.ts src/db/seed.ts src/env.ts src/index.ts src/lib/runtime-profile-verified-byte-cache.ts src/routes/enquiries.ts src/routes/hallkeeper-sheet.ts src/routes/pricing-rules.ts src/services/capture-intake-operator.ts src/services/foundry-local-command-adapter.ts src/services/foundry-postgres-provider-command-store.ts src/services/hallkeeper-pdf-v2.ts src/services/hallkeeper-sheet-v2-data.ts src/services/manifest-generator-v2.ts src/services/pending-review-facts.ts src/services/requests.ts src/services/sheet-pdf/blocks.ts src/services/sheet-pdf/style.ts"
+    },
+    {
+     "name": "lint-types",
+     "dir": "packages/types",
+     "run": "node ./node_modules/eslint/bin/eslint.js src/__tests__/asset-version.test.ts src/__tests__/crowded-day.test.ts src/__tests__/event-day-ops.test.ts src/__tests__/url-identifiers.test.ts src/__tests__/vitest-settings.test.ts src/sheet-brief.ts"
+    },
+    {
+     "name": "guard-tests",
+     "dir": ".",
+     "run": "node --test .github/scripts/*.test.mjs"
+    },
+    {
+     "name": "types-suite",
+     "dir": "packages/types",
+     "run": "pnpm run test"
+    },
+    {
+     "name": "whole-web-suite-half-1",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=1/2"
+    },
+    {
+     "name": "api-suite-shard-3-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=3/4"
+    }
+   ]
+  },
+  "4": {
+   "steps": [
+    {
+     "name": "whole-web-suite-half-2",
+     "dir": "packages/web",
+     "run": "node --max-old-space-size=8192 ./node_modules/vitest/vitest.mjs run --shard=2/2"
+    },
+    {
+     "name": "api-suite-shard-4-of-4",
+     "dir": "packages/api",
+     "run": "pnpm run test --shard=4/4"
+    },
+    {
+     "name": "browser-installed",
+     "dir": "packages/web",
+     "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
+    },
+    {
+     "name": "every-journey-against-the-real-api",
+     "dir": ".",
+     "run": "bash .checks-lab/platform-database.sh --unmigrated bash .checks-lab/journeys.sh"
+    }
+   ]
+  }
+ }
+}

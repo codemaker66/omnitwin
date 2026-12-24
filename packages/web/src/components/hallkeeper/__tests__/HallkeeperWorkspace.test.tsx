@@ -1,3 +1,4 @@
+import type { ReactElement } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -52,13 +53,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function mount(overrides: Partial<HallkeeperWorkspaceProps> = {}) {
-  const props: HallkeeperWorkspaceProps = {
+type SheetProps = Omit<HallkeeperWorkspaceProps, "eventContext">;
+
+/** Stands in for the page, which reads the event and hands on what the read gives (here useHallkeeperContext is a stand-in). */
+function SheetWithEvent(props: SheetProps): ReactElement {
+  return <HallkeeperWorkspace {...props} eventContext={useHallkeeperContext(props.data.config.id, null)} />;
+}
+
+function mount(overrides: Partial<SheetProps> = {}) {
+  const props: SheetProps = {
     data: sheet, checks: {}, onToggle: vi.fn(), highlightedRowKey: null, onHighlight: vi.fn(), disabled: false,
     notices: null, details: <p>Office briefing and day-of contact</p>, downloadBusy: false, onDownload: vi.fn(), onPrint: vi.fn(),
     ...overrides,
   };
-  const rendered = render(<MemoryRouter><HallkeeperWorkspace {...props} /></MemoryRouter>);
+  const rendered = render(<MemoryRouter><SheetWithEvent {...props} /></MemoryRouter>);
   return { ...rendered, props };
 }
 

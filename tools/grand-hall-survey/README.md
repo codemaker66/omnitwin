@@ -397,7 +397,7 @@ facts are copied from the `frame` block of `merchant-city-v2.json`:
   hall's floor at 14.19 m ODN (y = 0).
 
 The skyline uses the same mapping (`skyline/skyline.py`). Rays leave the outer face of the window
-wall (planner z = −5.915) at each opening's centre, half way up. They run out to 600 m with the
+wall (planner z = −6.245) at each opening's centre, half way up. They run out to 600 m with the
 earth's curvature, in 0.5° steps of true azimuth. The opening sizes are read from `hall-spec.ts`.
 The DSM carries the hall's own cornice just outboard of the wall, so samples less than 1.25 m in
 front of the facade plane are ignored, but only along the hall's own frontage: facade u from
@@ -532,7 +532,7 @@ regenerated and published. The current published files are:
 | `heights_50cm.f32` | `45c2977086bec5705cf177a6969472826bf0db328e5a2f9d4bf04853b5b4a5e4` | identical to the grid the published model was built from |
 | `merchant-city-v2.bin` | `3a0461aee8925d08ef8a27e6e437171c81022c2ea302488771ae64adc5d78a84` | the site cut moved to the street face, 22 October (below) |
 | `merchant-city-v2.json` | `2a0d6374b83470b50d8c216f5c4d0d3a00a0d0787295da0e627c3216206d8dd2` (LF) | rebuilt with `--date 2026-10-22` |
-| `hall-skyline.ts` | `dda0ff9d8bcbe45db72a1b3e226c65bfe599cc24b917884b0c1e31ac9dcbe1dd` | rebuilt with the frontage-bounded mask |
+| `hall-skyline.ts` | `1093c63bc91ddbf28467f792c9e474f7441fd56af6621b8e6a10cc5305dad7d2` | cast from the window wall's true street face, 22 October (below) |
 
 The module's values are the 0.5° centre profiles rounded to 0.1°: the largest difference from the
 unrounded profile is 0.05°. Each build ran twice, with identical results; the 16 October build also
@@ -554,12 +554,11 @@ was baked again against it (`bake_street_light.py --check`, the council's lamp f
 light maps are byte-identical (`street-light-v2.bin`, `99e46b68…`), and the lamp table differs only in the
 model's and the work file's hashes. `CONTEXT_MODEL_URL` is at `?r=2`.
 
-The skyline's window face (`skyline.py` `Z_OUT`, -5.915) is not moved yet. Rays from the true face, -6.245,
-shift the five profiles by about 1° on average and by tens of degrees at a few grazing azimuths, move the
-sun-on-floor times by minutes (21 December, the end arch: none before, 12:05-12:10 after), and change a value the
-room lane's `hall-sun-times.test.ts` pins (the centre arch at 100°, 10.2° to 10.3°). The regenerated module and
-the tool change are ready as a patch (`D:/claude/night-facades-20261022/skyline-patch/facade-line-6.245.patch`) for
-whoever owns the sun times to apply with that test.
+The skyline's window face (`skyline.py` `Z_OUT`) was moved the same day, from -5.915, the city's old facade line, to
+the true face, -6.245, and `hall-skyline.ts` was made again from it. The five profiles shifted by about 1° on average
+and by tens of degrees at a few grazing azimuths, the times at which the sun clears the roofs moved by minutes
+(21 December, seen from the end arch: not at all before, for a few minutes after noon since), and a value that `hall-sun-times.test.ts` pins changed (the centre arch at 100°,
+10.2° to 10.3°).
 
 ## What the windows look onto: the facade survey
 

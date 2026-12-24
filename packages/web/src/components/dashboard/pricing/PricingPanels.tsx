@@ -9,6 +9,7 @@ import {
   changeLine,
   datesWords,
   dayWords,
+  guestBandsWords,
   leadWords,
   moneyWords,
   perWords,
@@ -136,6 +137,7 @@ export function RatePanel(props: {
         <div><dt>Time of day</dt><dd className="enq-facts__room">{timeWords(rule)}</dd></div>
         <div><dt>Dates</dt><dd className="enq-facts__room">{datesWords(rule)}</dd></div>
       </dl>
+      {rule.type === "tiered" && <p className="pdk-quiet">{guestBandsWords(rule)}</p>}
       {adjusted !== null && <p className="pdk-quiet pdk-adjusted">Adjusted on top of that price: {adjusted}.</p>}
 
       {canSetPrices && !retired && !confirming && (

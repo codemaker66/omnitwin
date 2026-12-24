@@ -1038,13 +1038,7 @@ describe("A, then D (T-696): the brief with the room, then the setup to tick", (
   });
 
   it("starts the setup on the page a long brief ran onto, rather than a page later", async () => {
-    const base = weddingSheet();
-    const instructions = base.instructions ?? EMPTY_INSTRUCTIONS;
-    const dietary = instructions.dietary;
-    if (dietary === null) throw new Error("the wedding records its dietary needs");
-    const more = Array.from({ length: 4 }, (_, n) => `Table ${String(n + 1)}: one guest avoids sesame.`).join(" ");
-    const sheet = { ...base, instructions: { ...instructions, dietary: { ...dietary, otherAllergies: `${dietary.otherAllergies} ${more}` } } };
-    const pages = pdfPages(await generateSheetPdfV2(await withPaperCheck(sheet, true))).map((page) => textOf(page));
+    const pages = pdfPages(await generateSheetPdfV2(await withPaperCheck(briefThatRunsOver(), true))).map((page) => textOf(page));
     expect(pages[0]).not.toContain("SETUP, IN ORDER");
     expect(pages[1]).toContain("SETUP, IN ORDER");
     expect(pages.length).toBeLessThanOrEqual(3);
@@ -1066,6 +1060,16 @@ describe("A, then D (T-696): the brief with the room, then the setup to tick", (
 // rail's times, the plan's names and rings, and the branches the first tests
 // left out.
 // ---------------------------------------------------------------------------
+
+/** The wedding with so many dietary notes that its brief runs a little way onto page 2, where the setup then starts. */
+function briefThatRunsOver(): HallkeeperSheetV2 {
+  const base = weddingSheet();
+  const instructions = base.instructions ?? EMPTY_INSTRUCTIONS;
+  const dietary = instructions.dietary;
+  if (dietary === null) throw new Error("the wedding records its dietary needs");
+  const more = Array.from({ length: 4 }, (_, n) => `Table ${String(n + 1)}: one guest avoids sesame.`).join(" ");
+  return { ...base, instructions: { ...instructions, dietary: { ...dietary, otherAllergies: `${dietary.otherAllergies} ${more}` } } };
+}
 
 /** An instant on the wedding's own clock: BST on Saturday 24 October 2026, or `dayOffset` days away. */
 function bst(hour: number, minute = 0, dayOffset = 0): string {
@@ -2210,5 +2214,84 @@ describe("what #443's second review found (T-696)", () => {
     expect(before, JSON.stringify(lines)).toBeGreaterThanOrEqual(0);
     expect(lines[before + 1], JSON.stringify(lines)).toMatch(/^\(8 each\)/u);
     expect(roomDisagreements(sheet, pdf)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The sheet opened for an event since cancelled or lost (T-1041). The screen
+// says so; its PDF read like a room to set as soon as somebody confirmed the
+// time. The payload can be a frozen, approved copy and does not hold this
+// fact, so the route tells the renderer beside it.
+// ---------------------------------------------------------------------------
+
+describe("a sheet opened for an event no longer going ahead", () => {
+  const SENTENCE = "The requested event is no longer going ahead.";
+  const OFF = { eventNotGoingAhead: true } as const;
+  /** An approved copy of a sheet with no booking: what a layout whose only event was cancelled serves. */
+  const unbooked: HallkeeperSheetV2 = { ...BASE_SHEET, timing: null,
+    approval: { version: 3, approvedAt: "2026-06-12T15:12:00.000Z", approverName: "Fiona Grant" } };
+
+  it("says so under the event's name, and where its times would be", async () => {
+    const first = pdfPages(await generateSheetPdfV2(unbooked, OFF))[0] ?? [];
+    const text = textOf(first);
+    let at = 0;
+    for (const words of ["Anderson Wedding Reception", "Date not set", SENTENCE, "Approved by Fiona Grant", "No longer going ahead"]) {
+      const found = text.indexOf(words, at);
+      expect(found, words).toBeGreaterThanOrEqual(at);
+      at = found + words.length;
+    }
+    expect(text).not.toContain("No booking holds this room yet");
+    expect(text).not.toContain("Confirm the time first");
+    expect(first.find((line) => plainSpaces(line.text) === SENTENCE)?.color).toBe(INK.alert);
+  });
+
+  it("says so on the setup's own page, for the crew handed it alone", async () => {
+    const pages = pdfPages(await generateSheetPdfV2(await withPaperCheck(boardMeetingSheet(), false), OFF)).map(textOf);
+    const setup = pages.findIndex((page) => page.includes("SETUP, IN ORDER"));
+    expect(setup, "the setup stands on a page of its own").toBeGreaterThan(0);
+    const text = pages[setup] ?? "";
+    expect(text).toContain(SENTENCE);
+    expect(text).toContain("not yet approved");
+    expect(text.indexOf(SENTENCE)).toBeLessThan(text.indexOf("not yet approved"));
+  });
+
+  it("says so over a setup that starts on the page the brief ran onto", async () => {
+    const pages = pdfPages(await generateSheetPdfV2(await withPaperCheck(briefThatRunsOver(), true), OFF));
+    const second = textOf(pages[1] ?? []);
+    expect(second.indexOf(SENTENCE)).toBeGreaterThanOrEqual(0);
+    expect(second.indexOf("SETUP, IN ORDER")).toBeGreaterThan(second.indexOf(SENTENCE));
+    expect((pages[1] ?? []).find((line) => plainSpaces(line.text) === SENTENCE)?.color).toBe(INK.alert);
+    expectInsideMargins(pages);
+  });
+
+  it("keeps the hours of the event that is going ahead", async () => {
+    // Another event's booking holds the room for this layout: its hours stand.
+    const text = textOf(pdfPages(await generateSheetPdfV2(BASE_SHEET, OFF))[0] ?? []);
+    expect(text).toContain(SENTENCE);
+    expect(text).toContain("GUESTS IN 19:00");
+    expect(text).not.toContain("No longer going ahead");
+  });
+
+  it("keeps the planner's own time", async () => {
+    const instructions: EventInstructions = { ...EMPTY_INSTRUCTIONS, phaseDeadlines: [{ phase: "final", deadline: "2026-06-15T16:30:00.000Z", reason: "" }] };
+    const text = textOf(pdfPages(await generateSheetPdfV2({ ...BASE_SHEET, timing: null, instructions }, OFF))[0] ?? []);
+    expect(text).toContain(SENTENCE);
+    expect(text).toContain("READY BY 17:30 The planner's time · no booking holds this room yet");
+    expect(text).not.toContain("Confirm the time first");
+  });
+
+  it("stays inside the page", async () => {
+    const sheet = await withPaperCheck(weddingSheet(), true);
+    const pages = pdfPages(await generateSheetPdfV2(sheet, OFF));
+    expect(textOf(pages[0] ?? [])).toContain(SENTENCE);
+    expectInsideMargins(pages);
+    expectFooterOnEveryPage(pages, sheetCopyLine(sheet));
+  });
+
+  it("says nothing of it when nobody said so", async () => {
+    const text = pdfText(await generateSheetPdfV2(unbooked));
+    expect(text).not.toMatch(/going ahead/iu);
+    expect(text).toContain("No booking holds this room yet");
+    expect(text).toContain("Confirm the time first");
   });
 });

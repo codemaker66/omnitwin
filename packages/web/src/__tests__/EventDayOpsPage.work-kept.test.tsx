@@ -1755,7 +1755,7 @@ describe("what became of a press is said where it was pressed", () => {
     api.getEventDayOpsBoard.mockResolvedValue({ ...boardFixture(), issues: [issue] });
     const refused = new ApiError(403, "Forbidden", "FORBIDDEN");
     const presses: readonly (readonly [string, () => void])[] = [
-      ["Task update was rejected by the server.", () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); }],
+      ["Task not updated: your account cannot change this event's tasks. Ask a colleague who can.", () => { fireEvent.click(screen.getByRole("button", { name: "Done" })); }],
       ["That issue change could not be saved. Try again.", () => { fireEvent.click(screen.getByRole("button", { name: "Close" })); }],
       ["Issue could not be logged. Check the wording and try again.", () => {
         typeIssue("Lift unavailable", "Use the north stair.");
@@ -1791,14 +1791,14 @@ describe("what became of a press is said where it was pressed", () => {
       renderPage();
       const region = regionIn((await screen.findByText("Set 12 x Round Table")).closest("article"));
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
-      expect(await screen.findByText("Task update was rejected by the server.")).toBe(region);
+      expect(await screen.findByText("Task not updated: your account cannot change this event's tasks. Ask a colleague who can.")).toBe(region);
       await waitFor(() => { expect(shown).toHaveBeenCalledTimes(1); });
       expect(shown).toHaveBeenCalledWith(region, { block: "nearest" });
 
       // The task is off the screen altogether by the time the answer comes.
       top = -900;
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
-      await waitFor(() => { expect(region.textContent).toBe("Task update was rejected by the server."); });
+      await waitFor(() => { expect(region.textContent).toBe("Task not updated: your account cannot change this event's tasks. Ask a colleague who can."); });
       await settle();
       expect(shown).toHaveBeenCalledTimes(1);
     } finally {

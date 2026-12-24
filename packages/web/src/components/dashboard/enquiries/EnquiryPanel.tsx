@@ -8,7 +8,7 @@ import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
 import { AIDraftPanel } from "../../ai/AIDraftPanel.js";
 import { draftEnquirySummary } from "../../../api/ai-assistant.js";
 import { useAIDraftsAvailable } from "../../../hooks/use-ai-drafts-available.js";
-import { movesEnquiry } from "../../../lib/role-capabilities.js";
+import { invitesToVenue, movesEnquiry } from "../../../lib/role-capabilities.js";
 import { useAuthStore } from "../../../stores/auth-store.js";
 import { StageChip } from "./EnquiryStages.js";
 import { EnquiryReply } from "./EnquiryReply.js";
@@ -20,8 +20,8 @@ import { theRoom } from "../proposals/template-format.js";
 import { useDeskWords, useUnsavedRecords, type KeptRecord } from "../desk-words.js";
 import { NOTE_WORDS, noteRecord, offersDecision } from "./decision-note.js";
 import {
-  enquiryAddress, eventDateLong, eventDateParts, eventLead, eventWeekday, isLoggedCall, relativeAge, requestKind, requestWords,
-  sourceWords, stageLabel, stageTone, venueMoment, type RequestKind,
+  enquiryAddress, eventDateLong, eventDateParts, eventLead, eventWeekday, isLoggedCall, relativeAge, requestKind, requestNext, requestWords,
+  sourceWords, stageLabel, stageTone, venueMoment, type AccessReader, type RequestKind,
 } from "./enquiry-desk-format.js";
 
 // ---------------------------------------------------------------------------
@@ -527,6 +527,8 @@ function RequestNextStep({ enquiry, kind, transition, canMove, onRequest }: {
   readonly canMove: boolean;
   readonly onRequest: (to: TransitionTarget, withNote: boolean) => void;
 }): ReactElement {
+  const reader = useAuthStore((state): AccessReader => invitesToVenue(state.user, enquiry.venueId) ? "inviter"
+    : state.user?.platformRole === "admin" ? "venviewer" : "colleague");
   const busy = transition.saving !== null;
   const failure = transition.failure === null ? null
     : <p className="enq-confirm__error" role="alert">{transition.failure}</p>;
@@ -547,8 +549,9 @@ function RequestNextStep({ enquiry, kind, transition, canMove, onRequest }: {
               onClick={() => { onRequest("archived", true); }} disabled={busy}>
               Mark done with a note
             </button>
+            {kind === "access" && reader === "inviter" && <Link className="enq-quiet" to="/dashboard?view=team">Open Team</Link>}
           </div>
-          <p className="enq-next__hint">{requestWords(kind).next}</p>
+          <p className="enq-next__hint">{requestNext(kind, reader)}</p>
           {failure}
         </>
       );

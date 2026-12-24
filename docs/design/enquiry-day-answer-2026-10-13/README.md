@@ -43,6 +43,8 @@ For a booking enquiry at the reader's own venue, opened by someone who reads tha
    - **No room chosen (the website's form sends none):** the rooms that hold the guests and are free:
      "Free and seats 140 for dinner: Grand Hall", "No room that seats 140 for dinner is free". Without a
      guest count or a format, Find's count: "5 of 6 rooms free", "All 6 rooms free", "No room free".
+     When no room that holds the guests is free and a room with no published figure is, the fact says
+     "Free, capacity not recorded: …", because a figure nobody published is not a room that is too small.
 2. **Below the next step, In the Diary.** Its actions first, so nothing below moves when the Diary
    answers: Try again (only after a failure), "Hold a date in the Diary" (moved here from Tools), "Open
    this day in the Diary". Then the enquiry's own bookings elsewhere, then the asked day room by room:

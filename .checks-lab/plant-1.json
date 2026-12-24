@@ -1,0 +1,553 @@
+[
+ {
+  "name": "mail-one-blank-slug-closes",
+  "file": "packages/api/src/env.ts",
+  "old": ".every((slug) => slug.trim() === \"\")",
+  "new": ".some((slug) => slug.trim() === \"\")",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/env.test.ts"
+  ]
+ },
+ {
+  "name": "mail-named-address-refused",
+  "file": "packages/api/src/env.ts",
+  "old": "z.email().safeParse(named ?? replyTo).success",
+  "new": "z.email().safeParse(replyTo).success",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/env.test.ts"
+  ]
+ },
+ {
+  "name": "mail-anything-in-brackets",
+  "file": "packages/api/src/env.ts",
+  "old": "z.email().safeParse(named ?? replyTo).success",
+  "new": "named !== undefined || z.email().safeParse(replyTo).success",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/env.test.ts"
+  ]
+ },
+ {
+  "name": "mail-blank-reply-warned",
+  "file": "packages/api/src/env.ts",
+  "old": "if (replyTo !== \"\" && !isReplyAddress(replyTo))",
+  "new": "if (env.EMAIL_REPLY_TO !== undefined && !isReplyAddress(replyTo))",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/env.test.ts"
+  ]
+ },
+ {
+  "name": "mail-bad-sunset-unsaid",
+  "file": "packages/api/src/env.ts",
+  "old": "if (sunset !== \"\" && Number.isNaN(new Date(sunset).getTime()))",
+  "new": "if (sunset === \"\")",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/env.test.ts"
+  ]
+ },
+ {
+  "name": "mail-says-the-value",
+  "file": "packages/api/src/env.ts",
+  "old": "warnings.push(\"EMAIL_REPLY_TO is set but is not an email address: the",
+  "new": "warnings.push(`EMAIL_REPLY_TO ${replyTo} is not an email address: the` + \"",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/env.test.ts"
+  ]
+ },
+ {
+  "name": "mail-escalation-to-two-slashes",
+  "file": "packages/api/src/services/requests.ts",
+  "old": ".replace(/\\/+$/u, \"\");\n  const dayBoardUrl",
+  "new": ";\n  const dayBoardUrl",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/requests-reach-postgres.test.ts",
+   "-t",
+   "venue's own site"
+  ]
+ },
+ {
+  "name": "mail-escalation-to-the-old-address",
+  "file": "packages/api/src/services/requests.ts",
+  "old": "(process.env[\"FRONTEND_URL\"] ?? \"http://localhost:5173\").replace(/\\/+$/u, \"\");\n  const dayBoardUrl",
+  "new": "(process.env[\"APP_URL\"] ?? \"https://venviewer.com\").replace(/\\/+$/u, \"\");\n  const dayBoardUrl",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/requests-reach-postgres.test.ts",
+   "-t",
+   "venue's own site"
+  ]
+ },
+ {
+  "name": "seed-any-day-will-do",
+  "file": "packages/api/src/db/seed-week.ts",
+  "old": "return rotaWeekdayIndex(raw) === 0 ? raw : null;",
+  "new": "return raw;",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/seed-week.test.ts"
+  ]
+ },
+ {
+  "name": "seed-a-day-that-is-not",
+  "file": "packages/api/src/db/seed-week.ts",
+  "old": "  if (addRotaDays(raw, 0) !== raw) return null;\n",
+  "new": "",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/seed-week.test.ts"
+  ]
+ },
+ {
+  "name": "seed-always-summer-time",
+  "file": "packages/api/src/db/seed-week.ts",
+  "old": "new Date(rotaInstant(addRotaDays(monday, day), hour * 60 + minute, \"Europe/London\"));",
+  "new": "new Date(Date.parse(`${addRotaDays(monday, day)}T00:00:00Z`) + ((hour - 1) * 60 + minute) * 60_000);",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/seed-week.test.ts"
+  ]
+ },
+ {
+  "name": "seed-minutes-lost",
+  "file": "packages/api/src/db/seed-week.ts",
+  "old": "hour * 60 + minute",
+  "new": "hour * 60",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/seed-week.test.ts"
+  ]
+ },
+ {
+  "name": "seed-outside-the-transaction",
+  "file": "packages/api/src/db/seed.ts",
+  "old": "await db.transaction((tx) => writeTradesHall(tx, monday));",
+  "new": "await writeTradesHall(db, monday);",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/seed-canonical-assets-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "seed-half-a-venue-is-seeded",
+  "file": "packages/api/src/db/seed.ts",
+  "old": "} else if (seeded.firstStartsAt === null) {",
+  "new": "} else if (seeded.firstStartsAt === null && monday === \"\") {",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/seed-canonical-assets-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "seed-half-a-venue-exits-0",
+  "file": "packages/api/src/db/seed.ts",
+  "old": "      process.exitCode = 1;\n    } else {",
+  "new": "    } else {",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/seed-canonical-assets-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "seed-any-booking-is-the-week",
+  "file": "packages/api/src/db/seed.ts",
+  "old": "and(eq(bookings.venueId, venues.id), eq(bookings.fixtureSource, FIXTURE_SOURCE))",
+  "new": "eq(bookings.venueId, venues.id)",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/seed-canonical-assets-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "seed-week-not-used",
+  "file": "packages/api/src/db/seed.ts",
+  "old": "const at = seedClock(monday);",
+  "new": "const at = seedClock(\"2026-09-14\");",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/seed-canonical-assets-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "seed-breakdown-always-90",
+  "file": "packages/api/src/db/seed.ts",
+  "old": "(at(6, 2, 0).getTime() - at(6, 0, 30).getTime()) / 60_000",
+  "new": "90",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/seed-canonical-assets-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "lock-code-on-the-outside-only",
+  "file": "packages/api/src/services/foundry-postgres-provider-command-store.ts",
+  "old": "const code = sqlStateOf(error);",
+  "new": "const code = (error as { readonly code?: unknown }).code;",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/foundry-product-lock-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "enq-owner-forgotten",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": "and(eq(enquiries.userId, request.user.id), eq(enquiries.state, \"draft\"));",
+  "new": "eq(enquiries.state, \"draft\");",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "enq-state-forgotten",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": "and(eq(enquiries.userId, request.user.id), eq(enquiries.state, \"draft\"));",
+  "new": "eq(enquiries.userId, request.user.id);",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "enq-administrator-held-too",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": "const stillTheirDraft = isPlatformAdmin(request.user)",
+  "new": "const stillTheirDraft = isPlatformAdmin(request.user) && request.user.id === \"\"",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "enq-gone-is-changed",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": "if (remaining === undefined) return reply.status(404).send({ error: \"Enquiry not found\", code: \"NOT_FOUND\" });\n",
+  "new": "",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "enq-only-customers-held",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": "const stillTheirDraft = isPlatformAdmin(request.user)",
+  "new": "const stillTheirDraft = request.user.role !== \"client\"",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "enq-only-sent-counts",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": "and(eq(enquiries.userId, request.user.id), eq(enquiries.state, \"draft\"));",
+  "new": "and(eq(enquiries.userId, request.user.id), notInArray(enquiries.state, [\"submitted\"]));",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "enq-the-venues-own-fields-sent",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": "      return reply.status(409).send(ENQUIRY_STATUS_CHANGED);\n    }\n\n    return { data: asSeenBy(request.user, updated) };",
+  "new": "      return reply.status(409).send(ENQUIRY_STATUS_CHANGED);\n    }\n\n    return { data: updated };",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "enq-not-with-a-name",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": ".where(and(eq(enquiries.id, enquiryId), onlyWhile)).returning()",
+  "new": ".where(and(eq(enquiries.id, enquiryId), name === undefined ? onlyWhile : undefined)).returning()",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "enq-nobody-yet-refused",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": "  email: z.string().trim().check(z.email()).max(255).optional(),\n  eventType: z.string().trim().max(100).nullable().optional(),\n  preferredDate: z.string().refine(isCalendarDate, \"Not a calendar date\").nullable().optional(),\n  estimatedGuests: z.number().int().nonnegative()",
+  "new": "  email: z.string().trim().check(z.email()).max(255).optional(),\n  eventType: z.string().trim().max(100).nullable().optional(),\n  preferredDate: z.string().refine(isCalendarDate, \"Not a calendar date\").nullable().optional(),\n  estimatedGuests: z.number().int().positive()",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries.test.ts"
+  ]
+ },
+ {
+  "name": "enq-any-day-in-an-edit",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": "  email: z.string().trim().check(z.email()).max(255).optional(),\n  eventType: z.string().trim().max(100).nullable().optional(),\n  preferredDate: z.string().refine(isCalendarDate, \"Not a calendar date\").nullable().optional(),\n  estimatedGuests: z.number().int().nonnegative()",
+  "new": "  email: z.string().trim().check(z.email()).max(255).optional(),\n  eventType: z.string().trim().max(100).nullable().optional(),\n  preferredDate: z.string().min(10).nullable().optional(),\n  estimatedGuests: z.number().int().nonnegative()",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries.test.ts"
+  ]
+ },
+ {
+  "name": "enq-not-in-the-write",
+  "file": "packages/api/src/routes/enquiries.ts",
+  "old": ".where(and(eq(enquiries.id, enquiryId), onlyWhile)).returning()",
+  "new": ".where(eq(enquiries.id, enquiryId)).returning()",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/enquiries-acknowledgement-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "pdf-customer-is-told",
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "old": "if (eventId === null || !canAccessInternalEvent(user, venueId)) return false;",
+  "new": "if (eventId === null) return false;",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-progress-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "pdf-another-venues-event",
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "old": "      eq(events.venueId, venueId),\n      isNull(events.deletedAt),\n      inArray(events.status, [...EVENT_ENDED_STATUSES]),",
+  "new": "      isNull(events.deletedAt),\n      inArray(events.status, [...EVENT_ENDED_STATUSES]),",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-progress-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "pdf-a-deleted-event-too",
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "old": "      isNull(events.deletedAt),\n      inArray(events.status, [...EVENT_ENDED_STATUSES]),",
+  "new": "      inArray(events.status, [...EVENT_ENDED_STATUSES]),",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-progress-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "pdf-every-event-is-over",
+  "file": "packages/api/src/routes/hallkeeper-sheet.ts",
+  "old": "      isNull(events.deletedAt),\n      inArray(events.status, [...EVENT_ENDED_STATUSES]),",
+  "new": "      isNull(events.deletedAt),",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-progress-postgres.test.ts"
+  ]
+ },
+ {
+  "name": "pdf-first-page-unsaid",
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "old": "  if (marks.eventNotGoingAhead) y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, y + 3, textW);\n",
+  "new": "",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-pdf-v2.test.ts",
+   "-t",
+   "going ahead"
+  ]
+ },
+ {
+  "name": "pdf-setup-page-unsaid",
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "old": "  if (eventNotGoingAhead) y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, y + 3, W);\n",
+  "new": "",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-pdf-v2.test.ts",
+   "-t",
+   "going ahead"
+  ]
+ },
+ {
+  "name": "pdf-setup-under-a-long-brief-unsaid",
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "old": "    if (eventNotGoingAhead) flow.y = drawBlock(doc, TYPE.ledeAlert, EVENT_NOT_GOING_AHEAD, X, flow.y, W) + 10;\n",
+  "new": "",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-pdf-v2.test.ts",
+   "-t",
+   "going ahead"
+  ]
+ },
+ {
+  "name": "pdf-not-in-its-colour",
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "old": "  if (eventNotGoingAhead) y = drawBlock(doc, TYPE.ledeAlert,",
+  "new": "  if (eventNotGoingAhead) y = drawBlock(doc, TYPE.lede,",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-pdf-v2.test.ts",
+   "-t",
+   "going ahead"
+  ]
+ },
+ {
+  "name": "pdf-asks-for-a-time",
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "old": "caption: nothingToConfirm ? \"\" : \"Confirm the time first\"",
+  "new": "caption: \"Confirm the time first\"",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-pdf-v2.test.ts",
+   "-t",
+   "going ahead"
+  ]
+ },
+ {
+  "name": "pdf-asks-for-a-booking",
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "old": "caption: nothingToConfirm ? NO_LONGER_GOING_AHEAD : NO_BOOKING",
+  "new": "caption: NO_BOOKING",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-pdf-v2.test.ts",
+   "-t",
+   "going ahead"
+  ]
+ },
+ {
+  "name": "pdf-over-a-booking-too",
+  "file": "packages/api/src/services/sheet-pdf/blocks.ts",
+  "old": "const nothingToConfirm = eventNotGoingAhead && timing === null;",
+  "new": "const nothingToConfirm = eventNotGoingAhead || timing === null;",
+  "cwd": "packages/api",
+  "cmd": [
+   "node",
+   "node_modules/vitest/vitest.mjs",
+   "run",
+   "src/__tests__/hallkeeper-pdf-v2.test.ts",
+   "-t",
+   "going ahead"
+  ]
+ }
+]

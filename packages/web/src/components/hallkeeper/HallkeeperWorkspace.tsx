@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { NO_TIME_TO_SET, PHASE_METADATA, PLANNER_TIME_NO_BOOKING, formatTableLabels, readyByWords, sheetClock, sheetTimes, type HallkeeperSheetV2, type OpsTask } from "@omnitwin/types";
+import { Link } from "react-router-dom";
+import { NO_LONGER_GOING_AHEAD, NO_TIME_TO_SET, PHASE_METADATA, PLANNER_TIME_NO_BOOKING, formatTableLabels, readyByWords, sheetClock, sheetTimes, type HallkeeperSheetV2, type OpsTask } from "@omnitwin/types";
 import { ArrowLeft, ArrowRight, Check, ClipboardList, MapPin, Printer, Users, X } from "lucide-react";
 import { useFocusTrap } from "../../lib/use-focus-trap.js";
 import { getHallkeeperRoomPlan, HALLKEEPER_PLAN_VENUE_SLUG } from "../../data/hallkeeper-room-plans.js";
@@ -11,7 +11,7 @@ import { InteractiveFloorPlan } from "./InteractiveFloorPlan.js";
 import { ApprovalBand, ApprovalStamp } from "./ApprovalBand.js";
 import { KeepInView } from "./KeepInView.js";
 import { deviceZone, venueDay, zoneNote } from "./sheet-facts.js";
-import { useHallkeeperContext, type HallkeeperVerifiedContext, type HallkeeperContextResult } from "./useHallkeeperContext.js";
+import type { HallkeeperVerifiedContext, HallkeeperContextResult } from "./useHallkeeperContext.js";
 import { useSheetReviewStatus } from "./useSheetReviewStatus.js";
 import "../../styles/hallkeeper-register.css";
 import "./hallkeeper-workspace.css";
@@ -28,6 +28,8 @@ type Stage = typeof STAGES[number]["id"];
 
 export interface HallkeeperWorkspaceProps {
   readonly data: HallkeeperSheetV2;
+  /** The event the sheet was opened for, read once by the page around it (useHallkeeperContext). */
+  readonly eventContext: HallkeeperContextResult;
   readonly checks: Readonly<Record<string, boolean>>;
   readonly onToggle: (key: string) => void;
   readonly highlightedRowKey: string | null;
@@ -44,9 +46,7 @@ export interface HallkeeperWorkspaceProps {
 }
 
 /** View selection is navigation only; operational states always come from their owning API. */
-export function HallkeeperWorkspace({ data, checks, onToggle, highlightedRowKey, onHighlight, disabled, checksReadOnly = false, notices, details, downloadBusy, onDownload, onPrint }: HallkeeperWorkspaceProps): React.ReactElement {
-  const [params] = useSearchParams();
-  const result = useHallkeeperContext(data.config.id, params.get("eventId"));
+export function HallkeeperWorkspace({ data, eventContext: result, checks, onToggle, highlightedRowKey, onHighlight, disabled, checksReadOnly = false, notices, details, downloadBusy, onDownload, onPrint }: HallkeeperWorkspaceProps): React.ReactElement {
   const context = result.context;
   const reviewStatus = useSheetReviewStatus(data.config.id);
   const [stage, setStage] = useState<Stage>("setup");
@@ -128,7 +128,7 @@ export function HallkeeperWorkspace({ data, checks, onToggle, highlightedRowKey,
               setup works to, as the printed sheet gives it. */}
           <div className="hkf-time-card">
             {data.timing === null
-              ? <><span>{plannedAt !== null ? "Planned start" : context?.notGoingAhead === true ? "No longer going ahead" : "Not in the Diary yet"}</span><strong>{time(plannedAt)}</strong></>
+              ? <><span>{plannedAt !== null ? "Planned start" : context?.notGoingAhead === true ? NO_LONGER_GOING_AHEAD : "Not in the Diary yet"}</span><strong>{time(plannedAt)}</strong></>
               : <dl className="hkf-times">
                 <div><dt>Setup from</dt><dd className={times.noTimeToSet ? "hkf-time-late" : undefined}>{times.setupFrom === null ? <span className="hkf-time-unset">Not set</span> : clock(times.setupFrom)}</dd></div>
                 <div><dt>Ready by</dt><dd className={readyAfterGuests ? "hkf-time-late" : undefined}>{times.readyBy === null ? "Not provided" : clock(times.readyBy)}</dd></div>
