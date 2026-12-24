@@ -671,6 +671,21 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
       return (await pool.query<{ name: string }>("SELECT name FROM venues WHERE id = $1", [id])).rows[0]?.name;
     }
 
+    /** Who the row belongs to and what it lets them do. */
+    async function accountRow(id: string): Promise<unknown> {
+      return (await pool.query("SELECT clerk_id, email, name, role, platform_role, venue_id FROM users WHERE id = $1", [id])).rows[0];
+    }
+
+    /** An invitation made apart from any workspace, waiting until tomorrow. */
+    async function inviteSeparately(email: string, role: string, venueId: string): Promise<string> {
+      const invitation = await pool.query<{ id: string }>(
+        "INSERT INTO user_invitations(email, role, venue_id, status, expires_at) VALUES ($1, $2, $3, 'pending', now() + interval '1 day') RETURNING id",
+        [email, role, venueId]);
+      const id = invitation.rows[0]?.id;
+      if (id === undefined) throw new Error("Expected invitation fixture");
+      return id;
+    }
+
     it("takes role, venue and platform authority from the person's record, whatever the sign-in claims", async () => {
       const id = await insertExistingUser({ venueId: VENUE, role: "staff" });
       const claimingMore = signedIn({ sub: CLERK_ID, email: EMAIL, role: "admin", platformRole: "admin", venueId: OTHER_VENUE });
@@ -698,6 +713,37 @@ describe.skipIf(databaseUrl === undefined)("managed onboarding on isolated Postg
       expect(response.json()).toEqual({ error: "Invitation required", code: "INVITATION_REQUIRED" });
       expect((await pool.query("SELECT id FROM users WHERE email = $1", ["uninvited@example.test"])).rowCount).toBe(0);
       expect(await venueName(VENUE)).toBe("Existing venue fixture");
+    });
+
+    // No invitation waits, unlike in the outer suite's case of this kind, so the
+    // lock-free read could answer: it must not find the other person's row.
+    it("gives nobody another person's account because they share its address", async () => {
+      const id = await insertExistingUser({ clerkId: "user_original_fixture", venueId: VENUE, role: "admin" });
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toBeNull();
+      expect(await accountRow(id)).toEqual({ clerk_id: "user_original_fixture", email: EMAIL, name: "Existing fixture user",
+        role: "admin", platform_role: "none", venue_id: VENUE });
+    });
+
+    it("keeps one account for a person whose address has changed", async () => {
+      const newAddress = "new-address@example.test";
+      const id = await insertExistingUser({ role: "client" });
+      const invitationId = await inviteSeparately(newAddress, "staff", VENUE);
+      expect(await getUserByClerkId(db, CLERK_ID, newAddress)).toMatchObject({ id, role: "staff", venueId: VENUE });
+      expect((await pool.query("SELECT id FROM users WHERE clerk_id = $1", [CLERK_ID])).rows).toEqual([{ id }]);
+      expect((await pool.query("SELECT id FROM users WHERE email = $1", [newAddress])).rowCount).toBe(0);
+      expect(await invitationState(invitationId)).toMatchObject({ status: "accepted", accepted_by: id });
+    });
+
+    // The words of the record are written out on purpose: were the constant in
+    // auth.ts renamed, every deletion already recorded would be forgotten.
+    it("never admits a deleted sign-in account, even where no person's row is left", async () => {
+      await pool.query("INSERT INTO general_audit_log(action, target_type, target_id, summary) VALUES ('clerk.user_deleted', 'clerk_user', $1, 'Sign-in account deleted')", [CLERK_ID]);
+      const created = await createWorkspace();
+      expect(await getUserByClerkId(db, CLERK_ID, EMAIL)).toBeNull();
+      expect((await pool.query("SELECT id FROM users WHERE email = $1", [EMAIL])).rowCount).toBe(0);
+      expect((await invitationState(created.ownerMembership.invitationId))?.status).toBe("pending");
+
+      expect(await getUserByClerkId(db, "user_new_account_fixture", EMAIL)).toMatchObject({ role: "admin", venueId: VENUE });
     });
   });
 });
