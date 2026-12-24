@@ -266,7 +266,7 @@ describe.skipIf(testUrl === undefined)("what a send and an acceptance record, on
     const move = (status: string, expectedStatus: string) => server.inject({
       method: "POST", url: `/proposals/${PROPOSAL}/transition`, headers: venueAdmin, payload: { status, note: null, expectedStatus },
     });
-    const history = async (): Promise<readonly unknown[]> => (await pool.query(
+    const history = async (): Promise<readonly unknown[]> => (await pool.query<{ from_status: string | null; to_status: string }>(
       "SELECT from_status, to_status FROM proposal_status_history WHERE proposal_id = $1 ORDER BY created_at", [PROPOSAL])).rows;
     expect(await makeLink()).toBe(201);
     await pool.query("INSERT INTO proposal_share_tokens (proposal_id, token_hash, token_prefix) VALUES ($1, $2, 'sendReco')",
