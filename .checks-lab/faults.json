@@ -1,0 +1,442 @@
+{
+ "a-lost-step-is-a-refusal": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      if (!mayHaveLanded(error)) throw error;\n      const now = await getDeskProposal(id).catch(() => null);\n      if (now === null) throw new RefusedHere(STEP_UNREAD, \"unread\");",
+  "to": "      if (error !== null) throw error;\n      const now = await getDeskProposal(id).catch(() => null);\n      if (now === null) throw new RefusedHere(STEP_UNREAD, \"unread\");"
+ },
+ "a-step-not-made-is-said-to-be": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      if (now.status === to) return now;\n",
+  "to": "      if (now.status !== \"\") return now;\n"
+ },
+ "a-step-moved-elsewhere-can-be-pressed-again": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      if (now.status !== from) throw new RefusedHere(STEP_ELSEWHERE, \"moved\");\n",
+  "to": ""
+ },
+ "a-servers-own-failure-is-a-refusal": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "error.status === 0 || error.status >= 500;",
+  "to": "error.status === 0;"
+ },
+ "a-second-send-is-not-seen": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (inHand && now.status === before.status && now.lastSentAt === before.lastSentAt)",
+  "to": "if (inHand && now.status === before.status)"
+ },
+ "a-send-that-was-made-is-not-said": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (inHand && now.status === before.status && now.lastSentAt === before.lastSentAt)",
+  "to": "if (inHand)"
+ },
+ "a-further-link-lost-is-a-send": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "inHand ? LINK_NOT_SHOWN : LINK_LOST",
+  "to": "LINK_NOT_SHOWN"
+ },
+ "a-name-is-not-looked-for": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      if (now.title === title) return now;\n",
+  "to": ""
+ },
+ "a-colleagues-name-is-the-one-it-had": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (now.title !== named || now.status !== status)",
+  "to": "if (now.status !== status)"
+ },
+ "a-proposal-sent-since-can-still-be-renamed": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (now.title !== named || now.status !== status)",
+  "to": "if (now.title !== named)"
+ },
+ "a-typed-name-is-lost-with-its-form": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "nameMemory.recall() === \"\" ? null : nameMemory.recall()",
+  "to": "null"
+ },
+ "a-saved-name-is-still-to-save": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    nameMemory.saved(name);\n",
+  "to": ""
+ },
+ "a-recorded-answers-words-stay": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    noteMemory.saved(note);\n",
+  "to": ""
+ },
+ "a-name-may-claim-anything": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (claim !== null) throw new RefusedHere(`The name says",
+  "to": "if (claim === \"\") throw new RefusedHere(`The name says"
+ },
+ "a-saved-version-is-not-recognised": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "last.version > basedOn && versionSays(last.payload, checked.data, lines)",
+  "to": "last.version < 0 && versionSays(last.payload, checked.data, lines)"
+ },
+ "a-colleagues-version-is-this-one": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "last.version > basedOn && versionSays(last.payload, checked.data, lines)",
+  "to": "last.version > basedOn"
+ },
+ "a-draft-that-was-started-is-not-found": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "        if (typeof found === \"string\") onCreated(found);\n        else setError(",
+  "to": "        setError("
+ },
+ "a-colleagues-draft-is-opened": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "row.currentVersion === 0 && row.createdBy === person\n",
+  "to": "row.currentVersion === 0\n"
+ },
+ "one-proposal-holds-another": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "const pending = openId === null ? null : steps[openId] ?? workingOn[openId] ?? null;",
+  "to": "const pending = openId === null ? null : Object.values(steps)[0] ?? workingOn[openId] ?? null;"
+ },
+ "a-failure-left-behind-is-silent": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "        setElsewhere((current) => [...current.filter((one) => one.id !== id), { id, words }]);\n",
+  "to": ""
+ },
+ "the-notice-outlives-its-proposal": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    setElsewhere((current) => current.some((one) => one.id === id) ? current.filter((one) => one.id !== id) : current);\n",
+  "to": ""
+ },
+ "closing-the-notice-loses-the-focus": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    (panelHeadingRef.current ?? deskHeadingRef.current)?.focus();\n",
+  "to": ""
+ },
+ "the-proposal-left-takes-the-keyboards-mark": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "focusPanelRef.current === detail.proposal.id",
+  "to": "focusPanelRef.current !== null"
+ },
+ "a-link-is-everybodys": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  return links.get(person) ?? NO_LINKS;",
+  "to": "  return [...links.values()][0] ?? NO_LINKS;"
+ },
+ "the-link-goes-with-the-desk": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "useSyncExternalStore(subscribeKept, () => recallLinks(person));",
+  "to": "useState(() => recallLinks(person))[0];"
+ },
+ "a-link-that-is-closed-is-offered": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "const linkGone = shareUrl !== null && !proposal.linkOpen;",
+  "to": "const linkGone = shareUrl === \"\";"
+ },
+ "words-not-saved-are-not-mentioned": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "          {unsaved && (\n",
+  "to": "          {unsaved && busy && (\n"
+ },
+ "an-answer-names-no-version": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "{ ...(words === \"\" ? {} : { note: words }), version }",
+  "to": "{ ...(words === \"\" ? {} : { note: words }) }"
+ },
+ "a-withdrawal-names-no-status": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "transitionProposal(id, to, { expectedStatus: proposal.status })",
+  "to": "transitionProposal(id, to)"
+ },
+ "an-answer-goes-on-the-latest-version": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    const version = proposal.sentVersion ?? proposal.currentVersion;\n    const words",
+  "to": "    const version = proposal.currentVersion;\n    const words"
+ },
+ "an-answer-is-chosen-for-them": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "readonly version: number } | null>(given);",
+  "to": "readonly version: number } | null>(given ?? { answer: \"accepted\", version });"
+ },
+ "coming-back-reads-nothing": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "    if (shownId === null) return;\n",
+  "to": "    if (shownId !== \"\") return;\n"
+ },
+ "a-change-found-is-not-said": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "before.id === id && before.status !== next.status",
+  "to": "before.id === id && before.status === \"\""
+ },
+ "a-failed-read-empties-the-conversation": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      .catch(() => undefined);\n  }, [id, quietly, load]);",
+  "to": "      .catch(() => { setPart({ id, status: \"error\", value: null }); });\n  }, [id, quietly, load]);"
+ },
+ "a-slower-read-takes-the-reply-away": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "        if (mine <= shownRef.current) return;\n",
+  "to": ""
+ },
+ "a-price-that-went-refuses-the-line": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (!listed || !(error instanceof ApiError) || error.status !== 404) throw error;",
+  "to": "if (listed || error !== null) throw error;"
+ },
+ "a-line-may-claim-anything": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      if (claim !== null) {\n        throw new RefusedHere(`Quote line",
+  "to": "      if (claim === \"\") {\n        throw new RefusedHere(`Quote line"
+ },
+ "a-room-is-picked-for-them": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "?? (rooms.length === 1 ? rooms[0] ?? null : null);",
+  "to": "?? rooms[0] ?? null;"
+ },
+ "the-guidance-leaves-the-event-out": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "?? rooms.find((room) => room.id === event.spaceId)\n",
+  "to": "\n"
+ },
+ "the-desk-left-says-nothing": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (openOnDesk() !== id) addToast(",
+  "to": "if (openOnDesk() === \"\") addToast("
+ },
+ "the-notice-is-said-over-its-own-proposal": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "if (openOnDesk() !== id) addToast(",
+  "to": "addToast("
+ },
+ "the-notice-goes-by-itself": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "\"error\", { stay: true, person });",
+  "to": "\"error\", { person });"
+ },
+ "the-notice-is-anybodys": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "\"error\", { stay: true, person });",
+  "to": "\"error\", { stay: true });"
+ },
+ "what-ended-away-is-not-read": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      if (!hereRef.current) stepEndedAway(person, id);\n",
+  "to": ""
+ },
+ "a-step-goes-with-its-desk": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "      else markStep(person, id, null);\n",
+  "to": "      else if (hereRef.current) markStep(person, id, null);\n"
+ },
+ "the-names-form-outlives-its-save": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "    if (failure?.where !== \"title\") setName(null);\n",
+  "to": ""
+ },
+ "the-names-form-takes-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (open && pressedRef.current) inputRef",
+  "to": "if (open) inputRef"
+ },
+ "an-answer-is-kept-for-another-version": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "chosen !== null && chosen.version === version ? chosen.answer : null",
+  "to": "chosen?.answer ?? null"
+ },
+ "the-answers-question-takes-the-keyboard": {
+  "file": "packages/web/src/components/dashboard/proposals/ProposalPanel.tsx",
+  "from": "if (takesFocusRef.current) headingRef",
+  "to": "headingRef"
+ },
+ "a-long-list-comes-back-short": {
+  "file": "packages/web/src/components/dashboard/ProposalsDesk.tsx",
+  "from": "while (wanted() && last.rows.length > 0 && read < keep && read < last.total) {",
+  "to": "while (read < 0) {"
+ },
+ "words-of-an-answer-hold-no-reload": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "[replies, ...Object.values(typedIn)]",
+  "to": "[replies]"
+ },
+ "typed-words-are-everybodys": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  const at = key(person, proposalId);\n  const recall",
+  "to": "  const at = key(\"\", proposalId);\n  const recall"
+ },
+ "one-proposals-words-are-anothers": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  const at = key(person, proposalId);\n  const recall",
+  "to": "  const at = key(person, \"\");\n  const recall"
+ },
+ "half-a-penny-is-always-rounded-up": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "left > 50 || (left === 50 && whole % 2 === 1)",
+  "to": "left >= 50"
+ },
+ "no-hours-are-hours": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "(hundredths === null || hundredths === 0)",
+  "to": "(hundredths === null)"
+ },
+ "new-words-end-the-hours": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "  return line.listed?.ruleType === \"per_hour\";",
+  "to": "  return line.listed?.ruleType === \"per_hour\" && line.listed.description === (line as QuoteLineDraft).description;"
+ },
+ "other-words-keep-the-price": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "line.listed.description === line.description ? line.listed",
+  "to": "line.listed.description !== \"\" ? line.listed"
+ },
+ "part-hours-name-the-price": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "const listed = !inPart && line.listed",
+  "to": "const listed = line.listed"
+ },
+ "failures-stay-after-signing-out": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  failures.delete(person);\n",
+  "to": ""
+ },
+ "a-dear-line-is-sent": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "  if (quantity * unitAmountMinor > MAX_MINOR_UNIT_AMOUNT) return",
+  "to": "  if (quantity < 0) return"
+ },
+ "long-words-are-sent": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "  if (description.length > MAX_QUOTE_LINE_DESCRIPTION_LENGTH) {",
+  "to": "  if (words.length > MAX_QUOTE_LINE_DESCRIPTION_LENGTH) {"
+ },
+ "too-many-lines-are-sent": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "  if (lines.length > MAX_QUOTE_LINE_ITEMS) {",
+  "to": "  if (lines.length < 0) {"
+ },
+ "a-dear-quote-is-sent": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "  if (quoteTotal(read) > MAX_MINOR_UNIT_AMOUNT) {",
+  "to": "  if (quoteTotal(read) < 0) {"
+ },
+ "a-long-name-is-not-cut": {
+  "file": "packages/web/src/components/dashboard/proposals/quote-lines.ts",
+  "from": "title.length <= room ? title :",
+  "to": "title.length >= 0 ? title :"
+ },
+ "what-is-not-known-did-not-happen": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  if (unconfirmed) {\n",
+  "to": "  if (unconfirmed && title === \"\") {\n"
+ },
+ "a-deal-is-always-won": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "Its deal, if still open, is marked won.",
+  "to": "Its deal is marked won."
+ },
+ "the-same-version-again-is-not-said": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  return sentVersion === proposal.currentVersion\n",
+  "to": "  return sentVersion === -1\n"
+ },
+ "a-closed-link-is-read": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  if (proposal.linkOpen === false) return",
+  "to": "  if (proposal.linkOpen === undefined) return"
+ },
+ "another-capacity-note-is-the-same-version": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": " && saved.capacityNote === sent.capacityNote\n",
+  "to": "\n"
+ },
+ "a-new-name-is-not-a-change": {
+  "file": "packages/web/src/components/dashboard/proposals/proposals-desk-format.ts",
+  "from": "  return from === null || from.title === title ? []",
+  "to": "  return from === null || from.title !== \"\" ? []"
+ },
+ "links-stay-after-signing-out": {
+  "file": "packages/web/src/components/dashboard/proposals/proposal-memory.ts",
+  "from": "  links.delete(person);\n",
+  "to": ""
+ },
+ "part-hours-go-from-a-template-unsaid": {
+  "file": "packages/web/src/components/dashboard/proposals/template-format.ts",
+  "from": "    else if (rule.type === \"per_hour\" && whole === null && quantity > 0) {",
+  "to": "    else if (rule.type === \"per_hour\" && whole === null && quantity < 0) {"
+ },
+ "the-thirtieth-of-february-is-a-date-for-a-quote": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "const DateStringSchema = z.string().refine(isCalendarDate, \"Use a real date, written YYYY-MM-DD.\");",
+  "to": "const DateStringSchema = z.string();"
+ },
+ "the-thirtieth-of-february-is-a-date-for-a-deal": {
+  "file": "packages/types/src/commercial-spine.ts",
+  "from": "const DateStringSchema = z.string().refine(isCalendarDate, \"Use a real date, written YYYY-MM-DD.\");",
+  "to": "const DateStringSchema = z.string();"
+ },
+ "what-is-included-may-claim-anything": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "    if (claim !== null) return { path: [\"packageSummary\", index], claim };\n",
+  "to": ""
+ },
+ "a-quote-line-may-claim-anything": {
+  "file": "packages/types/src/proposal.ts",
+  "from": "    if (claim !== null) return { path: [\"quote\", \"lineItems\", index, \"description\"], claim };\n",
+  "to": ""
+ },
+ "the-figures-may-claim-anything": {
+  "file": "packages/types/src/revenue-analytics.ts",
+  "from": "  (value) => findUnsupportedProposalClaim(value) === null,\n",
+  "to": "  (value) => value !== \"\",\n"
+ },
+ "an-acceptance-is-withdrawn-unseen": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "acceptance a client has given since.\n    if (parsed.data.expectedStatus !== undefined && parsed.data.expectedStatus !== proposal.status) {",
+  "to": "acceptance a client has given since.\n    if (parsed.data.expectedStatus !== undefined && proposal.status === \"\") {"
+ },
+ "an-answer-lands-on-another-version": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        if (parsed.data.version !== sentVersionOf(held)) return",
+  "to": "        if (parsed.data.version < 0) return"
+ },
+ "an-administrators-answer-takes-the-clients": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        if (held.status !== \"sent\") return null;\n",
+  "to": ""
+ },
+ "a-send-makes-a-share-code": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "        updateData[\"status\"] = \"sent\";\n",
+  "to": "        updateData[\"status\"] = \"sent\";\n        updateData[\"shareCode\"] = \"ABCDEF\";\n"
+ },
+ "a-move-to-sent-makes-a-share-code": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "    const fromStatus = proposal.status;\n    // The move",
+  "to": "    if (parsed.data.status === \"sent\" && proposal.shareCode === null) updateData[\"shareCode\"] = \"ABCDEF\";\n    const fromStatus = proposal.status;\n    // The move"
+ },
+ "a-long-step-stops-the-deal": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "        title: followUpTitle(nextAction),\n",
+  "to": "        title: nextAction,\n"
+ },
+ "a-blank-step-is-kept": {
+  "file": "packages/api/src/routes/opportunities.ts",
+  "from": "given === \"\" ? nextActionForStage(\"new\") : given",
+  "to": "given === \"-\" ? nextActionForStage(\"new\") : given"
+ },
+ "a-title-is-cut-through-a-word": {
+  "file": "packages/api/src/services/deal-next-action.ts",
+  "from": "word > FOLLOW_UP_TITLE_LIMIT / 2 ?",
+  "to": "word > FOLLOW_UP_TITLE_LIMIT ?"
+ },
+ "a-stored-line-may-claim-anything": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "      if (findClaimInQuoteOrIncluded(saved) !== null) return \"QUOTE_CLAIM\" as const;\n",
+  "to": ""
+ },
+ "what-is-sent-may-claim-anything": {
+  "file": "packages/api/src/routes/proposals.ts",
+  "from": "    const parsed = ProposalVersionContentSchema.safeParse(request.body);",
+  "to": "    const parsed = ProposalVersionPayloadSchema.safeParse(request.body);"
+ },
+ "a-quote-is-valid-until-any-day": {
+  "file": "packages/api/src/routes/quotes.ts",
+  "from": "validUntil: z.string().refine(isCalendarDate, \"Use a real date, written YYYY-MM-DD.\")",
+  "to": "validUntil: z.string()"
+ }
+}

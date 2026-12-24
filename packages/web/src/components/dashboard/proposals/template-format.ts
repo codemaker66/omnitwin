@@ -459,6 +459,9 @@ export function templateFromDraft(
       ? `${rule.name}, for the event's guests`
       : rule.type === "per_hour" && kept !== null ? `${rule.name}, ${hoursWords(kept)}${belowMinimum(rule, kept)}` : rule.name);
     if (repriced) differs.push(`${rule.name} is priced differently since it was added, so its quantity is not kept.`);
+    else if (rule.type === "per_hour" && whole === null && quantity > 0) {
+      differs.push(`A template keeps whole hours, so ${rule.name}'s ${line.quantity.trim()} are not kept: enter them each time.`);
+    }
     if (rule.spaceId !== null && spaceId === null) roomPrices.push(rule);
     const priced = priceForEvent(rule, event);
     const yours = parsePoundsToMinor(line.pounds);

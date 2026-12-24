@@ -1,0 +1,3 @@
+src/components/dashboard/proposals/__tests__/proposal-memory.test.ts
+src/components/dashboard/proposals/__tests__/proposals-desk-format.test.ts
+src/components/dashboard/proposals/__tests__/template-format.test.ts
