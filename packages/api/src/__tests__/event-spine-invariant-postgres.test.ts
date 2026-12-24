@@ -458,6 +458,17 @@ describe.skipIf(target === undefined)("the spine: the count of records without t
     }
   });
 
+  it("the join, as the database holds it, reads no name where an enquiry has only its caller's number", async () => {
+    // An event is never named by a phone number (T-1024). The writers leave it
+    // out in services/enquiry-contact.ts; the join has its own copy of the
+    // rule, put into 0117's text by 0120. A migration that replaces the
+    // function must keep all three reads.
+    const [fn] = (await pool.query<{ prosrc: string }>("SELECT prosrc FROM pg_proc WHERE proname = 'spine_join_old_records'")).rows;
+    const reads = [...(fn?.prosrc ?? "").matchAll(/CASE WHEN "enquiry_named_by_its_number"\(q\."name", q\."guest_phone"\) THEN NULL ELSE q\."name" END/gu)];
+    expect(reads, "spine_join_old_records() must read an enquiry's name through enquiry_named_by_its_number() in each step that can make an event").toHaveLength(3);
+    expect((fn?.prosrc ?? "").replaceAll(/CASE WHEN "enquiry_named_by_its_number"\(.*? END/gu, "")).not.toContain('q."name"');
+  });
+
   it("the one-open-deal index's closed stages, as the database holds them, are the definition's", async () => {
     // opportunities_one_open_per_event writes the closed stages out by hand
     // (NOT IN, which PostgreSQL keeps as <> ALL (ARRAY[...])). Read from the

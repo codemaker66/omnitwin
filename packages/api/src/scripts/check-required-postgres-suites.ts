@@ -47,6 +47,7 @@ export const REQUIRED_POSTGRES_TEST_FILES = [
   "src/__tests__/event-details-concurrent-save-postgres.test.ts",
   "src/__tests__/opportunities-postgres.test.ts",
   "src/__tests__/people-book-migration-postgres.test.ts",
+  "src/__tests__/phone-enquiries-migration-postgres.test.ts",
   "src/__tests__/preview-sweep-postgres.test.ts",
   "src/__tests__/pricing-desk-postgres.test.ts",
   "src/__tests__/pricing-rules-restore-postgres.test.ts",

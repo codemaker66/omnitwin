@@ -2730,10 +2730,10 @@ describe.skipIf(target === undefined)("erasure and the 24-month pass follow the 
       const made = await openAsEvent(v, asked);
       const held = await value("SELECT row_to_json(e) AS value FROM (SELECT name, client_name FROM events WHERE id = $1) e", [made]);
       const event = z.object({ name: z.string(), client_name: z.string().nullable() }).parse(held);
-      const copy = writtenCopyOf({ name, email });
+      const copy = writtenCopyOf({ name, email, guestPhone: null });
       // Whatever the writer wrote, the form says the same: the event holds the name when it starts with who the
       // writer titled it after, and the client is the writer's copy.
-      expect(holdsWrittenName(event.name, copy), `${JSON.stringify(name)}: ${event.name}`).toBe(event.name.startsWith(enquiryTitleName({ name, email })));
+      expect(holdsWrittenName(event.name, copy), `${JSON.stringify(name)}: ${event.name}`).toBe(event.name.startsWith(enquiryTitleName({ name, email, guestPhone: null })));
       expect(copy.client, JSON.stringify(name)).toBe(event.client_name);
       const expected = fixed[name];
       if (expected !== undefined) {
