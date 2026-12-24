@@ -58,10 +58,12 @@ export function askAhead(paths: readonly string[], send: (path: string) => Promi
   return ask;
 }
 
-/** A look at an answer that leaves it for the page: its body, or undefined. */
+/** A look at an answer that leaves it for the page: its body, or undefined,
+ *  also when the answers have been let go in the meantime. */
 export async function peekAhead(path: string): Promise<unknown> {
-  const answered = await ahead.get(path);
-  if (answered === undefined || answered === null || answered.response.bodyUsed) return undefined;
+  const forThisPress = ahead;
+  const answered = await forThisPress.get(path);
+  if (ahead !== forThisPress || answered === undefined || answered === null || answered.response.bodyUsed) return undefined;
   return answered.response.clone().json().catch(() => undefined);
 }
 

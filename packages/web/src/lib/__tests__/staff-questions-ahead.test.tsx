@@ -4,10 +4,12 @@ import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetAnswersAhead } from "../../api/answers-ahead.js";
+import { api } from "../../api/client.js";
 import { DashboardPage } from "../../pages/DashboardPage.js";
 import { DiaryBoardPage } from "../../pages/diary/DiaryBoardPage.js";
 import { DayBoardRoute } from "../../pages/hallkeeper/DayBoardRoute.js";
-import { useAuthStore } from "../../stores/auth-store.js";
+import { notedBoundaryHour } from "../../pages/hallkeeper/lib/boundary-hours.js";
+import { useAuthStore, type AuthUser } from "../../stores/auth-store.js";
 import { askStaffPageAhead } from "../staff-questions-ahead.js";
 
 // ---------------------------------------------------------------------------
@@ -36,15 +38,17 @@ function stand(input: RequestInfo | URL): Promise<Response> {
   return Promise.resolve(new Response(JSON.stringify({ data: settings ? OPERATING_SETTINGS_DEFAULTS : null })));
 }
 
+const ACTOR: AuthUser = {
+  id: "10000000-0000-4000-8000-000000000001", name: "Actor", email: "actor@example.test", venueId: VENUE, role: "admin", platformRole: "none",
+};
+
 beforeEach(() => {
   // An answer is handed over only while it is new. How long a busy machine takes to draw a page is not the matter here.
   vi.useFakeTimers({ toFake: ["Date"] });
   fetchMock.mockReset();
   fetchMock.mockImplementation(stand);
   vi.stubGlobal("fetch", fetchMock);
-  useAuthStore.getState().setUser({
-    id: "10000000-0000-4000-8000-000000000001", name: "Actor", email: "actor@example.test", venueId: VENUE, role: "admin", platformRole: "none",
-  });
+  useAuthStore.getState().setUser(ACTOR);
 });
 afterEach(() => {
   cleanup();
@@ -96,11 +100,6 @@ describe("a staff page's first questions, asked as its link goes down", () => {
   });
 
   it("asks for the Day Board's hours beside the settings that place them, and again when a venue keeps another hour", async () => {
-    // A venue of its own: the hour, once read, is remembered for the next press.
-    const venue = "20000000-0000-4000-8000-000000000006";
-    useAuthStore.getState().setUser({
-      id: "10000000-0000-4000-8000-000000000001", name: "Actor", email: "actor@example.test", venueId: venue, role: "admin", platformRole: "none",
-    });
     const hour = (OPERATING_SETTINGS_DEFAULTS.dayBoundaryHour + 2) % 24;
     fetchMock.mockImplementation((input) => Promise.resolve(new Response(JSON.stringify({
       data: (input instanceof Request ? input.url : String(input)).endsWith("/operating-settings") ? { ...OPERATING_SETTINGS_DEFAULTS, dayBoundaryHour: hour } : null,
@@ -118,6 +117,38 @@ describe("a staff page's first questions, asked as its link goes down", () => {
     await vi.waitFor(() => { expect(asked()).toHaveLength(3); });
     await new Promise((resolve) => { setTimeout(resolve, 20); });
     expect(days()).toEqual([right]);
+
+    // And so does the board that opens: it reads and draws that day alone, not midnight's first.
+    render(<MemoryRouter initialEntries={["/hallkeeper/today"]}><DayBoardRoute /></MemoryRouter>);
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+    expect(new Set(days())).toEqual(new Set([right]));
+  });
+
+  it.each([
+    ["they sign out", (): void => { useAuthStore.getState().logout(); }],
+    ["someone else signs in", (): void => { useAuthStore.getState().setUser({ ...ACTOR, id: "10000000-0000-4000-8000-000000000009" }); }],
+    ["their venue changes", (): void => { useAuthStore.getState().setUser({ ...ACTOR, venueId: "20000000-0000-4000-8000-000000000009" }); }],
+    ["their role changes", (): void => { useAuthStore.getState().confirmUser({ ...ACTOR, role: "staff" }); }],
+  ])("lets go of what was asked for a person when %s", async (_when, change) => {
+    const questions = (): number => asked().filter((question) => question === `/venues/${VENUE}`).length;
+    const press = async (): Promise<void> => {
+      askStaffPageAhead(new URL("/hallkeeper/today", window.location.href));
+      await vi.waitFor(() => { expect(notedBoundaryHour(VENUE)).not.toBeNull(); });
+    };
+    await press();
+    await api.get(`/venues/${VENUE}`);
+    expect(questions()).toBe(1);
+    // The same person confirmed again changes nothing.
+    await press();
+    useAuthStore.getState().confirmUser({ ...ACTOR });
+    await api.get(`/venues/${VENUE}`);
+    expect(questions()).toBe(2);
+
+    await press();
+    change();
+    expect(notedBoundaryHour(VENUE)).toBeNull();
+    await api.get(`/venues/${VENUE}`);
+    expect(questions()).toBe(4);
   });
 
   it("asks nothing for an address that names a day, a filter or a record, for any other page, or for someone with no venue", async () => {

@@ -2,13 +2,14 @@ import { OPERATING_SETTINGS_DEFAULTS } from "@omnitwin/types";
 import { calendarPath } from "../api/diary.js";
 import { countPaths, enquiryListPath } from "../api/enquiries.js";
 import { askPageAhead } from "../api/client.js";
-import { peekAhead } from "../api/answers-ahead.js";
+import { forgetAnswersAhead, peekAhead } from "../api/answers-ahead.js";
 import { operatingSettingsPath } from "../api/operating-settings.js";
 import { firstPageWindow } from "../components/dashboard/enquiry-list-paging.js";
 import { boardRange } from "../pages/diary/lib/board-time.js";
 import { TRAY_FIRST_PAGE } from "../pages/diary/lib/open-enquiries.js";
 import { boardDayAnchorMs, boardDayRange } from "../pages/hallkeeper/lib/board-day.js";
-import { useAuthStore } from "../stores/auth-store.js";
+import { forgetBoundaryHours, noteBoundaryHour, notedBoundaryHour } from "../pages/hallkeeper/lib/boundary-hours.js";
+import { useAuthStore, type AuthUser } from "../stores/auth-store.js";
 import { correctedNowMs } from "./clock-offset.js";
 
 // ---------------------------------------------------------------------------
@@ -22,12 +23,18 @@ import { correctedNowMs } from "./clock-offset.js";
 // __tests__/staff-questions-ahead.test.tsx opens each page and compares.
 // ---------------------------------------------------------------------------
 
-/** The hour each venue's day runs to, as last read: it places the Day Board's
- *  range. Not known yet, the hour a venue starts with is tried; if the settings
- *  then say another, that range is asked for as well and the page never asks
- *  for the first. The page of a venue outside this time zone asks for its own
- *  day itself. */
-const boundaryHours = new Map<string, number>();
+/** Who asks, and as what: an answer is theirs, for that venue and that role. */
+function asker(user: AuthUser | null): string {
+  return user === null ? "" : [user.id, user.venueId, user.role, user.platformRole].join("|");
+}
+// Signed out, someone else signed in, or moved to another venue: what was asked
+// before goes at once. (Each answer is also held to the sign-in it was given to,
+// but a person keeps theirs when their venue changes.)
+useAuthStore.subscribe((now, before) => {
+  if (asker(now.user) === asker(before.user)) return;
+  forgetAnswersAhead();
+  forgetBoundaryHours();
+});
 
 function dayBoardCalendar(venueId: string, boundaryHour: number): string {
   const range = boardDayRange(boardDayAnchorMs(correctedNowMs(), boundaryHour), boundaryHour);
@@ -42,14 +49,18 @@ function boundaryHourIn(answer: unknown): number | null {
   return typeof data === "object" && "dayBoundaryHour" in data && typeof data.dayBoundaryHour === "number" ? data.dayBoundaryHour : null;
 }
 
+/** The hour the venue's day runs to places the Day Board's range. Not known
+ *  yet, the hour a venue starts with is tried; if the settings then say another,
+ *  that range is asked for as well and the page never asks for the first. The
+ *  page of a venue outside this time zone asks for its own day itself. */
 function askDayBoard(venueId: string): void {
   const settings = operatingSettingsPath(venueId);
-  const hour = boundaryHours.get(venueId) ?? OPERATING_SETTINGS_DEFAULTS.dayBoundaryHour;
+  const hour = notedBoundaryHour(venueId) ?? OPERATING_SETTINGS_DEFAULTS.dayBoundaryHour;
   const askMore = askPageAhead([`/venues/${venueId}`, settings, dayBoardCalendar(venueId, hour)]);
   void peekAhead(settings).then((answer) => {
     const read = boundaryHourIn(answer);
     if (read === null) return;
-    boundaryHours.set(venueId, read);
+    noteBoundaryHour(venueId, read);
     if (hour !== read) askMore([dayBoardCalendar(venueId, read)]);
   });
 }
