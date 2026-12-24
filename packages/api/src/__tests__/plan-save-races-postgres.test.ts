@@ -350,6 +350,8 @@ describe.skipIf(target === undefined)("a save and another writer of the same pla
   it("the older planner's save never touches the plan, whenever it comes", async () => bench.whileOpen(async () => {
     const writer = OTHERS["a save by the older planner"];
     if (writer === undefined) throw new Error("No such writer");
+    const between = await raceAt(writer, takesThePlan, true);
+    expect({ reached: between.reached, saved: between.saved }).toEqual({ reached: true, saved: writer.judgedAgain });
     for (let at = 1; ; at += step) {
       const one = await raceAt(writer, at, true);
       if (!one.reached) break;
