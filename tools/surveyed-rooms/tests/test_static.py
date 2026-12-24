@@ -1953,6 +1953,23 @@ class SurveyScripts(unittest.TestCase):
             self.assertNotIn(self.PART_OF_A_WALL, r.stdout + r.stderr, args)
             self.assertIn("FileNotFoundError", r.stderr, args)
 
+    def test_the_skyline_script_names_the_line_it_cannot_find(self):
+        spec = importlib.util.spec_from_file_location("gh_skyline", os.path.join(self.SURVEY, "skyline", "skyline.py"))
+        skyline = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(skyline)
+        os.makedirs(T0, exist_ok=True)
+        for name, text, what, pattern in (
+                ("no-length.ts", "export const HALL_WIDTH = 10.59;\n", "HALL_LENGTH", r"HALL_LENGTH = ([\d.]+)"),
+                ("no-centre.ts", "export const HALL_LENGTH = 21.135;\n", "centre: [x, z] as const",
+                 r"centre: \[([\d.]+), (-?[\d.]+)\] as const")):
+            path = os.path.join(T0, name)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+            with self.assertRaises(SystemExit) as caught:
+                skyline.read_openings(path)
+            self.assertEqual(str(caught.exception), f"{path}: expected {what}, found no match for {pattern}")
+        self.assertEqual(len(skyline.read_openings()), 5)       # the repository's own hall-spec.ts
+
 
 class SubCommands(unittest.TestCase):
     """--list, --only and --resume: a caller can run one sub-command at a time (taking whatever
