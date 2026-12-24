@@ -1230,7 +1230,7 @@
 
 /* Three things on one page: what the visitor says, the room that answers, and
    the letter lying across the edge between them. The room is the hall's own
-   photograph (enquiry-photos.ts); the letter is a sheet of plain paper, and
+   picture (enquiry-photos.ts); the letter is a sheet of plain paper, and
    everything that goes to the hall is on it: the words, the signature, Send. */
 .fr-enq {
   --fr-room-ink: #f7f0e3;
@@ -1419,7 +1419,7 @@
   align-items: end;
   min-height: 580px;
   overflow: hidden;
-  /* The page's dark element is the photographed hall; until its photograph
+  /* The page's dark element is the photographed hall; until its picture
      comes, this is the hall with its lights out. */
   background: #14100c;
 }
@@ -1465,8 +1465,8 @@
   transition: opacity 1100ms cubic-bezier(0.3, 0, 0.2, 1) 220ms;
 }
 /* The words carry their own shade with them, so they read over the brightest
-   photograph however many lines there are: over pure white, which no part of a
-   photograph's foot is, the answer still holds 7:1 and the room's name 4.5:1.
+   picture however many lines there are: over pure white, which no part of a
+   picture's foot is, the answer still holds 7:1 and the room's name 4.5:1.
    It is the brown of the rooms' own wood, which stays warm over a pale one. */
 .fr-enq-words {
   position: relative;
@@ -1886,7 +1886,7 @@
 
 /* On a phone and a small tablet the room runs from edge to edge and the letter
    rises over its foot. The questions draw together, so that the room is in sight
-   while they are answered, and its photograph ends where the words begin: what a
+   while they are answered, and its picture ends where the words begin: what a
    room is laid with stands low in it, and the words' shade would cover that. */
 @media (max-width: 759.98px) {
   .fr-enquiry { padding-top: 48px; }

@@ -14,7 +14,7 @@ function everyPhoto(): readonly { eventKey: EnquiryEventKey | null; guests: numb
   ))));
 }
 
-describe("the photograph behind the letter", () => {
+describe("the picture behind the letter", () => {
   it("shows the room the answer speaks of, whatever is asked", () => {
     for (const { eventKey, guests, room, photo } of everyPhoto()) {
       const asked = `${String(eventKey)}, ${String(guests)}, ${String(room)}`;
@@ -29,12 +29,15 @@ describe("the photograph behind the letter", () => {
 
   it("never shows a room dressed for a wedding to somebody who asked for something else", () => {
     // The four rooms photographed with wedding flowers; the Grand Hall's is laid for dinner too.
-    const dressed = /grand-hall-room|saloon-room|reception-room-\d|ladder\/robert-adam-room/u;
+    const dressed = /\/ladder\/(?:grand-hall-room|saloon-room|reception-room|robert-adam-room)-\d/u;
+    const seen = new Set<string>();
     for (const { eventKey, room, guests, photo } of everyPhoto()) {
       if (!dressed.test(photo.src)) continue;
+      seen.add(photo.room);
       const allowed = photo.room === "grand-hall" ? ["wedding", "dinner"] : ["wedding"];
       expect(allowed, `${String(eventKey)}, ${String(guests)}, ${String(room)}: ${photo.src}`).toContain(eventKey);
     }
+    expect([...seen].sort(), "each dressed room was really looked at").toEqual(["grand-hall", "reception-room", "robert-adam-room", "saloon"]);
   });
 
   it("waits with the lights low until something is given, and then raises them on the same view", () => {

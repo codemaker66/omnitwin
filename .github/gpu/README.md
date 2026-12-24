@@ -1,7 +1,7 @@
 # Browser release verification
 
-The reviewed browser inventory has 477 cases. Eight hosted CPU shards execute
-471 cases, a hosted built-site job executes one, and the five Twin performance
+The reviewed browser inventory has 478 cases. Eight hosted CPU shards execute
+472 cases, a hosted built-site job executes one, and the five Twin performance
 cases execute on the existing RTX 4090 through WSL D3D12. The final hosted job
 reconciles every case against the reviewed inventory, including the original
 skips and expected failures.
@@ -413,14 +413,21 @@ of a save that plainly failed is then measured on that phone. In the second a
 more (`planner-work-survives.spec.ts`). This changes the inventory from 471 to
 473 and the CPU partition from 465 to 467.
 
+On 24 December 2026 one ordinary case is admitted to the Day Board's spec
+(T-1054). A room being set up for another day's event is on the board as in use;
+Enter on the line of a request with no booking puts the keyboard on its card and
+Escape puts it back; and the printed day holds every room though the screen was
+narrowed to one (`day-board.spec.ts`). This changes the inventory from 473 to
+474 and the CPU partition from 467 to 468.
+
 On 24 December 2026 four ordinary cases are admitted in a spec of their own for
 the enquiry form on the public front pages (T-1051). The questions, the room's
 words and the letter never lie over each other from a small phone to a wide
 screen; a letter that was taken is confirmed at once and its copy leaves without
 widening the page, while a refused one stays; a press on Send counts while a
 mistake is being named; and a jump to the form stops clear of the fixed header
-(`enquiry-letter.spec.ts`). This changes the inventory from 473 to 477
-and the CPU partition from 467 to 471.
+(`enquiry-letter.spec.ts`). This changes the inventory from 474 to 478
+and the CPU partition from 468 to 472.
 
 The 30 September admission follows Blake's replacement of the Craft quiz with
 The Amissing Book (T-641). The old quiz's 26 threshold, questionnaire and result

@@ -171,7 +171,7 @@ describe("a room's day", () => {
     expect([talk?.previousBookingId, talk?.gapBefore]).toEqual([null, null]);
     expect(view?.previousBookingId).toBe("talk");
     expect(view?.gapBefore).toEqual({ minutes: 330, neededMinutes: 60, short: false });
-    expect([view?.stateLabel, view?.exceptionDetail]).toEqual(["Changeover at risk", "Talk not yet cleared · 30\u00a0min until setup, 1\u00a0h needed"]);
+    expect([view?.stateLabel, view?.exceptionDetail]).toEqual(["Changeover at risk", "Talk not yet cleared · 30\u00a0min until doors, 1\u00a0h needed"]);
   });
 
   it("runs no turn-round for a function inside a booking that took the room after the one before it", () => {
@@ -234,7 +234,7 @@ describe("a room's day", () => {
     const dinner = deriveDayBoard(day, NOW + 70 * MIN, TZ, [], seen).lanes[0]?.slots.find((slot) => slot.bookingId === "dinner");
     expect(dinner?.previousBookingId).toBe("lunch");
     expect(dinner?.gapBefore).toEqual({ minutes: 120, neededMinutes: 60, short: false });
-    expect([dinner?.stateLabel, dinner?.exceptionDetail]).toEqual(["Changeover at risk", "Lunch not yet cleared · 50\u00a0min until setup, 1\u00a0h needed"]);
+    expect([dinner?.stateLabel, dinner?.exceptionDetail]).toEqual(["Changeover at risk", "Lunch not yet cleared · 50\u00a0min until doors, 1\u00a0h needed"]);
   });
 
   it("still runs no turn-round for an option inside a confirmed booking that took the room after the one before it", () => {

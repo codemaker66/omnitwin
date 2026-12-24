@@ -14,13 +14,14 @@ import { parseShard, type Shard } from "./check-required-postgres-suites.js";
 const apiRoot = resolve(import.meta.dirname, "../..");
 const migrationsFolder = join(apiRoot, "drizzle");
 export const PLATFORM_POSTGRES_TEST_FILES = [
-  // The two longest stand first, one for each half: every second file goes to the same half, so a suite added further down
-  // moves the short ones across and never puts these two together.
+  // A short one, then the two longest. CI runs the list in three parts, dealt out in turn, and the part that gets the first
+  // of these three gets the most of the time below: so none carries much more than another (212, 223 and 252 seconds by the
+  // times of 24 December 2026). A suite added further down moves the others across and never puts the two longest together.
+  "src/__tests__/api-hot-paths-postgres.test.ts",
   // Erasing a person (below), and the events the spine's links tie to them, on a database of its own (the join runs there): their own, and near another live person's.
   "src/__tests__/people-erasure-spine-links-postgres.test.ts",
   // The spine's join of old records, run by the migrator over rows written before it, as migration 0120 leaves its text. It takes over a minute.
   "src/__tests__/event-spine-links-migration-postgres.test.ts",
-  "src/__tests__/api-hot-paths-postgres.test.ts",
   // What the planner records is written: one Lay out is one action of every piece it placed.
   "src/__tests__/action-log-postgres.test.ts",
   "src/__tests__/client-search-postgres.test.ts",
@@ -121,6 +122,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/older-routes-held-postgres.test.ts",
   // Their answers of a plan's own row send the keys they sent before the row had more (T-926).
   "src/__tests__/older-routes-answers-postgres.test.ts",
+  // The document of a plan as it went to the venue, frozen in its sheet: an erasure rewords it as it does the live one, and the nightly passes leave it (T-1052).
+  "src/__tests__/erasure-frozen-plan-postgres.test.ts",
   // The nightly check of a document plan's rows against its stored document counts and names, and changes no plan (T-926).
   "src/__tests__/plan-verify-postgres.test.ts",
   // The writer, with its switch open: a save stores the plan's document, rows, record and history together, and each refusal nothing (T-926).
@@ -253,7 +256,7 @@ export function platformFilesInShard(shard: Shard | null, files: readonly string
 }
 
 /**
- * The gate's own arguments: none for every file, or `--shard 1/2` for one of the jobs CI deals them out to, each
+ * The gate's own arguments: none for every file, or `--shard 1/3` for one of the jobs CI deals them out to, each
  * with a PostgreSQL server of its own. Anything else is refused, so that a mistyped shard never runs as something else.
  */
 export function platformShardFromArguments(argv: readonly string[]): Shard | null {
@@ -429,9 +432,10 @@ function runVitest(target: string, outputFile: string, files: readonly string[])
     });
     let timedOut = false;
     // Eight minutes. On hosted runners the whole list took 201 to 299 seconds in one run while the
-    // limit here was 300, so a slow runner failed a change that had no failing test (T-989). CI now
-    // runs it in two shards of about half that (T-807). The CI step round this script allows ten
-    // minutes, so the script still stops first and says why.
+    // limit here was 300, so a slow runner failed a change that had no failing test (T-989). CI then
+    // ran it in two shards (T-807), and once those had grown to 294 to 356 seconds, in three
+    // (T-1053). The CI step round this script allows ten minutes, so the script still stops first
+    // and says why.
     const timer = setTimeout(() => { timedOut = true; child.kill(); }, 8 * 60 * 1000);
     const interrupt = () => { child.kill("SIGINT"); };
     const terminate = () => { child.kill("SIGTERM"); };

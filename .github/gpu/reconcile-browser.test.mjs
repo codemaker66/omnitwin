@@ -75,11 +75,11 @@ function rejected(title, mutate, pattern) {
   test(title, () => { const input = fixture(); mutate(input); assert.throws(() => reconcileBrowser(input), pattern); });
 }
 
-test('the full 477 union requires 471 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
+test('the full 478 union requires 472 CPU, the one built-site case and all 5 GPU, with the original 54 skips and 4 executed expected failures', () => {
   const result = reconcileBrowser(fixture());
   assert.equal(result.verdict, 'complete-browser-gate-passed');
   assert.deepEqual(result.gpuScope, { required: true, cases: 5, executed: 5 });
-  assert.deepEqual(result.totals, { inventory: 477, cpu: 471, builtSite: 1, gpu: 5, ordinaryPasses: 419,
+  assert.deepEqual(result.totals, { inventory: 478, cpu: 472, builtSite: 1, gpu: 5, ordinaryPasses: 420,
     expectedFailures: 4, originalSkips: 54, failed: 0, flaky: 0, retries: 0,
     missing: 0, duplicated: 0, interrupted: 0, unrun: 0 });
 });
@@ -89,10 +89,10 @@ test('outside the GPU scope the complete CPU partition passes and the five GPU c
   const result = reconcileBrowser({ ...input, gpuReport: null, gpuRequired: false });
   assert.equal(result.verdict, 'cpu-browser-gate-passed-gpu-not-in-scope');
   assert.deepEqual(result.gpuScope, { required: false, cases: 5, executed: 0 });
-  assert.equal(result.totals.cpu, 471);
+  assert.equal(result.totals.cpu, 472);
   assert.equal(result.totals.builtSite, 1);
   assert.equal(result.totals.gpu, 0);
-  assert.equal(result.totals.ordinaryPasses, 414);
+  assert.equal(result.totals.ordinaryPasses, 415);
   assert.match(result.limits.at(-1), /not in scope, not passed/);
 });
 rejected('outside the GPU scope a missing CPU case still fails', (input) => {
@@ -152,7 +152,7 @@ const approvedSheetAdditions = [
   'd04ac5b0eb52f15c1dda-3381bf636d92993e3b62',
 ];
 test('the approved-sheet inventory admission adds exactly three ordinary Hallkeeper cases', () => {
-  assert.equal(baseline.inventoryAdmissions.length, 78);
+  assert.equal(baseline.inventoryAdmissions.length, 79);
   assert.deepEqual(baseline.inventoryAdmissions[0].caseIds, [...approvedSheetAdditions].sort());
   for (const id of approvedSheetAdditions) {
     const row = baseline.cases.find((entry) => entry.id === id);
@@ -987,7 +987,7 @@ test("the living-timetable admission restates the Day Board's two cases one for 
   }
   for (const id of livingTimetableRetirements) assert.equal(baseline.cases.find((entry) => entry.id === id), undefined);
   // Five since the what-changed admission (7 December 2026) added one more.
-  assert.equal(baseline.cases.filter((row) => row.file === 'day-board.spec.ts').length, 5);
+  assert.equal(baseline.cases.filter((row) => row.file === 'day-board.spec.ts').length, 6);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 const threeIdentityCases = [
@@ -1610,7 +1610,7 @@ test("the rooms admission restates the Day Board phone case one for one", () => 
   assert.equal(baseline.cases.some((entry) => entry.id === roomsPhoneCase), false);
   assert.equal(baseline.cases.some((entry) => entry.id === roomsPhoneRetired), false);
   // Five since the what-changed admission (7 December 2026) added one more.
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 5);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 6);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 rejected('the retired Day Board phone identity cannot come back', (input) => {
@@ -1644,7 +1644,7 @@ test("the sentence-first admission restates the Day Board phone case one for one
   }
   // Four, with the case for what changed admitted on 7 December beside them.
   assert.ok(baseline.cases.some((entry) => entry.id === '1b07f1b6eeb3a7bdbe8c-261a9a2c3db7fdea89db' && entry.file === 'day-board.spec.ts'));
-  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 5);
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 6);
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 rejected('the restated Day Board phone case cannot become a skip', (input) => {
@@ -2201,6 +2201,28 @@ test('the newer version admission adds two ordinary cases to the planner leaving
   assert.equal(baseline.cases.length, BROWSER_POLICY.total);
 });
 
+const looseRequestCase = '1b07f1b6eeb3a7bdbe8c-5f32695fbb8a24881926';
+test('the Day Board request-with-no-booking admission adds one ordinary case to its spec', () => {
+  const admission = baseline.inventoryAdmissions[77];
+  assert.equal(admission.date, '2026-12-24');
+  assert.equal(admission.sourceFile, 'packages/web/e2e/day-board.spec.ts');
+  assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);
+  assert.match(admission.sourceFileGitBlobSha256, /^[0-9a-f]{64}$/u);
+  assert.match(admission.inventorySha256, /^[0-9a-f]{64}$/u);
+  assert.equal(admission.expectedStatus, 'passed');
+  assert.deepEqual(admission.caseIds, [looseRequestCase]);
+  const row = baseline.cases.find((entry) => entry.id === looseRequestCase);
+  assert.equal(row?.file, 'day-board.spec.ts');
+  assert.equal(row?.title, 'opens a request that has no booking and gives the keyboard back, and prints the whole day whatever the screen was narrowed to');
+  assert.deepEqual(row?.suitePath, ['day-board.spec.ts', 'Day Board']);
+  assert.equal(row?.project, 'chromium');
+  assert.equal(row?.expectedStatus, 'passed');
+  assert.equal(baseline.cases.filter((entry) => entry.file === 'day-board.spec.ts').length, 6);
+  assert.equal(baseline.cases.filter((entry) => entry.expectedStatus === 'passed').length,
+    BROWSER_POLICY.total - BROWSER_POLICY.skipped - BROWSER_POLICY.expectedFailures);
+  assert.equal(baseline.cases.length, BROWSER_POLICY.total);
+});
+
 const enquiryLetterCases = [
   ['e0f477fd55e0377354fe-183a058234218cd6f5f1', "the questions, the room's words and the letter never lie over each other, from a small phone to a wide screen"],
   ['e0f477fd55e0377354fe-505d1429423ed610d768', "a press on Send counts while a mistake is being named, and every mistake is named at once"],
@@ -2208,7 +2230,7 @@ const enquiryLetterCases = [
   ['e0f477fd55e0377354fe-a1ff2485834ac868679b', "a letter that was taken is confirmed at once, folds and goes; one that was refused stays where it is"],
 ];
 test('the enquiry letter admission adds four ordinary cases in a spec of their own', () => {
-  const admission = baseline.inventoryAdmissions[77];
+  const admission = baseline.inventoryAdmissions[78];
   assert.equal(admission.date, '2026-12-24');
   assert.equal(admission.sourceFile, 'packages/web/e2e/enquiry-letter.spec.ts');
   assert.match(admission.sourceCommit, /^[0-9a-f]{40}$/u);

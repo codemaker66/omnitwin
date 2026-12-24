@@ -6,6 +6,7 @@ import {
 import { observationMeansOver } from "@omnitwin/types";
 import { formatMinutes, type DayBoardIcon, type DayBoardSlot } from "./lib/day-board-state.js";
 import { thenLine, type RoomDay } from "./lib/day-board-rooms.js";
+import type { RoomUse } from "./lib/loose-phases.js";
 import { dayBoardRoomPhoto, dayBoardRoomView } from "./lib/day-board-photo.js";
 import { crewWords, type TurnRoundCrew } from "./lib/turn-round-crew.js";
 import { useBreathPhase } from "./lib/use-board-clock.js";
@@ -16,7 +17,9 @@ import { useBreathPhase } from "./lib/use-board-clock.js";
 // room pictured empty and its name; then the room as it is now, the lead
 // slab: the now line (the state's dot and its words) over the function, its
 // time and guests; why the room is at risk; what comes then; and All of
-// today, every other slot of the room one tap away. Every slot is one
+// today, every other slot of the room one tap away. A room wanted by a phase
+// of an event booked elsewhere (tomorrow's set-up tonight) says that in a line
+// of its own, which opens nothing. Every slot is one
 // element, a "slab", whose verb carries its state in words beside an icon
 // and a tone (D3); a tap on it opens the slot. On the wall nothing opens
 // (D11): a slab there is a group, not a button, and nothing folds.
@@ -130,8 +133,8 @@ export function turnRound(slot: DayBoardSlot, nowMs: number, crew: TurnRoundCrew
 /** One slot on its room. The lead: the now line (the state's dot, icon and
  *  verb), the title, its facts and what it asks of the floor next, what was
  *  seen and why it is at risk. A line: the title, its verb, and only what
- *  that slot alone must say. A request on the slot is not drawn here: the
- *  panel and the next action carry it. */
+ *  that slot alone must say, with its facts on paper. A request on the slot is
+ *  not drawn here: the panel and the next action carry it. */
 export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, changed = 0, crew = null, above = null, signal, pulse, onPulseEnd }: {
   readonly slot: DayBoardSlot;
   /** What the booking asks of the floor now: its edge and its words. */
@@ -219,6 +222,9 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
     ? (
       <>
         <span className="dayboard-slab-title">{slot.title}</span>
+        {/* Its hours, guests and kind, which the screen leaves to the opened
+            slot and the label: on paper there is nothing to open. */}
+        <span className="dayboard-slab-paper">{slotFacts(slot)}</span>
         {mark}
         {verb}
         {duty}
@@ -288,12 +294,26 @@ interface FoldMark {
   readonly spoken: string;
 }
 
+const NO_USES: readonly RoomUse[] = [];
+
+/** What a room with no slot under way or to come says of itself, or null when
+ *  the lines of what it is wanted for say it: it is neither done nor free
+ *  while one of them is not over. */
+function quietLine(day: RoomDay, uses: readonly RoomUse[]): string | null {
+  if (uses.some((use) => use.state !== "over")) return null;
+  return day.slots.length > 0 || uses.length > 0 ? "Done for the day." : "Nothing scheduled.";
+}
+
 /** One room's card: its photograph, its name, the room as it is now, why it
  *  is at risk, what comes then and All of today. `children` is the open
  *  slot, when it unfolds under its own room (the narrow desk and the
  *  phone). */
-export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, tall = false, frozen, changed, crew, signals, pulses, onPulseEnd, children }: {
+export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, tall = false, frozen, changed, crew, signals, pulses, onPulseEnd, uses = NO_USES, hidden = false, children }: {
   readonly day: RoomDay;
+  /** Off the screen, which was narrowed to other rooms, and still on paper. */
+  readonly hidden?: boolean;
+  /** What phases of events with no booking in this room want it for. */
+  readonly uses?: readonly RoomUse[];
   /** What each booking asks of the floor now, by booking. */
   readonly signals?: ReadonlyMap<string, BoardSignal> | undefined;
   /** The pulses owed, by booking (useCuePulses). */
@@ -355,6 +375,7 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
     const said = [leadWhy, risk, ...day.others.slice(0, index).map((slot) => slot.exceptionDetail)];
     return said.includes(reason) ? reason : null;
   };
+  const quiet = day.lead === null ? quietLine(day, uses) : null;
   const next = day.next;
   // The card's foot says the next function's turn-round when it is short or
   // the rota has planned setup, as the wall never does.
@@ -381,7 +402,7 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
   }
   if (!unfolded && foldedTask !== null) marks.push({ key: "task", face: <Duty task={foldedTask} wall={false} />, spoken: foldedTask.words });
   return (
-    <li className="dayboard-room-item" id={roomAnchor(day.room.id)}>
+    <li className="dayboard-room-item" id={roomAnchor(day.room.id)} hidden={hidden}>
       {/* Out of the tab order but focusable, so a room the day's sentence
           links to takes the keyboard and a screen reader there, not only
           the eye. */}
@@ -402,10 +423,11 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
           )}
         <div className="dayboard-room-main">
           <h2 className="dayboard-room-name">{day.room.name}</h2>
-          {day.lead === null
-            ? <p className="dayboard-now-free">{day.slots.length > 0 ? "Done for the day." : "Nothing scheduled."}</p>
-            : slab(day.lead, "lead")}
+          {day.lead !== null && slab(day.lead, "lead")}
+          {quiet !== null && <p className="dayboard-now-free">{quiet}</p>}
           {risk !== null && <p className="dayboard-room-why">{risk}</p>}
+          {/* Not buttons: no booking stands behind them to open. */}
+          {uses.map((use) => <p key={use.id} className="dayboard-now-free" data-use={use.id}>{wall ? use.wallWords : use.words}</p>)}
           {(then !== null || folds) && (
             <div className="dayboard-room-foot">
               {then !== null && next !== null && (

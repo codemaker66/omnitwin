@@ -1234,12 +1234,26 @@
     },
     {
       "date": "2026-12-24",
+      "reason": "The Day Board could call a room free while it was being set up for another day's event, could not open a request that has no booking, dropped the keyboard at the top of the page when what it had opened took the place of the line that was pressed, and printed only the rooms the screen was narrowed to. Whether Enter on the line really puts the browser's focus on the request's card, whether Escape and Close put it back on the line and on the booking's own card, and what a print of a narrowed board shows are the browser's own to answer.",
+      "sourceCommit": "e1da899a138b9f014a5df35b39f371433b70b210",
+      "sourceFile": "packages/web/e2e/day-board.spec.ts",
+      "sourceFileGitBlobSha256": "25a8b02340b656be57d9c2822e0bac3013d4255efc03643f40e054944a7e2471",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/day-board.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "9d898e49e24685a03d98447c07570e222470cde29aa7b857ef5eac40c682de51",
+      "caseIds": [
+        "1b07f1b6eeb3a7bdbe8c-5f32695fbb8a24881926"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one desk size, 1440 by 900, as a member of staff against intercepted answers with the clock held at 13:00: it does not cover the wall, a phone, a request whose booking is on another day, or a list that could not be read, which the component tests hold. Paper is the browser's print styles on the screen, not a printed sheet. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
+    },
+    {
+      "date": "2026-12-24",
       "reason": "The enquiry form on the public front pages is laid out anew: the questions on one side, a photograph of the room that answers them on the other, and the letter across the two (T-1051). Whether those lie over each other at a given width, whether the button is still under a press when leaving the email names its mistake, whether a jump stops clear of the fixed header, and whether the copy of the letter that leaves is gone afterwards and never widened the page are the browser's to show, so four browser cases hold them.",
-      "sourceCommit": "40777cd37ee6df09398c3a35e51edd1ae5a591d2",
+      "sourceCommit": "e8778f50dc7e24c4d874353ecfd2c1a8b6deabca",
       "sourceFile": "packages/web/e2e/enquiry-letter.spec.ts",
-      "sourceFileGitBlobSha256": "5baf3508dabcf3d0880fce935dbde21c681579da86aaf171a81e720ee4a86e62",
+      "sourceFileGitBlobSha256": "de8040093db797a1da1bd04e168a8c47e66f7a0e62807f0258d877cecc84755e",
       "inventoryCommand": "pnpm --filter @omnitwin/web exec playwright test --list --update-snapshots=none --reporter=json",
-      "inventorySha256": "03b2e73bffe71e364cece5d78713b2409515bd4011e6098825b23114c4a19fe2",
+      "inventorySha256": "1c8af8c4a52a53a70f6a86e63c2a7220f74fccf41127169c1c347492d383181b",
       "caseIds": [
         "e0f477fd55e0377354fe-183a058234218cd6f5f1",
         "e0f477fd55e0377354fe-505d1429423ed610d768",
@@ -6298,6 +6312,17 @@
       "title": "v1 on a phone: a Keep mine that met no connection has chosen nothing, and the page opened again asks once more",
       "suitePath": [
         "planner-work-survives.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1b07f1b6eeb3a7bdbe8c-5f32695fbb8a24881926",
+      "file": "day-board.spec.ts",
+      "title": "opens a request that has no booking and gives the keyboard back, and prints the whole day whatever the screen was narrowed to",
+      "suitePath": [
+        "day-board.spec.ts",
+        "Day Board"
       ],
       "project": "chromium",
       "expectedStatus": "passed"

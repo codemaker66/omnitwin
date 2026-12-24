@@ -13,6 +13,11 @@
      "run": "for n in 1 2 3; do pnpm exec vitest run src/__tests__/client-surface-contrast.test.ts src/pages/__tests__/RoomsHomePage.test.tsx src/pages/fresh/__tests__/EnquiryRoomStage.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/LetterGoing.test.tsx src/pages/fresh/__tests__/enquiry-photos.test.ts src/pages/fresh/__tests__/fresh-alert-contrast.test.ts src/pages/fresh/__tests__/fresh.test.tsx src/pages/fresh/__tests__/letter-ink.test.tsx > /tmp/load-$n.txt 2>&1 & pids=\"$pids $!\"; done; bad=0; for one in $pids; do wait $one || bad=1; done; for n in 1 2 3; do tail -n 8 /tmp/load-$n.txt; done; exit $bad"
     },
     {
+     "name": "changed-tests-on-a-machine-made-slow",
+     "dir": "packages/web",
+     "run": "cp ../../.checks-lab/busy-machine.setup.ts ../../.checks-lab/vitest.busy.config.ts . && pnpm exec vitest run --config vitest.busy.config.ts src/pages/__tests__/RoomsHomePage.test.tsx src/pages/fresh/__tests__/EnquiryRoomStage.test.tsx src/pages/fresh/__tests__/FreshEnquiry.test.tsx src/pages/fresh/__tests__/LetterGoing.test.tsx src/pages/fresh/__tests__/fresh.test.tsx src/pages/fresh/__tests__/letter-ink.test.tsx; r=$?; rm -f busy-machine.setup.ts vitest.busy.config.ts; exit $r"
+    },
+    {
      "name": "every-test-that-reads-the-changed-files",
      "dir": "packages/web",
      "run": "pnpm exec vitest run src/__tests__/client-surface-contrast.test.ts src/__tests__/front-door-weight.test.ts src/__tests__/house-tokens.test.ts src/__tests__/page-text-contrast.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/route-error-boundary.test.tsx src/__tests__/route-inventory.test.ts src/__tests__/splat-access.test.tsx src/__tests__/twin-chunk-budget.test.ts src/components/editor/__tests__/GuestEnquiryModal.test.tsx src/lib/__tests__/home-route-preload-plugin.test.ts src/lib/__tests__/trades-hall-venue-truth.test.ts src/pages/__tests__/home-copy.test.ts src/pages/fresh/__tests__ src/pages/__tests__"
@@ -36,6 +41,11 @@
      "name": "browser-register-tests",
      "dir": ".",
      "run": "node --test .github/gpu/reconcile-browser.test.mjs"
+    },
+    {
+     "name": "scripts-check-sh",
+     "dir": ".",
+     "run": "git fetch --quiet --no-tags --depth=1 origin 6c20f24c05d5dbdbbe0fc4e9ea55d32a080d8a4c && git update-ref refs/remotes/origin/master 6c20f24c05d5dbdbbe0fc4e9ea55d32a080d8a4c && bash scripts/check.sh"
     }
    ]
   },
@@ -50,11 +60,6 @@
      "name": "browser-installed",
      "dir": "packages/web",
      "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
-    },
-    {
-     "name": "old-way-logged-12-times-quiet",
-     "dir": "packages/web",
-     "run": "cp ../../.checks-lab/old-press.spec.ts e2e/old-press.spec.ts && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/old-press.spec.ts --repeat-each=12 --workers=1 --reporter=line; r=$?; rm e2e/old-press.spec.ts; exit $r"
     },
     {
      "name": "press-24-times-quiet",
@@ -103,7 +108,7 @@
     {
      "name": "browser-cases-that-open-the-public-pages",
      "dir": "packages/web",
-     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts e2e/front-door-responsive.spec.ts e2e/navigation.spec.ts e2e/public-acquisition-visual-performance.spec.ts e2e/sspp-hardening.spec.ts --test-list-invert=/tmp/not-cpu-tests.txt --update-snapshots=none --reporter=list"
+     "run": "E2E_CAPTURE_CACHE_DIR=/tmp/venviewer-e2e-captures-v1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts e2e/accessibility-route-audit.spec.ts e2e/button-action-audit.spec.ts e2e/front-door-responsive.spec.ts e2e/navigation.spec.ts e2e/public-acquisition-visual-performance.spec.ts e2e/sspp-hardening.spec.ts e2e/dashboard-state-visual-performance.spec.ts e2e/operational-state-visual-performance.spec.ts e2e/trades-hall-visual.spec.ts e2e/twin-visual.spec.ts --test-list-invert=/tmp/not-cpu-tests.txt --update-snapshots=none --reporter=list"
     }
    ]
   }

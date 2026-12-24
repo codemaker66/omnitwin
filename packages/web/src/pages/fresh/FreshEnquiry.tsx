@@ -519,7 +519,7 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   );
   const shown = sentCopy ?? settled;
   const answer = useMemo(() => answerFor(shown.fields), [shown]);
-  /** The room that answer speaks of, as the hall photographed it. */
+  /** The picture of the room that answer speaks of. */
   const photo = useMemo(() => enquiryPhoto({
     eventKey: shown.fields.eventKey,
     guests: guestCountFrom(shown.fields.guestsText),
