@@ -27,7 +27,11 @@ tests() { # tests <name> <green|red|only> <case text|...> -- <vitest arguments>
   node "$LAB/read-report.mjs" "$OUT/$name.json" "$name" "$want" "${texts[@]}" || { bad=1; tail -30 "$OUT/$name.log" | sed "s/^/LAB   log: /"; }
 }
 command_ok() { local name=$1; shift; "$@" > "$OUT/$name.log" 2>&1; local code=$?; echo "LAB $name: exit $code"; [ $code -eq 0 ] || { bad=1; tail -40 "$OUT/$name.log" | sed 's/^/LAB   /'; }; }
-BASE=$(git merge-base origin/master HEAD)
+# This branch's commits stand on one another, so the first of them would be compared with an older master. Here the tree
+# is put as one commit on the master it was joined to.
+BASE=3eb6af95ff
+git config user.name lab; git config user.email lab@example.invalid
+git switch -q -c lab-tree "$(git commit-tree 'HEAD^{tree}' -p "$BASE" -m 'the tree under test')" || exit 9
 old() { git show "$BASE:packages/api/src/$1" > "$API/src/$1"; }
 plant() { # plant <file> <from> <to>: one deliberate fault; the text must stand there once
   node -e 'const fs=require("fs");const [f,a,b]=process.argv.slice(1);const t=fs.readFileSync(f,"utf8");if(t.split(a).length!==2){console.log("LAB PLANT NOT PLACED: "+a);process.exit(1)}fs.writeFileSync(f,t.replace(a,()=>b));' "$API/src/$1" "$2" "$3" || bad=1
