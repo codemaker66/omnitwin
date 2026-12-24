@@ -1,9 +1,9 @@
 # T-926: a plan is saved as one document
 
-- Status: on master are the first of the releases below, with saving closed (#744), the second (T-993, #751), and
-  "Stored chairs are no seats", together with [T-1027](T-1027-a-slanted-piece-as-it-stands.md) (#767). Then two, each in the
-  pull request that adds its section here and each shipped closed: the writer, and, standing on it, the making of a new
-  plan. The figures of each (the checks, their counts and their times) are in its own pull request's description.
+- Status: on master are the first of the releases below, with saving closed (#744), the second (T-993, #751),
+  "Stored chairs are no seats", together with [T-1027](T-1027-a-slanted-piece-as-it-stands.md) (#767), and the writer,
+  shipped closed (#789). In review, in the pull request that adds its section here: the making of a new plan, shipped
+  closed too. The figures of each (the checks, their counts and their times) are in its own pull request's description.
 - Impact: 5. Effort: 8 days for this release. Dependencies: T-925 (a plan opened with one read, on master), T-923 (the
   platform on the Studio planner), of which this is the second slice's platform side.
 - Source: slice S2 of [the contract](../../engineering/studio-bridge.md), sections 3.10, 4 and 8. The first release
