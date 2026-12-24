@@ -829,7 +829,8 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
   };
 
   const onTransition = (to: "withdrawn" | "archived"): Promise<boolean> => attempt("step", to === "withdrawn" ? "withdraw" : "archive", async (id) => {
-    const moved = await settled(id, to, () => transitionProposal(id, to));
+    if (proposal === null) return null;
+    const moved = await settled(id, to, () => transitionProposal(id, to, { expectedStatus: proposal.status }));
     return madeMove(id, moved, to);
   });
 
@@ -839,7 +840,7 @@ function PersonalDesk({ proposalId = null, onProposalShown, onOpenDeal, person }
     if (proposal === null) return null;
     const version = proposal.sentVersion ?? proposal.currentVersion;
     const words = note.trim();
-    const moved = await settled(id, answer, () => transitionProposal(id, answer, words === "" ? undefined : words, version));
+    const moved = await settled(id, answer, () => transitionProposal(id, answer, { ...(words === "" ? {} : { note: words }), version }));
     noteMemory.saved(note);
     return madeMove(id, moved, answer);
   }, proposal === null ? {} : { given: { answer, version: proposal.sentVersion ?? proposal.currentVersion } });

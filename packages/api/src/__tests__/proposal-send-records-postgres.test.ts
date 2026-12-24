@@ -261,6 +261,35 @@ describe.skipIf(testUrl === undefined)("what a send and an acceptance record, on
     expect(await row()).toMatchObject({ status: "declined", sent_version: 1 });
   });
 
+  it("lets the client's acceptance stand when a venue administrator withdraws or archives from a page read before it", async () => {
+    const venueAdmin = { authorization: `Bearer ${JSON.stringify({ id: STAFF, email: "fixture@example.test", role: "admin", platformRole: "none", venueId: VENUE })}` };
+    const move = (status: string, expectedStatus: string) => server.inject({
+      method: "POST", url: `/proposals/${PROPOSAL}/transition`, headers: venueAdmin, payload: { status, note: null, expectedStatus },
+    });
+    const history = async (): Promise<readonly unknown[]> => (await pool.query(
+      "SELECT from_status, to_status FROM proposal_status_history WHERE proposal_id = $1 ORDER BY created_at", [PROPOSAL])).rows;
+    expect(await makeLink()).toBe(201);
+    await pool.query("INSERT INTO proposal_share_tokens (proposal_id, token_hash, token_prefix) VALUES ($1, $2, 'sendReco')",
+      [PROPOSAL, createHash("sha256").update(TOKEN, "utf8").digest("hex")]);
+    const accepted = await server.inject({ method: "POST", url: `/proposal-share/${TOKEN}/approve`, payload: { authorName: "Elaine Crawford", version: 1 } });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    const [stood, moves] = [await row(), await history()];
+    expect(stood).toMatchObject({ status: "accepted", accepted_name: "Elaine Crawford" });
+
+    for (const status of ["withdrawn", "archived"]) {
+      const late = await move(status, "sent");
+      expect(late.statusCode, `${status}: ${late.body}`).toBe(409);
+      expect(late.json<{ code: string }>().code).toBe("PROPOSAL_STATUS_CHANGED");
+    }
+    expect(await row()).toEqual(stood);
+    expect(await history()).toEqual(moves);
+
+    // From a page that shows the acceptance, the administrator may still withdraw it.
+    const taken = await move("withdrawn", "accepted");
+    expect(taken.statusCode, taken.body).toBe(200);
+    expect((await row()).status).toBe("withdrawn");
+  });
+
   it("makes no short share code for a proposal that has none, by link or by moving it to sent", async () => {
     const code = async (): Promise<string | null | undefined> => (await pool.query<{ share_code: string | null }>(
       "SELECT share_code FROM proposals WHERE id = $1", [PROPOSAL])).rows[0]?.share_code;

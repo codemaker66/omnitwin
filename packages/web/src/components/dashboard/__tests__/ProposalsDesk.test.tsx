@@ -415,7 +415,7 @@ describe("paging", () => {
     mocks.listProposalDesk.mockImplementationOnce(() => reread);
     fireEvent.click(panel.getByTestId("withdraw-button"));
     fireEvent.click(panel.getByTestId("withdraw-confirm-button"));
-    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "withdrawn"); });
+    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "withdrawn", { expectedStatus: "sent" }); });
     await screen.findByText("Reading the proposals again…");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Show more (5 more)" }).disabled).toBe(true);
 
@@ -741,7 +741,7 @@ describe("the next step", () => {
     expect(mocks.transitionProposal).not.toHaveBeenCalled();
     fireEvent.click(panel.getByTestId("withdraw-button"));
     fireEvent.click(panel.getByTestId("withdraw-confirm-button"));
-    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "withdrawn"); });
+    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "withdrawn", { expectedStatus: "sent" }); });
     expect(await panel.findByText("Withdrawn", { selector: ".enq-chip" })).toBeDefined();
   });
 
@@ -5613,7 +5613,7 @@ describe("an accepted proposal is not archived while a deposit or a signature is
       "Not archived while the deposit asked for is unpaid.",
       "Not archived until the client signs the contract.",
     ]);
-    expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "archived");
+    expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "archived", { expectedStatus: "accepted" });
     // Nothing moved: still accepted, Archive still there to press again.
     expect(panel.getByText("Accepted", { selector: ".enq-chip" })).toBeDefined();
     expect(panel.getByTestId("archive-button").hasAttribute("disabled")).toBe(false);

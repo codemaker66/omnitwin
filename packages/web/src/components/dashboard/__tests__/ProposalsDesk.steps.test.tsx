@@ -606,7 +606,7 @@ describe("an answer the client gave away from their link", () => {
     fireEvent.change(form.getByTestId("answer-note"), { target: { value: "  Rang on Friday morning.  " } });
     expect(mocks.transitionProposal).not.toHaveBeenCalled();
     fireEvent.click(form.getByTestId("answer-save"));
-    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "accepted", "Rang on Friday morning.", 2); });
+    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "accepted", { note: "Rang on Friday morning.", version: 2 }); });
     expect(await chip(panel, "Accepted")).toBeDefined();
     expect(screen.getByText("The proposal is marked accepted.")).toBeDefined();
     // The question goes with its button; the focus goes to the proposal's name.
@@ -620,7 +620,7 @@ describe("an answer the client gave away from their link", () => {
     render(<ProposalsDesk />);
     const panel = await open();
     await record(panel, "They want changes");
-    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "changes_requested", undefined, 2); });
+    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "changes_requested", { version: 2 }); });
     expect(await panel.findByTestId("composer-message")).toBeDefined();
   });
 
@@ -813,7 +813,7 @@ describe("how they told you, and a new name, while they are typed", () => {
     expect(noteIn(again)).toBe(NOTE);
     fireEvent.click(again.getByLabelText("They decline it"));
     fireEvent.click(again.getByTestId("answer-save"));
-    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "declined", NOTE, 2); });
+    await waitFor(() => { expect(mocks.transitionProposal).toHaveBeenCalledWith("p1", "declined", { note: NOTE, version: 2 }); });
     expect(await chip(again, "Declined")).toBeDefined();
     expect(again.queryByTestId("note-left")).toBeNull();
   });

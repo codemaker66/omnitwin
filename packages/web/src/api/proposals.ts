@@ -350,9 +350,13 @@ export async function changeProposalLayout(id: string, configurationId: string |
 /** Moves it, answering with its row as the desk now reads it: the figure that
  *  stands and whether the client's link opens change with the move. `version`
  *  goes with an answer recorded for the client: the version they were sent, so
- *  the API refuses it (PROPOSAL_VERSION_CHANGED) if another has gone since. */
-export async function transitionProposal(id: string, status: string, note?: string, version?: number): Promise<DeskProposal> {
-  return api.post(`/proposals/${id}/transition`, { status, note: note ?? null, ...(version === undefined ? {} : { version }) }, undefined, DeskProposalSchema);
+ *  the API refuses it (PROPOSAL_VERSION_CHANGED) if another has gone since.
+ *  `expectedStatus` is where the screen showed it: the API refuses the move
+ *  (PROPOSAL_STATUS_CHANGED) if it stands anywhere else by then. */
+export async function transitionProposal(
+  id: string, status: string, { note, ...from }: { readonly note?: string; readonly version?: number; readonly expectedStatus?: string } = {},
+): Promise<DeskProposal> {
+  return api.post(`/proposals/${id}/transition`, { status, note: note ?? null, ...from }, undefined, DeskProposalSchema);
 }
 
 /** Archives an accepted proposal refused only for its contract's signature,

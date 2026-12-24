@@ -14,6 +14,8 @@
   recorded and the desk says so, so an acceptance never lands on a version nobody accepted. Nor is anything recorded once
   the client has answered on their link: their own answer stands, also when an administrator, who may make any other move,
   records another from a page read before it.
+- **Withdraw or archive only what the page shows.** Either is refused when the proposal has moved on since the page was read,
+  and the desk shows where it stands. An administrator's late withdrawal used to end an acceptance the client had just given.
 - **Rename a proposal** once it is started, while it can still be edited.
 - **Quote part of an hour.** A price by the hour takes 2.5 hours. A quote's lines hold whole numbers, so the line goes in
   as one, priced for the hours and naming them: "Late bar (2.5 hours at £180 an hour)". That line does not name its

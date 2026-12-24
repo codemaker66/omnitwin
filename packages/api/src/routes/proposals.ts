@@ -137,6 +137,8 @@ const TransitionBody = z.object({
    *  version nobody accepted, and when the proposal is no longer with the
    *  client, so the answer they gave themselves is never replaced. */
   version: z.number().int().positive().optional(),
+  /** Where the proposal stood on the screen the move was made from. */
+  expectedStatus: z.enum(PROPOSAL_STATES).optional(),
 }).refine((body) => body.unsignedContractVersionId === undefined || (body.status === "archived" && (body.note ?? null) === null), {
   message: "An unsigned contract version is named only to archive, and without a note.",
   path: ["unsignedContractVersionId"],
@@ -914,6 +916,12 @@ export async function proposalRoutes(
     }
     if (!canManageCommercial(request.user, proposal.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    // A move made from a screen that showed it elsewhere is not made, even by
+    // an administrator, who may move it from any status: a withdrawal would
+    // take the acceptance a client has given since.
+    if (parsed.data.expectedStatus !== undefined && parsed.data.expectedStatus !== proposal.status) {
+      return reply.status(409).send(STATUS_CHANGED);
     }
     if (!canTransitionProposal(proposal.status, parsed.data.status, request.user.role)) {
       return reply.status(422).send({
