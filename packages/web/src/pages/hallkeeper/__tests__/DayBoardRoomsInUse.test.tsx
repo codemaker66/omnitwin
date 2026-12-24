@@ -229,6 +229,18 @@ describe("a room somebody is setting up", () => {
     expect(within(saloon).getByText("Trades conference · Setup · 18:00 – 21:00")).toBeTruthy();
   });
 
+  it("is still wanted while one of its phases is to come, though another is over", async () => {
+    const strike = conferenceSetup("08:00", "10:00", { id: "00000000-0000-4000-8000-0000000000f2", eventName: "Wedding", name: "Breakdown" });
+    getCalendarMock.mockResolvedValue(calendarFixture([strike, conferenceSetup()]));
+    const container = renderBoard();
+    await waitFor(() => { expect(words(container, ".dayboard-summary")).toBe("Nothing is booked today. One room in use."); });
+    const saloon = screen.getByRole("region", { name: "Saloon" });
+    expect([...saloon.querySelectorAll("[data-use]")].map((line) => line.textContent)).toEqual([
+      "Wedding · Breakdown · 08:00 – 10:00", "Trades conference · Setup · 18:00 – 21:00",
+    ]);
+    expect(within(saloon).queryByText("Done for the day.")).toBeNull();
+  });
+
   it("is pictured with when it is wanted, never as free, and hangs no free rooms on the wall", async () => {
     vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
       matches: query === "(min-width: 1180px)", media: query, onchange: null,
@@ -296,6 +308,24 @@ describe("what the page keeps for paper while the screen is narrowed", () => {
     expect(screen.getByRole("region", { name: "Saloon" })).toBeTruthy();
     expect(container.querySelector<HTMLElement>(".dayboard-free")?.hidden).toBe(false);
     expect(container.querySelector(".dayboard-showing-paper, [data-narrowed], .dayboard-room-item[hidden]")).toBeNull();
+  });
+
+  it("lays the rooms out by how many the screen shows, and brings a room back folded", async () => {
+    // Seven rooms in use, one of them live.
+    const more = [3, 4, 5, 6, 7].map((n) => ({ id: `00000000-0000-4000-8000-0000000000c${String(n)}`, name: `Room ${String(n)}`, slug: `room-${String(n)}`, sortOrder: n }));
+    const talks = more.map((room, index) => booking(`d${String(index)}`, room.id, `Talk ${String(index)}`, "16:00", "17:00"));
+    getCalendarMock.mockResolvedValue(calendarFixture([dinner, ...saloonsDay, ...talks], [...HALL_AND_SALOON, ...more]));
+    const container = renderBoard();
+    await screen.findByText("Chamber dinner");
+    const list = (): string | undefined => container.querySelector<HTMLElement>(".dayboard-rooms")?.dataset.count;
+    const fold = (): HTMLElement => within(item(container, "Saloon")).getByRole("button", { name: /^All of today/u, hidden: true });
+    expect(list()).toBe("many");
+    fireEvent.click(fold());
+    expect(fold().getAttribute("aria-expanded")).toBe("true");
+    press("1 live");
+    expect(list()).toBe("few");
+    press("1 live");
+    expect([list(), fold().getAttribute("aria-expanded")]).toEqual(["many", "false"]);
   });
 
   it("does the same when a room is chosen from the list", async () => {

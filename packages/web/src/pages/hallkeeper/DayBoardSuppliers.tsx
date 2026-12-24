@@ -139,6 +139,12 @@ export function formsOffTheDay(forms: SupplierForms, boardDate: string, onTheDay
   return left;
 }
 
+/** Whether a booking has a form open, typed in or not: drawn afresh with its
+ *  panel, it takes the keyboard that the panel let go. */
+export function hasFormOpen(forms: SupplierForms, boardDate: string, bookingId: string): boolean {
+  return forms.has(formKey(boardDate, bookingId));
+}
+
 /** Whether a booking that leaves the day has a form to be said in a notice,
  *  which takes the keyboard as it arrives (FormLeftTheDay). */
 export function leavesAFormUnsaved(forms: SupplierForms, boardDate: string, bookingId: string): boolean {

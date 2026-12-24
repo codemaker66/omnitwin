@@ -46,9 +46,11 @@ export interface OpenedPlaceBoard {
   readonly todayShown: boolean;
   /** Takes the keyboard to the day's sentence, or to the board's title. */
   readonly focusTheDay: () => void;
-  /** Whether a booking whose slot closed has left the day with a form unsaved:
-   *  the notice that says so is not here yet, and takes the keyboard itself. */
-  readonly saidInANotice: (bookingId: string) => boolean;
+  /** Whether a form that was open in a booking's slot has the keyboard itself
+   *  once it can: drawn again as it was left when the day has been read again,
+   *  or said unsaved in a notice when the booking left the day. Neither is on
+   *  the page yet as the slot closes. */
+  readonly formHasIt: (bookingId: string) => boolean;
 }
 
 export interface OpenedPlaceApi {
@@ -88,9 +90,12 @@ function lineOf(board: HTMLElement, request: string | null): HTMLElement | null 
 }
 
 /** A booking on its room's card; folded away under All of today, it is in the
- *  page but takes no focus, and the button that shows it does. */
+ *  page but takes no focus, and the button that shows it does. A whole card
+ *  that the screen was narrowed to leave out is there for paper alone, and
+ *  nothing in it takes focus. */
 function slabOf(board: HTMLElement, booking: string | null): HTMLElement | null {
-  const slab = [...board.querySelectorAll<HTMLElement>(".dayboard-slab[data-booking]")].find((one) => one.dataset.booking === booking);
+  const slab = [...board.querySelectorAll<HTMLElement>(".dayboard-room-item:not([hidden]) .dayboard-slab[data-booking]")]
+    .find((one) => one.dataset.booking === booking);
   if (slab === undefined) return null;
   if (slab.closest("[hidden]") === null) return slab;
   return slab.closest(".dayboard-room")?.querySelector<HTMLElement>(".dayboard-today-toggle") ?? null;
@@ -99,7 +104,7 @@ function slabOf(board: HTMLElement, booking: string | null): HTMLElement | null 
 export function useOpenedPlace(
   boardRef: RefObject<HTMLDivElement | null>,
   opened: OpenedOnBoard,
-  { todayShown, focusTheDay, saidInANotice }: OpenedPlaceBoard,
+  { todayShown, focusTheDay, formHasIt }: OpenedPlaceBoard,
 ): OpenedPlaceApi {
   const held = useRef<Held | null>(null);
   const pressed = useRef<Pressed | null>(null);
@@ -170,7 +175,9 @@ export function useOpenedPlace(
     // Inside what is still open, other code puts the keyboard back after its
     // own presses: only a change of what is open is answered here.
     if (was.slot === opened.slot && was.request === opened.request) return;
-    if (was.slot !== null && saidInANotice(was.slot)) return;
+    // Nothing was open, so nothing closed: a slot drawn again with its day.
+    if (was.slot === null && was.request === null) return;
+    if (was.slot !== null && formHasIt(was.slot)) return;
     // The same request, open still: as a slot once its booking came onto today,
     // or in the list once it was moved off.
     if (isOpen && opened.openedBy !== null && opened.openedBy === was.openedBy) intoWhatOpened();

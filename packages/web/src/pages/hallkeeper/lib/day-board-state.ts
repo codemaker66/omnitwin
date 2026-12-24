@@ -647,9 +647,9 @@ function deriveTimedState(
     return {
       state: "organisers-due", stateLabel: "Organisers due", tone: "green", motion: "breath-4s", icon: "wrench",
       countdown: setupFromMs === null
-        ? `Doors · ${String(minutesUntil(doorsAtMs, nowMs))}${NO_BREAK_SPACE}min`
+        ? `Doors · ${formatMinutes(minutesUntil(doorsAtMs, nowMs))}`
         : setupAhead
-          ? `Organisers · ${String(minutesUntil(setupFromMs, nowMs))}${NO_BREAK_SPACE}min`
+          ? `Organisers · ${formatMinutes(minutesUntil(setupFromMs, nowMs))}`
           : `Setting up · doors ${formatWallTime(doorsAtMs, timeZone)}`,
       nextBoundaryMs: setupAhead ? Math.min(guestsAtMs, setupFromMs) : guestsAtMs,
     };
@@ -984,10 +984,11 @@ export function deriveDayBoard(
           const riskFromMs = Math.max(previousEnd, setupStartsAtMs - needed * MIN_MS);
           if (nowMs >= riskFromMs) {
             // Once setup was due, "0 min until setup" says nothing: the
-            // words name when it was due and when the doors open.
+            // words name when it was due and when the doors open. With no
+            // set-up of its own planned, the time counted is that to the doors.
             const untilSetup = minutesUntil(setupStartsAtMs, nowMs);
             changeover = untilSetup > 0
-              ? `${previous.title} not yet cleared · ${formatMinutes(untilSetup)} until setup, ${formatMinutes(needed)} needed`
+              ? `${previous.title} not yet cleared · ${formatMinutes(untilSetup)} until ${setupStartsAtMs < startsAtMs ? "setup" : "doors"}, ${formatMinutes(needed)} needed`
               : `${previous.title} not yet cleared · setup was due ${formatWallTime(setupStartsAtMs, timeZone)}, doors ${formatWallTime(startsAtMs, timeZone)}`;
           } else {
             changeoverFromMs = riskFromMs;

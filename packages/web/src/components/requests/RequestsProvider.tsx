@@ -182,6 +182,9 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
   // answer to a press looks at both to know which of the two is newer.
   const readingRef = useRef<number | null>(null);
   const landedRef = useRef(0);
+  // Whether the last question about the list failed, or had no answer in its
+  // time, and no list has landed since.
+  const unreadRef = useRef(false);
   // When the last list that landed was asked for; null before one has.
   const landedAskedAtRef = useRef<number | null>(null);
   // Runs from the first question still without an answer to its 25 seconds.
@@ -218,6 +221,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     // change every 30 seconds.
     const failed = (): void => {
       stopCounting();
+      unreadRef.current = true;
       setAsReadAtMs(landedAskedAtRef.current);
       setStatus("error");
     };
@@ -233,6 +237,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
         stopCounting();
         readingRef.current = null;
         landedRef.current += 1;
+        unreadRef.current = false;
         landedAskedAtRef.current = askedAtMs;
         setAsReadAtMs(null);
         setRequests(snapshot);
@@ -273,6 +278,7 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
       // A read asked for the last person or venue is nobody's now.
       sequenceRef.current += 1;
       readingRef.current = null;
+      unreadRef.current = false;
       setRequests([]);
       setStatus("loading");
       chimeMemory.current = null;
@@ -388,8 +394,9 @@ export function RequestsProvider({ children }: { readonly children: ReactNode })
     }
     // A list still travelling was asked for before this step was made, and
     // would put the card back as it stood; and where one landed on the way,
-    // the two are told apart by asking. Either way the list is read again.
-    if (readingRef.current !== null || listLandedSince) void refresh();
+    // the two are told apart by asking. And where the list could not be read,
+    // the house has just answered. Each time the list is read again.
+    if (readingRef.current !== null || listLandedSince || unreadRef.current) void refresh();
   }, [refresh]);
 
   // Replay this venue's waiting steps, as the person who pressed them, in the

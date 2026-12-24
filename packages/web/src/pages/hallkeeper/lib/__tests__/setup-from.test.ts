@@ -46,8 +46,8 @@ function phase(name: string, startsAt: string, endsAt: string): Entry {
   return { entryType: "phase", id: `phase-${name}`, spaceId: GRAND_HALL, eventId: EVENT, eventName: "Chamber dinner", name, startsAt, endsAt, sortOrder: 0 } as Entry;
 }
 
-function board(entries: readonly Entry[], turnaroundRules: readonly Rule[] = [], nowMs = NOW): DayBoard {
-  return deriveDayBoard({
+function response(entries: readonly Entry[], turnaroundRules: readonly Rule[]): CalendarResponse {
+  return {
     venueId: VENUE,
     range: { from: new Date(DAY.fromMs).toISOString(), to: new Date(DAY.toMs).toISOString() },
     rooms: [
@@ -57,7 +57,11 @@ function board(entries: readonly Entry[], turnaroundRules: readonly Rule[] = [],
     entries: [...entries],
     conflicts: { conflicts: [], checks: { inkDoubleBook: { status: "checked" }, holdOverlap: { status: "checked" }, turnaround: { status: "checked", uncoveredPairCount: 0, detail: "" } } },
     turnaroundRules: [...turnaroundRules],
-  }, nowMs, TZ);
+  };
+}
+
+function board(entries: readonly Entry[], turnaroundRules: readonly Rule[] = [], nowMs = NOW): DayBoard {
+  return deriveDayBoard(response(entries, turnaroundRules), nowMs, TZ);
 }
 
 /** The next action's words, each number's no-break space read as a space. */
@@ -83,6 +87,11 @@ describe("the set-up time the Day Board gives", () => {
   it("takes the booking's own phase before the rule", () => {
     expect(next([booking(at("18:00"), at("23:00")), phase("Setup", at("15:00"), at("18:00"))], [house(60)]))
       .toBe("Next: Grand Hall · Chamber dinner · setup 15:00 (2 h)");
+  });
+
+  it("does not take a phase inside the booking for its set-up", () => {
+    expect(next([booking(at("18:00"), at("23:00")), phase("Dinner", at("19:00"), at("21:00"))], [house(60)]))
+      .toBe("Next: Grand Hall · Chamber dinner · setup 17:00 (4 h)");
   });
 
   it("takes the booking's start where guests arrive later inside it", () => {
@@ -127,6 +136,26 @@ describe("the set-up time the Day Board gives", () => {
     const short = sole(soon, [house(35)]);
     expect([short.state, short.countdown, short.nextBoundaryMs]).toEqual(["organisers-due", "Organisers · 10\u00a0min", NOW + 10 * MIN]);
     expect([ruled.nextBoundaryMs, unruled.nextBoundaryMs]).toEqual([NOW + 15 * MIN, NOW + 15 * MIN]);
+    // Due by its own phase hours ahead: a long wait is said in hours.
+    const blocked = sole([booking(at("16:00"), at("20:00"), { kind: "internal_block" }), phase("Setup", at("13:30"), at("16:00"))]);
+    expect([blocked.state, blocked.countdown]).toEqual(["organisers-due", "Doors · 3\u00a0h"]);
+  });
+
+  it("counts to the doors, not to a set-up, when a room is not cleared and no set-up of its own is planned", () => {
+    // By the house's hour the set-up began at 17:00: "45 min until setup"
+    // would stand under "Setting up".
+    const lunch = { ...booking(at("13:00"), at("16:30"), { id: "lunch", title: "Lunch" }), eventId: null } as Entry;
+    const nowMs = Date.parse(at("17:15"));
+    const seen = [{ bookingId: "lunch", spaceId: GRAND_HALL, kind: "done" as const, observedAt: at("16:30") }];
+    const dinner = deriveDayBoard(response([lunch, booking(at("18:00"), at("23:00"))], [house(60)]), nowMs, TZ, [], seen).lanes[0]?.slots[1];
+    expect([dinner?.countdown, dinner?.exceptionDetail]).toEqual([
+      "Changeover at risk · Setting up · doors 18:00", "Lunch not yet cleared · 45\u00a0min until doors, 1\u00a0h needed",
+    ]);
+    // With a set-up of its own planned, it is that which the time runs to.
+    const planned = deriveDayBoard(
+      response([lunch, booking(at("18:00"), at("23:00")), phase("Setup", at("17:30"), at("18:00"))], [house(60)]), nowMs, TZ, [], seen,
+    ).lanes[0]?.slots[1];
+    expect(planned?.exceptionDetail).toBe("Lunch not yet cleared · 15\u00a0min until setup, 1\u00a0h needed");
   });
 
   it("looks no further back than a day before the booking", () => {

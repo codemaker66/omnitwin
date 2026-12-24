@@ -84,8 +84,10 @@ describe("the phases no booking on the board holds", () => {
     const [found] = loosePhases(slotsOf(dinner, drinks), [drinks]);
     expect([found?.title, found?.slot?.bookingId]).toEqual(["Campbell–Rao wedding", "dinner"]);
     const weekend = booking("weekend", "Campbell–Rao weekend", RECEPTION, iso("09:00", "15"), iso("12:00", "18"), WEDDING);
-    for (const entries of [[dinner, weekend], [weekend, dinner]]) {
-      const [long] = loosePhases(slotsOf(...entries, drinks), [drinks]);
+    // Whichever of the two the board reads last.
+    const both = slotsOf(dinner, weekend, drinks);
+    for (const slots of [both, [...both].reverse()]) {
+      const [long] = loosePhases(slots, [drinks]);
       expect([long?.title, long?.slot?.bookingId]).toEqual(["Campbell–Rao weekend", "weekend"]);
     }
   });

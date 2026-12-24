@@ -87,8 +87,12 @@ interface Handed {
   readonly notices: readonly ReplayNotice[];
 }
 
+/** The step a press sends, as the page has it. */
+let move: ReturnType<typeof useSlotRequests>["move"] | null = null;
+
 function Handing(): ReactElement {
   const api = useSlotRequests();
+  move = api.move;
   const handed: Handed = { status: api.status, asReadAtMs: api.asReadAtMs ?? null, requests: api.requests.length, notices: api.notices ?? [] };
   return <output data-testid="handed">{JSON.stringify(handed)}</output>;
 }
@@ -197,6 +201,27 @@ describe("the venue's requests when they cannot be read", () => {
     await pass(5 * 60_000);
     expect(mocks.list).toHaveBeenCalledTimes(1);
     expect(handed().status).toBe("ready");
+  });
+
+  it("reads an old list again at once when the house has answered a press on it, and a current one not", async () => {
+    const taken = chairs({ state: "accepted", ownerUserId: hallkeeper.id, ownerName: "Elaine", updatedAt: "2026-09-26T10:05:00.000Z" });
+    mocks.list.mockResolvedValue([chairs()]);
+    mocks.move.mockResolvedValue(taken);
+    renderProvider();
+    await pass(0);
+    await act(async () => { await move?.(chairs(), { to: "accepted" }); });
+    await pass(0);
+    expect(mocks.list).toHaveBeenCalledTimes(1);
+
+    mocks.list.mockRejectedValueOnce(new Error("Offline"));
+    await liveWord();
+    expect(handed().status).toBe("error");
+    expect(mocks.list).toHaveBeenCalledTimes(2);
+    mocks.list.mockResolvedValue([taken]);
+    await act(async () => { await move?.(chairs(), { to: "accepted" }); });
+    await pass(0);
+    expect(mocks.list).toHaveBeenCalledTimes(3);
+    expect(handed()).toEqual({ status: "ready", asReadAtMs: null, requests: 1, notices: [] });
   });
 
   it("stops when nobody is signed in", async () => {

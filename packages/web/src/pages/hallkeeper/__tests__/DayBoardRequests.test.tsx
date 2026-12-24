@@ -12,9 +12,10 @@ import { SLOT_REQUESTS_UNAVAILABLE, SlotRequestsContext, type SlotRequestsApi } 
 // The requests on the Day Board (T-1041), for the hallkeeper at the desk:
 // what people in the rooms have asked for is never said to be nothing when it
 // could not be read, every request on the board opens, with or without a
-// booking today, and the keyboard goes where it opened and comes back. Against a mocked calendar and the requests lane as the
-// provider hands it over; the provider's own reading, and what became of a
-// step kept offline, are proved in RequestsProvider.retry.test.tsx.
+// booking today, and the keyboard goes where it opened and comes back.
+// Against a mocked calendar and the requests lane as the provider hands it
+// over; the provider's own reading, and what became of a step kept offline,
+// are proved in RequestsProvider.retry.test.tsx.
 // ---------------------------------------------------------------------------
 
 const { getCalendarMock, getVenueMock, liveUpdate } = vi.hoisted(() => ({
@@ -343,7 +344,7 @@ describe("the requests that could not be read", () => {
     const inHand = venueRequest({ state: "accepted", ownerUserId: GRAHAM, ownerName: "Graham" });
     renderWithRequests(requestsLane([inHand], { status: "error", asReadAtMs }));
     await screen.findByText("Chamber dinner");
-    expect(within(rail()).getByText(`Nobody was waiting at ${at}.`)).toBeTruthy();
+    expect(within(rail()).getByText(`Nobody is left waiting on the list read at ${at}.`)).toBeTruthy();
     expect(screen.queryByText("Nobody is waiting.")).toBeNull();
     expect(document.querySelector(".dayboard-summary")?.textContent).toBe("One function is live.");
     cleanup();
@@ -520,6 +521,23 @@ describe("every request on the board opens", () => {
     expect(openedRequest(LOOSE_NAME)).toBeNull();
   });
 
+  it("lets go of a settled request's booking too, so that it does not open by itself when it comes onto today", async () => {
+    const tomorrows = venueRequest({ bookingId: TOMORROWS });
+    const { draw } = renderWithRequests(requestsLane([TABLES(), tomorrows]));
+    await screen.findByText("Chamber dinner");
+    fireEvent.click(line(tomorrows));
+    expect(openedRequest(LOOSE_NAME)).not.toBeNull();
+    draw(requestsLane([TABLES()]));
+    expect(openedRequest(LOOSE_NAME)).toBeNull();
+
+    const ceilidh = { ...liveBooking(), id: TOMORROWS, spaceId: SALOON, title: "Ceilidh" } as CalendarResponse["entries"][number];
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([liveBooking(), ceilidh])));
+    act(() => { liveUpdate.current?.(); });
+    await screen.findByRole("button", { name: /^Ceilidh,/u });
+    expect(screen.queryByRole("region", { name: "Saloon: Ceilidh" })).toBeNull();
+    expect(railHeading()).toBeTruthy();
+  });
+
   it("lists as the reader's own only what they have with no booking today", async () => {
     const taken = { state: "accepted" as const, ownerUserId: ELAINE, ownerName: "Elaine" };
     const id = (n: number): string => `00000000-0000-4000-8000-0000000000e${String(n)}`;
@@ -544,10 +562,13 @@ describe("every request on the board opens", () => {
     const refused = { id: "step-1", bookingId: null, requestId: LOOSE().id, message: "Your “I’ll do it” on Chairs × 10 was not sent. Graham has this." };
     // The dinner's own is said on the dinner, where its slot shows it.
     const dinners = { id: "step-2", bookingId: DINNER, requestId: TABLES().id, message: "Your “Seen” on Tables × 2 was not sent." };
-    renderWithRequests(requestsLane([TABLES()], { notices: [refused, dinners], dismissNotice }));
+    // Another day's booking has no slot here to say it either.
+    const tomorrows = { id: "step-3", bookingId: TOMORROWS, requestId: LOOSE().id, message: "Your “Seen” on Glasses × 40 was not sent." };
+    renderWithRequests(requestsLane([TABLES()], { notices: [refused, dinners, tomorrows], dismissNotice }));
     await screen.findByText("Chamber dinner");
     const notice = within(rail()).getByText(refused.message).closest<HTMLElement>("[role=status]");
     expect(within(rail()).queryByText(dinners.message)).toBeNull();
+    expect(within(rail()).getByText(tomorrows.message)).toBeTruthy();
     fireEvent.click(within(notice ?? document.body).getByRole("button", { name: "OK" }));
     expect(dismissNotice).toHaveBeenCalledTimes(1);
     expect(dismissNotice).toHaveBeenCalledWith("step-1");
@@ -709,12 +730,27 @@ describe("the keyboard's place on a wide desk", () => {
   it("waits on the day's sentence while today is read", async () => {
     const dinner = venueRequest();
     const { land } = await fromTheNextDay(requestsLane([TABLES(), dinner]));
+    // Whether its booking is on today is not known from here: nothing says that it unfolds.
+    expect(line(dinner).getAttribute("aria-expanded")).toBeNull();
     press(line(dinner));
     expect(screen.getByText("Loading the day’s bookings…")).toBeTruthy();
     // No sentence stands while the day is read, so the board's title holds it.
     expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "The Day Board" }));
     await land();
     expect(document.activeElement).toBe(dinnerSlot());
+  });
+
+  it("waits no longer once the reader has turned to another day", async () => {
+    const dinner = venueRequest();
+    await fromTheNextDay(requestsLane([TABLES(), dinner]));
+    press(line(dinner));
+    const title = screen.getByRole("heading", { level: 1, name: "The Day Board" });
+    expect(document.activeElement).toBe(title);
+    fireEvent.keyDown(title, { key: "ArrowRight" });
+    await screen.findByText("Nothing scheduled on this day.");
+    fireEvent.keyDown(title, { key: "t" });
+    expect(await screen.findByRole("region", { name: "Grand Hall: Chamber dinner" })).toBeTruthy();
+    expect(document.activeElement).toBe(title);
   });
 
   it("goes to the heading when the request was settled while today was read, and waits no longer", async () => {
@@ -780,6 +816,25 @@ describe("the keyboard's place on a wide desk", () => {
     expect(document.activeElement).toBe(fold);
   });
 
+  it("goes to the heading when the screen was narrowed to leave out the card of what closes", async () => {
+    // Later today in the hall, with a fold on its card: not live.
+    const later = (id: string, title: string, hours: number): CalendarResponse["entries"][number] => ({
+      ...liveBooking(), id, title,
+      startsAt: new Date(Date.now() + hours * 3_600_000).toISOString(), endsAt: new Date(Date.now() + (hours + 1) * 3_600_000).toISOString(),
+    } as CalendarResponse["entries"][number]);
+    const reception = { ...liveBooking(), id: "00000000-0000-4000-8000-0000000000b9", spaceId: SALOON, title: "Reception" } as CalendarResponse["entries"][number];
+    getCalendarMock.mockImplementation(() => Promise.resolve(calendarFixture([later(DINNER, "Chamber dinner", 2), later(TOMORROWS, "Ceilidh", 5), reception])));
+    renderWithRequests(requestsLane([]));
+    press(await screen.findByRole("button", { name: /^Chamber dinner,/u }));
+    fireEvent.click(within(screen.getByRole("group", { name: "The day in numbers" })).getByRole("button", { name: "1 live" }));
+    // Its card stays while it is open; closed, the card is there for paper alone.
+    expect(screen.getByRole("region", { name: "Grand Hall" })).toBeTruthy();
+    press(within(dinnerSlot()).getByRole("button", { name: "Close, back to the requests" }));
+    expect(screen.queryByRole("region", { name: "Grand Hall" })).toBeNull();
+    expect(document.querySelector(".dayboard-room-item[hidden] .dayboard-today-toggle")).not.toBeNull();
+    expect(document.activeElement).toBe(railHeading());
+  });
+
   it("comes back though the browser says that it left while what held it is taken away", async () => {
     // Chrome says so in the middle of the render that removes it; the page these
     // cases run in says nothing, so it is said for it here.
@@ -801,6 +856,45 @@ describe("the keyboard's place on a wide desk", () => {
     } finally {
       said.mockRestore();
     }
+  });
+
+  it("leaves its place inside a booking that stays open to what is in there", async () => {
+    const dinner = venueRequest();
+    const lane = requestsLane([TABLES(), dinner]);
+    const { draw } = renderWithRequests(lane);
+    await screen.findByText("Chamber dinner");
+    press(line(dinner));
+    // Something in the slot goes with the keyboard on it, and the slot stays.
+    const inside = document.createElement("button");
+    dinnerSlot().append(inside);
+    goTo(inside);
+    inside.remove();
+    expect(document.activeElement).toBe(document.body);
+    draw({ ...lane });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("follows a press once, and not again when somebody has clicked away", async () => {
+    const dinner = venueRequest();
+    const lane = requestsLane([TABLES(), dinner]);
+    const { draw } = renderWithRequests(lane);
+    await screen.findByText("Chamber dinner");
+    press(line(dinner));
+    await act(async () => { dinnerSlot().blur(); await Promise.resolve(); });
+    draw({ ...lane });
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("keeps its place while another window has the keyboard", async () => {
+    const dinner = venueRequest();
+    renderWithRequests(requestsLane([TABLES(), dinner]));
+    await screen.findByText("Chamber dinner");
+    press(line(dinner));
+    // The browser says that focus left, and the slot is still where it was on the page.
+    await act(async () => { dinnerSlot().dispatchEvent(new FocusEvent("focusout", { bubbles: true })); await Promise.resolve(); });
+    expect(document.activeElement).toBe(dinnerSlot());
+    fireEvent.keyDown(dinnerSlot(), { key: "Escape" });
+    expect(document.activeElement).toBe(line(dinner));
   });
 
   it("gives nothing back to somebody who had left what closes", async () => {

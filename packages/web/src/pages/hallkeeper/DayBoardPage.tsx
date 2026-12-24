@@ -96,7 +96,7 @@ import { dayBoardRoomView } from "./lib/day-board-photo.js";
 import { picturedRoom } from "./lib/pictured-room.js";
 import type { RoomPhoto } from "../../components/dashboard/enquiries/enquiry-room-photo.js";
 import { SlotDetail } from "./DayBoardSlotDetail.js";
-import { FormLeftTheDay, formsOffTheDay, leavesAFormUnsaved, useSupplierForms, useSupplierTaps, type FormOffTheDay } from "./DayBoardSuppliers.js";
+import { FormLeftTheDay, formsOffTheDay, hasFormOpen, leavesAFormUnsaved, useSupplierForms, useSupplierTaps, type FormOffTheDay } from "./DayBoardSuppliers.js";
 import {
   DayBoardSlotRequestsContext,
   type SlotRequestsComponent,
@@ -288,11 +288,12 @@ interface RequestsReading {
 }
 
 /** How many wait, and no more than the board knows: that nobody waits is said
- *  only of a list that was read, and of an old one only for when it was. */
+ *  only of a list that was read, and of an old one only of that list. What
+ *  this person has taken since is off it, so it says nothing of who waited. */
 function waitingWords(waiting: number, { status, readAt }: RequestsReading): string {
   if (status === "error" && readAt === null) return "Could not be read.";
   if (waiting > 0) return `${String(waiting)} waiting`;
-  return status === "error" ? `Nobody was waiting at ${readAt ?? ""}.` : "Nobody is waiting.";
+  return status === "error" ? `Nobody is left waiting on the list read at ${readAt ?? ""}.` : "Nobody is waiting.";
 }
 
 /** Where a request with no slot on today's board belongs. */
@@ -1021,10 +1022,15 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     ? null
     : requestsApi.requests.find((request) => request.id === openRequestId && noSlotToday(request.bookingId)) ?? null;
   // A settled one is let go: reopened later, it waits on its line like any
-  // other, and does not open by itself under whoever is reading.
+  // other, and does not open by itself under whoever is reading. Nor does its
+  // booking, if that has no slot on the day shown and comes onto it later.
   const requestSettled = openRequestId !== null && requestsApi.status === "ready"
     && !requestsApi.requests.some((request) => request.id === openRequestId);
-  useEffect(() => { if (requestSettled) setOpenRequestId(null); }, [requestSettled]);
+  const settledWithNoSlot = requestSettled && board !== null && selected === null;
+  useEffect(() => {
+    if (requestSettled) setOpenRequestId(null);
+    if (settledWithNoSlot) setSelectedId(null);
+  }, [requestSettled, settledWithNoSlot]);
   // Beside the sheet the panel is always in view: it starts what opened from
   // its top. Elsewhere a slot under its room, or a request in the list above
   // the rooms, is brought into view once.
@@ -1047,7 +1053,9 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     {
       todayShown: browsingToday && board !== null,
       focusTheDay,
-      saidInANotice: (bookingId) => !slotsHere.has(bookingId) && leavesAFormUnsaved(supplierForms, shownDate, bookingId),
+      formHasIt: (bookingId) => (board === null
+        ? hasFormOpen(supplierForms, shownDate, bookingId)
+        : !slotsHere.has(bookingId) && leavesAFormUnsaved(supplierForms, shownDate, bookingId)),
     },
   );
   const closeOpened = useCallback((): void => {
