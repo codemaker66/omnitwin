@@ -326,6 +326,7 @@ A reader's class, `as`, is the first of these that fits: `venue` or `platform`, 
 | What the document does not carry as stored (`decisions`, 3.4) | yes | yes, but this answer never says that a note could not be read | yes | yes | yes |
 | The brief (from S3) | yes | withheld | yes | yes | yes |
 | The venue's note with a review, such as what it asks to change | yes | no | yes | yes | yes |
+| When the plan was sent to the venue, and whether it was saved since (3.4, the build's note) | yes | no | yes | yes | yes |
 | Frozen versions (from S3) | yes | no | yes | yes | yes |
 | A newer version made by someone else | when | when | when | who and when | who and when |
 | Which seats hold a card (from S6) | no | no | yes | yes | yes |
@@ -350,7 +351,8 @@ Who may change it: a plan is editable in the review states it is editable in tod
                          | "snapshot" | "saving-not-open" | "room-not-furnished",
              withheld: ("notes" | "brief")[],
              can: { claim: boolean, send: "enquiry" | "review" | null, withdraw: boolean } },
-  review:  { status, note | null, sentVersion | null, approvedVersion | null },
+  review:  { status, note | null, sentAt | null, savedSinceSent | null,
+             sentVersion | null, approvedVersion | null },
   basis:   "live" | "snapshot",
   limits:  { pieces: 1000, bodyBytes, schemas: ["plan-document.v1"] },
   document: PlanDocumentV1,
@@ -372,6 +374,15 @@ Who may change it: a plan is editable in the review states it is editable in tod
 - `withheld` names the sections this class of reader is not shown, whether or not the plan holds them. From S1 it is `["notes", "brief"]` for `link` and empty for the others.
 - `decisions` names every value of the document's own fields that it does not carry as it is stored (1.8), in the order of the pieces: `{ id, kind: "number-replaced", field }` with `field` one of the seven numeric fields; `{ id, kind: "group-opaque", field: "groupId" }`; `{ id, kind: "kept-on-server", field }` with `field` one of `sortOrder`, `groupId`, `clothed`, `clothStyle`, `tableSetting`, `chairStyle`, `centerpiece`, `label` or `details`; `{ id, kind: "note-unreadable", field: "notes" }`. Never a value. This answer gives a reader who is not shown notes no `note-unreadable`: to them the note is withheld either way. A plan with a decision is answered as any other; what the bridge makes of one is its own (a plan whose numbers were replaced is not as stored, and such a row plan is not adopted, 4.3 step 5). Empty for a plan read as it is stored.
 - The revision is in the body. The `ETag` header is not used: the cross-origin policy does not expose it (E24).
+
+**The build's note (T-923, 24 December 2026).** What `review` and `savedAt` say, where the lines above say nothing:
+
+- **`review.note` is the venue's.** It is given in `changes_requested` and in `rejected`, and is null in every other state. The plan's row keeps one note for the whole of a review, written over by every move but an approval, whoever makes it: what an organiser writes as they send the plan, or take it back, stands where the venue's answer does. A note given with an approval is kept in the review's history and not on the row, so it is not in this answer.
+- **`review.sentAt` is when the plan last went to the venue,** given while its review holds it: `submitted`, `under_review`, `approved` or `archived`. It is null once the plan is its planner's to change again (taken back, sent back for a change, turned down), and when no time was kept. The row keeps the time of the last send through all of those states, so the state decides.
+- **`review.savedSinceSent`** says whether the plan was saved again after it was sent. It is null in every answer until a send records which version went.
+- Both are null for a `link` reader, as the note is.
+- **`plan.savedAt` is when the plan was last saved.** For a document plan that is when its stored document was: sending the plan, asking for a change to it or giving it another name moves the plan's own time and is no save. A row plan has no other time than that, so one that has just been sent says that it was saved then.
+- `sentAt` and `savedSinceSent` were added before any page read this answer. Its schema is strict, so a page built before a field would refuse the whole answer that carries it: a field added once pages read it needs a new envelope name.
 
 Every refusal is `{ error, code }`. The bridge reports a failed load as `{ kind, code, message }` with `kind` one of `offline`, `not-found`, `sign-in-or-not-found`, `not-yours`, `signed-out`, `server`, `unsupported`.
 
@@ -461,9 +472,12 @@ A plan in a room Studio does not furnish opens in the older planner (ruling 6), 
 
 ```
 GET /plans/:id/state  ->  { revision, removals, notesRemovedAt, reviewStatus,
+                            sentAt | null, savedSinceSent | null,
                             access: { mode, viewReason, withheld }, savedAt,
                             guests: { revision, removals } | null }
 ```
+
+**The build's note (T-923, 24 December 2026).** `sentAt`, `savedSinceSent` and `savedAt` say here what the load says of them to the same reader (3.4), worked out by the same functions. The venue's note is not in this answer, so a page that learns here that the venue has answered reads the plan again for its words.
 
 Read when the page becomes visible, when the connection returns, before a send, and once a minute while the page is visible and Saved. It is the one mechanism for all four users. The layout socket can be added later as a faster signal for staff.
 
@@ -701,6 +715,8 @@ One typed record in one optional field, `plan`, inside the payload the sheet's s
 S3 adds the field with its document; S5 fills `facts`. A send makes a new version when the content digest, a note, the heading or the event details differ from the latest version's, so a change to a stack or a table service alone makes one.
 
 A row plan is frozen the same way, from the document its rows give inside the send's transaction. Versions frozen earlier have no `plan`, and nothing frozen is rewritten.
+
+**The build's note (T-923, 24 December 2026).** An erasure is the one thing that rewrites words in a frozen `plan`. `document` is reworded by the rule of a stored document, each text cut to its field, so one that could be read still can; one that cannot be read is reworded in every text. `venue`, `space` and `catalogue` are the venue's own words and stay as they were frozen, and any other part is reworded in every text. `contentDigest` stays. The words frozen with a version and the plan's own are one removal in the count of 4.6. The note pass and the allergy pass take their words out of the sheet around it and leave `plan` as it is, since it holds no note.
 
 ### 6.4 Facts, from Studio's own functions
 
