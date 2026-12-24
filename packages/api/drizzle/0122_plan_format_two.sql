@@ -1,5 +1,5 @@
 -- Plan documents can be stored, and the two switches that open saving (T-926, 24 December 2026).
--- 0122 at journal idx 117, after master's 0119 (activity notes anywhere). A
+-- 0122 at journal idx 118, after master's 0120 (phone enquiries). A
 -- renumber changes this file's name, this line, and the journal entry's tag,
 -- idx and `when`. Its `when` must be strictly later than the entry before it:
 -- drizzle applies a migration only when its `when` is later than the last one

@@ -3,7 +3,7 @@ import {
   type EventPlanAudienceRole,
   type EventPlanNotificationSeverity,
 } from "@omnitwin/types";
-import { eventPlanNotifications } from "../db/schema.js";
+import { eventPlanNotificationReads, eventPlanNotifications } from "../db/schema.js";
 import type { Database } from "../db/client.js";
 
 /** The pool, or a transaction the notice is written inside. */
@@ -49,6 +49,9 @@ export interface CommercialNotificationInput {
   /** Where the notification takes the reader. Dashboard `?view=` URLs only —
    *  the same deep-link vocabulary the reviewer email uses. */
   readonly actionPath: string | null;
+  /** The person at the venue whose own press this tells the others about:
+   *  it is not news to them, so their copy is already read. */
+  readonly alreadyReadBy?: string;
 }
 
 /** Trim to the column's limit rather than letting a long client note fail the
@@ -93,6 +96,14 @@ export async function notifyVenueRoles(
     actionPath: input.actionPath === null ? null : bounded(input.actionPath, 500, "/dashboard"),
   }));
 
-  await db.insert(eventPlanNotifications).values(rows);
-  return rows.length;
+  const reader = input.alreadyReadBy;
+  if (reader === undefined) {
+    await db.insert(eventPlanNotifications).values(rows);
+    return rows.length;
+  }
+  const written = await db.insert(eventPlanNotifications).values(rows).returning({ id: eventPlanNotifications.id });
+  await db.insert(eventPlanNotificationReads)
+    .values(written.map((row) => ({ notificationId: row.id, userId: reader })))
+    .onConflictDoNothing();
+  return written.length;
 }

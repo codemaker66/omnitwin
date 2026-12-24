@@ -147,8 +147,9 @@ export function boardSignals(
     }
 
     if (!underWay) return tasks;
-    // A running order is shared by repeat visits to the room. Keep only
-    // starts inside this booking and never treat the schedule as a sighting.
+    // A running order holds its booking's phases before and after it too (a
+    // set-up, a clear-down). Keep only starts inside this booking and never
+    // treat the schedule as a sighting.
     for (const phase of slot.phases) {
       const start = Date.parse(phase.startsAt);
       if (start <= slot.startsAtMs || start >= slot.endsAtMs) continue;

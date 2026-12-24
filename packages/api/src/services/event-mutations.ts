@@ -66,6 +66,11 @@ function eventHours(row: Pick<EventRow, "startsAt" | "endsAt">, timeZone: string
   return wallRange({ startsAt: row.startsAt, endsAt: row.endsAt }, timeZone);
 }
 
+/** An event's guests as the floor reads them: 0 is what an event starts with, and means nobody has said. */
+function eventGuests(row: Pick<EventRow, "guestCount">): string {
+  return row.guestCount <= 0 ? "no guest count set" : `${String(row.guestCount)} guests`;
+}
+
 /**
  * What an event edit changed, in the floor's words (the Day Board shows them
  * until someone acknowledges the change). Names the guests and the hours in
@@ -81,9 +86,11 @@ export function describeEventEdit(before: EventRow, after: EventRow, timeZone: s
   const was: string[] = [];
   const now: string[] = [];
   if (before.guestCount !== after.guestCount) {
-    parts.push(`guests ${String(before.guestCount)} to ${String(after.guestCount)}`);
-    was.push(`${String(before.guestCount)} guests`);
-    now.push(`${String(after.guestCount)} guests`);
+    if (after.guestCount <= 0) parts.push("guest count no longer set");
+    else if (before.guestCount <= 0) parts.push(`guests now ${String(after.guestCount)}`);
+    else parts.push(`guests ${String(before.guestCount)} to ${String(after.guestCount)}`);
+    was.push(eventGuests(before));
+    now.push(eventGuests(after));
   }
   if (before.startsAt?.getTime() !== after.startsAt?.getTime() || before.endsAt?.getTime() !== after.endsAt?.getTime()) {
     parts.push(`hours now ${eventHours(after, timeZone)}`);

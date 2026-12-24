@@ -79,6 +79,24 @@ describe("supplier coordination contracts", () => {
     }).success).toBe(false);
   });
 
+  it("holds a pass title to the 200 characters the record keeps", () => {
+    const withTitle = (title?: string) => CreateSupplierCoordinationPackInputSchema.safeParse({
+      handoffPackId: HANDOFF_PACK_ID,
+      supplierInstructionIds: [INSTRUCTION_ID],
+      ...(title === undefined ? {} : { title }),
+    });
+    const longest = "a".repeat(200);
+    expect(withTitle(longest).data?.title).toBe(longest);
+    expect(withTitle(`  ${longest}  `).data?.title).toBe(longest);
+
+    const tooLong = withTitle("a".repeat(201));
+    expect(tooLong.success).toBe(false);
+    expect(tooLong.error?.issues.map((issue) => issue.path)).toEqual([["title"]]);
+
+    expect(withTitle("Certified safe load-in pack").success).toBe(false);
+    expect(withTitle().success).toBe(true);
+  });
+
   it("requires supplier acknowledgement identity", () => {
     expect(CreateSupplierAcknowledgementInputSchema.safeParse({
       note: "Received with one timing question.",

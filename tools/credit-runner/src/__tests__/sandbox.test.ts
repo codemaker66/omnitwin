@@ -322,7 +322,7 @@ describe("sandbox launcher", () => {
     expect(line).toMatchObject({
       lane: "sandbox",
       job: "a4-trial:robots-wildcards",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       requests: 2,
       inputTokens: 110 + 3000 + 200,
       outputTokens: 55,
@@ -1072,7 +1072,7 @@ describe("sandbox launcher", () => {
     // The defaults, and the values the lane runs, are accepted.
     for (const base of ["master", "origin/master"]) {
       const explicit = parseTask(
-        `---\nid: robots-wildcards\nacceptance: x\nenabled: true\nread_only: false\nmodel: claude-opus-5-5\neffort: high\ninstall: true\nbase: ${base}\n---\nDo it.`,
+        `---\nid: robots-wildcards\nacceptance: x\nenabled: true\nread_only: false\nmodel: claude-opus-5-6\neffort: xhigh\ninstall: true\nbase: ${base}\n---\nDo it.`,
         "spec.md",
       );
       const record = await job(new FakeApi([{ history: [], stream: happyEvents(happy) }], outputsOf(happy)), await workspace(), happy, { task: explicit });
@@ -1148,10 +1148,10 @@ describe("sandbox launcher", () => {
       [{ multiagent: { type: "coordinator", agents: [] } }, "it can start other agents"],
       [{ skills: [{ skill_id: "xlsx" }] }, "it has skills (xlsx)"],
       // The model, as agents.retrieve returns it: the effort as { type }, a speed only when set.
-      [{ model: { id: "claude-sonnet-5-5", effort: { type: "high" } } }, "it runs claude-sonnet-5-5, not claude-opus-5-5"],
-      [{ model: { id: "claude-opus-5-5", effort: { type: "low" } } }, "its effort is low, not high"],
-      [{ model: { id: "claude-opus-5-5" } }, "its effort is not reported, so it cannot be held to high"],
-      [{ model: { id: "claude-opus-5-5", effort: { type: "high" }, speed: "fast" } }, "its speed is fast, not standard"],
+      [{ model: { id: "claude-sonnet-5-5", effort: { type: "xhigh" } } }, "it runs claude-sonnet-5-5, not claude-opus-5-6"],
+      [{ model: { id: "claude-opus-5-6", effort: { type: "low" } } }, "its effort is low, not xhigh"],
+      [{ model: { id: "claude-opus-5-6" } }, "its effort is not reported, so it cannot be held to xhigh"],
+      [{ model: { id: "claude-opus-5-6", effort: { type: "xhigh" }, speed: "fast" } }, "its speed is fast, not standard"],
       [{ system: "a prompt edited in the Console" }, `its system prompt (sha ${promptSha("a prompt edited in the Console")}) is not the one this code sets up (sha ${promptSha("prompt one")})`],
       [{ system: null }, "its system prompt (sha none)"],
       // Any other tool of the toolset switched on, and two configs for one tool (the first used to win).
@@ -1180,8 +1180,8 @@ describe("sandbox launcher", () => {
     // What still matches: the effort as a bare level, speed standard, and bash and the file tools listed on.
     const fileTools = ["bash", "edit", "read", "write", "glob", "grep"].map((name) => ({ name, enabled: true }));
     const matching: readonly Partial<Omit<AgentRef, "id" | "version">>[] = [
-      { model: { id: "claude-opus-5-5", effort: "high" } },
-      { model: { id: "claude-opus-5-5", effort: { type: "high" }, speed: "standard" } },
+      { model: { id: "claude-opus-5-6", effort: "xhigh" } },
+      { model: { id: "claude-opus-5-6", effort: { type: "xhigh" }, speed: "standard" } },
       { tools: [{ ...toolset(false), configs: [...(toolset(false).configs ?? []), ...fileTools] }] },
     ];
     for (const drift of matching) {
@@ -2804,7 +2804,7 @@ describe("sandbox launcher, the sessions the ledger lacks", () => {
       ts: expect.any(String),
       lane: "sandbox",
       job: "trial-1:x",
-      model: "claude-opus-5-5",
+      model: "claude-opus-5-6",
       requests: 0,
       inputTokens: 110 + 3000 + 200,
       outputTokens: 55,
