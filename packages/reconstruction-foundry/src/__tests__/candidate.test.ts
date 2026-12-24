@@ -1,21 +1,23 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { appendFile, copyFile, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   ReconstructionQaReportSchema,
   ReconstructionReleaseManifestSchema,
   computeReconstructionQaReportDigest,
   computeReconstructionReleaseDigest,
 } from "@omnitwin/types";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   publicReleaseKeyFor,
   transferImmutableCandidateObject,
   uploadCandidateRelease,
   verifyRemoteCandidateRelease,
 } from "../candidate.js";
-import { prepareReconstructionRelease } from "../preparation.js";
+import type { CandidateObjectStore } from "../object-store.js";
+import { resolveBundlePath } from "../path-safety.js";
+import { loadPreparedReconstructionRelease, prepareReconstructionRelease } from "../preparation.js";
 import { twinFixture } from "./fixture.js";
 import { MemoryImmutableStore } from "./store-fixture.js";
 
@@ -32,13 +34,39 @@ afterEach(async () => {
 async function preparedFixture(): Promise<{
   readonly store: MemoryImmutableStore;
   readonly preparedDirectory: string;
+  readonly sourceRoot: string;
 }> {
   const fixture = await twinFixture();
   const output = await mkdtemp(join(tmpdir(), "foundry-upload-"));
   cleanup.push(fixture.root, output);
   const preparedDirectory = join(output, "evidence");
   await prepareReconstructionRelease({ bundleRoot: fixture.root, outDir: preparedDirectory });
-  return { store: new MemoryImmutableStore(), preparedDirectory };
+  return { store: new MemoryImmutableStore(), preparedDirectory, sourceRoot: fixture.root };
+}
+
+/** The picture that is sent last, as it stands on disk and as it is called in storage. */
+async function lastImagery(fixture: {
+  readonly preparedDirectory: string;
+  readonly sourceRoot: string;
+}): Promise<{ readonly key: string; readonly path: string; readonly bytes: Buffer }> {
+  const { manifest, preparation } = await loadPreparedReconstructionRelease(fixture.preparedDirectory);
+  const file = manifest.files.filter((candidate) => candidate.role === "imagery").at(-1)!;
+  const path = resolveBundlePath(await realpath(fixture.sourceRoot), file.path);
+  return { key: `${preparation.candidateR2Prefix}/${file.path}`, path, bytes: await readFile(path) };
+}
+
+/** The same store, with something happening on disk before it takes each object. */
+function storeWhileDiskChanges(
+  store: MemoryImmutableStore,
+  beforePut: (key: string, putsBefore: number) => Promise<void>,
+): CandidateObjectStore {
+  return {
+    async putIfAbsent(input) {
+      await beforePut(input.key, store.putOrder.length);
+      return store.putIfAbsent(input);
+    },
+    get: (key) => store.get(key),
+  };
 }
 
 describe("private candidate commit and remote verification", () => {
@@ -177,5 +205,88 @@ describe("private candidate commit and remote verification", () => {
     });
     expect(result.disposition).toBe("created");
     expect(destinationStore.bytes(destinationKey)).toEqual(fixture.store.bytes(sourceKey));
+  });
+});
+
+describe("private candidate whose files change on disk", () => {
+  // One prepared hall for all of these cases, because preparing one takes
+  // seconds. Each case has its own storage and finds the disk as it was.
+  let hall: Awaited<ReturnType<typeof preparedFixture>>;
+  let image: Awaited<ReturnType<typeof lastImagery>>;
+  const kept: string[] = [];
+
+  beforeAll(async () => {
+    hall = await preparedFixture();
+    kept.push(...cleanup.splice(0));
+    image = await lastImagery(hall);
+  }, 60_000);
+
+  afterEach(async () => {
+    await rm(image.path, { force: true });
+    await writeFile(image.path, image.bytes);
+  });
+
+  afterAll(async () => {
+    await Promise.all(kept.map((path) => rm(path, { recursive: true, force: true })));
+  });
+
+  it("sends nothing in place of a file that changed during the upload", async () => {
+    const storage = new MemoryImmutableStore();
+    const store = storeWhileDiskChanges(storage, async (_key, putsBefore) => {
+      if (putsBefore === 0) await writeFile(image.path, Buffer.alloc(image.bytes.length, 0x5a));
+    });
+    await expect(uploadCandidateRelease({ preparedDirectory: hall.preparedDirectory, store }))
+      .rejects.toMatchObject({ code: "LOCAL_SOURCE_DRIFT" });
+    expect(() => storage.bytes(image.key)).toThrow("missing test object");
+    expect(storage.putOrder).not.toContain(image.key);
+
+    await writeFile(image.path, image.bytes);
+    const receipt = await uploadCandidateRelease({ preparedDirectory: hall.preparedDirectory, store: storage });
+    expect(receipt.createdKeys).toContain(image.key);
+    expect(storage.bytes(image.key).equals(image.bytes)).toBe(true);
+  });
+
+  it("sends the bytes it checked, even when the file changes under it", async () => {
+    const storage = new MemoryImmutableStore();
+    const store = storeWhileDiskChanges(storage, async (key) => {
+      if (key === image.key) await writeFile(image.path, Buffer.alloc(image.bytes.length, 0x5a));
+    });
+    const [upload] = await Promise.allSettled([
+      uploadCandidateRelease({ preparedDirectory: hall.preparedDirectory, store }),
+    ]);
+    expect(storage.bytes(image.key).equals(image.bytes)).toBe(true);
+    expect(upload.status).toBe("fulfilled");
+  });
+
+  async function expectRefusedBeforeSending(changeFile: () => Promise<void>): Promise<void> {
+    const storage = new MemoryImmutableStore();
+    const store = storeWhileDiskChanges(storage, async (_key, putsBefore) => {
+      if (putsBefore === 0) await changeFile();
+    });
+    const [upload] = await Promise.allSettled([
+      uploadCandidateRelease({ preparedDirectory: hall.preparedDirectory, store }),
+    ]);
+    expect(storage.putOrder).not.toContain(image.key);
+    expect(upload).toMatchObject({
+      status: "rejected",
+      reason: {
+        code: "LOCAL_SOURCE_DRIFT",
+        message: `Local source changed before it could be uploaded: ${image.path}.`,
+      },
+    });
+  }
+
+  it("refuses a file that has become longer or a link: longer", async () => {
+    await expectRefusedBeforeSending(() => appendFile(image.path, Buffer.from([0])));
+  });
+
+  // Windows lets only some accounts make a link to a file.
+  it.runIf(process.platform !== "win32")("refuses a file that has become longer or a link: a link", async () => {
+    await expectRefusedBeforeSending(async () => {
+      const copy = join(dirname(hall.preparedDirectory), "copy.webp");
+      await copyFile(image.path, copy);
+      await rm(image.path);
+      await symlink(copy, image.path, "file");
+    });
   });
 });

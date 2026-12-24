@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { Readable } from "node:stream";
 import {
@@ -13,7 +12,7 @@ import {
 import { stableCanonicalJson, toCanonicalJson } from "./canonical-json.js";
 import { FoundryIntegrityError } from "./errors.js";
 import { parseGlbHeader, type GlbInspection } from "./glb.js";
-import { sha256Bytes, sha256RegularFile } from "./hash.js";
+import { sha256Bytes } from "./hash.js";
 import {
   FOUNDRY_MAX_BUNDLE_BYTES,
   FOUNDRY_MAX_FILE_BYTES,
@@ -332,6 +331,18 @@ export async function verifyRemoteCandidateRelease(input: {
   };
 }
 
+function localSourceDrift(path: string): FoundryIntegrityError {
+  return new FoundryIntegrityError(
+    "LOCAL_SOURCE_DRIFT",
+    `Local source changed before it could be uploaded: ${path}.`,
+  );
+}
+
+/**
+ * Sends the very bytes that were checked. The key is made from the content and
+ * can be written only once, so a file that changed on disk must be refused
+ * before it is sent: afterwards the wrong bytes would hold that place for good.
+ */
 async function putLocalFile(input: {
   readonly store: CandidateObjectStore;
   readonly key: string;
@@ -340,27 +351,21 @@ async function putLocalFile(input: {
   readonly sha256: string;
   readonly sizeBytes: number;
 }): Promise<"created" | "exists"> {
-  const body = createReadStream(input.path, { highWaterMark: 8 * 1024 * 1024 });
-  try {
-    const result = await input.store.putIfAbsent({
-      key: input.key,
-      contentType: input.contentType,
-      contentLength: input.sizeBytes,
-      body,
-    });
-    const after = await sha256RegularFile(input.path);
-    if (after.sha256 !== input.sha256 || after.sizeBytes !== input.sizeBytes) {
-      throw new FoundryIntegrityError("LOCAL_SOURCE_DRIFT", `Local source changed while candidate upload was in progress: ${input.path}.`);
-    }
-    await verifyCandidateObject(input.store, {
-      key: input.key,
-      sha256: input.sha256,
-      sizeBytes: input.sizeBytes,
-    });
-    return result;
-  } finally {
-    body.destroy();
+  const metadata = await lstat(input.path);
+  if (metadata.isSymbolicLink() || !metadata.isFile() || metadata.size !== input.sizeBytes) {
+    throw localSourceDrift(input.path);
   }
+  const bytes = await readFile(input.path);
+  if (bytes.length !== input.sizeBytes || sha256Bytes(bytes) !== input.sha256) {
+    throw localSourceDrift(input.path);
+  }
+  return putBuffer({
+    store: input.store,
+    key: input.key,
+    bytes,
+    contentType: input.contentType,
+    sha256: input.sha256,
+  });
 }
 
 async function putBuffer(input: {
