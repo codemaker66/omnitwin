@@ -946,10 +946,14 @@ const READING_TASK_SOURCES: ReadonlySet<string> = new Set([SPECIAL_INSTRUCTIONS_
 function partInstructions(special: string, notes: string, others: number): { readonly special: readonly string[]; readonly notes: readonly string[] } {
   const room = LONGEST_TEXT - others;
   if (special.length + notes.length <= room) return { special: inParts(special, room, room), notes: inParts(notes, room, room) };
-  const half = Math.floor(room / 2) - REST_IN_TASKS.length;
+  // One within its half stands whole and leaves the other the rest of the room.
+  // One over it is parted, and says so within the room it has.
+  const half = Math.floor(room / 2);
+  const first = (own: string, other: string): number =>
+    own.length <= half ? half : Math.max(half, room - other.length) - REST_IN_TASKS.length;
   return {
-    special: inParts(special, Math.max(half, room - notes.length - REST_IN_TASKS.length), LONGEST_TEXT),
-    notes: inParts(notes, Math.max(half, room - special.length - REST_IN_TASKS.length), LONGEST_TEXT),
+    special: inParts(special, first(special, notes), LONGEST_TEXT),
+    notes: inParts(notes, first(notes, special), LONGEST_TEXT),
   };
 }
 

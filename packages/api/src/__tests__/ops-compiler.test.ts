@@ -703,6 +703,27 @@ describe("ops compiler services", () => {
       expect([here, ...further].join(" ")).toBe(text);
     });
 
+    it.each([
+      ["special instructions", "special"],
+      ["client's notes", "client"],
+    ])("keeps the document's last line whole where only just too long %s stand beside a long text", (_which, just) => {
+      // Parted for a few characters, a text gains the words that say where its rest is.
+      const justTooLong = `${"carry the gold chairs up by the north stair ".repeat(35)}carry the gold chairs`;
+      const long = "carry the gold chairs up by the north stair ".repeat(90).trim();
+      expect([justTooLong.length, long.length]).toEqual([1561, 3959]);
+      const [special, clientNotes] = just === "special" ? [justTooLong, long] : [long, justTooLong];
+      const draft = compile(wordy({ special }), clientNotes);
+      expect(draft.beoBody.split("\n").at(-1)).toBe(`Compiler digest: ${draft.digest}.`);
+      expect(draft.beoBody.length).toBeLessThanOrEqual(3800);
+      const whole = (label: string, what: string): string => {
+        const here = new RegExp(`^${label}(?: \\(the rest is in the setup tasks\\))?: (.+)$`, "mu").exec(draft.beoBody)?.[1];
+        const further = draft.opsTasks.filter((task) => task.title.startsWith(`Read the rest of the ${what} (`)).map((task) => task.detail);
+        return [here, ...further].join(" ");
+      };
+      expect(whole("Special instructions", "special instructions")).toBe(special);
+      expect(whole("Client/event notes", "client's notes")).toBe(clientNotes);
+    });
+
     it("adds no task where the document holds both texts", () => {
       const draft = compile(wordy({ special: sentences("Instruction", 15) }), sentences("Wish", 15));
       expect(draft.opsTasks.some((task) => task.title.startsWith("Read the rest"))).toBe(false);
