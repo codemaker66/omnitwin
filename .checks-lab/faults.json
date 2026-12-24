@@ -1,0 +1,662 @@
+{
+ "offline-changes-miss-the-next-save": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (mayGo(turn) && hasUnsent(turn.state) && !turn.running(\"quiet\") && !turn.running(\"latest\")) turn.look(\"send\");",
+  "to": "void turn;"
+ },
+ "a-drop-says-saved": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "      turn.set({ lastLoss: event.answer.kind === \"none\" && event.answer.why === \"failed\" ? \"offline\" : \"unreachable\" });\n      waitForTurn(turn, null);",
+  "to": "      land(turn);\n      if (turn.state.record?.base) turn.set({ record: { ...turn.state.record, unanswered: [], base: { ...turn.state.record.base, digest: save.body.digest } } });"
+ },
+ "offline-retries-without-waiting": {
+  "file": "packages/studio-bridge/src/core/protocol/turn.ts",
+  "from": "?? 60) * 1000);",
+  "to": "?? 60) * 0 + 1);"
+ },
+ "a-framework-400-stops-saving-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "refusal.code === \"DIGEST_MISMATCH\" || !ours ?",
+  "to": "refusal.code === \"DIGEST_MISMATCH\" ?"
+ },
+ "the-save-id-is-random": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "const saveId = unread && copy.carriesNote ? spareId",
+  "to": "const saveId = spareId !== \"\" ? spareId"
+ },
+ "a-timeout-composes-a-new-save": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (paused && flight.save !== null && record?.unanswered.some((sent) => sent.saveId === flight.save?.saveId) !== true && !flight.save.chosen) {",
+  "to": "if (flight.save !== null && record !== null && !flight.save.chosen) {"
+ },
+ "unanswered-ids-live-in-memory-only": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (turn.state.scope !== null) turn.emit({ type: \"record\", scope: turn.state.scope, record: kept });",
+  "to": "if (turn.state.scope !== null) turn.emit({ type: \"record\", scope: turn.state.scope, record: { ...kept, unanswered: [] } });"
+ },
+ "the-record-is-written-after-the-send": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "  flySaveOnceKept(turn, save);\n",
+  "to": "  flySaveOnceKept(turn, save);\n  transmit(turn);\n"
+ },
+ "previous-ids-are-not-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "previousSaveIds: against.map((save) => save.saveId).filter((id) => id !== saveId),",
+  "to": "previousSaveIds: [],"
+ },
+ "a-copy-equal-to-its-base-is-clean": {
+  "file": "packages/studio-bridge/src/core/protocol/phase.ts",
+  "from": "return record.unanswered.length > 0 || record.dropped.any || record.personDecides || copy.digest !== record.base?.digest;",
+  "to": "return copy.digest !== record.base?.digest;"
+ },
+ "the-own-save-is-ignored-in-a-conflict": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "landed: meaning.details.previousSaveLanded });",
+  "to": "landed: { state: \"none\" } });"
+ },
+ "any-2xx-is-saved": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "  if (answer.kind === \"response\" && answer.status === 200) {\n    const read = answer.isJson ? PlanSaveAnswerSchema.safeParse(answer.json) : null;\n    return read?.success === true ? { kind: \"ok\", answer: read.data.data } : { kind: \"lost\" };",
+  "to": "  if (answer.kind === \"response\" && answer.status >= 200 && answer.status < 300) {\n    const read = answer.isJson ? PlanSaveAnswerSchema.safeParse(answer.json) : null;\n    return { kind: \"ok\", answer: read?.success === true ? read.data.data : { revision: 2, currentRevision: 2, digest: \"\", savedAt: \"\", replayed: false } as never };"
+ },
+ "an-unreadable-answer-is-a-refusal": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "  if (refusal === null) return { kind: \"lost\" };",
+  "to": "  if (refusal === null) return answer.kind === \"response\" ? { kind: \"refused\", why: \"document\", paths: [] } : { kind: \"lost\" };"
+ },
+ "a-404-is-a-missing-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "if (refusal.status === 404 && refusal.code === \"PLAN_NOT_FOUND\")",
+  "to": "if (refusal.status === 404)"
+ },
+ "no-code-reads-as-plan-not-found": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "return typeof error === \"string\" && typeof code === \"string\" ? { status: answer.status, code, sentence: error, details } : null;",
+  "to": "return typeof error === \"string\" ? { status: answer.status, code: typeof code === \"string\" ? code : \"PLAN_NOT_FOUND\", sentence: error, details } : null;"
+ },
+ "a-dropped-id-still-trusts-none-landed": {
+  "file": "packages/studio-bridge/src/core/protocol/judge.ts",
+  "from": "landed.state === \"none\" && !record.dropped.any ?",
+  "to": "landed.state === \"none\" ?"
+ },
+ "a-5xx-means-nothing-was-written": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "      waitForTurn(turn, null);\n      return;\n    case \"wait\":",
+  "to": "      waitForTurn(turn, null);\n      forgetSave(turn, save, 0);\n      return;\n    case \"wait\":"
+ },
+ "the-wait-is-ignored": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "waitForTurn(turn, meaning.seconds);",
+  "to": "waitForTurn(turn, null);"
+ },
+ "a-backlog-is-sent-after-the-pause": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "      if (flight.tries === 0) forgetSave(turn, save, 0);\n",
+  "to": ""
+ },
+ "keep-mine-skips-the-removals-check": {
+  "file": "packages/studio-bridge/src/core/protocol/judge.ts",
+  "from": "if (record.base !== null && record.base.removals !== server.removals) {",
+  "to": "if (record.base !== null && record.base.removals !== server.removals && record.choice === null) {"
+ },
+ "keep-mine-goes-against-the-newest-revision": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "  turn.set({ theirs: read });\n",
+  "to": "  turn.set({ theirs: read });\n  if (verdict.kind === \"choose\" && record.setAside.some((note) => note.why === \"theirs\")) {\n    saveFrom(turn, look, record, spareId, read);\n    return;\n  }\n"
+ },
+ "a-404-deletes-the-device-copy": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "      forgetSave(turn, save, flight.tries);\n      if (flight.tries === 0) land(turn);",
+  "to": "      forgetSave(turn, save, flight.tries);\n      if (meaning.cause === \"gone\" && turn.state.scope !== null && turn.state.record !== null) turn.emit({ type: \"place\", placing: { scope: turn.state.scope, over: turn.state.copy?.mark ?? \"\", put: { kind: \"document\", document: { ...save.body.document, room: { ...save.body.document.room, pieces: [] } }, savedAt: \"\" }, record: turn.state.record, orInTab: true } } as never);\n      if (flight.tries === 0) land(turn);"
+ },
+ "keep-as-new-offered-while-saving-is-closed": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "return state.newOpen === true && state.record !== null",
+  "to": "return state.record !== null"
+ },
+ "keep-as-new-removes-the-old-copy-first": {
+  "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+  "from": "case \"renew-into\": return",
+  "to": "case \"renew-into\": {\n      const { mark, copy } = records.look(effect.from);\n      if (copy?.kind === \"document\") records.place({ scope: effect.from, over: mark, put: { kind: \"document\", document: { ...copy.document, room: { ...copy.document.room, pieces: [] } }, savedAt: \"\" }, record: effect.record, orInTab: true });\n    }\n    // falls through\n    case \"renew-into-2\" as never: return"
+ },
+ "retry-is-shown-as-a-clash": {
+  "file": "packages/studio-bridge/src/core/protocol/answers.ts",
+  "from": "case \"RETRY\": return { kind: \"retry-now\" };",
+  "to": "case \"RETRY\": return { kind: \"locked\" };"
+ },
+ "retry-for-ever-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "flight.atOnce < TIMING.retryAtOnce",
+  "to": "flight.atOnce < 40"
+ },
+ "a-refusal-is-never-validated-again": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (stopped !== null && liftedByAChange(stopped)) turn.set",
+  "to": "if (stopped !== null && liftedByAChange(stopped) && turn.state.ended) turn.set"
+ },
+ "saving-not-open-never-asks-again": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "else askBeside(turn, \"state\");",
+  "to": "else if (state.stopped === null) askBeside(turn, \"state\");"
+ },
+ "answers-are-taken-in-arrival-order": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "if (flight?.request !== event.request) return;",
+  "to": "if (flight === null) return;"
+ },
+ "sign-out-leaves-with-unsent-work": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "const owed = hasUnsent(turn.state) && turn.state.started;",
+  "to": "const owed = false as boolean;"
+ },
+ "signed-out-clears-the-scope": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "    turn.set({ personGone: true });\n",
+  "to": "    turn.set({ personGone: true });\n    if (turn.state.scope !== null && turn.state.record !== null) turn.emit({ type: \"record\", scope: turn.state.scope, record: { ...turn.state.record, base: null, unanswered: [] } });\n"
+ },
+ "another-persons-page-goes-on": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (who === person) {",
+  "to": "if (who === person || now.kind === \"signed-in\") {"
+ },
+ "the-repeat-uses-the-current-token": {
+  "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+  "from": "if (now.kind === \"signed-out\" || (now.kind === \"signed-in\" && now.personId !== person)) return",
+  "to": "if (now.kind === \"signed-out\") return"
+ },
+ "no-token-sends-as-a-stranger": {
+  "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+  "from": ": { kind: \"no-token\", signedOut: token.kind === \"signed-out\" };",
+  "to": ": { token: null, claimSecret };"
+ },
+ "the-bridge-reloads-while-busy": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.ports.studio.busy?.() === false",
+  "to": "this.ports.studio.busy?.() !== null"
+ },
+ "a-frozen-request-is-still-awaited": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (flight !== null && flight.request !== null) {",
+  "to": "if (flight !== null && flight.request === -1) {"
+ },
+ "the-second-tab-sends-too": {
+  "file": "packages/studio-bridge/src/core/protocol/turn.ts",
+  "from": "state.sender !== \"waiting\" && !state.ended",
+  "to": "!state.ended"
+ },
+ "the-state-is-per-tab": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "if (state.sender === \"held\" && state.scope !== null) {",
+  "to": "if (state.sender === \"alone\" && state.scope !== null) {"
+ },
+ "no-lock-means-no-sender": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "sender: locks ? \"waiting\" : \"alone\"",
+  "to": "sender: locks ? \"waiting\" : \"waiting\""
+ },
+ "the-five-seconds-are-the-wall-clocks": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (!turn.running(\"latest\")) turn.timer(\"latest\", TIMING.latestMs);",
+  "to": "if (!turn.running(\"latest\")) turn.timer(\"latest\", Math.max(0, Date.parse(turn.state.since) + TIMING.latestMs - Date.parse(turn.at)));"
+ },
+ "the-other-is-written-before-the-set-aside-is-read-back": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  if (mark === null) {\n    giveUp(turn, { kind: \"not-set-aside\", whose: pressing",
+  "to": "  mark ??= turn.state.copy?.mark ?? null;\n  if (mark === null) {\n    giveUp(turn, { kind: \"not-set-aside\", whose: pressing"
+ },
+ "a-clean-copy-is-replaced-without-the-set-aside": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "const reason = unreadable ? \"unreadable\" : why;",
+  "to": "const reason = unreadable ? \"unreadable\" : null;"
+ },
+ "a-held-set-is-kept-across-an-adopted-revision": {
+  "file": "packages/studio-bridge/src/core/protocol/judge.ts",
+  "from": "...record, base: { ...server, ownLastSave: base !== null",
+  "to": "...record, base: { ...server, heldIds: base?.heldIds ?? [], heldToken: base?.heldToken ?? \"\", ownLastSave: base !== null"
+ },
+ "kept-is-said-before-the-read-back": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (!ok) turn.set({ keptOn: \"tab\" });",
+  "to": "void ok;"
+ },
+ "a-plan-over-the-limit-is-editable": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "if (clean.pieces > about.limits.pieces) return \"too-many-pieces\";",
+  "to": ""
+ },
+ "a-refused-document-is-retried": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (refused !== null && copy.digest === refused.digest && over === null && !asksOnly) {",
+  "to": "if (refused !== null && refused.digest === \"\") {"
+ },
+ "the-sent-plan-replaces-the-device-work": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "if (verdict.kind === \"place\" || verdict.kind === \"bring-in\" ||",
+  "to": "if (verdict.kind === \"place\" || verdict.kind === \"bring-in\" || (verdict.kind !== \"same\" && read.about.viewReason === \"sent\") ||"
+ },
+ "a-renewal-that-failed-is-made-all-the-same": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "  if (ok) fly(turn, \"make\");\n  else giveUp(turn, { kind: \"not-made\" });",
+  "to": "  void ok;\n  fly(turn, \"make\");"
+ },
+ "the-withheld-copys-id-is-worked-out": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "const saveId = unread && copy.carriesNote ? spareId",
+  "to": "const saveId = unread && spareId === \"\" ? spareId"
+ },
+ "the-save-leaves-before-the-words-change": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "    this.show();\n    this.run(effects);",
+  "to": "    this.run(effects);\n    this.show();"
+ },
+ "refused-storage-says-kept-on-this-device": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "(state.keptOn === \"tab\" ? inThisTab",
+  "to": "(state.keptOn === \"tab\" && state.ended ? inThisTab"
+ },
+ "a-missing-device-copy-says-restored": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "look.copy === null ? null : look.copy.kind === \"fault\"",
+  "to": "look.copy === null ? { kind: \"restored\", at: null } : look.copy.kind === \"fault\""
+ },
+ "records-without-a-base-are-replaced": {
+  "file": "packages/studio-bridge/src/core/protocol/judge.ts",
+  "from": "if (base !== null && digest === base.digest && !record.personDecides) return { verdict: { kind: \"bring-in\", ownLastSave: base.ownLastSave }, record };",
+  "to": "if ((base === null || digest === base.digest) && !record.personDecides) return { verdict: { kind: \"bring-in\", ownLastSave: base?.ownLastSave ?? false }, record };"
+ },
+ "unsent-work-is-a-flag-not-a-digest": {
+  "file": "packages/studio-bridge/src/core/protocol/phase.ts",
+  "from": "return record.unanswered.length > 0 || record.dropped.any || record.personDecides || copy.digest !== record.base?.digest;",
+  "to": "return record.unanswered.length > 0 || record.dropped.any || record.personDecides;"
+ },
+ "the-number-line-comes-after-the-save": {
+  "file": "packages/studio-bridge/src/core/protocol/loaded.ts",
+  "from": "tableNumbering: document === null ? \"none\" : tableNumbering(document),",
+  "to": "tableNumbering: \"none\","
+ },
+ "keep-as-new-offered-over-name-cards": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "furnished(state.record.about) && canRenew(state) &&",
+  "to": "furnished(state.record.about) &&"
+ },
+ "a-taken-id-is-renewed-over-name-cards": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "case \"identity\": return canRenew(state) && state.keptOn",
+  "to": "case \"identity\": return state.keptOn"
+ },
+ "the-first-change-adopts-over-an-older-draft": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (asksFirst(turn.state)) return",
+  "to": "if (asksFirst(turn.state) && turn.state.ended) return"
+ },
+ "keep-as-new-reloads-the-old-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "turn.emit({ type: \"go\", to: { kind: \"plan\", ref: making.planId } });",
+  "to": "turn.emit({ type: \"reload\", as: \"itself\" });"
+ },
+ "withdraw-is-offered-where-the-load-said-no": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "record?.about.canWithdraw === true ?",
+  "to": "record !== null ?"
+ },
+ "leaving-never-asks": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "this.ports.page.askBeforeLeaving(state.keptOn === \"tab\" && hasUnsent(state) && !state.ended);",
+  "to": "this.ports.page.askBeforeLeaving(false);"
+ },
+ "storage-is-never-asked-to-stay": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "turn.emit({ type: \"keep-storage\" });",
+  "to": "void turn;"
+ },
+ "a-plan-that-was-sent-can-be-changed": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "if (reason !== null && reason !== \"saving-not-open\" && reason !== \"room-not-furnished\") return reason;",
+  "to": ""
+ },
+ "a-layout-the-room-cannot-show-is-saved": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "const readOnly = same ? turn.state.readOnly : \"refused-layout\";",
+  "to": "const readOnly = same ? turn.state.readOnly : null;"
+ },
+ "tables-are-numbered-anew-unasked": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "if (about.format === 1 && about.tableNumbering === \"differs\") return \"older-table-numbers\";",
+  "to": ""
+ },
+ "a-clash-chooses-mine": {
+  "file": "packages/studio-bridge/src/core/protocol/judge.ts",
+  "from": "return { verdict: { kind: \"choose\" }, record: { ...record, choice: { revision: server.revision, digest: server.digest } } };",
+  "to": "return { verdict: { kind: \"send\" }, record: { ...record, base: adopted.base, choice: null } };"
+ },
+ "an-unanswered-keep-mine-is-sent-again-unasked": {
+  "file": "packages/studio-bridge/src/core/protocol/judge.ts",
+  "from": "const asked = first?.expectedRevision === server.revision && record.unanswered.some((save) => save.chosen) && digest !== server.digest;",
+  "to": "const asked = false as boolean;"
+ },
+ "keep-mine-sets-nothing-aside": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "putAside(turn, \"mine\", spareId, \"theirs\", theirs);",
+  "to": "turn.look(\"mine\");"
+ },
+ "an-eleventh-version-is-set-aside": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "if ((turn.state.record?.setAside.length ?? 0) >= TIMING.setAsideMax) return null;",
+  "to": ""
+ },
+ "a-version-set-aside-is-not-named": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "if (last !== undefined && !hasUnsent(state)) lines.push",
+  "to": "if (last !== undefined && state.ended) lines.push"
+ },
+ "a-replace-does-not-compare-first": {
+  "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+  "from": "as: records.place(effect.placing)",
+  "to": "as: records.place({ ...effect.placing, over: records.look(effect.placing.scope).mark })"
+ },
+ "notes-that-were-taken-out-go-back": {
+  "file": "packages/studio-bridge/src/core/protocol/removals.ts",
+  "from": "      gone.add(text.text);\n      continue;",
+  "to": "      continue;"
+ },
+ "an-erased-name-goes-back": {
+  "file": "packages/studio-bridge/src/core/protocol/removals.ts",
+  "from": "if (taken !== null) for (const phrase of taken) phrases.add(phrase);",
+  "to": "if (taken !== null) continue;"
+ },
+ "a-word-in-doubt-is-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (!asksOnly && record.inDoubt.some(",
+  "to": "if (!asksOnly && turn.state.ended && record.inDoubt.some("
+ },
+ "a-word-in-doubt-is-not-noticed": {
+  "file": "packages/studio-bridge/src/core/protocol/removals.ts",
+  "from": "if (doubtful.has(text) || own) doubts.push",
+  "to": "if (own) doubts.push"
+ },
+ "a-changed-word-in-doubt-is-not-noticed": {
+  "file": "packages/studio-bridge/src/core/protocol/removals.ts",
+  "from": "if (doubtful.has(text) || own) doubts.push",
+  "to": "if (doubtful.has(text)) doubts.push"
+ },
+ "the-landed-saves-words-are-forgotten": {
+  "file": "packages/studio-bridge/src/core/protocol/removals.ts",
+  "from": "const landed = fate.kind === \"landed\" ? fate.save.texts : [];",
+  "to": "const landed: readonly PlanListedText[] = [];"
+ },
+ "words-nobody-can-speak-for-are-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/removals.ts",
+  "from": "const unsure = fate.kind === \"cannot-say\" ? [...record.unanswered.flatMap((save) => save.texts), ...record.dropped.texts] : [];",
+  "to": "const unsure: readonly PlanListedText[] = [];"
+ },
+ "a-version-set-aside-keeps-the-words": {
+  "file": "packages/studio-bridge/src/core/protocol/perform.ts",
+  "from": "return cleaned === null ? [] : [{ id: version.id, ...cleaned }];",
+  "to": "return cleaned === null ? [] : [];"
+ },
+ "taking-words-out-makes-a-clean-copy-unsent": {
+  "file": "packages/studio-bridge/src/core/protocol/removals.ts",
+  "from": "const kept = clean ? copyDigest(after) : base.digest;",
+  "to": "const kept = base.digest;"
+ },
+ "the-oldest-id-goes-without-a-trace": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "dropped: { any: true, texts: [...record.dropped.texts",
+  "to": "dropped: { any: false, texts: [...record.dropped.texts"
+ },
+ "a-401-signs-out-at-once": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (meaning.cause === \"signed-out\" && !flight.fresh && event.answer.kind === \"response\" && event.answer.status === 401) {",
+  "to": "if (meaning.cause === \"signed-out\" && flight.fresh && turn.state.ended) {"
+ },
+ "what-a-closed-tab-left-is-not-looked-at": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (hasUnsent(turn.state) || turn.state.unchecked) fly(turn, \"load\");",
+  "to": "void fly;"
+ },
+ "the-accepted-digest-is-not-compared": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (target === null || save.asksOnly || answer.digest !== digestAsGiven(document, digest, withheld.includes(\"notes\"))) {",
+  "to": "if (target === null || save.asksOnly) {"
+ },
+ "a-save-on-top-is-not-asked-after": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (answer.currentRevision > answer.revision) fly(turn, \"load\");",
+  "to": "if (answer.currentRevision < answer.revision) fly(turn, \"load\");"
+ },
+ "they-press-twice": {
+  "file": "packages/studio-bridge/src/core/protocol/offered.ts",
+  "from": "if (!state.started || state.pressing !== null) return [];",
+  "to": "if (!state.started) return [];"
+ },
+ "a-restored-version-is-taken-for-a-clean-copy": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "choice: null, personDecides: true, setAside: record.setAside.filter",
+  "to": "choice: null, personDecides: false, setAside: record.setAside.filter"
+ },
+ "a-press-waits-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "if (pressing !== null && pressing !== \"withdraw-and-keep\" && meaning.kind !== \"whole\") {",
+  "to": "if (pressing !== null && turn.state.ended) {"
+ },
+ "a-lost-withdrawal-is-guessed": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "if (!known) fly(turn, \"load\");",
+  "to": "void known;"
+ },
+ "a-lost-make-is-given-up": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "if (event.answer.kind !== \"response\" || event.answer.status >= 500) waitForTurn(turn, null);",
+  "to": "if (turn.state.ended) waitForTurn(turn, null);"
+ },
+ "the-held-set-changes-under-studio": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "if (turn.state.started && look.bridge.record.base?.heldToken !== turn.state.pageToken) turn.set({ reload: \"held\" });",
+  "to": ""
+ },
+ "a-reload-takes-the-work-with-it": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "&& state.keptOn === \"device\" && !state.changed",
+  "to": "&& !state.changed"
+ },
+ "leaving-by-a-press-does-not-ask": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "const ended = turn.state.keptOn === \"device\" || !hasUnsent(turn.state);",
+  "to": "const ended = true as boolean;"
+ },
+ "saving-is-shown-for-ever": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "turn.set({ silent: hasUnsent(turn.state) });",
+  "to": "turn.set({ silent: false });"
+ },
+ "a-library-that-is-down-means-nobody": {
+  "file": "packages/studio-bridge/src/core/protocol/bridge.ts",
+  "from": "(now.kind === \"signed-out\" ? null : this.records.lastPerson()) ?? NOBODY",
+  "to": "(now.kind === \"signed-out\" ? null : null) ?? NOBODY"
+ },
+ "the-maker-is-read-as-a-stranger": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "if (event.better && meaning.envelope.access.as === \"link\") {",
+  "to": "if (event.better && turn.state.ended) {"
+ },
+ "a-page-outlives-its-person": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (state.personGone && state.started && !state.ended && !hasUnsent(state)) leaveFor(turn, \"nobody\");",
+  "to": ""
+ },
+ "whatever-a-tab-left-is-believed": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "return whole ? { stopped, notice,",
+  "to": "return whole || said !== null ? { stopped, notice,"
+ },
+ "a-minute-asks-nothing": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "  if (!sends(turn)) return;\n  if (state.flight !== null) return;",
+  "to": "  if (state.requests > 0) return;"
+ },
+ "a-plan-with-the-venue-is-not-asked-after": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "!isChoosing(state) && !isLocked(state)) saveNow(turn);",
+  "to": "!isChoosing(state)) saveNow(turn);"
+ },
+ "work-owed-waits-for-a-reload-when-the-lock-goes": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "if (now === null && readOnly !== null && !owed) turn.set({ reload: \"opened\" });",
+  "to": "if (now === null && readOnly !== null) turn.set({ reload: \"opened\" });"
+ },
+ "a-second-lock-is-not-seen": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (reload === null || reload === \"opened\" || closing || hasUnsent(state)) fly(turn, \"load\");",
+  "to": "if (reload === null || hasUnsent(state)) fly(turn, \"load\");"
+ },
+ "a-lock-that-goes-while-a-reload-waits-is-not-seen": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (reload === null || reload === \"opened\" || closing || hasUnsent(state)) fly(turn, \"load\");",
+  "to": "if (reload === null || reload === \"opened\" || hasUnsent(state)) fly(turn, \"load\");"
+ },
+ "a-newer-version-hides-what-the-plan-allows": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "  keep(turn, look, record);\n  turn.set({ stopped: null });",
+  "to": "  if (removed) sawCopy(turn, look, look.bridge.record);\n  else keep(turn, look, record);\n  turn.set({ stopped: null });"
+ },
+ "a-lock-that-is-over-is-still-named": {
+  "file": "packages/studio-bridge/src/core/protocol/status.ts",
+  "from": "if (isOver(state)) return READ_ONLY_WORDS[\"newer-document\"];",
+  "to": ""
+ },
+ "the-other-tab-is-not-told-that-it-can-be-loaded-again": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "if (turn.state.started && turn.state.reload === null && isOver(turn.state)) turn.set({ reload: \"opened\" });",
+  "to": "if (turn.state.ended) return;"
+ },
+ "a-waiting-tab-takes-changes-on-a-closed-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "const closed = readOnlyFor(look.bridge.record.about, null);",
+  "to": "const closed = null;"
+ },
+ "another-tab-opens-a-page-that-cannot-read-the-plan": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "const mine = cannotRead(turn.state) || ",
+  "to": "const mine = "
+ },
+ "another-tab-opens-a-page-without-its-reload": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": " || isClosed(turn.state) || isClosed({ readOnly });",
+  "to": " || isClosed({ readOnly });"
+ },
+ "a-tab-loaded-again-is-closed-by-one-that-was-not": {
+  "file": "packages/studio-bridge/src/core/protocol/step.ts",
+  "from": "isClosed(turn.state) || isClosed({ readOnly });",
+  "to": "isClosed(turn.state);"
+ },
+ "a-lock-that-is-over-holds-another-tabs-work-back": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (isOver(turn.state) && hasUnsent(turn.state)) turn.set(",
+  "to": "if (turn.state.ended) turn.set("
+ },
+ "a-withdrawal-that-went-through-is-under-way-for-good": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "if (meaning.kind !== \"whole\" && meaning.kind !== \"none\") turn.set({ pressing: null });",
+  "to": ""
+ },
+ "a-press-goes-on-over-records-that-are-gone": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "turn.set({ pressing: null, aside: null });",
+  "to": ""
+ },
+ "a-hidden-page-asks-every-minute": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (!state.visible) return;",
+  "to": ""
+ },
+ "a-closed-route-is-tried-again-each-minute": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "(cause === \"saving-not-open\" && data.access.viewReason !== \"saving-not-open\")",
+  "to": "cause === \"saving-not-open\""
+ },
+ "words-are-judged-by-an-older-reading": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (data !== null && data.removals !== state.read?.base.removals) fly(turn, \"load\");",
+  "to": "if (data !== null && turn.state.ended) fly(turn, \"load\");"
+ },
+ "restore-takes-the-place-of-a-change": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "if (hasUnsent(turn.state)) giveUp(turn, { kind: \"not-restored\" });",
+  "to": "if (turn.state.ended) giveUp(turn, { kind: \"not-restored\" });"
+ },
+ "a-tab-opened-late-is-told-nothing": {
+  "file": "packages/studio-bridge/src/core/protocol/opening.ts",
+  "from": "if (plan && turn.state.sender === \"waiting\") turn.emit",
+  "to": "if (plan && turn.state.ended) turn.emit"
+ },
+ "back-on-line-the-long-wait-goes-on": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (turn.state.flight !== null) turn.set({ flight: { ...turn.state.flight, waited: 0 } });",
+  "to": ""
+ },
+ "what-was-set-aside-for-nothing-stays": {
+  "file": "packages/studio-bridge/src/core/protocol/presses.ts",
+  "from": "if (kept !== null && turn.state.scope !== null) turn.emit",
+  "to": "if (kept !== null && turn.state.ended) turn.emit"
+ },
+ "the-question-about-words-hides-behind-the-clash": {
+  "file": "packages/studio-bridge/src/core/protocol/phase.ts",
+  "from": "if (choosing && stopped?.cause !== \"words-in-doubt\") return",
+  "to": "if (choosing) return"
+ },
+ "an-overtaken-reading-is-judged": {
+  "file": "packages/studio-bridge/src/core/protocol/judging.ts",
+  "from": "if (read === null || read.base.revision >= known || readAgainFor === known) return false;",
+  "to": "if (read === null || read.base.revision >= known || known > 0) return false;"
+ },
+ "a-tab-of-its-own-waits-for-the-lock": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (keptOn !== \"tab\" || sender === \"alone\") return;",
+  "to": "if (keptOn !== \"tab\" || sender !== \"held\") return;"
+ },
+ "a-tab-of-its-own-keeps-the-lock": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (keptOn !== \"tab\" || sender === \"alone\") return;",
+  "to": "if (keptOn !== \"tab\" || sender !== \"waiting\") return;"
+ },
+ "a-change-is-not-looked-at-unless-it-can-go": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "turn.look(mayGo(turn) ? \"send\" : \"peek\");",
+  "to": "if (mayGo(turn)) turn.look(\"send\");"
+ },
+ "a-press-is-looked-over": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "if (turn.state.started && turn.state.pressing === null) turn.look(",
+  "to": "if (turn.state.started) turn.look("
+ },
+ "a-frozen-pages-save-counts-as-never-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "turn.set({ flight: { ...flight, tries: flight.tries + 1 } });",
+  "to": ""
+ },
+ "a-page-frozen-at-opening-never-opens": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (!started && side !== null) turn.look(\"open\");",
+  "to": ""
+ },
+ "saving-closed-forgets-an-earlier-sending": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "      // Said before anything is said of an earlier sending.\n      forgetSave(turn, save, flight.tries);",
+  "to": "      forgetSave(turn, save, 0);"
+ },
+ "sent-to-the-venue-forgets-an-earlier-sending": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "can land once the plan has been withdrawn.\n      forgetSave(turn, save, flight.tries);",
+  "to": "can land once the plan has been withdrawn.\n      forgetSave(turn, save, 0);"
+ },
+ "a-lost-question-is-not-asked-again": {
+  "file": "packages/studio-bridge/src/core/protocol/around.ts",
+  "from": "if (state.sender === \"waiting\" && (state.unchecked || hasUnsent(state)))",
+  "to": "if (state.sender === \"waiting\" && state.ended)"
+ },
+ "a-fault-is-sent": {
+  "file": "packages/studio-bridge/src/core/protocol/saving.ts",
+  "from": "  if (copy === null || copy.kind === \"fault\" || record === null) {",
+  "to": "  if (record === null) {"
+ }
+}

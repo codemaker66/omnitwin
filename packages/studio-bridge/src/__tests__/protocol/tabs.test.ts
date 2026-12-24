@@ -1,0 +1,291 @@
+import { describe, expect, it } from "vitest";
+import { annasPlan, documentOf, moved, OTHER_PLAN, piece, PLAN, planOf } from "../../model/protocol/made-up.js";
+import { serverWith, VENUE } from "../../model/protocol/server.js";
+import { Session, type Tab } from "../../model/protocol/session.js";
+import { deviceKey, scopeOf } from "../../core/records/scope.js";
+import { allIsWell, place, placeHere, revision, standing } from "./at-the-page.js";
+
+// Two tabs at one plan on one device share its records, and one of them sends.
+
+const colleague = { type: "colleague-adds", planId: PLAN, piece: piece(9) } as const;
+
+async function two(options: { readonly locks?: boolean } = {}): Promise<{ readonly session: Session; readonly first: Tab; readonly second: Tab }> {
+  const session = new Session(annasPlan(), options);
+  return { session, first: await session.open(PLAN), second: await session.open(PLAN) };
+}
+
+describe("two tabs on one device", () => {
+  it("a change in either tab is sent once, by the first, and both say the same words", async () => {
+    const { session, first, second } = await two();
+    await second.change(moved(3));
+    expect([first.shown.words, second.shown.words]).toEqual(["Saving", "Saving"]);
+    await session.pass(5000);
+    expect([first.shown.words, second.shown.words, session.sent("save").length, place(session)]).toEqual(["Saved", "Saved", 1, 3]);
+    expect(session.log.filter((one) => one.asked.what === "save")).toHaveLength(1);
+    allIsWell(session);
+  });
+
+  it("the connection goes: the tab that does not send says so too", async () => {
+    const { session, first, second } = await two();
+    first.online = false;
+    await first.page("offline");
+    await second.change(moved(3));
+    await session.pass(20_000);
+    expect([first.shown.words, second.shown.words]).toEqual(["Offline: kept on this device", "Offline: kept on this device"]);
+    allIsWell(session);
+  });
+
+  it("the sending tab closes with a save nobody answered: the other settles it, and says Saved once", async () => {
+    const { session, first, second } = await two();
+    session.answers = false;
+    await first.change(moved(3));
+    await session.pass(1500);
+    const [sending] = session.wire;
+    if (sending !== undefined) session.arrive(sending);
+    first.close();
+    session.answers = true;
+    await session.settle();
+    await session.pass(10_000);
+    expect([second.shown.words, revision(session), place(session)]).toEqual(["Saved", 2, 3]);
+    allIsWell(session);
+  });
+
+  it("a tab opened while the other's save stands refused says the same, and so does one whose own plan could not be read", async () => {
+    const { session, first, second } = await two();
+    second.close();
+    session.answers = false;
+    await first.change(moved(3));
+    await session.pass(1500);
+    const [sending] = session.wire;
+    if (sending !== undefined) session.answer(sending, { kind: "response", status: 422, isJson: true, json: { error: "No.", code: "PLACEMENT_OUT_OF_BOUNDS", details: { issues: [{ path: ["room", "pieces", 0] }] } } });
+    await session.settle();
+    session.answers = true;
+    second.start();
+    await session.settle();
+    expect([second.shown.words, second.shown.detail]).toEqual([first.shown.words, first.shown.detail]);
+    second.close();
+    second.online = false;
+    second.start();
+    await session.settle();
+    expect([second.shown.words, second.shown.detail]).toEqual([first.shown.words, first.shown.detail]);
+    allIsWell(session);
+  });
+
+  it("the plan is sent to the venue: the tab that does not send is closed for changes too, and its unsent work is said to be here", async () => {
+    for (const unsent of [false, true]) {
+      const { session, first, second } = await two();
+      session.act({ type: "review", planId: PLAN, status: "submitted" });
+      if (unsent) await second.change(moved(3));
+      await session.pass(61_000);
+      const expected = unsent ? "Changed elsewhere" : "View only: sent to the venue";
+      expect([first, second].map((tab) => [tab.shown.words, tab.shown.readOnly?.reason])).toEqual([[expected, "sent"], [expected, "sent"]]);
+      expect([await first.change(moved(4)), await second.change(moved(4))]).toEqual([false, false]);
+      allIsWell(session);
+    }
+  });
+
+  it("the plan is withdrawn elsewhere, and the other tab says that nothing is in the way: this one opens for changes by its own reload", async () => {
+    const { session, first, second } = await two();
+    for (const status of ["submitted", "withdrawn"] as const) {
+      session.act({ type: "review", planId: PLAN, status });
+      await session.pass(61_000);
+    }
+    const open = { stopped: null, notice: null, told: null, paused: false, silent: false, lastLoss: "offline", unchecked: false, newOpen: null, readOnly: null };
+    session.wrote(first, deviceKey(scopeOf("anna", VENUE.id, PLAN), "bridge", "told"), JSON.stringify(open));
+    await session.settle();
+    expect([second.shown.words, second.offers, await second.change(moved(3))]).toEqual(["View only", ["reload"], false]);
+    await second.press("reload");
+    expect(await second.change(moved(3))).toBe(true);
+    await session.pass(5000);
+    expect([second.shown.words, place(session)]).toEqual(["Saved", 3]);
+    allIsWell(session);
+  });
+
+  it("a page that cannot read the plan's document stays closed for changes, whatever the other tab says", async () => {
+    const { session, first, second } = await two();
+    second.close();
+    session.answers = false;
+    second.start();
+    await session.settle();
+    const load = session.wire.find((one) => one.asked.what === "load");
+    const [known] = session.log;
+    if (load === undefined || known?.answer.kind !== "response") throw new Error("The plan was not loaded");
+    const { data } = known.answer.json as { readonly data: { readonly document: object } };
+    session.answer(load, { ...known.answer, json: { data: { ...data, document: { ...data.document, schema: "venviewer.plan-document.v9", newThing: true } } } });
+    session.answers = true;
+    await session.settle();
+    await first.change(moved(3));
+    await session.pass(5000);
+    expect([first.shown.words, second.outcome?.kind, second.shown.readOnly?.reason, await second.change(moved(4))]).toEqual(["Saved", "newer", "newer-document", false]);
+    allIsWell(session);
+  });
+
+  it("undone in the tab that does not send: nothing is owed, and it says so within two seconds", async () => {
+    const { session, second } = await two();
+    await second.change(moved(3));
+    await second.undo();
+    expect(second.shown.words).toBe("Saving");
+    await session.pass(2000);
+    expect([second.shown.words, session.sent("save").length]).toEqual(["Saved", 0]);
+    allIsWell(session);
+  });
+
+  it("a tab whose question the full device did not keep asks the other again within the minute", async () => {
+    const { session, first, second } = await two();
+    second.close();
+    session.deviceOf(first).full = true;
+    second.online = false;
+    second.start();
+    await session.settle();
+    expect(second.shown.cause).toBe("offline");
+    session.deviceOf(first).full = false;
+    await session.pass(60_000);
+    expect([first.shown.words, second.shown.words, second.shown.detail]).toEqual(["Saved", "Saved", null]);
+    allIsWell(session);
+  });
+
+  it("what the device will not keep, in the tab that does not send, is sent by that tab", async () => {
+    const { session, first, second } = await two();
+    session.deviceOf(first).full = true;
+    await second.change(moved(3));
+    expect(second.shown.keptOn).toBe("tab");
+    await session.pass(5000);
+    expect([second.shown.words, place(session), session.sent("save").length]).toEqual(["Saved", 3, 1]);
+    allIsWell(session);
+  });
+
+  it("the same in the tab that sends: the other gets the lock, and its own work goes too", async () => {
+    const { session, first, second } = await two();
+    const device = session.deviceOf(first);
+    device.full = true;
+    await first.change(moved(3));
+    await session.pass(5000);
+    expect([first.shown.words, place(session)]).toEqual(["Saved", 3]);
+    device.full = false;
+    await second.change(moved(4));
+    await session.pass(5000);
+    expect(second.shown.words).toBe("Changed elsewhere");
+    await second.press("mine");
+    expect([second.shown.words, place(session)]).toEqual(["Saved", 4]);
+    allIsWell(session);
+  });
+
+  it("with no lock: a plan that was read before the other tab saved is read again, and does not take the place of what was saved", async () => {
+    const session = new Session(annasPlan(), { locks: false });
+    const first = await session.open(PLAN);
+    session.answers = false;
+    const second = await session.open(PLAN);
+    const load = session.wire.find((one) => one.asked.what === "load");
+    if (load !== undefined) session.arrive(load);
+    const read = session.wire.find((one) => one.asked.what === "load");
+    await first.change(moved(3));
+    await session.pass(1500);
+    const save = session.wire.find((one) => one.asked.what === "save");
+    if (save !== undefined) session.arrive(save);
+    const saved = session.wire.find((one) => one.asked.what === "save");
+    if (saved !== undefined) session.answer(saved);
+    if (read !== undefined) session.answer(read);
+    await session.settle();
+    expect([first.shown.words, second.plan, session.wire.map((one) => one.asked.what)]).toEqual(["Saved", null, ["load"]]);
+    session.answers = true;
+    await session.settle();
+    expect([second.shown.words, placeHere(second), place(session), session.deviceOf(first).large.size]).toEqual(["Saved", 3, 3, 0]);
+    allIsWell(session);
+  });
+
+  it("a press in the tab that does not send is carried out by the one that does", async () => {
+    const { session, first, second } = await two();
+    session.act(colleague);
+    await second.change(moved(3));
+    await session.pass(5000);
+    expect([first.offers, second.offers]).toEqual([["mine", "theirs"], ["mine", "theirs"]]);
+    await second.press("mine");
+    await session.pass(5000);
+    expect([first.shown.words, second.shown.words, place(session), session.sent("save").length]).toEqual(["Saved", "Saved", 3, 2]);
+    allIsWell(session);
+  });
+
+  it("what another bridge's tab left on the device, or anything else that stands there, is not taken", async () => {
+    const { session, first, second } = await two();
+    const key = deviceKey(scopeOf("anna", VENUE.id, PLAN), "bridge", "told");
+    for (const text of ["{", "null", "[]", "{\"stopped\":{\"cause\":\"gone\"}}", "{\"paused\":true}"]) session.wrote(first, key, text);
+    await session.settle();
+    await second.change(moved(3));
+    await session.pass(5000);
+    expect([first.shown.words, second.shown.words]).toEqual(["Saved", "Saved"]);
+    allIsWell(session);
+  });
+
+  it("the other version is shown in one tab: the other holds an old room, and is asked to reload before anything of it goes", async () => {
+    const { session, first, second } = await two();
+    session.act(colleague);
+    await first.change(moved(3));
+    await session.pass(5000);
+    await first.press("theirs");
+    await session.pass(5000);
+    expect([first.reloads, placeHere(first), placeHere(second)]).toEqual([1, 0, 0]);
+    allIsWell(session);
+  });
+
+  it("with no lock to be had, one tab still sends, and nothing is stored twice", async () => {
+    const { session, first, second } = await two({ locks: false });
+    await first.change(moved(3));
+    await session.pass(120_000);
+    expect([first.shown.words, second.shown.words, revision(session), place(session)]).toEqual(["Saved", "Saved", 2, 3]);
+    allIsWell(session);
+  });
+
+  it("two tabs on two plans never read or write each other's records", async () => {
+    const session = new Session(serverWith([planOf(documentOf(piece(1), piece(2))), planOf(documentOf(piece(11), piece(12)), { id: OTHER_PLAN, code: "event3" })]));
+    const [first, second] = [await session.open(PLAN), await session.open(OTHER_PLAN)];
+    const other = scopeOf("anna", VENUE.id, OTHER_PLAN);
+    const before = session.deviceOf(second).kept.get(deviceKey(other, "studio", "room"));
+    await first.change(moved(3));
+    await session.pass(5000);
+    expect([first.shown.words, second.shown.words, place(session), place(session, OTHER_PLAN)]).toEqual(["Saved", "Saved", 3, 0]);
+    expect(session.deviceOf(second).kept.get(deviceKey(other, "studio", "room"))).toBe(before);
+    allIsWell(session);
+  });
+
+  it("Restore in one tab, just after a change in the other: the change is seen first, and is not replaced", async () => {
+    const { session, first, second } = await two();
+    session.act(colleague);
+    await first.change(moved(3));
+    await session.pass(5000);
+    await first.press("theirs");
+    await session.pass(5000);
+    await second.reopen();
+    const sender = first.offers.includes("restore") ? first : second;
+    const other = sender === first ? second : first;
+    void other.change(moved(6));
+    await sender.plan?.choose("restore");
+    await session.settle();
+    await session.pass(5000);
+    expect([placeHere(first), placeHere(second), place(session)]).toEqual([6, 6, 6]);
+    allIsWell(session);
+  });
+
+  it("recorded as it stands: two tabs change the room before either has seen the other's change, and the first change is gone", async () => {
+    const { session, first, second } = await two();
+    // Each Studio writes its whole room as it last knew it.
+    const known = JSON.parse(first.plan?.store.read("room") ?? "null") as Parameters<ReturnType<typeof moved>>[0];
+    first.plan?.store.write("room", JSON.stringify(moved(3)(known)));
+    second.plan?.store.write("room", JSON.stringify(moved(4, 2)(known)));
+    await session.settle();
+    await session.pass(5000);
+    expect([first.shown.words, place(session), standing(session).room.pieces[1]?.positionX]).toEqual(["Saved", 0, 4]);
+  });
+
+  it("a replace just before a reload compares first: the records are not the ones judged, so nothing is written and the person is asked again", async () => {
+    const { session, first, second } = await two();
+    session.act(colleague);
+    await first.change(moved(3));
+    await session.pass(5000);
+    const pressed = first.plan?.choose("theirs");
+    void second.change(moved(5));
+    await pressed;
+    await session.settle();
+    expect([first.reloads, placeHere(first), placeHere(second), first.shown.words]).toEqual([0, 5, 5, "Changed elsewhere"]);
+    allIsWell(session);
+  });
+});

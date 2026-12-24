@@ -1,0 +1,175 @@
+import type { PlanSentDocumentV1 } from "@omnitwin/types/plan-save";
+import type { BridgeRecordV1 } from "../../core/records/types.js";
+import { heldHere, type ModelDevice } from "./records.js";
+import { currentOf, VENUE, type ServerState } from "./server.js";
+
+// ---------------------------------------------------------------------------
+// The judge. It reads the texts on the devices, the versions on the platform
+// and what each page shows, and compares them with its own account of what
+// each person did. It uses none of the machine's digests or verdicts, and
+// none of its notes of what is unsent.
+// ---------------------------------------------------------------------------
+
+/** What one person made at one device, as they made it: written down when they do it, and by nothing the bridge says. `from` names the tab too when only that tab holds it. */
+export interface Meant { readonly from: string; readonly device: number; readonly person: string; readonly planId: string; readonly room: string; readonly mayBeAside: boolean }
+
+export interface PageSeen {
+  readonly name: string;
+  /** Whose work it shows, as `fromOf` has it. */
+  readonly from: string;
+  readonly device: number;
+  readonly person: string;
+  readonly planId: string;
+  readonly memory: Map<string, string> | null;
+  readonly state: "opening" | "saved" | "saving" | "not-saved" | "changed-elsewhere" | "view-only";
+  readonly cause: string | null;
+  readonly keptOn: "device" | "tab";
+  /** It says that this device's records are gone or cannot be read. */
+  readonly saysFault: boolean;
+  /** It says that this room cannot show the plan as it is stored. */
+  readonly saysRefused: boolean;
+  /** Something has happened that the browser has not told it of yet, or a change of the last seconds has not been looked at. */
+  readonly behind: boolean;
+  /** A request of its own is out: what was changed meanwhile is looked at when that is answered. */
+  readonly asks: boolean;
+}
+
+export interface Seen {
+  readonly server: ServerState;
+  readonly devices: readonly ModelDevice[];
+  readonly meant: readonly Meant[];
+  readonly pages: readonly PageSeen[];
+  /** Every save on its way that has not reached the platform. */
+  readonly onTheirWay: readonly { readonly from: string; readonly planId: string; readonly expectedRevision: number; readonly removals: number }[];
+  readonly faults: readonly string[];
+}
+
+/** Whose work: a person's at one device, or, once the device would not keep it, what one tab of it holds. */
+export const fromOf = (device: number, person: string, onlyIn: string | null = null): string => `device ${String(device)}, ${person}${onlyIn === null ? "" : `, only in ${onlyIn}`}`;
+/** The count of removals a plan begins at here. */
+export const FIRST_REMOVALS = 1;
+
+type Piece = PlanSentDocumentV1["room"]["pieces"][number];
+type Member = NonNullable<Piece["stacked"]>[number];
+
+/** A document as the judge compares it: each piece and what a person did to it, in order, read off the text and by no digest. */
+export function layoutOf(document: PlanSentDocumentV1, wordless = false): string {
+  const one = (piece: Piece | Member): readonly unknown[] => [
+    piece.id, piece.assetDefinitionId, piece.positionX, piece.positionY, piece.positionZ, piece.rotationY, piece.scale,
+    ...(wordless ? [] : [piece.notes === "" ? null : piece.notes ?? null, piece.label ?? null, piece.chairStyle ?? null, piece.centerpiece ?? null]),
+  ];
+  return JSON.stringify(document.room.pieces.map((piece) => [one(piece), (piece.stacked ?? []).map(one)]));
+}
+
+const rooms = new Map<string, string>();
+function layoutOfRoom(room: string, wordless: boolean): string {
+  const key = `${String(wordless)}${room}`;
+  const layout = rooms.get(key) ?? layoutOf(JSON.parse(room) as PlanSentDocumentV1, wordless);
+  rooms.set(key, layout);
+  return layout;
+}
+const versions = new WeakMap<object, [string?, string?]>();
+function layoutOfVersion(document: PlanSentDocumentV1, wordless: boolean): string {
+  const known = versions.get(document) ?? [];
+  versions.set(document, known);
+  return known[wordless ? 1 : 0] ??= layoutOf(document, wordless);
+}
+
+// --- The account ------------------------------------------------------------
+
+const own = (from: string, planId: string) => (one: Meant): boolean => one.from === from && one.planId === planId;
+
+/**
+ * A change takes the place of what it was made from, and of nothing that was set aside. `choosing`: they have asked for
+ * another version, and it is not there yet; what they change until it comes is set aside with the rest.
+ */
+export function changed(meant: readonly Meant[], who: Pick<Meant, "from" | "device" | "person" | "planId">, before: string, room: string, choosing = false): readonly Meant[] {
+  const mine = own(who.from, who.planId);
+  return [...meant.filter((one) => !mine(one) || (one.mayBeAside && one.room !== before)), { ...who, room, mayBeAside: choosing }];
+}
+
+/** They have asked for another version in place of what they have: theirs is theirs still, and set aside. */
+export function choseAnother(meant: readonly Meant[], from: string, planId: string): readonly Meant[] {
+  const mine = own(from, planId);
+  return meant.map((one) => (mine(one) ? { ...one, mayBeAside: true } : one));
+}
+
+/** Whether the platform holds what was meant: the newest version this person's device made is it, or one that somebody saved after that, as after an undo that leaves nothing to save. */
+export function onServer(server: ServerState, meant: Meant): boolean {
+  const plan = server.plans[meant.planId];
+  if (plan === undefined) return false;
+  const wordless = plan.removals > FIRST_REMOVALS;
+  const newest = plan.versions.map((version) => version.by).lastIndexOf(meant.from);
+  return plan.versions.slice(Math.max(0, newest)).some((version) => layoutOfVersion(version.document, wordless) === layoutOfRoom(meant.room, wordless));
+}
+
+// --- The judgement -----------------------------------------------------------
+
+/** 1. Kept: what a person made is what the platform holds of theirs, or is on their device, or was set aside there after they chose another. */
+function lost({ server, devices, pages }: Seen, meant: Meant): readonly string[] {
+  const device = devices[meant.device];
+  if (device === undefined || onServer(server, meant)) return [];
+  const wordless = (server.plans[meant.planId]?.removals ?? FIRST_REMOVALS) > FIRST_REMOVALS;
+  const memory = pages.find((page) => page.from === meant.from)?.memory ?? null;
+  const { copy, aside } = heldHere(device, memory, meant.person, VENUE.id, meant.planId);
+  const same = (room: string): boolean => layoutOfRoom(room, wordless) === layoutOfRoom(meant.room, wordless);
+  if ((copy !== null && same(copy)) || (meant.mayBeAside && aside.some(same))) return [];
+  return [`kept: what ${meant.from} made is nowhere`];
+}
+
+/** 2. Not misreported: each word on a page against what is so. And 4: "Saved" is never reached with a save unanswered. */
+function untrue({ server, devices, onTheirWay }: Seen, page: PageSeen): readonly string[] {
+  const device = devices[page.device];
+  if (page.state === "opening" || device === undefined) return [];
+  const wrong: string[] = [];
+  const say = (what: string): void => { wrong.push(`true: ${page.name} says ${page.state}${page.cause === null ? "" : ` (${page.cause})`}, and ${what}`); };
+  if (page.keptOn !== (page.memory === null ? "device" : "tab")) say(`the work is ${page.memory === null ? "on the device" : "in this tab only"}`);
+  const { copy, record: text } = heldHere(device, page.memory, page.person, VENUE.id, page.planId);
+  if (copy === null || text === null) {
+    if (!page.saysFault && !page.behind) say("the device's records are gone");
+    return wrong;
+  }
+  const record = JSON.parse(text) as BridgeRecordV1;
+  const plan = server.plans[page.planId];
+  const { from } = page;
+  const wordless = plan === undefined || plan.removals > FIRST_REMOVALS;
+  const base = record.base?.revision ?? 0;
+  const version = plan?.versions.find((one) => one.revision === base);
+  // A piece the older planner wrote with no new revision is seen at the next load, and not before.
+  const same = version !== undefined && (version.by === "older planner" || layoutOfVersion(version.document, wordless) === layoutOfRoom(copy, wordless));
+  // With words taken out, two texts that differ in their words alone may be one version or two: only the same words are "nothing is owed".
+  const sameWords = version !== undefined && layoutOfVersion(version.document, false) === layoutOfRoom(copy, false);
+  const canLand = onTheirWay.some((save) => {
+    const to = server.plans[save.planId];
+    return save.from === from && save.planId === page.planId && to !== undefined && currentOf(to).revision === save.expectedRevision && to.removals === save.removals;
+  });
+  switch (page.state) {
+    case "saved":
+    case "view-only":
+      if (page.saysRefused || page.behind) break;
+      if (record.unanswered.length > 0) say("a save is unanswered");
+      if (canLand) say("a save of this device can still be stored");
+      if (plan !== undefined && !same) say("the platform holds another plan at that revision");
+      if (plan?.versions.some((one) => one.revision > base && one.by === from) === true) say("the platform holds a later save of this device's");
+      break;
+    case "saving":
+      if (!page.behind && !page.asks && sameWords && record.unanswered.length === 0 && !record.dropped.any && !record.personDecides) say("nothing is owed");
+      break;
+    case "changed-elsewhere":
+      if (page.cause === "newer" && plan !== undefined && !page.behind && record.base !== null && currentOf(plan).revision === base && record.unanswered.length === 0) say("the plan is the version this work was made from");
+      break;
+    case "not-saved":
+      if (page.cause === "gone" && plan !== undefined) say("the plan is there");
+      break;
+  }
+  return wrong;
+}
+
+/** Everything that is wrong at one moment. */
+export function wrongIn(seen: Seen): readonly string[] {
+  return [
+    ...seen.meant.flatMap((meant) => lost(seen, meant)),
+    ...seen.pages.flatMap((page) => untrue(seen, page)),
+    ...seen.faults.map((fault) => `exposed: ${fault}`),
+  ];
+}

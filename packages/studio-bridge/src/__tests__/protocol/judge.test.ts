@@ -1,0 +1,277 @@
+import { describe, expect, it } from "vitest";
+import { currentOf, emptyDocument, serverWith } from "../../model/protocol/server.js";
+import { added, annasPlan, documentOf, moved, piece, PLAN, planOf } from "../../model/protocol/made-up.js";
+import { Session } from "../../model/protocol/session.js";
+import { DINING_TABLE_ASSET_IDS } from "@omnitwin/types/plan-projection";
+import { deviceKey, scopeOf } from "../../core/records/scope.js";
+import { allIsWell, place, placeHere, reads, revision } from "./at-the-page.js";
+import { VENUE } from "../../model/protocol/server.js";
+
+// The rows of contract 3.8, each as somebody meets it: what this device holds, what the platform has, and what opens.
+
+const colleague = { type: "colleague-adds", planId: PLAN, piece: piece(9) } as const;
+const scope = scopeOf("anna", VENUE.id, PLAN);
+
+describe("what opens, beside what this device already holds", () => {
+  it("nothing here: the platform's plan is placed, and it is Saved", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    expect([tab.outcome?.kind, reads(tab), tab.reloads]).toEqual(["plan", "Saved", 0]);
+    expect(session.log.map((one) => one.asked.what)).toEqual(["load"]);
+    allIsWell(session);
+  });
+
+  it("a plan with no pieces opens empty, and never as anything else", async () => {
+    const session = new Session(serverWith([planOf(emptyDocument())]));
+    const tab = await session.open(PLAN);
+    expect([tab.outcome?.kind, reads(tab)]).toEqual(["empty", "Saved"]);
+  });
+
+  it("clean, and the same version: it opens as it is, and nothing is sent", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    await tab.reopen();
+    await session.pass(20_000);
+    expect(reads(tab)).toBe("Saved");
+    expect(session.sent("save")).toEqual([]);
+  });
+
+  it("clean, and the platform has a newer one: it is brought in", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    session.act(colleague);
+    await tab.reopen();
+    expect(reads(tab)).toBe("Saved | The newer saved version is open.");
+    expect(tab.plan?.store.read("room")).toContain(piece(9).id);
+    allIsWell(session);
+  });
+
+  it("clean and newer, over this device's own last save: that is set aside first, and named", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    await tab.change(moved(3));
+    await session.pass(5000);
+    session.act(colleague);
+    await tab.reopen();
+    expect(reads(tab)).toMatch(/^Saved \| The newer saved version is open\. Your last saved version, set aside at \d{2}:\d{2}, is kept on this device until 23 January\.$/u);
+    expect(tab.shown.actions).toEqual([{ id: "restore", label: "Restore your last saved version" }]);
+    allIsWell(session);
+  });
+
+  it("unsent work, and the version it was made from: the work opens and goes, and the saved version is on offer until it has", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    await tab.change(moved(3));
+    await tab.reopen();
+    expect(reads(tab)).toBe("Saving | Restored changes on this device.");
+    expect(tab.offers).toEqual(["open-saved-version"]);
+    expect(placeHere(tab)).toBe(3);
+    await session.pass(5000);
+    expect([reads(tab), place(session)]).toEqual(["Saved", 3]);
+    allIsWell(session);
+  });
+
+  it("unsent work the platform holds already, under a newer revision: that revision is taken, and it is Saved", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    await tab.change(moved(3));
+    session.act({ type: "colleague-saves", planId: PLAN, document: moved(3)(documentOf(piece(1), piece(2))) });
+    await tab.reopen();
+    expect(reads(tab)).toBe("Saved");
+    await session.pass(10_000);
+    expect(session.sent("save")).toEqual([]);
+    allIsWell(session);
+  });
+
+  it("unsent work, and the platform has another version: the work opens, and the person is asked", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    await tab.change(moved(3));
+    session.act(colleague);
+    await tab.reopen();
+    expect([tab.shown.words, tab.offers, placeHere(tab)]).toEqual(["Changed elsewhere", ["mine", "theirs"], 3]);
+    await session.pass(120_000);
+    expect(session.sent("save")).toEqual([]);
+    allIsWell(session);
+  });
+
+  it("records with no base recorded are judged by what they hold, and never replaced unasked", async () => {
+    for (const same of [true, false]) {
+      const session = new Session(annasPlan());
+      const tab = await session.open(PLAN);
+      if (!same) await tab.change(moved(3));
+      const { kept } = session.deviceOf(tab);
+      tab.close();
+      kept.delete(deviceKey(scope, "bridge", "base"));
+      await tab.reopen();
+      expect([tab.shown.words, placeHere(tab)]).toEqual(same ? ["Saved", 0] : ["Changed elsewhere", 3]);
+      allIsWell(session);
+    }
+  });
+
+  it("unsent work at a plan that has been sent is kept and shown, never replaced", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    await tab.change(moved(3));
+    session.act({ type: "review", planId: PLAN, status: "submitted" });
+    await tab.reopen();
+    expect(tab.shown).toMatchObject({ state: "changed-elsewhere", cause: "sent", readOnly: { reason: "sent" } });
+    expect(tab.shown.detail).toContain("This plan was sent to the venue, so it cannot be changed now. Your changes since then are kept on this device.");
+    expect(placeHere(tab)).toBe(3);
+    allIsWell(session);
+  });
+
+  it("a plan that cannot be reached opens from this device, says since when it was not checked, and is sent when somebody answers", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    await tab.change(moved(3));
+    tab.online = false;
+    await tab.reopen();
+    expect(tab.shown.words).toBe("Offline: kept on this device");
+    expect(tab.shown.detail).toMatch(/^Not checked against Venviewer since \d{2}:\d{2}\.$/u);
+    await tab.page("online");
+    await session.pass(5000);
+    expect([reads(tab), place(session)]).toEqual(["Saved", 3]);
+    allIsWell(session);
+  });
+
+  it("nothing here and nobody answers: Studio is not started, and nothing is drawn in the plan's place", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN, { online: false });
+    expect(tab.outcome).toMatchObject({ kind: "unreachable", code: "offline", plan: null, actions: [{ id: "retry" }] });
+    expect(tab.outcome?.words).toBe("The plan could not be opened, because there is no connection.");
+  });
+
+  it("every record gone at opening: the platform's plan, and no line about restored changes", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    await tab.change(moved(3));
+    tab.close();
+    session.meant = [];
+    session.devices = [];
+    await session.open(PLAN);
+    expect(reads(session.tabs[1] ?? tab)).toBe("Saved");
+  });
+
+  it("the room's record gone and the bridge's left: the plan is loaded again, and it says so", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    const { kept } = session.deviceOf(tab);
+    tab.close();
+    kept.delete(deviceKey(scope, "studio", "room"));
+    await tab.reopen();
+    expect(reads(tab)).toBe("Saved | This plan was loaded again.");
+    allIsWell(session);
+  });
+
+  it("a plan over the limit opens whole and read only, with both numbers", async () => {
+    const session = new Session(serverWith([planOf(documentOf(...Array.from({ length: 1012 }, (_, count) => piece(count))))]));
+    const tab = await session.open(PLAN);
+    expect(tab.shown.readOnly).toEqual({ reason: "too-many-pieces", words: "View only: this plan has 1,012 pieces. Venviewer keeps up to 1,000." });
+    expect(placeHere(tab)).toBe(0);
+  });
+
+  it("a plan this room cannot show opens to look at, and is never saved", async () => {
+    const session = new Session(serverWith([planOf(documentOf(piece(1, { label: "Studio cannot show this" })))]));
+    const tab = await session.open(PLAN);
+    expect(tab.outcome).toMatchObject({ kind: "refused", words: "This plan cannot be shown exactly: 1 piece.", issues: [{ index: 0, source: "studio" }] });
+    expect(tab.shown.words).toBe("View only: this plan cannot be shown exactly");
+  });
+
+  it("a plan kept as rows whose tables would be numbered anew is only to look at, and that is known before any change", async () => {
+    const [table = ""] = DINING_TABLE_ASSET_IDS;
+    const tables = documentOf(piece(1, { assetDefinitionId: table, label: "Table 7" }), piece(2, { assetDefinitionId: table, label: "Table 3" }));
+    const session = new Session(serverWith([planOf(tables, { format: 1 })]));
+    const tab = await session.open(PLAN);
+    expect(tab.plan).toMatchObject({ tableNumbering: "differs", olderTableNumbers: [{ number: 7 }, { number: 3 }] });
+    expect(tab.shown.readOnly?.reason).toBe("older-table-numbers");
+  });
+
+  it("the earlier planner's draft of a plan kept as rows: the first change is kept here and not sent until the person has answered", async () => {
+    const session = new Session(annasPlan({ format: 1 }));
+    await session.open(PLAN);
+    const [tab] = session.tabs;
+    if (tab === undefined) throw new Error("No tab");
+    session.deviceOf(tab).olderDrafts = [PLAN];
+    await tab.reopen();
+    expect([tab.shown.words, tab.shown.deviceOnly, tab.offers]).toEqual(["Saved", ["This device holds changes made in the earlier planner"], ["open-earlier-planner"]]);
+    await tab.change(moved(3));
+    await session.pass(60_000);
+    expect(session.sent("save")).toEqual([]);
+    expect([tab.shown.words, tab.offers]).toEqual(["Not saved: kept on this device", ["continue-here", "open-earlier-planner"]]);
+    await tab.press("continue-here");
+    await session.pass(5000);
+    expect([tab.shown.words, place(session)]).toEqual(["Saved", 3]);
+    allIsWell(session);
+  });
+
+  it("the same draft of a plan kept as a document: the line, and nothing is asked", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    session.deviceOf(tab).olderDrafts = [PLAN];
+    await tab.reopen();
+    await tab.change(moved(3));
+    await session.pass(5000);
+    expect([tab.shown.words, tab.shown.deviceOnly.length, place(session)]).toEqual(["Saved", 1, 3]);
+  });
+
+  it("Studio's own draft on this device is offered, and nothing of it is read", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    session.deviceOf(tab).studioDraft = true;
+    await tab.reopen();
+    expect(tab.offers).toEqual(["open-device-draft"]);
+    await tab.press("open-device-draft");
+    expect(tab.went).toEqual([{ kind: "device-draft" }]);
+  });
+
+  it("a room Studio does not furnish opens in the earlier planner", async () => {
+    const session = new Session(annasPlan({ spaceSlug: "saloon" }));
+    const tab = await session.open(PLAN);
+    expect(tab.outcome).toMatchObject({ kind: "other-planner", plan: null, words: "This room opens in the earlier planner." });
+    await tab.press("open-earlier-planner");
+    expect(tab.went).toEqual([{ kind: "earlier-planner", planId: PLAN }]);
+  });
+
+  it("the browser that made a plan, opening it by its code, is read as its maker before Studio starts", async () => {
+    const session = new Session(serverWith([planOf(documentOf(piece(1)), { owner: null, secret: "the secret" })]));
+    session.secrets.set(PLAN, "the secret");
+    const tab = await session.open("event2", { person: null });
+    expect(tab.plan?.reader).toBe("maker");
+    expect(session.log.map(({ asked }) => ("auth" in asked && "ref" in asked ? [asked.ref, asked.auth.claimSecret] : []))).toEqual([["event2", null], [PLAN, "the secret"]]);
+  });
+
+  it("a plan that is not this person's, one that is gone, and one nobody may be told of", async () => {
+    const said = async (person: string | null, more: Parameters<typeof annasPlan>[0], ref = PLAN): Promise<unknown> => {
+      const tab = await new Session(annasPlan(more)).open(ref, { person });
+      return [tab.outcome?.kind, tab.outcome?.words, tab.outcome?.actions.map((action) => action.id)];
+    };
+    expect(await said("ben", {})).toEqual(["no-access", "This plan is not open to your account.", []]);
+    expect(await said("anna", {}, "b0000000-0000-4000-8000-00000000dead")).toEqual(["not-found", "This plan was not found.", []]);
+    expect(await said(null, {})).toEqual(["not-found", "This plan was not found. If it is saved to an account, sign in to open it.", ["sign-in"]]);
+  });
+
+  it("a piece the older planner moved with no new revision is seen by its digest, and nothing here is sent over it", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    session.act({ type: "older-route-writes", planId: PLAN, movesRevision: false });
+    await tab.change(moved(3));
+    await session.pass(5000);
+    expect([tab.shown.words, revision(session)]).toEqual(["Changed elsewhere", 1]);
+    expect(currentOf(session.server.plans[PLAN] ?? planOf(emptyDocument())).document.room.pieces[0]?.positionZ).toBe(2);
+    await tab.press("mine");
+    await session.pass(5000);
+    expect([tab.shown.words, place(session)]).toEqual(["Saved", 3]);
+  });
+
+  it("the piece somebody put in stands after a save of this device's that was made over it", async () => {
+    const session = new Session(annasPlan());
+    const tab = await session.open(PLAN);
+    session.act(colleague);
+    await tab.reopen();
+    await tab.change(added(5));
+    await session.pass(5000);
+    expect(currentOf(session.server.plans[PLAN] ?? planOf(emptyDocument())).document.room.pieces.map((one) => one.id)).toEqual([1, 2, 9, 5].map((count) => piece(count).id));
+    allIsWell(session);
+  });
+});

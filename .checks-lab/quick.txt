@@ -1,0 +1,14 @@
+src/__tests__/protocol/classify.test.ts
+src/__tests__/protocol/judge.test.ts
+src/__tests__/protocol/settle.test.ts
+src/__tests__/protocol/tabs.test.ts
+src/__tests__/protocol/timing.test.ts
+src/__tests__/protocol/clash.test.ts
+src/__tests__/protocol/people.test.ts
+src/__tests__/protocol/removals.t8.test.ts
+src/__tests__/protocol/page.test.ts
+src/__tests__/protocol/versions.test.ts
+src/__tests__/protocol/words.test.ts
+src/__tests__/protocol/names.test.ts
+src/__tests__/protocol/crash-points.test.ts
+src/__tests__/protocol/traces.test.ts

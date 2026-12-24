@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { explore } from "../../model/protocol/explorer.js";
+import { annasPlan, piece, PLAN } from "../../model/protocol/made-up.js";
+
+// Every order of what can happen to two tabs at one plan on one device. The cases by name are in tabs.test.ts.
+
+/** How many worlds each search sees before it stops, as in explore.save.test.ts. */
+const STATES = Number(process.env["BRIDGE_SEARCH"] ?? 8_000);
+const pages = [{ device: 0, person: "anna" }, { device: 0, person: "anna" }] as const;
+const colleague = { type: "colleague-adds", planId: PLAN, piece: piece(9) } as const;
+
+describe("two tabs on one device, searched", () => {
+  it("in every order: one sends, both say the same, and nothing is lost", () => {
+    const found = explore({ server: annasPlan(), planId: PLAN, pages, budget: { commits: 2, drops: 1, crashes: 1, presses: 1, acts: [colleague] } }, { depth: 40, states: STATES });
+    process.stdout.write(`two tabs: ${String(found.states)} worlds, ${String(found.deepest)} steps deep; ${JSON.stringify(found.met)}\n`);
+    expect(found.wrong).toEqual([]);
+    expect(found.states).toBeGreaterThanOrEqual(8_000);
+  });
+
+  it("with no lock, in every order of two tabs' changes", () => {
+    const found = explore({ server: annasPlan(), planId: PLAN, pages, locks: false, budget: { commits: 2, drops: 1 } }, { depth: 40, states: STATES });
+    process.stdout.write(`two tabs and no lock: ${String(found.states)} worlds, ${String(found.deepest)} steps deep; ${JSON.stringify(found.met)}\n`);
+    expect(found.wrong).toEqual([]);
+    expect(found.states).toBeGreaterThanOrEqual(1000);
+  });
+});

@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { walked } from "../../model/protocol/walk.js";
+
+// Made-up sessions, a number to each: edits, copies, undos, lost and late answers, refusals, clashes, two devices, two
+// tabs, sign-outs, closed pages, full devices, and words taken out. Each is judged after every act by what the people
+// did and what the platform holds. A fault prints its number, its story and what was wrong.
+const FIRST = Number(process.env["BRIDGE_SESSIONS_FROM"] ?? 1);
+const COUNT = Number(process.env["BRIDGE_SESSIONS"] ?? 400);
+
+describe("made-up sessions", () => {
+  it(`${String(COUNT)} of them: what was made is kept, what is said is so, and each ends`, async () => {
+    const met = new Map<string, number>();
+    const wrong: string[] = [];
+    let saves = 0;
+    for (let seed = FIRST; seed < FIRST + COUNT && wrong.length < 5; seed += 1) {
+      const session = await walked(seed);
+      saves += session.saves;
+      for (const state of session.met) met.set(state, (met.get(state) ?? 0) + 1);
+      if (session.wrong.length > 0) wrong.push(`session ${String(seed)}: ${session.wrong.join("; ")}\n  ${session.story.join("\n  ")}`);
+    }
+    process.stdout.write(`${String(COUNT)} sessions, ${String(saves)} saves sent; how many met each state: ${JSON.stringify(Object.fromEntries(met))}\n`);
+    expect(wrong.join("\n\n")).toBe("");
+    for (const state of ["saved", "saving", "changed-elsewhere newer", "changed-elsewhere sent", "not-saved offline", "not-saved signed-out", "not-saved saving-not-open", "not-saved words-in-doubt", "not-saved refused", "not-saved paused"]) {
+      expect(met.get(state) ?? 0, `sessions that met ${state}`).toBeGreaterThan(0);
+    }
+  }, 2_400_000);
+});
