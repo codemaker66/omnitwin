@@ -118,6 +118,41 @@ describe("FreshEnquiry — the enquiry it posts", () => {
     expect(mocks.submitGuestEnquiry.mock.calls[0]?.[0]).toMatchObject({ message: draft });
   });
 
+  it("asks for the introduction, and names no event, when somebody comes from the quiz and gives only an email", async () => {
+    window.history.replaceState({}, "", "/?craft=THE%20MALTMEN#enquire");
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-craft" });
+    render(<FreshEnquiry />);
+    expect(subject()).toBe("Enquiry — an introduction");
+    expect(letter()).toBe("Hello,\n\nCould you introduce me to the Maltmen?\n\nThank you,\n\nFrom the Discover Your Craft quiz, my Craft was The Maltmen.");
+    const read = letter();
+    send();
+    const sent = await posted();
+    expect(sent.message).toBe(read);
+    expect([sent.eventType, sent.guestCount]).toEqual([undefined, undefined]);
+  });
+
+  it("asks for the introduction first and for the event after it when both are wanted, and for the introduction alone again when the event is taken back", () => {
+    window.history.replaceState({}, "", "/?craft=THE%20MALTMEN&room=saloon#enquire");
+    render(<FreshEnquiry />);
+    choose("Dinner");
+    giveGuests("40");
+    expect(subject()).toBe("Enquiry — Dinner for 40");
+    expect(letter()).toBe([
+      "Hello,", "",
+      "Could you introduce me to the Maltmen?", "",
+      "We're also considering Trades Hall for a dinner — 40 guests, date still open.",
+      "We've been looking at a plan of the Saloon.", "",
+      "Could you tell us about availability and next steps?", "",
+      "Thank you,", "",
+      "From the Discover Your Craft quiz, my Craft was The Maltmen.",
+    ].join("\n"));
+    choose("Dinner");
+    giveGuests("");
+    choose("The Saloon");
+    expect(subject()).toBe("Enquiry — an introduction");
+    expect(letter()).not.toMatch(/considering|availability|Saloon/u);
+  });
+
   it("answers for the room of the plan they were sent, on screen and in the letter, and files the enquiry under it", async () => {
     window.history.replaceState({}, "", "/?room=robert-adam-room#enquire");
     mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-room" });

@@ -236,10 +236,10 @@ interface WrittenEnquiry {
   readonly letter: string;
 }
 
-function writtenFrom(fields: EnquiryFields, craftNote: string | null): WrittenEnquiry {
+function writtenFrom(fields: EnquiryFields, craft: string | null): WrittenEnquiry {
   const { eventKey, guestsText, dateISO, room } = fields;
-  const { subject, body } = composeEnquiry({ eventKey, guests: guestCountFrom(guestsText), dateISO, room });
-  return { fields, subject, letter: craftNote === null ? body : `${body}\n\n${craftNote}` };
+  const { subject, body } = composeEnquiry({ eventKey, guests: guestCountFrom(guestsText), dateISO, room, craft });
+  return { fields, subject, letter: craft === null ? body : `${body}\n\n${FRESH_ENQUIRY_CRAFT_PREFIX} ${craft}.` };
 }
 
 /** Whether the fields read the same. A room is the same room however they came
@@ -388,7 +388,6 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
    * form; craftFromQuery decides what counts as a Craft.
    */
   const [craft] = useState<string | null>(() => craftFromQuery(window.location.search));
-  const craftNote = craft === null ? null : `${FRESH_ENQUIRY_CRAFT_PREFIX} ${craft}.`;
 
   /** The room they came from. It begins as the room of the view-only plan they
    *  were sent, arriving as `?room=` (read once, as the Craft is;
@@ -426,8 +425,8 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
 
   /** The enquiry as the fields are now. */
   const written = useMemo(
-    () => writtenFrom({ eventKey, guestsText, dateISO, room: keptRoom, name, email, phone }, craftNote),
-    [eventKey, guestsText, dateISO, keptRoom, name, email, phone, craftNote],
+    () => writtenFrom({ eventKey, guestsText, dateISO, room: keptRoom, name, email, phone }, craft),
+    [eventKey, guestsText, dateISO, keptRoom, name, email, phone, craft],
   );
   /** The enquiry as the page shows it, in the letter and in the answer above it. */
   const shown = sentCopy ?? written;

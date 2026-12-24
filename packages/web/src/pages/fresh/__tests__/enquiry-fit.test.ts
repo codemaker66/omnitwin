@@ -235,6 +235,47 @@ describe("composeEnquiry", () => {
   });
 });
 
+// The quiz's "Request an introduction" is no wedding enquiry: the letter asks
+// for the introduction, and speaks of an event only when one is given.
+describe("the letter to a Craft", () => {
+  const EVENT_ENDS = ["", "Could you tell us about availability and next steps?", "", "Thank you,"];
+  type Given = Omit<Parameters<typeof composeEnquiry>[0], "craft">;
+  const NOTHING: Given = { eventKey: null, guests: null, dateISO: "", room: null };
+
+  it("asks for the introduction and nothing else when nothing about an event is given", () => {
+    expect(composeEnquiry({ ...NOTHING, craft: "The Maltmen" })).toEqual({
+      subject: "Enquiry — an introduction",
+      body: "Hello,\n\nCould you introduce me to the Maltmen?\n\nThank you,",
+    });
+  });
+
+  it.each([
+    ["The Bonnetmakers & Dyers", "the Bonnetmakers & Dyers"],
+    ["Hammermen of Glasgow", "Hammermen of Glasgow"],
+    ["Theatre Makers", "Theatre Makers"],
+  ])("sets %s inside the sentence as %s", (craft, named) => {
+    expect(composeEnquiry({ ...NOTHING, craft }).body).toContain(`Could you introduce me to ${named}?`);
+  });
+
+  it.each<readonly [string, Partial<Given>, string, readonly string[]]>([
+    ["an occasion and a count", { eventKey: "dinner", guests: 60 }, "Enquiry — Dinner for 60",
+      ["We're also considering Trades Hall for a dinner — 60 guests, date still open.", "The Saloon looks the right scale for our numbers."]],
+    ["an occasion alone", { eventKey: "wedding" }, "Enquiry — Wedding",
+      ["We're also considering Trades Hall for a wedding — guest numbers and date still open."]],
+    ["a count alone", { guests: 60 }, "Enquiry — 60 guests",
+      ["We're also considering Trades Hall for an event — 60 guests, date still open."]],
+    ["a date alone", { dateISO: "2027-03-14" }, "Enquiry — 14 March 2027",
+      ["We're also considering Trades Hall for an event — on 14 March 2027, guest numbers still open."]],
+    ["a room alone", { room: { slug: "saloon", from: "asked" } }, "Enquiry",
+      ["We're also considering Trades Hall for an event — guest numbers and date still open.", "We'd like to ask about the Saloon."]],
+  ])("asks for the introduction first, and then for the event, when there is %s", (_what, given, subject, lines) => {
+    expect(composeEnquiry({ ...NOTHING, ...given, craft: "The Maltmen" })).toEqual({
+      subject,
+      body: ["Hello,", "", "Could you introduce me to the Maltmen?", "", ...lines, ...EVENT_ENDS].join("\n"),
+    });
+  });
+});
+
 describe("the answer for the room of a plan they were sent", () => {
   it("says what that room is published for, and calls no number theirs, before they have given one", () => {
     expect(publishedForSentence("dinner", "saloon")).toBe("The Saloon is published for 60 seated for dinner.");

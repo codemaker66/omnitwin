@@ -101,8 +101,8 @@ export function fitReport(eventKey: EnquiryEventKey, guestsRaw: number): FitRepo
   return { eventType, guests, rooms, suggestion, alsoFits, largest };
 }
 
-/** A room's name inside a sentence: "the Robert Adam Room". */
-function roomInSentence(name: string): string {
+/** A name inside a sentence: "the Robert Adam Room", "the Maltmen". */
+function nameInSentence(name: string): string {
   return name.replace(/^The /u, "the ");
 }
 
@@ -133,7 +133,7 @@ export function fitSentence(report: FitReport, ownRoom: PublishedRoomSlug | null
   const who = `${String(guests)} ${eventType.formatPhrase}`;
   const shown = ownRoomFit(report, ownRoom);
   if (shown !== undefined) {
-    const name = roomInSentence(shown.name);
+    const name = nameInSentence(shown.name);
     if (shown.capacity === guests) return `For ${who}, ${name} holds exactly your number — published capacity ${String(shown.capacity)}.`;
     if (shown.fits) return `For ${who}, ${name} holds your number — published capacity ${String(shown.capacity)}.`;
     return `For ${who}, ${name} is published for ${String(shown.capacity)}, fewer than your number.`;
@@ -169,7 +169,7 @@ export function alsoFitsSentence(report: FitReport, ownRoom: PublishedRoomSlug |
   if (shown.fits) return "";
   return shown.slug === report.largest.slug
     ? "No room is published for more. Speak with the team about larger evenings."
-    : `No single room reaches that number — ${roomInSentence(report.largest.name)} is the largest published at ${String(report.largest.capacity)}. Speak with the team about larger evenings.`;
+    : `No single room reaches that number — ${nameInSentence(report.largest.name)} is the largest published at ${String(report.largest.capacity)}. Speak with the team about larger evenings.`;
 }
 
 /** Published wedding room-hire band for the chosen year, or null when the
@@ -203,6 +203,8 @@ export interface EnquiryDraft {
   readonly dateISO: string;
   /** The room they came from, when they came from one and keep it. */
   readonly room?: EnquiryRoom | null;
+  /** The Craft the quiz drew ("The Maltmen"), when they ask to be introduced to it. */
+  readonly craft?: string | null;
 }
 
 export function prettyEnquiryDate(dateISO: string): string | null {
@@ -241,7 +243,7 @@ function numbersAndDate(guests: number | null, when: string | null): string {
  *  given). */
 function roomLine(report: FitReport | null, room: EnquiryRoom | null): string | null {
   if (room !== null) {
-    const name = roomInSentence(ENQUIRY_ROOM_NAMES[room.slug]);
+    const name = nameInSentence(ENQUIRY_ROOM_NAMES[room.slug]);
     const named = room.from === "plan" ? `We've been looking at a plan of ${name}.` : `We'd like to ask about ${name}.`;
     return report !== null && ownRoomFit(report, room.slug)?.fits === false
       ? `${named} We know we're beyond its published capacity and would value your advice.`
@@ -255,15 +257,24 @@ function roomLine(report: FitReport | null, room: EnquiryRoom | null): string | 
 
 /** The enquiry, written out — visible on the page before it is sent, and
  *  copyable. It says what the visitor gave and names what is still open: no
- *  occasion, number or date is written that they did not give. T-616 dropped
- *  the third field, a mailto href: the composer posts to /public/enquiries
- *  now, and a link that opened the visitor's own mail app beside the send
- *  button was a second way out of the page which left no row in `enquiries`
- *  for the team to answer from. */
+ *  occasion, number or date is written that they did not give. Somebody who
+ *  asks to be introduced to a Craft asks for that first, and for nothing else
+ *  while nothing about an event is given. T-616 dropped the third field, a
+ *  mailto href: the composer posts to /public/enquiries now, and a link that
+ *  opened the visitor's own mail app beside the send button was a second way
+ *  out of the page which left no row in `enquiries` for the team to answer
+ *  from. */
 export function composeEnquiry(draft: EnquiryDraft): ComposedEnquiry {
-  const { eventKey, guests } = draft;
+  const { eventKey, guests, room = null, craft = null } = draft;
   const occasion = eventKey === null ? null : enquiryEventType(eventKey).label;
   const when = prettyEnquiryDate(draft.dateISO);
+  const introduction = craft === null ? [] : [`Could you introduce me to ${nameInSentence(craft)}?`, ""];
+  if (craft !== null && occasion === null && guests === null && when === null && room === null) {
+    return {
+      subject: "Enquiry — an introduction",
+      body: ["Hello,", "", ...introduction, "Thank you,"].join("\n"),
+    };
+  }
   const about = occasion === null
     ? guests === null ? null : `${String(guests)} guests`
     : guests === null ? occasion : `${occasion} for ${String(guests)}`;
@@ -271,12 +282,13 @@ export function composeEnquiry(draft: EnquiryDraft): ComposedEnquiry {
   const subject = known === "" ? "Enquiry" : `Enquiry — ${known}`;
   const aboutRoom = roomLine(
     eventKey === null || guests === null ? null : fitReport(eventKey, guests),
-    draft.room ?? null,
+    room,
   );
   const body = [
     "Hello,",
     "",
-    `We're considering Trades Hall for ${
+    ...introduction,
+    `${craft === null ? "We're" : "We're also"} considering Trades Hall for ${
       occasion === null ? "an event" : `a ${occasion.toLowerCase()}`
     } — ${numbersAndDate(guests, when)}.`,
     ...(aboutRoom === null ? [] : [aboutRoom]),
@@ -300,8 +312,8 @@ export function allEnquiryFitCopy(): readonly string[] {
       samples.push(composed.subject, composed.body);
     }
   }
-  // Each occasion and none, with and without a number, a date and a room, and
-  // the room come to in either way.
+  // Each occasion and none, with and without a number, a date, a room (come to
+  // in either way) and a Craft.
   const ownRooms: readonly (EnquiryRoom | null)[] = [
     ...ROOM_ORDER.flatMap((slug) => [{ slug, from: "plan" }, { slug, from: "asked" }] as const),
     null,
@@ -310,8 +322,10 @@ export function allEnquiryFitCopy(): readonly string[] {
     for (const guests of [120, null]) {
       for (const dateISO of ["2027-03-14", ""]) {
         for (const room of ownRooms) {
-          const composed = composeEnquiry({ eventKey, guests, dateISO, room });
-          samples.push(composed.subject, composed.body);
+          for (const craft of ["The Maltmen", null]) {
+            const composed = composeEnquiry({ eventKey, guests, dateISO, room, craft });
+            samples.push(composed.subject, composed.body);
+          }
         }
       }
     }
