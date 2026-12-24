@@ -304,6 +304,98 @@ describe("the dimensioned gap", () => {
   });
 });
 
+describe("one event, two visits to a room", () => {
+  const SET_BREAKFAST = "00000000-0000-4000-8000-0000000000f2";
+  const TALK = "00000000-0000-4000-8000-0000000000f3";
+  const SET_DINNER = "00000000-0000-4000-8000-0000000000f4";
+  const SPEECHES = "00000000-0000-4000-8000-0000000000f5";
+  type Entry = CalendarResponse["entries"][number];
+
+  /** A phase of the event with an id of its own. */
+  function phaseOf(id: string, startOffsetMin: number, endOffsetMin: number, name = "Setup"): Entry {
+    return { ...phase(startOffsetMin, endOffsetMin, name), id } as Entry;
+  }
+
+  /** The breakfast session, 09:00 to 11:00, and the dinner, 18:00 to 21:00. */
+  const morning = booking(-180, -60, { title: "Breakfast session" });
+  const evening = booking(360, 540, { id: BOOKING_2 });
+
+  function dayOf(...entries: Entry[]): CalendarResponse {
+    return { ...baseResponse(), turnaroundRules: RULES, entries };
+  }
+
+  function slotsOf(response: CalendarResponse): readonly DayBoardSlot[] {
+    return deriveDayBoard(response, NOW).lanes[0]?.slots ?? [];
+  }
+
+  function phaseIds(slot: DayBoardSlot | undefined): readonly string[] | undefined {
+    return slot?.phases.map((entry) => entry.id);
+  }
+
+  const twoVisits = dayOf(
+    morning,
+    evening,
+    phaseOf(SET_BREAKFAST, -240, -180),
+    phaseOf(TALK, -120, -90, "Talk"),
+    phaseOf(SET_DINNER, 240, 360),
+    phaseOf(SPEECHES, 420, 480, "Speeches"),
+  );
+
+  it("gives each visit its own set-up time and running order", () => {
+    const [breakfast, dinner] = slotsOf(twoVisits);
+    expect(phaseIds(breakfast)).toEqual([SET_BREAKFAST, TALK]);
+    expect(phaseIds(dinner)).toEqual([SET_DINNER, SPEECHES]);
+    // The dinner sets up at 16:00, not with the breakfast at 08:00, so at
+    // midday nobody is due yet and the room has five hours.
+    expect(dinner?.setupStartsAtMs).toBe(NOW + 240 * MIN);
+    expect(dinner?.state).toBe("scheduled");
+    expect(dinner?.gapBefore).toEqual({ minutes: 300, neededMinutes: 90, short: false });
+    // And the breakfast keeps its clear-down, to 12:30.
+    expect(breakfast?.segments.clearDownEndsAtMs).toBe(NOW + 30 * MIN);
+    expect(breakfast?.state).toBe("clear-down");
+  });
+
+  it("gives a phase between two visits to the next one, from the minute the first ends", () => {
+    const lastWords = phaseOf(TALK, -61, -50, "Last words");
+    const clearing = phaseOf(SET_DINNER, -60, -30, "Clear-down");
+    const [breakfast, dinner] = slotsOf(dayOf(morning, evening, lastWords, clearing));
+    expect(phaseIds(breakfast)).toEqual([TALK]);
+    // Whatever it is called: the server moves it with the dinner too.
+    expect(phaseIds(dinner)).toEqual([SET_DINNER]);
+  });
+
+  it("keeps a phase after the last visit on the last visit", () => {
+    const [breakfast, dinner] = slotsOf(dayOf(morning, evening, phaseOf(SPEECHES, 555, 600, "Clear-down")));
+    expect(phaseIds(breakfast)).toEqual([]);
+    expect(phaseIds(dinner)).toEqual([SPEECHES]);
+  });
+
+  it("treats two bookings that only touch as two visits", () => {
+    const straightAfter = booking(-60, 60, { id: BOOKING_2 });
+    const [first, second] = slotsOf(dayOf(morning, straightAfter, phaseOf(TALK, -60, -30, "Talk")));
+    expect(phaseIds(first)).toEqual([]);
+    expect(phaseIds(second)).toEqual([TALK]);
+  });
+
+  it("lets two options at overlapping hours share the evening's phases", () => {
+    const option = { kind: "hold", state: "hold" };
+    const slots = slotsOf(dayOf(
+      booking(360, 540, { ...option, rank: 1 }),
+      booking(390, 540, { ...option, rank: 2, id: BOOKING_2 }),
+      phaseOf(SET_DINNER, 240, 360),
+      phaseOf(SPEECHES, 420, 480, "Dinner"),
+    ));
+    expect(slots.map(phaseIds)).toEqual([[SET_DINNER, SPEECHES], [SET_DINNER, SPEECHES]]);
+    expect(slots.map((slot) => slot.setupStartsAtMs)).toEqual([NOW + 240 * MIN, NOW + 240 * MIN]);
+  });
+
+  it("keeps every phase on some slot", () => {
+    const shown = deriveDayBoard(twoVisits, NOW).lanes.flatMap((lane) => lane.slots.flatMap((slot) => slot.phases.map((entry) => entry.id)));
+    const read = twoVisits.entries.filter((entry) => entry.entryType === "phase").map((entry) => entry.id);
+    expect(new Set(shown)).toEqual(new Set(read));
+  });
+});
+
 describe("boundary-exact ticks", () => {
   it("names the next instant at which each slot changes, and the board's earliest", () => {
     const response = baseResponse();
