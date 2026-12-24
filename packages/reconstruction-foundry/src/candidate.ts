@@ -155,33 +155,23 @@ async function readVerifiedCandidateObject(
     throw new FoundryIntegrityError("CANDIDATE_SIZE_MISMATCH", `Candidate byte length mismatch for ${expected.key}.`);
   }
   const digest = createHash("sha256");
-  const capturedParts: Buffer[] = [];
-  let capturedBytes = 0;
+  // The one copy held in memory. It is handed out only once every byte has been checked.
+  const captured = Buffer.allocUnsafe(Math.min(captureBytes, expected.sizeBytes));
   let sizeBytes = 0;
   for await (const chunk of result.body) {
+    const offset = sizeBytes;
     sizeBytes += chunk.byteLength;
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes > expected.sizeBytes) {
       throw new FoundryIntegrityError("CANDIDATE_SIZE_MISMATCH", `Candidate object exceeded its declared size: ${expected.key}.`);
     }
-    const bytes = Buffer.from(chunk);
-    digest.update(bytes);
-    if (capturedBytes < captureBytes) {
-      const remaining = captureBytes - capturedBytes;
-      const captured = bytes.subarray(0, remaining);
-      capturedParts.push(captured);
-      capturedBytes += captured.length;
-    }
+    digest.update(chunk);
+    if (offset < captured.length) captured.set(chunk.subarray(0, captured.length - offset), offset);
   }
   const sha256 = digest.digest("hex");
   if (sizeBytes !== expected.sizeBytes || sha256 !== expected.sha256) {
     throw new FoundryIntegrityError("CANDIDATE_DIGEST_MISMATCH", `Candidate readback verification failed for ${expected.key}.`);
   }
-  return {
-    key: expected.key,
-    sha256,
-    sizeBytes,
-    captured: Buffer.concat(capturedParts, capturedBytes),
-  };
+  return { key: expected.key, sha256, sizeBytes, captured };
 }
 
 function mediaKindForReleaseFile(file: ReconstructionReleaseFile): FoundryMediaKind {

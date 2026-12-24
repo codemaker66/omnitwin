@@ -35,6 +35,7 @@ function sha256(bytes: Uint8Array): string {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await Promise.all(cleanup.splice(0).map((path) => rm(path, { recursive: true, force: true })));
 });
 
@@ -244,6 +245,34 @@ describe("private candidate commit and remote verification", () => {
       candidatePrefix: receipt.candidatePrefix,
       store: fixture.store,
     })).rejects.toThrow("missing test object");
+  });
+
+  it("checks a file from one copy of it in memory", async () => {
+    const fixture = await preparedFixture();
+    const receipt = await uploadCandidateRelease(fixture);
+    const store: CandidateObjectStore = {
+      putIfAbsent: () => Promise.reject(new Error("a check writes nothing")),
+      get: (key) => {
+        const bytes = fixture.store.bytes(key);
+        const chunkBytes = Math.ceil(bytes.length / 5);
+        const chunks = [0, 1, 2, 3, 4].map((index) =>
+          bytes.subarray(index * chunkBytes, (index + 1) * chunkBytes));
+        return Promise.resolve({ contentLength: bytes.length, body: Readable.from(chunks) });
+      },
+    };
+    const concat = vi.spyOn(Buffer, "concat");
+    const verified = await verifyRemoteCandidateRelease({
+      candidatePrefix: receipt.candidatePrefix,
+      store,
+    });
+    const joined = concat.mock.calls.map(([parts, totalLength]) =>
+      totalLength ?? parts.reduce((sum, part) => sum + part.byteLength, 0));
+    concat.mockRestore();
+    expect(verified.verifiedFiles).toEqual(receipt.verifiedFiles);
+    const joinedWhole = receipt.manifest.files
+      .filter((file) => joined.includes(file.sizeBytes))
+      .map((file) => file.path);
+    expect(joinedWhole).toEqual([]);
   });
 
   it("transfers a declared object to only its digest-addressed public key", async () => {
