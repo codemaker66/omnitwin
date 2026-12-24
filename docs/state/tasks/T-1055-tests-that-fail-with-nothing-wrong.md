@@ -3,8 +3,9 @@
 - Status: in review, in the pull request that adds this file.
 - Impact: 3. Effort: one day. Dependencies: none. No behaviour of the product changes: one option on a CI database service,
   one check of the workflows, one database suite, and an answer from a function whose only caller did not need one.
-- Source: Blake's request of 24 December 2026 to find and mend the causes of every flaky check, from CI's own data. Read:
-  every failed job, and every browser case that needed a second try, from 3 to 24 December 2026.
+- Source: the owner's request of 24 December 2026 to find and mend the causes of every flaky check, from CI's own data. A
+  script sorted the logs of all 449 failed jobs from 3 to 24 December 2026; the 84 it could not explain by the change itself,
+  and every browser case that needed a second try, were read by hand.
 
 ## What changes
 
