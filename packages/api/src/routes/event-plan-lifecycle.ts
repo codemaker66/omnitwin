@@ -13,6 +13,7 @@ import {
   HallkeeperAcknowledgementSchema,
   NotificationListQuerySchema,
   NotificationSchema,
+  toEventPlanAudienceRole,
   type EventPlanAudienceRole,
 } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
@@ -27,7 +28,7 @@ import {
   users,
 } from "../db/schema.js";
 import { authenticate, isPlatformAdmin } from "../middleware/auth.js";
-import { canAccessInternalEvent } from "../utils/query.js";
+import { canAccessInternalEvent, roleReadsInternalEvents } from "../utils/query.js";
 import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import {
   serializeAcknowledgement,
@@ -507,10 +508,11 @@ export async function eventPlanLifecycleRoutes(server: FastifyInstance, opts: { 
     const eventRow = await requireEventAccess(db, request, reply, params.data.eventId);
     if (eventRow === null) return;
 
-    const role = audienceRoleForRequest(request);
-    if (role !== "hallkeeper" && role !== "staff" && role !== "admin") {
-      return reply.status(403).send({ error: "Only hallkeepers, venue staff, or admins can acknowledge operational changes", code: "FORBIDDEN" });
-    }
+    // Anybody who works the venue's floor settles a change for all of it, a
+    // manager as well as a hallkeeper: the access above is that very rule, so
+    // nobody it lets in is turned away here. A Venviewer administrator who has
+    // no role on a floor acts as an administrator.
+    const role = roleReadsInternalEvents(request.user.role) ? toEventPlanAudienceRole(request.user.role) : "admin";
 
     const outcome = await db.transaction(async (tx) => {
       // The event first (FOR KEY SHARE), as an erasure takes it
