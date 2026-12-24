@@ -298,6 +298,22 @@ describe.skipIf(target === undefined)("saving a plan kept as one document, on th
     expect((await conflict([landed.saveId])).previousSaveLanded).toEqual({ state: "cannot-say" });
   }));
 
+  it("a browser's own save, sent again once it has lost the plan's claim secret, is a conflict that does not say that nothing landed", async () => bench.whileOpen(async () => {
+    const { plan, headers, copy } = await opened(storedPlan("rigid-groups"), MAKER, { preview: true });
+    const save = composeSave(copy, nudged(copy.document));
+    const first = saved(await bench.send(plan.id, save, headers));
+    const told = async (sent: ComposedSave) => RevisionConflictDetailsSchema.parse(
+      (await refusedWith(plan, 409, "REVISION_CONFLICT", () => bench.send(plan.id, sent, as(LINK, plan)))).details,
+    ).previousSaveLanded;
+    expect(await told(save)).toEqual({ state: "cannot-say" });
+    // A later save from the same version that names it is told where it landed, and one that names neither, that none did.
+    const later = nudged(copy.document, 0.5);
+    expect(await told(composeSave(copy, later, { previousSaveIds: [save.saveId] }))).toEqual({ state: "landed", saveId: save.saveId, revision: 2 });
+    expect(await told(composeSave(copy, later))).toEqual({ state: "none" });
+    // With the secret it is that save again.
+    expect(saved(await bench.send(plan.id, save, headers))).toEqual({ ...first, replayed: true });
+  }));
+
   it("who changed the plan is told to its venue and the platform, and to a client only of themselves; when, to everybody", async () => bench.whileOpen(async () => {
     const { plan, copy } = await opened(storedPlan("rigid-groups"), OWNER);
     const manager = PLAN_ASKERS["the venue's manager"];

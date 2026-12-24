@@ -133,9 +133,11 @@ function savedAs({ planId, reader, request }: Admitted): string {
  *
  * A save whose id was worked out from a note is spoken of to nobody who is not shown notes, whichever ids they name:
  * an answer that differed when a guessed id was right would tell them the guess was. Nor can it be said whose a save
- * was that was stored otherwise than its worked-out id says (savedAs): two people may have sent that id.
+ * was that was stored otherwise than its worked-out id says (savedAs): two people may have sent that id. And when that
+ * version was stored under the id of the save judged here, which was not answered as that one, it may be this device's:
+ * a browser that has lost the plan's claim secret since is another reader, and its save another save.
  */
-async function previousSaveLanded(tx: Transaction, plan: PlanRecord, { reader, request }: Admitted): Promise<PreviousSaveLanded> {
+async function previousSaveLanded(tx: Transaction, plan: PlanRecord, { reader, request, saveId }: Admitted): Promise<PreviousSaveLanded> {
   if (plan.revision <= request.expectedRevision) return { state: "none" };
   const revision = request.expectedRevision + 1;
   const [record] = await tx.select({ saveId: planDocumentSaves.saveId, notesInId: planDocumentSaves.notesInId, standsFor: planDocumentSaves.standsFor })
@@ -144,6 +146,7 @@ async function previousSaveLanded(tx: Transaction, plan: PlanRecord, { reader, r
     .limit(1);
   if (record !== undefined) {
     if (record.notesInId && withheldFor(reader).includes("notes")) return { state: "cannot-say" };
+    if (record.saveId === saveId) return { state: "cannot-say" };
     if (!request.previousSaveIds.includes(record.saveId)) return { state: "none" };
     if (planSaveIdKind(record.saveId) === "worked-out" && record.standsFor !== record.saveId) return { state: "cannot-say" };
     return { state: "landed", saveId: record.saveId, revision };
