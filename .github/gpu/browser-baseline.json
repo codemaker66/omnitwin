@@ -1231,6 +1231,20 @@
       ],
       "expectedStatus": "passed",
       "limits": "This is reviewed inventory admission, not execution evidence. These cases were absent from sourceRunId, sourceReports and the earlier admissions. They run in today's planner, signed in, on a phone with touch, 320 by 568 and in the first also 390 by 844, against an in-memory layout server that keeps revisions; another signed-in page moves one table and saves it by the app's own API calls, with no room drawn on it, and the phone moves another and its save is refused. The first goes through the choice, the newer version, Undo and Keep mine on that page. In the second a Keep mine meets no connection, the page closes, and the choice is made on the page opened again. They do not cover a guest, the live room (no page is on it), two rooms drawn at once, the heads-up chrome or a real screen reader. The listing was made with E2E_START_SERVER=false; its bytes carry absolute paths and its start time, so a re-listing reproduces these identities, not this hash. Every current case still requires execution in the hosted browser gate."
+    },
+    {
+      "date": "2026-12-24",
+      "reason": "The Day Board could call a room free while it was being set up for another day's event, could not open a request that has no booking, dropped the keyboard at the top of the page when what it had opened took the place of the line that was pressed, and printed only the rooms the screen was narrowed to. Whether Enter on the line really puts the browser's focus on the request's card, whether Escape and Close put it back on the line and on the booking's own card, and what a print of a narrowed board shows are the browser's own to answer.",
+      "sourceCommit": "e1da899a138b9f014a5df35b39f371433b70b210",
+      "sourceFile": "packages/web/e2e/day-board.spec.ts",
+      "sourceFileGitBlobSha256": "25a8b02340b656be57d9c2822e0bac3013d4255efc03643f40e054944a7e2471",
+      "inventoryCommand": "E2E_START_SERVER=false pnpm --filter @omnitwin/web exec playwright test e2e/day-board.spec.ts --list --project=chromium --update-snapshots=none --reporter=json",
+      "inventorySha256": "9d898e49e24685a03d98447c07570e222470cde29aa7b857ef5eac40c682de51",
+      "caseIds": [
+        "1b07f1b6eeb3a7bdbe8c-5f32695fbb8a24881926"
+      ],
+      "expectedStatus": "passed",
+      "limits": "This is reviewed inventory admission, not execution evidence. This case was absent from sourceRunId, sourceReports and the earlier admissions. It runs at one desk size, 1440 by 900, as a member of staff against intercepted answers with the clock held at 13:00: it does not cover the wall, a phone, a request whose booking is on another day, or a list that could not be read, which the component tests hold. Paper is the browser's print styles on the screen, not a printed sheet. The listing covers this one spec file, so a re-listing reproduces this identity, not this hash."
     }
   ],
   "cases": [
@@ -6281,6 +6295,17 @@
       "title": "v1 on a phone: a Keep mine that met no connection has chosen nothing, and the page opened again asks once more",
       "suitePath": [
         "planner-work-survives.spec.ts"
+      ],
+      "project": "chromium",
+      "expectedStatus": "passed"
+    },
+    {
+      "id": "1b07f1b6eeb3a7bdbe8c-5f32695fbb8a24881926",
+      "file": "day-board.spec.ts",
+      "title": "opens a request that has no booking and gives the keyboard back, and prints the whole day whatever the screen was narrowed to",
+      "suitePath": [
+        "day-board.spec.ts",
+        "Day Board"
       ],
       "project": "chromium",
       "expectedStatus": "passed"
