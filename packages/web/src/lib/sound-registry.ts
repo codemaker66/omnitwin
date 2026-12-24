@@ -241,9 +241,12 @@ export function playActivationClick(toolIndex: number): void {
 
 const chimeListeners = new Set<() => void>();
 let chimeCtx: AudioContext | null = null;
+/** The choice that this device would not store, or null when the store holds it. */
+let chimeForThisPage: boolean | null = null;
 
 /** Whether this device chimes on arrivals. Off until somebody turns it on. */
 export function isChimeEnabled(): boolean {
+  if (chimeForThisPage !== null) return chimeForThisPage;
   try {
     return deviceStorage()?.getItem(CHIME_STORAGE_KEY) === "true";
   } catch {
@@ -251,12 +254,30 @@ export function isChimeEnabled(): boolean {
   }
 }
 
-export function setChimeEnabled(value: boolean): void {
+/** Puts the choice in this device's store. Returns whether the store holds it now. */
+function storeChimeChoice(value: boolean): boolean {
+  const store = deviceStorage();
+  if (store === null) return false;
   try {
-    deviceStorage()?.setItem(CHIME_STORAGE_KEY, value ? "true" : "false");
+    store.setItem(CHIME_STORAGE_KEY, value ? "true" : "false");
+    return true;
   } catch {
-    // A full or blocked store: the setting lives for this page only.
+    // A full or blocked store. No entry means off, and a full store still lets
+    // an entry go: then the bell stays off after a reload too.
+    if (value) return false;
   }
+  try {
+    store.removeItem(CHIME_STORAGE_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The bell does what was chosen from now on. A choice that the device will
+ *  not store holds for this page, until one that it does store. */
+export function setChimeEnabled(value: boolean): void {
+  chimeForThisPage = storeChimeChoice(value) ? null : value;
   for (const listener of [...chimeListeners]) listener();
 }
 
@@ -359,9 +380,10 @@ export function chimeWorthy(
   return { arrivals, escalations };
 }
 
-/** Test seam: forget the audio context between cases. */
+/** Test seam: forget what this page holds between cases, as a reload does. */
 export function __resetChimeForTests(): void {
   chimeCtx = null;
+  chimeForThisPage = null;
 }
 
 // --- The When ribbon snap tick (goal 19 S6; opt-in, per device) ------------

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { VenueRequest } from "@omnitwin/types";
 import {
+  CHIME_STORAGE_KEY,
   __resetChimeForTests,
   chimeWorthy,
   isChimeEnabled,
@@ -30,6 +31,19 @@ class CountingAudioContext {
   createOscillator(): { type: string; frequency: { setValueAtTime(): void }; connect(): void; start(): void; stop(): void } {
     return { type: "sine", frequency: { setValueAtTime() {} }, connect() {}, start() { CountingAudioContext.started += 1; }, stop() {} };
   }
+}
+
+/** This device's own store, over a map, for as long as it takes what it is given. */
+function deviceStore(setting: string | null, takes: { set: boolean; remove: boolean }) {
+  const kept = new Map<string, string>(setting === null ? [] : [[CHIME_STORAGE_KEY, setting]]);
+  const refuse = (): never => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); };
+  return {
+    kept,
+    takes,
+    getItem: (key: string): string | null => kept.get(key) ?? null,
+    setItem: (key: string, value: string): void => { if (takes.set) kept.set(key, value); else refuse(); },
+    removeItem: (key: string): void => { if (takes.remove) kept.delete(key); else refuse(); },
+  };
 }
 
 const ME = { id: "00000000-0000-4000-8000-0000000000ff", role: "hallkeeper" };
@@ -79,6 +93,46 @@ describe("the chime setting", () => {
     expect(playArrivalChime()).toBe(true);
     expect(CountingAudioContext.created).toBe(1);
     expect(CountingAudioContext.started).toBe(4);
+  });
+
+  it("turns off for this page when the device will not store it", () => {
+    vi.stubGlobal("localStorage", deviceStore("true", { set: false, remove: false }));
+    expect(isChimeEnabled()).toBe(true);
+    setChimeEnabled(false);
+    expect(isChimeEnabled()).toBe(false);
+    expect(playArrivalChime()).toBe(false);
+    expect(CountingAudioContext.started).toBe(0);
+  });
+
+  it("stays off after a reload when the old setting could at least be removed", () => {
+    vi.stubGlobal("localStorage", deviceStore("true", { set: false, remove: true }));
+    setChimeEnabled(false);
+    expect(isChimeEnabled()).toBe(false);
+    __resetChimeForTests();
+    expect(isChimeEnabled()).toBe(false);
+  });
+
+  it("turns on for this page when there is no store at all", () => {
+    vi.stubGlobal("localStorage", undefined);
+    expect(isChimeEnabled()).toBe(false);
+    setChimeEnabled(true);
+    expect(isChimeEnabled()).toBe(true);
+    expect(playArrivalChime()).toBe(true);
+    expect(CountingAudioContext.started).toBe(2);
+    setChimeEnabled(false);
+    expect(isChimeEnabled()).toBe(false);
+  });
+
+  it("goes by the store again once it takes a setting", () => {
+    const store = deviceStore(null, { set: false, remove: false });
+    vi.stubGlobal("localStorage", store);
+    setChimeEnabled(true);
+    expect(isChimeEnabled()).toBe(true);
+    store.takes.set = true;
+    setChimeEnabled(true);
+    expect(store.kept.get(CHIME_STORAGE_KEY)).toBe("true");
+    store.kept.set(CHIME_STORAGE_KEY, "false");
+    expect(isChimeEnabled()).toBe(false);
   });
 });
 
