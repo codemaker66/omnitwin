@@ -730,7 +730,8 @@ describe("the guest list page: the desk", () => {
     expect(words.closest("[role='status']")).not.toBeNull();
     expect(words.closest("[inert]")).toBeNull();
     expect(saidByThen).toEqual([false]);
-    expect(broughtIntoSight.mock.contexts).toEqual([words]);
+    // They are brought into sight once they have been drawn.
+    await waitFor(() => { expect(broughtIntoSight.mock.contexts).toEqual([words]); });
     expect(screen.getByText("0 of 3 guests have a seat.")).toBeTruthy();
     expect(screen.queryByText("There are no guests on this list yet.")).toBeNull();
     expect((await real.open(PLAN_ID)).kind).toBe("ready");
@@ -2122,7 +2123,7 @@ describe("the guest list page: deleting", () => {
     await pressAfterTheyAdd(guest(3, "Morag Kerr"), 3);
     await waitFor(() => { expect(screen.queryByRole("button", { name: "Deleting the list…" })).toBeNull(); });
     expect(within(panel).getByText(askedAnew(3))).toBeTruthy();
-    expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Keep the list" }));
+    await waitFor(() => { expect(document.activeElement).toBe(within(panel).getByRole("button", { name: "Keep the list" })); });
     expect((await store.open(PLAN_ID)).kind).toBe("ready");
     // Nothing is going any more, so the desk is let go.
     expect(document.querySelector("[inert]")).toBeNull();
@@ -2216,7 +2217,7 @@ describe("the guest list page: deleting", () => {
     expect(words.closest("[role='status']")).not.toBeNull();
     expect(document.activeElement).toBe(within(panel).getByRole("button", { name: ASK }));
     // The button may stand at the window's foot, and these words under it.
-    expect(broughtIntoSight.mock.contexts).toEqual([words]);
+    await waitFor(() => { expect(broughtIntoSight.mock.contexts).toEqual([words]); });
     expect(await real.open(PLAN_ID)).toMatchObject({ kind: "ready", list: { guests: { length: 3 } } });
     // The change that waits is still on the page, and still waits.
     expect(currentList()).toMatchObject({ title: "Dinner", guests: { length: 1 } });

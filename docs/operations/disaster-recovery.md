@@ -33,13 +33,17 @@ measurement at the next drill.
 ### A bad release (the most likely)
 
 - **Signal:** errors rise in Sentry, or `/health/ready` fails after a deploy.
-- **Recover:**
-  - **Web:** Vercel, the project's Deployments, the last good one, **Instant Rollback**.
-  - **API:** Railway, the service's Deployments, the last good one, **Redeploy**. Railway keeps the old container
-    serving until the new one is ready, and `/health/ready` refuses while the database is behind the image's
-    migrations (T-653).
+- **Recover:** read the rules under [Current Gaps](deploy-flow-current.md#current-gaps) first, for several releases may
+  not be gone back past.
+  - **Web:** Vercel, the project's Deployments, the last good one, **Instant Rollback**, only when no rule there
+    forbids it.
+  - **API:** Railway, the service's Deployments, the last good one, **Redeploy**, which works only back to the newest
+    database change; otherwise a revert through a pull request that keeps every migration's file and its journal
+    entry ([the runbook](../RUNBOOK.md#rollback)). Railway keeps the old container serving until the new one is
+    ready, and `/health/ready` refuses while the database is behind the image's migrations (T-653).
   - **Migrations:** a migration that did damage is a database problem: go to the next section.
-- **RTO:** about 5 minutes per service (estimate). **RPO:** nothing is lost.
+- **RTO:** about 5 minutes per service, or as long as a release where only a revert is left (estimate). **RPO:** nothing is
+  lost while those rules are kept.
 
 ### Data damaged or deleted by mistake
 

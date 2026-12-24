@@ -73,7 +73,7 @@ function record(change: Partial<PlanRecord> = {}): PlanRecord {
   return {
     id: PLAN, code: "abc234", name: "A dinner", ownerId: OWNER.id, isPublicPreview: false, planFormat: 1,
     revision: 7, removals: 1, notesRemovedAt: 1, guestCount: 10, reviewStatus: "draft", reviewNote: REVIEW_NOTE,
-    updatedAt: new Date("2026-12-01T10:00:00.000Z"),
+    submittedAt: null, updatedAt: new Date("2026-12-01T10:00:00.000Z"), documentSavedAt: null,
     venue: { id: id(100), slug: "trades-hall-glasgow", name: "Trades Hall" },
     space: { id: id(101), venueId: id(100), slug: "grand-hall", name: "Grand Hall", widthM: "21.140", lengthM: "10.590", heightM: "7.000", floorPlanOutline: [] },
     ...change,
@@ -385,7 +385,7 @@ describe("where a plan stands", () => {
     expect(answer.statusCode).toBe(200);
     const { data } = PlanStateAnswerSchema.parse(json(answer));
     expect(data).toEqual({
-      revision: 12, removals: 3, notesRemovedAt: 2, reviewStatus: "submitted",
+      revision: 12, removals: 3, notesRemovedAt: 2, reviewStatus: "submitted", sentAt: null, savedSinceSent: null,
       access: { mode: "view", viewReason: "sent", withheld: [] },
       savedAt: "2026-12-01T10:00:00.000Z", guests: null, serverNow: data.serverNow,
     });
@@ -404,6 +404,24 @@ describe("where a plan stands", () => {
     expect(PlanStateAnswerSchema.parse(json(await state(server))).data.access).toEqual({ mode: "view", viewReason: "sent", withheld: ["notes", "brief"] });
     read.opening = opened("owner", { space: { ...record().space, slug: "a-room-studio-does-not-furnish" } });
     expect(PlanStateAnswerSchema.parse(json(await state(server, bearer(OWNER)))).data.access.viewReason).toBe("room-not-furnished");
+  });
+
+  it("the state says when a plan in review was sent, and that a plan kept as a document was saved when its document was", async () => {
+    const server = await serverWith();
+    const submittedAt = new Date("2026-12-24T09:30:00.123Z");
+    const documentSavedAt = new Date("2026-12-23T18:05:07.008Z");
+    const told = async (reader: PlanReader, change: Partial<PlanRecord>) => {
+      read.opening = opened(reader, { submittedAt, documentSavedAt, ...change });
+      const { sentAt, savedSinceSent, savedAt } = PlanStateAnswerSchema.parse(json(await state(server, reader === "link" ? {} : bearer(OWNER)))).data;
+      return { sentAt, savedSinceSent, savedAt };
+    };
+    const saved = { savedSinceSent: null, savedAt: "2026-12-23T18:05:07.008Z" };
+    expect(await told("owner", { planFormat: 2, reviewStatus: "submitted" })).toEqual({ sentAt: "2026-12-24T09:30:00.123Z", ...saved });
+    // Taken back it is not with the venue, though its row still holds the time. Whoever reads by link is not told.
+    expect(await told("owner", { planFormat: 2, reviewStatus: "withdrawn" })).toEqual({ sentAt: null, ...saved });
+    expect(await told("link", { planFormat: 2, reviewStatus: "submitted", isPublicPreview: true, ownerId: null })).toEqual({ sentAt: null, ...saved });
+    expect(await told("owner", { reviewStatus: "under_review", documentSavedAt: null }))
+      .toEqual({ sentAt: "2026-12-24T09:30:00.123Z", savedSinceSent: null, savedAt: "2026-12-01T10:00:00.000Z" });
   });
 
   it("a plan may be changed exactly when a save of it would be accepted", async () => {
@@ -453,14 +471,14 @@ describe("what these files can store", () => {
     for (const file of ["routes/plans.ts", "routes/plan-save-routes.ts", "services/plan-save-admit.ts", "services/plan-access.ts", "services/plan-load.ts"]) {
       const text = source(file);
       expect(text, file).not.toMatch(/\.(insert|update|delete)\(/u);
-      expect(text, file).not.toMatch(/planDocumentSaves|plan_document_saves|(?:from|import\() ?"[^"]*plan-document-write/u);
+      expect(text, file).not.toMatch(/planDocumentSaves|plan_document_saves|(?:from|import\() ?"[^"]*plan-document-(?:write|make)/u);
       expect(text, file).not.toMatch(/\bINSERT\b|\bUPDATE\b|\bDELETE\b/u);
     }
   });
 
   it("the closed saving refuses every save and every new plan, and reads both switches as closed", async () => {
     const log = Fastify().log;
-    expect(await closedSaving.open()).toBe(false);
+    expect(await closedSaving.open(log)).toBe(false);
     expect(await closedSaving.switches({} as never)).toBe(SWITCHES_CLOSED);
     expect(await closedSaving.make({ id: PLAN, venueSlug: "trades-hall-glasgow", spaceSlug: "grand-hall" }, { user: null, claimSecret: null }, "127.0.0.1", log))
       .toEqual({ kind: "refused", status: 409, body: NOT_OPEN });

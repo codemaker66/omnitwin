@@ -47,4 +47,15 @@ for (const [what, address, block] of [["not asked for", "/legal/privacy", false]
   console.log(`LAB ${label} profiler ${what}: button ${await tab.getByRole("button", { name: /profiler/i }).count()}, its file sent ${sent.filter((s) => s.path.includes("PerfOverlay-")).length}, ${address} reads "${(await tab.locator("body").innerText()).trim().replace(/\s+/g, " ").slice(0, 90)}"`);
   await tab.close();
 }
+// Every address of the site that opens without a venue's own records: its styles in the page's order, its release, and what went wrong.
+const ADDRESSES = ["/", "/plan", "/login", "/register", "/onboard", "/oauth-consent", "/landing", "/welcome", "/demo", "/fresh", "/living-hall", "/editor", "/blueprint", "/blueprint/none", "/v/trades-hall/plan", "/pricing", "/trades-house", "/trades-hall-leaflet", "/trades-house/leaflet", "/trades-house/discover-your-craft", "/quiz", "/captures", "/venues/trades-hall/captures", "/room/grand-hall", "/tour", "/venues/trades-hall/twin", "/venues/trades-hall/rooms/grand-hall", "/legal/privacy", "/legal/terms", "/legal/accessibility", "/proposal/none", "/plan-view/none", "/hallkeeper/none", "/hallkeeper/today", "/hallkeeper/rooms", "/dashboard", "/diary", "/event-architect", "/events/none", "/account/allergy-notes", "/work-in-progress", "/no-such-page"];
+let named = 0; for (const address of ADDRESSES) {
+  const tab = await plain.newPage(); const faults = []; tab.on("pageerror", (e) => { if (!/Clerk/.test(String(e))) faults.push(String(e).slice(0, 160)); }); sent = [];
+  await tab.goto(origin + address, { waitUntil: "load" }); let last = -1; for (let t = 0; t < 12; t += 1) { await tab.waitForTimeout(500); if (t > 3 && sent.length === last) break; last = sent.length; }
+  const styles = await tab.evaluate(() => [...document.querySelectorAll('link[rel="stylesheet"]')].map((l) => l.getAttribute("href").split("/").pop().replace(/-[\w-]{8}\.css$/, "")));
+  const release = await tab.evaluate(() => document.querySelector('meta[name="venviewer-release"]')?.getAttribute("content") ?? ""); if (release !== "") named += 1; const missing = sent.filter((s) => s.status === 404 && s.path.startsWith("/assets/")).length;
+  console.log(`LAB ${label} styles in the page's order, ${address}${new URL(tab.url()).pathname === address ? "" : ` (goes to ${new URL(tab.url()).pathname})`}: ${styles.join(" ")}; release ${release.slice(0, 7) || "NOT NAMED"}; files missing ${missing}; page errors ${faults.length}${faults.length > 0 ? ` ${faults[0]}` : ""}`);
+  rows.push({ page: address, styles, release, missing, faults }); await tab.close();
+}
+console.log(`LAB ${label} addresses whose page names the release: ${named} of ${ADDRESSES.length}`);
 await plain.close(); writeFileSync(join(OUT, `visits-${label}.json`), JSON.stringify(rows, null, 1)); server.close(); api.close(); process.exit(0);

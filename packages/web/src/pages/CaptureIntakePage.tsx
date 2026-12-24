@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -82,7 +82,9 @@ export function CaptureIntakePage(): ReactElement {
     return () => { controller.abort(); };
   }, [reloadToken]);
 
-  useEffect(() => {
+  // With the drawing itself, not after it: a press that came in between would
+  // have its mark taken by the answer before it.
+  useLayoutEffect(() => {
     // Only now is the page as short as it stays while it reads. A glide begun
     // before that can end with the heading under the staff header.
     if (state.kind === "loading" && answersPress.current) headingRef.current?.scrollIntoView({ block: "center" });

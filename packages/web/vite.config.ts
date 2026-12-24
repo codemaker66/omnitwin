@@ -1,6 +1,5 @@
 import { defineConfig, loadEnv, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
-import { sentryVitePlugin } from "@sentry/vite-plugin";
 import {
   assertRequiredProductionEnv,
   getSentrySourceMapUploadConfig,
@@ -13,7 +12,7 @@ import { venueStructuredDataPlugin } from "./src/lib/venue-structured-data-plugi
 import { routeDocumentsPlugin } from "./src/lib/route-documents-plugin";
 import { homeRoutePreloadPlugin } from "./src/lib/home-route-preload-plugin";
 import { releaseMetaPlugin, settingsThatNameARelease } from "./src/lib/release-meta-plugin";
-import { sentryUploadOptions } from "./src/lib/sentry-upload";
+import { sentryPlugins, sentryUploadOptions } from "./src/lib/sentry-upload";
 import { modulesSharedWithTheEntry, type ModuleGraph } from "./src/lib/shared-chunk";
 
 // ---------------------------------------------------------------------------
@@ -74,7 +73,7 @@ export default defineConfig(({ mode }) => {
   const splatBaseUrl = resolveBuildSplatBaseUrl(env);
 
   if (sentrySourceMapUpload !== null) {
-    plugins.push(...sentryVitePlugin(sentryUploadOptions(sentrySourceMapUpload)));
+    plugins.push(...sentryPlugins(sentryUploadOptions(sentrySourceMapUpload)));
   }
 
   return {

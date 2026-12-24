@@ -1,6 +1,6 @@
 # T-1058: a release costs a returning visitor only what changed, and what nobody uses is gone
 
-- Status: In progress
+- Status: In review
 - In the pull request that adds this file. The web app's build, the API's unused code, the notes. No database change.
 - Impact: 3. Effort: one day. Dependencies: none.
 - Source: The owner asked on 24 December for the whole project to be read for what is broken, inconsistent, slow or no longer
@@ -20,6 +20,11 @@
   script now (`settingsThatNameARelease`).
 - What the first script shares with the pages has a file of its own (`app-shared`), and so has the schema library (`zod`).
   Before, every page imported the first script, which names every page's file: one changed word on one desk renamed them all.
+- The error reporter marks each script, so that a report finds its source map. It makes the mark from the script's code while
+  the names of the other scripts are still stand-ins that the bundler counts up, so one page more in a release gave every
+  script that names another a new mark, and with it a new name. The mark is made again from the script's own code and from
+  what each script holds (`steady-marks-plugin.ts`). No two scripts can share one, which would send a report to the wrong
+  source map; and neither the folder of the build nor a package installed beside another moves it.
 - The performance profiler comes only with `?profiler=1`, or in development.
 - The dashboard no longer brings the asset registry for one list of four words (`runtime-package-status.ts`).
 
@@ -31,9 +36,11 @@
   two older sets of furniture pictures (replaced in October).
 
 **What the notes say.** The runbook, the production playbook, the READMEs, the release checklist, the deploy flow and the
-settings templates were checked against the code and the live site. The runbook had left out one of the three sign-in events
+settings templates were checked against the code and the live site. Where they tell somebody how to go back to an older
+release, they now send the reader to the rules first, and say how far the API's Redeploy reaches: back to the newest
+database change and no further. The runbook had left out one of the three sign-in events
 the server needs: without `user.deleted`, someone removed at the sign-in service keeps their role here.
-`settings-templates.test.ts` starts the API's settings from its production template, so the template cannot fall behind again.
+`settings-templates.test.ts` starts the API's settings from its production template, so a template it would not start with fails a test.
 
 ## Checked
 
@@ -48,13 +55,18 @@ by Chromium with its cache kept, and the server counted what it sent; the last t
 | Staff dashboard | 502 KiB, now 0 | 502, now 205 KiB | 544, now 527 KiB |
 | Hallkeeper's sheet | 206 KiB, now 0 | 206, now 11 KiB | 223, now 216 KiB |
 
+- One line changed on one desk of the dashboard, and released: somebody back on the dashboard downloaded 71 files, 502 KiB,
+  and now downloads 2 files, 205 KiB (the first script and the dashboard's own). Back on the front page it was 19 files,
+  163 KiB; on the planner 96 files, 1,321 KiB; on the hallkeeper's sheet 45 files, 206 KiB. On each it is now 1 file, 11 KiB.
+  In the whole app 200 of 257 files got new names, and now 2 of 265 do.
 - 93 of the 220 releases between 10 and 24 December changed no web or shared code.
 - `shared-chunk.test.ts` builds a small site twice with the real bundler and the real reporter and compares the files' names;
   `hud-chunk-isolation.test.ts` checks the site CI built. Seven old faults were put back, one at a time, and each turned its
   test red.
 - The front page, the planner and the sign-in page look the same as before, on a phone and a desktop. The signed-in pages
   open from a built site (12 browser cases).
-@@CHECK@@
+- `bash scripts/check.sh` passes in a fresh clone: lint, types, 158 API, 30 shared and 404 web test files. The 166 API files
+  that need a database were skipped there; no query, migration or access rule is changed.
 - Not checked: the live site, a real upload of source maps, a real sign-in, a real phone. After the release: the page names
   its commit, an error report carries it, and a second release leaves the names of the unchanged files as they were.
 

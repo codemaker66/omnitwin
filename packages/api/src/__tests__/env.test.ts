@@ -56,10 +56,8 @@ describe("validateEnv", () => {
   it("accepts optional Clerk keys", () => {
     const env = validateEnv({
       DATABASE_URL: "postgresql://user:pass@host/db",
-      CLERK_PUBLISHABLE_KEY: "pk_test_abc",
       CLERK_SECRET_KEY: "sk_test_xyz",
     });
-    expect(env.CLERK_PUBLISHABLE_KEY).toBe("pk_test_abc");
     expect(env.CLERK_SECRET_KEY).toBe("sk_test_xyz");
   });
 
@@ -67,7 +65,6 @@ describe("validateEnv", () => {
     const env = validateEnv({
       DATABASE_URL: "postgresql://user:pass@host/db",
     });
-    expect(env.CLERK_PUBLISHABLE_KEY).toBeUndefined();
     expect(env.CLERK_SECRET_KEY).toBeUndefined();
   });
 

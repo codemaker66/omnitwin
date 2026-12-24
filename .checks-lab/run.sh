@@ -2,7 +2,10 @@
 # run.sh <part>, from the root of the clone. What it finds goes into lab-out/, and result lines begin with LAB.
 set -uo pipefail
 PART=$1; ROOT=$PWD; OUT=$ROOT/lab-out; LAB=$ROOT/.checks-lab; mkdir -p "$OUT"; export LAB_DIR=$OUT; rc=0
-BASE=$(git merge-base origin/master HEAD)
+# The branch of this lab grew from an older master: the change is put as one commit on the master it stands on.
+ON=4123ff5fa79b515b8a55ea98cd31cc4429a69008
+ONE=$(git -c user.name=lab -c user.email=lab@example.invalid commit-tree 'HEAD^{tree}' -p $ON -m "the change, on the master it stands on") && git checkout -q -B lab "$ONE"
+BASE=$(git merge-base origin/master HEAD); [ "$BASE" = $ON ] || { echo "LAB the change does not stand on $ON"; exit 9; }
 say() { echo "LAB $*"; }
 step() { # <label> <expected exit> <command...>
   local label=$1 want=$2 log s=$SECONDS code; shift 2; log=$OUT/$(echo "$label" | tr -c 'a-zA-Z0-9\n' '-' | cut -c1-70).log
@@ -23,15 +26,20 @@ plant() { # <package> <file> <perl edit> <test> <label>: the old fault back once
 }
 one() { # <web folder> <label> <release> <touched file>
   local s=$SECONDS; cd "$1"; cp "$LAB/vite.lab.config.ts" ./vite.lab.config.ts
+  if grep -q 'export function sentryPlugins' src/lib/sentry-upload.ts 2>/dev/null; then echo 'export { sentryPlugins, sentryUploadOptions } from "./src/lib/sentry-upload";'
+  else echo 'export const sentryPlugins = undefined, sentryUploadOptions = undefined;'; fi > lab-own.ts
   LAB_OUT=$ROOT/../dist-$2 LAB_STATS=$OUT/chunks-$2.json LAB_RELEASE=$3 VITE_SENTRY_RELEASE=$3 VERCEL_GIT_COMMIT_SHA=$3 VITE_VERCEL_GIT_COMMIT_SHA=$3 VITE_VERCEL_URL=site-$3.example VITE_VERCEL_DEPLOYMENT_ID=dpl_$3 VITE_VERCEL_GIT_COMMIT_MESSAGE="release $3" VITE_VERCEL_ENV=production VITE_CLERK_GOOGLE_SIGN_IN_ENABLED=true LAB_TOUCH=${4:-} \
     VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck NODE_OPTIONS=--max-old-space-size=6144 pnpm exec vite build --config vite.lab.config.ts > "$OUT/build-$2.log" 2>&1
-  local code=$?; rm -f vite.lab.config.ts; say "built $2: exit $code in $((SECONDS - s)) s"; grep -iE "circular|warn|error" "$OUT/build-$2.log" | sort | uniq -c | head -8 | cut -c1-260 | sed 's/^/LAB   /'; [ $code = 0 ] || rc=1; cd "$ROOT"
+  local code=$?; rm -f vite.lab.config.ts lab-own.ts; say "built $2: exit $code in $((SECONDS - s)) s"; grep -iE "circular|warn|error" "$OUT/build-$2.log" | sort | uniq -c | head -8 | cut -c1-260 | sed 's/^/LAB   /'; [ $code = 0 ] || rc=1; cd "$ROOT"
 }
 A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; DESK=components/dashboard/StuckWork.tsx
+names() { # <label> <first> <next>: two builds of one kind
+  node "$LAB/names.mjs" "$1" "$ROOT/../dist-$2" "$OUT/chunks-$2.json" "$ROOT/../dist-$3" "$OUT/chunks-$3.json" || { rc=1; say "$1: NOT AS WANTED"; }
+}
 three() { # <web folder> <label>: a release, the next with the same code, the next with one desk changed; then who downloads what
   one "$1" "$2" $A; one "$1" "$2-next" $B; one "$1" "$2-desk" $B $DESK
   cd "$ROOT/packages/web"; node "$LAB/routes.mjs" "$2" "$ROOT/../dist-$2" "$ROOT/../dist-$2-next" "$ROOT/../dist-$2-desk" || rc=1
-  timeout 600 node "$LAB/visit.mjs" "$2" "$ROOT/../dist-$2" "$ROOT/../dist-$2-next" "$ROOT/../dist-$2-desk" || { rc=1; say "visit $2 did not finish"; }; cd "$ROOT"
+  timeout 900 node "$LAB/visit.mjs" "$2" "$ROOT/../dist-$2" "$ROOT/../dist-$2-next" "$ROOT/../dist-$2-desk" || { rc=1; say "visit $2 did not finish"; }; cd "$ROOT"
 }
 case $PART in
 check)
@@ -41,9 +49,10 @@ api)
   say "API suites: ${t[*]}"; suites api "${t[@]}"
   cp packages/api/.env.production.example "$OUT/keep.txt"; git show "$BASE:packages/api/.env.production.example" > packages/api/.env.production.example
   cd packages/api; step "PLANT the old settings template" 1 pnpm exec vitest run src/__tests__/settings-templates.test.ts; why "PLANT the old settings template"; cd "$ROOT"; cp "$OUT/keep.txt" packages/api/.env.production.example; rm "$OUT/keep.txt"
-  step "tooling tests of .github" 0 node --test .github/scripts/*.test.mjs .github/gpu/*.test.mjs;;
-knip)
-  for c in knip knip-notests; do VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck DATABASE_URL=postgresql://nobody:nobody@127.0.0.1:1/none pnpm dlx knip@5 -c "$LAB/$c.json" --reporter json --no-exit-code --no-progress > "$OUT/$c.json" 2> "$OUT/$c.err.txt"; say "$c exit $? $(wc -c < "$OUT/$c.json") bytes"; head -c 300 "$OUT/$c.err.txt" | grep -a ERROR | sed 's/^/LAB   /'; sed 's/\x1b\[[0-9;]*m//g' "$OUT/$c.err.txt" | grep -aE '^(Error|ERROR|Reason)' | head -3 | sed 's/^/LAB   /'; done;;
+  step "tooling tests of .github" 0 node --test .github/scripts/*.test.mjs .github/gpu/*.test.mjs; grep -aE "^[^ ]+ (tests|pass|fail|skipped) [0-9]+" "$OUT"/tooling-tests-of--github*.log | sed 's/^/LAB   /'
+  # The unused-code tool: it must answer, and its answer is counted, so that "nothing found" cannot be "nothing said".
+  for c in knip knip-notests; do VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck DATABASE_URL=postgresql://nobody:nobody@127.0.0.1:1/none pnpm dlx knip@5 -c "$LAB/$c.json" --reporter json --no-exit-code --no-progress > "$OUT/$c.json" 2> "$OUT/$c.err.txt"; say "$c exit $? $(wc -c < "$OUT/$c.json") bytes"; head -c 300 "$OUT/$c.err.txt" | grep -a ERROR | sed 's/^/LAB   /'; sed 's/\x1b\[[0-9;]*m//g' "$OUT/$c.err.txt" | grep -aE '^(Error|ERROR|Reason)' | head -3 | sed 's/^/LAB   /'; done
+  node -e 'for (const c of ["knip", "knip-notests"]) { let o; try { o = JSON.parse(require("fs").readFileSync(process.argv[1] + "/" + c + ".json", "utf8")); } catch (e) { console.log("LAB " + c + ": NO ANSWER"); process.exitCode = 1; continue; } const n = {}; for (const i of o.issues ?? []) for (const [k, v] of Object.entries(i)) if (Array.isArray(v)) n[k] = (n[k] ?? 0) + v.length; console.log("LAB " + c + " answers: " + (o.files ?? []).length + " files, " + JSON.stringify(n)); if ((o.issues ?? []).length === 0) process.exitCode = 1; }' "$OUT" || rc=1;;
 web)
   suites types src/__tests__/event-plan-lifecycle.test.ts src/__tests__/asset-version.test.ts src/__tests__/enquiry-module-imports.test.ts
   suites web src/lib/__tests__/shared-chunk.test.ts src/observability/__tests__/page-release.test.ts src/components/__tests__/PerfOverlayMount.test.tsx \
@@ -55,6 +64,11 @@ web)
     src/__tests__/house-tokens.test.ts src/__tests__/sspp-performance-budget.test.ts src/__tests__/public-claim-guard.test.ts
   plant web src/lib/sentry-upload.ts 's/inject: false,/inject: true,/' src/lib/__tests__/shared-chunk.test.ts "the reporter writes the release into each script"
   plant web src/lib/release-meta-plugin.ts 's/\|\| name\.startsWith\("VITE_VERCEL_"\)//' src/lib/__tests__/shared-chunk.test.ts "the deployment left among the settings"
+  plant web src/lib/steady-marks-plugin.ts 's/if \(mark === undefined\) return null;/if (mark !== "") return null;/' src/lib/__tests__/shared-chunk.test.ts "the reporter's own marks, which follow the count"
+  plant web src/lib/steady-marks-plugin.ts 's/holds\.get\(standIn\) \?\? standIn/""/' src/lib/__tests__/shared-chunk.test.ts "the count left out, and nothing said of the file that is opened"
+  plant web src/lib/steady-marks-plugin.ts 's/code: code\.replaceAll\(mark,/code: code.replace(mark,/' src/lib/__tests__/shared-chunk.test.ts "the mark in one of its two places only"
+  plant web src/lib/steady-marks-plugin.ts 's/relative\(root, path\)/path/' src/lib/__tests__/shared-chunk.test.ts "the folder of the build in the mark"
+  plant web src/lib/steady-marks-plugin.ts 's/\.replace\(INSTALLED_BESIDE, "\$1"\)//' src/lib/__tests__/shared-chunk.test.ts "what a package was installed beside in the mark"
   plant web src/observability/sentry.ts 's/\Qinitialized = false;\E/initialized = false; const everySetting: Record<string, unknown> = import.meta.env; void everySetting;/' src/observability/__tests__/page-release.test.ts "the settings used whole"
   plant web src/observability/sentry.ts 's/VITE_SENTRY_RELEASE: pageRelease\(\)/VITE_SENTRY_RELEASE: undefined/' src/observability/__tests__/page-release.test.ts "error reports without the release"
   plant web src/main.tsx 's#\Qimport { PerfOverlayMount } from "./components/PerfOverlayMount.js"\E#import { PerfOverlay as PerfOverlayMount } from "./components/PerfOverlay.js"#' src/components/__tests__/PerfOverlayMount.test.tsx "the profiler in the entry"
@@ -68,10 +82,35 @@ browser-after)
   # The three checks CI runs on the site it built, on this one, with the public folder beside it.
   cd packages/web; rm -rf dist; cp -r "$ROOT/../dist-after" dist; cp -rn public/. dist/
   step "CI's checks of the built site" 0 env REQUIRE_WEB_DIST=1 pnpm exec vitest run src/__tests__/twin-chunk-budget.test.ts src/__tests__/public-copy-sweep.test.ts src/__tests__/hud-chunk-isolation.test.ts
-  say "pages naming the release: $(grep -rl 'venviewer-release' dist --include=*.html | wc -l) of $(find "$ROOT/../dist-after" -name '*.html' | wc -l) built"; cd "$ROOT"
+  n=$(grep -rl 'venviewer-release" content="'$A dist --include=*.html | wc -l); all=$(find "$ROOT/../dist-after" -name '*.html' | wc -l); say "pages naming the release: $n of $all built"; [ "$n" = "$all" ] || rc=1; cd "$ROOT"
+  names steady-next after after-next; names steady-desk after after-desk
   # The old fault, on the real site: with the release in each script the same check must go red.
   U=packages/web/src/lib/sentry-upload.ts; cp $U "$OUT/keep"; sed -i 's/inject: false,/inject: true,/' $U; one "$ROOT/packages/web" planted $A; cp "$OUT/keep" $U
   cd packages/web; rm -rf dist; cp -r "$ROOT/../dist-planted" dist; step "PLANT the release in each script of the real site" 1 env REQUIRE_WEB_DIST=1 pnpm exec vitest run src/__tests__/hud-chunk-isolation.test.ts; why "PLANT the release in each script of the real site";;
+neighbours)
+  # Real neighbouring versions of the project, each with this change's build settings laid over it, and as it was.
+  git diff "$BASE" HEAD -- packages/web/src packages/web/vite.config.ts packages/types/src ':(exclude)*__tests__*' > "$OUT/settings.diff"; say "laid over: $(grep -c '^diff' "$OUT/settings.diff") files"; prev=""
+  for v in 3eb6af95ff 7a06fcd020 6c20f24c05 691f1569bf; do
+    git worktree add -q ../v-$v $v && (cd ../v-$v && pnpm install --frozen-lockfile --prefer-offline && pnpm --filter @omnitwin/types build) > "$OUT/install-$v.log" 2>&1; say "$v: $(git log -1 --format=%s $v | cut -c1-110), install exit $?"
+    one "$ROOT/../v-$v/packages/web" $v-old $v
+    (cd ../v-$v && git apply "$OUT/settings.diff" && pnpm --filter @omnitwin/types build) > "$OUT/laid-$v.log" 2>&1; code=$?; say "$v: settings laid over, exit $code"; [ $code = 0 ] || { rc=1; tail -5 "$OUT/laid-$v.log" | sed 's/^/LAB   /'; }
+    LAB_MARKS=steady one "$ROOT/../v-$v/packages/web" $v-steady $v; LAB_MARKS=theirs one "$ROOT/../v-$v/packages/web" $v-theirs $v; LAB_MARKS=none one "$ROOT/../v-$v/packages/web" $v-no-marks $v
+    if [ -n "$prev" ]; then
+      for kind in old theirs steady no-marks; do names "$kind $prev to $v" $prev-$kind $v-$kind; done
+      for kind in old steady; do node "$LAB/routes.mjs" "$kind-$prev" "$ROOT/../dist-$prev-$kind" "$ROOT/../dist-$v-$kind" || rc=1; done
+    fi; prev=$v
+  done
+  node "$LAB/styles.mjs" "$ROOT/../dist-$prev-old" "$OUT/chunks-$prev-old.json" "$ROOT/../dist-$prev-steady" "$OUT/chunks-$prev-steady.json" || { rc=1; say "styles: NOT AS WANTED"; };;
+browser-added)
+  # The real site with one page more, and with one part that two older pages begin to share; then the same code in another folder; then a report.
+  for kind in steady theirs no-marks; do
+    export LAB_MARKS=${kind/no-marks/none}; one "$ROOT/packages/web" $kind $A; LAB_ADD=page one "$ROOT/packages/web" $kind-page $A; LAB_ADD=part one "$ROOT/packages/web" $kind-part $A
+    names "$kind, a page added" $kind $kind-page; names "$kind, a shared part added" $kind $kind-part
+  done; export LAB_MARKS=steady
+  git worktree add -q ../elsewhere/another/folder HEAD && (cd ../elsewhere/another/folder && pnpm install --frozen-lockfile --prefer-offline && pnpm --filter @omnitwin/types build) > "$OUT/install-elsewhere.log" 2>&1; one "$ROOT/../elsewhere/another/folder/packages/web" elsewhere $A
+  names "steady, built in another folder" steady elsewhere; if diff -rq "$ROOT/../dist-steady/assets" "$ROOT/../dist-elsewhere/assets" > "$OUT/elsewhere.txt"; then say "another folder: every file the same"; else say "another folder: $(wc -l < "$OUT/elsewhere.txt") files differ"; rc=1; fi
+  LAB_MAPS=1 LAB_THROW=1 VITE_SENTRY_DSN=http://public@127.0.0.1:4318/1 one "$ROOT/packages/web" report $A
+  cd packages/web; timeout 120 node "$LAB/report.mjs" "$ROOT/../dist-report" || { rc=1; say "report: NOT AS WANTED"; }; cd "$ROOT";;
 browser-site)
   # The site as CI builds it, with the test sign-in, and the pages a signed-in person opens.
   # Left out: three cases that open a captured room, which a built site outside a preview keeps closed.

@@ -164,7 +164,8 @@ Lint, typecheck, build and the smaller packages' tests run on both, and a push
 to master is always run in full. `.github/scripts/package-scope.mjs` holds the
 rule, and the `changes` job states its conditions and what stands in the release
 gate's place for an API-only change (the committed-source policy run by the
-scope job, no GPU run owed, and Test requiring the gate tooling). The two
+scope job, no GPU run owed, and Test requiring the gate tooling). A task's
+record file beside the change does not switch either path off. The two
 packages do not import each other, but tests read files across the line. Every
 file or folder that a skipped job reads in the other package is named in
 `LEFT_IN_FULL_SCOPE` in that script, and a change to one of them runs every job;

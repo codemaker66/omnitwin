@@ -24,6 +24,8 @@ import {
   markEventBriefReaderUnavailable,
   useEventBriefReaderAvailable,
 } from "../../hooks/use-event-brief-reader-available.js";
+import { useFigureFault } from "../../hooks/use-figure-fault.js";
+import { budgetRefusal, parsePoundsToMinor } from "../../lib/money-input.js";
 import { ActivityIndicator } from "../shared/Activity.js";
 import "./EventBriefReader.css";
 
@@ -341,6 +343,8 @@ export function EventBriefReader({ venueId, spaceId, roomName, onFill }: EventBr
     }
   };
 
+  const budget = useFigureFault(values?.budgetPounds ?? "", parsePoundsToMinor, budgetRefusal);
+
   const change = <K extends PreviewKey>(key: K, value: PreviewValues[K]): void => {
     setValues((current) => current === null ? current : { ...current, [key]: value });
     setTouched((current) => new Set(current).add(key));
@@ -514,10 +518,15 @@ export function EventBriefReader({ venueId, spaceId, roomName, onFill }: EventBr
                 {SERVICE_CHOICES.map((choice) => <option key={choice} value={choice}>{SERVICE_LABELS[choice]}</option>)}
               </select>
             </label>
-            <label>
-              <span>Budget in GBP {mark("budgetPounds")}</span>
-              <input type="text" inputMode="decimal" value={values.budgetPounds} onChange={(event) => { change("budgetPounds", event.target.value); }} />
-            </label>
+            <div>
+              <label>
+                <span>Budget in GBP {mark("budgetPounds")}</span>
+                <input type="text" inputMode="decimal" value={values.budgetPounds}
+                  aria-invalid={budget.fault !== null} aria-describedby={budget.fault === null ? undefined : budget.faultId}
+                  onBlur={budget.leave} onChange={(event) => { change("budgetPounds", event.target.value); }} />
+              </label>
+              {budget.fault !== null && <p className="ea-reading__fault" id={budget.faultId} role="alert">{budget.fault}</p>}
+            </div>
             <label>
               <span>Date {mark("preferredDate")}</span>
               <input type="date" value={values.preferredDate} onChange={(event) => { change("preferredDate", event.target.value); }} />

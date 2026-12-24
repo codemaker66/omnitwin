@@ -69,9 +69,12 @@ dashboards before a release.
   and post-deploy smoke checks.
 - Railway is configured for `numReplicas: 1`, so API deploys should be treated
   as a single-instance replacement unless the Railway dashboard says otherwise.
-- Rollback is manual: redeploy the previous provider deployment or revert and
-  push a new commit. Database rollback is not automatic and must follow
-  expand-contract discipline.
+- Rollback is manual: redeploy an earlier provider deployment, the API's only
+  back to the newest database change
+  ([deploy ordering](../engineering/deploy-ordering.md#reversing-a-data-migration-and-rolling-back-past-one)),
+  or revert through a pull request that keeps every migration's file and its
+  journal entry. No rule below may be broken either way. Database rollback is not
+  automatic and must follow expand-contract discipline.
   - Standing rule, in force from 3 December 2026: while a web build from before
     #388 (merge `4af5bc3b134fff3c1528dc189f369bb0ce23fe0c`) could still be
     served, never roll the API back past #507 (T-759's API half, merge

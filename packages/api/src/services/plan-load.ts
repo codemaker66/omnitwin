@@ -27,6 +27,7 @@ import {
   openPlanFor,
   planAccessOf,
   planClass,
+  planSavedAt,
   readPieces,
   storedValue,
   type PlanAccessNow,
@@ -37,6 +38,7 @@ import {
   type ReadPlanSwitches,
   type Transaction,
 } from "./plan-access.js";
+import { sentAtOf, venueNoteOf } from "./plan-review-facts.js";
 
 // ---------------------------------------------------------------------------
 // Opening a plan (T-925)
@@ -170,7 +172,7 @@ function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, cal
         removals: plan.removals,
         revision: plan.revision,
         guestCount: plan.guestCount,
-        savedAt: plan.updatedAt.toISOString(),
+        savedAt: planSavedAt(plan),
       },
       venue: plan.venue,
       space: {
@@ -195,7 +197,10 @@ function envelopeFor({ plan, reader, held, access, reviewStatus }: PlanRead, cal
       },
       review: {
         status: reviewStatus,
-        note: byLink ? null : plan.reviewNote,
+        note: byLink ? null : venueNoteOf(reviewStatus, plan.reviewNote),
+        sentAt: byLink ? null : sentAtOf(reviewStatus, plan.submittedAt),
+        // No send records which version went yet.
+        savedSinceSent: null,
         // The versions a planner can open are kept from the first send that
         // freezes a document; none has been.
         sentVersion: null,

@@ -123,7 +123,7 @@ Tick each box when done. After each one, set the credential(s) on the site that 
    - Save. Then click the newly-created endpoint and copy its **Signing Secret** (starts `whsec_...`).
 7. ✅ Send Claude:
    ```
-   CLERK_PUBLISHABLE_KEY=pk_live_...
+   VITE_CLERK_PUBLISHABLE_KEY=pk_live_...   # for the web app; the API reads only the two below
    CLERK_SECRET_KEY=sk_live_...
    CLERK_WEBHOOK_SECRET=whsec_...   # once you've set the endpoint URL
    ```
@@ -218,14 +218,11 @@ Tick each box when done. After each one, set the credential(s) on the site that 
 1. Go to https://dashboard.stripe.com/register
 2. Fill out the business info. You **can** do this before incorporating — Stripe lets sole traders accept payment — but for billion-dollar customers you'll eventually want a Ltd company (see Phase 7.3).
 3. Enable **Stripe Tax** (Settings → Tax) so VAT/GST gets calculated automatically.
-4. Settings → Developers → API Keys. Copy:
-   - Publishable key (`pk_live_...` or `pk_test_...` — use test while building)
-   - Secret key (`sk_...`)
+4. Settings → Developers → API Keys. Copy the secret key (`sk_test_...` while building, `sk_live_...` later). Nothing uses the publishable key.
 5. Settings → Developers → Webhooks → **+ Add endpoint**. URL: `https://api.your-domain.com/webhooks/stripe` (you'll set this up after Phase 3). Events: `customer.subscription.*`, `invoice.*`. Copy the signing secret (`whsec_...`).
 6. ✅ Send Claude:
    ```
    STRIPE_SECRET_KEY=sk_live_...
-   STRIPE_PUBLISHABLE_KEY=pk_live_...
    STRIPE_WEBHOOK_SECRET=whsec_...
    ```
 7. **Decision I need from you:** your pricing model. Options:

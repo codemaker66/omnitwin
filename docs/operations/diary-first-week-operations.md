@@ -49,13 +49,16 @@ Work top-down; the suite is serial, so an early failure skips later tests
 `curl https://api.venviewer.com/health/version`. If the SHA is right but
 health fails, check Railway service logs for a crash loop (an env-schema
 refusal prints exactly which variable is missing — `env.ts` fails fast).
-Rollback: redeploy the previous Railway deployment ([deploy flow](deploy-flow-current.md),
-whose "Current Gaps" name the rollbacks that lose work).
+Rollback: read the rules under [Current Gaps](deploy-flow-current.md#current-gaps) first, for
+several releases may not be gone back past. Railway's Redeploy works only back to the newest
+database change; otherwise a revert through a pull request that keeps every migration's file and
+its journal entry ([the runbook](../RUNBOOK.md#rollback)).
 
 **`the front door stands` fails**
 → Web-side: check the Vercel deployment (SHA, build log). The API can be
 healthy while the web is broken and vice versa — the suite separates them
-deliberately. Rollback: redeploy the previous Vercel deployment.
+deliberately. Rollback: promote the previous Vercel deployment, only when no rule under
+[Current Gaps](deploy-flow-current.md#current-gaps) forbids it.
 
 **`a signed-in coordinator reaches the Diary` fails**
 → Three distinct sub-causes, in the order the test asserts them:

@@ -39,13 +39,16 @@ These budgets are guardrails for planner and operations quality. They are not gu
 - Clerk remains isolated to the auth chunk.
 - A script's file name is made from its contents and a browser keeps it for a
   year, so a release costs a returning visitor only the scripts whose names
-  changed. Three rules keep that number small:
+  changed. Four rules keep that number small:
   - No script carries the release or the deployment's settings: the page does,
     in `<meta name="venviewer-release">`. Read each `import.meta.env` setting
     by its own name, never the whole object.
   - No page imports the entry, which names every page's file and so changes with
     each of them: what both use is in `app-shared` (`src/lib/shared-chunk.ts`).
   - The schema library has a file of its own, `zod`, beside `react-vendor`.
+  - The error reporter's mark in each script follows what the script holds, not
+    the bundler's count of the scripts, which one page more moves for all of
+    them (`src/lib/steady-marks-plugin.ts`).
 - Source and built-output tests (`bundle-splitting`, `twin-chunk-budget`,
   `hud-chunk-isolation`, `shared-chunk`, `page-release`,
   `startup-guardrails`, types `module-side-effects`) fail if these regress.

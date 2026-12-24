@@ -101,6 +101,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/configuration-review-email-failure-postgres.test.ts",
   // ...and a move's notices while every database connection is in use: answered by the request's deadline, noticed after.
   "src/__tests__/notices-after-a-move-postgres.test.ts",
+  // Who may take a layout out, and when: with an event on it, in review, pressed twice, beside another writer (T-1062).
+  "src/__tests__/layout-removal-postgres.test.ts",
   // A signed-in person's new plan: refused unclaimed, theirs once claimed (batch C).
   "src/__tests__/claim-new-draft-postgres.test.ts",
   // An anonymous save: what one piece, one save and one address may store.
@@ -122,6 +124,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/older-routes-held-postgres.test.ts",
   // Their answers of a plan's own row send the keys they sent before the row had more (T-926).
   "src/__tests__/older-routes-answers-postgres.test.ts",
+  // The document of a plan as it went to the venue, frozen in its sheet: an erasure rewords it as it does the live one, and the nightly passes leave it (T-1052).
+  "src/__tests__/erasure-frozen-plan-postgres.test.ts",
   // The nightly check of a document plan's rows against its stored document counts and names, and changes no plan (T-926).
   "src/__tests__/plan-verify-postgres.test.ts",
   // The writer, with its switch open: a save stores the plan's document, rows, record and history together, and each refusal nothing (T-926).
@@ -132,6 +136,11 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/plan-save-races-postgres.test.ts",
   // ...and cut off at each statement, or with its answer lost: the same save sent again leaves one version.
   "src/__tests__/plan-save-failures-postgres.test.ts",
+  // A new plan kept as one document, with the switch open: whole or not at all, the same request again the same plan, another's id taken,
+  // and what meets the plan next, from its first save to the sweep and the hallkeeper's sheet of an empty room (T-926).
+  "src/__tests__/plan-new-postgres.test.ts",
+  // ...beside the same request, a claim, the sweep and the switch closing, at each statement both ways round; and cut off at each.
+  "src/__tests__/plan-new-races-postgres.test.ts",
   // The two switches in their one row: closed as they ship, closed when the row is missing, turned by the operator's command.
   "src/__tests__/plan-switches-postgres.test.ts",
   // The layout check at a freeze and the room's timeline: stored chairs are no seats and a slanted piece is measured as it stands;

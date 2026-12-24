@@ -69,15 +69,31 @@ Do not mark T-060, T-061, or T-062 complete from documentation alone. They close
 
 ## Rollback
 
+**Read the rules under [Current Gaps](operations/deploy-flow-current.md#current-gaps)
+first.** They name the releases that the API or the web may not go back past.
+Going past one can lose what people have saved, or stop them saving.
+
 ### Web
 
-Vercel → Deployments → find the last green build → "Promote to production".
-~10 seconds.
+Only when no rule there forbids it: Vercel → Deployments → find the last green
+build → "Promote to production". ~10 seconds.
 
 ### API
 
-Railway → Deployments → find the last green deployment → "..." menu →
-"Redeploy". Re-pulls the old image; no new build. ~90 seconds.
+- **Back to the newest database change, and no further:** Railway → Deployments
+  → find the last green deployment → "..." menu → "Redeploy". Re-pulls the old
+  image; no new build. ~90 seconds. The deployment that brought the newest
+  database change is the one of this commit on `master`:
+
+  ```bash
+  git log -1 --format='%h %cI %s' origin/master -- packages/api/drizzle/meta/_journal.json
+  ```
+
+- **Further back than that:** a revert through a pull request that keeps every
+  migration's file and its journal entry. An image from before the newest
+  database change lacks that entry, and the gate that runs before each
+  deployment refuses it ([deploy ordering](engineering/deploy-ordering.md#reversing-a-data-migration-and-rolling-back-past-one)):
+  the API that is live stays as it is, and the time is lost.
 
 ---
 
@@ -308,8 +324,10 @@ rules.
    Look for panics, stack traces, "relation does not exist", env errors.
 4. **Rollback decision.**
    - Last green deploy < 24h old and can't identify the bug in 2 minutes
-     → rollback, investigate in a branch.
-   - Obvious bug (missing env var, missing migration) → fix forward.
+     → go back as [Rollback](#rollback) says, its rules first; investigate in
+     a branch.
+   - Obvious bug (missing env var, missing migration), or a rule there forbids
+     going back → fix forward.
 5. **Tell your team.** Don't fix silently. Even a one-line Slack post
    prevents duplicated diagnostic effort.
 
