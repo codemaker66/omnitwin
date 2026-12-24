@@ -701,11 +701,12 @@ describe("floorPlanOutlineFault", () => {
   });
 
   it("looks at no outline of more corners than a room is drawn with", () => {
-    const ring = (corners: number): { x: number; y: number }[] => Array.from({ length: corners }, (_, at) => ({
-      x: 10 + 10 * Math.cos((2 * Math.PI * at) / corners), y: 10 + 10 * Math.sin((2 * Math.PI * at) / corners),
+    const ring = (corners: number, turns: number): { x: number; y: number }[] => Array.from({ length: corners }, (_, at) => ({
+      x: 10 + 10 * Math.cos((2 * Math.PI * turns * at) / corners), y: 10 + 10 * Math.sin((2 * Math.PI * turns * at) / corners),
     }));
-    expect(floorPlanOutlineFault(ring(MAX_OUTLINE_CORNERS))).toBeNull();
-    const fault = floorPlanOutlineFault(ring(MAX_OUTLINE_CORNERS + 1));
+    expect(floorPlanOutlineFault(ring(MAX_OUTLINE_CORNERS, 1))).toBeNull();
+    // Seven times round, its walls cross: had they been looked at, the answer would name two of them.
+    const fault = floorPlanOutlineFault(ring(MAX_OUTLINE_CORNERS + 1, 7));
     expect(fault).toEqual({ kind: "too-many-corners", corners: 501 });
     if (fault === null) throw new Error("no fault");
     expect(floorPlanOutlineFaultWords(fault)).toBe("This outline has 501 corners. A room can have 500 at most.");

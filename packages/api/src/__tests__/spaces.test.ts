@@ -141,9 +141,10 @@ describe("POST /venues/:venueId/spaces", () => {
 
   it("returns 400 for tens of thousands of corners, without holding each wall against every other", async () => {
     // About a megabyte, under what a body may hold. Compared pair by pair it takes seconds, and nobody else is answered meanwhile.
+    // Seven times round, its walls cross: had they been compared, the answer would name two of them.
     const corners = 20_000;
     const floorPlanOutline = Array.from({ length: corners }, (_, at) => ({
-      x: 10 + 10 * Math.cos((2 * Math.PI * at) / corners), y: 10 + 10 * Math.sin((2 * Math.PI * at) / corners),
+      x: 10 + 10 * Math.cos((14 * Math.PI * at) / corners), y: 10 + 10 * Math.sin((14 * Math.PI * at) / corners),
     }));
     const res = await server.inject({
       method: "POST", url: `/venues/${VENUE_ID}/spaces`, headers: { authorization: `Bearer ${adminToken()}` }, payload: { ...validBody, floorPlanOutline },
