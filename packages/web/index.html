@@ -12,7 +12,7 @@
       // It stands before the first link that asks for a file, so it hears them all. Once the app runs,
       // src/route-error-boundary.tsx answers for a page's parts, by the same rules and in the same words.
       (function () {
-        var RELOADED = "venviewer.chunk-reload-at", apple = /^Apple/.test(navigator.vendor), freed = {}, failed = false;
+        var RELOADED = "venviewer.chunk-reload-at", apple = /^Apple/.test(navigator.vendor), freed = {}, failed = false, leaving = false;
 
         // The opening screen: there until the app has started.
         function opening() { return document.getElementById("vv-bootstrap"); }
@@ -51,18 +51,22 @@
           fetch(location.pathname + location.search, { method: "HEAD", cache: "no-store", credentials: "same-origin", signal: question.signal })
             .then(function (answer) {
               clearTimeout(limit);
-              if (!answer.ok) throw new Error(String(answer.status));
+              if (!answer.ok || leaving) throw new Error(String(answer.status));
               sessionStorage.setItem(RELOADED, String(Date.now()));
               location.reload();
             })
             .catch(sayFailed);
         }
 
+        // Firefox breaks off whatever is on its way as soon as the visitor sets out for another page. Nothing has failed then,
+        // and a reload would take them back.
+        if (/Firefox\//.test(navigator.userAgent)) addEventListener("beforeunload", function () { leaving = true; });
+
         addEventListener("error", function (event) {
           var part = event.target;
           if (part instanceof HTMLLinkElement && /preload$/.test(part.rel)) free(part.href);
           // The app's first script, or a piece it cannot start without.
-          if (!(part instanceof HTMLScriptElement) || part.type !== "module" || failed) return;
+          if (!(part instanceof HTMLScriptElement) || part.type !== "module" || failed || leaving) return;
           failed = true;
           free(part.src);
           if (document.readyState === "loading") addEventListener("DOMContentLoaded", reopen); else reopen();

@@ -48,7 +48,7 @@ browser-first-file)
   run without-the-mend e2e/navigation.spec.ts -g "$CASE" --retries=0 && bad=1
   git show HEAD:packages/web/index.html > index.html
   build
-  node node_modules/vite/bin/vite.js preview --port 4311 --strictPort > $OUT/preview.log 2>&1 & site=$!
+  node node_modules/vite/bin/vite.js preview --mode development --port 4311 --strictPort > $OUT/preview.log 2>&1 & site=$!
   for _ in $(seq 60); do curl -sf -o /dev/null http://localhost:4311/ && break; sleep 0.5; done
   mkdir -p $OUT/look; node ../../.checks-lab/look.mjs http://localhost:4311 $OUT/look || bad=1
   kill $site

@@ -33,22 +33,24 @@ const timers: ReturnType<typeof setTimeout>[] = [];
 
 interface Browser {
   readonly vendor?: string;
+  readonly userAgent?: string;
   readonly onLine?: boolean;
   readonly storage?: Pick<Storage, "getItem" | "setItem">;
 }
 
 /** Runs the page's first script as a browser does. */
-function open({ vendor = "Google Inc.", onLine = true, storage = window.sessionStorage }: Browser = {}): void {
-  // eslint-disable-next-line @typescript-eslint/no-implied-eval, no-new-func -- the page's own script, as index.html runs it
-  new Function("navigator", "location", "sessionStorage", "fetch", "addEventListener", "stop", "setTimeout", SCRIPT)(
-    { vendor, onLine },
+function open({ vendor = "Google Inc.", userAgent = "Chrome/159.0.0.0 Safari/537.36", onLine = true, storage = window.sessionStorage }: Browser = {}): void {
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval -- the page's own script, as index.html runs it
+  const run = new Function("navigator", "location", "sessionStorage", "fetch", "addEventListener", "stop", "setTimeout", SCRIPT) as (...parts: unknown[]) => void;
+  run(
+    { vendor, userAgent, onLine },
     { pathname: "/privacy", search: "?from=letter", reload },
     storage,
     network,
     page.addEventListener.bind(page),
     stopWaiting,
-    (run: () => void, wait: number) => {
-      const timer = setTimeout(run, wait);
+    (then: () => void, wait: number) => {
+      const timer = setTimeout(then, wait);
       timers.push(timer);
       return timer;
     },
@@ -76,7 +78,7 @@ function questions(): readonly string[] {
     `${init?.method ?? "GET"} ${typeof address === "string" ? address : "?"}${init?.signal?.aborted === true ? ", called off" : ""}`);
 }
 
-const opening = (): string => document.getElementById("vv-bootstrap")?.textContent.trim() ?? "";
+const opening = (): string => document.getElementById("vv-bootstrap")?.textContent?.trim() ?? "";
 const THE_PAGE_ITSELF = "HEAD /privacy?from=letter";
 
 async function expectWords(): Promise<void> {
@@ -105,7 +107,7 @@ afterEach(() => {
 
 describe("the page's own watch over its files", () => {
   it("stands before the first tag that asks for a file, so that it hears every one of them", () => {
-    expect(SCRIPT).toContain("vv-boot-failed");
+    expect(SCRIPT).toContain("<h1>Couldn't reach the server</h1>");
     expect(HTML.indexOf(SCRIPT)).toBeLessThan(HTML.search(/<link\b|<script\b[^>]*\ssrc=/u));
   });
 
@@ -285,6 +287,48 @@ describe("the app's first script, when it will not load", () => {
     willNotLoad(firstScript());
     await expectWords();
     expect(words()).toEqual(recovery);
+  });
+});
+
+// Firefox breaks off whatever is on its way as soon as a link is followed, long before the next page is there.
+describe("a visitor on their way to another page", () => {
+  const FIREFOX = { vendor: "", userAgent: "Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0" };
+  beforeEach(() => { vi.useFakeTimers(); });
+
+  it("is listened for in Firefox alone", () => {
+    const listens = vi.spyOn(page, "addEventListener");
+    open();
+    open({ vendor: APPLE, userAgent: "Version/27.2 Safari/605.1.15" });
+    expect(listens.mock.calls.map(([kind]) => kind)).toEqual(["error", "error"]);
+  });
+
+  it("is not taken back by the page they are leaving", async () => {
+    open(FIREFOX);
+    page.dispatchEvent(new Event("beforeunload"));
+    willNotLoad(firstScript());
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(network).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    expect(opening()).toBe("Opening Venviewer…");
+
+    // The next page never came, and this one is still here: there is a way on.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("is not taken back when they set out while the server is being asked", async () => {
+    let answer: (response: Response) => void = () => undefined;
+    network.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    open(FIREFOX);
+    willNotLoad(firstScript());
+    expect(questions()).toEqual([THE_PAGE_ITSELF]);
+    page.dispatchEvent(new Event("beforeunload"));
+    answer(new Response(null, { status: 200 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reload).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY)).toBeNull();
+    expect(screen.getByRole("heading").textContent).toBe("Couldn't reach the server");
   });
 });
 
