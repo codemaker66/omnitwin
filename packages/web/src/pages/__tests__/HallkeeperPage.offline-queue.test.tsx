@@ -621,9 +621,10 @@ describe("an open sheet keeps up with the shared checks", () => {
     });
 
     it("says so when the answer never comes, and takes it back when it does", async () => {
-      startClock();
+      // Opened at 09:00:30, so the next reading is asked for at 09:01:30 and answered a little before 09:02.
+      startClock("2026-09-07T08:00:30.000Z");
       const held = deferred<Answer>();
-      const server = serve({ onRead: (_configId, nth) => (nth === 2 ? held.promise : "take") });
+      const server = serve({ onRead: (_configId, nth) => (nth === 2 ? held.promise : nth > 2 ? unavailable() : "take") });
       mount();
       await row(false);
       server.set(CONFIG_A, ROW_KEY, true);
@@ -631,15 +632,22 @@ describe("an open sheet keeps up with the shared checks", () => {
       expect(server.reads()).toBe(2);
 
       // The clock also runs by itself while a case waits, so it stops a second short.
-      await pass(SHARED_CHECKS_READ_TIMEOUT_MS - 1_000);
+      await pass(24_000);
       expect(said()).toBeNull();
       await pass(1_000);
       await says(words("09:00"));
       await row(false);
 
+      await pass(10_000);
       await act(async () => { held.resolve("take"); await held.promise; });
       await row(true);
       expect(said()).toBeNull();
+
+      // Those checks are as they stood when they were asked for, not when the answer came: a change made in between
+      // may be missing from them.
+      expect(Date.now()).toBeGreaterThanOrEqual(Date.parse("2026-09-07T08:02:00.000Z"));
+      await minute();
+      await says(words("09:01"));
     });
 
     it("names the day when they were read on another day", async () => {

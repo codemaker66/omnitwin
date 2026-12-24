@@ -303,6 +303,15 @@ describe("a failure in plain words", () => {
     await expect(api.get("/test", OkSchema, stoppedOnTheWay(cause))).rejects.toBe(cause);
   });
 
+  it.each([
+    ["getPublic", (signal: AbortSignal) => api.getPublic("/test", OkSchema, signal)],
+    ["getPublicEnvelope", (signal: AbortSignal) => api.getPublicEnvelope("/test", OkSchema, signal)],
+    ["getEnvelope", (signal: AbortSignal) => api.getEnvelope("/test", OkSchema, signal)],
+  ])("does the same for every other way to read (%s)", async (_name, read) => {
+    const cause = new DOMException("The user aborted a request.", "AbortError");
+    await expect(read(stoppedOnTheWay(cause))).rejects.toBe(cause);
+  });
+
   it("hands on the reason a page gave for stopping its reading, whatever that reason is called", async () => {
     const reason = new Error("Another venue was chosen.");
     await expect(api.get("/test", OkSchema, stoppedOnTheWay(reason, reason))).rejects.toBe(reason);
@@ -320,6 +329,13 @@ describe("a failure in plain words", () => {
       const failure = await failureOf(change(stoppedOnTheWay(cause, given)));
       expect(failure).toMatchObject({ status: 0, code: "NETWORK_ERROR", message: "Network error — check your connection" });
       expect(saveMayHaveLanded(failure)).toBe(true);
+    }
+  });
+
+  it("calls a reading without a signal a network error, however it failed", async () => {
+    for (const cause of [new TypeError("Failed to fetch"), new DOMException("The operation was aborted.", "AbortError")]) {
+      fetchMock.mockRejectedValue(cause);
+      expect(await failureOf(api.get("/test", OkSchema))).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
     }
   });
 
