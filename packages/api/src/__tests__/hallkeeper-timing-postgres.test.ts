@@ -149,8 +149,8 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     const scoped = await resolveTiming(db, { id: configId, spaceId: roomId, venueId }, second);
     expect(scoped?.eventStart).toBe("2026-09-19T16:00:00.000Z");
 
-    // Without an event the union still applies — and takes the earliest.
-    const unscoped = await resolveTiming(db, { id: configId, spaceId: roomId, venueId }, null);
+    // Without an event the union still applies — and takes the first of its bookings not yet over.
+    const unscoped = await resolveTiming(db, { id: configId, spaceId: roomId, venueId }, null, new Date("2026-09-01T09:00:00.000Z"));
     expect(unscoped?.eventStart).toBe("2026-09-19T08:00:00.000Z");
   });
 
@@ -567,7 +567,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     const friday = await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-18T13:00:00.000Z", endsAt: "2026-09-18T21:00:00.000Z" });
     await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z" });
     await addPhase({ eventId, roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
-    expect(await resolveTiming(db, config, eventId))
+    expect(await resolveTiming(db, config, eventId, new Date("2026-09-01T09:00:00.000Z")))
       .toEqual({ eventStart: "2026-09-18T13:00:00.000Z", setupBy: "2026-09-18T12:00:00.000Z", bufferMinutes: 60 });
 
     await db.update(schema.bookings).set({ status: "released" }).where(eq(schema.bookings.id, friday));
@@ -586,7 +586,7 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     // The second event's arrival, at an hour inside the first event's booking.
     await addPhase({ eventId: second, roomId, name: "Arrival", templateKey: "arrival", startsAt: "2026-09-19T12:00:00.000Z", minutes: 30 });
 
-    expect(await resolveTiming(db, config))
+    expect(await resolveTiming(db, config, null, new Date("2026-09-01T09:00:00.000Z")))
       .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 60 });
     expect(await resolveTiming(db, config, first))
       .toEqual({ eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 60 });
@@ -617,5 +617,63 @@ describe.skipIf(explicitUrl === undefined)("resolveTiming reads the right bookin
     expect(page).toMatch(/SETUP FROM 09:00 4 h to set the room/u);
     expect(page).toMatch(/READY BY 13:00 when guests come in/u);
     expect(page).toMatch(/GUESTS IN 13:00/u);
+  });
+
+  // -------------------------------------------------------------------------
+  // Which of several live bookings: the sheet's address names an event and
+  // never a day, so the clock chooses (bookingForSheet, T-1041).
+  // -------------------------------------------------------------------------
+
+  it("gives each day of an event its own hours: Friday's until Friday ends, then Saturday's, then Sunday's", async () => {
+    const { venueId, roomId, configId, eventIds } = await seed();
+    const [eventId] = eventIds;
+    if (eventId === undefined) throw new Error("fixture");
+    const config = { id: configId, spaceId: roomId, venueId };
+    await db.insert(schema.turnaroundRules).values({ venueId, spaceId: null, eventType: null, name: "House default", minutes: 60 });
+    // Written out of their order, so the order is the query's own.
+    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-20T01:00:00.000Z" });
+    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-20T10:00:00.000Z", endsAt: "2026-09-20T14:00:00.000Z" });
+    await addBooking({ venueId, roomId, eventId, startsAt: "2026-09-18T13:00:00.000Z", endsAt: "2026-09-18T21:00:00.000Z" });
+    const friday = { eventStart: "2026-09-18T13:00:00.000Z", setupBy: "2026-09-18T12:00:00.000Z", bufferMinutes: 60 };
+    const saturday = { eventStart: "2026-09-19T08:00:00.000Z", setupBy: "2026-09-19T07:00:00.000Z", bufferMinutes: 60 };
+    const sunday = { eventStart: "2026-09-20T10:00:00.000Z", setupBy: "2026-09-20T09:00:00.000Z", bufferMinutes: 60 };
+
+    for (const [now, expected] of [
+      ["2026-09-01T09:00:00.000Z", friday],
+      ["2026-09-18T20:59:00.000Z", friday],
+      ["2026-09-18T21:00:00.000Z", saturday],
+      ["2026-09-20T00:30:00.000Z", saturday],
+      ["2026-09-20T01:00:00.000Z", sunday],
+      ["2026-10-01T09:00:00.000Z", sunday],
+    ] as const) {
+      expect(await resolveTiming(db, config, eventId, new Date(now)), now).toEqual(expected);
+    }
+  });
+
+  it("reads a layout two events share for the one still to come, and for the one that is named", async () => {
+    const { venueId, roomId, configId, eventIds } = await seed(2);
+    const [first, second] = eventIds;
+    if (first === undefined || second === undefined) throw new Error("fixture");
+    const config = { id: configId, spaceId: roomId, venueId };
+    await addBooking({ venueId, roomId, eventId: first, startsAt: "2026-09-19T08:00:00.000Z", endsAt: "2026-09-19T12:00:00.000Z" });
+    await addBooking({ venueId, roomId, eventId: second, startsAt: "2026-10-03T16:00:00.000Z", endsAt: "2026-10-03T20:00:00.000Z" });
+    const now = new Date("2026-09-25T09:00:00.000Z");
+
+    expect((await resolveTiming(db, config, null, now))?.eventStart).toBe("2026-10-03T16:00:00.000Z");
+    // The event that is named gives its own hours, though it is over.
+    expect((await resolveTiming(db, config, first, now))?.eventStart).toBe("2026-09-19T08:00:00.000Z");
+  });
+
+  it("goes by the clock when the sheet itself is opened", async () => {
+    const { venueId, roomId, configId, eventIds } = await seed();
+    const [eventId] = eventIds;
+    if (eventId === undefined) throw new Error("fixture");
+    const hoursFromNow = (hours: number): string => new Date(Date.now() + hours * 60 * 60_000).toISOString();
+    const later = hoursFromNow(3);
+    await addBooking({ venueId, roomId, eventId, startsAt: hoursFromNow(-5), endsAt: hoursFromNow(-1) });
+    await addBooking({ venueId, roomId, eventId, startsAt: later, endsAt: hoursFromNow(7) });
+
+    const sheet = await assembleSheetDataV2(db, configId, "https://venviewer.test", eventId);
+    expect(sheet?.payload.timing?.eventStart).toBe(later);
   });
 });
