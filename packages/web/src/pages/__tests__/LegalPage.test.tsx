@@ -729,7 +729,8 @@ describe("the page shell", () => {
 // word: `.lg-root` alone is lighter than either and would lose.
 describe("in print", () => {
   const sheet = readFileSync(resolve(import.meta.dirname, "../LegalPage.css"), "utf8").replace(/\/\*[\s\S]*?\*\//gu, "");
-  const printAt = sheet.indexOf("@media print");
+  // The whole condition: one that also asked for a light device would leave the dark ones out.
+  const printAt = sheet.indexOf("@media print {");
   const printEnd = sheet.indexOf("\n}", printAt);
   const screenRules = sheet.slice(0, printAt);
   const printRules = sheet.slice(printAt, printEnd);

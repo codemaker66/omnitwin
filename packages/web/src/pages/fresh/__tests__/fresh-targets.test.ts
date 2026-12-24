@@ -130,11 +130,14 @@ function hoverRules(sheet: string): { selector: string; declarations: string }[]
 describe("what the mouse rests on stays as it is", () => {
   it("no picture or card changes its brightness, size or place under the mouse", () => {
     const rules = hoverRules(FRESH);
-    // `none` passes: the page's own buttons say `transform: none; filter: none`
-    // under the mouse, which is how they stay still.
-    const changing = rules.filter(({ declarations }) =>
-      /(?<![\w-])(?:filter|transform|scale|translate)\s*:(?!\s*none\b)/u.test(declarations));
-    expect(changing.map(({ selector }) => selector)).toEqual([]);
+    // A rule under the mouse may set a colour or draw an underline. `none`
+    // passes too: the page's own buttons say `transform: none; filter: none`,
+    // which is how they stay still.
+    const quiet = ["color", "background", "border-color", "text-decoration", "text-decoration-color", "text-underline-offset"];
+    const changing = rules.flatMap(({ selector, declarations }) => [...declarations.matchAll(/([\w-]+)\s*:\s*([^;]+)/gu)]
+      .filter(([, property = "", value = ""]) => !quiet.includes(property) && value.trim() !== "none")
+      .map(([, property = ""]) => `${selector}: ${property}`));
+    expect(changing).toEqual([]);
     // The room's card still answers, in its words, and its photograph is not
     // left waiting to change.
     expect(rules.map(({ selector }) => selector)).toContain(".fr-room:hover .fr-room-open");

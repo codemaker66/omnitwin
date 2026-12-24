@@ -264,12 +264,14 @@ describe("claim safety", () => {
   });
 
   // The sentences are written once, as the module loads, so it is loaded again
-  // under a clock that is still on the 8th when the 9th begins in UTC.
-  it("reads the stated day in UTC, whatever zone the reader's clock keeps", async () => {
-    vi.stubEnv("TZ", "America/Los_Angeles");
+  // under each clock. West of UTC the 9th has not begun when it begins in UTC,
+  // which shows a day written in the reader's zone; in a British summer the
+  // 9th begins an hour before UTC's, which shows a day read in it.
+  it.each([["America/Los_Angeles", 17], ["Europe/London", 1]] as const)("reads the stated day in UTC for a reader whose clock is in %s", async (zone, hourThere) => {
+    vi.stubEnv("TZ", zone);
     vi.resetModules();
     try {
-      expect(new Date("2026-07-09T00:00:00Z").getDate()).toBe(8);
+      expect(new Date("2026-07-09T00:00:00Z").getHours()).toBe(hourThere);
       const there = await import("../trades-hall-venue-truth.js");
       expect(there.VENUE_TRUTH_PROVENANCE.capacities).toContain("team, 9 July 2026 —");
       expect(there.VENUE_TRUTH_PROVENANCE.pricing).toContain("team, 9 July 2026.");

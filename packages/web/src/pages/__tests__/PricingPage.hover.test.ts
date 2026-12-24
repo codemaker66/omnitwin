@@ -21,6 +21,9 @@ const STYLE = (/style\.textContent = `([^`]*)`/u.exec(PAGE)?.[1] ?? "")
   .replace(/\$\{(\w+)\}/gu, "$1")
   .replace(/\/\*[\s\S]*?\*\//gu, "");
 
+/** What a rule under the mouse may set: a colour, and nothing that moves, fades or resizes. */
+const COLOURS = ["color", "background", "background-color", "border-color", "text-decoration-color"];
+
 const LIFTS = /(?<![\w-])(?:filter|transform|scale|translate|box-shadow)(?![\w-])/gu;
 
 /** The declarations of every rule that answers the mouse on `name`. */
@@ -44,7 +47,8 @@ function inlineTransitions(name: string): (string | null)[] {
 
 describe("nothing on the pricing page lifts under the mouse", () => {
   it.each(["pricing-cta-primary", "pricing-addon-card", "pricing-scan-card"])(".%s keeps its brightness, size, place and shadow", (name) => {
-    expect(hoverDeclarations(name).match(LIFTS)).toBeNull();
+    const set = [...hoverDeclarations(name).matchAll(/([\w-]+)\s*:/gu)].map((match) => match[1]);
+    expect(set.filter((property) => !COLOURS.includes(property ?? ""))).toEqual([]);
     const transitions = inlineTransitions(name);
     expect(transitions.length).toBeGreaterThan(0);
     for (const transition of transitions) expect(transition?.match(LIFTS) ?? null).toBeNull();
