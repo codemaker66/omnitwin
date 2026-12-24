@@ -1,6 +1,6 @@
 # T-1061: one check for a row that is there already, every rate's own last changes, and a guest's save that may be tried again
 
-- Status: In progress.
+- Status: In review, in the pull request that adds this file.
 - Impact: 3. Effort: small. Dependencies: none. API only: no migration, no setting, no change to the web app.
 - Source: the whole-project reading of 24 December 2026.
 
@@ -56,7 +56,15 @@ Every refusal here is PostgreSQL's own, through Drizzle, on a migrated database.
 - 24 December, on GitHub's runners (run 51630210270, its part "suites"), joined with the default branch at 3eb6af95ff: the API's
   typecheck, lint of the changed files, and the twelve suites that cover it, 267 cases, all passed and none skipped. The three new cases
   that wait for a lock passed eight times over beside three busy processes.
-- Still to run: the new cases on the code before, planted faults, both database gates, and the fast check of the whole change.
+- The same day, joined with the default branch at 9bb545d3e7 (run 51654595096):
+  - Each of the three new cases fails on the code as it was, and for its own reason: a rate with no history at all, a guest
+    answered 500, and a second caller told of a failed query instead of an earlier submission.
+  - Six faults were put into the new code one at a time, and the cases caught each: the check reading the error alone (nine
+    cases in six suites), two changes of one moment in the wrong order, a change the desk has no word for taking a place, one
+    numbering for all rates, every failure asking for another try, and a save announced that was not kept.
+  - The database gates: 2,610 platform cases, 72 of event access and 49 of the whole API on a seeded database, all passed.
+  - `scripts/check.sh` passed: lint, types, and the 1,502 tests that touch the change and need no database.
+- Not seen in a browser: the words a guest then reads, which are the planner's own.
 
 ## Open
 
