@@ -10,6 +10,7 @@ import { configurationReviewRoutes } from "../routes/configuration-reviews.js";
 import { configurationRoutes } from "../routes/configurations.js";
 import { placedObjectRoutes } from "../routes/placed-objects.js";
 import { assembleSheetDataV2 } from "../services/hallkeeper-sheet-v2-data.js";
+import { createSnapshot, SnapshotConflictError } from "../services/sheet-snapshot.js";
 
 // ---------------------------------------------------------------------------
 // The review loop on the migrated disposable platform database (release
@@ -548,6 +549,23 @@ describe.skipIf(target === undefined)("the layout review loop on migrated Postgr
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
   }
+
+  it("tells the second of two callers that write one version of a layout nobody holds that another submission was first", async () => {
+    const f = await fixture();
+    const input = { configId: f.configId, createdBy: f.users.planner, baseUrl: "https://venviewer.test" };
+    // The submit route holds the layout's row before it makes a version, so two submissions never meet there. These two
+    // hold nothing: the second reads no version, as the first's is not committed, writes version 1 as well, and waits for
+    // the first at the versions' own index. PostgreSQL refuses it when the first commits.
+    let second: Promise<unknown> = Promise.resolve(null);
+    const first = await db.transaction(async (tx) => {
+      const made = await createSnapshot(tx, input);
+      second = createSnapshot(db, input).then(() => "kept as well", (error: unknown) => error);
+      await lockWaiters(1);
+      return made;
+    });
+    expect(await second).toBeInstanceOf(SnapshotConflictError);
+    expect((await state(f)).snapshots.map((row) => [row.id, row.version])).toEqual([[first.snapshot.id, 1]]);
+  });
 
   it("an approve and a reject queued for the same row: one is recorded, the other refused with a 409, never a 500", async () => {
     const f = await fixture();
