@@ -18,7 +18,11 @@ import {
 import { FOUNDRY_GLB_MAX_BYTES } from "../glb.js";
 import type { CandidateObjectStore } from "../object-store.js";
 import { resolveBundlePath } from "../path-safety.js";
-import { loadPreparedReconstructionRelease, prepareReconstructionRelease } from "../preparation.js";
+import {
+  FOUNDRY_PREPARATION_NAME,
+  loadPreparedReconstructionRelease,
+  prepareReconstructionRelease,
+} from "../preparation.js";
 import { FOUNDRY_WEBP_MAX_BYTES } from "../webp.js";
 import { twinFixture } from "./fixture.js";
 import { MemoryImmutableStore } from "./store-fixture.js";
@@ -267,17 +271,22 @@ describe("private candidate that is not what it says", () => {
   // seconds. Each case has its own storage and finds the disk as it was.
   let hall: Awaited<ReturnType<typeof preparedFixture>>;
   let image: Awaited<ReturnType<typeof lastImagery>>;
+  let recordPath: string;
+  let record: string;
   const kept: string[] = [];
 
   beforeAll(async () => {
     hall = await preparedFixture();
     kept.push(...cleanup.splice(0));
     image = await lastImagery(hall);
+    recordPath = join(hall.preparedDirectory, FOUNDRY_PREPARATION_NAME);
+    record = await readFile(recordPath, "utf8");
   }, 60_000);
 
   afterEach(async () => {
     await rm(image.path, { force: true });
     await writeFile(image.path, image.bytes);
+    await writeFile(recordPath, record);
   });
 
   afterAll(async () => {
@@ -372,5 +381,18 @@ describe("private candidate that is not what it says", () => {
     const release = await releaseWithClaimedSize(hall, role, sizeBytes);
     await expect(verifyRemoteCandidateRelease(release)).rejects.toMatchObject({ code: "CANDIDATE_SIZE_MISMATCH" });
     expect(release.askedKeys.at(-1)).toBe(release.claimedKey);
+  });
+
+  it.each([
+    ["candidateManifestR2Key", "release-manifest.json"],
+    ["candidateQaReportR2Key", "qa-report.json"],
+  ])("refuses a record that sends a paper elsewhere, before anything is sent: %s", async (field, name) => {
+    const storage = new MemoryImmutableStore();
+    await writeFile(recordPath, JSON.stringify({ ...JSON.parse(record), [field]: `candidates/another-hall/${name}` }));
+    const [upload] = await Promise.allSettled([
+      uploadCandidateRelease({ preparedDirectory: hall.preparedDirectory, store: storage }),
+    ]);
+    expect(storage.putOrder).toEqual([]);
+    expect(upload).toMatchObject({ status: "rejected", reason: { code: "PREPARATION_DIGEST_MISMATCH" } });
   });
 });
