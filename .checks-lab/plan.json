@@ -52,24 +52,29 @@
      "run": "timeout --kill-after=10 240 pnpm exec playwright install --with-deps chromium || { sudo pkill -x apt-get; sleep 5; sudo dpkg --configure -a; timeout --kill-after=10 420 pnpm exec playwright install --with-deps chromium; }"
     },
     {
-     "name": "what-moves-above",
+     "name": "old-way-logged-12-times-quiet",
      "dir": "packages/web",
-     "run": "cp ../../.checks-lab/above.spec.ts e2e/above.spec.ts && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/above.spec.ts --reporter=line --workers=2; r=$?; rm e2e/above.spec.ts; exit $r"
+     "run": "cp ../../.checks-lab/old-press.spec.ts e2e/old-press.spec.ts && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/old-press.spec.ts --repeat-each=12 --workers=1 --reporter=line; r=$?; rm e2e/old-press.spec.ts; exit $r"
     },
     {
-     "name": "press-with-the-wait-24-times-busy",
+     "name": "press-24-times-quiet",
      "dir": "packages/web",
-     "run": "for n in 1 2 3 4; do (while :; do :; done) & spin=\"$spin $!\"; done; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts -g \"a press on Send counts\" --repeat-each=24 --workers=4 --reporter=line; r=$?; kill $spin; exit $r"
+     "run": "CI=1 E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts -g \"a press on Send counts\" --repeat-each=24 --workers=1 --retries=0 --reporter=line"
     },
     {
-     "name": "press-without-the-wait-24-times-busy",
+     "name": "press-24-times-busy",
      "dir": "packages/web",
-     "run": "sed '/document.fonts.ready/d' e2e/enquiry-letter.spec.ts > e2e/press-early.spec.ts; for n in 1 2 3 4; do (while :; do :; done) & spin=\"$spin $!\"; done; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/press-early.spec.ts -g \"a press on Send counts\" --repeat-each=24 --workers=4 --reporter=line; r=$?; kill $spin; exit $r"
+     "run": "for n in 1 2 3 4; do (while :; do :; done) & spin=\"$spin $!\"; done; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts -g \"a press on Send counts\" --repeat-each=24 --workers=4 --retries=0 --reporter=line; r=$?; kill $spin; exit $r"
+    },
+    {
+     "name": "press-catches-the-fault-put-back",
+     "dir": "packages/web",
+     "run": "cp src/pages/fresh/fresh.css /tmp/fresh.css && perl -0pi -e 's/(\\.fr-enq-contact \\.fr-enq-problem \\{\\s*position: )absolute/$1static/ or die \"not found\"' src/pages/fresh/fresh.css && ! cmp -s src/pages/fresh/fresh.css /tmp/fresh.css && E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts -g \"a press on Send counts\" --retries=0 --reporter=line; r=$?; cp /tmp/fresh.css src/pages/fresh/fresh.css; echo \"with the fault put back the case ended $r (1 is right)\"; [ $r -eq 1 ]"
     },
     {
      "name": "all-four-cases-8-times-busy",
      "dir": "packages/web",
-     "run": "for n in 1 2 3 4; do (while :; do :; done) & spin=\"$spin $!\"; done; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts --repeat-each=8 --workers=4 --reporter=list; r=$?; kill $spin; exit $r"
+     "run": "for n in 1 2 3 4; do (while :; do :; done) & spin=\"$spin $!\"; done; E2E_WARM_UP=1 xvfb-run --auto-servernum pnpm exec playwright test e2e/enquiry-letter.spec.ts --repeat-each=8 --workers=4 --retries=0 --reporter=list; r=$?; kill $spin; exit $r"
     }
    ]
   },
