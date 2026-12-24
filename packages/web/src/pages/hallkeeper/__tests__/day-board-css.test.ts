@@ -205,12 +205,27 @@ describe("the Day Board's stylesheet", () => {
     expect([...hidden].sort()).toEqual([
       "dayboard-announcer", "dayboard-counts", "dayboard-days", "dayboard-detail-frame", "dayboard-duty", "dayboard-legend",
       "dayboard-legend-toggle", "dayboard-next", "dayboard-overline-time", "dayboard-panel", "dayboard-print", "dayboard-rail",
-      "dayboard-rest", "dayboard-rest-space", "dayboard-room-field", "dayboard-room-photo", "dayboard-status", "dayboard-today-toggle", "dayboard-tools",
+      "dayboard-rest", "dayboard-rest-space", "dayboard-room-field", "dayboard-room-photo", "dayboard-showing", "dayboard-status", "dayboard-today-toggle", "dayboard-tools",
       "dayboard-wall-foot",
     ]);
     // A day folded away under All of today still prints, every slot of it.
     const folded = cascaded(print, ".dayboard-today-list[hidden]");
     expect(folded.get("display")).toBe("block !important");
+    // So do the rooms, and the free rooms' line, that the screen was narrowed
+    // to hide: off the screen by an earlier rule, back on paper by this one.
+    for (const selector of [".dayboard-rooms[hidden]", ".dayboard-room-item[hidden]", ".dayboard-free[hidden]"]) {
+      expect(SHEET.find((rule) => rule.selectors.includes(selector))?.declarations.get("display"), selector).toBe("none !important");
+      expect(cascaded(print, selector).get("display"), selector).toBe("block !important");
+      expect(cascaded(SHEET, selector).get("display"), selector).toBe("block !important");
+    }
+    // What the rooms were narrowed to is the screen's to say, and only while
+    // they are; the paper says what is on it, and every function's hours.
+    expect(cascaded(print, ".dayboard-showing[data-narrowed]").get("display")).toBe("none !important");
+    expect(cascaded(print, ".dayboard-showing").get("display")).toBeUndefined();
+    for (const selector of [".dayboard-showing-paper", ".dayboard-slab-paper"]) {
+      expect(SHEET.filter((rule) => rule.selectors.includes(selector)).flatMap((rule) => rule.declarations.get("display") ?? []), selector).toEqual(["none", "block"]);
+      expect(cascaded(print, selector).get("display"), selector).toBe("block");
+    }
     // The title the screen keeps for assistive technology prints.
     expect(cascaded(print, ".dayboard-title.dayboard-sr").get("position")).toBe("static");
     // The office's sheet, as tall as the screen beside its panel, is only as

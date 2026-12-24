@@ -464,7 +464,8 @@ try {
   // (a frame of "Loading the day's bookings…"), so the rooms are awaited.
   const narrowed = await preparePage(wallContext);
   await narrowed.getByRole("button", { name: /^\d+ at risk$/u }).click();
-  const officeRooms = await narrowed.locator(".dayboard-room").count();
+  // The rooms it hides stay in the page for paper, so only those shown count.
+  const officeRooms = await narrowed.locator(".dayboard-room-item:not([hidden]) .dayboard-room").count();
   await narrowed.getByRole("button", { name: "Wall display" }).click();
   await narrowed.locator(".dayboard[data-register='wall'] .dayboard-room").first().waitFor({ timeout: 10_000 });
   const wallRooms = await narrowed.locator(".dayboard-room").count();

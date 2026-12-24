@@ -661,7 +661,8 @@ button.dayboard-count {
   margin: 20px 0 8px;
 }
 
-.dayboard-showing {
+.dayboard-showing,
+.dayboard-showing-paper {
   margin: 0;
   color: var(--house-ink-2);
   font-size: 12px;
@@ -2863,6 +2864,21 @@ button.dayboard-rail-item:disabled { cursor: default; }
 
 /* --- paper: when the display dies, the day prints ---------------------------- */
 
+/* What the screen was narrowed to hide stays in the page for paper: the block
+   below brings it back. Said with !important, for the wall's and the phone's
+   rules for the same rooms are more specific. */
+.dayboard-rooms[hidden],
+.dayboard-room-item[hidden],
+.dayboard-free[hidden] {
+  display: none !important;
+}
+
+/* Paper's own words: how many rooms are on it, and each function's hours. */
+.dayboard-showing-paper,
+.dayboard-slab-paper {
+  display: none;
+}
+
 @media print {
   body {
     background: #fff;
@@ -2935,10 +2951,20 @@ button.dayboard-rail-item:disabled { cursor: default; }
     display: none !important;
   }
 
-  /* A day folded away under All of today still prints, every slot of it. */
-  .dayboard-today-list[hidden] {
+  /* A day folded away under All of today still prints, every slot of it, and
+     so does every room the screen was narrowed to hide. */
+  .dayboard-today-list[hidden],
+  .dayboard-rooms[hidden],
+  .dayboard-room-item[hidden],
+  .dayboard-free[hidden] {
     display: block !important;
   }
+
+  /* What the screen was narrowed to is not what is on the paper, which says
+     its own rooms, and each function's hours with nothing to open. */
+  .dayboard-showing[data-narrowed] { display: none !important; }
+  .dayboard-showing-paper,
+  .dayboard-slab-paper { display: block; }
 
   /* The title kept on screen for assistive technology heads the paper. */
   .dayboard-title.dayboard-sr {

@@ -2819,7 +2819,7 @@ describe("DayBoardPage", () => {
       expect(document.activeElement).toBe(card?.querySelector(".dayboard-room"));
       // A count that hides the room lets go of the rooms before it goes there.
       fireEvent.click(within(screen.getByRole("group", { name: "The day in numbers" })).getByRole("button", { name: /1 setting up/u }));
-      expect(container.querySelector(".dayboard-room[aria-label='Grand Hall']")).toBeNull();
+      expect(container.querySelector(".dayboard-room-item:not([hidden]) .dayboard-room[aria-label='Grand Hall']")).toBeNull();
       const reached = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
       fireEvent.click(within(container.querySelector(".dayboard-summary") as HTMLElement).getByRole("link", { name: "Grand Hall" }));
       expect(reached).toHaveBeenCalledTimes(1);

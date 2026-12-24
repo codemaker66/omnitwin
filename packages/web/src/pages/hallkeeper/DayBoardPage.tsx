@@ -647,10 +647,12 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     setRoomIdState("");
   }, []);
   // The day's sentence names a room whatever a count or the list has narrowed
-  // the rooms to, so a room they hide has its card drawn before it is reached.
+  // the rooms to, so a room they hide has its card shown before it is reached:
+  // one hidden for paper is in the page, and takes neither the eye nor focus.
   const reachRoom = useCallback((id: string): void => {
     const anchor = roomAnchor(id);
-    if (document.getElementById(anchor) === null) flushSync(() => { chooseRoom(""); });
+    const drawn = document.getElementById(anchor);
+    if (drawn === null || drawn.hidden) flushSync(() => { chooseRoom(""); });
     const card = document.getElementById(anchor);
     card?.scrollIntoView({ block: "start" });
     // The reader goes where the link points: the keyboard and a screen
@@ -937,7 +939,13 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     return shownFocus === "all" ? inUse.has(day.room.id) : roomInFocus(day, shownFocus);
   });
   const shownDays = days.filter((day) => focusDays.includes(day) || day.room.id === selected?.room.id);
-  const freeRooms = shownRoomId === "" && shownFocus === "all" ? lanes.filter((lane) => !inUse.has(lane.room.id)).map((lane) => lane.room) : [];
+  // Narrowing is for the screen alone. Every room in use is drawn, and those
+  // the screen leaves out are hidden there and printed: whoever prints the day
+  // gets the day, and nothing has to be drawn again as printing begins.
+  const chosen = shownRoomId !== "" || shownFocus !== "all";
+  const drawnDays = days.filter((day) => inUse.has(day.room.id) || shownDays.includes(day));
+  const undrawnRooms = days.filter((day) => !drawnDays.includes(day)).map((day) => day.room);
+  const freeRooms = chosen ? [] : undrawnRooms;
   const readAt = readAtCorrectedMs === null ? null : formatWallTime(readAtCorrectedMs, timeZone);
   const others = live.presence.filter((person) => person.userId !== user?.id).map((person) => person.name);
   const stages = useMemo(() => dayCounts(lanes), [lanes]);
@@ -1247,12 +1255,15 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
     </>
   );
 
-  const rooms = board === null || shownDays.length === 0 ? null : (
-    <ol className="dayboard-rooms" data-count={shownDays.length > 6 ? "many" : "few"}>
-      {shownDays.map((day) => (
+  const rooms = board === null || drawnDays.length === 0 ? null : (
+    <ol className="dayboard-rooms" data-count={shownDays.length > 6 ? "many" : "few"} hidden={shownDays.length === 0}>
+      {drawnDays.map((day) => ({ day, shown: shownDays.includes(day) })).map(({ day, shown }) => (
         <RoomCard
-          key={day.room.id}
+          // Off the screen and back, a room comes as a new card, All of today
+          // folded, as when narrowing took it out of the page.
+          key={shown ? day.room.id : `${day.room.id}:hidden`}
           day={day}
+          hidden={!shown}
           nowMs={nowMs}
           timeZone={timeZone}
           venueSlug={venue.slug}
@@ -1278,9 +1289,9 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
   // With no room in use every one is free, and none of them "also". A wall
   // that pictures them has no need of the list.
   const freeWhen = selectedDate === null ? "free today:" : "free this day:";
-  const freeLine = freeRooms.length > 0 && !(wall && resting !== null) ? (
-    <p className="dayboard-free">
-      <span>{inUse.size > 0 ? `Also ${freeWhen}` : `F${freeWhen.slice(1)}`}</span> {freeRooms.map((room) => room.name).join(", ")}.
+  const freeLine = undrawnRooms.length > 0 && !(wall && resting !== null) ? (
+    <p className="dayboard-free" hidden={chosen}>
+      <span>{inUse.size > 0 ? `Also ${freeWhen}` : `F${freeWhen.slice(1)}`}</span> {undrawnRooms.map((room) => room.name).join(", ")}.
     </p>
   ) : null;
 
@@ -1416,7 +1427,8 @@ export function DayBoardPage({ slotRequests }: DayBoardPageProps = {}): ReactEle
           {/* The rooms, and which of them the counts or the list beside show. */}
           {board !== null && busyLanes > 0 && (
             <div className="dayboard-rooms-head">
-              <p className="dayboard-showing" aria-live="polite">{roomId === "" ? showingLine(focusDays.map((day) => day.room.name), focus) : "One room, chosen from the list"}</p>
+              <p className="dayboard-showing" data-narrowed={chosen ? "true" : undefined} aria-live="polite">{roomId === "" ? showingLine(focusDays.map((day) => day.room.name), focus) : "One room, chosen from the list"}</p>
+              {chosen && <p className="dayboard-showing-paper">{showingLine(days.filter((day) => inUse.has(day.room.id)).map((day) => day.room.name), "all")}</p>}
               <label className="dayboard-room-field">Room<select value={roomId} onChange={(event) => { chooseRoom(event.target.value); }}><option value="">All rooms</option>{lanes.map((lane) => <option key={lane.room.id} value={lane.room.id}>{lane.room.name}</option>)}</select></label>
             </div>
           )}

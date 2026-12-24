@@ -133,8 +133,8 @@ export function turnRound(slot: DayBoardSlot, nowMs: number, crew: TurnRoundCrew
 /** One slot on its room. The lead: the now line (the state's dot, icon and
  *  verb), the title, its facts and what it asks of the floor next, what was
  *  seen and why it is at risk. A line: the title, its verb, and only what
- *  that slot alone must say. A request on the slot is not drawn here: the
- *  panel and the next action carry it. */
+ *  that slot alone must say, with its facts on paper. A request on the slot is
+ *  not drawn here: the panel and the next action carry it. */
 export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, changed = 0, crew = null, above = null, signal, pulse, onPulseEnd }: {
   readonly slot: DayBoardSlot;
   /** What the booking asks of the floor now: its edge and its words. */
@@ -222,6 +222,9 @@ export function Slab({ slot, variant, nowMs, selected, onOpen, wall, frozen, cha
     ? (
       <>
         <span className="dayboard-slab-title">{slot.title}</span>
+        {/* Its hours, guests and kind, which the screen leaves to the opened
+            slot and the label: on paper there is nothing to open. */}
+        <span className="dayboard-slab-paper">{slotFacts(slot)}</span>
         {mark}
         {verb}
         {duty}
@@ -305,8 +308,10 @@ function quietLine(day: RoomDay, uses: readonly RoomUse[]): string | null {
  *  is at risk, what comes then and All of today. `children` is the open
  *  slot, when it unfolds under its own room (the narrow desk and the
  *  phone). */
-export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, tall = false, frozen, changed, crew, signals, pulses, onPulseEnd, uses = NO_USES, children }: {
+export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, onOpen, wall, tall = false, frozen, changed, crew, signals, pulses, onPulseEnd, uses = NO_USES, hidden = false, children }: {
   readonly day: RoomDay;
+  /** Off the screen, which was narrowed to other rooms, and still on paper. */
+  readonly hidden?: boolean;
   /** What phases of events with no booking in this room want it for. */
   readonly uses?: readonly RoomUse[];
   /** What each booking asks of the floor now, by booking. */
@@ -397,7 +402,7 @@ export function RoomCard({ day, nowMs, timeZone, venueSlug, today, selectedId, o
   }
   if (!unfolded && foldedTask !== null) marks.push({ key: "task", face: <Duty task={foldedTask} wall={false} />, spoken: foldedTask.words });
   return (
-    <li className="dayboard-room-item" id={roomAnchor(day.room.id)}>
+    <li className="dayboard-room-item" id={roomAnchor(day.room.id)} hidden={hidden}>
       {/* Out of the tab order but focusable, so a room the day's sentence
           links to takes the keyboard and a screen reader there, not only
           the eye. */}

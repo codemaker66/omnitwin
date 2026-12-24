@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import type { CalendarPhaseEntry, CalendarResponse } from "@omnitwin/types";
 import { DayBoardPage } from "../DayBoardPage.js";
@@ -10,6 +10,8 @@ import { msToWallInput, wallInputToMs } from "../../diary/lib/board-time.js";
 // Which rooms the Day Board shows (T-1041). A room somebody is setting up for
 // an event booked elsewhere is in use, not free: it has a card, and the day's
 // sentence, the free rooms, the panel's picture and the wall all say the same.
+// And narrowing the rooms is for the screen alone: a room it hides stays in the
+// page, hidden, with every function's hours, for the stylesheet to print.
 // ---------------------------------------------------------------------------
 
 const { getCalendarMock } = vi.hoisted(() => ({
@@ -70,6 +72,8 @@ vi.mock("../../../lib/requests-live.js", () => ({
 const VENUE = "00000000-0000-4000-8000-000000000001";
 const GRAND_HALL = "00000000-0000-4000-8000-0000000000a1";
 const SALOON = "00000000-0000-4000-8000-0000000000a2";
+const RECEPTION = "00000000-0000-4000-8000-0000000000a3";
+const GALLERY = "00000000-0000-4000-8000-0000000000a4";
 const CONFERENCE = "00000000-0000-4000-8000-0000000000e1";
 const MIN = 60_000;
 
@@ -79,6 +83,9 @@ const HALL_AND_SALOON: CalendarResponse["rooms"] = [
   { id: GRAND_HALL, name: "Grand Hall", slug: "grand-hall", sortOrder: 0 },
   { id: SALOON, name: "Saloon", slug: "saloon", sortOrder: 1 },
 ];
+
+const RECEPTION_ROOM = { id: RECEPTION, name: "Reception Room", slug: "reception-room", sortOrder: 2 };
+const NORTH_GALLERY = { id: GALLERY, name: "North Gallery", slug: "north-gallery", sortOrder: 3 };
 
 function calendarFixture(entries: readonly Entry[], rooms = HALL_AND_SALOON): CalendarResponse {
   return {
@@ -239,5 +246,86 @@ describe("a room somebody is setting up", () => {
     expect(within(await screen.findByRole("region", { name: "Grand Hall" })).getByText("In use 18:00 – 21:00")).toBeTruthy();
     expect(wall.querySelector(".dayboard-rest")).toBeNull();
     expect(words(wall, ".dayboard-free")).toBe("Also free today: Saloon.");
+  });
+});
+
+describe("what the page keeps for paper while the screen is narrowed", () => {
+  const dinner = booking("b1", GRAND_HALL, "Chamber dinner", "13:30", "15:30");
+  const saloonsDay = [
+    booking("b2", SALOON, "Afternoon talk", "16:00", "17:00"),
+    booking("b3", SALOON, "Drinks", "18:00", "19:00"),
+    booking("b4", SALOON, "Supper", "19:30", "22:30"),
+  ];
+
+  /** The room's place in the list, whether or not it is on the screen. */
+  function item(container: HTMLElement, room: string): HTMLElement {
+    const found = container.querySelector(`.dayboard-room[aria-label='${room}']`)?.closest<HTMLElement>(".dayboard-room-item") ?? null;
+    if (found === null) throw new Error(`${room} is not in the page`);
+    return found;
+  }
+
+  function press(count: string): void {
+    fireEvent.click(within(screen.getByRole("group", { name: "The day in numbers" })).getByRole("button", { name: count }));
+  }
+
+  it("keeps every room and every function's hours in the page for paper", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([dinner, ...saloonsDay], [...HALL_AND_SALOON, RECEPTION_ROOM]));
+    const container = renderBoard();
+    await screen.findByText("Chamber dinner");
+    expect(container.querySelector(".dayboard-showing-paper, [data-narrowed], .dayboard-room-item[hidden]")).toBeNull();
+    press("1 live");
+
+    const saloon = item(container, "Saloon");
+    expect(saloon.hidden).toBe(true);
+    // The first is what the room will do next, with its hours; the two under
+    // All of today carry theirs for paper alone.
+    expect([...saloon.querySelectorAll(".dayboard-slab")].map((slab) => [
+      slab.querySelector(".dayboard-slab-title")?.textContent, slab.querySelector(".dayboard-slab-time > span, .dayboard-slab-paper")?.textContent,
+    ])).toEqual([["Afternoon talk", "16:00 – 17:00"], ["Drinks", "18:00 – 19:00"], ["Supper", "19:30 – 22:30"]]);
+    // A hidden card is not on the screen, nor there for a screen reader.
+    expect(screen.queryByRole("region", { name: "Saloon" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Grand Hall" })).toBeTruthy();
+    const free = container.querySelector<HTMLElement>(".dayboard-free");
+    expect([free?.hidden, free?.textContent]).toEqual([true, "Also free today: Reception Room."]);
+    // The screen says what it was narrowed to, the paper what is on it.
+    expect(words(container, ".dayboard-showing[data-narrowed]")).toBe("Live now in Grand Hall");
+    expect(words(container, ".dayboard-showing-paper")).toBe("Two rooms in use");
+
+    // Let go, the screen has it all again.
+    press("1 live");
+    expect(screen.getByRole("region", { name: "Saloon" })).toBeTruthy();
+    expect(container.querySelector<HTMLElement>(".dayboard-free")?.hidden).toBe(false);
+    expect(container.querySelector(".dayboard-showing-paper, [data-narrowed], .dayboard-room-item[hidden]")).toBeNull();
+  });
+
+  it("does the same when a room is chosen from the list", async () => {
+    getCalendarMock.mockResolvedValue(calendarFixture([dinner, ...saloonsDay], [...HALL_AND_SALOON, RECEPTION_ROOM, NORTH_GALLERY]));
+    const container = renderBoard();
+    await screen.findByText("Chamber dinner");
+    fireEvent.change(screen.getByRole("combobox", { name: "Room" }), { target: { value: RECEPTION } });
+
+    expect(within(screen.getByRole("region", { name: "Reception Room" })).getByText("Nothing scheduled.")).toBeTruthy();
+    expect([item(container, "Grand Hall").hidden, item(container, "Saloon").hidden, item(container, "Reception Room").hidden]).toEqual([true, true, false]);
+    // In the venue's order, and the chosen room is named by its card alone.
+    expect([...container.querySelectorAll(".dayboard-room")].map((room) => room.getAttribute("aria-label"))).toEqual(["Grand Hall", "Saloon", "Reception Room"]);
+    const free = container.querySelector<HTMLElement>(".dayboard-free");
+    expect([free?.hidden, free?.textContent]).toEqual([true, "Also free today: North Gallery."]);
+    expect(words(container, ".dayboard-showing-paper")).toBe("Two rooms in use");
+  });
+
+  it("keeps the rooms for paper when the count they were narrowed to comes to nothing", async () => {
+    const tomorrow = (entry: Entry): Entry => ({
+      ...entry, startsAt: new Date(Date.parse(entry.startsAt) + 1440 * MIN).toISOString(), endsAt: new Date(Date.parse(entry.endsAt) + 1440 * MIN).toISOString(),
+    });
+    getCalendarMock.mockImplementation((_venueId, from) => Promise.resolve(calendarFixture(Date.parse(from) > Date.now() ? [tomorrow(dinner)] : [dinner])));
+    const container = renderBoard();
+    await screen.findByText("Chamber dinner");
+    press("1 live");
+    fireEvent.click(screen.getByRole("button", { name: "Next day" }));
+    await screen.findByText("Nothing is live");
+
+    const list = container.querySelector<HTMLElement>(".dayboard-rooms");
+    expect([list?.hidden, item(container, "Grand Hall").hidden]).toEqual([true, true]);
+    expect(words(container, ".dayboard-showing-paper")).toBe("One room in use");
   });
 });
