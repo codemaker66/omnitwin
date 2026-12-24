@@ -129,17 +129,20 @@ test('a change is on one side only when every changed file is a plain file of th
   }
 });
 
-test('a plain record file beside a change is passed over; a record alone, one that is not plain and any other file are not', () => {
+test('a task record beside a change is passed over; a record alone, one that is not plain and any other file are not', () => {
   const RECORD = 'docs/state/tasks/T-1-a-short-name.md';
   for (const [own, scope] of [['packages/web/src/App.tsx', 'web'], ['packages/api/src/server.ts', 'api']]) {
-    for (const record of [added(RECORD), modified('docs/state/tasks.md'), deleted('docs/sessions/2026-12-01.md'), modified('docs/state/tasks/older/T-2.md')]) {
+    for (const record of [added(RECORD), modified(RECORD), deleted(RECORD)]) {
       assert.equal(packageScope([record, modified(own)]).scope, scope, `${record.path} before ${own}`);
       assert.equal(packageScope([modified(own), record]).scope, scope, `${record.path} after ${own}`);
     }
-    // A record that is a link, a submodule, an executable or badly named, and a page beside the records, keep the change in full scope.
+    // A record that is a link, a submodule, an executable or badly named, the shared list, a session log and every other page keep the change in full scope.
     for (const beside of [added(RECORD, '120000'), added(RECORD, '160000'), added(RECORD, '100755'), modified(RECORD, '100644', '120000'),
       { status: 'T', path: RECORD, oldMode: '100644', newMode: '100644' }, added('docs/state/tasks/con.md'), added('docs/state/tasks/T 1.md'),
-      added('docs/state/tasks/T-1.json'), added('docs/state/T-1.md'), added('docs/engineering/T-1.md'), added(`packages/types/${RECORD}`)])
+      added('docs/state/tasks/T-1.json'), added('docs/state/T-1.md'), added('docs/engineering/T-1.md'), added(`packages/types/${RECORD}`),
+      modified('docs/state/tasks.md'), modified('docs/sessions/2026-12-01.md'), added('docs/state/tasks/older/T-1.md'), added('docs/state/tasks/notes.md'),
+      added('docs/state/tasks/T-.md/page.md'), added('.github/T-1.md'), added(`tools/${RECORD}`),
+      added('docs/state/tasks/T-1 a.md'), added('docs/state/tasks/T-1:a.md'), added('docs/state/tasks/T-1-caf\u00e9.md')])
       assert.deepEqual(packageScope([modified(own), beside]).outside, [beside], `${own} + ${JSON.stringify(beside)}`);
     // Beside a record, what the other side's jobs read still counts.
     assert.equal(packageScope([added(RECORD), modified(own), modified(own.replace(/src.*/u, 'package.json'))]).scope, 'full');
@@ -148,8 +151,8 @@ test('a plain record file beside a change is passed over; a record alone, one th
   assert.equal(packageScope([added(`packages/web/${RECORD}`)]).scope, 'web');
   assert.deepEqual(packageScope([modified('packages/web/src/App.tsx'), added(RECORD), modified('packages/api/src/server.ts')]),
     { scope: 'full', reason: 'the change touches both the web app and the API', outside: [] });
-  assert.deepEqual(packageScope([added(RECORD), modified('docs/state/tasks.md')]),
-    { scope: 'full', reason: 'only record files changed, which is for the record rule to answer', outside: [] });
+  assert.deepEqual(packageScope([added(RECORD), deleted('docs/state/tasks/T-2-another.md')]),
+    { scope: 'full', reason: 'only task records changed, which is for the record rule to answer', outside: [] });
 });
 
 test('a file that is a symlink, a submodule or an executable, or that changes its mode, is full scope on either side', () => {
