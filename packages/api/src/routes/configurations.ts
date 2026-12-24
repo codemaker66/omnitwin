@@ -27,6 +27,7 @@ import {
   unreadIn,
 } from "../lib/event-instructions-merge.js";
 import { PLAN_FORMAT_NEWER_REFUSAL, isRowPlanFormat, rowPlanAtWrite } from "../lib/plan-format.js";
+import { removeLayout } from "../services/layout-removal.js";
 
 // ---------------------------------------------------------------------------
 // Zod schemas
@@ -436,30 +437,13 @@ export async function configurationRoutes(
     return reply.status(409).send(RETRY_ANSWER);
   });
 
-  // DELETE /configurations/:id — owner or admin, soft delete
+  // DELETE /configurations/:id — a soft delete, by whoever made the layout or by the venue's office (services/layout-removal.ts)
   server.delete("/:id", { preHandler: [authenticate] }, async (request, reply) => {
     const params = IdParam.safeParse(request.params);
     if (!params.success) {
       return reply.status(400).send({ error: "Invalid ID", code: "VALIDATION_ERROR" });
     }
-
-    const [config] = await db.select({ userId: configurations.userId, venueId: configurations.venueId })
-      .from(configurations)
-      .where(and(eq(configurations.id, params.data.id), isNull(configurations.deletedAt)))
-      .limit(1);
-
-    if (config === undefined) {
-      return reply.status(404).send({ error: "Configuration not found", code: "NOT_FOUND" });
-    }
-
-    if (!canAccessResource(request.user, config.userId, config.venueId)) {
-      return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
-    }
-
-    await db.update(configurations)
-      .set({ deletedAt: new Date(), updatedAt: new Date() })
-      .where(eq(configurations.id, params.data.id));
-
-    return reply.status(204).send();
+    const removal = await removeLayout(db, params.data.id, request.user);
+    return removal.kind === "removed" ? reply.status(204).send() : reply.status(removal.status).send(removal.body);
   });
 }

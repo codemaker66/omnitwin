@@ -101,6 +101,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/configuration-review-email-failure-postgres.test.ts",
   // ...and a move's notices while every database connection is in use: answered by the request's deadline, noticed after.
   "src/__tests__/notices-after-a-move-postgres.test.ts",
+  // Who may take a layout out, and when: with an event on it, in review, pressed twice, beside another writer (T-1062).
+  "src/__tests__/layout-removal-postgres.test.ts",
   // A signed-in person's new plan: refused unclaimed, theirs once claimed (batch C).
   "src/__tests__/claim-new-draft-postgres.test.ts",
   // An anonymous save: what one piece, one save and one address may store.
