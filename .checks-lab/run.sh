@@ -41,8 +41,9 @@ api)
   say "API suites: ${t[*]}"; suites api "${t[@]}"
   cp packages/api/.env.production.example "$OUT/keep.txt"; git show "$BASE:packages/api/.env.production.example" > packages/api/.env.production.example
   cd packages/api; step "PLANT the old settings template" 1 pnpm exec vitest run src/__tests__/settings-templates.test.ts; why "PLANT the old settings template"; cd "$ROOT"; cp "$OUT/keep.txt" packages/api/.env.production.example; rm "$OUT/keep.txt"
-  step "tooling tests of .github" 0 node --test .github/scripts/*.test.mjs .github/gpu/*.test.mjs
-  mkdir ../unused && for c in knip knip-notests; do DATABASE_URL=postgresql://nobody:nobody@127.0.0.1:1/none pnpm dlx knip@5 -c "$LAB/$c.json" --reporter json --no-exit-code --no-progress > "$OUT/$c.json" 2> "$OUT/$c.err.txt"; say "$c exit $? $(wc -c < "$OUT/$c.json") bytes"; head -c 300 "$OUT/$c.err.txt" | grep -a ERROR | sed 's/^/LAB   /'; done;;
+  step "tooling tests of .github" 0 node --test .github/scripts/*.test.mjs .github/gpu/*.test.mjs;;
+knip)
+  for c in knip knip-notests; do VITE_CLERK_PUBLISHABLE_KEY=pk_live_localbuildcheck DATABASE_URL=postgresql://nobody:nobody@127.0.0.1:1/none pnpm dlx knip@5 -c "$LAB/$c.json" --reporter json --no-exit-code --no-progress > "$OUT/$c.json" 2> "$OUT/$c.err.txt"; say "$c exit $? $(wc -c < "$OUT/$c.json") bytes"; head -c 300 "$OUT/$c.err.txt" | grep -a ERROR | sed 's/^/LAB   /'; sed 's/\x1b\[[0-9;]*m//g' "$OUT/$c.err.txt" | grep -aE '^(Error|ERROR|Reason)' | head -3 | sed 's/^/LAB   /'; done;;
 web)
   suites types src/__tests__/event-plan-lifecycle.test.ts src/__tests__/asset-version.test.ts src/__tests__/enquiry-module-imports.test.ts
   suites web src/lib/__tests__/shared-chunk.test.ts src/observability/__tests__/page-release.test.ts src/components/__tests__/PerfOverlayMount.test.tsx \
