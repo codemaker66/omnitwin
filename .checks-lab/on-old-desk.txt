@@ -1,0 +1,56 @@
+a step whose answer never came > is shown as made when the proposal, read again, stands where it was sent
+a step whose answer never came > can be pressed again when the proposal has not moved
+a step whose answer never came > is said to be unknown when the proposal cannot be read either, and the server's own failure is no refusal
+a step whose answer never came > says where the proposal stands when the client answered meanwhile
+the client's link when its answer never came > says a send that was made was made, and that its link cannot be shown
+the client's link when its answer never came > says one that was not made can be pressed again
+the client's link when its answer never came > tells a second send that was made from one that was not, when the client had asked for changes
+the client's link when its answer never came > says of a further link only that it did not come back, and that those the client has still work
+the client's link once made > is still there to copy after another proposal was opened, and after the desk was left and opened again
+the client's link once made > is not offered to copy once it no longer opens
+what the booker is told before a send > says that words not yet saved do not go with the link, and nothing of the kind once they are gone
+what the booker is told before a send > says when the version going out is the one they asked to have changed
+two proposals at once > does not hold one while the other is still answering
+two proposals at once > says a failure on the one left behind where the person now is, by name, with the way back to it
+two proposals at once > lets the notice be put away
+a proposal, or the desk, left before a step has its answer > shows a name still being saved, and keeps it as typed when it is then refused
+a proposal, or the desk, left before a step has its answer > puts the name's form away once the name it was opened again over has changed
+a proposal, or the desk, left before a step has its answer > shows an answer still being recorded, and keeps it with its note when it is then refused
+a proposal, or the desk, left before a step has its answer > puts the question away once the step it was opened again over is made
+a proposal, or the desk, left before a step has its answer > says it wherever the person has gone in the dashboard, until they put it away, and in its place when the desk is opened again
+a proposal, or the desk, left before a step has its answer > leaves the keyboard where it is when the desk is opened at that proposal with 'a name' kept for it
+a proposal, or the desk, left before a step has its answer > leaves the keyboard where it is when the desk is opened at that proposal with 'an answer' kept for it
+a proposal, or the desk, left before a step has its answer > offers no second press when the desk is opened again meanwhile, and shows what the first one did
+a proposal, or the desk, left before a step has its answer > says it in its place alone when the desk opened again has that proposal open
+an answer the client gave away from their link > is recorded against the version they were sent, with how they told the venue, after saying what it does
+an answer the client gave away from their link > opens the composer again when they want changes
+an answer the client gave away from their link > is not recorded against a version sent since, and keeps the note
+an answer the client gave away from their link > is put away by Escape or Not yet, giving the focus back to its button
+its name > is changed while the proposal is in hand, and the next version says it takes the new one
+its name > is not offered once the client has it, and nothing is sent for a name unchanged or empty
+its name > is refused in words when it claims what the venue cannot show, and nothing is sent
+its name > is looked for when the answer never came: changed, not changed, or not to be told
+a name whose answer came after the proposal was left, or changed elsewhere > is still there as typed when the proposal is opened again, with the focus on the proposal's name
+a name whose answer came after the proposal was left, or changed elsewhere > is not said to be the name it had when a colleague has given it another, or sent it
+how they told you, and a new name, while they are typed > keeps the note whatever is pressed or opened meanwhile, and records it once the answer is given
+how they told you, and a new name, while they are typed > keeps the note after a refusal was read and the proposal left
+how they told you, and a new name, while they are typed > leaves the note in sight to copy once the client has answered themselves, until it is cleared
+how they told you, and a new name, while they are typed > keeps a new name when another proposal is opened or the desk is left, until it is let go of
+how they told you, and a new name, while they are typed > leaves a new name in sight to copy once a colleague has sent the proposal, until it is cleared
+how they told you, and a new name, while they are typed > forgets them once recorded or saved, though the desk was left before the answer came
+a version whose answer never came > is shown as saved when the latest version holds these very words
+a version whose answer never came > says it is not there to be seen, or that another was saved, and keeps the words
+coming back to the page > shows an answer the client gave meanwhile, says so, and reads what they wrote
+coming back to the page > says nothing of where the proposal stands when, read again, it stands where it did
+coming back to the page > keeps what is shown when a read fails
+the keyboard's place when another proposal is pressed > is on the one pressed, though the one being left is read again in the same instant
+a reply posted while the page was being read again > is not taken away by the slower read that began before it
+a quote line from the price list > is counted in hours, half hours too, as one charge that names no price of the list
+a quote line from the price list > names the price it came from when its hours are whole
+a quote line from the price list > still saves, as typed, when its price has been removed from the list since
+a quote line from the price list > is refused before anything is sent when its words claim what the venue cannot show, naming the line
+the capacity guidance > starts from the event's own room and guests
+the capacity guidance > picks no room for a proposal that names none, and offers no figures until one is chosen
+the list and a new proposal > reads a long list again a hundred at a time, as much as was on screen
+the list and a new proposal > opens the proposal that was started although its answer never came, never a colleague's of the same name
+the list and a new proposal > says when it is not among the drafts, or the drafts cannot be read

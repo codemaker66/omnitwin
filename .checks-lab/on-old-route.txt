@@ -1,0 +1,5 @@
+what a send and an acceptance record, on isolated PostgreSQL > records the client's answer only against the version their link shows, and writes nothing when another has been sent since
+what a send and an acceptance record, on isolated PostgreSQL > lets the client's own answer stand when a venue administrator records another from a page read before it
+what a send and an acceptance record, on isolated PostgreSQL > lets the client's acceptance stand when a venue administrator withdraws or archives from a page read before it
+what a send and an acceptance record, on isolated PostgreSQL > makes no short share code for a proposal that has none, by link or by moving it to sent
+opportunities on isolated PostgreSQL > makes a deal and its first follow-up from any next step the deal may hold, and the stage's own from a blank one
