@@ -935,9 +935,10 @@ export async function transitionBookingCore(
           kind: columns.kind,
           status: columns.status,
           eventId,
-          // Promotion to ink resolves the ladder; the rank is cleared
+          // Only a hold has a place on the ladder: one confirmed, or put back
+          // to a prospect by the admin's override, gives its place up
           // (bookings_rank_hold_only backs this at the DB).
-          rank: toState === "ink" ? null : hygiene?.rank ?? current.rank,
+          rank: columns.kind === "hold" ? hygiene?.rank ?? current.rank : null,
           // The lost reason (migration 0100) is written with the loss and
           // cleared by any other move, so it only ever sits on a lost booking
           // (bookings_lost_reason_check).

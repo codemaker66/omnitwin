@@ -24,6 +24,7 @@ import { lockConflictOf, RETRY_ANSWER } from "../utils/sql-state.js";
 import { canAccessInternalEvent } from "../utils/query.js";
 import {
   EventDayIssueIdTakenError,
+  EventDayIssueAssigneeError,
   EventDayIssueNotFoundError,
   EventDayTaskNotFoundError,
   EventDayTaskStatusConflictError,
@@ -276,6 +277,9 @@ export async function eventDayEventRoutes(server: FastifyInstance, opts: { db: D
     } catch (err) {
       if (err instanceof EventDayIssueNotFoundError) {
         return reply.status(404).send({ error: "Issue not found", code: "NOT_FOUND" });
+      }
+      if (err instanceof EventDayIssueAssigneeError) {
+        return reply.status(400).send({ error: "Choose someone who works at this venue.", code: "ASSIGNEE_VENUE_MISMATCH" });
       }
       // An erasure of a person whose event this is holds the event while it
       // rewords this row: one of the two is rolled back (people-erasure.ts).

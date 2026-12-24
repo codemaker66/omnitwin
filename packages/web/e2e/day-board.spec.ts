@@ -301,6 +301,22 @@ async function endlessAnimationsAtRest(page: Page): Promise<Breaths> {
   return first;
 }
 
+/** What a browser's own translation does to a page: each text goes, and a
+ *  <font> with other words stands in its place. */
+async function translateThePage(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const texts: Text[] = [];
+    while (walker.nextNode() !== null) if (walker.currentNode instanceof Text) texts.push(walker.currentNode);
+    for (const text of texts) {
+      const tag: string = "font";
+      const words = document.createElement(tag);
+      words.textContent = `(${text.data})`;
+      text.replaceWith(words);
+    }
+  });
+}
+
 test.describe("Day Board", () => {
   test("breathes only where the attention system says, speaks its legend in the slots' words, and steps the day from the keyboard", async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 900 });
@@ -420,6 +436,24 @@ test.describe("Day Board", () => {
     await page.screenshot({ path: test.info().outputPath("office-paper.png"), fullPage: true });
     await page.emulateMedia({ media: "screen" });
     await expect(rooms).toHaveCount(1);
+  });
+
+  test("goes on from day to day in a page the browser has translated", async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 900 });
+    const lost: string[] = [];
+    page.on("pageerror", (error) => { lost.push(error.message); });
+    await openBoard(page);
+    await expect(page.locator(".dayboard-summary")).toHaveText("One function is live and two are getting ready.");
+    const day = page.locator(".dayboard-subtitle");
+    for (const [from, key, to] of [["Saturday 3 October", "ArrowRight", "Sunday 4 October"], ["Sunday 4 October", "ArrowLeft", "Saturday 3 October"]] as const) {
+      await expect(day).toHaveText(from);
+      await translateThePage(page);
+      await expect(day).toHaveText(`(${from})`);
+      await page.keyboard.press(key);
+      await expect(day).toHaveText(to);
+    }
+    await expect(page.getByRole("region", { name: "Grand Hall" })).toBeVisible();
+    expect(lost).toEqual([]);
   });
 
   test("keeps every word and loses every breath under reduced motion", async ({ page }) => {

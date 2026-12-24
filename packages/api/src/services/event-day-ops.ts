@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, notLike, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, notLike, or, sql } from "drizzle-orm";
 import {
   CreateEventDayIssueInputSchema,
   EventDayChangesSinceLastHandoffSchema,
@@ -41,6 +41,7 @@ import {
   opsTasks,
   taskAssignments,
   taskCompletionEvents,
+  users,
 } from "../db/schema.js";
 import { getOpsHandoffPackBundle } from "./ops-compiler.js";
 import { newestHandoffPack } from "./newest-handoff-pack.js";
@@ -99,6 +100,9 @@ export interface UpdateOpsTaskStatusResult {
 
 export class EventDayTaskNotFoundError extends Error {}
 export class EventDayIssueNotFoundError extends Error {}
+
+/** The person an issue would go to is not there, or works at another venue. */
+export class EventDayIssueAssigneeError extends Error {}
 
 /** A new issue whose id, made on the device, is already another event's
  *  issue: nothing was written. */
@@ -801,14 +805,26 @@ export async function updateEventDayIssue(
     // The event first (FOR KEY SHARE, which the rows below take through their
     // keys anyway), the house order an erasure keeps (people-erasure.ts): this
     // waits on an erasure of the event's person rather than meeting it.
-    await tx.select({ id: events.id }).from(events).where(eq(events.id, input.eventId)).for("key share");
+    const [event] = await tx.select({ venueId: events.venueId }).from(events).where(eq(events.id, input.eventId)).for("key share");
     // Then the issue, held until this commits: a change that names no status
     // keeps the one a colleague has just given it, and never puts back the
     // status it had before.
     const [existing] = await tx.select().from(eventDayIssues)
       .where(and(eq(eventDayIssues.id, input.issueId), eq(eventDayIssues.eventId, input.eventId)))
       .for("update");
-    if (existing === undefined) throw new EventDayIssueNotFoundError(input.issueId);
+    if (event === undefined || existing === undefined) throw new EventDayIssueNotFoundError(input.issueId);
+    // An issue goes to someone of the event's venue, or to whoever takes it on
+    // (a platform administrator belongs to no venue). One already given keeps
+    // its person, so an edit that repeats them is not refused.
+    const { assignedTo } = parsed;
+    if (typeof assignedTo === "string" && assignedTo !== existing.assignedTo) {
+      const [assignee] = await tx.select({ id: users.id }).from(users)
+        .where(and(eq(users.id, assignedTo), or(
+          eq(users.venueId, event.venueId),
+          input.actorUserId === null ? undefined : eq(users.id, input.actorUserId),
+        ))).limit(1);
+      if (assignee === undefined) throw new EventDayIssueAssigneeError(input.issueId);
+    }
     const nextStatus = parsed.status ?? existing.status;
     const resolvedAt = nextStatus === "resolved" || nextStatus === "closed"
       ? existing.resolvedAt ?? new Date()

@@ -148,6 +148,8 @@ export const PLATFORM_POSTGRES_TEST_FILES = [
   "src/__tests__/venue-team-removal-postgres.test.ts",
   // A socket that never signs in is closed at a deadline, on both socket routes.
   "src/__tests__/socket-sign-in-deadline-postgres.test.ts",
+  // What cannot be kept is refused in words, never a 500: each case is one the API fuzzer found (scripts/fuzz-api.ts).
+  "src/__tests__/refused-input-postgres.test.ts",
   "src/__tests__/public-mcp-postgres.test.ts",
   "src/__tests__/sheet-paper-check-postgres.test.ts",
   // What changed, for the floor: a Diary move enters the event's change feed, the Day Board reads it, the floor acknowledges it.
