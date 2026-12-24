@@ -154,4 +154,26 @@ describe("a number to call", () => {
     expect(telHref(" +44 (0)141-552-2418 ")).toBe("tel:+441415522418");
     expect(telHref("+44 141 552 2418")).toBe("tel:+441415522418");
   });
+
+  // The field is free text: people type words, brackets and a second number.
+  it.each([
+    ["+44 (0)7700 900123", "tel:+447700900123"],
+    ["0044 (0)141 552 2418", "tel:00441415522418"],
+    // On its own the bracketed 0 is part of the number, and is dialled.
+    ["(0)141 552 2418", "tel:01415522418"],
+    ["(0141) 552 2418", "tel:01415522418"],
+    ["0141 552 2418 ext 12", "tel:01415522418"],
+    ["Mobile 07700 900123", "tel:07700900123"],
+    ["Catherine (mobile) 07700 900123", "tel:07700900123"],
+    ["07700 900123 / 0141 552 2418", "tel:07700900123"],
+    ["07700 900123, 0141 552 2418", "tel:07700900123"],
+    ["0141 552 2418; 07700 900123", "tel:01415522418"],
+    ["0141 552 2418 #12", "tel:01415522418"],
+    ["(+44) (0)141 552 2418", "tel:+441415522418"],
+    ["Mobile: +44 (0)7700 900123 (Catherine)", "tel:+447700900123"],
+    // A plus between two names is no number's.
+    ["Catherine + Sam 07700 900123", "tel:07700900123"],
+  ])("dials %s as %s", (typed, dialled) => {
+    expect(telHref(typed)).toBe(dialled);
+  });
 });
