@@ -440,6 +440,32 @@ describe("Foundry local app follows a file check", () => {
     }
   });
 
+  it("keeps the button off with 501 files", async () => {
+    const page = new CheckPage();
+    const button = page.element("build-admission-button");
+    page.run("receipt = { files: new Array(501).fill({}) }");
+    page.run("setAdmissionEditingLocked(true)");
+    expect(button.disabled).toBe(true);
+    page.run("setAdmissionEditingLocked(false)");
+    expect(button.disabled).toBe(true);
+    // The rest of the form is free: only the review itself is not possible.
+    expect(page.formLocked).toBe(false);
+    // This is what switched it on again a moment after the page had opened.
+    page.answers({ current: null });
+    await page.restore(readyState(null));
+    expect(button.disabled).toBe(true);
+
+    page.run("receipt = { files: new Array(500).fill({}) }");
+    page.run("setAdmissionEditingLocked(false)");
+    expect(button.disabled).toBe(false);
+    page.run("setAdmissionEditingLocked(true)");
+    expect(button.disabled).toBe(true);
+
+    // Before there is a receipt there is nothing to count.
+    page.run("receipt = null; setAdmissionEditingLocked(false)");
+    expect(button.disabled).toBe(false);
+  });
+
   it("drops the current check when the page has gone on during a repeated try", async () => {
     const started = new CheckPage();
     started.fails();

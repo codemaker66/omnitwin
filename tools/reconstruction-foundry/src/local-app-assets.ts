@@ -1252,11 +1252,16 @@ export const LOCAL_FOUNDRY_APP_JAVASCRIPT = String.raw`(() => {
     panel.textContent = "";
   }
 
+  // The guided review cannot show such a receipt, so there is nothing to build from it.
+  function tooManyFiles() {
+    return receipt !== null && receipt.files.length > maximumGuidedFiles;
+  }
+
   function setAdmissionEditingLocked(locked) {
     for (const control of admissionForm.querySelectorAll("input, select")) {
       control.disabled = locked;
     }
-    byId("build-admission-button").disabled = locked;
+    byId("build-admission-button").disabled = locked || tooManyFiles();
     byId("admission-lock-note").hidden = !locked;
   }
 
