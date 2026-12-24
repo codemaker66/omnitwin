@@ -6,7 +6,8 @@ import type { FindSource } from "../find-model.js";
 // ---------------------------------------------------------------------------
 // Find can stand open for a long time beside the phone. A day it has read is
 // kept for a minute, and no longer once the page beneath says that something
-// has changed: what it says of a room is what the Diary says now.
+// has changed, and a day left on the screen is read again each minute: what it
+// says of a room is what the Diary says now.
 // ---------------------------------------------------------------------------
 
 const mocks = vi.hoisted(() => ({ search: vi.fn(), calendar: vi.fn() }));
@@ -37,12 +38,12 @@ const type = (value: string): void => { fireEvent.change(field(), { target: { va
 const hall = (): string | null => screen.getByRole("option", { name: /^Saturday 14 November 2026/u }).textContent;
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: NOW });
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"], now: NOW });
   mocks.calendar.mockReset();
   mocks.calendar.mockResolvedValue(day(false));
   listeners.clear();
 });
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 function open(): void {
   render(<FindPalette places={[{ id: "diary", label: "Diary", href: "/diary" }]} canSearchClients={false} diaryVenueId="venue-a" source={board} onOpen={vi.fn()} onClose={vi.fn()} />);
@@ -80,6 +81,45 @@ describe("a day that Find has read", () => {
     expect(hall()).toContain("Free");
     await act(async () => { answer(day(true)); await Promise.resolve(); });
     expect(hall()).toContain("Fraser wedding");
+  });
+
+  it("is read again each minute it stays on the screen, and not while the page is out of sight", async () => {
+    let shown = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => shown === "visible" ? "visible" : "hidden");
+    open();
+    type("14 nov");
+    await settle();
+    expect(hall()).toContain("Free");
+    mocks.calendar.mockResolvedValue(day(true));
+    await act(async () => { await vi.advanceTimersByTimeAsync(DAY_STANDS_MS); });
+    await settle();
+    expect(mocks.calendar).toHaveBeenCalledTimes(2);
+    expect(hall()).toContain("Fraser wedding");
+
+    shown = "hidden";
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * DAY_STANDS_MS); });
+    expect(mocks.calendar).toHaveBeenCalledTimes(2);
+    mocks.calendar.mockResolvedValue(day(false));
+    shown = "visible";
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    await settle();
+    expect(mocks.calendar).toHaveBeenCalledTimes(3);
+    expect(hall()).toContain("Free");
+  });
+
+  it("is no longer said of a room once two reads have had no answer", async () => {
+    open();
+    type("14 nov");
+    await settle();
+    expect(hall()).toContain("Free");
+    mocks.calendar.mockImplementation(() => new Promise(() => undefined));
+    await act(async () => { await vi.advanceTimersByTimeAsync(DAY_STANDS_MS); });
+    await settle();
+    expect(hall()).toContain("Free");
+    await act(async () => { await vi.advanceTimersByTimeAsync(DAY_STANDS_MS); });
+    await settle();
+    expect(mocks.calendar).toHaveBeenCalledTimes(3);
+    expect(screen.queryByText(/Free/u)).toBeNull();
   });
 
   it("is not kept when the board changed while it was being read", async () => {

@@ -53,7 +53,7 @@ export interface FindPaletteProps {
 /** A day's answer as Find holds it: only the answer for the day now sought counts. */
 type DayState =
   | { readonly iso: string; readonly status: "loading" }
-  | { readonly iso: string; readonly status: "ready"; readonly answer: FindDayAnswer }
+  | { readonly iso: string; readonly status: "ready"; readonly answer: FindDayAnswer; readonly atMs: number }
   | { readonly iso: string; readonly status: "error" };
 
 /** Where the person is: on the best match, until they move to a row; then on
@@ -69,7 +69,7 @@ const AT_THE_BEST: Cursor = { key: null, moved: false, held: null };
 // Long enough that "14 nov 20", on its way to "14 nov 2026", is not read as 2020.
 const DAY_DELAY_MS = 300;
 /** How long a day that was read stands for the Diary: after this it is read
- *  again when it is asked for again. */
+ *  again, when it is asked for or while it stays on the screen. */
 export const DAY_STANDS_MS = 60_000;
 
 export function FindPalette({ places, canSearchClients, diaryVenueId, source, onOpen, onClose }: FindPaletteProps): ReactElement {
@@ -116,20 +116,24 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
   // A date is answered in place, room by room, in the Diary's own words, so
   // "is the Grand Hall free on the 14th?" needs no page to be left. A day read
   // stands for a minute, or until the page beneath changes; a newer date
-  // cancels an older read.
+  // cancels an older read. Find can lie open beside the phone, so a day on the
+  // screen is read again each minute it is in view.
   const sought = soughtDate(query, today, places);
   const [day, setDay] = useState<DayState | null>(null);
+  const [dayAsked, setDayAsked] = useState(0);
   useEffect(() => {
     if (sought === null || diaryVenueId === null) return;
     const known = daysRead.current.get(sought);
     if (known !== undefined && Date.now() - known.atMs < DAY_STANDS_MS) {
-      setDay({ iso: sought, status: "ready", answer: known.answer });
+      setDay({ iso: sought, status: "ready", answer: known.answer, atMs: known.atMs });
       return;
     }
     const reading = new AbortController();
     const timer = window.setTimeout(() => {
-      // The day on the screen stays there while it is read again.
-      setDay((current) => current?.iso === sought && current.status === "ready" ? current : { iso: sought, status: "loading" });
+      // The day on the screen stays there while it is read again, but not past
+      // a second minute: a read that is never answered leaves nothing known.
+      setDay((current) => current?.iso === sought && current.status === "ready" && Date.now() - current.atMs < 2 * DAY_STANDS_MS
+        ? current : { iso: sought, status: "loading" });
       const changesAtRead = pageChanges.current;
       const range = boardRange(Date.parse(`${sought}T12:00:00.000Z`), "day");
       getCalendar(diaryVenueId, new Date(range.fromMs).toISOString(), new Date(range.toMs).toISOString(), reading.signal)
@@ -140,8 +144,9 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
           // A read that a newer date replaced may still answer: it stands for
           // its own day, unless the page has changed since it was asked, and
           // never takes the newer day's place.
-          if (changesAtRead === pageChanges.current) daysRead.current.set(sought, { answer, atMs: Date.now() });
-          if (!reading.signal.aborted) setDay({ iso: sought, status: "ready", answer });
+          const atMs = Date.now();
+          if (changesAtRead === pageChanges.current) daysRead.current.set(sought, { answer, atMs });
+          if (!reading.signal.aborted) setDay({ iso: sought, status: "ready", answer, atMs });
         })
         .catch(() => { if (!reading.signal.aborted) setDay({ iso: sought, status: "error" }); });
     }, DAY_DELAY_MS);
@@ -149,8 +154,23 @@ export function FindPalette({ places, canSearchClients, diaryVenueId, source, on
       window.clearTimeout(timer);
       reading.abort();
     };
-  }, [diaryVenueId, sought, pageChanged]);
+  }, [diaryVenueId, sought, pageChanged, dayAsked]);
   const shownDay = day !== null && day.iso === sought ? day : null;
+  const dayReadAtMs = shownDay?.status === "ready" ? shownDay.atMs : null;
+  useEffect(() => {
+    if (sought === null || diaryVenueId === null) return undefined;
+    const askAgain = (): void => {
+      if (document.visibilityState !== "visible") return;
+      if (dayReadAtMs !== null && Date.now() - dayReadAtMs < DAY_STANDS_MS) return;
+      setDayAsked((count) => count + 1);
+    };
+    const timer = window.setInterval(askAgain, DAY_STANDS_MS);
+    document.addEventListener("visibilitychange", askAgain);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", askAgain);
+    };
+  }, [diaryVenueId, sought, dayReadAtMs]);
 
   const searching = wantsClientSearch(query, canSearchClients, today);
   useEffect(() => {

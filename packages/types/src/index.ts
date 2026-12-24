@@ -33,6 +33,7 @@ export {
   floorPlanOutlineFault,
   floorPlanOutlineFaultWords,
   type FloorPlanOutlineFault,
+  MAX_OUTLINE_CORNERS,
   MAX_DIMENSION_METRES,
   type SpaceId,
   type SpaceDimensions,

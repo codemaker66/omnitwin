@@ -16,12 +16,13 @@
   web name. They are drawn for Trades Hall alone.
 - **The outline of a room** could be saved with walls that cross or with no floor inside it, and no furniture can stand in
   such a room. Creating it or changing its shape is refused, on the page and by the API, with which walls cross. A room that
-  is stored so already still opens, and can be renamed.
+  is stored so already still opens, and can be renamed. An outline has 500 corners at most, because each wall is held against
+  every other.
 - **Photographs left out of an upload** went without a word when others were taken. Each reason is said once, with the names.
 - **Who has seen a message:** "Delivered", "Seen" and "Noted" under one's own message changed only when somebody wrote. An
   open conversation asks again every fifteen seconds while the page is in view.
-- **Find answers for a day** from one reading for as long as it stands open. A day is read again after a minute, or at once
-  when the Diary beneath it changes.
+- **Find answers for a day** from one reading for as long as it stands open. A day is read again after a minute, also
+  while it stays on the screen, or at once when the Diary beneath it changes.
 - **A supplier's question** could be added to while it was on its way, and what was added went when the question closed.
   The box holds still until the answer comes.
 - **Follow-ups of an archived deal** were still listed, and counted, as today's work.

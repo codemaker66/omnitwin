@@ -139,6 +139,19 @@ describe("POST /venues/:venueId/spaces", () => {
     }
   });
 
+  it("returns 400 for tens of thousands of corners, without holding each wall against every other", async () => {
+    // About a megabyte, under what a body may hold. Compared pair by pair it takes seconds, and nobody else is answered meanwhile.
+    const corners = 20_000;
+    const floorPlanOutline = Array.from({ length: corners }, (_, at) => ({
+      x: 10 + 10 * Math.cos((2 * Math.PI * at) / corners), y: 10 + 10 * Math.sin((2 * Math.PI * at) / corners),
+    }));
+    const res = await server.inject({
+      method: "POST", url: `/venues/${VENUE_ID}/spaces`, headers: { authorization: `Bearer ${adminToken()}` }, payload: { ...validBody, floorPlanOutline },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.body).toContain("This outline has 20,000 corners. A room can have 500 at most.");
+  });
+
   it("passes validation for admin (fails at DB)", async () => {
     const res = await server.inject({
       method: "POST",

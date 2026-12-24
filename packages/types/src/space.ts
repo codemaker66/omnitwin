@@ -91,10 +91,17 @@ export function polygonBoundingBox(
 }
 
 /** Why an outline is no room: two of its walls cross, each named by the corner
- *  it starts from (counted from 1), or its corners enclose no floor. */
+ *  it starts from (counted from 1), its corners enclose no floor, or it has
+ *  more corners than a room is drawn with. */
 export type FloorPlanOutlineFault =
   | { readonly kind: "walls-cross"; readonly first: number; readonly second: number }
+  | { readonly kind: "too-many-corners"; readonly corners: number }
   | { readonly kind: "no-floor" };
+
+/** The most corners a room can be saved with. Every wall is held against every
+ *  other, so an outline of a hundred thousand would keep the API from everybody
+ *  else for minutes. The most any room of Trades Hall has is a few dozen. */
+export const MAX_OUTLINE_CORNERS = 500;
 
 /** A hand's breadth of floor each way: less than this is no room. */
 const LEAST_FLOOR_M2 = 0.01;
@@ -115,6 +122,7 @@ function sideOf(a: FloorPlanPoint, b: FloorPlanPoint, point: FloorPlanPoint): -1
  */
 export function floorPlanOutlineFault(outline: readonly FloorPlanPoint[]): FloorPlanOutlineFault | null {
   if (outline.length < MIN_POLYGON_POINTS) return { kind: "no-floor" };
+  if (outline.length > MAX_OUTLINE_CORNERS) return { kind: "too-many-corners", corners: outline.length };
   const walls = outline.map((from, index) => ({ from, to: outline[(index + 1) % outline.length] ?? from, corner: index + 1 }));
   for (const [index, wall] of walls.entries()) {
     for (const other of walls.slice(index + 1)) {
@@ -129,6 +137,9 @@ export function floorPlanOutlineFault(outline: readonly FloorPlanPoint[]): Floor
 
 /** The fault in words, for whoever is drawing the room. */
 export function floorPlanOutlineFaultWords(fault: FloorPlanOutlineFault): string {
+  if (fault.kind === "too-many-corners") {
+    return `This outline has ${fault.corners.toLocaleString("en-GB")} corners. A room can have ${String(MAX_OUTLINE_CORNERS)} at most.`;
+  }
   return fault.kind === "walls-cross"
     ? `The wall from corner ${String(fault.first)} crosses the wall from corner ${String(fault.second)}. Put the corners in order round the edge of the room.`
     : "These corners enclose no floor. A room needs at least three that are not in one line.";
