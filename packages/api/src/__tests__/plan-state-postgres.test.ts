@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "../db/schema.js";
-import type { PlanSwitches } from "../services/plan-access.js";
+import { SWITCHES_CLOSED, type PlanSwitches } from "../services/plan-access.js";
 import type { PlanSaving } from "../services/plan-save-admit.js";
 import { plantDocumentPlan, withDocumentPlans } from "./helpers/document-plan.js";
 import {
@@ -234,9 +234,9 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
     const renumbered = await them.insertPlan({ ownerId: them.readers.owner.id, tableLabel: "Table 9" });
     const named = them.plan("a claimed plan").id;
     const settings: readonly (readonly [string, PlanSwitches, (name: PlanKindName) => boolean])[] = [
-      ["every plan may be adopted", { saveRoute: "open", adoption: "open", adoptionPlanIds: new Set() }, () => true],
-      ["one named plan may be adopted", { saveRoute: "open", adoption: "named", adoptionPlanIds: new Set([named, renumbered.id]) }, (name) => name === "a claimed plan"],
-      ["saving is closed", { saveRoute: "closed", adoption: "open", adoptionPlanIds: new Set() }, () => false],
+      ["every plan may be adopted", { ...SWITCHES_CLOSED, saveRoute: "open", adoption: "open" }, () => true],
+      ["one named plan may be adopted", { ...SWITCHES_CLOSED, saveRoute: "open", adoption: "named", adoptionPlanIds: new Set([named, renumbered.id]) }, (name) => name === "a claimed plan"],
+      ["saving is closed", { ...SWITCHES_CLOSED, adoption: "open" }, () => false],
     ];
     for (const [setting, switches, openTo] of settings) {
       const saving: PlanSaving = {
@@ -279,7 +279,7 @@ describe.skipIf(target === undefined)("where a plan stands, on the migrated data
       await plantDocumentPlan(pool, { id, venueId: them.venueId, spaceId: them.hallId, ownerId: null, isPublicPreview: true, stored, notes });
       const saving: PlanSaving = {
         save: () => Promise.reject(new Error("nothing is saved here")), make: () => Promise.reject(new Error("nothing is made here")),
-        open: () => Promise.resolve(true), switches: () => Promise.resolve({ saveRoute: "open", adoption: "closed", adoptionPlanIds: new Set() }),
+        open: () => Promise.resolve(true), switches: () => Promise.resolve({ ...SWITCHES_CLOSED, saveRoute: "open" }),
       };
       const watched = await watchedPlanRoutes(target, "plan_state_document", saving);
       try {

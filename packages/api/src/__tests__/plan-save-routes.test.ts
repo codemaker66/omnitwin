@@ -425,7 +425,7 @@ describe("where a plan stands", () => {
   });
 
   it("a plan may be changed exactly when a save of it would be accepted", async () => {
-    const OPEN: PlanSwitches = { saveRoute: "open", adoption: "closed", adoptionPlanIds: new Set() };
+    const OPEN: PlanSwitches = { ...SWITCHES_CLOSED, saveRoute: "open" };
     const server = await serverWith({ saving: openSavingStub(SAVING_REFUSED, OPEN).saving });
     const accessOf = async (change: Partial<PlanRecord>, reader: PlanReader = "owner", user = OWNER) => {
       read.opening = opened(reader, change);

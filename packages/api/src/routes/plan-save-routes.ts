@@ -68,7 +68,7 @@ const SAVE_ALLOWANCE = { max: 60, timeWindow: "1 minute" } as const;
 /** And make a plan. One limiter made from this is given to every route that makes one (index.ts). */
 export const PLAN_MAKING_LIMIT = { max: 60, timeWindow: "1 hour" } as const;
 
-/** Saving with nothing behind it: every save and every new plan is refused, nothing can be made, and both switches read closed. */
+/** Saving with nothing behind it: every save and every new plan is refused, nothing can be made, and every switch reads closed. */
 export const closedSaving: PlanSaving = {
   save: () => Promise.resolve(SAVING_NOT_OPEN),
   make: () => Promise.resolve(SAVING_NOT_OPEN),
