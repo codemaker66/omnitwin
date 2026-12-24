@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("../../../api/configurations.js", () => ({ submitGuestEnquiry: mocks.submitGuestEnquiry }));
 
-const { FreshEnquiry, eventDateRefusal } = await import("../FreshEnquiry.js");
+const { FreshEnquiry, eventDateRefusal, guestCountFrom } = await import("../FreshEnquiry.js");
 const {
   FRESH_ENQUIRY_CRAFT_PREFIX,
   FRESH_ENQUIRY_DATE_AFTER_LAST,
@@ -61,6 +61,12 @@ function letter(): string {
 }
 function answer(): readonly (string | null)[] {
   return [...document.querySelectorAll(".fr-enq-answer p")].map((line) => line.textContent);
+}
+
+/** A date or number control as a browser leaves it when it holds something it
+ *  cannot read (`unreadable`): an empty value, and its validity's badInput. */
+function controlHolds(field: HTMLInputElement, unreadable: boolean): void {
+  Object.defineProperty(field, "validity", { configurable: true, get: () => ({ badInput: unreadable, valid: !unreadable }) });
 }
 
 /** What the page posted, once it has posted exactly once. */
@@ -437,6 +443,125 @@ describe("FreshEnquiry — the room they came from", () => {
   });
 });
 
+// "2e2" used to be read as 2 and sent as 2. A count is a whole number from 2
+// to 999, as the field's own limits say, or it is no count: it is never turned
+// into another number, and Send says so beside the field, as it does of a date.
+describe("FreshEnquiry — a guest count is a whole number from 2 to 999", () => {
+  const REFUSED = "Enter a whole number from 2 to 999, or leave it empty.";
+
+  /** Send held on the guest field: nothing posted, focus in the field, which
+   *  is marked invalid with the reason beside it, said once as Send finds it. */
+  function expectHeldOnTheGuests(): void {
+    const field = guestsField();
+    expect(mocks.submitGuestEnquiry).not.toHaveBeenCalled();
+    expect(document.activeElement, "focus after Send").toBe(field);
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent).toBe(REFUSED);
+    expect(screen.getByRole("alert").textContent, "the reason said once, at Send").toBe(REFUSED);
+  }
+  function expectNothingSaid(): void {
+    expect(guestsField().getAttribute("aria-invalid")).not.toBe("true");
+    expect(guestsField().hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.queryByText(REFUSED)).toBeNull();
+  }
+
+  it.each([
+    ["2", 2], ["61", 61], ["999", 999], [" 61 ", 61],
+    ["", null], ["2e2", null], ["60.9", null], ["-5", null], ["+5", null], ["1", null], ["0", null], ["1000", null], ["12e", null],
+  ] as const)("reads %j as %s", (typed, count) => {
+    expect(guestCountFrom(typed)).toBe(count);
+  });
+
+  it.each(["2e2", "60.9", "-5", "1", "0", "1000"])("holds Send for %s, which is no count, says why beside the field, and then sends the 61 that takes its place", async (typed) => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-61" });
+    render(<FreshEnquiry />);
+    choose("Wedding");
+    giveGuests(typed);
+    expect(guestsField().value).toBe(typed);
+    // Not said while they type; until it is a count it is not given.
+    expectNothingSaid();
+    expect(subject()).toBe("Enquiry — Wedding");
+    expect(letter()).toContain("guest numbers and date still open.");
+    expect(answer()).toEqual(["Enter a guest count to see suitable rooms."]);
+    send();
+    expectHeldOnTheGuests();
+    giveGuests("61");
+    expectNothingSaid();
+    send();
+    expect(await posted()).toMatchObject({ guestCount: 61, message: letter() });
+    expect(letter()).toContain("61 guests, date still open.");
+  });
+
+  it("holds Send for a field the browser cannot read (12e), until it holds a count", async () => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-unreadable" });
+    render(<FreshEnquiry />);
+    controlHolds(guestsField(), true);
+    expect(guestsField().value, "the control gives the page no value for it").toBe("");
+    send();
+    expectHeldOnTheGuests();
+    // The release of the Enter that sent the form quietens nothing.
+    fireEvent.keyUp(guestsField(), { key: "Enter", code: "Enter" });
+    expect(screen.getByRole("alert").textContent).toBe(REFUSED);
+    controlHolds(guestsField(), false);
+    giveGuests("61");
+    expectNothingSaid();
+    send();
+    expect((await posted()).guestCount).toBe(61);
+  });
+
+  it.each([
+    ["with the keyboard", (field: HTMLInputElement): void => { fireEvent.keyUp(field, { key: "Backspace", code: "Backspace" }); }],
+    ["and leaves the field", (field: HTMLInputElement): void => { fireEvent.blur(field); }],
+  ] as const)("takes an emptied field as no number given (%s): the reason goes, and the enquiry is sent without one", async (_how, emptied) => {
+    mocks.submitGuestEnquiry.mockResolvedValueOnce({ enquiryId: "enq-emptied" });
+    render(<FreshEnquiry />);
+    controlHolds(guestsField(), true);
+    send();
+    expectHeldOnTheGuests();
+    // Emptied, the control reports no change: its value was empty before.
+    controlHolds(guestsField(), false);
+    emptied(guestsField());
+    expectNothingSaid();
+    send();
+    expect((await posted()).guestCount).toBeUndefined();
+  });
+
+  it("says it anew at each Send, and quietly once the visitor changes the field", () => {
+    render(<FreshEnquiry />);
+    giveGuests("1");
+    send();
+    const first = screen.getByRole("alert");
+    send();
+    expectHeldOnTheGuests();
+    expect(screen.getByRole("alert"), "a new alert, so a screen reader hears it again").not.toBe(first);
+    giveGuests("1000");
+    expect(screen.queryByRole("alert"), "no alert while they type").toBeNull();
+    expect(screen.getByText(REFUSED)).toBeTruthy();
+    expect(guestsField().getAttribute("aria-invalid")).toBe("true");
+    giveGuests("100");
+    expectNothingSaid();
+  });
+
+  it("names the fields in the order they stand in: the guests, then the date, then the email", () => {
+    render(<FreshEnquiry />);
+    const date = screen.getByLabelText<HTMLInputElement>(FRESH_ENQUIRY_DATE_LABEL);
+    giveGuests("1");
+    fireEvent.change(date, { target: { value: "2020-01-01" } });
+    send("not an address");
+    expectHeldOnTheGuests();
+    expect(screen.queryByText(FRESH_ENQUIRY_DATE_BEFORE_TODAY)).toBeNull();
+    giveGuests("61");
+    send("not an address");
+    expect(document.activeElement).toBe(date);
+    expect(screen.getByRole("alert").textContent).toBe(FRESH_ENQUIRY_DATE_BEFORE_TODAY);
+    fireEvent.change(date, { target: { value: "" } });
+    send("not an address");
+    expect(document.activeElement).toBe(screen.getByRole("textbox", { name: /^Your email/u }));
+    expect(screen.getByRole("alert").textContent).toBe(FRESH_ENQUIRY_EMAIL_INVALID);
+    expect(mocks.submitGuestEnquiry).not.toHaveBeenCalled();
+  });
+});
+
 // What a guest is told when Send does not go, or goes and its answer cannot be
 // read. Each answer is the one the API's enquiry route, or a proxy in front of
 // it, sends, taken by the real client and the real enquiry call; only the
@@ -726,11 +851,7 @@ describe("FreshEnquiry — a date from today", () => {
   // or a date typed in part, the control's value is empty and it reports no
   // change; only its validity says so (badInput). The form checks its own
   // fields, so until it read that, such an enquiry went with no date at all.
-  /** The control as that browser leaves it: an empty value, and whether what
-   *  it holds is no date (`unreadable`), which is its validity's badInput. */
-  function controlHolds(field: HTMLInputElement, unreadable: boolean): void {
-    Object.defineProperty(field, "validity", { configurable: true, get: () => ({ badInput: unreadable, valid: !unreadable }) });
-  }
+  // controlHolds leaves the control so.
 
   it("holds Send for a date the browser's own control could not read (30 February, or a date typed in part): \"Choose a date from the calendar.\"", () => {
     vi.setSystemTime(new Date("2027-05-01T05:30:00Z"));

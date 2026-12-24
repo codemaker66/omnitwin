@@ -7,6 +7,7 @@ import {
   useState,
   type FormEvent,
   type ReactElement,
+  type RefObject,
 } from "react";
 import {
   GUEST_ENQUIRY_LATEST_EVENT_DATE,
@@ -37,6 +38,7 @@ import {
   FRESH_ENQUIRY_EVENT_LABEL,
   FRESH_ENQUIRY_GUESTS_LABEL,
   FRESH_ENQUIRY_GUESTS_PROMPT,
+  FRESH_ENQUIRY_GUESTS_REFUSED,
   FRESH_ENQUIRY_NAME_LABEL,
   FRESH_ENQUIRY_OCCASION_PROMPT,
   FRESH_ENQUIRY_OPTIONAL,
@@ -114,6 +116,29 @@ export function craftFromQuery(search: string): string | null {
     .replace(/(^|[ -])(\p{L})/gu, (_match: string, lead: string, letter: string) => `${lead}${letter.toUpperCase()}`);
 }
 
+/** The fewest and the most guests the form takes, which the field is given as
+ *  its min and max. */
+const FEWEST_GUESTS = 2;
+const MOST_GUESTS = 999;
+
+/**
+ * The count the guest field holds, or null when it holds none. Digits are read
+ * as they stand: "2e2", "60.9" and "-5", which a number field takes, are no
+ * count, and none of them is turned into another number.
+ */
+export function guestCountFrom(typed: string): number | null {
+  const digits = typed.trim();
+  if (!/^[0-9]+$/u.test(digits)) return null;
+  const count = Number(digits);
+  return count >= FEWEST_GUESTS && count <= MOST_GUESTS ? count : null;
+}
+
+/** Whether Send is held on what stands in the guest field. Nothing is no
+ *  problem: no number was given. */
+function guestsRefused(typed: string): boolean {
+  return typed.trim() !== "" && guestCountFrom(typed) === null;
+}
+
 /** Why the front door holds Send on its date field. */
 export type EventDateRefusal = "not-on-calendar" | "after-last" | "before-today";
 
@@ -137,8 +162,8 @@ function daysInMonth(year: number, month: number): number {
  * 0000, which the API refuses) comes first, since it cannot be compared with
  * today. A browser's own date control never hands the page such a value (it
  * gives none at all, and FreshEnquiry reads the control's validity for that:
- * dateUnreadable); this is for a browser that draws the field as plain text.
- * Then a year past GUEST_ENQUIRY_LATEST_EVENT_DATE, the year of five
+ * FieldCheck's unreadable); this is for a browser that draws the field as plain
+ * text. Then a year past GUEST_ENQUIRY_LATEST_EVENT_DATE, the year of five
  * digits a doubled key gives (20277), which is a real day and after today, so
  * it is never told "from today onwards". Then a day before `today`, the
  * guest's own (guestToday), read when the form is checked.
@@ -189,6 +214,69 @@ function answerFor(
   };
 }
 
+/** What Send knows of a field that it checks before the email: the guests, and
+ *  the date. The form sets noValidate, so it does the browser's part itself. */
+interface FieldCheck {
+  readonly ref: RefObject<HTMLInputElement>;
+  /** Whether a Send has found the field refused; from then on its reason
+   *  follows what the visitor gives. */
+  readonly checked: boolean;
+  /** Whether Send found the control holding something it cannot read: 30
+   *  February, a date typed in part, "12e" for a number. A browser's own
+   *  control gives the page no value for one (it reads as empty) and reports no
+   *  change while it stays so; only its validity says so (measured for a date
+   *  in Chromium 156 on 15 November 2026). Send says it, never the form over a
+   *  visitor who is part-way through typing, and it is dropped once the control
+   *  holds something it can read, or nothing. */
+  readonly unreadable: boolean;
+  /** Counts the sends that held this field since the visitor last changed it,
+   *  as emailFocusRequests counts the email's; each takes focus to the field
+   *  and says the reason again. */
+  readonly focusRequests: number;
+  /** Send's look at the field: whether it holds the enquiry here, because the
+   *  control cannot read what it holds or the form refuses it (`refused`). */
+  readonly holdsSend: (refused: boolean) => boolean;
+  /** The visitor changed the field. A change is a value again, or a part
+   *  deleted to retype it: either way it is Send that says it is no value. */
+  readonly changed: () => void;
+  /** The control reports no change while what it holds cannot be read, nor when
+   *  it is emptied from that, so a key's release and leaving the field look at
+   *  it again. The reason stays exactly as Send said it until the control can
+   *  be read: the release of the Enter that sent the form must not quieten what
+   *  that Send just said. */
+  readonly lookAgain: () => void;
+}
+
+function useFieldCheck(): FieldCheck {
+  const ref = useRef<HTMLInputElement>(null);
+  const [checked, setChecked] = useState(false);
+  const [unreadable, setUnreadable] = useState(false);
+  const [focusRequests, setFocusRequests] = useState(0);
+
+  // Focus moves once the field has rendered as invalid with its reason
+  // attached, as the email's does.
+  useEffect(() => {
+    if (focusRequests > 0) ref.current?.focus();
+  }, [focusRequests]);
+
+  const holdsSend = useCallback((refused: boolean): boolean => {
+    const cannotRead = ref.current?.validity.badInput === true;
+    setUnreadable(cannotRead);
+    if (!cannotRead && !refused) return false;
+    setChecked(true);
+    setFocusRequests((count) => count + 1);
+    return true;
+  }, []);
+  const changed = (): void => {
+    setUnreadable(false);
+    setFocusRequests(0);
+  };
+  const lookAgain = (): void => {
+    if (unreadable && ref.current?.validity.badInput !== true) changed();
+  };
+  return { ref, checked, unreadable, focusRequests, holdsSend, changed, lookAgain };
+}
+
 /** A room asked about from its own window on this page. `request` counts the
  *  presses, so that asking about the same room twice is heard twice. */
 export interface AskedRoom {
@@ -224,21 +312,8 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   const [emailFocusRequests, setEmailFocusRequests] = useState(0);
   const emailRef = useRef<HTMLInputElement>(null);
   const sentRef = useRef<HTMLDivElement>(null);
-  /** Whether a Send has found the date refused; from then on its reason
-   *  follows the date the guest gives. */
-  const [dateChecked, setDateChecked] = useState(false);
-  /** Counts the sends that held the date since the guest last changed it,
-   *  as emailFocusRequests counts the email's. */
-  const [dateFocusRequests, setDateFocusRequests] = useState(0);
-  const dateRef = useRef<HTMLInputElement>(null);
-  /** Whether Send found the date control holding something that is no date:
-   *  30 February, or a date typed in part. A browser's own control gives the
-   *  page no value for one (it reads as empty) and reports no change while it
-   *  stays so; only its validity says so (measured in Chromium 156 on 15
-   *  November 2026). Send says it, never the form over a guest who is
-   *  part-way through typing a date, and it is dropped once the control
-   *  holds a date again, or nothing. */
-  const [dateUnreadable, setDateUnreadable] = useState(false);
+  const guestsCheck = useFieldCheck();
+  const dateCheck = useFieldCheck();
   /** The hidden field no person reaches, and how long the form is open. */
   const { inputRef: hiddenFieldRef, read: readHiddenTrap } = useEnquiryTrap();
 
@@ -249,11 +324,6 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   useEffect(() => {
     if (emailFocusRequests > 0) emailRef.current?.focus();
   }, [emailFocusRequests]);
-
-  // The date's refusal is taken to the same way.
-  useEffect(() => {
-    if (dateFocusRequests > 0) dateRef.current?.focus();
-  }, [dateFocusRequests]);
 
   // A sent enquiry replaces the Send button that held focus. Focus goes to the
   // confirmation, which is named by its own title, rather than falling to the
@@ -307,11 +377,12 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
     };
   }, [askedRoom?.slug, askedRoom?.request]);
 
-  const guestsParsed = Number.parseInt(guestsText, 10);
-  const guests =
-    Number.isFinite(guestsParsed) && guestsParsed >= 2 && guestsParsed <= 999
-      ? guestsParsed
-      : null;
+  /** Null while the field is empty, and while what stands in it is no count:
+   *  the answer and the letter then treat it as not given. */
+  const guests = guestCountFrom(guestsText);
+  const guestsProblem = guestsCheck.checked && (guestsCheck.unreadable || guestsRefused(guestsText))
+    ? FRESH_ENQUIRY_GUESTS_REFUSED
+    : null;
 
   const answer = useMemo(
     () => answerFor(eventKey, guests, dateISO, keptRoom?.slug ?? null),
@@ -326,21 +397,10 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
   // The guest's own day, read at each drawing (and again at Send), never the
   // UTC date: the picker's earliest day, and the day a checked date is read against.
   const today = guestToday();
-  const dateRefusal: EventDateRefusal | null = !dateChecked
+  const dateRefusal: EventDateRefusal | null = !dateCheck.checked
     ? null
-    : dateUnreadable ? "not-on-calendar" : eventDateRefusal(dateISO, today);
+    : dateCheck.unreadable ? "not-on-calendar" : eventDateRefusal(dateISO, today);
   const dateProblem = dateRefusal === null ? null : DATE_REFUSAL_WORDS[dateRefusal];
-
-  /** The control reports no change while what it holds is no date, nor when
-   *  it is emptied from that, so a key's release and leaving the field look
-   *  at it again. The reason stays exactly as Send said it until the control
-   *  no longer holds a non-date: the release of the Enter that sent the form
-   *  must not quieten what that Send just said. */
-  const lookAgainAtDate = (control: HTMLInputElement): void => {
-    if (!dateUnreadable || control.validity.badInput) return;
-    setDateUnreadable(false);
-    setDateFocusRequests(0);
-  };
 
   const emailTrimmed = email.trim();
   const emailProblem =
@@ -357,16 +417,9 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
       if (sending.current) return;
-      // The date comes before the email in the form, so it is named first. A
-      // date the control could not read has no value to check: its validity
-      // says so (dateUnreadable).
-      const unreadable = dateRef.current?.validity.badInput === true;
-      setDateUnreadable(unreadable);
-      if (unreadable || eventDateRefusal(dateISO, guestToday()) !== null) {
-        setDateChecked(true);
-        setDateFocusRequests((count) => count + 1);
-        return;
-      }
+      // Named in the order they stand in: the guests, the date, the email.
+      if (guestsCheck.holdsSend(guestsRefused(guestsText))) return;
+      if (dateCheck.holdsSend(eventDateRefusal(dateISO, guestToday()) !== null)) return;
       if (emailProblem !== null) {
         setEmailTouched(true);
         setEmailFocusRequests((count) => count + 1);
@@ -407,7 +460,7 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
           setSendState("error");
         });
     },
-    [letter, guests, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, keptRoom, readHiddenTrap],
+    [letter, guestsText, guests, guestsCheck.holdsSend, dateCheck.holdsSend, emailProblem, emailTrimmed, name, phone, dateISO, eventKey, keptRoom, readHiddenTrap],
   );
 
   const copyEnquiry = useCallback(() => {
@@ -472,20 +525,37 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
           <label className="fr-enq-field">
             <span>{FRESH_ENQUIRY_GUESTS_LABEL}</span>
             <input
+              ref={guestsCheck.ref}
               type="number"
               inputMode="numeric"
-              min={2}
-              max={999}
+              min={FEWEST_GUESTS}
+              max={MOST_GUESTS}
               value={guestsText}
+              aria-invalid={guestsProblem !== null}
+              aria-describedby={guestsProblem !== null ? "fr-enq-guests-problem" : undefined}
               onChange={(event) => {
                 setGuestsText(event.target.value);
+                guestsCheck.changed();
               }}
+              onKeyUp={guestsCheck.lookAgain}
+              onBlur={guestsCheck.lookAgain}
             />
+            {/* Said as the date's problem is, beside it. */}
+            {guestsProblem !== null && (
+              <small
+                key={guestsCheck.focusRequests}
+                className="fr-enq-problem"
+                id="fr-enq-guests-problem"
+                role={guestsCheck.focusRequests > 0 ? "alert" : undefined}
+              >
+                {guestsProblem}
+              </small>
+            )}
           </label>
           <label className="fr-enq-field">
             <span>{FRESH_ENQUIRY_DATE_LABEL}</span>
             <input
-              ref={dateRef}
+              ref={dateCheck.ref}
               type="date"
               min={today}
               max={GUEST_ENQUIRY_LATEST_EVENT_DATE}
@@ -494,27 +564,20 @@ export function FreshEnquiry({ askedRoom = null }: FreshEnquiryProps): ReactElem
               aria-describedby={dateProblem !== null ? "fr-enq-date-problem" : undefined}
               onChange={(event) => {
                 setDateISO(event.target.value);
-                // A change is a date again, or a part deleted to retype it:
-                // either way it is Send that says a date is no date.
-                setDateUnreadable(false);
-                setDateFocusRequests(0);
+                dateCheck.changed();
               }}
-              onKeyUp={(event) => {
-                lookAgainAtDate(event.currentTarget);
-              }}
-              onBlur={(event) => {
-                lookAgainAtDate(event.currentTarget);
-              }}
+              onKeyUp={dateCheck.lookAgain}
+              onBlur={dateCheck.lookAgain}
             />
             {/* Said when Send finds it, a new alert each Send; a plain line
                 once the guest changes the date, and gone once it is one the
                 form takes, as the email's problem is (below). */}
             {dateProblem !== null && (
               <small
-                key={dateFocusRequests}
+                key={dateCheck.focusRequests}
                 className="fr-enq-problem"
                 id="fr-enq-date-problem"
-                role={dateFocusRequests > 0 ? "alert" : undefined}
+                role={dateCheck.focusRequests > 0 ? "alert" : undefined}
               >
                 {dateProblem}
               </small>

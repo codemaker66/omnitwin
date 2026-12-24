@@ -197,6 +197,10 @@ export const FRESH_ENQUIRY_GUESTS_PROMPT =
  *  on how the guests are seated. */
 export const FRESH_ENQUIRY_OCCASION_PROMPT =
   "Choose an occasion to see suitable rooms.";
+/** Said beside the guest field when Send finds something in it that is no
+ *  count. The limits are the field's own min and max. */
+export const FRESH_ENQUIRY_GUESTS_REFUSED =
+  "Enter a whole number from 2 to 999, or leave it empty.";
 export const FRESH_ENQUIRY_COPY_ACTION = "Copy the enquiry";
 export const FRESH_ENQUIRY_COPIED = "Copied";
 export const FRESH_ENQUIRY_OR_CALL = "or call";
@@ -342,6 +346,7 @@ export function allFreshCopy(): readonly string[] {
     FRESH_ENQUIRY_DATE_LABEL,
     FRESH_ENQUIRY_GUESTS_PROMPT,
     FRESH_ENQUIRY_OCCASION_PROMPT,
+    FRESH_ENQUIRY_GUESTS_REFUSED,
     FRESH_ENQUIRY_COPY_ACTION,
     FRESH_ENQUIRY_COPIED,
     FRESH_ENQUIRY_OR_CALL,
