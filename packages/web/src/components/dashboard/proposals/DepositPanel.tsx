@@ -3,7 +3,8 @@ import { depositDue, type DepositDue, type DepositRequestView, type StaffDeposit
 import { ApiError } from "../../../api/client.js";
 import { cancelProposalDeposit, getProposalDeposit, requestProposalDeposit } from "../../../api/deposits.js";
 import type { DeskProposal } from "../../../api/proposals.js";
-import { formatMinorAsCurrency, parsePoundsToMinor } from "../../../lib/money-input.js";
+import { useFigureFault } from "../../../hooks/use-figure-fault.js";
+import { formatMinorAsCurrency, parsePoundsToMinor, poundsRefusal } from "../../../lib/money-input.js";
 import { useLatestRequest } from "../../../hooks/use-latest-request.js";
 import { saveMayHaveLanded } from "../../../lib/may-have-landed.js";
 import { ActivityIndicator, ActivityStatus } from "../../shared/Activity.js";
@@ -174,6 +175,14 @@ function DepositBody({ proposal, view, at, stale, readOnly, withdrawn, ...presse
   );
 }
 
+function percentRefusal(): string {
+  return "Enter a percentage of the quote, like 25 or 12.5.";
+}
+
+function amountRefusal(typed: string): string {
+  return poundsRefusal(typed, "Enter the deposit in pounds, like 500 or 1,250.50.");
+}
+
 function AskForDeposit({ proposal, stale, onKept, onUnheard }: Pick<Presses, "onKept" | "onUnheard"> & { readonly proposal: DeskProposal; readonly stale: boolean }): ReactElement {
   const basisName = useId();
   const valueId = useId();
@@ -184,6 +193,7 @@ function AskForDeposit({ proposal, stale, onKept, onUnheard }: Pick<Presses, "on
   // A press nobody answered, and the deposit read again since: a request that
   // was kept has taken this form's place, so here there is none on record.
   const [unheard, setUnheard] = useState(false);
+  const figure = useFigureFault(value, basis === "percent" ? parsePercentToBasisPoints : parsePoundsToMinor, basis === "percent" ? percentRefusal : amountRefusal);
   const total = proposal.latestTotalMinor;
   const currency = proposal.latestCurrency ?? "GBP";
   const version = proposal.sentVersion;
@@ -198,6 +208,7 @@ function AskForDeposit({ proposal, stale, onKept, onUnheard }: Pick<Presses, "on
 
   const ask = (event: FormEvent): void => {
     event.preventDefault();
+    if (amountMinor === null) figure.refuse();
     if (amountMinor === null || !ready || working) return;
     setWorking(true);
     setFailure(null);
@@ -224,8 +235,10 @@ function AskForDeposit({ proposal, stale, onKept, onUnheard }: Pick<Presses, "on
       <label className="pr-field" htmlFor={valueId}>
         {basis === "percent" ? "Percentage" : "Amount in pounds"}
         <input id={valueId} inputMode="decimal" autoComplete="off" value={value} placeholder={basis === "percent" ? "25" : "500.00"}
-          onChange={(event) => { setValue(event.target.value); }} data-testid="deposit-value" aria-invalid={tooMuch} />
+          onBlur={figure.leave} onChange={(event) => { setValue(event.target.value); }} data-testid="deposit-value"
+          aria-invalid={tooMuch || figure.fault !== null} aria-describedby={figure.fault === null ? undefined : figure.faultId} />
       </label>
+      {figure.fault !== null && <p className="enq-confirm__error" id={figure.faultId} role="alert" data-testid="deposit-value-fault">{figure.fault}</p>}
       <p className="enq-next__hint" role="status">
         {amountMinor === null
           ? `Of version ${String(version)}'s ${formatMinorAsCurrency(total, currency)}, the quote the client accepted.`

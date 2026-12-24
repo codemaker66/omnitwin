@@ -4,7 +4,7 @@ import { ShortCodeSchema } from "@omnitwin/types";
 import type { Database } from "../db/client.js";
 import { optionalSignIn } from "../middleware/optional-sign-in.js";
 import { PLAN_CLAIM_SECRET_HEADER } from "../services/configuration-claim-secrets.js";
-import { PlanIdRefSchema, planNotOpenedAnswer, type PlanRef } from "../services/plan-access.js";
+import { PlanIdRefSchema, goingByTheSwitches, planNotOpenedAnswer, type PlanCaller, type PlanRef } from "../services/plan-access.js";
 import { loadPlan } from "../services/plan-load.js";
 import { BODY_TOO_LARGE, type PlanSaving } from "../services/plan-save-admit.js";
 import type { RequestLimiter } from "./layouts.js";
@@ -129,7 +129,8 @@ export async function planRoutes(server: FastifyInstance, opts: PlanRoutesOption
 
     const user = signIn.kind === "somebody" ? signIn.user : null;
     const secret = request.headers[PLAN_CLAIM_SECRET_HEADER];
-    const load = await loadPlan(db, ref, { user, claimSecret: typeof secret === "string" ? secret : null }, switches);
+    const caller: PlanCaller = { user, claimSecret: typeof secret === "string" ? secret : null };
+    const load = await goingByTheSwitches(switches, request.log, (readSwitches) => loadPlan(db, ref, caller, readSwitches));
     if (load.kind !== "opened") {
       const { status, body } = planNotOpenedAnswer(load.kind, user);
       return reply.status(status).send(body);

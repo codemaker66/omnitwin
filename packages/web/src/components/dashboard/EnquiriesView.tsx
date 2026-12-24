@@ -310,6 +310,10 @@ export function EnquiriesView({
     const held = openedRef.current;
     const row = held === null ? undefined : page.rows.find((one) => one.id === held.id);
     if (held === null || row === undefined) return landed;
+    // Read before a change made here: no news. The refs above follow a moment after the page is drawn, so a list landing
+    // in between would find the enquiry as it was, and put it back.
+    const known = knownRef.current.get(row.id);
+    if (known !== undefined && Date.parse(row.updatedAt) < Date.parse(known.updatedAt)) return landed;
     const next = fresher(held, row);
     if (next === held) return landed;
     setOpenedEnquiry(next);

@@ -268,6 +268,30 @@ describe("recording a figure", () => {
     expect(mocks.recordCapture.mock.calls[0]?.[2]).toMatchObject({ amountMinor: 13_500, priceYear: null, supersedesId: capture().id, vat: "not_stated" });
   });
 
+  it("marks a price it cannot read beside the price, once, and records 11,000 as it is typed", async () => {
+    mocks.recordCapture.mockResolvedValue({ id: "cccccccc-3333-4333-8333-000000000002", watch: watch({ competitors: [competitor({ captures: [capture()] }), ART] }) });
+    await openWatch(2);
+    fireEvent.click(await screen.findByRole("button", { name: /^voco Grand Central\./u }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Record a newer figure" })[0] as HTMLElement);
+    const form = within(screen.getByRole("complementary", { name: "Record a newer figure" }));
+    fireEvent.click(form.getByLabelText("The page gives no year"));
+    const price = form.getByLabelText("Price, £");
+    fireEvent.change(price, { target: { value: "42,50" } });
+    expect(form.queryByRole("alert")).toBeNull();
+    fireEvent.blur(price);
+    const words = "Give the price in pounds, such as 130 or 11,000. A comma is for thousands, as in 2,800. The pence come after a point, as in 42.50.";
+    expect(price.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(price.getAttribute("aria-describedby") ?? "")?.textContent).toBe(words);
+    fireEvent.click(form.getByRole("button", { name: "Save the figure" }));
+    expect(form.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([words]);
+    expect(mocks.recordCapture).not.toHaveBeenCalled();
+
+    fireEvent.change(price, { target: { value: "11,000" } });
+    fireEvent.click(form.getByRole("button", { name: "Save the figure" }));
+    await waitFor(() => { expect(mocks.recordCapture).toHaveBeenCalledTimes(1); });
+    expect(mocks.recordCapture.mock.calls[0]?.[2]).toMatchObject({ amountMinor: 1_100_000 });
+  });
+
   it("opens a kept screenshot from its figure, and says plainly when it cannot be opened", async () => {
     const kept = "dddddddd-4444-4444-8444-000000000001";
     mocks.getCompetitorWatch.mockResolvedValue(watch({ competitors: [competitor({ captures: [capture({ evidenceFileId: kept })] }), ART] }));

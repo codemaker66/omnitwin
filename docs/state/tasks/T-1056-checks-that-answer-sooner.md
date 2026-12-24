@@ -56,6 +56,7 @@ Every figure is from hosted machines on 24 December, against the same commit's o
 
 ## What it does not do
 
-It does not bring the slowest tenth under five minutes. The work of a run is about a third less, so a run by itself should
-answer in about seven minutes, and waiting behind other runs shrinks with it. What would close the rest is the owner's or the
-release lead's to choose, and is listed in the hand-over.
+It does not bring the slowest tenth under five minutes. Last week's real runs, played again in a model with the job lengths of run
+51621600426: a pull request waits 11.1 minutes in the middle case and 18.7 in the slowest tenth, where the same model gives 16.6
+and 26.6 with the old lengths. Most of what is left is waiting for a free machine and for the graphics card. What would close the
+rest is the owner's or the release lead's to choose, and is listed in the hand-over.

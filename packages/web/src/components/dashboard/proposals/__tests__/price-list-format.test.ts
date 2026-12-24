@@ -110,13 +110,13 @@ describe("an entry, priced for the event", () => {
   });
 
   // The price list is the figure the venue's estimate is held to, to the penny.
-  // Pinned here: products that land just off half a penny in the arithmetic
-  // the list uses (115 × 1.1 is 126.50000000000001; 170 × 1.15 is
+  // Pinned here: exact half pennies that the computer's own fractions put just
+  // off the half (115 × 1.1 comes out as 126.50000000000001; 170 × 1.15 as
   // 195.49999999999997), and a tier held with a fraction of a penny, which is
   // read to two decimal places, half a penny up.
-  it("keeps its figure for a price adjusted near half a penny, and for a tier held with a fraction of a penny", () => {
-    expect(offered(priceEntry(rule({ amount: "1.15", seasonalModifiers: { june: 1.1 } }), EVENT)).line.pounds).toBe("1.27");
-    expect(offered(priceEntry(rule({ amount: "1.70", seasonalModifiers: { june: 1.15 } }), EVENT)).line.pounds).toBe("1.95");
+  it("takes an exact half penny reached through a percentage to the even penny, and keeps a tier held with a fraction of one", () => {
+    expect(offered(priceEntry(rule({ amount: "1.15", seasonalModifiers: { june: 1.1 } }), EVENT)).line.pounds).toBe("1.26");
+    expect(offered(priceEntry(rule({ amount: "1.70", seasonalModifiers: { june: 1.15 } }), EVENT)).line.pounds).toBe("1.96");
     const tiered = rule({ name: "Room hire", type: "tiered", amount: "0", tiers: [{ upTo: 100, amount: 10.125 }, { upTo: 200, amount: 10.375 }] });
     expect(offered(priceEntry(tiered, { ...EVENT, guestCount: 80 })).line.pounds).toBe("10.13");
     expect(offered(priceEntry(tiered, EVENT)).line.pounds).toBe("10.38");
@@ -201,6 +201,21 @@ describe("the price list for the event", () => {
     expect(nextWeek.first.map((group) => group.offers.map((offer) => offer.name))).toEqual([["Grand Hall — Evening"]]);
     // With no date yet, both are offered, each with its dates.
     expect(priceListView([everyday, special], ROOMS, { ...EVENT, eventDate: null }).first[0]?.offers).toHaveLength(2);
+  });
+
+  it("offers both rates for the event's date that stand together, and names both as taking the everyday rate's place", () => {
+    const hours = { appliesFrom: "19:00:00", appliesUntil: "00:30:00" };
+    const day = { ...hours, validFrom: "2027-06-05", validTo: "2027-06-05" };
+    const everyday = rule({ id: "n", name: "Evening", ...hours });
+    const hire = rule({ id: "o", name: "Gala hire", amount: "3150.00", ...day });
+    const crew = rule({ id: "p", name: "Gala crew", amount: "400.00", ...day });
+    for (const rules of [[everyday, hire, crew], [crew, everyday, hire]]) {
+      const view = priceListView(rules, ROOMS, EVENT);
+      expect(view.first[0]?.offers.map((offer) => offer.price).sort()).toEqual(["£3,150", "£400"]);
+      expect(view.leftOut).toEqual([rules[0] === everyday
+        ? "On 5 June 2027, “Gala hire” and “Gala crew” take the place of Evening."
+        : "On 5 June 2027, “Gala crew” and “Gala hire” take the place of Evening."]);
+    }
   });
 
   it("says what it leaves out, and why, rather than dropping it", () => {

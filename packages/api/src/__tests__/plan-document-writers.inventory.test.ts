@@ -8,16 +8,14 @@ import {
 // What may make or change a plan kept as one document (T-926; docs/
 // engineering/studio-bridge.md, I1 and 8).
 //
-// One writer makes a stored document, its save record and its format, in one
-// transaction. Two others touch what it made: an erasure rewords a stored
-// document, and the nightly work deletes save records that have passed their
-// day (helpers/plan-writers.inventory.ts holds the list).
+// One file makes such a plan, its first document and its format, and one
+// writer stores its saves, each in one transaction. Two others touch what they
+// made: an erasure rewords a stored document, and the nightly work deletes
+// save records that have passed their day (helpers/plan-writers.inventory.ts
+// holds the list).
 //
-// The database admits such a plan, and nothing in this version makes one: the
-// writer saves a plan that is one already. So an operator who opens the save
-// route opens it to no plan at all, until the change that makes plans in
-// Studio and turns row plans into document plans. That change ends the case
-// that says so.
+// Nothing in this version turns a row plan into a document plan, the writer
+// included. The change that brings adoption ends the case that says so.
 // ---------------------------------------------------------------------------
 
 const TREE = planTree(resolve(import.meta.dirname, ".."), resolve("drizzle"));
@@ -39,9 +37,26 @@ describe("the writers of a plan document", () => {
     expect(planDocumentFindings(TREE)).toEqual([]);
   });
 
-  it("the database admits a document plan, and nothing in this version makes one, the writer included", () => {
+  it("the database admits a document plan, and one file makes one, as a new plan: nothing turns a row plan into one, the writer included", () => {
     expect(migrationThatAdmitsDocumentPlans(TREE.migrations)).toMatch(/_plan_format_two$/u);
-    expect(documentPlansMadeIn(TREE)).toEqual([]);
+    expect(documentPlansMadeIn(TREE).map((place) => place.replace(/:\d+/u, ""))).toEqual([
+      "services/plan-document-make.ts insert plan_documents", "services/plan-document-make.ts sets a plan's format",
+    ]);
+    // The format is set in the plan's own insert, and in no change of a plan that is there.
+    const making = TREE.source.get("services/plan-document-make.ts") ?? "";
+    expect(making).toContain("tx.insert(configurations)");
+    expect(making).not.toMatch(/\.update\(|\bupdate\b.*\bset\b|onConflictDoUpdate/iu);
+  });
+
+  it("whoever makes a plan stores its first document and its format, and does nothing else to one", () => {
+    const making = (body: string): string[] => planDocumentFindings(scratch(body, "services/plan-document-make.ts", ADMITS));
+    for (const body of ["await tx.insert(planDocuments).values({ configurationId, document });", "await tx.insert(configurations).values({ id, planFormat: 2 });"]) expect(making(body), body).toEqual([]);
+    for (const [body, found] of [
+      ["await tx.update(planDocuments).set({ document });", "update plan_documents (document)"],
+      ["await tx.delete(planDocuments);", "delete plan_documents"],
+      ["await tx.insert(planDocumentSaves).values(row);", "insert plan_document_saves"],
+      ["await tx.delete(planDocumentSaves);", "delete plan_document_saves"],
+    ] as const) expect(making(body), body).toEqual([`services/plan-document-make.ts:4 ${found} is not on the list`]);
   });
 
   it("a scratch file that does each is found, and what makes a plan is found by both", () => {

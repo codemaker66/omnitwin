@@ -129,6 +129,7 @@
 .pdk-check { display: flex; align-items: center; gap: 12px; min-height: 44px; color: var(--enq-forest-ink); font-size: 15px; cursor: pointer; }
 .pdk-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--enq-cream); }
 .pdk-problem { margin: 16px 0 0; color: var(--house-amber-lit); font-size: 14px; }
+.pdk-fields > .pdk-problem { margin: 0; }
 .pdk-consequence { margin-top: 18px; }
 .pdk-form__actions { margin-top: 18px; }
 
