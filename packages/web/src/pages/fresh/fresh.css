@@ -489,8 +489,11 @@
   overflow: hidden;
   overflow: clip;
 }
-/* Under the sticky header of a page that has one, the letter's first line shows. */
-.fr-header ~ main .fr-enquiry { scroll-margin-top: 72px; }
+/* A jump to the form stops where the letter's first line shows under the sticky
+   header, which is 137 px tall. Up to 760 px that header leaves with the page. */
+@media (min-width: 761px) {
+  .fr-header ~ main .fr-enquiry { scroll-margin-top: 120px; }
+}
 /* Adam's ellipse as a drawn divider — one quiet arc, not a decoration set. */
 .fr-arch {
   position: absolute;

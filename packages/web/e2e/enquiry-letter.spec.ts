@@ -121,24 +121,55 @@ test("a letter that was taken is confirmed at once, folds and goes; one that was
 });
 
 test("a press on Send counts while a mistake is being named, and every mistake is named at once", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#enquire");
   const form = page.getByTestId("enquiry-composer");
-  await form.getByLabel("Guests").fill("5000");
-  await form.getByLabel("Date (optional)").fill("2020-01-01");
-  await form.getByLabel("Your email").pressSequentially("elaine");
-
-  // Leaving the email names its mistake. Send must not move from under the
-  // press that left it, or the browser counts no press at all.
   const send = form.getByRole("button", { name: "Send enquiry" });
-  const before = await boxOf(send);
-  await page.mouse.move(before.x + before.width / 2, before.y + 8);
-  await page.mouse.down();
-  await expect(form.getByText("Enter a valid email address.")).toBeVisible();
-  expect((await boxOf(send)).y, "Send stays where it was pressed").toBe(before.y);
-  await page.mouse.up();
+  for (const [width, height] of [[390, 844], [820, 900], [820, 960], [1440, 960]] as const) {
+    const at = `at ${String(width)} by ${String(height)}`;
+    await page.setViewportSize({ width, height });
+    await form.getByLabel("Guests").fill("5000");
+    await form.getByLabel("Date (optional)").fill("2020-01-01");
+    await form.getByLabel(/^Your email/u).fill("elaine@example.test");
+    await expect(form.getByText("Enter a valid email address.")).toHaveCount(0);
+    await form.getByLabel(/^Your email/u).fill("elaine");
 
-  await expect(form.getByLabel("Guests"), "the first mistake takes the focus").toBeFocused();
-  await expect(form.getByRole("alert")).toHaveText("Enter a whole number from 2 to 999, or leave it empty.");
-  await expect(form.locator(".fr-enq-problem"), "and the other two are named beside their fields").toHaveCount(3);
+    // Leaving the email names its mistake. Send must not move from under the
+    // press that left it, or the browser counts no press at all.
+    await send.scrollIntoViewIfNeeded();
+    const before = await boxOf(send);
+    await page.mouse.move(before.x + before.width / 2, before.y + 8);
+    await page.mouse.down();
+    await expect(form.getByText("Enter a valid email address.")).toBeVisible();
+    expect((await boxOf(send)).y, `Send stays where it was pressed ${at}`).toBe(before.y);
+    await page.mouse.up();
+
+    await expect(form.getByLabel(/^Guests/u), `the first mistake takes the focus ${at}`).toBeFocused();
+    await expect(form.getByRole("alert")).toHaveText("Enter a whole number from 2 to 999, or leave it empty.");
+    await expect(form.locator(".fr-enq-problem"), "and the other two are named beside their fields").toHaveCount(3);
+  }
+});
+
+test("a jump to the form stops with its heading and the letter's first line clear of the header", async ({ page }) => {
+  // At once instead of gliding, so that the page is measured where it stops.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const [width, height] of [[390, 844], [820, 960], [1280, 800], [1440, 960]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const from of ["the header", "a room"] as const) {
+      await page.goto("/fresh");
+      if (from === "the header") {
+        await page.locator(".fr-header").getByRole("link", { name: "Ask about a date" }).click();
+      } else {
+        await page.getByRole("button", { name: "Open the room" }).first().click();
+        await page.getByRole("link", { name: "Ask about this room" }).click();
+      }
+      const at = `from ${from} at ${String(width)} by ${String(height)}`;
+      const heading = page.locator("#enquire h2");
+      await expect(heading, at).toBeInViewport({ ratio: 1 });
+      await expect.poll(async () => {
+        const [title, letter, header] = [await boxOf(heading), await boxOf(page.locator(".fr-enq-compose")), await boxOf(page.locator(".fr-header"))];
+        const foot = header.y + header.height;
+        return title.y >= foot && letter.y >= foot;
+      }, { message: `nothing is behind the header ${at}` }).toBe(true);
+    }
+  }
 });
