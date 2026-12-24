@@ -32,8 +32,8 @@
 3. `TradesHallAssetStatusPage.tsx` and `CaptureIntakePage.tsx`: the keyboard moves with the drawing itself, so no press can come
    in between. Three new cases press in the very moment the button is drawn.
 4. One reader of a colour, `src/test/in-page-colour.ts`, for every browser check that measures contrast. It reads what Chromium
-   gives for a plain colour and for a mix in srgb, oklab or oklch. A colour it does not know stops the check and is named.
-   `e2e/support/in-page.ts` sends it into the page.
+   gives for a plain colour and for a mix in srgb, oklab or oklch. A colour it does not know stops the check and is named, in a
+   gradient too, where whatever is no length counts as a colour. `e2e/support/in-page.ts` sends it into the page.
 
 ## How they were found
 
@@ -44,3 +44,11 @@
 
 ## Checked
 
+- 24 December, on GitHub's runners (run 51658936010), on the default branch at ce5f74cd5:
+  - The 143 browser cases that measure contrast, all passed.
+  - The three pages' own mends, taken out one at a time: each new case fails without its mend and passes with it. On Enquiries the
+    desk then says "In review" where the person had pressed "Approved".
+  - Types, and the 40 cases of the colour reader and of the check's own controls.
+- Every page test once on the pretended busy machine: 11,092 cases in 513 files. The cases mended here are green there. Seventeen
+  others, in eleven files, are red there and green three times over without the pretence. None of them has failed in CI in
+  December. They are the next part of this task.

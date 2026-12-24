@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { coloursNamed, readColour, type Colour } from "../test/in-page-colour.js";
 
@@ -41,7 +42,7 @@ describe("what a browser says of a colour", () => {
     });
 
   it("works from its source alone, which is how it reaches the page", () => {
-    const sent: unknown = new Function(`return (${readColour.toString()})("color(srgb 0.13 0.25 0.21)")`)();
+    const sent: unknown = runInNewContext(`(${readColour.toString()})("color(srgb 0.13 0.25 0.21)")`);
     expect(sent).toEqual(readColour("color(srgb 0.13 0.25 0.21)"));
   });
 });
@@ -57,7 +58,8 @@ describe("the colours of a background's layer", () => {
     ["none", []],
   ])("finds those of %s", (layer, colours) => {
     expect(coloursNamed(layer)).toEqual(colours);
-    expect(new Function(`return (${coloursNamed.toString()})(${JSON.stringify(layer)})`)()).toEqual(colours);
+    const sent: unknown = runInNewContext(`(${coloursNamed.toString()})(${JSON.stringify(layer)})`);
+    expect(sent).toEqual(colours);
   });
 
   it.each(["lab(50 20 30)", "lch(50 20 30)", "color(display-p3 1 0 0)", "a-new-space(1 0 0)"])(
