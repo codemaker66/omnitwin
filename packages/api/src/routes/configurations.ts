@@ -322,12 +322,14 @@ export async function configurationRoutes(
       ? null
       : { metadata: sentMetadata, mine: sentInstructions, base: instructionsBase, toReplace: parsed.data.instructionsToReplace };
 
-    // Only what the access check and a merged save read; the response is the
+    // Only what the checks and a merged save read; the response is the
     // UPDATE's own RETURNING row. Skipping thumbnail_url keeps a metadata save
     // from reading the stored data URL twice.
     const [config] = await db.select({
       userId: configurations.userId,
       venueId: configurations.venueId,
+      planFormat: configurations.planFormat,
+      reviewStatus: configurations.reviewStatus,
       instructions: storedInstructions,
     })
       .from(configurations)
@@ -340,6 +342,13 @@ export async function configurationRoutes(
 
     if (!canAccessResource(request.user, config.userId, config.venueId)) {
       return reply.status(403).send({ error: "Insufficient permissions", code: "FORBIDDEN" });
+    }
+    // What refuses a plan kept as one document, in the order the write names it below: a guest count, which is saved
+    // there and not here, then the review that holds the plan, which requireEditableConfig leaves to this route. Both
+    // before the instructions: nobody is sent to reload, or to choose between two texts, for a save refused either way.
+    if (!isRowPlanFormat(config.planFormat)) {
+      if (parsed.data.guestCount !== undefined) return reply.status(409).send(PLAN_FORMAT_NEWER_REFUSAL);
+      if (lockHolds(request.user, config.venueId, config.reviewStatus)) return reply.status(409).send(configLockedBody(config.reviewStatus));
     }
     if (sentInstructions !== undefined && instructionsBase === undefined) return reply.status(428).send(INSTRUCTIONS_BASE_REQUIRED_BODY);
 

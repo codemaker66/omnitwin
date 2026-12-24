@@ -33,7 +33,7 @@ import { withDocumentPlans } from "./helpers/document-plan.js";
 // before this change answers, stores and announces, and is run against that
 // code as well.
 //
-// No document plan can exist in this release, so every case runs inside
+// No route makes a document plan yet, so every case that needs one runs inside
 // withDocumentPlans (helpers/document-plan.ts). A plan is "adopted" here by
 // SQL of the test's own, in a transaction that holds the plan's row, as the
 // document's writer will.
@@ -387,6 +387,42 @@ describe.skipIf(target === undefined)("the signed-in write routes and a plan kep
           "UPDATE configurations SET plan_format = 2, review_status = 'submitted', revision = revision + 1 WHERE id = $1"), name);
         expect(await standing(plan.id), name).toEqual({ ...before, planFormat: 2, reviewStatus: "submitted", revision: 2 });
       }
+    });
+  }, 40_000);
+
+  it("a document plan's Event details are answered for the plan's format and its lock before their own words", async () => {
+    await withDocumentPlans(pool, async () => {
+      const stored = { ...emptyEventInstructions(), accessNotes: "By the front door" };
+      const withDetails = async (reviewStatus: string): Promise<string> => {
+        const plan = await documentPlan({ reviewStatus, pieces: 1 });
+        await pool.query("UPDATE configurations SET metadata = $2 WHERE id = $1", [plan.id, JSON.stringify({ instructions: stored })]);
+        return plan.id;
+      };
+      // An open page from before the base existed, and a sheet whose copy of the same line is not the stored one: on their
+      // own, 428 to reload and 409 to choose between the two.
+      const noBase = { metadata: { instructions: { ...emptyEventInstructions(), accessNotes: "By the side door" } } };
+      const clash = { ...noBase, instructionsBase: { ...emptyEventInstructions(), accessNotes: "By the lift" } };
+      const codeOf = (answer: LightMyRequestResponse): unknown => [answer.statusCode, answer.json<{ code: string }>().code];
+
+      const open = await withDetails("draft");
+      const before = await standing(open);
+      expect(codeOf(await ask(owner, "PATCH", open, noBase))).toEqual([428, "INSTRUCTIONS_BASE_REQUIRED"]);
+      expect(codeOf(await ask(owner, "PATCH", open, clash))).toEqual([409, "INSTRUCTIONS_CHANGED"]);
+      // With a guest count neither a reload nor a choice would let the save through: it could never be made here.
+      for (const details of [noBase, clash]) expectRefused(await ask(owner, "PATCH", open, { guestCount: 60, ...details }), "a guest count beside the event's details");
+
+      // And while a review holds the plan nobody is sent to reload, or to choose between two texts, for a save the
+      // review refuses either way.
+      const held = await withDetails("submitted");
+      const heldBefore = await standing(held);
+      for (const details of [noBase, clash]) {
+        const answer = await ask(owner, "PATCH", held, details);
+        expect([answer.statusCode, answer.body]).toEqual([409, lockedText("submitted")]);
+        expectRefused(await ask(owner, "PATCH", held, { guestCount: 60, ...details }), "a guest count beside the event's details, in review");
+        // Whoever may write through the review is told of the details themselves.
+        expect(codeOf(await ask(venueAdmin, "PATCH", held, details))).toEqual(details === noBase ? [428, "INSTRUCTIONS_BASE_REQUIRED"] : [409, "INSTRUCTIONS_CHANGED"]);
+      }
+      expect([await standing(open), await standing(held)]).toEqual([before, heldBefore]);
     });
   }, 40_000);
 
